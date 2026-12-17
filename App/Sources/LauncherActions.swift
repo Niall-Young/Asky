@@ -562,7 +562,7 @@ struct SearchableActionsMenu<Rows: View>: View {
                     rows()
                 } else {
                     ScrollViewReader { proxy in
-                        ScrollView { rows() }
+                        SearchResultsScrollView(bottomFade: 14) { rows() }
                             // .hidden still reserves a gutter with “Always show scroll bars”.
                             .scrollIndicators(.never)
                             .focusable(false)
@@ -589,45 +589,15 @@ struct LauncherActionsSearchFooter: View {
     @FocusState private var searchFocused: Bool
 
     static let dividerHorizontalInset: CGFloat = 14
-    static let totalHeight: CGFloat = SettingsChoiceLayout.dividerHeight + 6 + SettingsChoiceLayout.searchBarHeight + 8
+    static let totalHeight: CGFloat = SettingsChoiceLayout.dividerHeight + SettingsSearchField.height
 
     var body: some View {
         VStack(spacing: 0) {
             SettingsChoiceMenuDivider()
                 .padding(.horizontal, Self.dividerHorizontalInset)
-            HStack(spacing: 6) {
-                Image(mingCute: "magnifyingglass", size: 13)
-                    .foregroundStyle(ThemeColor.kIconSubtle)
-                    .accessibilityHidden(true)
-                TextField(L10n.text("搜索操作…", table: .launcher), text: $query)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 13))
-                    .foregroundStyle(ThemeColor.kText)
-                    .focused($searchFocused)
-                    .accessibilityLabel(L10n.text("搜索操作…", table: .launcher))
-                    .accessibilityIdentifier(identifier + "-search")
-                if !query.isEmpty {
-                    Button {
-                        query = ""
-                        searchFocused = true
-                    } label: {
-                        Image(mingCute: "xmark.circle.fill", size: 13)
-                            .foregroundStyle(ThemeColor.kIconSubtle)
-                    }
-                    .buttonStyle(.pressless)
-                    .accessibilityLabel(L10n.text("清除搜索"))
-                    .accessibilityIdentifier(identifier + "-search-clear")
-                }
-            }
-            .padding(.horizontal, 9)
-            .frame(height: SettingsChoiceLayout.searchBarHeight)
-            .background(
-                RoundedRectangle(cornerRadius: SettingsChoiceLayout.rowCornerRadius)
-                    .fill(ThemeColor.kBackgroundNeutral)
-            )
-            .padding(.horizontal, 8)
-            .padding(.top, 6)
-            .padding(.bottom, 8)
+            SettingsSearchField(query: $query, focus: $searchFocused,
+                                placeholder: L10n.text("搜索操作…", table: .launcher),
+                                identifier: identifier + "-search", horizontalInset: 18)
         }
         .onAppear {
             DispatchQueue.main.async {

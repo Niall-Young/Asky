@@ -55,7 +55,8 @@ private enum LauncherEmptySearchRegression {
         try require(model.emptySearchTitle == L10n.text("暂无计算与换算记录", table: .launcher))
         ToolService.saveCalculatorHistory(expression: "2 + 3", result: "5", in: app.store)
         model.inputText = "阿飞"
-        try require(model.emptySearchTitle == L10n.text("无匹配结果") && model.status == nil)
+        try require(model.results.map(\.target.kind) == ["scoped-ask-ai"])
+        try require(model.emptySearchTitle == nil && model.status == nil)
 
         let presentation = LauncherPresentationState()
         presentation.isPresented = true
@@ -121,7 +122,7 @@ private enum LauncherEmptySearchRegression {
                 guard let filter = searchFields(in: content).first(where: { $0.placeholderString == L10n.text("搜索…") }) else {
                     throw CocoaError(.coderValueNotFound)
                 }
-                try require(filter.font?.pointSize == 13)
+                try require(filter.font?.pointSize == 14 && !filter.isBordered && !filter.drawsBackground)
                 let rect = filter.convert(filter.bounds, to: nil)
                 // The Select expands in place, so its query field stays inside the launcher header.
                 try require(panel.frame.height - rect.midY < LauncherLayout.inputHeight)
@@ -249,7 +250,11 @@ private enum LauncherEmptySearchRegression {
             try await snapshot(secondary, "browse-" + prefix, expanded: false)
             browser.inputText = "not-a-match-xyz"
             try await settle()
-            try require(browser.results.isEmpty && browser.emptySearchTitle == L10n.text("无匹配结果"))
+            if prefix == "bm" || prefix == "st" {
+                try require(browser.results.map(\.target.kind) == ["scoped-ask-ai"] && browser.emptySearchTitle == nil)
+            } else {
+                try require(browser.results.isEmpty && browser.emptySearchTitle == L10n.text("无匹配结果"))
+            }
             browser.inputText = ""
             try await settle()
             try require(browser.results.count == count && browser.selection == 0)

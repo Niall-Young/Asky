@@ -81,7 +81,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
             ))
             actions.append(LauncherAction(
                 title: "复制路径",
-                icon: "copy",
+                icon: "doc.on.clipboard",
                 shortcut: model.actionPreferences.copyPathHotKey.label,
                 kind: .copyPath,
                 group: .copy,
@@ -89,7 +89,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
             ))
             actions.append(LauncherAction(
                 title: "复制文件名",
-                icon: "copy",
+                icon: "doc.on.clipboard",
                 shortcut: model.actionPreferences.shortcut(.copyName).label,
                 kind: .copyFileName,
                 group: .copy,
@@ -99,7 +99,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
         if let bundleID {
             actions.append(LauncherAction(
                 title: "复制 Bundle ID",
-                icon: "copy",
+                icon: "doc.on.clipboard",
                 shortcut: Self.copyBundleIDShortcut.label,
                 kind: .copyBundleID(bundleID),
                 group: .copy,

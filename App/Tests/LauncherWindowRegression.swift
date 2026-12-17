@@ -718,12 +718,81 @@ enum LauncherWindowRegression {
         try require(filtered.count == 1 && shortHeight == 8 + 36 + 6 + LauncherActionsSearchFooter.totalHeight,
                     "Filtered menus must shrink to their content")
         try await checkOtherActions(app: app)
+        try await checkSearchFade()
+    }
+
+    private static func checkSearchFade() async throws {
+        let panel = LauncherPanel()
+        panel.setContentSize(NSSize(width: 180, height: 120))
+        let view = NSHostingView(rootView: SearchResultsScrollView {
+            Color.white.frame(height: 360)
+        }.background(Color.black))
+        view.sizingOptions = []
+        panel.contentView = view
+        view.layoutSubtreeIfNeeded()
+        guard let scroll = scrollView(in: view) else { throw CocoaError(.coderValueNotFound) }
+
+        func sample(at offset: CGFloat) async throws -> [CGFloat] {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: offset))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            try await Task.sleep(for: .milliseconds(100))
+            view.layoutSubtreeIfNeeded()
+            try require(!panel.isVisible && !NSApp.isActive, "Search fade test must stay offscreen")
+            guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            let scale = CGFloat(bitmap.pixelsHigh) / view.bounds.height
+            return try [2, 9, 20].map { y in
+                guard let color = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: Int(CGFloat(y) * scale))?
+                    .usingColorSpace(.sRGB) else { throw CocoaError(.coderValueNotFound) }
+                return color.brightnessComponent
+            }
+        }
+        let top = try await sample(at: 0)
+        let scrolled = try await sample(at: 48)
+        let returned = try await sample(at: 0)
+        try require(top.allSatisfy { $0 > 0.95 } && returned.allSatisfy { $0 > 0.95 },
+                    "Resting search results must stay opaque at the top")
+        try require(scrolled[0] < 0.35 && scrolled[0] < scrolled[1] && scrolled[1] < scrolled[2] && scrolled[2] > 0.95,
+                    "Scrolled content must fade into the surface only near its top edge: \(scrolled)")
     }
 
     private static func checkOtherActions(app: AppModel) async throws {
+        func search(in root: NSView, placeholder: String) throws -> NSTextField {
+            func find(_ view: NSView) -> NSTextField? {
+                if let field = view as? NSTextField, field.placeholderString == placeholder { return field }
+                return view.subviews.lazy.compactMap { find($0) }.first
+            }
+            guard let field = find(root) else { throw CocoaError(.coderValueNotFound) }
+            try require(field.font?.pointSize == 14 && !field.isBordered && !field.drawsBackground,
+                        "Menu search fields must be borderless and use the shared font")
+            return field
+        }
+        let actionsPrompt = L10n.text("搜索操作…", table: .launcher)
         let clipboard = ClipboardController(app: app, pasteTargetProvider: { .unavailable })
         clipboard.items = [ClipboardItem(kind: .text, text: "hello", byteSize: 5, contentHash: "menu")]
+        let panel = LauncherPanel()
+        panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight))
+        // Mount each menu expanded so the measurement does not sample its opening animation.
+        func clipboardSearch(_ prompt: String) async throws -> CGRect {
+            let history = NSHostingView(rootView: ClipboardShellContentView(controller: clipboard, automaticallyFocus: false))
+            history.sizingOptions = []
+            panel.contentView = history
+            history.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(150))
+            let field = try search(in: history, placeholder: prompt)
+            return field.convert(field.bounds, to: nil)
+        }
+        clipboard.toggleTypeMenu()
+        let types = try await clipboardSearch(L10n.text("搜索…"))
+        try require(panel.frame.height - types.midY < LauncherLayout.inputHeight,
+                    "Clipboard type search must stay inside the launcher header")
+        clipboard.typeMenu.close()
         clipboard.toggleActionsMenu()
+        let actions = try await clipboardSearch(actionsPrompt)
+        try require(abs(actions.midY - clipboard.actionsMenuFrame.minY - SettingsSearchField.height / 2) < 1,
+                    "Clipboard action search must be centered in the pinned footer")
         clipboard.actionSelection = 2
         clipboard.actionSearchQuery = "复制"
         try require(clipboard.actionKinds == [.copy] && clipboard.actionSelection == 0 && clipboard.query.isEmpty,
@@ -740,7 +809,6 @@ enum LauncherWindowRegression {
         preview.file = .image(URL(filePath: "/tmp/actions.png"))
         preview.zoom.isActive = true
         preview.toggleMenu()
-        let panel = LauncherPanel()
         panel.setContentSize(NSSize(width: 320, height: 280))
         let host = NSHostingView(rootView: Color.clear.overlay(alignment: .bottom) {
             PreviewActionBar(state: preview, perform: { _ in })
@@ -749,15 +817,11 @@ enum LauncherWindowRegression {
         panel.contentView = host
         host.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(120))
-        func search(in view: NSView) -> NSTextField? {
-            if let field = view as? NSTextField,
-               field.placeholderString == L10n.text("搜索操作…", table: .launcher) { return field }
-            return view.subviews.lazy.compactMap { search(in: $0) }.first
-        }
-        guard let field = search(in: host) else { throw CocoaError(.coderValueNotFound) }
+        let field = try search(in: host, placeholder: actionsPrompt)
         let fieldRect = field.convert(field.bounds, to: nil)
-        try require(!panel.isVisible && !NSApp.isActive && abs(fieldRect.minX - 42) < 1 &&
-                    abs(fieldRect.maxX - 297) < 1 && fieldRect.maxY < LauncherActionsSearchFooter.totalHeight,
+        try require(!panel.isVisible && !NSApp.isActive && abs(fieldRect.minX - 48) < 1 &&
+                    abs(fieldRect.maxX - 296) < 1 &&
+                    abs(fieldRect.midY - GlassWindowLayout.edgeInset - SettingsSearchField.height / 2) < 1,
                     "A narrow preview must keep the action search inside the bottom insets")
         preview.actionSearchQuery = "默认"
         let enter = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
@@ -872,9 +936,11 @@ enum LauncherWindowRegression {
         try require(model.finderLauncherAction?.actionIcon.resolvedAppImage() != nil,
                     "Reveal in Finder action must resolve Finder's application logo")
         let initial = model.secondaryActions
-        for title in ["拷贝", "复制路径", "复制文件名", "复制 Bundle ID"] {
-            try require(initial.first { $0.title == title }?.actionIcon == .mingCute("copy"),
-                        "Expected the shared copy icon for \(title)")
+        try require(initial.first { $0.title == "拷贝" }?.actionIcon == .mingCute("copy"),
+                    "Copying the app itself must keep the double-page icon")
+        for title in ["复制路径", "复制文件名", "复制 Bundle ID"] {
+            try require(initial.first { $0.title == title }?.actionIcon == .mingCute("doc.on.clipboard"),
+                        "Expected the clipboard icon for \(title)")
         }
         try require(initial.first { $0.title == "展示文件信息" }?.actionIcon == .mingCute("info.circle") &&
                     initial.first { $0.title == "显示包内容" }?.actionIcon == .mingCute("package"),

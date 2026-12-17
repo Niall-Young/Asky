@@ -87,10 +87,8 @@ struct SettingsToolbarBar<Trailing: View>: View {
             SettingsSearchField(
                 query: $query,
                 focus: focus,
-                placeholder: placeholder,
-                placeholderTable: placeholderTable,
-                identifier: searchIdentifier,
-                width: nil
+                placeholder: prompt,
+                identifier: searchIdentifier
             )
             trailing()
         }
@@ -105,8 +103,8 @@ struct SettingsToolbarLayout: Layout {
         let width = proposal.width ?? fieldWidth + 16 + actions.width
         let stacked = actions.width > 0 && fieldWidth + 16 + actions.width > width
         return CGSize(width: width, height: stacked
-            ? SettingsMetrics.controlHeight + 12 + actions.height
-            : max(SettingsMetrics.controlHeight, actions.height))
+            ? SettingsSearchField.height + 12 + actions.height
+            : max(SettingsSearchField.height, actions.height))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -114,9 +112,9 @@ struct SettingsToolbarLayout: Layout {
         let size = actions?.sizeThatFits(.unspecified) ?? .zero
         let stacked = size.width > 0 && fieldWidth + 16 + size.width > bounds.width
         let width = stacked ? bounds.width : min(fieldWidth, bounds.width)
-        subviews.first?.place(at: bounds.origin, proposal: .init(width: width, height: SettingsMetrics.controlHeight))
+        subviews.first?.place(at: bounds.origin, proposal: .init(width: width, height: SettingsSearchField.height))
         actions?.place(at: CGPoint(x: stacked ? bounds.minX : bounds.maxX - size.width,
-                                   y: bounds.maxY - size.height),
+                                   y: stacked ? bounds.maxY - size.height : bounds.midY - size.height / 2),
                        proposal: .init(width: min(size.width, bounds.width), height: size.height))
     }
 }

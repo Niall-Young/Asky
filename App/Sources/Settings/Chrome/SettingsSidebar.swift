@@ -13,7 +13,6 @@ struct SettingsSidebar: View {
     @State private var plugins: [InstalledPlugin] = []
     @State private var hoveredTab: SettingsTab?
     @State private var hoveredSearchID: String?
-    @State private var bottomFadeHeight: CGFloat = 0
     @FocusState private var searchFocused: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -46,12 +45,10 @@ struct SettingsSidebar: View {
             SettingsSearchField(
                 query: $routerBinding.searchQuery,
                 focus: $searchFocused,
-                placeholder: "搜索设置…",
+                placeholder: L10n.text("搜索设置…"),
                 identifier: "settings-global-search",
-                width: nil
+                horizontalInset: 20
             )
-            .padding(.horizontal, 12)
-            .padding(.bottom, 10)
             .onSubmit {
                 if let first = searchResults.first { openResult(first) }
             }
@@ -65,7 +62,7 @@ struct SettingsSidebar: View {
             GeometryReader { bounds in
                 let compact = bounds.size.height < 566
                 ScrollViewReader { proxy in
-                    ScrollView {
+                    SearchResultsScrollView(topFade: 24, bottomFade: Self.maxFadeHeight) {
                         VStack(alignment: .leading, spacing: 0) {
                             if isSearching {
                                 searchResultsList
@@ -77,27 +74,6 @@ struct SettingsSidebar: View {
                         }
                         .padding(.horizontal, 10)
                         .padding(.bottom, 14)
-                        .onGeometryChange(for: CGFloat.self) { content in
-                            guard let viewport = content.bounds(of: .scrollView) else { return 0 }
-                            return min(Self.maxFadeHeight, max(0, content.size.height - viewport.maxY))
-                        } action: { height in
-                            bottomFadeHeight = height
-                        }
-                    }
-                    .mask {
-                        VStack(spacing: 0) {
-                            Color.black
-                            LinearGradient(
-                                stops: [
-                                    .init(color: .black, location: 0),
-                                    .init(color: .black.opacity(0.8), location: 0.35),
-                                    .init(color: .black.opacity(0.2), location: 0.75),
-                                    .init(color: .clear, location: 1)
-                                ],
-                                startPoint: .top, endPoint: .bottom
-                            )
-                            .frame(height: bottomFadeHeight)
-                        }
                     }
                     .id(isSearching)
                 }

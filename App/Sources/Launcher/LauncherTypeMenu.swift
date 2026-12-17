@@ -217,7 +217,7 @@ struct LauncherTypeMenuOverlay<Option: LauncherTypeOption>: View {
                 menu.isPresented
             }
             ScrollViewReader { proxy in
-                ScrollView {
+                SearchResultsScrollView {
                     VStack(spacing: 0) {
                         if rows.isEmpty {
                             Text(L10n.text("没有匹配的类型", table: .launcher))
@@ -233,9 +233,12 @@ struct LauncherTypeMenuOverlay<Option: LauncherTypeOption>: View {
                     }
                     .padding(SettingsChoiceLayout.dividerInset)
                 }
+                .scrollIndicators(.never)
                 .frame(height: listHeight)
                 .onChange(of: menu.highlighted, initial: true) { _, option in
-                    if let option { proxy.scrollTo(option) }
+                    guard let option else { return }
+                    let atEdge = option == rows.first || option == rows.last
+                    proxy.scrollTo(option, anchor: atEdge ? .center : nil)
                 }
             }
         }

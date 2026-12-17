@@ -698,11 +698,6 @@ enum SolidWindowPalette {
         scheme == .dark ? gray(0x1F) : gray(0xFF)
     }
 
-    /// Top-level Settings search field fill on the white Settings canvas in light mode, recessed gray in dark mode.
-    static func settingsSearchBackground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? gray(0x19) : gray(0xF6)
-    }
-
     /// Tertiary input and nested control fill inside gray Settings cards: crisp white in light mode, recessed gray in dark mode.
     static func settingsInputBackground(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? gray(0x19) : gray(0xFF)

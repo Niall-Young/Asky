@@ -289,11 +289,11 @@ extension LauncherModel {
                 actions.append(LauncherAction(title: "拷贝", icon: "copy",
                                               shortcut: actionPreferences.shortcut(.copyFile).label, kind: .copyFile, group: .copy))
             }
-            actions.append(LauncherAction(title: "复制路径", icon: "copy",
+            actions.append(LauncherAction(title: "复制路径", icon: "doc.on.clipboard",
                                           shortcut: actionPreferences.copyPathHotKey.label, kind: .copyPath, group: .copy))
         }
         if [.file, .app].contains(result.source), result.actions.contains(.revealInFinder) {
-            actions.append(LauncherAction(title: "复制文件名", icon: "copy",
+            actions.append(LauncherAction(title: "复制文件名", icon: "doc.on.clipboard",
                                           shortcut: actionPreferences.shortcut(.copyName).label, kind: .copyFileName, group: .copy))
             actions.append(LauncherAction(title: "展示文件信息", icon: "info.circle",
                                           shortcut: actionPreferences.shortcut(.fileInfo).label, kind: .showFileInfo, group: .finder))
