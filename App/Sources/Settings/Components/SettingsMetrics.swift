@@ -351,9 +351,19 @@ struct SettingsKeywordField<FocusID: Hashable>: View {
 
 // MARK: - Unified Row Highlight (Global Search Jump Target)
 
+@available(macOS 15, *)
+extension ContainerValues {
+    @Entry var settingsHighlightID: String? = nil
+}
+
 extension View {
-    func settingsHighlightTarget(_ id: String, router: SettingsRouter) -> some View {
-        modifier(SettingsHighlightTargetModifier(id: id, router: router))
+    @ViewBuilder func settingsHighlightTarget(_ id: String, router: SettingsRouter) -> some View {
+        let row = modifier(SettingsHighlightTargetModifier(id: id, router: router))
+        if #available(macOS 15, *) {
+            row.containerValue(\.settingsHighlightID, id)
+        } else {
+            row
+        }
     }
 }
 

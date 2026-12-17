@@ -31,12 +31,17 @@ enum SettingsRegression {
         let buttonStates = CommandLine.arguments.contains("--button-states")
         let cardInsets = CommandLine.arguments.contains("--card-insets")
         let commandRows = CommandLine.arguments.contains("--command-rows")
-        let offscreen = commandRows || CommandLine.arguments.contains("--command-reset")
+        let lazyCommands = CommandLine.arguments.contains("--lazy-command-sections")
+        let offscreen = lazyCommands || commandRows || CommandLine.arguments.contains("--command-reset")
             || keywordFocus || dialogSurfaces || buttonStates || cardInsets
             || CommandLine.arguments.contains("--architecture") || CommandLine.arguments.contains("--toast")
         application.setActivationPolicy(offscreen ? .prohibited : (preview ? .regular : .accessory))
         Task { @MainActor in
             do {
+                if lazyCommands {
+                    try await assertLazyCommandSections()
+                    exit(0)
+                }
                 if commandRows {
                     try await assertCommandRows()
                     exit(0)
@@ -1941,6 +1946,47 @@ enum SettingsRegression {
                 precondition(change(4) > 0.03 && change(8) < 0.02, "Expected a fading indicator at \(edge) in \(appearance)")
             }
         }
+    }
+
+    private static func assertLazyCommandSections() async throws {
+        guard #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility else { return }
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let groups = SystemSettingCatalog.grouped()
+        let first = groups.first!.panes.first!.id.rawValue
+        let last = groups.last!.panes.last!.id.rawValue
+        app.preferences.systemSettingAliases = [first: "start", last: "end"]
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: SettingsMetrics.detailMinimumWidth, height: 580),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: SystemSettingsExtensionView(app: app))
+        panel.contentView = host
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        func visible(_ keyword: String) -> Bool {
+            descendants(host).compactMap { $0 as? NSTextField }.contains { field in
+                let frame = field.convert(field.bounds, to: host)
+                return field.isEditable && field.stringValue == keyword && host.bounds.contains(frame)
+                    && frame.minY > SettingsMetrics.headerHeight
+            }
+        }
+
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        host.layoutSubtreeIfNeeded()
+        let count = descendants(host).filter { $0 is HotKeyRecorderField }.count
+        precondition(visible("start") && count < SystemSettingCatalog.all.count,
+                     "Expected only the first command sections to load, got \(count) recorders")
+        for (id, keyword) in [(last, "end"), (first, "start"), (last, "end")] {
+            app.settingsRouter.triggerHighlight("sys-setting-" + id)
+            for _ in 0..<30 {
+                try await Task.sleep(for: .milliseconds(30))
+                host.needsLayout = true
+                host.layoutSubtreeIfNeeded()
+                if visible(keyword) { break }
+            }
+            precondition(visible(keyword), "Failed to reveal command \(id)")
+        }
+        precondition(!panel.isVisible && !NSApp.isActive)
     }
 
     private static func assertCommandRows() async throws {

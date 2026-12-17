@@ -65,6 +65,7 @@ struct SettingsPageCommandsView: View {
                     }
                 }
             }
+            .lazyCommandSections(router: app.settingsRouter)
         }
     }
 }

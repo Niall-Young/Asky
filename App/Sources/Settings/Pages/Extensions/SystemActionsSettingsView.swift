@@ -100,13 +100,14 @@ struct SystemActionsSettingsView: View {
                     .opacity(enabled ? 1 : 0.5)
                 }
 
-                if filteredGroups.isEmpty {
+                let groups = filteredGroups
+                if groups.isEmpty {
                     Section {
                         Text(L10n.text("未找到匹配的系统动作", table: .systemActions))
                             .foregroundStyle(ThemeColor.kTextSubtle)
                     }
                 } else {
-                    ForEach(filteredGroups, id: \.group) { section in
+                    ForEach(groups, id: \.group) { section in
                         Section(L10n.text(section.group.titleKey, table: .systemActions)) {
                             ForEach(section.actions) { action in
                                 SystemActionSettingsRow(
@@ -125,6 +126,7 @@ struct SystemActionsSettingsView: View {
                     }
                 }
             }
+            .lazyCommandSections(router: app.settingsRouter)
         }
         .task {
             await refreshAccessibility()

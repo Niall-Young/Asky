@@ -253,13 +253,14 @@ struct WindowTilingCommandsSubpage: View {
                     }
                 }
             } content: {
-                if filteredGroups.isEmpty {
+                let groups = filteredGroups
+                if groups.isEmpty {
                     Section {
                         Text(L10n.text("未找到匹配的分屏指令", table: .windowManagement))
                             .foregroundStyle(ThemeColor.kTextSubtle)
                     }
                 } else {
-                    ForEach(filteredGroups, id: \.group) { section in
+                    ForEach(groups, id: \.group) { section in
                         Section(L10n.text(section.group.titleKey, table: .windowManagement)) {
                             ForEach(section.commands) { command in
                                 WindowCommandSettingsRow(
@@ -278,6 +279,7 @@ struct WindowTilingCommandsSubpage: View {
                     }
                 }
             }
+            .lazyCommandSections(router: app.settingsRouter)
         }
     }
 }

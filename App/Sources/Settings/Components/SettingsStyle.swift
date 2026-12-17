@@ -118,6 +118,7 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
     private let hasInterlude: Bool
     private let slideIndex: Int?
     private let slidesContent: Bool
+    private var commandRouter: SettingsRouter?
     private var lazyRows = false
     /// Set by `SettingsPageScaffold` so content starts below a header it scrolls beneath.
     @Environment(\.settingsScrollTopInset) private var topInset
@@ -146,6 +147,13 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
         self.hasInterlude = true
         self.slideIndex = slideIndex
         self.slidesContent = true
+    }
+
+    /// Keep each card together so its fields retain focus and its size is measured as a unit.
+    func lazyCommandSections(router: SettingsRouter) -> Self {
+        var form = self
+        form.commandRouter = router
+        return form
     }
 
     var body: some View {
@@ -226,13 +234,13 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
                 interlude
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            sectionCards(content)
+            sectionCards(content, router: commandRouter)
         }
     }
 
     @available(macOS 15, *)
-    private func sectionCards<Sections: View>(_ sections: Sections) -> some View {
-        ForEach(sections: sections) { section in
+    private func sectionCards<Sections: View>(_ sections: Sections, router: SettingsRouter? = nil) -> some View {
+        SettingsSectionStack(content: sections, router: router) { section in
             VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
                 if !section.header.isEmpty {
                     section.header
@@ -263,6 +271,38 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
                         .foregroundStyle(ThemeColor.kTextSubtlest)
                 }
             }
+        }
+    }
+}
+
+@available(macOS 15, *)
+private struct SettingsSectionStack<Content: View, Card: View>: View {
+    let content: Content
+    let router: SettingsRouter?
+    @ViewBuilder var card: (SectionConfiguration) -> Card
+    @Environment(\.settingsScrollProxy) private var proxy
+
+    var body: some View {
+        if let router {
+            // Observe navigation in body. The sections transform can be reused across searches.
+            let highlightNonce = router.highlightNonce
+            Group(sections: content) { sections in
+                LazyVStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+                    ForEach(sections, content: card)
+                }
+                .task(id: highlightNonce) {
+                    // An offscreen row cannot run its own scroll task until its card is mounted.
+                    guard let target = router.highlightTargetID,
+                          let section = sections.first(where: { section in
+                              section.content.contains { $0.containerValues.settingsHighlightID == target }
+                          }) else { return }
+                    await Task.yield()
+                    guard !Task.isCancelled, router.highlightTargetID == target else { return }
+                    proxy?.scrollTo(section.id, anchor: .center)
+                }
+            }
+        } else {
+            ForEach(sections: content, content: card)
         }
     }
 }
