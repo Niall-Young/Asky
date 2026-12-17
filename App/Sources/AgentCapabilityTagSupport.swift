@@ -273,29 +273,30 @@ enum AgentCapabilityCatalog {
     }
 }
 
-/// Detects an active trailing `@query` token in the chat composer while ignoring email addresses.
+/// Matches the token ending at the caret, leaving the rest of the draft untouched.
 struct ComposerMentionMatch: Equatable, Sendable {
     var query: String
     var replacementRange: Range<String.Index>
 
-    static func detect(in text: String) -> ComposerMentionMatch? {
-        guard !text.isEmpty else { return nil }
-        // Find the last `@` in the draft; only trigger if nothing after `@` contains whitespace/newlines.
-        guard let atIndex = text.lastIndex(of: "@") else { return nil }
-        let afterAt = text[text.index(after: atIndex)...]
-        if afterAt.contains(where: { $0.isWhitespace || $0.isNewline }) {
-            return nil
+    static func detect(in text: String, selection: NSRange? = nil, explicitStart: Int? = nil) -> ComposerMentionMatch? {
+        let end: String.Index
+        if let selection {
+            guard selection.length == 0, let range = Range(selection, in: text) else { return nil }
+            end = range.lowerBound
+        } else {
+            end = text.endIndex
         }
-        // Ignore email-like tokens where `@` is preceded by an ASCII letter, digit, dot, underscore, or hyphen.
-        if atIndex > text.startIndex {
+        guard let atIndex = text[..<end].suffix(33).lastIndex(of: "@") else { return nil }
+        let query = text[text.index(after: atIndex)..<end]
+        guard !query.contains(where: \.isWhitespace) else { return nil }
+        // An explicit menu action is intentional even immediately after an ASCII word.
+        if atIndex > text.startIndex, explicitStart != atIndex.utf16Offset(in: text) {
             let prev = text[text.index(before: atIndex)]
             if prev.isASCII && (prev.isLetter || prev.isNumber || "._-+%".contains(prev)) {
                 return nil
             }
         }
-        let token = String(afterAt)
-        if token.count > 32 { return nil }
-        return ComposerMentionMatch(query: token, replacementRange: atIndex..<text.endIndex)
+        return ComposerMentionMatch(query: String(query), replacementRange: atIndex..<end)
     }
 
     func replacingWithEmpty(in text: String) -> String {
@@ -404,71 +405,71 @@ struct SentCapabilityTagRow: View {
 /// Floating `@` capability menu anchored above the chat composer.
 struct ComposerCapabilityMentionMenu: View {
     let options: [AgentCapabilityOption]
-    let selectedIndex: Int
+    @Binding var selectedIndex: Int
     let onSelect: (AgentCapabilityOption) -> Void
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @State private var hoveredID: String?
 
-    private static let rowHeight: CGFloat = 42
-    private static let maxVisibleRows: Int = 6
+    private typealias Layout = SettingsChoiceLayout
+
+    static func height(for count: Int) -> CGFloat {
+        let rows = CGFloat(min(count, 6))
+        return rows * Layout.rowHeight + max(0, rows - 1) * Layout.rowSpacing + 2 * Layout.menuPadding
+    }
 
     var body: some View {
-        let visibleCount = min(options.count, Self.maxVisibleRows)
-        let listHeight = CGFloat(visibleCount) * Self.rowHeight
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Layout.menuCornerRadius, style: .continuous)
 
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
-                VStack(spacing: 2) {
+                VStack(spacing: Layout.rowSpacing) {
                     ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
-                        let isActiveRow = index == selectedIndex || hoveredID == option.id
                         Button {
                             onSelect(option)
                         } label: {
-                            HStack(spacing: 10) {
-                                DataSourceIcon(source: option.source)
-                                    .frame(width: 20, height: 20)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(option.title)
-                                        .font(.system(size: 13, weight: .medium))
-                                        .foregroundStyle(ThemeColor.kText.color(for: scheme))
-                                        .lineLimit(1)
-                                    Text(option.subtitle)
-                                        .font(.system(size: 11.5))
-                                        .foregroundStyle(ThemeColor.kTextSubtlest.color(for: scheme))
-                                        .lineLimit(1)
-                                }
-                                Spacer(minLength: 0)
+                            HStack(spacing: Layout.iconSpacing) {
+                                DataSourceIcon(source: option.source, useApplicationIcon: false)
+                                    .frame(width: Layout.iconSize, height: Layout.iconSize)
+                                    .foregroundStyle(ThemeColor.kIconSubtle)
+                                Text(option.title)
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(ThemeColor.kText)
+                                    .lineLimit(1)
                             }
-                            .padding(.horizontal, 10)
-                            .frame(height: Self.rowHeight - 2)
-                            .background(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .fill(isActiveRow ? ThemeColor("backgroundPrimarySubtle").color(for: scheme) : Color.clear)
-                            )
-                            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            .padding(.horizontal, Layout.rowHorizontalPadding)
+                            .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
+                            .background {
+                                if index == selectedIndex {
+                                    RoundedRectangle(cornerRadius: Layout.rowCornerRadius, style: .continuous)
+                                        .fill(ThemeColor.kInteractionHover)
+                                }
+                            }
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.pressless)
+                        .accessibilityLabel(option.title)
+                        .accessibilityHint(option.subtitle)
+                        .accessibilityAddTraits(index == selectedIndex ? .isSelected : [])
+                        .onHover { if $0 { selectedIndex = index } }
                         .id(option.id)
-                        .onHover { inside in
-                            if inside { hoveredID = option.id }
-                            else if hoveredID == option.id { hoveredID = nil }
-                        }
                     }
                 }
-                .padding(6)
             }
             .scrollIndicators(.hidden)
-            .frame(width: 308, height: listHeight + 12)
-            .onChange(of: selectedIndex) { _, idx in
-                if options.indices.contains(idx) {
-                    proxy.scrollTo(options[idx].id)
-                }
+            .scrollBounceBehavior(.basedOnSize)
+            .onChange(of: selectedIndex) { _, index in
+                if options.indices.contains(index) { proxy.scrollTo(options[index].id) }
+            }
+            .onChange(of: options.map(\.id)) { _, ids in
+                if let first = ids.first { proxy.scrollTo(first, anchor: .top) }
             }
         }
-        .clipShape(shape)
-        .nativeGlassBackground(in: shape)
+        .padding(Layout.menuPadding)
+        .frame(width: Layout.searchableMinMenuWidth, height: Self.height(for: options.count))
+        .actionArrowCursor()
+        .background {
+            shape.fill(Color(nsColor: .controlBackgroundColor))
+                .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+        }
+        .overlay { shape.strokeBorder(ThemeColor.kBorder, lineWidth: 0.5).allowsHitTesting(false) }
         .accessibilityIdentifier("composer-capability-mention-menu")
     }
 }

@@ -870,6 +870,7 @@ private final class ComposerTextView: NSTextView {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if !hasMarkedText(), shortcuts.shortcut(.send).matches(event) {
+            if handleMentionKey(event) { return true }
             submit(); return true
         }
         if !hasMarkedText(), shortcuts.shortcut(.newline).matches(event) {
@@ -947,6 +948,7 @@ struct ComposerTextEditor: NSViewRepresentable {
     var pendingTextInsertions: [ComposerPlainTextInsertion] = []
     var consumeTextInsertions: ([UUID]) -> Void = { _ in }
     var onTextChanged: (String) -> Void
+    var onSelectionChanged: (NSRange) -> Void = { _ in }
     var onMarkedTextChanged: (Bool) -> Void = { _ in }
     var onLayoutMetricsChanged: (CGFloat, Bool) -> Void = { _, _ in }
     var onUserInteract: () -> Void = {}
@@ -1134,6 +1136,11 @@ struct ComposerTextEditor: NSViewRepresentable {
         func textViewDidChangeSelection(_ notification: Notification) {
             guard let editor, !editor.hasMarkedText() else { return }
             editor.updateTypingAttributes()
+            // Programmatic insertions can change the selection during updateNSView.
+            DispatchQueue.main.async { [weak self, weak editor] in
+                guard let editor else { return }
+                self?.parent.onSelectionChanged(editor.selectedRange())
+            }
         }
 
         func updateHeight() {

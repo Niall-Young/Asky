@@ -180,7 +180,8 @@
 "这个别名或关键词已存在。" = "This alias or keyword already exists.";
 "退出 Asky" = "Quit Asky";
 "尚未添加搜索目录" = "No search folders added yet";
-"选择文件或图片" = "Choose files or images";
+"上传文件" = "Upload Files";
+"选择功能" = "Choose a Feature";
 "选择要加入文件搜索范围的文件夹。" = "Choose a folder to include in file searches.";
 "通用" = "General";
 "基础设置" = "Basic Settings";
@@ -1231,5 +1232,3 @@
 "调用已启用的 AI 扩展插件" = "Use enabled AI extension plugins";
 "终端命令参考" = "Terminal command reference";
 "移除能力标签" = "Remove capability tag";
-"关联功能或插件" = "Attach capability or plugin";
-"关联功能或插件（@）" = "Attach capability or plugin (@)";

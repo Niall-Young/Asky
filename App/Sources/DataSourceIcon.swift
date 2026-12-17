@@ -5,9 +5,10 @@ import ToolService
 /// Application identities share native artwork across search, settings and tool records.
 struct DataSourceIcon: View {
     let source: DataSourceID
+    var useApplicationIcon = true
 
     @ViewBuilder var body: some View {
-        if let icon = ToolService.dataSourceApplicationIcon(source) {
+        if useApplicationIcon, let icon = ToolService.dataSourceApplicationIcon(source) {
             Image(nsImage: icon).renderingMode(.original).resizable().scaledToFit()
         } else {
             Image(mingCute: fallbackSymbol).resizable().scaledToFit()
@@ -20,7 +21,7 @@ struct DataSourceIcon: View {
         case .reminders: "checklist"
         case .notes: "note.text"
         case .contacts: "person.crop.circle"
-        case .chrome: "globe"
+        case .chrome: useApplicationIcon ? "globe" : "bookmark"
         case .shortcuts: "square.stack.3d.up"
         case .messages: "message"
         case .terminal: "terminal"

@@ -156,6 +156,8 @@ private struct SettingsMoreMenuAnchorReader: NSViewRepresentable {
 /// matching `SettingsChoice`.
 struct SettingsMoreMenu: View {
     let items: [SettingsMoreMenuItem]
+    var triggerIcon = Image(nsImage: MingCute.image("ellipsis.vertical", size: 15, canvas: 28))
+    var triggerIdentifier = "settings-more-menu-trigger"
     @State private var hovered = false
     @State private var anchorBox = SettingsMoreMenuAnchorBox()
     @State private var activeSessionID: UUID?
@@ -171,7 +173,7 @@ struct SettingsMoreMenu: View {
 
     var body: some View {
         Button(action: openMenu) {
-            Image(nsImage: MingCute.image("ellipsis.vertical", size: 15, canvas: 28))
+            triggerIcon
                 .renderingMode(.template)
                 .foregroundStyle(ThemeColor.kIconSubtle)
         }
@@ -192,7 +194,7 @@ struct SettingsMoreMenu: View {
             )
             .allowsHitTesting(false)
         )
-        .accessibilityIdentifier("settings-more-menu-trigger")
+        .accessibilityIdentifier(triggerIdentifier)
         .onDisappear {
             if let activeSessionID {
                 SettingsMoreMenuPresenter.shared.dismiss(sessionID: activeSessionID, animated: false)
@@ -207,6 +209,7 @@ struct SettingsMoreMenu: View {
         hovered = false
         activeSessionID = SettingsMoreMenuPresenter.shared.present(
             from: anchor,
+            triggerIcon: triggerIcon,
             items: items,
             onOpenChanged: { open in
                 isPresenting = open
@@ -331,6 +334,7 @@ private struct SettingsMoreMenuRowView: View {
 
 private struct SettingsMoreMenuOverlayView: View {
     @Bindable var model: SettingsMoreMenuOverlayModel
+    let triggerIcon: Image
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -406,7 +410,7 @@ private struct SettingsMoreMenuOverlayView: View {
     }
 
     private var collapsedTrigger: some View {
-        Image(nsImage: MingCute.image("ellipsis.vertical", size: 15, canvas: 28))
+        triggerIcon
             .renderingMode(.template)
             .foregroundStyle(ThemeColor.kIconSubtle)
             .frame(width: model.triggerRect.width, height: model.triggerRect.height)
@@ -455,9 +459,9 @@ final class SettingsMoreMenuOverlay: NSView {
     let model: SettingsMoreMenuOverlayModel
     private let hostingView: NSHostingView<SettingsMoreMenuOverlayView>
 
-    init(model: SettingsMoreMenuOverlayModel) {
+    init(model: SettingsMoreMenuOverlayModel, triggerIcon: Image) {
         self.model = model
-        self.hostingView = NSHostingView(rootView: SettingsMoreMenuOverlayView(model: model))
+        self.hostingView = NSHostingView(rootView: SettingsMoreMenuOverlayView(model: model, triggerIcon: triggerIcon))
         super.init(frame: .zero)
         setAccessibilityIdentifier("settings-more-menu-overlay")
         hostingView.safeAreaRegions = []
@@ -494,6 +498,7 @@ final class SettingsMoreMenuPresenter {
     @discardableResult
     func present(
         from anchor: SettingsMoreMenuAnchorView,
+        triggerIcon: Image,
         items: [SettingsMoreMenuItem],
         onOpenChanged: @escaping (Bool) -> Void
     ) -> UUID? {
@@ -529,7 +534,7 @@ final class SettingsMoreMenuPresenter {
             }
         )
 
-        let overlay = SettingsMoreMenuOverlay(model: model)
+        let overlay = SettingsMoreMenuOverlay(model: model, triggerIcon: triggerIcon)
         let session = SettingsMenuSessionController<SettingsMoreMenuOverlay>.Session(
             id: sessionID,
             window: resolved.window,

@@ -160,6 +160,55 @@ enum ComposerModelRegression {
         await model.switchModel(to: fixed.id)
         precondition(model.modelCatalog.activeID == deepSeek[0].id)
 
+        // Exercise the real composer and the add menu without ordering the window on screen.
+        let chat = AgentModel(app: app)
+        let chatHost = NSHostingView(rootView: AgentView(model: chat).frame(width: 560, height: 680))
+        window.setContentSize(NSSize(width: 560, height: 680))
+        window.contentView = chatHost
+        func settle() async throws {
+            chatHost.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(400))
+            chatHost.layoutSubtreeIfNeeded()
+            precondition(!window.isVisible)
+        }
+        func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+            if let result = view as? T { return result }
+            return view.subviews.lazy.compactMap { find(type, in: $0) }.first
+        }
+        try await settle()
+        guard let add = find(SettingsMoreMenuAnchorView.self, in: chatHost),
+              let editor = find(NSTextView.self, in: chatHost) else { fatalError("Missing composer controls") }
+        precondition(add.itemTitles == [NSLocalizedString("上传文件", comment: ""), NSLocalizedString("选择功能", comment: "")])
+        let button = add.convert(add.bounds, to: chatHost)
+        let scroll = editor.enclosingScrollView!
+        precondition(abs(scroll.convert(scroll.bounds, to: chatHost).minX - button.maxX) < 1)
+        chat.prefillDraft("🔎Ask后文")
+        try await settle()
+        editor.setSelectedRange(NSRange(location: 5, length: 0))
+        window.makeFirstResponder(nil)
+        try await settle()
+        add.openMenu()
+        try await settle()
+        let actions = SettingsMoreMenuPresenter.shared
+        guard let overlay = actions.activeOverlay else { fatalError("Missing add menu") }
+        precondition(overlay.model.entries.compactMap(\.title) == add.itemTitles)
+        precondition(chat.draft == "🔎Ask后文")
+        overlay.model.onInvoke(1)
+        try await settle()
+        precondition(actions.activeOverlay == nil && window.firstResponder === editor)
+        precondition(editor.string == "🔎Ask@后文" && chat.draft == editor.string)
+        precondition(editor.selectedRange() == NSRange(location: 6, length: 0))
+        precondition(chat.pendingTextInsertions.isEmpty && chat.capabilityTags.isEmpty)
+        editor.insertText("settings", replacementRange: editor.selectedRange())
+        try await settle()
+        let enter = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!
+        editor.keyDown(with: enter)
+        try await settle()
+        precondition(chat.capabilityTags.map(\.source) == [.askySettings])
+        precondition(editor.string == "🔎Ask后文" && chat.draft == editor.string)
+
         // Verify @ capability mention detection ignores email addresses and strips matched tokens cleanly.
         precondition(ComposerMentionMatch.detect(in: "发邮件给 niall@asky.work") == nil)
         let match = ComposerMentionMatch.detect(in: "帮我查一下 @sn")

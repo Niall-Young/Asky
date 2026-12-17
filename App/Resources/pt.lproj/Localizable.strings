@@ -180,7 +180,8 @@
 "这个别名或关键词已存在。" = "Este apelido ou palavra-chave já existe.";
 "退出 Asky" = "Encerrar Asky";
 "尚未添加搜索目录" = "Nenhuma pasta de busca adicionada ainda";
-"选择文件或图片" = "Escolher arquivos ou imagens";
+"上传文件" = "Enviar arquivos";
+"选择功能" = "Escolher um recurso";
 "选择要加入文件搜索范围的文件夹。" = "Escolha uma pasta para incluir nas buscas de arquivos.";
 "通用" = "Geral";
 "基础设置" = "Configurações básicas";
@@ -1231,5 +1232,3 @@
 "调用已启用的 AI 扩展插件" = "Usar plugins de extensão de IA ativados";
 "终端命令参考" = "Referência de comandos do terminal";
 "移除能力标签" = "Remover etiqueta de recurso";
-"关联功能或插件" = "Associar recurso ou plugin";
-"关联功能或插件（@）" = "Associar recurso ou plugin (@)";

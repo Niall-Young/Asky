@@ -424,6 +424,12 @@ final class AgentModel {
         quoteFocusRevision += 1
     }
 
+    func insertCapabilityMention() {
+        refreshInstalledAIPlugins()
+        pendingTextInsertions.append(ComposerPlainTextInsertion(text: "@"))
+        quoteFocusRevision += 1
+    }
+
     func consumeTextInsertions(_ ids: [UUID]) {
         let set = Set(ids)
         pendingTextInsertions.removeAll { set.contains($0.id) }

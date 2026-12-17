@@ -620,6 +620,7 @@ struct AgentView: View {
             Composer(model: model,
                      showingReasoningMenu: $showingReasoningMenu,
                      hideReasoningTrigger: showingReasoningMenu || reasoningOverlayMounted,
+                     spaceBelow: isEmptyConversation ? emptyComposerBottomOffset : 0,
                      compactState: composerCompact)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                     guard !composerCompact.isCompact else { return }
@@ -4616,6 +4617,7 @@ private struct Composer: View {
     @Bindable var model: AgentModel
     @Binding var showingReasoningMenu: Bool
     var hideReasoningTrigger: Bool = false
+    let spaceBelow: CGFloat
     let compactState: ComposerCompactState
     @State private var importing = false
     @State private var pendingImportTask: Task<Void, Never>?
@@ -4631,7 +4633,8 @@ private struct Composer: View {
     @State private var quoteDismissTask: Task<Void, Never>?
     @State private var mentionSelectionIndex = 0
     @State private var dismissedMentionQuery: String?
-    @State private var showingManualMentionMenu = false
+    @State private var editorSelection = NSRange(location: 0, length: 0)
+    @State private var explicitMentionStart: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
@@ -4645,30 +4648,22 @@ private struct Composer: View {
     private var showsCardsSlot: Bool { !isCompact && (hasCards || !cachedQuotes.isEmpty) }
     private var isExpandedLayout: Bool { !isCompact && (isMultiline || showsCardsSlot) }
 
-    private var activeMentionMatch: ComposerMentionMatch? {
+    private var mentionMatch: ComposerMentionMatch? {
         guard !hasMarkedText else { return nil }
-        guard let match = ComposerMentionMatch.detect(in: model.draft) else { return nil }
-        if dismissedMentionQuery == match.query { return nil }
-        return match
+        return ComposerMentionMatch.detect(in: model.draft, selection: editorSelection, explicitStart: explicitMentionStart)
     }
 
     private var filteredMentionOptions: [AgentCapabilityOption] {
-        let all = model.availableCapabilityOptions
-        if let match = activeMentionMatch {
-            return all.filter { $0.matches(query: match.query) }
-        }
-        if showingManualMentionMenu {
-            return all
-        }
-        return []
+        guard !isCompact, let match = mentionMatch, dismissedMentionQuery != match.query else { return [] }
+        return model.availableCapabilityOptions.filter { $0.matches(query: match.query) }
     }
 
-    private var isMentionMenuPresented: Bool {
-        !isCompact && !filteredMentionOptions.isEmpty && (activeMentionMatch != nil || showingManualMentionMenu)
+    private var singleLineLeadingInset: CGFloat {
+        AgentLayout.composerToolbarInset + AgentLayout.composerButtonSize
     }
 
     private var singleLineAvailableWidth: CGFloat {
-        let leading = AgentLayout.composerToolbarInset + AgentLayout.composerButtonSize * 2 + 6
+        let leading = singleLineLeadingInset
         let trailing = AgentLayout.composerToolbarInset + trailingControlsWidth
         let editorHorizontalInset: CGFloat = 16
         return max(80, composerWidth - leading - trailing - editorHorizontalInset)
@@ -4715,15 +4710,15 @@ private struct Composer: View {
     var body: some View {
         glassShell
             .overlay(alignment: .topLeading) {
-                if isMentionMenuPresented {
+                let options = filteredMentionOptions
+                if !options.isEmpty {
+                    let menuHeight = ComposerCapabilityMentionMenu.height(for: options.count)
                     ComposerCapabilityMentionMenu(
-                        options: filteredMentionOptions,
-                        selectedIndex: min(mentionSelectionIndex, max(0, filteredMentionOptions.count - 1)),
-                        onSelect: { option in
-                            selectCapabilityOption(option)
-                        }
+                        options: options,
+                        selectedIndex: $mentionSelectionIndex,
+                        onSelect: selectCapabilityOption
                     )
-                    .offset(y: -(CGFloat(min(filteredMentionOptions.count, 6)) * 42 + 20))
+                    .offset(y: spaceBelow >= menuHeight + 8 ? targetHeight + 8 : -menuHeight - 8)
                     .transition(.opacity)
                 }
             }
@@ -4747,15 +4742,14 @@ private struct Composer: View {
                 model.refreshInstalledAIPlugins()
                 updateMultilineState()
             }
-            .onChange(of: model.draft) { _, newDraft in
-                if let match = ComposerMentionMatch.detect(in: newDraft) {
-                    if dismissedMentionQuery != nil && dismissedMentionQuery != match.query {
-                        dismissedMentionQuery = nil
-                    }
-                    showingManualMentionMenu = false
-                    mentionSelectionIndex = 0
-                } else {
-                    dismissedMentionQuery = nil
+            .onChange(of: mentionMatch) { _, match in
+                if dismissedMentionQuery != match?.query { dismissedMentionQuery = nil }
+                mentionSelectionIndex = 0
+            }
+            .onChange(of: model.draft) { _, draft in
+                if let start = explicitMentionStart,
+                   Range(NSRange(location: start, length: 1), in: draft).map({ draft[$0] }) != "@" {
+                    explicitMentionStart = nil
                 }
             }
             .onChange(of: model.capabilityTags) { _, _ in
@@ -4923,6 +4917,7 @@ private struct Composer: View {
                 pendingTextInsertions: model.pendingTextInsertions,
                 consumeTextInsertions: { model.consumeTextInsertions($0) },
                 onTextChanged: { model.syncDraftText($0) },
+                onSelectionChanged: { editorSelection = $0 },
                 onMarkedTextChanged: { hasMarkedText = $0 },
                 onLayoutMetricsChanged: { width, containsNewline in
                     singleLineTextWidth = width
@@ -4945,34 +4940,17 @@ private struct Composer: View {
                 shortcuts: model.shortcutPreferences
             )
             .frame(height: activeEditorHeight)
-            .padding(.leading, isExpandedLayout ? AgentLayout.multilineComposerHorizontalPadding : AgentLayout.composerToolbarInset + AgentLayout.composerButtonSize * 2 + 6)
+            .padding(.leading, isExpandedLayout ? AgentLayout.multilineComposerHorizontalPadding : singleLineLeadingInset)
             .padding(.trailing, isExpandedLayout ? AgentLayout.multilineComposerHorizontalPadding : AgentLayout.composerToolbarInset + trailingControlsWidth)
             .padding(.bottom, isExpandedLayout ? AgentLayout.multilineComposerEditorBottomPadding : AgentLayout.composerToolbarInset)
 
             HStack(spacing: 6) {
-                Button {
-                    triggerFileImport()
-                } label: {
-                    Image(mingCute: "plus", size: 14)
-                        .frame(width: AgentLayout.composerButtonSize, height: AgentLayout.composerButtonSize)
-                }
-                .buttonStyle(AgentIconButtonStyle())
-                .accessibilityLabel(NSLocalizedString("选择文件或图片", comment: ""))
-
-                Button {
-                    compactState.expand()
-                    model.refreshInstalledAIPlugins()
-                    mentionSelectionIndex = 0
-                    showingManualMentionMenu.toggle()
-                    editorFocused = true
-                } label: {
-                    Text("@")
-                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                        .frame(width: AgentLayout.composerButtonSize, height: AgentLayout.composerButtonSize)
-                }
-                .buttonStyle(AgentIconButtonStyle())
-                .accessibilityLabel(NSLocalizedString("关联功能或插件", comment: ""))
-                .help(NSLocalizedString("关联功能或插件（@）", comment: ""))
+                SettingsMoreMenu(items: [
+                    .action(NSLocalizedString("上传文件", comment: ""), triggerFileImport),
+                    .action(NSLocalizedString("选择功能", comment: ""), insertCapabilityMention)
+                ], triggerIcon: Image(nsImage: MingCute.image("plus", size: 14, canvas: AgentLayout.composerButtonSize)),
+                   triggerIdentifier: "composer-add-menu")
+                .accessibilityLabel(NSLocalizedString("添加", comment: ""))
 
                 Spacer(minLength: 0)
 
@@ -5046,9 +5024,17 @@ private struct Composer: View {
         }
     }
 
+    private func insertCapabilityMention() {
+        compactState.expand()
+        dismissedMentionQuery = nil
+        explicitMentionStart = editorSelection.location
+        mentionSelectionIndex = 0
+        model.insertCapabilityMention()
+    }
+
     private func selectCapabilityOption(_ option: AgentCapabilityOption) {
-        let match = activeMentionMatch
-        showingManualMentionMenu = false
+        guard let match = mentionMatch else { return }
+        explicitMentionStart = nil
         dismissedMentionQuery = nil
         mentionSelectionIndex = 0
         withAnimation(ComposerCardMotion.heightAnimation(reduceMotion: reduceMotion)) {
@@ -5058,7 +5044,6 @@ private struct Composer: View {
     }
 
     private func handleMentionKeyEvent(_ event: NSEvent) -> Bool {
-        guard isMentionMenuPresented else { return false }
         let options = filteredMentionOptions
         guard !options.isEmpty else { return false }
         switch event.keyCode {
@@ -5073,10 +5058,7 @@ private struct Composer: View {
             selectCapabilityOption(options[idx])
             return true
         case 53: // Escape
-            if let match = activeMentionMatch {
-                dismissedMentionQuery = match.query
-            }
-            showingManualMentionMenu = false
+            dismissedMentionQuery = mentionMatch?.query
             return true
         default:
             return false
