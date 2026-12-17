@@ -249,6 +249,9 @@ extension LauncherModel {
         if Self.isQuicklinkKind(result.target.kind) {
             return quicklink(for: result)?.normalizedKeyword
         }
+        if result.target.kind == "window-room", let id = UUID(uuidString: result.target.identifier) {
+            return app.preferences.windowRoom(id: id)?.keyword
+        }
         if result.target.kind == "window-command",
            let command = WindowTilingCommandID(rawValue: result.target.identifier) {
             let alias = app.preferences.windowCommandAlias(command)
@@ -280,16 +283,16 @@ extension LauncherModel {
         var exactTitleMatches: [SearchResult] = []
         var nameMatches: [SearchResult] = []
         for command in Self.preparedSearchCommands where app.isSearchCommandEnabled(command.id) {
-            // When Window Management is visible in Launcher, its upgraded display-move commands supersede the legacy pair.
-            if windowMgmtInLauncher,
+            let exact = app.commandKeyword(command.id).caseInsensitiveCompare(trimmed) == .orderedSame
+            // Keep explicit display keywords usable even when the plugin owns discovery.
+            if windowMgmtInLauncher, !exact,
                (command.id == "windowPreviousDisplay" && app.preferences.isWindowCommandVisibleInLauncher(.previousDisplay))
                 || (command.id == "windowNextDisplay" && app.preferences.isWindowCommandVisibleInLauncher(.nextDisplay)) {
                 continue
             }
-            let exact = app.commandKeyword(command.id).caseInsensitiveCompare(trimmed) == .orderedSame
             let snippetCommand = SnippetCommand(rawValue: command.id)
             let isCategory = snippetCommand != nil || LauncherFilter(commandID: command.id) != nil
-                || ["clipboard", "bookmark", "tabs", "link", "colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
+                || ["newChat", "clipboard", "bookmark", "tabs", "link", "colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
             var exactTitle = false
             var categoryName = false
             if isCategory && !trimmed.isEmpty {
@@ -378,6 +381,10 @@ extension LauncherModel {
     func executeSearchCommand(_ r: SearchResult) {
         guard AppModel.searchCommands.contains(where: { $0.0 == r.target.identifier }),
               app.isSearchCommandEnabled(r.target.identifier) else { return }
+        if r.target.identifier == "newChat" {
+            onOpenNewChat?()
+            return
+        }
         if r.target.identifier == SnippetCommand.create.rawValue {
             editSnippet(nil, text: snippetPasteTarget.selectedText())
             return

@@ -17,6 +17,9 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var useNumberGroupingSeparator = false
     // Absent in older selective backups and until the first search shortcut is assigned.
     var searchCommandHotKeys: [String: LauncherActionShortcut]?
+    var terminalHotKey: LauncherActionShortcut?
+    var systemActionHotKeys: [String: LauncherActionShortcut]?
+    var quicklinkHotKeys: [String: LauncherActionShortcut]?
     var calculationHotKeys: [String: LauncherActionShortcut] = [:]
     var brandColor = BrandColor.purple.rawValue
     var agentAvatar = AgentAvatar.defaultPreset.rawValue
@@ -189,6 +192,9 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         let savedTimeZone = try c.decodeIfPresent(String.self, forKey: .defaultTimeZoneIdentifier)
         defaultTimeZoneIdentifier = savedTimeZone.map(TimeZonePresentation.normalizedIdentifier) ?? d.defaultTimeZoneIdentifier
         searchCommandHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .searchCommandHotKeys)
+        terminalHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .terminalHotKey)
+        systemActionHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .systemActionHotKeys)
+        quicklinkHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .quicklinkHotKeys)
         calculationHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .calculationHotKeys) ?? [:]
         useNumberGroupingSeparator = try c.decodeIfPresent(Bool.self, forKey: .useNumberGroupingSeparator) ?? d.useNumberGroupingSeparator
         brandColor = try c.decodeIfPresent(String.self, forKey: .brandColor) ?? d.brandColor
@@ -363,6 +369,7 @@ struct LauncherAlias: Codable, Equatable, Identifiable, Sendable {
     var alias: String
     var kind: String
     var target: String
+    var hotKey: LauncherActionShortcut?
 }
 
 /// One credential read per account per app session; concurrent users share the read.

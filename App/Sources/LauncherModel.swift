@@ -193,6 +193,7 @@ final class LauncherModel {
     var onHide: () -> Void = {}
     var onPreviewFile: (PreviewFile) -> Void = { _ in }
     var onAskAI: (String) -> Void = { _ in }
+    var onOpenNewChat: (() -> Void)?
     var onAskAIHandoff: ((AgentDraftHandoff) -> Void)?
     var onEnterClipboard: (String) -> Void = { _ in }
     var onLeaveClipboard: () -> Void = {}
@@ -835,6 +836,7 @@ final class LauncherModel {
             ask.title = L10n.format("询问 AI：%@", query)
             merged.append(ask)
         } else if hasScope, !isAIScope, filter != .snippets, merged.isEmpty, !isSearching,
+                  quicklinkScope == nil || status == nil,
                   currentAICapabilityTag(includingSelection: false) != nil,
                   !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -853,7 +855,7 @@ final class LauncherModel {
             switch result.target.kind {
             case "keyword-match", "quicklink-keyword-match", "launcher-alias": return true
             case "snippet", "quick-action": return self.filter == .all && result.score >= 1000
-            case "system-action":
+            case "system-action", "window-room":
                 return self.keyword(for: result)?.caseInsensitiveCompare(self.query.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
             default: return false
             }

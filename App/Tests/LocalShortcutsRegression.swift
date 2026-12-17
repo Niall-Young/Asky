@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import DirectActions
 import SwiftUI
 import LocalStore
 import ToolService
@@ -199,21 +200,61 @@ enum LocalShortcutsRegression {
         var registrations = [PanelCommand]()
         app.onPanelHotKeyChange = { panel, _, _ in registrations.append(panel); return true }
         precondition(app.preferences.searchCommandHotKeys == nil)
-        for (index, panel) in PanelCommand.searches.enumerated() {
-            let code = UInt32([kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4][index])
+        let ids = AppModel.searchCommands.map { $0.0 } + KeywordCommand.builtIn.map(\.keyword)
+        let bindings = PanelCommand.launcherCommands.map(\.id) + GlobalHotKeySlot.allCases.compactMap(\.commandID) + ["menuItems"]
+        precondition(ids.sorted() == bindings.sorted() && Set(ids).count == ids.count)
+        precondition(GlobalHotKeySlot.launcher.commandID == nil && !ids.contains("launcher"))
+        precondition(GlobalHotKeySlot.agent.commandID == "newChat")
+        app.preferences.disabledBuiltInCommands = []
+        for (index, panel) in PanelCommand.keywordCommands.enumerated() {
+            let code = UInt32(index)
             let label = "⌃⌥⇧ \(index + 1)"
             precondition(coordinator.applyPanelHotKey(panel, code: code, modifiers: modifiers, label: label) == .accepted)
             precondition(panel.hotKey(in: app.preferences)?.label == label)
             precondition(coordinator.conflictMessage(for: .panel(panel), code: code, modifiers: modifiers) == nil)
             guard case .rejected = coordinator.applyPanelHotKey(.calculator, code: code, modifiers: modifiers, label: label)
             else { preconditionFailure("Search shortcut must block a duplicate shortcut") }
-            let matches = SettingsSearchIndex.search(label, app: app).filter { $0.id == "cmd-search-" + panel.id }
+            let prefix = PanelCommand.websites.contains(panel) ? "cmd-builtin-" : "cmd-search-"
+            let matches = SettingsSearchIndex.search(label, app: app).filter { $0.id == prefix + panel.id }
             precondition(matches.count == 1 && matches[0].destination == app.searchCommandDestination(panel.id))
         }
-        precondition(registrations == PanelCommand.searches && app.preferences.calculationHotKeys.isEmpty)
+        precondition(registrations == PanelCommand.keywordCommands && app.preferences.calculationHotKeys.isEmpty)
+        let ai = PanelCommand.standalone.first { $0.id == "ai" }!
+        let previous = ai.hotKey(in: app.preferences)
+        _ = try app.commandCoordinator.saveLauncherKeyword("ask", for: ai.id).get()
+        precondition(ai.hotKey(in: app.preferences) == previous)
+        let model = LauncherModel(app: app, searchProviders: [])
+        model.setFilter(.all, query: app.commandKeyword(ai.id) + " ")
+        precondition(model.isAIScope && model.inputText.isEmpty)
+        var opened = false
+        model.onOpenNewChat = { opened = true }
+        let chat = model.matchSearchCommands(for: "newchat", pinyinQuery: nil).first!
+        model.executeSearchCommand(chat)
+        precondition(opened)
+        app.preferences.disabledSearchCommands.insert(ai.id)
+        precondition(!ai.isAvailable(in: app) && ai.hotKey(in: app.preferences) == previous)
+        app.preferences.disabledSearchCommands.remove(ai.id)
+        precondition(ai.isAvailable(in: app))
+        let link = Quicklink(name: "Docs", template: "https://example.org/{query}", keyword: "docs")
+        let alias = LauncherAlias(alias: "daily", kind: "shortcut", target: "Daily")
+        app.preferences.quicklinks = [link]
+        app.preferences.aliases = [alias]
+        let others: [PanelCommand] = [.terminal, .quicklink(link.id), .shortcutAlias(alias.id), .systemAction(.darkMode)]
+        for (index, panel) in others.enumerated() {
+            let code = UInt32(35 + index)
+            precondition(coordinator.applyPanelHotKey(panel, code: code, modifiers: modifiers, label: "Test \(index)") == .accepted)
+            precondition(PanelCommand.bindings(in: app.preferences).contains(panel))
+            precondition(ShortcutCoordinator.conflictingTitle(in: app.preferences, for: .menuSearch,
+                                                              code: code, modifiers: modifiers) != nil)
+        }
         let restored = try AppModel(root: root)
         precondition(restored.preferences.searchCommandHotKeys == app.preferences.searchCommandHotKeys)
-        for panel in PanelCommand.searches { coordinator.clearPanelHotKey(panel) }
+        for panel in PanelCommand.keywordCommands + others {
+            precondition(panel.hotKey(in: restored.preferences) == panel.hotKey(in: app.preferences))
+            coordinator.clearPanelHotKey(panel)
+            precondition(panel.hotKey(in: app.preferences) == nil)
+        }
+        precondition(app.commandKeyword("ai") == "ask")
         precondition(app.preferences.searchCommandHotKeys == nil)
     }
 

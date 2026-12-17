@@ -49,6 +49,7 @@ struct CommandsAndAliasesSettingsView: View {
             let localized = loc($0.1)
             return term.isEmpty
                 || app.commandKeyword($0.0).localizedStandardContains(term)
+                || CommandShortcut.launcher(app, commandID: $0.0).label.localizedStandardContains(term)
                 || $0.0.localizedStandardContains(term)
                 || $0.1.localizedStandardContains(term)
                 || localized.localizedStandardContains(term)
@@ -63,6 +64,7 @@ struct CommandsAndAliasesSettingsView: View {
             let localized = loc($0.name)
             return term.isEmpty
                 || app.commandKeyword($0.keyword).localizedStandardContains(term)
+                || app.preferences.searchCommandHotKeys?[$0.keyword]?.label.localizedStandardContains(term) == true
                 || $0.keyword.localizedStandardContains(term)
                 || $0.name.localizedStandardContains(term)
                 || localized.localizedStandardContains(term)
@@ -79,6 +81,7 @@ struct CommandsAndAliasesSettingsView: View {
             let displayName = AliasDraft.displayName(kind: item.kind, target: item.target)
             return displayName.localizedStandardContains(term)
                 || item.alias.localizedStandardContains(term)
+                || aliasShortcutLabel(item).localizedStandardContains(term)
                 || PinyinMatcher.matches(term, in: displayName)
                 || PinyinMatcher.matches(term, in: item.alias)
         }
@@ -89,15 +92,21 @@ struct CommandsAndAliasesSettingsView: View {
         guard !term.isEmpty else { return app.preferences.quicklinks }
         return app.preferences.quicklinks.filter { item in
             item.name.localizedStandardContains(term)
+                || app.preferences.quicklinkHotKeys?[item.id.uuidString]?.label.localizedStandardContains(term) == true
                 || item.template.localizedStandardContains(term)
                 || (item.normalizedKeyword?.localizedStandardContains(term) ?? false)
                 || PinyinMatcher.matches(term, in: item.name)
         }
     }
 
+    private func aliasShortcutLabel(_ item: LauncherAlias) -> String {
+        (item.kind == "app" ? app.preferences.applicationHotKey(forPath: item.target) : item.hotKey)?.label ?? ""
+    }
+
     private var filteredApplicationHotKeys: [(path: String, shortcut: LauncherActionShortcut)] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let sorted = app.preferences.applicationHotKeys
+            .filter { !app.preferences.hasApplicationAlias(forPath: $0.key) }
             .map { (path: $0.key, shortcut: $0.value) }
             .sorted {
                 let lhs = AliasDraft.displayName(kind: "app", target: $0.path)
@@ -302,7 +311,8 @@ struct CommandsAndAliasesSettingsView: View {
                         .foregroundStyle(ThemeColor.kTextSubtle)
                 }
                 ForEach(items) { item in
-                    SettingsCommandRow(title: item.name, actions: quicklinkActions(item)) {
+                    let shortcut = CommandShortcut(app: app, panel: .quicklink(item.id))
+                    SettingsCommandRow(title: item.name, actions: quicklinkActions(item, shortcut: shortcut)) {
                         QuicklinkRowIcon(quicklink: item)
                         VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
                             Text(item.name)
@@ -316,13 +326,26 @@ struct CommandsAndAliasesSettingsView: View {
                                 .help(item.template)
                         }
                     } controls: {
-                        if let keyword = item.normalizedKeyword {
-                            AliasChip(text: keyword)
+                        SettingsKeywordField(
+                            placeholder: loc("关键词"), accessibilityLabel: item.name + " " + loc("关键词"),
+                            identifier: "quicklink-keyword-" + item.id.uuidString, initialValue: item.normalizedKeyword ?? "",
+                            width: SettingsMetrics.keywordInputWidth, focus: $focusedCommand, focusValue: item.id.uuidString
+                        ) { raw in
+                            let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if let problem = app.commandCoordinator.quicklinkKeywordProblem(value, excludingQuicklinkID: item.id) {
+                                return .failure(.invalid(problem))
+                            }
+                            if let index = app.preferences.quicklinks.firstIndex(where: { $0.id == item.id }) {
+                                app.preferences.quicklinks[index].keyword = value.isEmpty ? nil : value
+                            }
+                            return .success(value)
                         }
+                        shortcut.recorder(app)
                     }
                     .onTapGesture(count: 2) { quicklinkEditor = QuicklinkDraft(item) }
                     .commandLinkMenu(app, url: item.canOpenFromCommandLink ? AskyCommandLink(.quicklink, item.id.uuidString).url : nil)
                     .settingsHighlightTarget("quicklink-\(item.id.uuidString)", router: app.settingsRouter)
+                    shortcut.errorMessage
                 }
                 if !isSearching {
                     HStack {
@@ -339,11 +362,13 @@ struct CommandsAndAliasesSettingsView: View {
         }
     }
 
-    private func quicklinkActions(_ item: Quicklink) -> [SettingsMoreMenuItem] {
+    private func quicklinkActions(_ item: Quicklink, shortcut: CommandShortcut) -> [SettingsMoreMenuItem] {
         [
             .action(loc("编辑"), icon: "edit-3") { quicklinkEditor = QuicklinkDraft(item) },
+            shortcut.menuItem,
             .divider,
             .action(loc("删除"), icon: "trash", destructive: true) {
+                shortcut.clear?()
                 app.preferences.quicklinks.removeAll { $0.id == item.id }
                 app.settingsToast.showSuccess(loc("已删除"))
             },
@@ -365,12 +390,22 @@ struct CommandsAndAliasesSettingsView: View {
                         Text(AliasDraft.displayName(kind: item.kind, target: item.target))
                             .lineLimit(1)
                     } controls: {
-                        AliasChip(text: item.alias)
+                        aliasField(item, target: item.target)
+                        if kind == .app {
+                            applicationRecorder(path: item.target)
+                        } else {
+                            CommandShortcut(app: app, panel: .shortcutAlias(item.id)).recorder(app)
+                        }
                     }
                     .compactCommandRow()
                     .onTapGesture(count: 2) { editor = AliasDraft(item) }
                     .commandLinkMenu(app, url: item.kind == "shortcut" ? AskyCommandLink(.shortcut, item.target).url : nil)
                     .settingsHighlightTarget("alias-" + item.id.uuidString, router: app.settingsRouter)
+                    if kind == .shortcut {
+                        CommandShortcut(app: app, panel: .shortcutAlias(item.id)).errorMessage
+                    } else if let error = app.applicationHotKeyErrors[item.target] {
+                        Text(error).font(.system(size: SettingsMetrics.errorTextSize)).foregroundStyle(ThemeColor.kTextNegative)
+                    }
                 }
                 if !isSearching {
                     HStack {
@@ -395,7 +430,7 @@ struct CommandsAndAliasesSettingsView: View {
         let items = filteredApplicationHotKeys
         if !isSearching || !items.isEmpty {
             Section {
-                if items.isEmpty {
+                if items.isEmpty && app.preferences.applicationHotKeys.isEmpty {
                     Text(cmdLoc("暂无应用快捷键"))
                         .foregroundStyle(ThemeColor.kTextSubtle)
                 }
@@ -414,31 +449,8 @@ struct CommandsAndAliasesSettingsView: View {
                             }
                         }
                     } controls: {
-                        HotKeyRecorder(
-                            label: item.shortcut.label,
-                            allowsPlainKey: false,
-                            onClear: {
-                                app.preferences.setApplicationHotKey(nil, forPath: item.path)
-                            },
-                            onRecordingChange: { app.onHotKeyRecordingChange?($0) }
-                        ) { code, modifiers, label in
-                            if let message = app.shortcutCoordinator.conflictMessage(
-                                for: .applicationHotKey(item.path),
-                                code: code,
-                                modifiers: modifiers
-                            ) {
-                                return .rejected(message)
-                            }
-                            guard app.onHotKeyProbe?(code, modifiers) != false else {
-                                return .rejected(loc("组合键已被占用，请换一个"))
-                            }
-                            app.preferences.setApplicationHotKey(
-                                LauncherActionShortcut(code: code, modifiers: modifiers, label: label),
-                                forPath: item.path
-                            )
-                            return .accepted
-                        }
-                        .help(app.applicationHotKeyErrors[item.path] ?? loc("快捷键"))
+                        aliasField(nil, target: item.path)
+                        applicationRecorder(path: item.path)
                     }
                     .compactCommandRow()
                     .onTapGesture(count: 2) {
@@ -457,6 +469,57 @@ struct CommandsAndAliasesSettingsView: View {
                 Text(cmdLoc("应用快捷键"))
             }
         }
+    }
+
+    private func aliasField(_ item: LauncherAlias?, target: String) -> some View {
+        let id = item?.id.uuidString ?? target
+        let name = AliasDraft.displayName(kind: item?.kind ?? "app", target: target)
+        return SettingsKeywordField(
+            placeholder: loc("别名"), accessibilityLabel: name + " " + loc("别名"),
+            identifier: "alias-keyword-" + id, initialValue: item?.alias ?? "",
+            width: SettingsMetrics.keywordInputWidth, focus: $focusedCommand, focusValue: id
+        ) { raw in
+            let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !value.isEmpty else { return .success(item?.alias ?? "") }
+            let aliasID = item?.id ?? UUID()
+            if let problem = app.commandCoordinator.aliasProblem(value, excludingAliasID: aliasID) {
+                return .failure(.invalid(problem))
+            }
+            if let index = app.preferences.aliases.firstIndex(where: { $0.id == aliasID }) {
+                app.preferences.aliases[index].alias = value
+            } else if item == nil && !app.preferences.hasApplicationAlias(forPath: target) {
+                app.preferences.aliases.append(LauncherAlias(id: aliasID, alias: value, kind: "app", target: target))
+            }
+            return .success(value)
+        }
+    }
+
+    private func applicationRecorder(path: String) -> some View {
+        HotKeyRecorder(
+            label: app.preferences.applicationHotKey(forPath: path)?.label ?? "",
+            allowsPlainKey: false,
+            onClear: {
+                app.preferences.setApplicationHotKey(nil, forPath: path)
+            },
+            onRecordingChange: { app.onHotKeyRecordingChange?($0) }
+        ) { code, modifiers, label in
+            if let message = app.shortcutCoordinator.conflictMessage(
+                for: .applicationHotKey(path),
+                code: code,
+                modifiers: modifiers
+            ) {
+                return .rejected(message)
+            }
+            guard app.onHotKeyProbe?(code, modifiers) != false else {
+                return .rejected(loc("组合键已被占用，请换一个"))
+            }
+            app.preferences.setApplicationHotKey(
+                LauncherActionShortcut(code: code, modifiers: modifiers, label: label),
+                forPath: path
+            )
+            return .accepted
+        }
+        .help(app.applicationHotKeyErrors[path] ?? loc("快捷键"))
     }
 
     private func appHotKeyActions(path: String, shortcut: LauncherActionShortcut) -> [SettingsMoreMenuItem] {
@@ -504,6 +567,10 @@ struct CommandsAndAliasesSettingsView: View {
     private func aliasActions(_ item: LauncherAlias) -> [SettingsMoreMenuItem] {
         [
             .action(loc("编辑"), icon: "edit-3") { editor = AliasDraft(item) },
+            .action(L10n.text("清除快捷键", table: .windowManagement), icon: "xmark", disabled: aliasShortcutLabel(item).isEmpty) {
+                if item.kind == "app" { app.preferences.setApplicationHotKey(nil, forPath: item.target) }
+                else { app.shortcutCoordinator.clearPanelHotKey(.shortcutAlias(item.id)) }
+            },
             .divider,
             .action(loc("删除"), icon: "trash", destructive: true) {
                 app.preferences.aliases.removeAll { $0.id == item.id }
@@ -678,19 +745,6 @@ private struct AliasTargetIcon: View {
     }
 }
 
-private struct AliasChip: View {
-    let text: String
-    @Environment(\.colorScheme) private var scheme
-    var body: some View {
-        Text(text)
-            .font(.system(size: 13.5, design: .monospaced))
-            .lineLimit(1)
-            .frame(minWidth: SettingsMetrics.keywordInputWidth - 16, alignment: .leading)
-            .settingsInputSurface(scheme: scheme, focused: false, horizontalPadding: 8)
-            .help(text)
-    }
-}
-
 private struct AliasEditor: View {
     @Bindable var app: AppModel
     @State var draft: AliasDraft
@@ -823,7 +877,9 @@ private struct AliasEditor: View {
         guard canSave else { return }
         let item = LauncherAlias(id: draft.id, alias: trimmedAlias, kind: draft.kind, target: draft.target)
         if let index = app.preferences.aliases.firstIndex(where: { $0.id == item.id }) {
-            app.preferences.aliases[index] = item
+            var updated = item
+            updated.hotKey = app.preferences.aliases[index].hotKey
+            app.preferences.aliases[index] = updated
         } else {
             app.preferences.aliases.append(item)
         }
@@ -1106,6 +1162,7 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
         let launcherCrumb = SettingsSidebarGroup.launcher.title
         let featureCrumb = SettingsSidebarGroup.features.title
         switch id {
+        case "newChat": return (SettingsTab.agent.title, SettingsTab.agent.iconAsset)
         case "clipboard":
             return ("\(featureCrumb) › \(SettingsTab.clipboard.title)", SettingsTab.clipboard.iconAsset)
         case "files":
@@ -1142,7 +1199,7 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
             let presentation = searchCommandPresentation(item.0, app: app)
             var keywords = [item.0, item.1, item.2, keyword]
             if item.0 == "calculatorHistory" { keywords += LauncherModel.legacyHistoryTitles }
-            if let panel = (PanelCommand.snippetCommands + PanelCommand.searches).first(where: { $0.id == item.0 }) {
+            if let panel = (PanelCommand.snippetCommands + PanelCommand.searches + PanelCommand.standalone).first(where: { $0.id == item.0 }) {
                 keywords += [panel.localizedTitle, "快捷键", "hotkey", "shortcut"]
                 if let shortcut = panel.hotKey(in: app.preferences) { keywords.append(shortcut.label) }
             }
@@ -1162,7 +1219,7 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
                 title: L10n.text(cmd.name),
                 breadcrumb: "\(crumb) › \(CommandsAndAliasesTab.builtIn.title)",
                 iconAsset: SettingsTab.builtIn.iconAsset,
-                keywords: [cmd.keyword, cmd.name, keyword],
+                keywords: [cmd.keyword, cmd.name, keyword, "快捷键", "hotkey", "shortcut", app.preferences.searchCommandHotKeys?[cmd.keyword]?.label ?? ""],
                 destination: .commands(tab: .builtIn, editCommandID: cmd.keyword)
             ))
         }
@@ -1180,7 +1237,7 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
                 title: quicklink.normalizedKeyword.map { "\(quicklink.name) (\($0))" } ?? quicklink.name,
                 breadcrumb: "\(crumb) › \(CommandsAndAliasesTab.quicklinks.title)",
                 iconAsset: SettingsTab.quicklinks.iconAsset,
-                keywords: [quicklink.name, quicklink.normalizedKeyword ?? "", quicklink.template, "quicklink", "快速链接"].filter { !$0.isEmpty },
+                keywords: [quicklink.name, quicklink.normalizedKeyword ?? "", app.preferences.quicklinkHotKeys?[quicklink.id.uuidString]?.label ?? "", quicklink.template, "quicklink", "快速链接"].filter { !$0.isEmpty },
                 destination: .commands(tab: .quicklinks, editQuicklinkID: quicklink.id)
             ))
         }
@@ -1194,7 +1251,8 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
                 title: "\(display) (\(alias.alias))",
                 breadcrumb: "\(crumb) › \(tab.title)",
                 iconAsset: tab.sidebarTab.iconAsset,
-                keywords: [display, alias.alias, alias.kind],
+                keywords: [display, alias.alias, alias.kind, alias.kind == "app"
+                           ? app.preferences.applicationHotKey(forPath: alias.target)?.label ?? "" : alias.hotKey?.label ?? ""],
                 destination: .commands(tab: tab, highlightID: "alias-" + alias.id.uuidString)
             ))
         }

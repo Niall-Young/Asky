@@ -24,6 +24,8 @@ struct WindowRoomsSubpage: View {
         guard !term.isEmpty else { return app.preferences.windowRooms }
         return app.preferences.windowRooms.filter { room in
             room.name.localizedStandardContains(term)
+                || room.keyword?.localizedStandardContains(term) == true
+                || room.hotKey?.label.localizedStandardContains(term) == true
                 || PinyinMatcher.matches(term, in: room.name)
                 || room.uniqueApplicationNames.contains { $0.localizedStandardContains(term) }
         }
@@ -149,6 +151,7 @@ private struct WindowRoomSettingsRow: View {
     let onEdit: () -> Void
     let onDelete: () -> Void
 
+    @FocusState private var keywordFocus: UUID?
     private var registrationError: String? { app.windowRoomHotKeyErrors[room.id] }
 
     private var subtitleText: String {
@@ -186,6 +189,13 @@ private struct WindowRoomSettingsRow: View {
             } controls: {
                 SettingsButton(NSLocalizedString("恢复", comment: ""), action: onRestore)
                     .disabled(!enabled || room.items.isEmpty)
+                SettingsKeywordField(
+                    placeholder: L10n.text("关键词"), accessibilityLabel: room.name + " " + L10n.text("关键词"),
+                    identifier: "room-keyword-" + room.id.uuidString, initialValue: room.keyword ?? "",
+                    width: SettingsMetrics.keywordInputWidth, focus: $keywordFocus, focusValue: room.id
+                ) { value in
+                    app.commandCoordinator.saveWindowRoomKeyword(value, for: room.id)
+                }
                 HotKeyRecorder(
                     label: room.hotKey?.label ?? "",
                     allowsPlainKey: false,
@@ -853,6 +863,7 @@ struct WindowRoomEditorDialog: View {
             items: items,
             autoLaunchMissingApps: autoLaunchMissingApps,
             hideOtherWindows: hideOtherWindows,
+            keyword: initial?.keyword,
             hotKey: hotKey
         )
         onSave(room)

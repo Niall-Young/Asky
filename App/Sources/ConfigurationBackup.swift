@@ -262,12 +262,13 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
         case .commands:
             ["aliases", "applicationHotKeys", "hiddenApplicationPaths", "commandKeywords", "searchCommandHotKeys",
              "disabledBuiltInCommands", "disabledSearchCommands",
-             "systemActionsEnabled", "disabledSystemActions", "systemActionAliases", "systemActionsHotKey"]
+             "systemActionsEnabled", "disabledSystemActions", "systemActionAliases", "systemActionsHotKey", "systemActionHotKeys"]
         case .windows:
             ["windowManagementEnabled", "windowManagementShowInLauncher", "windowGap", "windowCycleMode",
              "windowWrapsDisplays", "windowKeepsProportions", "windowCommandHotKeys", "disabledWindowCommands",
              "windowCommandAliases", "windowRooms", "windowManagementHotKey"]
-        case .quicklinks: ["quicklinks"]
+        case .quicklinks: ["quicklinks", "quicklinkHotKeys"]
+        case .terminal: ["terminalHotKey"]
         case .snippets: ["snippetHotKeys", "snippetAutoExpandEnabled", "snippetsHotKey", "snippetCreateHotKey", "snippetManageHotKey"]
         case .clipboard: []
         case .search: ["folderBackspaceBehavior", "showFilesInRootSearch"]
@@ -618,15 +619,34 @@ enum ConfigurationBackupCodec {
         try validateShortString(preferences.agentHotKeyLabel, field: "preferences.agentHotKeyLabel", allowEmpty: false)
         try validateShortString(preferences.revealInFinderHotKey.label, field: "preferences.revealInFinderHotKey.label", allowEmpty: false)
         try validateShortString(preferences.copyPathHotKey.label, field: "preferences.copyPathHotKey.label", allowEmpty: false)
-        for (id, shortcut) in preferences.searchCommandHotKeys ?? [:] {
-            guard PanelCommand.searches.contains(where: { $0.id == id }) else {
-                throw ConfigurationBackupError.invalidValue("preferences.searchCommandHotKeys.key")
-            }
+        func validateCommandShortcut(_ shortcut: LauncherActionShortcut, _ field: String) throws {
             guard (shortcut.code <= 127 && !shortcut.modifierFlags.isEmpty)
                     || DoubleTapModifier(keyCode: shortcut.code, modifiers: shortcut.modifiers) != nil else {
-                throw ConfigurationBackupError.invalidValue("preferences.searchCommandHotKeys.shortcut")
+                throw ConfigurationBackupError.invalidValue(field + ".shortcut")
             }
-            try validateShortString(shortcut.label, field: "preferences.searchCommandHotKeys.label", allowEmpty: false)
+            try validateShortString(shortcut.label, field: field + ".label", allowEmpty: false)
+        }
+        for (id, shortcut) in preferences.searchCommandHotKeys ?? [:] {
+            guard PanelCommand.keywordCommands.contains(where: { $0.id == id }) else {
+                throw ConfigurationBackupError.invalidValue("preferences.searchCommandHotKeys.key")
+            }
+            try validateCommandShortcut(shortcut, "preferences.searchCommandHotKeys")
+        }
+        if let shortcut = preferences.terminalHotKey {
+            try validateCommandShortcut(shortcut, "preferences.terminalHotKey")
+        }
+        for (id, shortcut) in preferences.systemActionHotKeys ?? [:] {
+            guard SystemActionID(rawValue: id) != nil else {
+                throw ConfigurationBackupError.invalidValue("preferences.systemActionHotKeys.key")
+            }
+            try validateCommandShortcut(shortcut, "preferences.systemActionHotKeys")
+        }
+        let linkIDs = Set(preferences.quicklinks.map { $0.id.uuidString })
+        for (id, shortcut) in preferences.quicklinkHotKeys ?? [:] {
+            guard linkIDs.contains(id) else {
+                throw ConfigurationBackupError.invalidValue("preferences.quicklinkHotKeys.key")
+            }
+            try validateCommandShortcut(shortcut, "preferences.quicklinkHotKeys")
         }
         for (id, shortcut) in preferences.calculationHotKeys {
             try validateShortString(id, field: "preferences.calculationHotKeys.key", allowEmpty: false)
@@ -659,6 +679,10 @@ enum ConfigurationBackupCodec {
 
         try validateCollectionCount(preferences.aliases.count, field: "preferences.aliases")
         for alias in preferences.aliases {
+            if let shortcut = alias.hotKey {
+                guard alias.kind == "shortcut" else { throw ConfigurationBackupError.invalidValue("preferences.aliases.hotKey") }
+                try validateCommandShortcut(shortcut, "preferences.aliases.hotKey")
+            }
             try validateShortString(alias.alias, field: "preferences.aliases.alias", allowEmpty: false)
             try validateShortString(alias.kind, field: "preferences.aliases.kind", allowEmpty: false)
             try validateBoundedSingleLine(alias.target, field: "preferences.aliases.target", maxLength: maxPathLength, allowEmpty: false)
@@ -754,6 +778,9 @@ enum ConfigurationBackupCodec {
 
         try validateCollectionCount(preferences.windowRooms.count, field: "preferences.windowRooms")
         for room in preferences.windowRooms {
+            if let keyword = room.keyword {
+                try validateShortString(keyword, field: "preferences.windowRooms.keyword", allowEmpty: false)
+            }
             try validateShortString(room.name, field: "preferences.windowRooms.name", allowEmpty: false)
             try validateShortString(room.iconSymbol, field: "preferences.windowRooms.iconSymbol", allowEmpty: false)
             if let hotKey = room.hotKey {
@@ -1091,6 +1118,13 @@ enum ConfigurationBackupService {
             targetSettings.notesFolders = mergeUnique(currentSettings.notesFolders, with: targetSettings.notesFolders)
             targetSettings.clipboardExcludedApps = mergeUnique(currentSettings.clipboardExcludedApps, with: targetSettings.clipboardExcludedApps)
 
+            targetPreferences.terminalHotKey = targetPreferences.terminalHotKey ?? currentPreferences.terminalHotKey
+            if let existing = currentPreferences.quicklinkHotKeys {
+                targetPreferences.quicklinkHotKeys = existing.merging(targetPreferences.quicklinkHotKeys ?? [:]) { _, new in new }
+            }
+            if let existing = currentPreferences.systemActionHotKeys {
+                targetPreferences.systemActionHotKeys = existing.merging(targetPreferences.systemActionHotKeys ?? [:]) { _, new in new }
+            }
             if let existing = currentPreferences.searchCommandHotKeys {
                 targetPreferences.searchCommandHotKeys = existing.merging(targetPreferences.searchCommandHotKeys ?? [:]) { _, new in new }
             }

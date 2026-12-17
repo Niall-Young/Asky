@@ -10,7 +10,11 @@ enum LauncherCommandArtworkRegression {
 
     static func main() throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
-        var kinds = AppModel.searchCommands.map { Kind.searchCommand($0.0) }
+        let commands = AppModel.searchCommands.map { Kind.searchCommand($0.0) }
+        let fallbacks = commands.filter { $0.assetName == nil }
+        precondition(fallbacks.map(\.symbol) == ["message"])
+        precondition(fallbacks.allSatisfy { MingCute.hasSymbol($0.symbol) })
+        var kinds = commands.filter { $0.assetName != nil }
         kinds += QuickAction.Preset.allCases.map { Kind.quickAction($0) }
         kinds += [.quickAction(nil), .plugin, .quit, .timeZone, .windowRoom(), .windowRoomCapture, .snippetAsk]
         kinds += SystemActionCatalog.all.map(Kind.systemAction)
@@ -39,6 +43,7 @@ enum LauncherCommandArtworkRegression {
         let custom = Kind.windowRoom("square.grid.2x2")
         precondition(custom.assetName == nil && custom.symbol == "square.grid.2x2")
         kinds.append(custom)
+        kinds += fallbacks
 
         let sources: [(DataSourceID, Kind)] = [
             (.snippets, .snippets), (.quicklinks, .quickLinks), (.windowManagement, .windowManagement),

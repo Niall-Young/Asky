@@ -202,6 +202,7 @@ public struct WindowRoom: Codable, Identifiable, Equatable, Hashable, Sendable {
     public var items: [WindowRoomItem]
     public var autoLaunchMissingApps: Bool
     public var hideOtherWindows: Bool
+    public var keyword: String?
     public var hotKey: WindowShortcutSpec?
 
     public init(
@@ -211,6 +212,7 @@ public struct WindowRoom: Codable, Identifiable, Equatable, Hashable, Sendable {
         items: [WindowRoomItem] = [],
         autoLaunchMissingApps: Bool = true,
         hideOtherWindows: Bool = false,
+        keyword: String? = nil,
         hotKey: WindowShortcutSpec? = nil
     ) {
         self.id = id
@@ -219,12 +221,13 @@ public struct WindowRoom: Codable, Identifiable, Equatable, Hashable, Sendable {
         self.items = items
         self.autoLaunchMissingApps = autoLaunchMissingApps
         self.hideOtherWindows = hideOtherWindows
+        self.keyword = keyword
         self.hotKey = hotKey
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, iconSymbol, items
-        case autoLaunchMissingApps, hideOtherWindows, hotKey
+        case autoLaunchMissingApps, hideOtherWindows, keyword, hotKey
     }
 
     public init(from decoder: Decoder) throws {
@@ -236,6 +239,7 @@ public struct WindowRoom: Codable, Identifiable, Equatable, Hashable, Sendable {
         items = try c.decodeIfPresent([WindowRoomItem].self, forKey: .items) ?? []
         autoLaunchMissingApps = try c.decodeIfPresent(Bool.self, forKey: .autoLaunchMissingApps) ?? true
         hideOtherWindows = try c.decodeIfPresent(Bool.self, forKey: .hideOtherWindows) ?? false
+        keyword = try c.decodeIfPresent(String.self, forKey: .keyword)
         hotKey = try c.decodeIfPresent(WindowShortcutSpec.self, forKey: .hotKey)
     }
 
@@ -451,7 +455,9 @@ public enum WindowRoomMatcher {
             guard !name.isEmpty else { continue }
 
             let score: Int?
-            if name.caseInsensitiveCompare(trimmed) == .orderedSame {
+            if room.keyword?.caseInsensitiveCompare(trimmed) == .orderedSame {
+                score = 120
+            } else if name.caseInsensitiveCompare(trimmed) == .orderedSame {
                 score = 115
             } else if name.localizedStandardContains(trimmed) {
                 score = 100

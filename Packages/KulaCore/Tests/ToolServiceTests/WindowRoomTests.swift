@@ -432,6 +432,14 @@ struct WindowRoomTests {
         #expect(minimal.items[0].display == .primary)
     }
 
+    @Test func roomKeywordSurvivesEditingAndTakesPriorityOverName() throws {
+        let room = WindowRoom(name: "Coding", keyword: "dev")
+        let decoded = try JSONDecoder().decode(WindowRoom.self, from: JSONEncoder().encode(room))
+        let matches = WindowRoomMatcher.match(query: "DEV", in: [WindowRoom(name: "Dev"), decoded])
+        #expect(matches.first?.room.id == room.id)
+        #expect(WindowRoomMatcher.match(query: "de", in: [decoded]).isEmpty)
+    }
+
     @Test func matcherFindsRoomsByExactNamePinyinAndDiscoveryKeywords() {
         let rooms = [
             WindowRoom(name: "Coding", items: []),

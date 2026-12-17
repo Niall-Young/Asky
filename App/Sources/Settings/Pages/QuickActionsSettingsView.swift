@@ -6,6 +6,7 @@ import Translation
 
 struct QuickActionsSettingsView: View {
     @Bindable var app: AppModel
+    @FocusState private var focusedAlias: String?
     @State private var pendingDelete: QuickAction?
     @State private var languages = ["zh-Hans", "zh-Hant", "en", "ja", "ko", "fr", "de", "es", "it", "pt", "ru", "ar"]
 
@@ -121,7 +122,6 @@ struct QuickActionsSettingsView: View {
             LauncherFunctionIcon(kind: .quickAction(item.preset))
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title).lineLimit(1)
-                if !item.alias.isEmpty { Text(item.alias).foregroundStyle(ThemeColor.kTextSubtle).font(.caption).lineLimit(1) }
                 if let error = app.quickActionHotKeyErrors[item.id] {
                     Text(error).foregroundStyle(ThemeColor.kTextNegative).font(.caption)
                 }
@@ -129,6 +129,19 @@ struct QuickActionsSettingsView: View {
         } controls: {
             SettingsChoice(selection: binding.replace, options: [(false, L10n.text("预览")), (true, L10n.text("替换", table: .quickActions))])
                 .disabled(item.preset == .summarize)
+            SettingsKeywordField(
+                placeholder: L10n.text("别名"), accessibilityLabel: item.title + " " + L10n.text("别名"),
+                identifier: "quick-action-alias-" + item.id, initialValue: item.alias,
+                width: SettingsMetrics.keywordInputWidth, focus: $focusedAlias, focusValue: item.id
+            ) { raw in
+                let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard value.count <= 512 else { return .failure(.invalid(L10n.text("输入内容过长", table: .quickActions))) }
+                if !value.isEmpty, let problem = app.commandCoordinator.quickActionAliasProblem(value, excluding: item.id) {
+                    return .failure(.invalid(problem))
+                }
+                binding.alias.wrappedValue = value
+                return .success(value)
+            }
             HotKeyRecorder(label: item.shortcut?.label ?? "", allowsPlainKey: false,
                            onClear: { binding.shortcut.wrappedValue = nil },
                            onRecordingChange: { app.onHotKeyRecordingChange?($0) }) { code, modifiers, label in

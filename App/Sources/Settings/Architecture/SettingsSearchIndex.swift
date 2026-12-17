@@ -147,9 +147,9 @@ enum SettingsSearchIndex {
             keywords: [app.preferences.menuSearchHotKey?.label ?? "", "菜单", "应用菜单", "菜单栏", "menu", "menu search", "hotkey", "shortcut"].filter { !$0.isEmpty },
             destination: .tab(.shortcuts, highlightID: "hotkey-global-menuSearch")
         ))
-        for panel in PanelCommand.allCases {
+        for panel in PanelCommand.tools {
             // These shortcuts are indexed alongside their command keywords.
-            if panel.systemPlugin == .snippets || PanelCommand.searches.contains(panel) { continue }
+            if panel.systemPlugin == .snippets { continue }
             let tab: SettingsTab
             let destination: SettingsDestination
             if case .plugin(let plugin) = panel {

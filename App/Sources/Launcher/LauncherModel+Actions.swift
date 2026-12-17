@@ -155,6 +155,7 @@ extension LauncherModel {
 
     private static func searchCommandActionIcon(for identifier: String) -> String {
         switch identifier {
+        case "newChat": "message"
         case "clipboard": "doc.on.clipboard"
         case "snippets", "snippet-manage": "note.text"
         case "snippet-create": "plus"

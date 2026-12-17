@@ -114,6 +114,11 @@ enum ConfigurationBackupRegression {
             ),
         ]
         srcPrefs.commandKeywords = ["go": "gg", "ai": "ask"]
+        srcPrefs.searchCommandHotKeys?["go"] = .init(code: 20, modifiers: 4608, label: "⌃⇧ 3")
+        srcPrefs.searchCommandHotKeys?["ai"] = .init(code: 21, modifiers: 4608, label: "⌃⇧ 4")
+        srcPrefs.quicklinkHotKeys = [srcPrefs.quicklinks[0].id.uuidString: .init(code: 23, modifiers: 4608, label: "⌃⇧ 5")]
+        srcPrefs.terminalHotKey = .init(code: 22, modifiers: 4608, label: "⌃⇧ 6")
+        srcPrefs.systemActionHotKeys = [SystemActionID.darkMode.rawValue: .init(code: 26, modifiers: 4608, label: "⌃⇧ 7")]
         srcPrefs.disabledBuiltInCommands = ["bd", "wb"]
         srcPrefs.disabledSearchCommands = ["tabs"]
         srcPrefs.windowManagementEnabled = true
@@ -286,6 +291,9 @@ enum ConfigurationBackupRegression {
         let reopenedTarget = try AppModel(root: targetRoot)
         try require(reopenedTarget.settings.chromeBookmarkFolderAccess == localBookmarkSentinel, "bookmark must persist across restart")
         try require(reopenedTarget.settings.calculatorHistoryRetention == .ninetyDays, "calculator retention must persist across restart")
+        try require(reopenedTarget.preferences.quicklinkHotKeys == srcPrefs.quicklinkHotKeys, "quicklink shortcuts mismatch")
+        try require(reopenedTarget.preferences.terminalHotKey == srcPrefs.terminalHotKey, "terminal shortcut mismatch")
+        try require(reopenedTarget.preferences.systemActionHotKeys == srcPrefs.systemActionHotKeys, "system action shortcuts mismatch")
         try require(reopenedTarget.preferences.searchCommandHotKeys == srcPrefs.searchCommandHotKeys, "search shortcuts must persist across restart")
         try require(reopenedTarget.preferences.calculationHotKeys == srcPrefs.calculationHotKeys, "currency shortcut must persist across restart")
         try require(reopenedTarget.preferences.quicklinks == srcPrefs.quicklinks, "quicklinks must persist across restart")
@@ -339,7 +347,7 @@ enum ConfigurationBackupRegression {
         )
 
         _ = try ConfigurationBackupService.applyImport(preview.backup, mode: .merge, into: mergeApp)
-        try require(Set((mergeApp.preferences.searchCommandHotKeys ?? [:]).keys) == ["applications", "files"], "preserve both search shortcuts on merge")
+        try require(Set((mergeApp.preferences.searchCommandHotKeys ?? [:]).keys) == ["applications", "files", "go", "ai"], "preserve search shortcuts on merge")
         try require(Set(mergeApp.preferences.calculationHotKeys.keys) == ["currency", "conversion"], "merge must preserve independent tool bindings")
         try require(mergeApp.preferences.quicklinks.count == 2, "merge mode must keep local quicklink and add imported quicklink")
         try require(mergeApp.preferences.windowRooms.count == 2, "merge mode must keep local room and add imported room")

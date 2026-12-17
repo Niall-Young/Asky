@@ -1,4 +1,5 @@
 import Carbon.HIToolbox
+import DirectActions
 import Foundation
 import ToolService
 
@@ -85,7 +86,12 @@ enum ShortcutBindingID: Hashable, Sendable {
 }
 
 /// Built-in tools and optional plugins share registration, recording and conflict checks.
-enum PanelCommand: Hashable, Identifiable, CaseIterable, Sendable {
+enum PanelCommand: Hashable, Identifiable, Sendable {
+    case command(id: String, titleKey: String)
+    case terminal
+    case systemAction(SystemActionID)
+    case quicklink(UUID)
+    case shortcutAlias(UUID)
     case applications, files, quickLinks, shortcuts
     case calculator, conversion, currency, calculatorHistory
     case plugin(SystemPlugin)
@@ -95,10 +101,48 @@ enum PanelCommand: Hashable, Identifiable, CaseIterable, Sendable {
     static let calculations: [Self] = [.calculator, .conversion, .currency, .calculatorHistory]
     static let snippetCommands: [Self] = [.plugin(.snippets), .snippetCreate, .snippetManage]
     static let tools = calculations + SystemPlugin.allCases.map(Self.plugin) + [.snippetCreate, .snippetManage]
-    static let allCases = searches + tools
+    static let standalone = AppModel.standaloneCommands.map { Self.command(id: $0.0, titleKey: $0.1) }
+    static let websites = KeywordCommand.builtIn.map { Self.command(id: $0.keyword, titleKey: $0.name) }
+    static let keywordCommands = searches + standalone + websites
+    static let launcherCommands = keywordCommands + tools
+
+    // User links and individual plugin actions only participate once bound.
+    static func bindings(in preferences: SettingsPreferences) -> [Self] {
+        var result = launcherCommands + [.terminal]
+        if let actions = preferences.systemActionHotKeys {
+            result += actions.keys.sorted().compactMap { SystemActionID(rawValue: $0).map(Self.systemAction) }
+        }
+        result += preferences.aliases.compactMap { $0.kind == "shortcut" && $0.hotKey != nil ? .shortcutAlias($0.id) : nil }
+        if let links = preferences.quicklinkHotKeys {
+            result += preferences.quicklinks.compactMap { links[$0.id.uuidString] == nil ? nil : .quicklink($0.id) }
+        }
+        return result
+    }
+
+    @MainActor
+    func isAvailable(in app: AppModel) -> Bool {
+        switch self {
+        case .command(let id, _):
+            guard app.isSearchCommandEnabled(id), !app.preferences.disabledBuiltInCommands.contains(id) else { return false }
+            if id == "bookmark" { return app.settings.enabledSources.contains(.chrome) && app.chromeBookmarkAccessState == .authorized }
+            if id == "tabs" { return app.settings.enabledSources.contains(.chrome) }
+            return true
+        case .systemAction(let action):
+            return app.systemPlugins.active(.systemActions) && app.systemPlugins.actions?.actions[action.rawValue] != nil
+                && app.preferences.isSystemActionEnabled(action)
+        case .shortcutAlias(let uuid):
+            return app.settings.enabledSources.contains(.shortcuts)
+                && app.preferences.aliases.contains { $0.id == uuid && $0.kind == "shortcut" }
+        case .quicklink(let uuid):
+            return app.preferences.quicklinks.contains { $0.id == uuid }
+        default:
+            return app.isCommandAvailable(id)
+        }
+    }
 
     var systemPlugin: SystemPlugin? {
         switch self {
+        case .systemAction: .systemActions
         case .plugin(let plugin): plugin
         case .snippetCreate, .snippetManage: .snippets
         default: nil
@@ -107,6 +151,7 @@ enum PanelCommand: Hashable, Identifiable, CaseIterable, Sendable {
 
     var filter: LauncherFilter {
         switch self {
+        case .command, .terminal, .systemAction, .quicklink, .shortcutAlias: .all
         case .applications: .applications
         case .files: .files
         case .quickLinks: .quickLinks
@@ -123,6 +168,10 @@ enum PanelCommand: Hashable, Identifiable, CaseIterable, Sendable {
 
     var id: String {
         switch self {
+        case .command(let id, _): id
+        case .terminal: "terminal"
+        case .systemAction(let action): action.rawValue
+        case .quicklink(let uuid), .shortcutAlias(let uuid): uuid.uuidString
         case .snippetCreate: SnippetCommand.create.rawValue
         case .snippetManage: SnippetCommand.manage.rawValue
         default: filter.rawValue
@@ -136,6 +185,11 @@ enum PanelCommand: Hashable, Identifiable, CaseIterable, Sendable {
 
     var localizedTitle: String {
         switch self {
+        case .command(_, let titleKey): L10n.text(titleKey)
+        case .terminal: L10n.text("终端指令")
+        case .systemAction(let action): L10n.text(SystemActionCatalog.action(for: action).titleKey, table: .systemActions)
+        case .quicklink: L10n.text("快速链接")
+        case .shortcutAlias: L10n.text("快捷指令")
         case .plugin(.snippets): L10n.text("打开文本片段")
         case .snippetCreate: L10n.text(SnippetCommand.create.entry.1)
         case .snippetManage: L10n.text(SnippetCommand.manage.entry.1)
@@ -159,7 +213,11 @@ enum PanelCommand: Hashable, Identifiable, CaseIterable, Sendable {
         case .snippetCreate: preferences.snippetCreateHotKey
         case .plugin(.windows): preferences.windowManagementHotKey
         case .plugin(.systemActions): preferences.systemActionsHotKey
-        case .applications, .files, .quickLinks, .shortcuts: preferences.searchCommandHotKeys?[id]
+        case .terminal: preferences.terminalHotKey
+        case .systemAction: preferences.systemActionHotKeys?[id]
+        case .quicklink: preferences.quicklinkHotKeys?[id]
+        case .shortcutAlias(let uuid): preferences.aliases.first { $0.id == uuid }?.hotKey
+        case .applications, .files, .quickLinks, .shortcuts, .command: preferences.searchCommandHotKeys?[id]
         default: preferences.calculationHotKeys[id]
         }
     }
@@ -171,11 +229,21 @@ enum PanelCommand: Hashable, Identifiable, CaseIterable, Sendable {
         case .snippetCreate: preferences.snippetCreateHotKey = shortcut
         case .plugin(.windows): preferences.windowManagementHotKey = shortcut
         case .plugin(.systemActions): preferences.systemActionsHotKey = shortcut
-        case .applications, .files, .quickLinks, .shortcuts:
-            var bindings = preferences.searchCommandHotKeys ?? [:]
-            bindings[id] = shortcut
-            preferences.searchCommandHotKeys = bindings.isEmpty ? nil : bindings
+        case .terminal: preferences.terminalHotKey = shortcut
+        case .systemAction: update(&preferences.systemActionHotKeys)
+        case .quicklink: update(&preferences.quicklinkHotKeys)
+        case .shortcutAlias(let uuid):
+            if let index = preferences.aliases.firstIndex(where: { $0.id == uuid && $0.kind == "shortcut" }) {
+                preferences.aliases[index].hotKey = shortcut
+            }
+        case .applications, .files, .quickLinks, .shortcuts, .command: update(&preferences.searchCommandHotKeys)
         default: preferences.calculationHotKeys[id] = shortcut
+        }
+
+        func update(_ map: inout [String: LauncherActionShortcut]?) {
+            var bindings = map ?? [:]
+            bindings[id] = shortcut
+            map = bindings.isEmpty ? nil : bindings
         }
     }
 }
@@ -218,9 +286,15 @@ struct ShortcutCoordinator {
            menuSearchHotKey.hasSameKeys(as: candidate) {
             return NSLocalizedString("搜索应用菜单", comment: "")
         }
-        for panel in PanelCommand.allCases {
+        for panel in PanelCommand.bindings(in: preferences) {
             if target == .panel(panel) { continue }
             if let bound = panel.hotKey(in: preferences), bound.hasSameKeys(as: candidate) {
+                if case .quicklink(let uuid) = panel, let link = preferences.quicklinks.first(where: { $0.id == uuid }) {
+                    return link.name
+                }
+                if case .shortcutAlias(let uuid) = panel, let alias = preferences.aliases.first(where: { $0.id == uuid }) {
+                    return alias.target
+                }
                 return panel.localizedTitle
             }
         }
@@ -281,7 +355,7 @@ struct ShortcutCoordinator {
     private var activePreferences: SettingsPreferences {
         var result = app.preferences
         result.windowManagementEnabled = app.systemPlugins.active(.windows)
-        for panel in PanelCommand.allCases {
+        for panel in PanelCommand.bindings(in: app.preferences) {
             guard let plugin = panel.systemPlugin, !app.systemPlugins.active(plugin) else { continue }
             panel.writeHotKey(nil, into: &result)
         }
@@ -432,7 +506,7 @@ struct ShortcutCoordinator {
             return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
         }
         updated.windowManagementEnabled = app.preferences.windowManagementEnabled
-        for panel in PanelCommand.allCases where panel.systemPlugin != nil {
+        for panel in PanelCommand.bindings(in: app.preferences) where panel.systemPlugin != nil {
             panel.writeHotKey(panel.hotKey(in: app.preferences), into: &updated)
         }
         app.preferences = updated

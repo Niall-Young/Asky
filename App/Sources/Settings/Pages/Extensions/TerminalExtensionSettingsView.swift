@@ -14,23 +14,27 @@ struct TerminalExtensionSettingsView: View {
         } content: {
             SettingsForm {
                 Section(NSLocalizedString("终端指令", comment: "")) {
-                    HStack(spacing: 10) {
+                    let shortcut = CommandShortcut(app: app, panel: .terminal)
+                    SettingsCommandRow(title: L10n.text("终端指令"), actions: [
+                        .action(L10n.text("恢复默认指令"), icon: "arrow.uturn.backward") {
+                            let changed = app.settings.terminalKeyword != nil
+                            app.settings.terminalKeyword = nil
+                            if changed { app.settingsToast.showSuccess(L10n.text("已恢复默认")) }
+                        },
+                        shortcut.menuItem
+                    ]) {
                         CommandIcon(terminalIcon: ToolService.launcherTerminalIcon(selectedTerminal))
                             .accessibilityHidden(true)
                         Text(NSLocalizedString("触发指令", comment: ""))
-                        Spacer(minLength: 24)
+                    } controls: {
                         SettingsInputField(NSLocalizedString("触发指令", comment: ""), text: keyword,
                                            prompt: Text(LauncherInputState.defaultTerminalKeyword))
                             .font(.system(size: 13.5, design: .monospaced))
                             .frame(width: SettingsMetrics.keywordInputWidth)
-                        SettingsButton(NSLocalizedString("恢复默认", comment: "")) {
-                            let changed = app.settings.terminalKeyword != nil
-                            app.settings.terminalKeyword = nil
-                            if changed {
-                                app.settingsToast.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
-                            }
-                        }
+                        shortcut.recorder(app)
                     }
+                    .compactCommandRow()
+                    shortcut.errorMessage
                     if let keywordProblem {
                         Text(keywordProblem)
                             .font(.system(size: SettingsMetrics.errorTextSize))
@@ -94,7 +98,7 @@ struct TerminalExtensionDescriptor: SettingsExtensionDescriptor {
                 title: L10n.text("执行命令的终端"),
                 breadcrumb: moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb),
                 iconAsset: iconAsset,
-                keywords: ["终端", "工作目录", "触发指令", "terminal", "shell", app.settings.terminalCommandKeyword],
+                keywords: ["终端", "工作目录", "触发指令", "terminal", "shell", app.settings.terminalCommandKeyword, app.preferences.terminalHotKey?.label ?? "", "快捷键"],
                 destination: .extensionModule(.terminal)
             ),
         ]

@@ -26,6 +26,7 @@ struct SystemActionsSettingsView: View {
                     || localized.localizedStandardContains(term)
                     || action.englishTitle.localizedStandardContains(term)
                     || alias.localizedStandardContains(term)
+                    || app.preferences.systemActionHotKeys?[action.id.rawValue]?.label.localizedStandardContains(term) == true
                     || action.defaultSearchAliases.contains(where: { $0.localizedStandardContains(term) })
                     || PinyinMatcher.matches(term, in: action.titleKey)
                     || PinyinMatcher.matches(term, in: localized)
@@ -144,7 +145,8 @@ struct SystemActionSettingsRow: View {
 
     var body: some View {
         let title = L10n.text(action.titleKey, table: .systemActions)
-        SettingsCommandRow(title: title, editing: aliasFocus.wrappedValue == action.id) {
+        let shortcut = CommandShortcut(app: app, panel: .systemAction(action.id))
+        SettingsCommandRow(title: title, actions: [shortcut.menuItem], editing: aliasFocus.wrappedValue == action.id) {
             LauncherFunctionIcon(kind: .systemAction(action))
                 .accessibilityHidden(true)
             Text(title).lineLimit(1).help(title)
@@ -156,7 +158,9 @@ struct SystemActionSettingsRow: View {
             )
             .disabled(!featureEnabled || !isEnabled)
             .opacity((featureEnabled && isEnabled) ? 1 : 0.45)
-            Color.clear.frame(width: SettingsMetrics.hotkeyRecorderWidth, height: 1)
+            shortcut.recorder(app)
+                .disabled(!featureEnabled || !isEnabled)
+                .opacity((featureEnabled && isEnabled) ? 1 : 0.45)
             Toggle(title, isOn: Binding(
                 get: { isEnabled },
                 set: { app.setSystemActionVisible(action.id, $0) }
@@ -167,6 +171,7 @@ struct SystemActionSettingsRow: View {
             .accessibilityIdentifier("system-action-enabled-" + action.id.rawValue)
         }
         .compactCommandRow()
+        shortcut.errorMessage
     }
 }
 
@@ -220,7 +225,7 @@ struct SystemActionsExtensionDescriptor: SettingsExtensionDescriptor {
                 title: localized,
                 breadcrumb: crumb,
                 iconAsset: iconAsset,
-                keywords: ([action.englishTitle, action.titleKey, alias] + action.defaultSearchAliases).filter { !$0.isEmpty },
+                keywords: ([action.englishTitle, action.titleKey, alias, app.preferences.systemActionHotKeys?[action.id.rawValue]?.label ?? ""] + action.defaultSearchAliases).filter { !$0.isEmpty },
                 destination: .extensionModule(.systemActions, highlightID: "sys-action-\(action.id.rawValue)")
             )
         }

@@ -2088,13 +2088,15 @@ enum SettingsRegression {
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let pages: [(SettingsTab, [String])] = [
             (.clipboard, ["cb"]), (.windows, ["wm", "sw"]), (.systemActions, ["sa"]),
-            (.commands, ["sw", "menu"]), (.snippets, ["sn", "snc", "snm"]),
+            (.commands, ["co", "prev", "next", "st", "bm", "link", "ai", "sw", "menu"]),
+            (.builtIn, KeywordCommand.builtIn.map(\.keyword)), (.snippets, ["sn", "snc", "snm"]),
             (.calculator, ["math", "unit", "fx", "calc"]),
-            (.shortcuts, ["sw", "cb", "menu", "math", "unit", "fx", "calc"])
+            (.shortcuts, ["sw", "cb", "newchat", "menu", "math", "unit", "fx", "calc"]
+                + PanelCommand.tools.filter { $0.systemPlugin == nil && !PanelCommand.calculations.contains($0) }.map { app.commandKeyword($0.id) })
         ]
-        let size = NSSize(width: SettingsMetrics.detailMinimumWidth, height: 680)
         for scheme in [ColorScheme.light, .dark] {
             for (tab, keywords) in pages {
+                let size = NSSize(width: SettingsMetrics.detailMinimumWidth, height: tab == .builtIn ? 960 : 680)
                 app.settingsRouter.selectedTab = tab
                 let name = tab.rawValue
                 let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
@@ -2115,7 +2117,7 @@ enum SettingsRegression {
                 let views = descendants(host)
                 let fields = views.compactMap { $0 as? NSTextField }.filter(\.isEditable)
                 let recorders = views.compactMap { $0 as? HotKeyRecorderField }
-                precondition(recorders.count == keywords.count + (tab == .shortcuts ? 2 : 0),
+                precondition(recorders.count == keywords.count + (tab == .shortcuts ? 1 : 0),
                              "Unexpected standalone shortcut on \(name)")
                 for keyword in keywords {
                     let matches = fields.filter { $0.stringValue == keyword }
@@ -2129,7 +2131,7 @@ enum SettingsRegression {
                     else { fatalError("Missing inline controls for \(keyword) on \(name)") }
                     precondition(recorder.bounds.width == SettingsMetrics.hotkeyRecorderWidth && recorder.allowsDoubleTapModifier && !recorder.allowsPlainKey)
                     precondition(rect.maxX < recorder.convert(recorder.bounds, to: host).minX)
-                    let required = keyword == "cb" || keyword == "sw"
+                    let required = ["cb", "sw", "newchat"].contains(keyword)
                     let action = required ? L10n.text("恢复默认快捷键") : L10n.text("清除快捷键", table: .windowManagement)
                     precondition(menu.itemTitles == [L10n.text("恢复默认指令"), action])
                     precondition((recorder.onClear == nil) == required)
@@ -2145,6 +2147,14 @@ enum SettingsRegression {
                         else { fatalError("Missing clipboard shortcut reset") }
                         overlay.onInvoke(entry.id)
                         precondition(app.preferences.clipboardHotKey == GlobalHotKeySlot.clipboard.defaultShortcut)
+                    }
+                    if ["co", "prev", "next", "st", "bm", "link", "ai", "go"].contains(keyword) {
+                        let id = AppModel.searchCommands.first { $0.2 == keyword }?.0 ?? keyword
+                        app.onPanelHotKeyChange = { panel, _, _ in panel.id == id }
+                        precondition(recorder.apply(20, 6656, "⌃⌥⇧ 3") == .accepted)
+                        precondition(app.preferences.searchCommandHotKeys?[id]?.code == 20)
+                        recorder.onClear?()
+                        precondition(app.preferences.searchCommandHotKeys?[id] == nil && app.commandKeyword(id) == keyword)
                     }
                     if keyword == "menu" {
                         app.onMenuSearchHotKeyChange = { _, _ in true }

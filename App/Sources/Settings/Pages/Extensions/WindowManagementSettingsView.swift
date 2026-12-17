@@ -436,7 +436,7 @@ struct WindowManagementExtensionDescriptor: SettingsExtensionDescriptor {
                 title: room.name,
                 breadcrumb: "\(crumb) › \(L10n.text("多窗口场景"))",
                 iconAsset: iconAsset,
-                keywords: ([shortcut, "room", "场景", "工作区"] + room.uniqueApplicationNames).filter { !$0.isEmpty },
+                keywords: ([shortcut, room.keyword ?? "", "room", "场景", "工作区"] + room.uniqueApplicationNames).filter { !$0.isEmpty },
                 destination: .extensionPath([.module(.windows), .windowRooms], highlightID: "window-room-\(room.id.uuidString)")
             ))
         }

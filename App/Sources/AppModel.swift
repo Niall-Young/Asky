@@ -233,6 +233,7 @@ final class AppModel {
 
     func searchCommandDestination(_ id: String) -> SettingsDestination {
         switch id {
+        case "newChat": return .tab(.agent, highlightID: "command-newChat")
         case "clipboard":
             return .extensionModule(.clipboard, highlightID: "clipboard-launcher-command")
         case "files":
@@ -264,7 +265,7 @@ final class AppModel {
 
     func isStandaloneSearchCommand(_ id: String) -> Bool {
         switch id {
-        case "clipboard", "files", "calculator", "conversion", "currency", "calculatorHistory", "snippets", "snippet-create", "snippet-manage", "windowManagement", "systemActions",
+        case "newChat", "clipboard", "files", "calculator", "conversion", "currency", "calculatorHistory", "snippets", "snippet-create", "snippet-manage", "windowManagement", "systemActions",
              "applications", "quickLinks", "shortcuts":
             return false
         case "windows":
@@ -393,6 +394,14 @@ final class AppModel {
                 onMenuSearchHotKeySync?()
             }
             if preferences.searchCommandHotKeys != oldValue.searchCommandHotKeys
+                || preferences.disabledSearchCommands != oldValue.disabledSearchCommands
+                || preferences.disabledBuiltInCommands != oldValue.disabledBuiltInCommands
+                || preferences.terminalHotKey != oldValue.terminalHotKey
+                || preferences.systemActionHotKeys != oldValue.systemActionHotKeys
+                || preferences.disabledSystemActions != oldValue.disabledSystemActions
+                || preferences.quicklinkHotKeys != oldValue.quicklinkHotKeys
+                || preferences.quicklinks != oldValue.quicklinks
+                || preferences.aliases != oldValue.aliases
                 || preferences.calculationHotKeys != oldValue.calculationHotKeys
                 || preferences.snippetsHotKey != oldValue.snippetsHotKey
                 || preferences.snippetCreateHotKey != oldValue.snippetCreateHotKey
@@ -463,7 +472,10 @@ final class AppModel {
         guard !Task.isCancelled, access == settings.chromeBookmarkFolderAccess else {
             return chromeBookmarkAccessState ?? .denied
         }
-        chromeBookmarkAccessState = state
+        if chromeBookmarkAccessState != state {
+            chromeBookmarkAccessState = state
+            onPanelHotKeysSync?()
+        }
         return state
     }
 
@@ -479,6 +491,7 @@ final class AppModel {
             if !isApplyingImportedConfiguration {
                 store.setCodableSetting(AppSettings.key, settings)
             }
+            if settings.enabledSources != oldValue.enabledSources { onPanelHotKeysSync?() }
             if settings.calculatorHistoryRetention != oldValue.calculatorHistoryRetention {
                 maintainCalculatorHistory(previous: oldValue.calculatorHistoryRetention)
             }
@@ -716,8 +729,7 @@ final class AppModel {
         QuicklinkRegistry(quicklinks: preferences.quicklinks)
     }
 
-    static let searchCommands = [
-        ("clipboard", "剪贴板历史", "cb"),
+    nonisolated static let standaloneCommands = [
         ("colorPicker", "屏幕取色", "co"),
         ("windowPreviousDisplay", "切换到上一块屏幕", "prev"),
         ("windowNextDisplay", "切换到下一块屏幕", "next"),
@@ -725,7 +737,13 @@ final class AppModel {
         ("bookmark", "搜索书签", "bm"),
         ("link", "搜索链接", "link"),
         ("ai", "询问 AI", "ai"),
-    ] + LauncherFilter.commands + [SnippetCommand.create.entry, SnippetCommand.manage.entry]
+    ]
+
+    static let searchCommands = [
+        ("newChat", "打开 AI 对话", "newchat"),
+        ("clipboard", "剪贴板历史", "cb")
+    ] + standaloneCommands
+        + LauncherFilter.commands + [SnippetCommand.create.entry, SnippetCommand.manage.entry]
 
     func commandKeyword(_ id: String) -> String {
         preferences.commandKeywords[id]

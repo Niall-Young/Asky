@@ -159,6 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         launcherModel = LauncherModel(app: model)
         launcher = LauncherController(model: launcherModel)
         launcher.onOpenSettings = { [weak self] in self?.openSettings() }
+        launcherModel.onOpenNewChat = { [weak self] in self?.openNewAgentConversation() }
         agentWindow = AgentWindowController(model: AgentModel(app: model), presentation: windowPresentation)
         launcherModel.ownSearchWindows = { [weak self] in
             guard let self else { return [] }
@@ -840,8 +841,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func openPanel(_ panel: PanelCommand) {
-        guard model.isCommandAvailable(panel.id), launcherModel.activeForm == nil else { return }
+        guard panel.isAvailable(in: model), launcherModel.activeForm == nil else { return }
+        guard !launcherModel.isConfirmingPluginCommand else { return }
         switch panel {
+        case .command, .systemAction:
+            let kind: AskyCommandLink.Kind = panel.systemPlugin == .systemActions ? .systemAction : .command
+            Task { @MainActor in
+                let command = await commandDispatcher.resolve(AskyCommandLink(kind, panel.id))
+                guard launcherModel.activeForm == nil, !launcherModel.isConfirmingPluginCommand,
+                      panel.isAvailable(in: model) else { return }
+                command?.run()
+            }
+        case .terminal:
+            launcher.showSearch(query: model.settings.terminalCommandKeyword + " ")
+        case .shortcutAlias(let id):
+            guard let alias = model.preferences.aliases.first(where: { $0.id == id && $0.kind == "shortcut" }) else { return }
+            launcherModel.runShortcut(alias.target)
+        case .quicklink(let id):
+            guard let item = model.preferences.quicklinks.first(where: { $0.id == id }) else { return }
+            launcher.showSearch(query: "")
+            if item.supportsQuery { launcherModel.enterQuicklink(item, text: "") }
+            else { launcherModel.openQuicklink(item, query: "") }
         case .snippetCreate:
             let target = launcher.isVisible ? launcherModel.snippetPasteTarget : ClipboardPasteTarget.capture()
             launcherModel.editSnippet(nil, text: target.selectedText(), direct: true)
@@ -855,13 +875,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func syncPanelHotKeys() {
         unregisterPanelHotKeys()
-        for panel in PanelCommand.allCases {
+        model.panelHotKeyStatuses.removeAll()
+        for panel in PanelCommand.bindings(in: model.preferences) {
             guard !hotKeysPausedForRecording,
-                  model.isCommandAvailable(panel.id),
-                  let shortcut = panel.hotKey(in: model.preferences) else {
-                model.panelHotKeyStatuses.removeValue(forKey: panel)
-                continue
-            }
+                  let shortcut = panel.hotKey(in: model.preferences),
+                  panel.isAvailable(in: model) else { continue }
             if let conflict = model.shortcutCoordinator.localConflictMessage(code: shortcut.code, modifiers: shortcut.modifiers)
                 ?? model.shortcutCoordinator.conflictMessage(
                     for: .panel(panel),
@@ -888,7 +906,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func registerPanelHotKey(_ panel: PanelCommand, code: UInt32, modifiers: UInt32) -> Bool {
-        if !model.isCommandAvailable(panel.id) || hotKeysPausedForRecording {
+        if !panel.isAvailable(in: model) || hotKeysPausedForRecording {
             do {
                 let probe = try HotKey(keyCode: code, modifiers: modifiers, action: {})
                 probe.unregister()
@@ -1283,6 +1301,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private var commandDispatcher: CommandLinkDispatcher {
+        CommandLinkDispatcher(app: model, model: launcherModel, launcher: launcher,
+                              performWindowCommand: handleWindowCommandHotKey)
+    }
+
     private func performExternalURLRoute(_ route: AskyURLRoute) {
         guard !handlingCommandLink else { return }
         switch route {
@@ -1290,9 +1313,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             handlingCommandLink = true
             Task { @MainActor in
                 defer { handlingCommandLink = false }
-                let dispatcher = CommandLinkDispatcher(app: model, model: launcherModel, launcher: launcher,
-                                                       performWindowCommand: handleWindowCommandHotKey)
-                await dispatcher.open(link)
+                await commandDispatcher.open(link)
             }
 
         case .search(let query):
