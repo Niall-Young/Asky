@@ -247,7 +247,7 @@ struct ConfigurationImportConfirmDialog: View {
 
                 BackupSelectAll(selection: $selection, available: preview.backup.availableSections)
                 SettingsDialogCard {
-                    ScrollView {
+                    SettingsScrollView {
                         VStack(spacing: 0) {
                             ForEach(Array(preview.summaryItems.enumerated()), id: \.element.id) { index, item in
                                 if index > 0 { SettingsCardDivider() }

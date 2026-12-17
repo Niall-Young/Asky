@@ -25,6 +25,51 @@ enum SettingsPalette {
     }
 }
 
+private struct SettingsScrollBounds: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
+extension View {
+    func settingsScrollContent() -> some View {
+        anchorPreference(key: SettingsScrollBounds.self, value: .bounds) { $0 }
+    }
+
+    func settingsScrollIndicator(topInset: CGFloat = 0) -> some View {
+        scrollIndicators(.never)
+            .overlayPreferenceValue(SettingsScrollBounds.self) { anchor in
+                GeometryReader { geometry in
+                    if let anchor {
+                        let frame = geometry[anchor]
+                        let height = geometry.size.height - topInset
+                        if height > 0, frame.height > geometry.size.height + 0.5 {
+                            FadingScrollIndicator(offset: -frame.minY, viewport: height, total: frame.height - topInset)
+                                .offset(y: topInset)
+                        }
+                    }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+            // An embedded list must not supply the outer page's scroll bounds.
+            .transformPreference(SettingsScrollBounds.self) { $0 = nil }
+    }
+}
+
+struct SettingsScrollView<Content: View>: View {
+    var topInset: CGFloat = 0
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        ScrollView {
+            content().settingsScrollContent()
+        }
+        .settingsScrollIndicator(topInset: topInset)
+    }
+}
+
 /// Shared page margins for section lists and standalone document editors.
 struct SettingsPageScrollView<Content: View>: View {
     @Environment(\.settingsScrollTopInset) private var topInset
@@ -32,19 +77,15 @@ struct SettingsPageScrollView<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        let margin = SettingsMetrics.contentHorizontalPadding
-        GeometryReader { pane in
-            ScrollView {
-                VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
-                    content()
-                }
-                // Reserve space for a non-overlay scrollbar inside the trailing page margin.
-                .frame(width: max(0, pane.size.width - 2 * margin), alignment: .leading)
-                .padding(.leading, margin)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, topPadding ?? (topInset + SettingsMetrics.contentTopSpacing))
-                .padding(.bottom, SettingsMetrics.contentBottomSpacing)
+        // Segmented lists with explicit padding already start below the pinned controls.
+        SettingsScrollView(topInset: topPadding == nil ? topInset : 0) {
+            VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+                content()
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
+            .padding(.top, topPadding ?? (topInset + SettingsMetrics.contentTopSpacing))
+            .padding(.bottom, SettingsMetrics.contentBottomSpacing)
         }
     }
 }
@@ -123,6 +164,7 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
                     content
                 }
                 .formStyle(.grouped)
+                .scrollIndicators(.never)
                 .scrollContentBackground(.hidden)
             }
         }

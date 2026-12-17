@@ -623,7 +623,7 @@ struct PluginConfigurationEditor: View {
             VStack(alignment: .leading, spacing: 8) {
                 SettingsDialogCard {
                     if fields.count > 5 {
-                        ScrollView { fieldRows }
+                        SettingsScrollView { fieldRows }
                             .frame(height: 280)
                     } else {
                         fieldRows

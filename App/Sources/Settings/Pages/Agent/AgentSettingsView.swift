@@ -1146,7 +1146,7 @@ private struct AgentPersonalizationSection: View {
                             .font(.system(size: 14))
                             .foregroundStyle(ThemeColor.kTextSubtlest)
                     }
-                    ScrollView {
+                    SettingsScrollView {
                         Text(legacyPrompt)
                             .font(.system(size: 14))
                             .foregroundStyle(ThemeColor.kText)

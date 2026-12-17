@@ -1885,6 +1885,54 @@ enum SettingsRegression {
         try capture("restored")
     }
 
+    private static func assertSettingsScrolling(_ app: AppModel) async throws {
+        app.settingsRouter.selectedTab = .general
+        let window = SettingsWindow.make(app: app)
+        window.setContentSize(SettingsMetrics.windowMinimumSize)
+        let host = window.contentView!
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        for appearance in ["light", "dark"] {
+            app.preferences.appearance = appearance
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(350))
+            let panes = descendants(host).compactMap { $0 as? NSScrollView }.filter { $0.bounds.height > 300 }
+            precondition(panes.count == 2)
+            for pane in panes {
+                precondition(abs(pane.contentSize.width - pane.bounds.width) < 1, "Settings scroller took layout space")
+                let travel = pane.documentView!.bounds.height - pane.contentSize.height
+                precondition(travel > 0)
+                pane.contentView.scroll(to: NSPoint(x: 0, y: appearance == "light" ? travel : 0))
+                pane.reflectScrolledClipView(pane.contentView)
+            }
+            func capture(_ state: String) throws -> NSBitmapImageRep {
+                host.layoutSubtreeIfNeeded()
+                precondition(!window.isVisible && !NSApp.isActive)
+                let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])!.write(
+                    to: URL(filePath: "build/settings-scroll-\(appearance)-\(state).png"))
+                return bitmap
+            }
+            try await Task.sleep(for: .milliseconds(150))
+            let moving = try capture("moving")
+            try await Task.sleep(for: .milliseconds(650))
+            let idle = try capture("idle")
+            let scale = CGFloat(moving.pixelsWide) / host.bounds.width
+            for pane in panes {
+                let edge = pane.convert(pane.bounds, to: host).maxX
+                let y = Int((appearance == "light" ? host.bounds.height - 24 : 120) * scale)
+                func change(_ inset: CGFloat) -> CGFloat {
+                    let x = Int((edge - inset) * scale)
+                    func brightness(_ image: NSBitmapImageRep) -> CGFloat {
+                        image.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!.brightnessComponent
+                    }
+                    return abs(brightness(moving) - brightness(idle))
+                }
+                precondition(change(4) > 0.03 && change(8) < 0.02, "Expected a fading indicator at \(edge) in \(appearance)")
+            }
+        }
+    }
+
     private static func assertCardInsets() async throws {
         guard #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility else { return }
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-card-insets-\(UUID())")
@@ -1948,7 +1996,8 @@ enum SettingsRegression {
                              "Trailing alias action is out of alignment: \(rect)")
             }
         }
-        print("Offscreen Settings card insets and alias hit area passed")
+        try await assertSettingsScrolling(app)
+        print("Offscreen Settings card insets, alias hit area and scrolling passed")
     }
 
     private static func assertKeywordFocus() async throws {

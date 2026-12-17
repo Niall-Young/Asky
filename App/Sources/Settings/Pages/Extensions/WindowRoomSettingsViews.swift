@@ -302,7 +302,7 @@ struct WindowRoomCaptureDialog: View {
                                     .foregroundStyle(ThemeColor.kTextSubtle)
                             }
                         } else {
-                            ScrollView {
+                            SettingsScrollView {
                                 VStack(spacing: 0) {
                                     ForEach(Array(candidates.enumerated()), id: \.element.id) { index, candidate in
                                         if index > 0 {
@@ -584,7 +584,7 @@ struct WindowRoomEditorDialog: View {
                                 .foregroundStyle(ThemeColor.kTextSubtle)
                         }
                     } else {
-                        ScrollView {
+                        SettingsScrollView {
                             VStack(spacing: 0) {
                                 ForEach(Array(items.enumerated()), id: \.element.id) { index, _ in
                                     if index > 0 {
