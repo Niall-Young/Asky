@@ -1238,4 +1238,3 @@
 "遵循 .gitignore 与 .ignore" = ".gitignore 및 .ignore 준수";
 "输入忽略规则，如 *.tmp 或 **/cache/**" = "패턴 입력 (예: *.tmp 또는 **/cache/**)";
 "选择文件夹…" = "폴더 선택…";
-"支持目录名、路径及通配符（如 *.tmp、**/[Cc]ache/**）；开启上方开关后将自动排除仓库中 .gitignore、.ignore 与 .git/info/exclude 命中的文件" = "폴더 이름, 경로 및 와일드카드(예: *.tmp, **/[Cc]ache/**)를 지원하며, 위 옵션을 켜면 .gitignore, .ignore 및 .git/info/exclude에 해당하는 항목도 자동으로 제외됩니다";

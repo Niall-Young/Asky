@@ -330,10 +330,6 @@ private struct SearchIgnorePatternsSubpage: View {
             SettingsForm {
                 Section {
                     Toggle(NSLocalizedString("遵循 .gitignore 与 .ignore", comment: ""), isOn: $respectsGitignore)
-                    Text(NSLocalizedString("支持目录名、路径及通配符（如 *.tmp、**/[Cc]ache/**）；开启上方开关后将自动排除仓库中 .gitignore、.ignore 与 .git/info/exclude 命中的文件", comment: ""))
-                        .font(.system(size: 12))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Section {

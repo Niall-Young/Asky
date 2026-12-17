@@ -1238,4 +1238,3 @@
 "遵循 .gitignore 与 .ignore" = "Respecter .gitignore et .ignore";
 "输入忽略规则，如 *.tmp 或 **/cache/**" = "Ajouter un motif, ex. *.tmp ou **/cache/**";
 "选择文件夹…" = "Choisir un dossier…";
-"支持目录名、路径及通配符（如 *.tmp、**/[Cc]ache/**）；开启上方开关后将自动排除仓库中 .gitignore、.ignore 与 .git/info/exclude 命中的文件" = "Prend en charge les noms de dossiers, chemins et jokers (comme *.tmp ou **/[Cc]ache/**). Lorsque l’option ci-dessus est activée, les fichiers exclus par .gitignore, .ignore et .git/info/exclude sont ignorés automatiquement.";
