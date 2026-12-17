@@ -13,16 +13,7 @@ enum SettingsMoreMenuLayout {
     static let minMenuWidth: CGFloat = 120
     static let dividerRowHeight: CGFloat = 9
     static let dividerHeight: CGFloat = 0.5
-    static let dividerHorizontalInset: CGFloat = 6
-
-    static func listHeight(entries: [SettingsMoreMenuEntry], rows: MenuRowMetrics) -> CGFloat {
-        let padding = SettingsChoiceLayout.menuPadding * 2
-        guard !entries.isEmpty else { return padding + 36 }
-        let spacing = CGFloat(entries.count - 1) * SettingsChoiceLayout.rowSpacing
-        return entries.reduce(padding + spacing) { height, entry in
-            height + (entry.title == nil ? dividerRowHeight : rows.height)
-        }
-    }
+    static let dividerHorizontalInset: CGFloat = 4
 }
 
 struct SettingsMoreMenuEntry: Identifiable {
@@ -60,33 +51,45 @@ struct SettingsMoreMenuPlacement: Equatable {
     let alignment: Alignment
     let expandsUpward: Bool
 
-    @MainActor static func compute(
+    static func compute(
         triggerRect: CGRect,
         containerSize: CGSize,
         topInset: CGFloat,
         entries: [SettingsMoreMenuEntry],
-        searchable: Bool = true,
         menuRows: MenuRowMetrics = .settings
     ) -> SettingsMoreMenuPlacement {
         let margin = SettingsChoiceLayout.edgeMargin
-        let available = containerSize.width - margin * 2
-        let listHeight = SettingsMoreMenuLayout.listHeight(entries: entries, rows: menuRows)
-        let menuWidth: CGFloat
-        let naturalHeight: CGFloat
-        if searchable {
-            menuWidth = MoreActionsLayout.width(available: available)
-            naturalHeight = MoreActionsLayout.height(listHeight: listHeight)
-        } else {
-            let widestTitle = entries.compactMap(\.title).map { title in
-                ceil((title as NSString).size(withAttributes: [.font: menuRows.measurementFont]).width)
-            }.max() ?? 0
-            let iconWidth = entries.contains { $0.resolvedActionIcon != nil } ? menuRows.iconSlotWidth + menuRows.iconSpacing : 0
-            let idealWidth = SettingsChoiceLayout.menuPadding * 2 + SettingsChoiceLayout.rowHorizontalPadding * 2
-                + iconWidth + widestTitle + 8
-            menuWidth = min(available, SettingsChoiceLayout.maxMenuWidth,
-                            max(triggerRect.width, SettingsMoreMenuLayout.minMenuWidth, menuRows.minimumWidth, idealWidth))
-            naturalHeight = listHeight
+        let rowFont = menuRows.measurementFont
+        let widestTitle = entries.compactMap(\.title).map { title in
+            ceil((title as NSString).size(withAttributes: [.font: rowFont]).width)
+        }.max() ?? 0
+
+        let idealWidth = SettingsChoiceLayout.menuPadding * 2
+            + SettingsChoiceLayout.rowHorizontalPadding * 2
+            + (entries.contains { $0.resolvedActionIcon != nil } ? menuRows.iconSlotWidth + menuRows.iconSpacing : 0)
+            + widestTitle
+            + 8
+
+        let minimumWidth = max(SettingsMoreMenuLayout.minMenuWidth, menuRows.minimumWidth)
+        let maxAllowedWidth = max(
+            minimumWidth,
+            min(SettingsChoiceLayout.maxMenuWidth, containerSize.width - margin * 2)
+        )
+        let menuWidth = min(
+            maxAllowedWidth,
+            max(triggerRect.width, minimumWidth, idealWidth)
+        )
+
+        let itemHeights: CGFloat = entries.reduce(0) { partial, entry in
+            switch entry.kind {
+            case .action:
+                return partial + menuRows.height
+            case .divider:
+                return partial + SettingsMoreMenuLayout.dividerRowHeight
+            }
         }
+        let spacingTotal = CGFloat(max(0, entries.count - 1)) * SettingsChoiceLayout.rowSpacing
+        let naturalHeight = SettingsChoiceLayout.menuPadding * 2 + itemHeights + spacingTotal
 
         let geometry = SettingsMenuGeometry.resolve(
             triggerRect: triggerRect,
@@ -165,7 +168,6 @@ struct SettingsMoreMenu: View {
     var triggerIcon = Image(nsImage: MingCute.image("ellipsis.vertical", size: SettingsMetrics.rowActionGlyphSize,
                                                       canvas: SettingsMoreMenuLayout.triggerSize))
     var triggerIdentifier = "settings-more-menu-trigger"
-    var searchable = true
     var menuRows: MenuRowMetrics = .settings
     @State private var hovered = false
     @State private var anchorBox = SettingsMoreMenuAnchorBox()
@@ -220,7 +222,6 @@ struct SettingsMoreMenu: View {
             from: anchor,
             triggerIcon: triggerIcon,
             items: items,
-            searchable: searchable,
             menuRows: menuRows,
             onOpenChanged: { open in
                 isPresenting = open
@@ -242,53 +243,7 @@ final class SettingsMoreMenuOverlayModel {
     let entries: [SettingsMoreMenuEntry]
     let menuRows: MenuRowMetrics
     let triggerRect: CGRect
-    let searchable: Bool
-    private let initialPlacement: SettingsMoreMenuPlacement
-    var searchQuery = "" {
-        didSet {
-            guard oldValue != searchQuery else { return }
-            lastHoveredID = nil
-            highlightedID = selectableIDs.first
-            keyboardNavigationActive = highlightedID != nil
-        }
-    }
-
-    var filteredEntries: [SettingsMoreMenuEntry] {
-        let search = ActionMenuSearch(searchQuery)
-        guard !search.tokens.isEmpty else { return entries }
-        var visible: [SettingsMoreMenuEntry] = []
-        var divider: SettingsMoreMenuEntry?
-        for entry in entries {
-            guard let title = entry.title else {
-                if !visible.isEmpty { divider = entry }
-                continue
-            }
-            guard search.matches(title) else { continue }
-            if let divider { visible.append(divider) }
-            divider = nil
-            visible.append(entry)
-        }
-        return visible
-    }
-
-    var listHeight: CGFloat {
-        SettingsMoreMenuLayout.listHeight(entries: filteredEntries, rows: menuRows)
-    }
-
-    var placement: SettingsMoreMenuPlacement {
-        guard searchable, !searchQuery.isEmpty else { return initialPlacement }
-        // Filtering should never flip the open menu to the other side of its trigger.
-        var rect = initialPlacement.menuRect
-        let height = min(rect.height, ceil(MoreActionsLayout.height(listHeight: listHeight)))
-        if initialPlacement.expandsUpward { rect.origin.y += rect.height - height }
-        rect.size.height = height
-        return SettingsMoreMenuPlacement(menuRect: rect, alignment: initialPlacement.alignment,
-                                         expandsUpward: initialPlacement.expandsUpward)
-    }
-
-    var isScrollable: Bool {
-        searchable && listHeight + LauncherActionsSearchFooter.totalHeight > placement.menuRect.height
-    }
+    let placement: SettingsMoreMenuPlacement
     var highlightedID: Int?
     var keyboardNavigationActive: Bool = false
     var isExpanded: Bool = false
@@ -303,7 +258,6 @@ final class SettingsMoreMenuOverlayModel {
         triggerRect: CGRect,
         containerSize: CGSize,
         topInset: CGFloat,
-        searchable: Bool = true,
         menuRows: MenuRowMetrics = .settings,
         onInvoke: @escaping (Int) -> Void,
         onRequestClose: @escaping () -> Void
@@ -312,13 +266,11 @@ final class SettingsMoreMenuOverlayModel {
         self.entries = entries
         self.menuRows = menuRows
         self.triggerRect = triggerRect
-        self.searchable = searchable
-        self.initialPlacement = SettingsMoreMenuPlacement.compute(
+        self.placement = SettingsMoreMenuPlacement.compute(
             triggerRect: triggerRect,
             containerSize: containerSize,
             topInset: topInset,
             entries: entries,
-            searchable: searchable,
             menuRows: menuRows
         )
         self.onInvoke = onInvoke
@@ -326,7 +278,7 @@ final class SettingsMoreMenuOverlayModel {
     }
 
     private var selectableIDs: [Int] {
-        filteredEntries.filter(\.isSelectable).map(\.id)
+        entries.filter(\.isSelectable).map(\.id)
     }
 
     func moveHighlight(delta: Int) {
@@ -395,7 +347,6 @@ private struct SettingsMoreMenuRowView: View {
         }
         .buttonStyle(SettingsChoiceRowButtonStyle(keyboardHighlighted: isKeyboardHighlighted))
         .disabled(disabled)
-        .focusable(false)
         .onHover { hovering in
             if hovering && !disabled {
                 onHover(id)
@@ -491,28 +442,8 @@ private struct SettingsMoreMenuOverlayView: View {
     }
 
     private func menuContainer(placement: SettingsMoreMenuPlacement) -> some View {
-        Group {
-            if model.searchable {
-                SearchableActionsMenu(
-                    query: $model.searchQuery, isPresented: model.isExpanded,
-                    height: placement.menuRect.height, listHeight: model.listHeight,
-                    selection: model.keyboardNavigationActive ? model.highlightedID : nil,
-                    lastID: model.filteredEntries.last?.id, identifier: "settings-more-menu"
-                ) { rows }
-            } else {
-                rows
-            }
-        }
-        .frame(width: placement.menuRect.width, height: placement.menuRect.height)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("settings-more-menu")
-    }
-
-    private var rows: some View {
-        let entries = model.filteredEntries
-        return VStack(alignment: .leading, spacing: SettingsChoiceLayout.rowSpacing) {
-            if entries.isEmpty { MoreActionsEmptyRow() }
-            ForEach(entries) { entry in
+        VStack(alignment: .leading, spacing: SettingsChoiceLayout.rowSpacing) {
+            ForEach(model.entries) { entry in
                 switch entry.kind {
                 case .divider:
                     Rectangle()
@@ -538,13 +469,14 @@ private struct SettingsMoreMenuOverlayView: View {
                             }
                         }
                     )
-                    .id(MoreActionsRowID(entry.id))
                 }
             }
         }
-        .padding(.horizontal, model.searchable ? 8 : SettingsChoiceLayout.menuPadding)
-        .padding(.vertical, SettingsChoiceLayout.menuPadding)
+        .padding(SettingsChoiceLayout.menuPadding)
         .actionArrowCursor()
+        .frame(width: placement.menuRect.width, height: placement.menuRect.height)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("settings-more-menu")
     }
 }
 
@@ -595,7 +527,6 @@ final class SettingsMoreMenuPresenter {
         from anchor: SettingsMoreMenuAnchorView,
         triggerIcon: Image,
         items: [SettingsMoreMenuItem],
-        searchable: Bool = true,
         menuRows: MenuRowMetrics = .settings,
         onOpenChanged: @escaping (Bool) -> Void
     ) -> UUID? {
@@ -625,7 +556,6 @@ final class SettingsMoreMenuPresenter {
             triggerRect: resolved.rect,
             containerSize: resolved.contentView.bounds.size,
             topInset: resolved.topInset,
-            searchable: searchable,
             menuRows: menuRows,
             onInvoke: { [weak self] entryID in
                 self?.invoke(entryID: entryID, sessionID: sessionID)
@@ -644,14 +574,10 @@ final class SettingsMoreMenuPresenter {
             setClosing: { model.isClosing = $0 },
             setExpanded: { model.isExpanded = $0 },
             containsWindowPoint: { overlay.containsWindowPoint($0) },
-            isScrollable: { model.isScrollable },
-            shouldIgnoreKeyDown: { [weak window = resolved.window] in
-                model.searchable && (window?.firstResponder as? NSTextView)?.hasMarkedText() == true
-            },
+            isScrollable: { false },
+            shouldIgnoreKeyDown: { false },
             onMoveHighlight: { model.moveHighlight(delta: $0) },
-            onConfirm: { [weak self] isSpace in
-                if model.searchable && isSpace { return false }
-                if model.searchable && !model.filteredEntries.contains(where: \.isSelectable) { return true }
+            onConfirm: { [weak self] _ in
                 if let highlightedID = model.highlightedID, model.keyboardNavigationActive {
                     self?.invoke(entryID: highlightedID, sessionID: sessionID)
                 } else {
@@ -672,7 +598,7 @@ final class SettingsMoreMenuPresenter {
     private func invoke(entryID: Int, sessionID: UUID) {
         guard let overlay = activeOverlay, sessions.isActive(sessionID: sessionID),
               !overlay.model.isClosing,
-              let entry = overlay.model.filteredEntries.first(where: { $0.id == entryID }),
+              let entry = overlay.model.entries.first(where: { $0.id == entryID }),
               case .action(_, let disabled, _, let handler) = entry.kind,
               !disabled else { return }
         dismiss(sessionID: sessionID, animated: true)

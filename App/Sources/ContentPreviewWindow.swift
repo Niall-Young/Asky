@@ -25,8 +25,8 @@ struct PreviewGalleryItem: Identifiable {
 /// The chat and keyboard previews share the same glass and content views.
 @MainActor
 final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
-    static let shared = ContentPreviewWindow()
-    static let quick = ContentPreviewWindow()
+    static let shared = ContentPreviewWindow(origin: .chat)
+    static let quick = ContentPreviewWindow(origin: .launcher)
 
     static let cornerRadius: CGFloat = LauncherLayout.shellCornerRadius
 
@@ -43,7 +43,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     }
 
     private let presentation = WindowPresentation.shared
-    private let chromeState = PreviewChromeState()
+    private let chromeState: PreviewChromeState
     private var zoomState: PreviewZoomState { chromeState.zoom }
     private let galleryState = PreviewGalleryState()
     private var restoredFrame: NSRect?
@@ -62,7 +62,10 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         WindowSurface.updateCorners(of: surface, radius: activeCornerRadius, circular: true)
     }
 
-    private init() { super.init(window: nil) }
+    private init(origin: PreviewChromeState.Origin) {
+        chromeState = PreviewChromeState(origin: origin)
+        super.init(window: nil)
+    }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func bindShortcuts(to app: AppModel) {
@@ -487,6 +490,13 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
 @MainActor
 @Observable
 final class PreviewChromeState {
+    enum Origin { case chat, launcher }
+    let origin: Origin
+
+    init(origin: Origin = .chat) {
+        self.origin = origin
+    }
+
     var isExpanded = false
     var title = ""
     var counter: String?
@@ -514,6 +524,7 @@ final class PreviewChromeState {
     }
 
     var filteredMenuActions: [LocalShortcutAction] {
+        guard origin == .launcher else { return menuActions }
         let search = ActionMenuSearch(actionSearchQuery)
         return menuActions.filter { search.matches(label(for: $0), $0.title) }
     }
@@ -759,7 +770,8 @@ struct PreviewActionBar: View {
     }
 
     private func bar(availableWidth: CGFloat) -> some View {
-        let menuWidth = MoreActionsLayout.width(available: availableWidth)
+        let searchable = state.origin == .launcher
+        let menuWidth = searchable ? MoreActionsLayout.width(available: availableWidth) : min(280, max(0, availableWidth))
         let spacing: CGFloat = 6
         return HStack(spacing: spacing) {
             // Even a zero-width control keeps its stack spacing in a narrow window.
@@ -783,7 +795,8 @@ struct PreviewActionBar: View {
             if !state.menuActions.isEmpty {
                 let actions = state.filteredMenuActions
                 let listHeight = MoreActionsLayout.flatListHeight(count: actions.count)
-                let height = MoreActionsLayout.height(listHeight: listHeight)
+                // Standalone chat menus use 8 pt bottom padding instead of the 6 pt above a search footer.
+                let height = searchable ? MoreActionsLayout.height(listHeight: listHeight) : listHeight + 2
                 let shortcut = state.shortcut(.previewMore).label
                 LauncherActionLabel(title: "更多", shortcut: shortcut)
                     .fixedSize()
@@ -799,14 +812,18 @@ struct PreviewActionBar: View {
                             accessibilityIdentifier: "content-preview-more",
                             toggle: { perform(.previewMore) }
                         ) {
-                            SearchableActionsMenu(
-                                query: $state.actionSearchQuery, isPresented: state.isMenuPresented,
-                                height: height, listHeight: listHeight, selection: state.selection,
-                                lastID: actions.indices.last, identifier: "content-preview-actions"
-                            ) {
-                                menu
+                            if searchable {
+                                SearchableActionsMenu(
+                                    query: $state.actionSearchQuery, isPresented: state.isMenuPresented,
+                                    height: height, listHeight: listHeight, selection: state.selection,
+                                    lastID: actions.indices.last, identifier: "content-preview-actions"
+                                ) {
+                                    menu
+                                }
+                                .frame(width: menuWidth)
+                            } else {
+                                menu.frame(width: menuWidth)
                             }
-                            .frame(width: menuWidth)
                         }
                         .frame(height: state.isMenuPresented ? height : nil, alignment: .bottomTrailing)
                     }
@@ -898,7 +915,7 @@ struct PreviewActionBar: View {
             }
         }
         .padding([.top, .horizontal], 8)
-        .padding(.bottom, 6)
+        .padding(.bottom, state.origin == .launcher ? 6 : 8)
         .foregroundStyle(ThemeColor.kText)
         .accessibilityIdentifier("content-preview-actions-menu")
     }

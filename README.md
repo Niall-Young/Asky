@@ -134,7 +134,7 @@ brew install --cask niall-young/asky/asky
 | 筛选类型 | 在剪贴板、文件搜索或文件夹中，点搜索栏右侧的「全部类型」或按 `⌘P` 打开菜单。输入类型名称或用 `↑` `↓` 选择，按 `Return` 确认，按 `Esc` 取消。切换类型会保留搜索词。 |
 | 返回启动器 | 在文件、应用、剪贴板历史、窗口搜索、标签页/书签及文件夹浏览等二级页面，点左侧箭头或按 `Esc` 逐级返回。按 `Esc` 会先收起「更多」菜单或类型筛选，在启动器首页按 `Esc` 隐藏面板。 |
 | 启动器操作 | 只有一个附加操作时，直接点击右下角的按钮。有多个时，点击「更多」或按 `⌘K` 展开分组操作菜单。每项左侧显示图标，已设置的快捷键显示在右侧 |
-| 搜索更多操作 | 在启动器及其二级页面、剪贴板、快速预览、设置和聊天气泡的「更多」菜单中，通过底部搜索框筛选操作。用上下键选择，按 `Return` 执行，按 `Esc` 收起菜单 |
+| 搜索更多操作 | 在启动器中打开「更多」，用底部搜索框筛选操作。启动器的二级页面（含剪贴板历史）和快速预览也支持搜索。用上下键选择，按 `Return` 执行，按 `Esc` 收起菜单 |
 | 应用操作 | 选中应用后支持复制 Bundle ID（`⌃⌘C`）、显示包内容（`⌥⌘I`）、设置应用别名（`⇧⌘,`）与单应用全局快捷键（`⌥⌘,`）、运行态隐藏（`⌃⇧H`）/ 退出（`⌃⇧Q`）/ 强制退出（`⌃⌥⇧Q`）/ 重启应用（`⌘R`），以及在搜索中隐藏（`⌃⇧⌘D`，可在「设置 › 应用」恢复） |
 | 设置 | `⌘,`（窗口获焦时） |
 
@@ -326,7 +326,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Filter by Type | In Clipboard History, File Search, or a folder, click **All Types** on the right of the search bar or press `⌘P`. Type a filter name or use `↑` `↓`, then press `Return` to apply or `Esc` to cancel. Switching filters keeps your search text. |
 | Return to Launcher | In secondary pages—including Files, Applications, Clipboard History, Window Search, Tabs/Bookmarks, and folder browsing—click the left arrow or press `Esc` to step back. `Esc` closes the More or type menu and clears active filters first; in Quick Search, `Esc` hides the panel. |
 | Launcher Actions | A single additional action appears as a button at the bottom right. For multiple actions, click More or press `⌘K` to open the grouped actions menu. Each row shows an icon on the left and any assigned shortcut on the right. |
-| Search More Actions | Use the search field at the bottom of the More menu in the launcher and its secondary pages, Clipboard History, Quick Preview, Settings, and chat bubbles. Use the arrow keys to select an action, `Return` to run it, or `Esc` to close the menu. |
+| Search More Actions | Filter actions with the search field at the bottom of the launcher’s More menu. Search is also available on secondary pages such as Clipboard History and in Quick Preview opened from the launcher. Use the arrow keys to select an action, `Return` to run it, or `Esc` to close the menu. |
 | App Actions | On a selected app, copy Bundle ID (`⌃⌘C`), show package contents (`⌥⌘I`), set an app alias (`⇧⌘,`) or per-app global hotkey (`⌥⌘,`), hide (`⌃⇧H`), quit (`⌃⇧Q`), force quit (`⌃⌥⇧Q`), or restart (`⌘R`) running apps, or hide an app from search (`⌃⇧⌘D`, restorable in Settings › Apps). |
 | Settings | `⌘,` (when focused) |
 

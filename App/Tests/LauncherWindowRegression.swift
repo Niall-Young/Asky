@@ -759,12 +759,12 @@ enum LauncherWindowRegression {
     }
 
     private static func checkOtherActions(app: AppModel) async throws {
+        func descendants(_ view: NSView) -> [NSView] {
+            [view] + view.subviews.flatMap(descendants)
+        }
         func search(in root: NSView, placeholder: String) throws -> NSTextField {
-            func find(_ view: NSView) -> NSTextField? {
-                if let field = view as? NSTextField, field.placeholderString == placeholder { return field }
-                return view.subviews.lazy.compactMap { find($0) }.first
-            }
-            guard let field = find(root) else { throw CocoaError(.coderValueNotFound) }
+            guard let field = descendants(root).compactMap({ $0 as? NSTextField })
+                .first(where: { $0.placeholderString == placeholder }) else { throw CocoaError(.coderValueNotFound) }
             try require(field.font?.pointSize == 14 && !field.isBordered && !field.drawsBackground,
                         "Menu search fields must be borderless and use the shared font")
             return field
@@ -805,7 +805,7 @@ enum LauncherWindowRegression {
         try require(clipboard.actionSearchQuery.isEmpty && !clipboard.isActionsMenuPresented,
                     "Closing must clear the clipboard action filter")
 
-        let preview = PreviewChromeState()
+        let preview = PreviewChromeState(origin: .launcher)
         preview.file = .image(URL(filePath: "/tmp/actions.png"))
         preview.zoom.isActive = true
         preview.toggleMenu()
@@ -839,32 +839,58 @@ enum LauncherWindowRegression {
                     MoreActionsLayout.height(listHeight: MoreActionsLayout.flatListHeight(count: 6)) == 280,
                     "Narrow previews and long clipboard menus must stay inside their window")
 
+        func checkCompactMenu(_ view: NSView) async throws {
+            view.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(350))
+            view.layoutSubtreeIfNeeded()
+            try require(!panel.isVisible && !NSApp.isActive, "Menu checks must stay offscreen")
+            try require(!descendants(view).contains { $0 is NSTextField },
+                        "Settings and chat actions must not mount a search field")
+        }
+
+        let attachment = PreviewChromeState(origin: .chat)
+        attachment.file = preview.file
+        attachment.toggleMenu()
+        let attachmentHost = NSHostingView(rootView: PreviewActionBar(state: attachment, perform: { _ in }))
+        attachmentHost.sizingOptions = []
+        panel.contentView = attachmentHost
+        try await checkCompactMenu(attachmentHost)
+
         let entries = [
-            SettingsMoreMenuEntry(id: 0, kind: .action(title: "Reset shortcut", disabled: true, destructive: false, handler: {})),
-            SettingsMoreMenuEntry(id: 1, kind: .divider),
-            SettingsMoreMenuEntry(id: 2, kind: .action(title: "Edit", disabled: false, destructive: false, handler: {})),
-            SettingsMoreMenuEntry(id: 3, kind: .divider),
-            SettingsMoreMenuEntry(id: 4, kind: .action(title: "Clear shortcut", disabled: false, destructive: true, handler: {}))
+            SettingsMoreMenuEntry(id: 0, kind: .action(title: "恢复默认指令", disabled: false, destructive: false, handler: {}), icon: "arrow.uturn.backward"),
+            SettingsMoreMenuEntry(id: 1, kind: .action(title: "清除快捷键", disabled: true, destructive: false, handler: {}), icon: "xmark")
         ]
         let settings = SettingsMoreMenuOverlayModel(entries: entries,
             triggerRect: CGRect(x: 490, y: 410, width: 24, height: 24), containerSize: CGSize(width: 540, height: 460),
             topInset: 0, onInvoke: { _ in }, onRequestClose: {})
-        let initial = settings.placement.menuRect
-        settings.searchQuery = "shortcut"
-        try require(settings.filteredEntries.map(\.id) == [0, 3, 4] && settings.highlightedID == 4,
-                    "More must preserve IDs, skip disabled items and collapse empty groups")
-        settings.searchQuery = "CLEAR shortcut"
-        try require(settings.filteredEntries.map(\.id) == [4] && settings.placement.menuRect.maxY == initial.maxY &&
-                    initial.width == 350 && settings.placement.menuRect.height < initial.height,
-                    "Settings must shrink without flipping or leaving a dangling divider")
-        settings.searchQuery = "no-match-987"
-        settings.moveHighlight(delta: 1)
-        try require(settings.highlightedID == nil, "An empty search has no enabled selection")
+        settings.isExpanded = true
+        let overlay = SettingsMoreMenuOverlay(model: settings, triggerIcon: Image(mingCute: "ellipsis.vertical", size: 16))
+        panel.setContentSize(NSSize(width: 540, height: 460))
+        panel.contentView = overlay
+        try await checkCompactMenu(overlay)
+        let rect = settings.placement.menuRect
+        let twoRows = SettingsChoiceLayout.menuPadding * 2 + SettingsChoiceLayout.rowHeight * 2 + SettingsChoiceLayout.rowSpacing
+        try require(rect.width < 220 && rect.height == twoRows && rect.maxY == 434,
+                    "Settings More must fit its actions and stay aligned to the trigger")
+        settings.moveHighlight(delta: -1)
+        try require(settings.highlightedID == 0, "Settings More must skip disabled actions")
 
-        let assistant = ChatBubblePopoverPayload.assistantMore(timestamp: nil, onCopy: {}, onShare: {})
-        let user = ChatBubblePopoverPayload.userMore(timestamp: nil, canDelete: false, onReply: {}, onDelete: {})
-        try require(assistant.moreActions(matching: "share") == [.share] && user.moreActions(matching: "reply") == [.reply]
-                    && user.handler(for: .delete) == nil, "Bubble actions must respect message ownership and disabled state")
+        let controller = ChatBubblePopoverController()
+        let chat = NSHostingView(rootView: Color.clear.modifier(
+            ChatBubblePopoverPresentation(controller: controller, headerHeight: 40)))
+        chat.sizingOptions = []
+        panel.contentView = chat
+        chat.layoutSubtreeIfNeeded()
+        func checkBubble(_ target: ChatBubblePopoverTarget, _ payload: ChatBubblePopoverPayload) async throws {
+            controller.toggle(target, anchor: CGRect(x: 430, y: 280, width: 24, height: 24), payload: payload)
+            try await checkCompactMenu(chat)
+            try require(controller.isMorphOverlayMounted(target) &&
+                        descendants(chat).contains { $0.bounds.width == AgentMenuLayout.width },
+                        "Chat bubble actions must open at the standard chat menu width")
+        }
+        try await checkBubble(.assistantMore(messageID: "a"), .assistantMore(timestamp: Date(), onCopy: {}, onShare: {}))
+        try await checkBubble(.userMore(messageID: "u"), .userMore(timestamp: nil, canDelete: false, onReply: {}, onDelete: {}))
+        controller.dismiss()
     }
 
     private static func checkFooterLogo(scheme: ColorScheme, scale: Int) throws {

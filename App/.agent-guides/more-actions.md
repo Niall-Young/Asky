@@ -2,7 +2,9 @@
 description: Use when adding or changing action bar buttons or a “更多” (More) actions menu.
 ---
 
-Use `SearchableActionsMenu` for every “更多操作” menu, including secondary pages and chat bubbles. Keep search pinned below the scrolling actions. Size the menu to its contents up to 350 pt wide and 280 pt tall, constrained by the window.
+Use `SearchableActionsMenu` only in the Launcher, including its secondary pages, Clipboard History and Quick Preview. Pin search below the scrolling actions and cap the menu at 350 × 280 pt within the window.
+
+Keep Settings and AI chat “更多操作” menus compact and free of search fields. Fit Settings menus to their actions and use `AgentMenuLayout` for chat bubbles. In the shared preview window, enable action search only for previews opened from the Launcher.
 
 Lead every More menu row (Launcher, Clipboard, Content Preview, and Settings) and every left or direct footer action button with its action icon (`LauncherActionIconView`). Keep the collapsed “更多” trigger button text-and-shortcut only, and keep shortcuts right-aligned in menus.
 
