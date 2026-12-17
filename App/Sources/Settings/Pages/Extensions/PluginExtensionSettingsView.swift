@@ -255,7 +255,7 @@ struct PluginExtensionSettingsView: View {
         let version = entry.versionLabel(update: update)
         let summary = entry.summary
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
                 pluginIcon(repository: source, systemPlugin: installed?.systemPlugin)
                 VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
                     HStack(spacing: 6) {
@@ -273,31 +273,41 @@ struct PluginExtensionSettingsView: View {
                         .truncationMode(.middle)
                         .help(version)
                 }
-            }
-            Text(summary)
-                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-                .lineLimit(2, reservesSpace: true)
-                .help(summary)
-            HStack(spacing: 2) {
+                .frame(maxWidth: .infinity, alignment: .leading)
                 if let installed {
-                    if let update {
-                        SettingsButton(label("更新"), isLoading: operationInProgress == .update(installed.id), isProminent: true) {
-                            updatePlugin(installed, targetRelease: update)
-                        }
-                        .accessibilityLabel(String(format: pluginLabel("更新到 v%@"), update.version))
-                        .accessibilityIdentifier("plugin-update-" + installed.id)
-                        .disabled(busy)
-                    }
-                    if installed.needsConfiguration {
-                        Text(label("需要配置"))
-                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                            .foregroundStyle(ThemeColor.kWarning)
-                            .lineLimit(2)
-                            .padding(.leading, update == nil ? 0 : 6)
-                    }
+                    enableSwitch(installed)
+                }
+            }
+            let needsConfiguration = installed?.needsConfiguration == true
+            VStack(alignment: .leading, spacing: 0) {
+                Text(summary)
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .lineLimit(needsConfiguration ? 1 : 2, reservesSpace: true)
+                    .help(summary)
+                if needsConfiguration {
+                    Text(label("需要配置"))
+                        .foregroundStyle(ThemeColor.kWarning)
+                        .lineLimit(1)
+                }
+            }
+            .font(.system(size: SettingsMetrics.rowSubtitleSize))
+            HStack(spacing: 8) {
+                if let installed {
+                    pluginMenu(installed, availableUpdate: update)
                     Spacer(minLength: 0)
-                    installedActions(installed, availableUpdate: update)
+                    if let update {
+                        updateButton(installed, release: update)
+                    }
+                    if let system = installed.systemPlugin, app.systemPlugins.installed(system) {
+                        SettingsButton(label("配置"), systemImage: "gearshape") {
+                            app.settingsRouter.navigate(to: .extensionModule(system.module))
+                        }
+                        .accessibilityLabel(label("配置"))
+                    } else if !(installed.manifest.configuration ?? []).isEmpty {
+                        SettingsButton(label("配置"), systemImage: "gearshape") { editing = installed }
+                            .accessibilityLabel(label("配置"))
+                            .disabled(busy)
+                    }
                 } else {
                     Spacer(minLength: 0)
                     SettingsButton(label("安装"), systemImage: "arrow.down.to.line",
@@ -317,28 +327,31 @@ struct PluginExtensionSettingsView: View {
             ?? "plugin-official-" + String(source.split(separator: "/").last ?? ""))
     }
 
-    private func installedActions(_ plugin: InstalledPlugin,
-                                  availableUpdate: PluginRelease?) -> some View {
-        HStack(spacing: 6) {
-            if let system = plugin.systemPlugin, app.systemPlugins.installed(system) {
-                SettingsIconButton(systemImage: "gearshape") {
-                    app.settingsRouter.navigate(to: .extensionModule(system.module))
-                }
-                .accessibilityLabel(label("配置"))
-                .help(label("配置"))
-            }
-            Toggle(label("启用"), isOn: Binding(get: { plugin.enabled }, set: { value in
-                Task { await manager.setEnabled(plugin.id, value); await reload() }
-            }))
-            .labelsHidden().toggleStyle(.settingsSwitch(showsLabel: false)).controlSize(.small).fixedSize()
-            .accessibilityLabel(label("启用"))
-            .accessibilityValue(Text(plugin.enabled ? label("已启用") : label("已停用")))
-            .accessibilityIdentifier("plugin-enabled-" + plugin.id)
-            .help(label("启用")).disabled(busy)
-            pluginMenu(plugin, availableUpdate: availableUpdate)
-                .settingsTrailingIcon()
-        }
+    private func enableSwitch(_ plugin: InstalledPlugin) -> some View {
+        Toggle(label("启用"), isOn: Binding(get: { plugin.enabled }, set: { value in
+            Task { await manager.setEnabled(plugin.id, value); await reload() }
+        }))
+        .labelsHidden().toggleStyle(.settingsSwitch(showsLabel: false)).controlSize(.small).fixedSize()
+        .accessibilityLabel(label("启用"))
+        .accessibilityValue(Text(plugin.enabled ? label("已启用") : label("已停用")))
+        .accessibilityIdentifier("plugin-enabled-" + plugin.id)
+        .help(label("启用")).disabled(busy)
     }
+
+    private func updateButton(_ plugin: InstalledPlugin, release: PluginRelease) -> some View {
+        let title = String(format: pluginLabel("更新到 v%@"), release.version)
+        let loading = operationInProgress == .update(plugin.id)
+        func update() { updatePlugin(plugin, targetRelease: release) }
+        return ViewThatFits(in: .horizontal) {
+            SettingsButton(label("更新"), systemImage: "arrow.clockwise", isLoading: loading, action: update)
+            SettingsButton("", systemImage: "arrow.clockwise", isLoading: loading, action: update)
+        }
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("plugin-update-" + plugin.id)
+        .help(title)
+        .disabled(busy)
+    }
+
     private func requestInstall(_ url: String) {
         if SystemPlugin.official(url) != nil {
             perform("安装插件", completion: "插件已安装", selectInstalledRepository: url) {

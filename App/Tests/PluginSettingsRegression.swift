@@ -192,7 +192,9 @@ private enum PluginSettingsRegression {
         let legacy = try fixture("agent_sample", name: "Agent Sample", functional: false, agentVisible: true)
         var hybrid = try fixture("hybrid", name: "Hybrid", functional: true, agentVisible: true, repository: root.path)
         hybrid.enabled = true
-        let snippets = try installedSnippets(at: root)
+        hybrid.manifest.configuration = [.init(key: "endpoint", label: "Endpoint", type: "text")]
+        var snippets = try installedSnippets(at: root)
+        snippets.enabled = false
         store.setCodableSetting("plugins.installed", [legacy, hybrid, snippets])
         let app = try AppModel(root: root)
         let plugins = await app.tools.plugins.installed()
@@ -239,6 +241,10 @@ private enum PluginSettingsRegression {
                 let anchors = views.compactMap { $0 as? SettingsMoreMenuAnchorView }
                 try require(anchors.count == 2, "Expected two installed plugin cards")
                 let frames = anchors.map { $0.convert($0.bounds, to: content) }
+                let leadingInset = SettingsMetrics.sidebarWidth + SettingsMetrics.contentHorizontalPadding
+                    + SettingsMetrics.rowHorizontalPadding
+                try require(frames.contains { abs($0.minX - leadingInset) < 2 },
+                            "The first card's More menu must stay at the leading edge: \(frames)")
                 let sameColumn = abs(frames[0].midX - frames[1].midX) < 2
                 let sameRow = abs(frames[0].midY - frames[1].midY) < 2
                 try require(sameColumn == (columns == 3) && sameRow == (columns == 4),
