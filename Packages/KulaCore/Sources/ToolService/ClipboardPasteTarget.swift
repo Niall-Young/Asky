@@ -34,6 +34,14 @@ public struct ClipboardPasteTarget {
         return focusState != .nonInput && application?.isTerminated == false
     }
 
+    /// The recipient captured before the launcher took keyboard focus.
+    public var destination: (name: String, icon: NSImage?)? {
+        guard canPaste, let app = isLocal ? NSRunningApplication.current : application,
+              let name = app.localizedName?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !name.isEmpty else { return nil }
+        return (name, app.icon)
+    }
+
     private var localInputIsAvailable: Bool {
         guard let localEditor, let localWindow else { return false }
         return localWindow.isVisible && localEditor.window === localWindow && localEditor.isEditable

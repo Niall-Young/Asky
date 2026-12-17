@@ -135,7 +135,13 @@ final class ClipboardController {
     }
     private var isConfirmingClearAll = false
     private var hiding = false
-    private var pasteTarget: ClipboardPasteTarget?
+    private var pasteTarget: ClipboardPasteTarget? {
+        didSet {
+            hasPasteTarget = pasteTarget?.canPaste == true
+            pasteDestination = pasteTarget?.destination
+        }
+    }
+    private(set) var pasteDestination: (name: String, icon: NSImage?)?
     private var pasteTask: Task<Void, Never>?
     private var keepingOpenForPaste = false
     var openedDirectly = true
@@ -373,7 +379,6 @@ final class ClipboardController {
         pasteTask?.cancel()
         keepingOpenForPaste = false
         self.pasteTarget = pasteTarget
-        hasPasteTarget = pasteTarget.canPaste
         self.openedDirectly = openedDirectly
         isActionsMenuPresented = false
         scope = initialScope
@@ -461,7 +466,6 @@ final class ClipboardController {
         keepingOpenForPaste = false
         openedDirectly = true
         pasteTarget = pasteTargetProvider()
-        hasPasteTarget = pasteTarget?.canPaste == true
         scope = .all
         updatingQueryInternally = true
         query = initialQuery ?? ""
@@ -1086,7 +1090,10 @@ private struct ClipboardActionBar: View {
         HStack {
             Button { controller.hasPasteTarget ? controller.pasteSelection() : controller.copySelection() } label: {
                 if controller.hasPasteTarget {
-                    label("粘贴到光标位置", shortcut: controller.shortcutPreferences.shortcut(.paste).label)
+                    let destination = controller.pasteDestination
+                    LauncherActionLabel(title: destination == nil ? "粘贴到光标位置" : "粘贴到 %@",
+                                        shortcut: controller.shortcutPreferences.shortcut(.paste).label,
+                                        tableName: "Clipboard", titleArgument: destination?.name, icon: destination?.icon)
                 } else {
                     label("复制到剪贴板", shortcut: controller.shortcutPreferences.shortcut(.clipboardCopy).label)
                 }

@@ -9,6 +9,7 @@
 "复制时间" = "Copié";
 "复制到剪贴板" = "Copier dans le presse-papiers";
 "粘贴到光标位置" = "Coller au curseur";
+"粘贴到 %@" = "Coller dans %@";
 "更多" = "Plus";
 "快速预览" = "Aperçu rapide";
 "删除记录" = "Supprimer l’élément";
