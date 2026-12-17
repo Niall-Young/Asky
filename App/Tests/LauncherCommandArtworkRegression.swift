@@ -1,3 +1,4 @@
+import Contracts
 import SwiftUI
 import ToolService
 
@@ -39,8 +40,20 @@ enum LauncherCommandArtworkRegression {
         precondition(custom.assetName == nil && custom.symbol == "square.grid.2x2")
         kinds.append(custom)
 
+        let sources: [(DataSourceID, Kind)] = [
+            (.snippets, .snippets), (.quicklinks, .quickLinks), (.windowManagement, .windowManagement),
+            (.systemActions, .systemActions), (.askySettings, .calculator), (.clipboard, .clipboard)
+        ]
         for scheme in [ColorScheme.light, .dark] {
             for scale in [1, 2] {
+                for (source, kind) in sources {
+                    let settings = DataAndMCPSettingsView.sourceIcon(source).frame(width: 24, height: 24)
+                    let expected = LauncherFunctionIcon(kind: kind)
+                    precondition(
+                        pixels(settings, scheme, scale) == pixels(expected, scheme, scale),
+                        "Incorrect settings artwork for \(source)"
+                    )
+                }
                 for capability in ChromeCapability.allCases {
                     for size in [16, 20] {
                         let logo = CapabilityLogo(tag: capability.option.makeTag(), size: CGFloat(size))
@@ -78,6 +91,18 @@ enum LauncherCommandArtworkRegression {
                 }
             }
         }
-        print("Verified \(names.count) command icons and custom window artwork at 1x and 2x in both appearances")
+        print("Verified \(names.count) command icons, \(sources.count) data sources and custom window artwork at 1x and 2x in both appearances")
+    }
+
+    private static func pixels(_ view: some View, _ scheme: ColorScheme, _ scale: Int) -> Data {
+        let renderer = ImageRenderer(content: view
+            .environment(\.colorScheme, scheme)
+            .environment(\.displayScale, CGFloat(scale)))
+        renderer.scale = CGFloat(scale)
+        guard let image = renderer.cgImage,
+              let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+            fatalError("Unable to render command artwork")
+        }
+        return data
     }
 }

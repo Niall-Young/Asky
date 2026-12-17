@@ -81,6 +81,21 @@ enum ChromeCapability: String, CaseIterable {
 }
 
 enum AgentCapabilityCatalog {
+    static func commandIcon(for source: DataSourceID) -> LauncherFunctionIcon.Kind? {
+        switch source {
+        case .snippets: .snippets
+        case .askySettings: .calculator
+        case .quicklinks: .quickLinks
+        case .windowManagement: .windowManagement
+        case .systemActions: .systemActions
+        case .clipboard: .clipboard
+        case .memory: .ai
+        case .web: .link
+        case .plugins: .plugin
+        default: nil
+        }
+    }
+
     static func tag(
         for source: DataSourceID,
         contextTitle: String? = nil,
@@ -344,19 +359,10 @@ struct CapabilityLogo: View {
     @Environment(\.capabilityPluginIcons) private var pluginIcons
 
     private var command: LauncherFunctionIcon.Kind? {
-        switch tag.source {
-        case .chrome: tag.id == ChromeCapability.bookmarks.rawValue ? .bookmark : .tabs
-        case .snippets: .snippets
-        case .askySettings: .calculator
-        case .quicklinks: .quickLinks
-        case .windowManagement: .windowManagement
-        case .systemActions: .systemActions
-        case .clipboard: .clipboard
-        case .memory: .ai
-        case .web: .link
-        case .plugins: .plugin
-        default: nil
+        if tag.source == .chrome {
+            return tag.id == ChromeCapability.bookmarks.rawValue ? .bookmark : .tabs
         }
+        return AgentCapabilityCatalog.commandIcon(for: tag.source)
     }
 
     var body: some View {

@@ -83,7 +83,7 @@ struct DataAndMCPSettingsView: View {
                     }
                 )) {
                     HStack(spacing: 10) {
-                        sourceIcon(id)
+                        Self.sourceIcon(id)
                             .frame(width: 24, height: 24)
                             .accessibilityHidden(true)
                         Text(label)
@@ -252,18 +252,22 @@ struct DataAndMCPSettingsView: View {
     }
 
     @ViewBuilder
-    private func sourceIcon(_ source: DataSourceID) -> some View {
-        DataSourceIcon(source: source)
-            .shadow(color: .black.opacity(source == .memory ? 0.22 : 0), radius: 1, x: 0, y: 1)
-            .overlay {
-                if source == .chrome || source == .memory {
+    static func sourceIcon(_ source: DataSourceID) -> some View {
+        if source == .chrome || source == .memory {
+            DataSourceIcon(source: source)
+                .shadow(color: .black.opacity(source == .memory ? 0.22 : 0), radius: 1, x: 0, y: 1)
+                .overlay {
                     DataSourceIcon(source: source)
                         .frame(width: 24, height: 24)
                         .scaleEffect(source == .chrome ? 1.14 : 1.4)
                         .frame(width: 18, height: 18)
                         .clipShape(Circle())
                 }
-            }
+        } else if let command = AgentCapabilityCatalog.commandIcon(for: source) {
+            LauncherFunctionIcon(kind: command)
+        } else {
+            DataSourceIcon(source: source)
+        }
     }
 
     // MARK: - External MCP
