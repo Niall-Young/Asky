@@ -167,7 +167,7 @@ final class LauncherModel {
     let apps: AppsProvider
     let files: SpotlightProvider
     let chrome = ChromeTabsProvider()
-    let shortcuts = ShortcutsProvider()
+    let shortcuts: ShortcutsProvider
     var coordinator: SearchCoordinator
     var tabCoordinator: SearchCoordinator?
     /// Bookmarks are searched only inside the `bm` scope, never in default search.
@@ -216,9 +216,10 @@ final class LauncherModel {
         self.clipboardTextProvider = clipboardTextProvider
         self.searchProviders = searchProviders
         self.chromeAccessOverride = chromeBookmarkAccessAllowed
-        apps = AppsProvider(cacheURL: searchProviders == nil
-            ? app.store.root.appendingPathComponent("Caches/app-index.json") : nil)
+        apps = searchProviders == nil ? app.launcherApps : AppsProvider()
+        shortcuts = searchProviders == nil ? app.launcherShortcuts : ShortcutsProvider()
         apps.setHiddenPaths(app.preferences.hiddenApplicationPaths)
+        shortcuts.setHiddenNames(app.preferences.hiddenShortcutNames)
         let reader = SettingsReader(store: app.store)
         files = SpotlightProvider(
             cacheDirectory: searchProviders == nil
@@ -237,6 +238,7 @@ final class LauncherModel {
             apps.onIndexChanged = { [weak self] in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
+                    self.app.applicationIndexRevision &+= 1
                     let hasQuery = !self.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     guard hasQuery || self.isShowingDefaultExpandedResults || self.filter == .applications else { return }
                     self.update()
@@ -480,7 +482,13 @@ final class LauncherModel {
     /// bookmark/tab data, need the Chrome grant. The standalone `link` command only opens the
     /// URL the user typed, so it stays usable with the Chrome source off or unauthorized.
     func isPermitted(_ result: SearchResult) -> Bool {
+        if result.target.kind == "launcher-alias" {
+            return app.preferences.aliases.contains {
+                $0.target == result.target.identifier && $0.alias == result.title && app.preferences.isAliasEnabled($0)
+            }
+        }
         switch result.source {
+        case .shortcut: return !app.preferences.hiddenShortcutNames.contains(result.target.identifier)
         case .app:
             return !app.preferences.isApplicationHidden(path: result.target.identifier)
         case .bookmark: return canSearchBookmarks
@@ -522,7 +530,7 @@ final class LauncherModel {
         case .app:
             return app.preferences.aliases.first { $0.kind == "app" && $0.target == result.target.identifier }?.alias
         case .shortcut:
-            return app.preferences.aliases.first { $0.kind == "shortcut" && $0.target == result.target.identifier }?.alias
+            return app.preferences.aliases.first { $0.kind == "shortcut" && !$0.alias.isEmpty && $0.target == result.target.identifier }?.alias
         default:
             return nil
         }
@@ -544,6 +552,7 @@ final class LauncherModel {
 
     func update() {
         apps.setHiddenPaths(app.preferences.hiddenApplicationPaths)
+        shortcuts.setHiddenNames(app.preferences.hiddenShortcutNames)
         if searchProviders == nil, configuredShowFilesInRootSearch != app.preferences.showFilesInRootSearch {
             configureProviders()
         }
@@ -788,7 +797,7 @@ final class LauncherModel {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         direct += websiteResults(for: text, allowExactMatch: true)
         direct += app.preferences.aliases.compactMap { item in
-            guard item.alias.caseInsensitiveCompare(trimmed) == .orderedSame else { return nil }
+            guard item.alias.caseInsensitiveCompare(trimmed) == .orderedSame, app.preferences.isAliasEnabled(item) else { return nil }
             let actions: [ResultAction] = item.kind == "shortcut" ? [.runShortcut(name: item.target)] : [.open, .revealInFinder]
             return SearchResult(source: .keyword, target: TargetRef(kind: "launcher-alias", identifier: item.target),
                                 title: item.alias, subtitle: item.kind == "app" ? URL(filePath: item.target).deletingPathExtension().lastPathComponent : item.target,

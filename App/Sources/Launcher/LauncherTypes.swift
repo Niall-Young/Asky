@@ -12,6 +12,23 @@ final class ShortcutsProvider: SearchProvider, @unchecked Sendable {
     private let lock = NSLock()
     private var entries: [(name: String, prepared: FuzzyMatch.PreparedCandidate)]?
     private var loadedAt: ContinuousClock.Instant?
+    private var hiddenNames: Set<String> = []
+
+    func setHiddenNames(_ names: Set<String>) {
+        lock.withLock { hiddenNames = names }
+    }
+
+    @discardableResult
+    func replaceNames(_ names: [String]) -> [(name: String, prepared: FuzzyMatch.PreparedCandidate)] {
+        var seen = Set<String>()
+        let prepared = names.filter { seen.insert($0).inserted }.map { ($0, FuzzyMatch.PreparedCandidate($0)) }
+        lock.withLock {
+            entries = prepared
+            loadedAt = .now
+        }
+        return prepared
+    }
+
     private static let ttl: Duration = .seconds(60)
 
     func invalidate() {
@@ -42,12 +59,7 @@ final class ShortcutsProvider: SearchProvider, @unchecked Sendable {
         }
         if all == nil {
             let names = await ToolService.listLauncherShortcuts()
-            let prepared = names.map { ($0, FuzzyMatch.PreparedCandidate($0)) }
-            lock.withLock {
-                entries = prepared
-                loadedAt = .now
-            }
-            all = prepared
+            all = replaceNames(names)
         }
         return rank(all ?? [], query: query, normalizedQuery: normalizedQuery, limit: limit)
     }
@@ -55,7 +67,9 @@ final class ShortcutsProvider: SearchProvider, @unchecked Sendable {
     private func rank(_ entries: [(name: String, prepared: FuzzyMatch.PreparedCandidate)],
                       query: String, normalizedQuery: String, limit: Int) -> [SearchResult] {
         let pinyinQuery = PinyinMatcher.normalizeQuery(query)
+        let hidden = lock.withLock { hiddenNames }
         return entries.compactMap { entry -> SearchResult? in
+            guard !hidden.contains(entry.name) else { return nil }
             guard let s = normalizedQuery.isEmpty ? 1.0 : FuzzyMatch.score(normalizedQuery: normalizedQuery, pinyinQuery: pinyinQuery, in: entry.prepared) else { return nil }
             return SearchResult(source: .shortcut, target: TargetRef(kind: "shortcut", identifier: entry.name), title: entry.name,
                                 subtitle: L10n.text("快捷指令"), actions: [.runShortcut(name: entry.name)], score: s * 0.9)

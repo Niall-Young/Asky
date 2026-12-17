@@ -286,13 +286,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self else { return }
             self.model.quickActionRunner.dismiss()
             self.syncQuickActionHotKeys()
-        model.onApplicationHotKeysSync = { [weak self] in self?.syncApplicationHotKeys() }
-        model.onHiddenApplicationsChange = { [weak self] in
-            guard let self else { return }
-            self.launcherModel.apps.setHiddenPaths(self.model.preferences.hiddenApplicationPaths)
-            if self.launcher.isVisible { self.launcherModel.update() }
-        }
-        self.syncApplicationHotKeys()
             if self.launcher.isVisible { self.launcherModel.update() }
         }
         self.syncQuickActionHotKeys()
@@ -309,9 +302,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         syncSystemSettingHotKeys()
-        model.onHiddenApplicationsChange = { [weak self] in
+        model.onLauncherVisibilityChange = { [weak self] in
             guard let self else { return }
             self.launcherModel.apps.setHiddenPaths(self.model.preferences.hiddenApplicationPaths)
+            self.launcherModel.shortcuts.setHiddenNames(self.model.preferences.hiddenShortcutNames)
             if self.launcher.isVisible { self.launcherModel.update() }
         }
         self.syncApplicationHotKeys()
@@ -609,6 +603,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.applicationHotKeyErrors = [:]
         guard !hotKeysPausedForRecording else { return }
         for (path, shortcut) in model.preferences.applicationHotKeys.sorted(by: { $0.key < $1.key }) {
+            guard !model.preferences.isApplicationHidden(path: path) else { continue }
             guard shortcut.code <= 127, !shortcut.modifierFlags.isEmpty else { continue }
             if let conflict = model.shortcutCoordinator.localConflictMessage(code: shortcut.code, modifiers: shortcut.modifiers) {
                 model.applicationHotKeyErrors[path] = conflict
@@ -617,6 +612,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             do {
                 applicationHotKeys[path] = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
                     guard let self, !self.hotKeysPausedForRecording, self.launcherModel.activeForm == nil else { return }
+                    guard !self.model.preferences.isApplicationHidden(path: path) else { return }
                     if self.launcher.isVisible {
                         self.launcher.hide()
                     }
@@ -938,9 +934,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         case .terminal:
             launcher.showSearch(query: model.settings.terminalCommandKeyword + " ")
-        case .shortcutAlias(let id):
-            guard let alias = model.preferences.aliases.first(where: { $0.id == id && $0.kind == "shortcut" }) else { return }
-            launcherModel.runShortcut(alias.target)
+        case .shortcutAlias(_, let name):
+            launcherModel.runShortcut(name)
         case .quicklink(let id):
             guard let item = model.preferences.quicklinks.first(where: { $0.id == id }) else { return }
             launcher.showSearch(query: "")

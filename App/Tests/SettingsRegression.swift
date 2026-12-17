@@ -2174,6 +2174,11 @@ enum SettingsRegression {
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         app.settingsRouter.selectedTab = .apps
+        app.launcherApps = AppsProvider(roots: [], extraApps: [
+            URL(filePath: "/System/Applications/Notes.app"), URL(filePath: "/System/Applications/Calendar.app"),
+            URL(filePath: "/System/Applications/Calculator.app"), URL(filePath: "/System/Applications/Music.app")
+        ])
+        app.preferences.hideApplication(path: "/System/Applications/Notes.app")
         let figma = "/Applications/Figma.app"
         let path = FileManager.default.fileExists(atPath: figma) ? figma : "/System/Applications/Calculator.app"
         app.preferences.aliases = [LauncherAlias(alias: "fig", kind: "app", target: path)]
@@ -2206,7 +2211,7 @@ enum SettingsRegression {
 
         for scheme in [ColorScheme.light, .dark] {
             for width in [SettingsMetrics.detailMinimumWidth, SettingsMetrics.windowInitialSize.width - SettingsMetrics.sidebarWidth] {
-                let size = NSSize(width: width, height: 440)
+                let size = NSSize(width: width, height: 540)
                 let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                                       backing: .buffered, defer: false)
                 window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
@@ -2229,9 +2234,40 @@ enum SettingsRegression {
                 }
                 let rect = anchor.convert(anchor.bounds, to: host)
                 precondition(rect.size == NSSize(width: 28, height: 28))
-                precondition(abs(width - inset - SettingsMetrics.keywordInputWidth - 8 - rect.maxX) <= 0.5,
+                let recorders = descendants(host).compactMap { $0 as? HotKeyRecorderField }
+                precondition(recorders.count >= 4, "Unconfigured applications must appear automatically")
+                let frames = recorders.map { $0.convert($0.bounds, to: host) }
+                precondition(frames.allSatisfy { abs($0.maxX - frames[0].maxX) <= 0.5 })
+                let aliasStart = frames[0].minX - SettingsMetrics.keywordInputWidth - 8
+                precondition(abs(aliasStart - rect.maxX - 8) <= 0.5,
                              "More must sit immediately before the alias: \(rect)")
             }
+        }
+        app.settingsRouter.selectedTab = .shortcutAliases
+        app.preferences.aliases.append(LauncherAlias(alias: "QR", kind: "shortcut", target: "Make QR Code"))
+        app.preferences.hiddenShortcutNames = ["Play Music"]
+        let names = ["Make QR Code", "Play Music", "Save to Notes", "Make QR Code"]
+        for scheme in [ColorScheme.light, .dark] {
+            let size = NSSize(width: 708, height: 440)
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+                                  backing: .buffered, defer: false)
+            window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            let host = NSHostingView(rootView: CommandsAndAliasesSettingsView(app: app, loadShortcutNames: { names })
+                .frame(width: size.width, height: size.height)
+                .background(SolidWindowPalette.settingsWindowBackground(scheme))
+                .environment(\.colorScheme, scheme))
+            window.contentView = host
+            try await Task.sleep(for: .milliseconds(220))
+            host.layoutSubtreeIfNeeded()
+            precondition(!window.isVisible && !NSApp.isActive)
+            let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            try bitmap.representation(using: .png, properties: [:])!.write(
+                to: URL(filePath: "build/settings-shortcuts-\(scheme).png"))
+            let recorders = descendants(host).compactMap { $0 as? HotKeyRecorderField }
+            precondition(recorders.count == 4, "Expected one search command and three distinct shortcuts")
+            let frames = recorders.map { $0.convert($0.bounds, to: host) }
+            precondition(frames.allSatisfy { abs($0.maxX - frames[0].maxX) <= 0.5 })
         }
         try await assertSettingsScrolling(app)
         print("Offscreen Settings card insets, alias hit area and scrolling passed")

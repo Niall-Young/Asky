@@ -406,11 +406,8 @@ private enum PluginSettingsRegression {
         try await until { configurationWindow.contentView?.subviews.contains(where: { $0 is SettingsDialogOverlay }) == false }
         configurationWindow.close()
         window.makeKeyAndOrderFront(nil)
-        app.settingsTab = SettingsPage.aliases.rawValue
-        try await until { controls(window).contains {
-            $0.title == NSLocalizedString("添加别名", comment: "")
-        } }
-        controls(window).first { $0.title == NSLocalizedString("添加别名", comment: "") }?.performClick()
+        // The catalog edits aliases inline. Launcher actions still present the focused editor.
+        app.editApplicationAlias(path: "/System/Applications/Notes.app")
         try await until { window.contentView?.subviews.contains(where: { $0 is SettingsDialogOverlay }) == true }
         let aliasOverlay = window.contentView!.subviews.compactMap { $0 as? SettingsDialogOverlay }.first!
         window.contentView?.layoutSubtreeIfNeeded()

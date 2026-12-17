@@ -3,6 +3,7 @@ import Security
 import os
 import Contracts
 import LocalStore
+import Search
 import ToolService
 import AgentHost
 import Adapters
@@ -355,7 +356,10 @@ final class AppModel {
     var systemSettingHotKeyErrors: [SystemSettingID: String] = [:]
     @ObservationIgnored var onSystemSettingHotKeysSync: (() -> Void)?
     @ObservationIgnored var onSystemSettingsEnabledChange: (() -> Void)?
-    @ObservationIgnored var onHiddenApplicationsChange: (() -> Void)?
+    @ObservationIgnored lazy var launcherApps = AppsProvider(cacheURL: store.root.appendingPathComponent("Caches/app-index.json"))
+    let launcherShortcuts = ShortcutsProvider()
+    var applicationIndexRevision = 0
+    @ObservationIgnored var onLauncherVisibilityChange: (() -> Void)?
     @ObservationIgnored var onSnippetsConfigChange: (() -> Void)?
     @ObservationIgnored var onWindowRoomHotKeyChange: ((UUID, UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onHotKeyProbe: ((UInt32, UInt32) -> Bool)?
@@ -401,7 +405,8 @@ final class AppModel {
             if preferences.windowRooms != oldValue.windowRooms {
                 onWindowRoomHotKeysSync?()
             }
-            if preferences.applicationHotKeys != oldValue.applicationHotKeys {
+            if preferences.applicationHotKeys != oldValue.applicationHotKeys
+                || preferences.hiddenApplicationPaths != oldValue.hiddenApplicationPaths {
                 onApplicationHotKeysSync?()
             }
             if preferences.settingsPageHotKeys != oldValue.settingsPageHotKeys {
@@ -415,8 +420,9 @@ final class AppModel {
                 }
                 onSystemSettingHotKeysSync?()
             }
-            if preferences.hiddenApplicationPaths != oldValue.hiddenApplicationPaths {
-                onHiddenApplicationsChange?()
+            if preferences.hiddenApplicationPaths != oldValue.hiddenApplicationPaths
+                || preferences.hiddenShortcutNames != oldValue.hiddenShortcutNames {
+                onLauncherVisibilityChange?()
             }
             if preferences.menuSearchHotKey != oldValue.menuSearchHotKey
                 || preferences.disabledSearchCommands.contains("menuItems") != oldValue.disabledSearchCommands.contains("menuItems") {
@@ -431,6 +437,7 @@ final class AppModel {
                 || preferences.quicklinkHotKeys != oldValue.quicklinkHotKeys
                 || preferences.quicklinks != oldValue.quicklinks
                 || preferences.aliases != oldValue.aliases
+                || preferences.hiddenShortcutNames != oldValue.hiddenShortcutNames
                 || preferences.calculationHotKeys != oldValue.calculationHotKeys
                 || preferences.snippetsHotKey != oldValue.snippetsHotKey
                 || preferences.snippetCreateHotKey != oldValue.snippetCreateHotKey

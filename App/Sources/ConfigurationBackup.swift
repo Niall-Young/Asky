@@ -260,7 +260,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
              "clipboardHotKeyLabel", "agentHotKeyCode", "agentHotKeyModifiers", "agentHotKeyLabel", "revealInFinderHotKey",
              "copyPathHotKey", "localShortcuts", "menuSearchHotKey"]
         case .commands:
-            ["aliases", "applicationHotKeys", "hiddenApplicationPaths", "commandKeywords", "searchCommandHotKeys",
+            ["aliases", "applicationHotKeys", "hiddenApplicationPaths", "hiddenShortcutNames", "commandKeywords", "searchCommandHotKeys",
              "disabledBuiltInCommands", "disabledSearchCommands",
              "systemActionsEnabled", "disabledSystemActions", "systemActionAliases", "systemActionsHotKey", "systemActionHotKeys",
              "systemActionConfirmationOverrides", "systemActionVolumeStep", "systemActionExcludedApps", "systemActionEjectScope", "systemActionsNowPlayingEnabled",
@@ -697,7 +697,7 @@ enum ConfigurationBackupCodec {
                 guard alias.kind == "shortcut" else { throw ConfigurationBackupError.invalidValue("preferences.aliases.hotKey") }
                 try validateCommandShortcut(shortcut, "preferences.aliases.hotKey")
             }
-            try validateShortString(alias.alias, field: "preferences.aliases.alias", allowEmpty: false)
+            try validateShortString(alias.alias, field: "preferences.aliases.alias", allowEmpty: alias.hotKey != nil)
             try validateShortString(alias.kind, field: "preferences.aliases.kind", allowEmpty: false)
             try validateBoundedSingleLine(alias.target, field: "preferences.aliases.target", maxLength: maxPathLength, allowEmpty: false)
             if ["app", "folder", "file"].contains(alias.kind) {
@@ -713,6 +713,11 @@ enum ConfigurationBackupCodec {
                 throw ConfigurationBackupError.invalidValue("preferences.applicationHotKeys.shortcut")
             }
             try validateShortString(shortcut.label, field: "preferences.applicationHotKeys.label", allowEmpty: false)
+        }
+
+        try validateCollectionCount(preferences.hiddenShortcutNames.count, field: "preferences.hiddenShortcutNames")
+        for name in preferences.hiddenShortcutNames {
+            try validateBoundedSingleLine(name, field: "preferences.hiddenShortcutNames", maxLength: maxPathLength, allowEmpty: false)
         }
 
         try validateCollectionCount(preferences.hiddenApplicationPaths.count, field: "preferences.hiddenApplicationPaths")
@@ -1174,6 +1179,7 @@ enum ConfigurationBackupService {
             targetPreferences.localShortcuts = currentPreferences.localShortcuts.merging(targetPreferences.localShortcuts) { _, new in new }
             targetPreferences.aliases = mergeByKey(currentPreferences.aliases, with: targetPreferences.aliases, key: \.id)
             targetPreferences.applicationHotKeys = currentPreferences.applicationHotKeys.merging(targetPreferences.applicationHotKeys) { _, new in new }
+            targetPreferences.hiddenShortcutNames.formUnion(currentPreferences.hiddenShortcutNames)
             targetPreferences.hiddenApplicationPaths = currentPreferences.hiddenApplicationPaths.union(targetPreferences.hiddenApplicationPaths)
             targetPreferences.quickActions.actions = mergeByKey(
                 currentPreferences.quickActions.actions, with: targetPreferences.quickActions.actions, key: \.id

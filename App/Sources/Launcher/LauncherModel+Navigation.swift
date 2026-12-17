@@ -673,6 +673,7 @@ extension LauncherModel {
     }
 
     func runShortcut(_ name: String) {
+        guard !app.preferences.hiddenShortcutNames.contains(name) else { return }
         onHide()
         Task { @MainActor in
             for await state in ToolService.runLauncherShortcut(name: name) {

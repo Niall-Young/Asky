@@ -239,7 +239,7 @@ enum LocalShortcutsRegression {
         let alias = LauncherAlias(alias: "daily", kind: "shortcut", target: "Daily")
         app.preferences.quicklinks = [link]
         app.preferences.aliases = [alias]
-        let others: [PanelCommand] = [.terminal, .quicklink(link.id), .shortcutAlias(alias.id), .systemAction(.darkMode)]
+        let others: [PanelCommand] = [.terminal, .quicklink(link.id), .shortcutAlias(alias.id, alias.target), .systemAction(.darkMode)]
         for (index, panel) in others.enumerated() {
             let code = UInt32(35 + index)
             precondition(coordinator.applyPanelHotKey(panel, code: code, modifiers: modifiers, label: "Test \(index)") == .accepted)
@@ -256,6 +256,67 @@ enum LocalShortcutsRegression {
         }
         precondition(app.commandKeyword("ai") == "ask")
         precondition(app.preferences.searchCommandHotKeys == nil)
+    }
+
+    static func checkLauncherCatalog() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let launcher = LauncherModel(app: app, searchProviders: [])
+        let path = "/Applications/Figma.app"
+        let figma = LauncherCatalogItem(kind: .app, target: path)
+        let notes = LauncherCatalogItem(kind: .app, target: "/System/Applications/Notes.app", title: "备忘录")
+        let installed = [notes, figma, figma]
+        func apps(_ query: String = "") -> [LauncherCatalogItem] {
+            LauncherCatalogItem.rows(installed, kind: .app, preferences: app.preferences, query: query)
+        }
+        precondition(apps().count == 2 && apps("Notes").first?.title == "备忘录")
+        precondition(apps().allSatisfy { $0.enabled && $0.alias == nil && $0.hotKey == nil })
+        let key = LauncherActionShortcut(code: 34, modifiers: UInt32(controlKey | optionKey | shiftKey), label: "⌃⌥⇧ I")
+        app.preferences.setApplicationHotKey(key, forPath: path)
+        _ = figma.saveAlias("fdesign", in: app)
+        var synced = 0
+        app.onApplicationHotKeysSync = { synced += 1 }
+        figma.setEnabled(false, in: &app.preferences)
+        let disabled = apps("fdesign")
+        precondition(disabled.count == 1 && !disabled[0].enabled && disabled[0].hotKey == key && synced == 1)
+        launcher.setFilter(.all, query: "fdesign")
+        precondition(!launcher.direct.contains { $0.target.kind == "launcher-alias" })
+        figma.setEnabled(true, in: &app.preferences)
+        launcher.update()
+        precondition(launcher.direct.contains { $0.target.identifier == path } && synced == 2)
+        _ = figma.saveAlias("", in: app)
+        precondition(apps("Figma").first?.hotKey == key && app.preferences.aliases.isEmpty)
+
+        precondition(CommandsAndAliasesSettingsView.shortcutEditorURL()?.absoluteString == "shortcuts://create-shortcut")
+        let name = "QR & Notes #1"
+        let url = CommandsAndAliasesSettingsView.shortcutEditorURL(for: name)!
+        precondition(url.host == "open-shortcut" && URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value == name)
+        let action = LauncherCatalogItem(kind: .shortcut, target: "Make QR Code")
+        let panel = PanelCommand.shortcutAlias(action.aliasID, action.target)
+        app.onPanelHotKeyChange = { _, _, _ in true }
+        let coordinator = app.shortcutCoordinator
+        precondition(coordinator.applyPanelHotKey(panel, code: 31, modifiers: key.modifiers, label: "⌃⌥⇧ O") == .accepted)
+        precondition(app.preferences.aliases.count == 1 && app.preferences.aliases[0].alias.isEmpty)
+        precondition(!app.preferences.isAliasEnabled(app.preferences.aliases[0]) && panel.isAvailable(in: app))
+        _ = action.saveAlias("qrcode", in: app)
+        launcher.shortcuts.replaceNames([action.target, "Open Music", action.target])
+        precondition(launcher.shortcuts.searchCached("", limit: 10)?.count == 2)
+        action.setEnabled(false, in: &app.preferences)
+        launcher.setFilter(.all, query: "qrcode")
+        precondition(!panel.isAvailable(in: app) && panel.hotKey(in: app.preferences) != nil)
+        precondition(!launcher.direct.contains { $0.target.kind == "launcher-alias" })
+        precondition(launcher.shortcuts.searchCached("", limit: 1)?.first?.title == "Open Music")
+        let restored = try AppModel(root: root)
+        precondition(restored.preferences.hiddenShortcutNames == [action.target])
+        action.setEnabled(true, in: &app.preferences)
+        launcher.update()
+        precondition(panel.isAvailable(in: app) && launcher.direct.contains { $0.target.identifier == action.target })
+        precondition(launcher.shortcuts.searchCached("QR", limit: 1)?.first?.title == action.target)
+        _ = action.saveAlias("", in: app)
+        precondition(panel.hotKey(in: app.preferences) != nil)
+        coordinator.clearPanelHotKey(panel)
+        precondition(app.preferences.aliases.isEmpty)
     }
 
     static func checkCalculationBindings() throws {
@@ -409,6 +470,7 @@ enum LocalShortcutsRegression {
             try checkPluginShortcutConflicts()
             try checkCalculationBindings()
             try checkSearchBindings()
+            try checkLauncherCatalog()
             try checkApplicationHotKeyConflicts()
             try checkSettingsPageCommands()
             try checkSystemSettingsCommands()

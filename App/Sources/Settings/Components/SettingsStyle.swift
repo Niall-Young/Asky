@@ -118,6 +118,7 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
     private let hasInterlude: Bool
     private let slideIndex: Int?
     private let slidesContent: Bool
+    private var lazyRows = false
     /// Set by `SettingsPageScaffold` so content starts below a header it scrolls beneath.
     @Environment(\.settingsScrollTopInset) private var topInset
 
@@ -239,12 +240,19 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
                         .foregroundStyle(ThemeColor.kTextSubtle)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                VStack(spacing: 0) {
-                    ForEach(subviews: section.content) { row in
+                let rows = ForEach(subviews: section.content) { row in
+                    VStack(spacing: 0) {
                         if row.id != section.content.first?.id {
                             SettingsCardDivider()
                         }
                         row.settingsCardRow(compact: row.containerValues.compactCommand)
+                    }
+                }
+                Group {
+                    if lazyRows {
+                        LazyVStack(spacing: 0) { rows }
+                    } else {
+                        VStack(spacing: 0) { rows }
                     }
                 }
                 .settingsCardSurface()
@@ -260,8 +268,9 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
 }
 
 extension SettingsForm where Leading == EmptyView, Interlude == EmptyView {
-    init(@ViewBuilder hero: () -> Hero, @ViewBuilder content: () -> Content) {
+    init(lazyRows: Bool = false, @ViewBuilder hero: () -> Hero, @ViewBuilder content: () -> Content) {
         self.init(hero: hero, leading: { EmptyView() }, interlude: { EmptyView() }, content: content)
+        self.lazyRows = lazyRows
     }
 
     init(slideIndex: Int?, @ViewBuilder hero: () -> Hero, @ViewBuilder content: () -> Content) {

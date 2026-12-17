@@ -50,6 +50,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var aliases: [LauncherAlias] = []
     var applicationHotKeys: [String: LauncherActionShortcut] = [:]
     var hiddenApplicationPaths: Set<String> = []
+    var hiddenShortcutNames: Set<String> = []
     var quickActions = QuickActionSettings()
     var quicklinks: [Quicklink] = []
     var commandKeywords: [String: String] = [:]
@@ -281,6 +282,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         localShortcuts = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .localShortcuts) ?? [:]
         aliases = try c.decodeIfPresent([LauncherAlias].self, forKey: .aliases) ?? d.aliases
         applicationHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .applicationHotKeys) ?? [:]
+        hiddenShortcutNames = try c.decodeIfPresent(Set<String>.self, forKey: .hiddenShortcutNames) ?? []
         hiddenApplicationPaths = try c.decodeIfPresent(Set<String>.self, forKey: .hiddenApplicationPaths) ?? []
         quickActions = try c.decodeIfPresent(QuickActionSettings.self, forKey: .quickActions) ?? QuickActionSettings()
         quicklinks = try c.decodeIfPresent([Quicklink].self, forKey: .quicklinks) ?? d.quicklinks
@@ -365,6 +367,15 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
 
     static func normalizedApplicationPath(_ path: String) -> String {
         URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
+    func isAliasEnabled(_ item: LauncherAlias) -> Bool {
+        guard !item.alias.isEmpty else { return false }
+        switch item.kind {
+        case "app": return !isApplicationHidden(path: item.target)
+        case "shortcut": return !hiddenShortcutNames.contains(item.target)
+        default: return true
+        }
     }
 
     func hasApplicationAlias(forPath path: String) -> Bool {

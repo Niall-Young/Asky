@@ -102,7 +102,10 @@ enum ConfigurationBackupRegression {
         srcPrefs.hotKeyCode = UInt32(kVK_ANSI_K)
         srcPrefs.hotKeyModifiers = UInt32(cmdKey | shiftKey)
         srcPrefs.hotKeyLabel = "⇧⌘ K"
+        srcPrefs.hiddenShortcutNames = ["Make QR Code"]
         srcPrefs.aliases = [
+            LauncherAlias(alias: "", kind: "shortcut", target: "Make QR Code",
+                          hotKey: .init(code: 31, modifiers: UInt32(controlKey | optionKey | shiftKey), label: "⌃⌥⇧ O")),
             LauncherAlias(id: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!, alias: "sf", kind: "app", target: "/Applications/Safari.app"),
         ]
         srcPrefs.quicklinks = [
@@ -273,6 +276,7 @@ enum ConfigurationBackupRegression {
         try require(targetApp.agentAvatar.preset == .chubbyAstronaut, "agentAvatar mismatch")
         try require(targetApp.preferences.launcherWindowMode == .expanded, "launcherWindowMode mismatch")
         try require(targetApp.preferences.hotKeyCode == srcPrefs.hotKeyCode && targetApp.preferences.hotKeyLabel == "⇧⌘ K", "hotkey mismatch")
+        try require(targetApp.preferences.hiddenShortcutNames == srcPrefs.hiddenShortcutNames, "shortcut visibility mismatch")
         try require(targetApp.preferences.aliases == srcPrefs.aliases, "aliases mismatch")
         try require(targetApp.preferences.quicklinks == srcPrefs.quicklinks, "quicklinks mismatch")
         try require(targetApp.preferences.windowRooms == srcPrefs.windowRooms, "windowRooms mismatch")

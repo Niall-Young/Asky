@@ -152,7 +152,11 @@ brew install --cask niall-young/asky/asky
 
 > 在「设置 › 启动器」的「搜索指令」和「内置指令」中，每个指令词右侧都可以录制全局快捷键。默认输入 `ai` 进入提问模式，输入 `newchat` 打开新的 AI 对话。两者可以分别设置快捷键。「唤起启动器」只设置快捷键。
 
-> 终端、快速链接、应用、快捷指令、快速操作、单个系统动作和多窗口场景也支持在各自的设置页同时配置指令词或别名与全局快捷键。终端快捷键只打开输入框，不会自动执行命令。
+> 「设置 › 启动器」下的「应用」和「快捷指令」会自动列出已索引的应用和系统快捷指令。每行可单独设置别名和全局快捷键。取消勾选会停用该项的搜索、别名和快捷键，重新勾选可恢复原配置。
+>
+> 点击「创建快捷指令」可打开 macOS 快捷指令编辑器。返回 Asky 后列表会自动刷新。
+
+> 终端、快速链接、快速操作、单个系统动作和多窗口场景也支持在各自的设置页同时配置指令词或别名与全局快捷键。终端快捷键只打开输入框，不会自动执行命令。
 >
 > 在「文本片段」列表中，展开关键词和快捷键都有常显边框，行尾的勾选框控制片段是否启用。将指针移到该行，点「更多操作」可编辑或删除片段、清除快捷键。
 
@@ -355,7 +359,11 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 
 > In Settings › Launcher, both Search Commands and Built-in Commands let you record a global shortcut beside each keyword. By default, `ai` opens Ask AI and `newchat` starts a new AI chat. You can assign each its own shortcut. Open Launcher takes only a shortcut.
 
-> You can also pair a keyword or alias with a global shortcut in the settings for Terminal, Quicklinks, apps, Apple Shortcuts, Quick Actions, individual system actions, and Window Rooms. The Terminal shortcut opens the input field without running a command.
+> In Settings › Launcher, Apps and Shortcuts automatically list indexed apps and Apple shortcuts. Each row lets you set an alias and a global shortcut independently. Uncheck a row to hide it from search and disable both bindings. Check it again to restore them.
+>
+> Click Create Shortcut to open the macOS Shortcuts editor. The list refreshes when you return to Asky.
+
+> You can also pair a keyword or alias with a global shortcut in the settings for Terminal, Quicklinks, Quick Actions, individual system actions, and Window Rooms. The Terminal shortcut opens the input field without running a command.
 >
 > In Snippets, the expansion keyword and shortcut fields keep their borders visible. Use the checkbox on the right to enable or disable the snippet. Hover over the row and open More Actions to edit or delete the snippet or clear its shortcut.
 

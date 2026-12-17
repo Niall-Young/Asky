@@ -109,6 +109,11 @@ public final class AppsProvider: SearchProvider {
     /// Paths of indexed applications, building the index if needed. Blocks; call off the main thread.
     public func applicationPaths() -> [String] { loadPreparedIndex().index.apps.map(\.path) }
 
+    /// Full localized catalog for Settings, including hidden apps. May rebuild the index.
+    public func applicationCatalog() -> [(name: String, path: String)] {
+        loadPreparedIndex().index.apps.map { ($0.name, $0.path) }
+    }
+
     private static func normalizedLaunchPath(_ path: String) -> String {
         URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
     }

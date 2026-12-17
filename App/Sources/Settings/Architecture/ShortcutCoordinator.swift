@@ -93,7 +93,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
     case terminal
     case systemAction(SystemActionID)
     case quicklink(UUID)
-    case shortcutAlias(UUID)
+    case shortcutAlias(UUID, String)
     case applications, files, quickLinks, shortcuts
     case calculator, conversion, currency, calculatorHistory
     case plugin(SystemPlugin)
@@ -115,7 +115,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         if let actions = preferences.systemActionHotKeys {
             result += actions.keys.sorted().compactMap { SystemActionID(rawValue: $0).map(Self.systemAction) }
         }
-        result += preferences.aliases.compactMap { $0.kind == "shortcut" && $0.hotKey != nil ? .shortcutAlias($0.id) : nil }
+        result += preferences.aliases.compactMap { $0.kind == "shortcut" && $0.hotKey != nil ? .shortcutAlias($0.id, $0.target) : nil }
         if let links = preferences.quicklinkHotKeys {
             result += preferences.quicklinks.compactMap { links[$0.id.uuidString] == nil ? nil : .quicklink($0.id) }
         }
@@ -134,9 +134,10 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
             return app.systemPlugins.active(.systemActions)
                 && app.systemPlugins.systemActions.contains(where: { $0.id == action })
                 && app.preferences.isSystemActionEnabled(action)
-        case .shortcutAlias(let uuid):
+        case .shortcutAlias(let uuid, let name):
             return app.settings.enabledSources.contains(.shortcuts)
-                && app.preferences.aliases.contains { $0.id == uuid && $0.kind == "shortcut" }
+                && !app.preferences.hiddenShortcutNames.contains(name)
+                && app.preferences.aliases.contains { $0.id == uuid && $0.kind == "shortcut" && $0.target == name }
         case .quicklink(let uuid):
             return app.preferences.quicklinks.contains { $0.id == uuid }
         default:
@@ -176,7 +177,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .command(let id, _): id
         case .terminal: "terminal"
         case .systemAction(let action): action.rawValue
-        case .quicklink(let uuid), .shortcutAlias(let uuid): uuid.uuidString
+        case .quicklink(let uuid), .shortcutAlias(let uuid, _): uuid.uuidString
         case .snippetCreate: SnippetCommand.create.rawValue
         case .snippetManage: SnippetCommand.manage.rawValue
         default: filter.rawValue
@@ -223,7 +224,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .terminal: preferences.terminalHotKey
         case .systemAction: preferences.systemActionHotKeys?[id]
         case .quicklink: preferences.quicklinkHotKeys?[id]
-        case .shortcutAlias(let uuid): preferences.aliases.first { $0.id == uuid }?.hotKey
+        case .shortcutAlias(let uuid, _): preferences.aliases.first { $0.id == uuid }?.hotKey
         case .applications, .files, .quickLinks, .shortcuts, .command: preferences.searchCommandHotKeys?[id]
         default: preferences.calculationHotKeys[id]
         }
@@ -240,9 +241,15 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .terminal: preferences.terminalHotKey = shortcut
         case .systemAction: update(&preferences.systemActionHotKeys)
         case .quicklink: update(&preferences.quicklinkHotKeys)
-        case .shortcutAlias(let uuid):
+        case .shortcutAlias(let uuid, let name):
             if let index = preferences.aliases.firstIndex(where: { $0.id == uuid && $0.kind == "shortcut" }) {
-                preferences.aliases[index].hotKey = shortcut
+                if shortcut == nil && preferences.aliases[index].alias.isEmpty {
+                    preferences.aliases.remove(at: index)
+                } else {
+                    preferences.aliases[index].hotKey = shortcut
+                }
+            } else if let shortcut {
+                preferences.aliases.append(LauncherAlias(id: uuid, alias: "", kind: "shortcut", target: name, hotKey: shortcut))
             }
         case .applications, .files, .quickLinks, .shortcuts, .command: update(&preferences.searchCommandHotKeys)
         default: preferences.calculationHotKeys[id] = shortcut
@@ -300,9 +307,7 @@ struct ShortcutCoordinator {
                 if case .quicklink(let uuid) = panel, let link = preferences.quicklinks.first(where: { $0.id == uuid }) {
                     return link.name
                 }
-                if case .shortcutAlias(let uuid) = panel, let alias = preferences.aliases.first(where: { $0.id == uuid }) {
-                    return alias.target
-                }
+                if case .shortcutAlias(_, let name) = panel { return name }
                 return panel.localizedTitle
             }
         }
