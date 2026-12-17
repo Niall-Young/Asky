@@ -46,7 +46,7 @@ enum SnippetOperation: CaseIterable {
         let (title, icon): (String, String) = switch self {
         case .copy: ("仅复制展开文本", "copy")
         case .edit: ("编辑片段", "edit-3")
-        case .create: ("新建片段", "add-circle-dash")
+        case .create: ("新建片段", "plus")
         case .delete: ("删除片段", "trash")
         }
         return LauncherAction(title: title, icon: icon, shortcut: shortcut.label,

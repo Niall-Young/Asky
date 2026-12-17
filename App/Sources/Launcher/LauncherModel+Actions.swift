@@ -157,11 +157,12 @@ extension LauncherModel {
         switch identifier {
         case "clipboard": "doc.on.clipboard"
         case "snippets", "snippet-manage": "note.text"
-        case "snippet-create", "quicklink-create": "add-circle-dash"
+        case "snippet-create": "plus"
         case "windows": "layout_4_line"
         case "menu-search": "line.2.horizontal"
         case "system-actions": "bolt"
         case "quicklinks": "link"
+        case "quicklink-create": "plus"
         case "calculator-history", "math-history", "unit-history", "currency-history": "equal.square"
         case "color-picker": "eyedropper"
         case "files", "file-search": "folder"

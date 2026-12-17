@@ -916,11 +916,13 @@ enum LauncherWindowRegression {
                     "Copy Deep Link and Copy Expanded Text must share the copy icon")
         try require(SnippetOperation.edit.action.actionIcon == .mingCute("edit-3") &&
                     MingCute.assets["edit-3"] == "MingCute-edit_3", "Edit Snippet must use the MingCute edit-3 glyph")
-        try require(SnippetOperation.create.action.actionIcon == .mingCute("add-circle-dash") &&
-                    MingCute.assets["add-circle-dash"] == "MingCute-add_circle_dash",
-                    "New Snippet must use the dashed add circle")
-        try require(MingCute.image("add-circle-dash", size: 18).isTemplate && MingCute.assets["plus"] == "MingCute-add",
-                    "Creation uses a template glyph distinct from the plain plus used for zoom")
+        let create = SnippetOperation.create.action
+        try require(create.actionIcon == .mingCute("plus") && MingCute.assets["plus"] == "MingCute-add",
+                    "New Snippet must keep the plain plus in the footer")
+        try require(LauncherActionsMenu.icon(for: create) == .mingCute("add-circle-dash") &&
+                    MingCute.assets["add-circle-dash"] == "MingCute-add_circle_dash" &&
+                    MingCute.image("add-circle-dash", size: 18).isTemplate,
+                    "New Snippet must use the dashed add circle in the Launcher menu")
         try require(!model.toggleActionsMenu() && !model.isActionsMenuPresented, "No single-item More menu")
         model.selection = 1
         try require(model.toggleActionsMenu() && model.isActionsMenuPresented, "Two actions must keep More")

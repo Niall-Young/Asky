@@ -38,7 +38,7 @@ struct SnippetsExtensionSettingsView: View {
                     placeholderTable: .snippets,
                     searchIdentifier: "snippets-search"
                 ) {
-                    SettingsButton(L10n.text("新建片段", table: .snippets), systemImage: "add-circle-dash") {
+                    SettingsButton(L10n.text("新建片段", table: .snippets), systemImage: "plus") {
                         app.onEditSnippet?(nil)
                     }
                     .accessibilityIdentifier("snippets-create-button")

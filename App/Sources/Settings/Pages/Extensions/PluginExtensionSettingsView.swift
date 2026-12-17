@@ -196,7 +196,7 @@ struct PluginExtensionSettingsView: View {
                                         .accessibilityIdentifier("plugin-check-updates")
                                         .disabled(busy || checkingUpdates)
                                     }
-                                    SettingsButton(category.addTitle, systemImage: "add-circle-dash") { openAddDialog() }
+                                    SettingsButton(category.addTitle, systemImage: "plus") { openAddDialog() }
                                         .accessibilityLabel(category.addTitle)
                                         .accessibilityIdentifier("plugin-add")
                                         .disabled(busy)

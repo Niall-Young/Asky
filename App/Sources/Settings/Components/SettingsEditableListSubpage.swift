@@ -65,7 +65,7 @@ struct SettingsEditableListSubpage: View {
                     }
                 } header: {
                     SettingsListHeader(title: title) {
-                        SettingsButton(NSLocalizedString("添加", comment: ""), systemImage: "add-circle-dash") { add() }
+                        SettingsButton(NSLocalizedString("添加", comment: ""), systemImage: "plus") { add() }
                             .accessibilityLabel(NSLocalizedString("添加", comment: "") + " " + title)
                             .disabled(choosing)
                     }

@@ -446,6 +446,10 @@ struct LauncherActionsMenu: View {
     @Bindable var model: LauncherModel
     @Environment(\.colorScheme) private var colorScheme
 
+    static func icon(for action: LauncherAction) -> LauncherActionIcon {
+        action.actionIcon == .mingCute("plus") ? .mingCute("add-circle-dash") : action.actionIcon
+    }
+
     var body: some View {
         let actions = model.filteredSecondaryActions
         VStack(spacing: 0) {
@@ -465,7 +469,7 @@ struct LauncherActionsMenu: View {
                     }
                     Button { model.performLauncherAction(action) } label: {
                         HStack(spacing: 8) {
-                            LauncherActionIconView(icon: action.actionIcon, size: 18)
+                            LauncherActionIconView(icon: Self.icon(for: action), size: 18)
                             Text(action.localizedTitle).lineLimit(1)
                             Spacer(minLength: 0)
                             if let shortcut = action.shortcut { LauncherActionKeyCap(value: shortcut).fixedSize() }
