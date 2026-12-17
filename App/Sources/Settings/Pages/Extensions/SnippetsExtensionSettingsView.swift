@@ -113,8 +113,6 @@ struct SnippetsExtensionSettingsView: View {
     private func snippetRow(_ snippet: Snippet) -> some View {
         SettingsCommandRow(title: snippet.name, actions: snippetActions(snippet),
                            editing: focusedKeyword == snippet.id) {
-            LauncherFunctionIcon(kind: .snippets)
-                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
                 Text(snippet.name)
                     .font(.system(size: SettingsMetrics.rowTitleSize))
