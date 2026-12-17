@@ -88,6 +88,7 @@ enum ConfigurationBackupRegression {
         srcPrefs.defaultCurrencyCode = "USD"
         srcPrefs.defaultTimeZoneIdentifier = "Asia/Tokyo"
         srcPrefs.useNumberGroupingSeparator = true
+        srcPrefs.searchCommandHotKeys = ["applications": .init(code: 18, modifiers: 4608, label: "⌃⇧ 1")]
         srcPrefs.calculationHotKeys["currency"] = .init(code: 3, modifiers: 4608, label: "⌃⇧ F")
         srcPrefs.brandColor = BrandColor.blue.rawValue
         srcPrefs.agentAvatar = AgentAvatar.chubbyAstronaut.rawValue
@@ -285,6 +286,7 @@ enum ConfigurationBackupRegression {
         let reopenedTarget = try AppModel(root: targetRoot)
         try require(reopenedTarget.settings.chromeBookmarkFolderAccess == localBookmarkSentinel, "bookmark must persist across restart")
         try require(reopenedTarget.settings.calculatorHistoryRetention == .ninetyDays, "calculator retention must persist across restart")
+        try require(reopenedTarget.preferences.searchCommandHotKeys == srcPrefs.searchCommandHotKeys, "search shortcuts must persist across restart")
         try require(reopenedTarget.preferences.calculationHotKeys == srcPrefs.calculationHotKeys, "currency shortcut must persist across restart")
         try require(reopenedTarget.preferences.quicklinks == srcPrefs.quicklinks, "quicklinks must persist across restart")
         try require(reopenedTarget.preferences.windowRooms == srcPrefs.windowRooms, "rooms must persist across restart")
@@ -316,6 +318,7 @@ enum ConfigurationBackupRegression {
         let mergeApp = try AppModel(root: mergeRoot)
         let localQuicklink = Quicklink(name: "Local Link", template: "https://local.example.com", keyword: "loc")
         let localRoom = WindowRoom(name: "Local Room", items: [])
+        mergeApp.preferences.searchCommandHotKeys = ["files": .init(code: 19, modifiers: 4608, label: "⌃⇧ 2")]
         mergeApp.preferences.calculationHotKeys["conversion"] = .init(code: 32, modifiers: 4608, label: "⌃⇧ U")
         mergeApp.preferences.quicklinks = [localQuicklink]
         mergeApp.preferences.windowRooms = [localRoom]
@@ -336,6 +339,7 @@ enum ConfigurationBackupRegression {
         )
 
         _ = try ConfigurationBackupService.applyImport(preview.backup, mode: .merge, into: mergeApp)
+        try require(Set((mergeApp.preferences.searchCommandHotKeys ?? [:]).keys) == ["applications", "files"], "preserve both search shortcuts on merge")
         try require(Set(mergeApp.preferences.calculationHotKeys.keys) == ["currency", "conversion"], "merge must preserve independent tool bindings")
         try require(mergeApp.preferences.quicklinks.count == 2, "merge mode must keep local quicklink and add imported quicklink")
         try require(mergeApp.preferences.windowRooms.count == 2, "merge mode must keep local room and add imported room")

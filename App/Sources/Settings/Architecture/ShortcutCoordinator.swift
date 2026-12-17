@@ -86,13 +86,16 @@ enum ShortcutBindingID: Hashable, Sendable {
 
 /// Built-in tools and optional plugins share registration, recording and conflict checks.
 enum PanelCommand: Hashable, Identifiable, CaseIterable, Sendable {
+    case applications, files, quickLinks, shortcuts
     case calculator, conversion, currency, calculatorHistory
     case plugin(SystemPlugin)
     case snippetCreate, snippetManage
 
+    static let searches: [Self] = [.applications, .files, .quickLinks, .shortcuts]
     static let calculations: [Self] = [.calculator, .conversion, .currency, .calculatorHistory]
     static let snippetCommands: [Self] = [.plugin(.snippets), .snippetCreate, .snippetManage]
-    static let allCases = calculations + SystemPlugin.allCases.map(Self.plugin) + [.snippetCreate, .snippetManage]
+    static let tools = calculations + SystemPlugin.allCases.map(Self.plugin) + [.snippetCreate, .snippetManage]
+    static let allCases = searches + tools
 
     var systemPlugin: SystemPlugin? {
         switch self {
@@ -104,6 +107,10 @@ enum PanelCommand: Hashable, Identifiable, CaseIterable, Sendable {
 
     var filter: LauncherFilter {
         switch self {
+        case .applications: .applications
+        case .files: .files
+        case .quickLinks: .quickLinks
+        case .shortcuts: .shortcuts
         case .calculator: .calculator
         case .conversion: .conversion
         case .currency: .currency
@@ -134,6 +141,10 @@ enum PanelCommand: Hashable, Identifiable, CaseIterable, Sendable {
         case .snippetManage: L10n.text(SnippetCommand.manage.entry.1)
         case .plugin(.windows): L10n.text("打开窗口分屏与场景")
         case .plugin(.systemActions): L10n.text("打开系统动作")
+        case .applications: L10n.text("搜索应用")
+        case .files: L10n.text("搜索文件")
+        case .quickLinks: L10n.text("搜索指令")
+        case .shortcuts: L10n.text("搜索快捷指令")
         case .calculator: L10n.text("打开计算")
         case .conversion: L10n.text("打开单位换算")
         case .currency: L10n.text("打开汇率")
@@ -148,6 +159,7 @@ enum PanelCommand: Hashable, Identifiable, CaseIterable, Sendable {
         case .snippetCreate: preferences.snippetCreateHotKey
         case .plugin(.windows): preferences.windowManagementHotKey
         case .plugin(.systemActions): preferences.systemActionsHotKey
+        case .applications, .files, .quickLinks, .shortcuts: preferences.searchCommandHotKeys?[id]
         default: preferences.calculationHotKeys[id]
         }
     }
@@ -159,6 +171,10 @@ enum PanelCommand: Hashable, Identifiable, CaseIterable, Sendable {
         case .snippetCreate: preferences.snippetCreateHotKey = shortcut
         case .plugin(.windows): preferences.windowManagementHotKey = shortcut
         case .plugin(.systemActions): preferences.systemActionsHotKey = shortcut
+        case .applications, .files, .quickLinks, .shortcuts:
+            var bindings = preferences.searchCommandHotKeys ?? [:]
+            bindings[id] = shortcut
+            preferences.searchCommandHotKeys = bindings.isEmpty ? nil : bindings
         default: preferences.calculationHotKeys[id] = shortcut
         }
     }

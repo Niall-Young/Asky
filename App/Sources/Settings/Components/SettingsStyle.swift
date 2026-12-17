@@ -90,6 +90,21 @@ struct SettingsPageScrollView<Content: View>: View {
     }
 }
 
+@available(macOS 15, *)
+private extension ContainerValues {
+    @Entry var compactCommand = false
+}
+
+extension View {
+    @ViewBuilder func compactCommandRow() -> some View {
+        if #available(macOS 15, *) {
+            containerValue(\.compactCommand, true)
+        } else {
+            self
+        }
+    }
+}
+
 /// Shared template for every settings page: optional hero header, section headings and quiet inset cards.
 struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: View {
     @ViewBuilder var hero: Hero
@@ -229,7 +244,7 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
                         if row.id != section.content.first?.id {
                             SettingsCardDivider()
                         }
-                        SettingsCardRow { row }
+                        row.settingsCardRow(compact: row.containerValues.compactCommand)
                     }
                 }
                 .settingsCardSurface()

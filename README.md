@@ -127,7 +127,7 @@ brew install --cask niall-young/asky/asky
 | 图片缩放 | 底栏中央显示当前倍率。点击「−」缩小（`⌘-`）或「+」放大（`⌘+`）。在「更多」中选择「重置缩放」或按 `⌘0` 恢复到 100% |
 | 分类检索 / 文件夹浏览 | `app ` / `file ` / `ql ` / `sc ` · 主搜索默认由本地内存映射索引实时同步展示文件结果（可在「设置 › 文件搜索」关闭以切换为「搜索文件」二级入口，或手动重建索引）· 选中文件夹按 `Tab` |
 | 网页搜索 / 终端命令 | `go 关键词`、`gh 关键词` / `> pwd` |
-| 计算 / 单位换算 / 汇率 / 历史 | `math 12+1`、`unit 2 km to m`、`fx 10 USD`、`calc`。在「设置 › 计算与换算」中，每行可修改指令、绑定全局快捷键（默认留空）。点行尾的「更多操作」可恢复默认指令或清除快捷键。 |
+| 计算 / 单位换算 / 汇率 / 历史 | `math 12+1`、`unit 2 km to m`、`fx 10 USD`、`calc`。在「设置 › 计算与换算」中，每行可修改指令、绑定全局快捷键（默认留空）。将指针移到该行，点「更多操作」可恢复默认指令或清除快捷键。 |
 | 取色 / 切屏 | `co` / `prev`、`next` 后回车 |
 | 搜索栏 | 输入 `go `、`> ` 或 `ai ` 等内联指令后，左侧图标显示当前指令范围；进入文件夹浏览时，输入框占位符显示当前文件夹名称。 |
 | 滚动位置 | 滚动启动器列表、预览、AI 聊天记录或设置窗口的任一栏时，右侧细条显示当前位置，停下后自动淡出。细条仅作提示，无法拖动。 |
@@ -138,7 +138,9 @@ brew install --cask niall-young/asky/asky
 | 应用操作 | 选中应用后支持复制 Bundle ID（`⌃⌘C`）、显示包内容（`⌥⌘I`）、设置应用别名（`⇧⌘,`）与单应用全局快捷键（`⌥⌘,`）、运行态隐藏（`⌃⇧H`）/ 退出（`⌃⇧Q`）/ 强制退出（`⌃⌥⇧Q`）/ 重启应用（`⌘R`），以及在搜索中隐藏（`⌃⇧⌘D`，可在「设置 › 应用」恢复） |
 | 设置 | `⌘,`（窗口获焦时） |
 
-> 有专属设置页的功能模块（剪贴板 `cb`、文本片段 `sn` / `snc` / `snm`、窗口管理 `wm` / `sw`、系统动作 `sa`、文件搜索 `file`、应用 `app`、快速链接 `ql`、快捷指令 `sc`）均在各自设置页就近修改触发指令与全局快捷键；其余通用搜索指令和网页指令分别在「设置 › 启动器」下的「搜索指令」和「内置指令」中修改，「终端」中修改终端前缀。在「文本片段」列表中可直接修改每个片段的展开关键词和快捷键。
+> 在应用 `app`、文件搜索 `file`、快速链接 `ql` 和快捷指令 `sc` 的设置页，点击指令词可直接编辑，点击「录制快捷键」可绑定全局快捷键（默认留空）。行尾的勾选框控制指令词是否启用。将指针移到该行，点「更多操作」可恢复默认指令或清除快捷键。
+>
+> 有专属设置页的功能模块（剪贴板 `cb`、文本片段 `sn` / `snc` / `snm`、窗口管理 `wm` / `sw`、系统动作 `sa`）可在各自设置页修改触发指令与全局快捷键。其余通用搜索指令和网页指令分别在「设置 › 启动器」下的「搜索指令」和「内置指令」中修改，「终端」中修改终端前缀。在「文本片段」列表中可直接修改每个片段的展开关键词和快捷键。
 
 更多示例见[使用指南](https://asky.work/docs)。配置模型后，也可以按 `⌃⇧A` 直接问 Asky「怎么把浏览器和笔记窗口一起保存为场景？」
 
@@ -313,7 +315,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Image Zoom | The center of the preview bar shows the current zoom level. Click − (`⌘-`) to zoom out or + (`⌘+`) to zoom in. Choose More › Reset Zoom or press `⌘0` to return to 100%. |
 | Category Filters / Folder Browsing | `app ` / `file ` / `ql ` / `sc ` · Root search shows live memory-mapped local file results inline by default (toggle off for a **Search Files** entry row or rebuild the index in Settings › File Search) · `Tab` on a selected folder |
 | Web Search / Terminal Command | `go keyword`, `gh keyword` / `> pwd` |
-| Calculator / Units / Currency / History | Try `math 12+1`, `unit 2 km to m`, `fx 10 USD` or `calc`. In Settings › Calculations and Conversions, each row pairs a keyword with a global shortcut (unset by default). Use More Actions at the end of the row to restore the default keyword or clear the shortcut. |
+| Calculator / Units / Currency / History | Try `math 12+1`, `unit 2 km to m`, `fx 10 USD` or `calc`. In Settings › Calculations and Conversions, each row pairs a keyword with a global shortcut (unset by default). Hover over the row and open More Actions to restore the default keyword or clear the shortcut. |
 | Color Picker / Display | `co` / `prev`, `next`, then `Return` |
 | Search Bar | Type inline commands such as `go `, `> `, or `ai ` to show the active command icon on the left; while browsing a folder, the search placeholder shows the current folder name. |
 | Scroll Position | A thin line on the right shows your position as you scroll through a launcher list, a preview, an AI conversation, or either pane in Settings. It fades out when you stop and can’t be dragged. |
@@ -324,7 +326,9 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | App Actions | On a selected app, copy Bundle ID (`⌃⌘C`), show package contents (`⌥⌘I`), set an app alias (`⇧⌘,`) or per-app global hotkey (`⌥⌘,`), hide (`⌃⇧H`), quit (`⌃⇧Q`), force quit (`⌃⌥⇧Q`), or restart (`⌘R`) running apps, or hide an app from search (`⌃⇧⌘D`, restorable in Settings › Apps). |
 | Settings | `⌘,` (when focused) |
 
-> Feature modules with their own settings page (Clipboard `cb`, Snippets `sn` / `snc` / `snm`, Window Management `wm` / `sw`, System Actions `sa`, File Search `file`, Apps `app`, Quicklinks `ql`, and Shortcuts `sc`) configure their trigger keywords and global shortcuts directly on each module’s page. Edit remaining standalone search commands in Settings › Launcher › Search Commands, web commands in Built-in Commands, and the terminal prefix in Terminal. In Snippets, edit each snippet’s expansion keyword and keyboard shortcut directly in the list.
+> In Apps `app`, File Search `file`, Quicklinks `ql`, and Shortcuts `sc`, click the keyword to edit it or click Record shortcut to assign a global shortcut (unset by default). The checkbox on the right enables or disables the keyword. Hover over the row and open More Actions to restore the default keyword or clear the shortcut.
+>
+> Configure keywords and global shortcuts for Clipboard `cb`, Snippets `sn` / `snc` / `snm`, Window Management `wm` / `sw`, and System Actions `sa` on their respective settings pages. Edit remaining standalone search commands in Settings › Launcher › Search Commands, web commands in Built-in Commands, and the terminal prefix in Terminal. In Snippets, edit each snippet’s expansion keyword and keyboard shortcut directly in the list.
 
 See the [user guide (Chinese)](https://asky.work/docs) for examples. After configuring a model, press `⌃⇧A` and ask Asky “How do I save my browser and notes windows together as a window layout?”
 

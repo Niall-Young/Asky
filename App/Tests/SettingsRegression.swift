@@ -30,11 +30,17 @@ enum SettingsRegression {
         let dialogSurfaces = CommandLine.arguments.contains("--dialog-surfaces")
         let buttonStates = CommandLine.arguments.contains("--button-states")
         let cardInsets = CommandLine.arguments.contains("--card-insets")
-        let offscreen = keywordFocus || dialogSurfaces || buttonStates || cardInsets
+        let commandRows = CommandLine.arguments.contains("--command-rows")
+        let offscreen = commandRows || CommandLine.arguments.contains("--command-reset")
+            || keywordFocus || dialogSurfaces || buttonStates || cardInsets
             || CommandLine.arguments.contains("--architecture") || CommandLine.arguments.contains("--toast")
         application.setActivationPolicy(offscreen ? .prohibited : (preview ? .regular : .accessory))
         Task { @MainActor in
             do {
+                if commandRows {
+                    try await assertCommandRows()
+                    exit(0)
+                }
                 if cardInsets {
                     try await assertCardInsets()
                     exit(0)
@@ -1717,27 +1723,31 @@ enum SettingsRegression {
             default: break
             }
             let before = model.preferences.commandKeywords
-            model.settingsTab = "keywords"
-            let window = SettingsWindow.make(app: model)
-            window.makeKeyAndOrderFront(nil)
-            defer { window.orderOut(nil) }
-            try await Task.sleep(for: .milliseconds(250))
-            if id == "go" {
-                model.settingsRouter.selectTab(.builtIn)
-                try await Task.sleep(for: .milliseconds(400))
-            }
+            model.settingsRouter.selectTab(id == "go" ? .builtIn : .commands)
+            let size = NSSize(width: SettingsMetrics.detailMinimumWidth, height: 680)
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+                                  backing: .buffered, defer: false)
+            let host = NSHostingView(rootView: CommandsAndAliasesSettingsView(app: model)
+                .frame(width: size.width, height: size.height))
+            window.contentView = host
+            try await Task.sleep(for: .milliseconds(200))
+            host.layoutSubtreeIfNeeded()
+            precondition(!window.isVisible && !NSApp.isActive)
             let views = descendants(window.contentView!)
             guard let field = views.compactMap({ $0 as? NSTextField }).first(where: { $0.isEditable && $0.stringValue == custom }) else {
                 fatalError("Missing command editor for reset scenario: \(scenario)")
             }
-            // Click inside the adjacent SwiftUI reset button after the 8pt gap.
-            let point = field.convert(NSPoint(x: field.bounds.maxX + 36, y: field.bounds.midY), to: nil)
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
-                window.sendEvent(event)
+            let fieldY = field.convert(field.bounds, to: host).midY
+            let reset = L10n.text("恢复默认指令")
+            guard let anchor = views.compactMap({ $0 as? SettingsMoreMenuAnchorView }).first(where: {
+                $0.itemTitles.contains(reset) && abs($0.convert($0.bounds, to: host).midY - fieldY) <= 1
+            }) else { fatalError("Missing command actions for \(scenario)") }
+            anchor.openMenu()
+            guard let menu = SettingsMoreMenuPresenter.shared.activeOverlay?.model,
+                  let entry = menu.entries.first(where: { $0.title == reset && $0.isSelectable }) else {
+                fatalError("Missing reset action for \(scenario)")
             }
+            menu.onInvoke(entry.id)
             try await Task.sleep(for: .milliseconds(150))
             let restored = try AppModel(root: root)
             if scenario == "available" {
@@ -1933,6 +1943,57 @@ enum SettingsRegression {
         }
     }
 
+    private static func assertCommandRows() async throws {
+        guard #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility else { return }
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        app.preferences.disabledSearchCommands.insert("shortcuts")
+        app.preferences.searchCommandHotKeys = ["files": .init(code: 3, modifiers: 4608, label: "⌃⇧ F")]
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        for scheme in [ColorScheme.light, .dark] {
+            for width in [SettingsMetrics.detailMinimumWidth, SettingsMetrics.windowInitialSize.width - SettingsMetrics.sidebarWidth] {
+                let size = NSSize(width: width, height: 280)
+                let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+                                      backing: .buffered, defer: false)
+                window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+                let host = NSHostingView(rootView: SettingsForm {
+                    Section(L10n.text("搜索指令")) {
+                        ForEach(PanelCommand.searches) { panel in
+                            LauncherSearchCommandRow(app: app, commandID: panel.id)
+                        }
+                    }
+                }
+                .frame(width: width, height: size.height)
+                .background(SolidWindowPalette.settingsWindowBackground(scheme))
+                .environment(\.colorScheme, scheme))
+                window.contentView = host
+                try await Task.sleep(for: .milliseconds(150))
+                host.layoutSubtreeIfNeeded()
+                precondition(!window.isVisible && !NSApp.isActive)
+                let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])!.write(
+                    to: URL(filePath: "build/command-rows-\(scheme)-\(Int(width)).png"))
+                let views = descendants(host)
+                let fields = views.compactMap { $0 as? NSTextField }.filter(\.isEditable)
+                let recorders = views.compactMap { $0 as? HotKeyRecorderField }
+                precondition(Set(fields.map(\.stringValue)) == ["app", "file", "ql", "sc"])
+                precondition(recorders.count == 4 && recorders.allSatisfy(\.inline))
+                let frames = recorders.map { $0.convert($0.bounds, to: host) }.sorted { $0.midY < $1.midY }
+                for (first, second) in zip(frames, frames.dropFirst()) {
+                    precondition(abs(second.midY - first.midY - 46) <= 1 && second.minX == first.minX,
+                                 "Command rows must be compact and aligned: \(frames)")
+                }
+                for field in fields {
+                    let rect = field.convert(field.bounds, to: host)
+                    precondition(frames.contains { abs($0.midY - rect.midY) <= 1 && rect.maxX < $0.minX })
+                }
+            }
+        }
+        print("Offscreen command keyword and shortcut alignment passed in both appearances")
+    }
+
     private static func assertCardInsets() async throws {
         guard #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility else { return }
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-card-insets-\(UUID())")
@@ -1987,7 +2048,9 @@ enum SettingsRegression {
                 host.cacheDisplay(in: host.bounds, to: bitmap)
                 try bitmap.representation(using: .png, properties: [:])!.write(
                     to: URL(filePath: "build/settings-insets-\(scheme)-\(Int(width)).png"))
-                guard let anchor = descendants(host).compactMap({ $0 as? SettingsMoreMenuAnchorView }).first else {
+                guard let anchor = descendants(host).compactMap({ $0 as? SettingsMoreMenuAnchorView }).first(where: {
+                    $0.itemTitles.contains(L10n.text("编辑"))
+                }) else {
                     fatalError("Missing app alias action")
                 }
                 let rect = anchor.convert(anchor.bounds, to: host)

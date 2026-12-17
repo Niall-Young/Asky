@@ -148,8 +148,8 @@ enum SettingsSearchIndex {
             destination: .tab(.shortcuts, highlightID: "hotkey-global-menuSearch")
         ))
         for panel in PanelCommand.allCases {
-            // Snippet shortcuts and triggers share a single settings row and search result.
-            if panel.systemPlugin == .snippets { continue }
+            // These shortcuts are indexed alongside their command keywords.
+            if panel.systemPlugin == .snippets || PanelCommand.searches.contains(panel) { continue }
             let tab: SettingsTab
             let destination: SettingsDestination
             if case .plugin(let plugin) = panel {

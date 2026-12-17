@@ -31,6 +31,10 @@ enum SettingsMetrics {
     static let controlHeight: CGFloat = 32
     static let standardInputWidth: CGFloat = 260
     static let keywordInputWidth: CGFloat = 88
+    static var commandShortcutWidth: CGFloat {
+        let prompt = L10n.text("录制快捷键") as NSString
+        return max(122, ceil(prompt.size(withAttributes: [.font: NSFont.systemFont(ofSize: rowTitleSize)]).width) + 16)
+    }
     static let hotkeyRecorderWidth: CGFloat = 172
     static let searchFieldWidth: CGFloat = 220
     static let dialogWidthCompact: CGFloat = 480
@@ -192,10 +196,10 @@ struct SettingsCardRow<Content: View>: View {
 }
 
 extension View {
-    func settingsCardRow() -> some View {
+    func settingsCardRow(compact: Bool = false) -> some View {
         frame(maxWidth: .infinity, minHeight: SettingsMetrics.rowMinHeight, alignment: .leading)
             .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
-            .padding(.vertical, SettingsMetrics.rowVerticalPadding)
+            .padding(.vertical, compact ? 6 : SettingsMetrics.rowVerticalPadding)
     }
 }
 
@@ -228,6 +232,7 @@ struct SettingsKeywordField<FocusID: Hashable>: View {
     let identifier: String?
     let initialValue: String
     let width: CGFloat
+    var onErrorChange: ((String?) -> Void)? = nil
     var showsReset: Bool = true
     var resetRequest: Int? = nil
     var focus: FocusState<FocusID?>.Binding
@@ -252,13 +257,14 @@ struct SettingsKeywordField<FocusID: Hashable>: View {
                     }
                 }
             }
-            if let error {
+            if let error, onErrorChange == nil {
                 Text(error)
                     .font(.system(size: SettingsMetrics.errorTextSize))
                     .foregroundStyle(ThemeColor.kTextNegative)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .onChange(of: error) { _, value in onErrorChange?(value) }
         .onChange(of: resetRequest) { _, _ in performReset() }
         .onAppear { draft = initialValue }
         .onChange(of: initialValue) { _, newValue in

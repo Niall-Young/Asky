@@ -190,6 +190,33 @@ enum LocalShortcutsRegression {
         precondition(app.preferences.snippetsHotKey == nil)
     }
 
+    static func checkSearchBindings() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let coordinator = app.shortcutCoordinator
+        let modifiers = UInt32(controlKey | optionKey | shiftKey)
+        var registrations = [PanelCommand]()
+        app.onPanelHotKeyChange = { panel, _, _ in registrations.append(panel); return true }
+        precondition(app.preferences.searchCommandHotKeys == nil)
+        for (index, panel) in PanelCommand.searches.enumerated() {
+            let code = UInt32([kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4][index])
+            let label = "⌃⌥⇧ \(index + 1)"
+            precondition(coordinator.applyPanelHotKey(panel, code: code, modifiers: modifiers, label: label) == .accepted)
+            precondition(panel.hotKey(in: app.preferences)?.label == label)
+            precondition(coordinator.conflictMessage(for: .panel(panel), code: code, modifiers: modifiers) == nil)
+            guard case .rejected = coordinator.applyPanelHotKey(.calculator, code: code, modifiers: modifiers, label: label)
+            else { preconditionFailure("Search shortcut must block a duplicate shortcut") }
+            let matches = SettingsSearchIndex.search(label, app: app).filter { $0.id == "cmd-search-" + panel.id }
+            precondition(matches.count == 1 && matches[0].destination == app.searchCommandDestination(panel.id))
+        }
+        precondition(registrations == PanelCommand.searches && app.preferences.calculationHotKeys.isEmpty)
+        let restored = try AppModel(root: root)
+        precondition(restored.preferences.searchCommandHotKeys == app.preferences.searchCommandHotKeys)
+        for panel in PanelCommand.searches { coordinator.clearPanelHotKey(panel) }
+        precondition(app.preferences.searchCommandHotKeys == nil)
+    }
+
     static func checkCalculationBindings() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -260,6 +287,7 @@ enum LocalShortcutsRegression {
             NSApplication.shared.setActivationPolicy(.prohibited)
             try checkPluginShortcutConflicts()
             try checkCalculationBindings()
+            try checkSearchBindings()
             try checkApplicationHotKeyConflicts()
             print("Plugin shortcut conflicts, zoom aliases, reset, preset preservation and revalidation passed")
             return

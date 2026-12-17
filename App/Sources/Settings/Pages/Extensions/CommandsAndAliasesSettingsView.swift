@@ -253,39 +253,8 @@ struct CommandsAndAliasesSettingsView: View {
         }
     }
 
-    @ViewBuilder
     private func searchCommandRow(_ item: (String, String, String)) -> some View {
-        LabeledContent {
-            SettingsKeywordField(
-                placeholder: loc("触发指令"),
-                accessibilityLabel: loc("触发指令"),
-                identifier: "command-keyword-" + item.0,
-                initialValue: app.commandKeyword(item.0),
-                width: SettingsMetrics.keywordInputWidth,
-                focus: $focusedCommand,
-                focusValue: item.0,
-                onCommit: { app.commandCoordinator.saveLauncherKeyword($0, for: item.0) },
-                onReset: { app.commandCoordinator.resetLauncherKeyword(for: item.0) }
-            )
-            .id(item.0)
-        } label: {
-            HStack(spacing: 10) {
-                Toggle(loc(item.1), isOn: Binding(
-                    get: { app.isSearchCommandEnabled(item.0) },
-                    set: { enabled in
-                        if enabled { app.preferences.disabledSearchCommands.remove(item.0) }
-                        else { app.preferences.disabledSearchCommands.insert(item.0) }
-                    }
-                ))
-                .toggleStyle(SettingsCheckboxStyle())
-                .accessibilityIdentifier("search-command-enabled-" + item.0)
-                LauncherFunctionIcon(kind: .searchCommand(item.0))
-                    .accessibilityHidden(true)
-                Text(loc(item.1))
-            }
-        }
-        .commandLinkMenu(app, .command, item.0)
-        .settingsHighlightTarget("command-\(item.0)", router: app.settingsRouter)
+        LauncherSearchCommandRow(app: app, commandID: item.0, titleKey: item.1, focus: $focusedCommand)
     }
 
     @ViewBuilder
@@ -314,37 +283,8 @@ struct CommandsAndAliasesSettingsView: View {
                         .foregroundStyle(ThemeColor.kTextSubtle)
                 }
                 ForEach(filteredBuiltInCommands) { command in
-                    LabeledContent {
-                        SettingsKeywordField(
-                            placeholder: loc("触发指令"),
-                            accessibilityLabel: loc("触发指令"),
-                            identifier: "command-keyword-" + command.keyword,
-                            initialValue: app.commandKeyword(command.keyword),
-                            width: SettingsMetrics.keywordInputWidth,
-                            focus: $focusedCommand,
-                            focusValue: command.keyword,
-                            onCommit: { app.commandCoordinator.saveLauncherKeyword($0, for: command.keyword) },
-                            onReset: { app.commandCoordinator.resetLauncherKeyword(for: command.keyword) }
-                        )
-                        .id(command.keyword)
-                    } label: {
-                        HStack(spacing: 10) {
-                            Toggle(loc(command.name), isOn: Binding(
-                                get: { !app.preferences.disabledBuiltInCommands.contains(command.keyword) },
-                                set: { enabled in
-                                    if enabled { app.preferences.disabledBuiltInCommands.remove(command.keyword) }
-                                    else { app.preferences.disabledBuiltInCommands.insert(command.keyword) }
-                                }
-                            ))
-                            .toggleStyle(SettingsCheckboxStyle())
-                            .accessibilityIdentifier("command-enabled-" + command.keyword)
-                            CommandIcon(keyword: command.keyword)
-                                .accessibilityHidden(true)
-                            Text(loc(command.name))
-                        }
-                    }
-                    .commandLinkMenu(app, .command, command.keyword)
-                    .settingsHighlightTarget("command-\(command.keyword)", router: app.settingsRouter)
+                    LauncherSearchCommandRow(app: app, commandID: command.keyword, titleKey: command.name,
+                                             builtIn: true, focus: $focusedCommand)
                 }
             } header: {
                 if isSearching { Text(loc("内置指令")) }
@@ -1216,7 +1156,7 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
             let presentation = searchCommandPresentation(item.0, app: app)
             var keywords = [item.0, item.1, item.2, keyword]
             if item.0 == "calculatorHistory" { keywords += LauncherModel.legacyHistoryTitles }
-            if let panel = PanelCommand.snippetCommands.first(where: { $0.id == item.0 }) {
+            if let panel = (PanelCommand.snippetCommands + PanelCommand.searches).first(where: { $0.id == item.0 }) {
                 keywords += [panel.localizedTitle, "快捷键", "hotkey", "shortcut"]
                 if let shortcut = panel.hotKey(in: app.preferences) { keywords.append(shortcut.label) }
             }

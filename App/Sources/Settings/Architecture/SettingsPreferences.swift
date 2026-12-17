@@ -15,6 +15,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var defaultCurrencyCode = CurrencyPresentation.defaultCode
     var defaultTimeZoneIdentifier = TimeZonePresentation.defaultIdentifier
     var useNumberGroupingSeparator = false
+    // Absent in older selective backups and until the first search shortcut is assigned.
+    var searchCommandHotKeys: [String: LauncherActionShortcut]?
     var calculationHotKeys: [String: LauncherActionShortcut] = [:]
     var brandColor = BrandColor.purple.rawValue
     var agentAvatar = AgentAvatar.defaultPreset.rawValue
@@ -186,6 +188,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         defaultCurrencyCode = savedCurrency.map(CurrencyPresentation.normalizedCode) ?? d.defaultCurrencyCode
         let savedTimeZone = try c.decodeIfPresent(String.self, forKey: .defaultTimeZoneIdentifier)
         defaultTimeZoneIdentifier = savedTimeZone.map(TimeZonePresentation.normalizedIdentifier) ?? d.defaultTimeZoneIdentifier
+        searchCommandHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .searchCommandHotKeys)
         calculationHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .calculationHotKeys) ?? [:]
         useNumberGroupingSeparator = try c.decodeIfPresent(Bool.self, forKey: .useNumberGroupingSeparator) ?? d.useNumberGroupingSeparator
         brandColor = try c.decodeIfPresent(String.self, forKey: .brandColor) ?? d.brandColor

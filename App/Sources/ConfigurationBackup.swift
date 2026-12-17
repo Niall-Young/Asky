@@ -260,7 +260,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
              "clipboardHotKeyLabel", "agentHotKeyCode", "agentHotKeyModifiers", "agentHotKeyLabel", "revealInFinderHotKey",
              "copyPathHotKey", "localShortcuts", "menuSearchHotKey"]
         case .commands:
-            ["aliases", "applicationHotKeys", "hiddenApplicationPaths", "commandKeywords",
+            ["aliases", "applicationHotKeys", "hiddenApplicationPaths", "commandKeywords", "searchCommandHotKeys",
              "disabledBuiltInCommands", "disabledSearchCommands",
              "systemActionsEnabled", "disabledSystemActions", "systemActionAliases", "systemActionsHotKey"]
         case .windows:
@@ -618,6 +618,16 @@ enum ConfigurationBackupCodec {
         try validateShortString(preferences.agentHotKeyLabel, field: "preferences.agentHotKeyLabel", allowEmpty: false)
         try validateShortString(preferences.revealInFinderHotKey.label, field: "preferences.revealInFinderHotKey.label", allowEmpty: false)
         try validateShortString(preferences.copyPathHotKey.label, field: "preferences.copyPathHotKey.label", allowEmpty: false)
+        for (id, shortcut) in preferences.searchCommandHotKeys ?? [:] {
+            guard PanelCommand.searches.contains(where: { $0.id == id }) else {
+                throw ConfigurationBackupError.invalidValue("preferences.searchCommandHotKeys.key")
+            }
+            guard (shortcut.code <= 127 && !shortcut.modifierFlags.isEmpty)
+                    || DoubleTapModifier(keyCode: shortcut.code, modifiers: shortcut.modifiers) != nil else {
+                throw ConfigurationBackupError.invalidValue("preferences.searchCommandHotKeys.shortcut")
+            }
+            try validateShortString(shortcut.label, field: "preferences.searchCommandHotKeys.label", allowEmpty: false)
+        }
         for (id, shortcut) in preferences.calculationHotKeys {
             try validateShortString(id, field: "preferences.calculationHotKeys.key", allowEmpty: false)
             try validateShortString(shortcut.label, field: "preferences.calculationHotKeys.label", allowEmpty: false)
@@ -1081,6 +1091,9 @@ enum ConfigurationBackupService {
             targetSettings.notesFolders = mergeUnique(currentSettings.notesFolders, with: targetSettings.notesFolders)
             targetSettings.clipboardExcludedApps = mergeUnique(currentSettings.clipboardExcludedApps, with: targetSettings.clipboardExcludedApps)
 
+            if let existing = currentPreferences.searchCommandHotKeys {
+                targetPreferences.searchCommandHotKeys = existing.merging(targetPreferences.searchCommandHotKeys ?? [:]) { _, new in new }
+            }
             targetPreferences.calculationHotKeys = currentPreferences.calculationHotKeys.merging(targetPreferences.calculationHotKeys) { _, new in new }
             targetPreferences.localShortcuts = currentPreferences.localShortcuts.merging(targetPreferences.localShortcuts) { _, new in new }
             targetPreferences.aliases = mergeByKey(currentPreferences.aliases, with: targetPreferences.aliases, key: \.id)

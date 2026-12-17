@@ -65,6 +65,7 @@ struct HotKeyRecorder: View {
     let label: String
     let allowsPlainKey: Bool
     var allowsDoubleTapModifier: Bool = false
+    var inline = false
     var placeholder: String? = nil
     var onClear: (() -> Void)? = nil
     var onRecordingChange: ((Bool) -> Void)? = nil
@@ -77,7 +78,7 @@ struct HotKeyRecorder: View {
     var body: some View {
         HotKeyRecorderControl(label: label, allowsPlainKey: allowsPlainKey,
                               allowsDoubleTapModifier: allowsDoubleTapModifier,
-                              placeholder: placeholder,
+                              inline: inline, placeholder: placeholder,
                               onClear: onClear,
                               onRecordingChange: onRecordingChange,
                               onVisualStateChange: { isRecording, isRejected in
@@ -85,7 +86,8 @@ struct HotKeyRecorder: View {
                                   rejected = isRejected
                               },
                               apply: apply)
-            .frame(width: SettingsMetrics.hotkeyRecorderWidth, height: SettingsMetrics.controlHeight)
+            .frame(width: inline ? SettingsMetrics.commandShortcutWidth : SettingsMetrics.hotkeyRecorderWidth,
+                   height: SettingsMetrics.controlHeight)
             .settingsInputChrome(scheme: scheme, focused: recording, error: recording && rejected,
                                  cornerRadius: 10)
     }
@@ -95,6 +97,7 @@ private struct HotKeyRecorderControl: NSViewRepresentable {
     let label: String
     let allowsPlainKey: Bool
     let allowsDoubleTapModifier: Bool
+    let inline: Bool
     let placeholder: String?
     let onClear: (() -> Void)?
     let onRecordingChange: ((Bool) -> Void)?
@@ -116,6 +119,7 @@ private struct HotKeyRecorderControl: NSViewRepresentable {
         view.apply = apply
         view.allowsPlainKey = allowsPlainKey
         view.allowsDoubleTapModifier = allowsDoubleTapModifier
+        view.inline = inline
         view.placeholder = placeholder
         view.onClear = onClear
         view.onRecordingChange = onRecordingChange
@@ -272,6 +276,7 @@ final class HotKeyRecorderField: NSView {
     var apply: (UInt32, UInt32, String) -> HotKeyApplyResult
     var allowsPlainKey: Bool
     var allowsDoubleTapModifier: Bool
+    var inline = false
     var placeholder: String?
     var onClear: (() -> Void)?
     var onRecordingChange: ((Bool) -> Void)?
@@ -290,7 +295,8 @@ final class HotKeyRecorderField: NSView {
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
     override var intrinsicContentSize: NSSize {
-        NSSize(width: SettingsMetrics.hotkeyRecorderWidth, height: SettingsMetrics.controlHeight)
+        NSSize(width: inline ? SettingsMetrics.commandShortcutWidth : SettingsMetrics.hotkeyRecorderWidth,
+               height: SettingsMetrics.controlHeight)
     }
 
     init(label: String, allowsPlainKey: Bool, allowsDoubleTapModifier: Bool = false,
@@ -550,6 +556,17 @@ final class HotKeyRecorderField: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let ink = ThemeColor.kText.nsColor(for: effectiveAppearance, opaque: true)
+        if inline {
+            let value = recording ? Self.modifierSymbols(for: liveFlags).joined() : label
+            let text = value.isEmpty ? (placeholder ?? "") : value
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: SettingsMetrics.rowTitleSize),
+                .foregroundColor: value.isEmpty ? ThemeColor.kTextSubtlest.nsColor(for: effectiveAppearance) : ink,
+            ]
+            let height = (text as NSString).size(withAttributes: attrs).height
+            (text as NSString).draw(at: NSPoint(x: bounds.minX + 8, y: bounds.midY - height / 2), withAttributes: attrs)
+            return
+        }
         let parsed = Self.parse(label)
         let activeFlags: NSEvent.ModifierFlags = recording ? liveFlags : parsed.flags
         let keyText: String = recording ? "" : parsed.key

@@ -5,7 +5,6 @@ import ToolService
 
 struct ClipboardExtensionSettingsView: View {
     @Bindable var app: AppModel
-    @FocusState private var focusedCommand: String?
 
     var body: some View {
         SettingsPageScaffold {
@@ -39,43 +38,7 @@ struct ClipboardExtensionSettingsView: View {
                 }
 
                 Section(NSLocalizedString("搜索指令", comment: "")) {
-                    LabeledContent {
-                        SettingsKeywordField(
-                            placeholder: NSLocalizedString("触发指令", comment: ""),
-                            accessibilityLabel: NSLocalizedString("触发指令", comment: ""),
-                            identifier: "clipboard-launcher-command-keyword",
-                            initialValue: app.commandKeyword("clipboard"),
-                            width: SettingsMetrics.keywordInputWidth,
-                            focus: $focusedCommand,
-                            focusValue: "launcher-clipboard",
-                            onCommit: { app.commandCoordinator.saveLauncherKeyword($0, for: "clipboard") },
-                            onReset: { app.commandCoordinator.resetLauncherKeyword(for: "clipboard") }
-                        )
-                    } label: {
-                        HStack(spacing: 10) {
-                            Toggle(NSLocalizedString("剪贴板历史", comment: ""), isOn: Binding(
-                                get: { app.isSearchCommandEnabled("clipboard") },
-                                set: { enabled in
-                                    if enabled { app.preferences.disabledSearchCommands.remove("clipboard") }
-                                    else { app.preferences.disabledSearchCommands.insert("clipboard") }
-                                }
-                            ))
-                            .toggleStyle(SettingsCheckboxStyle())
-                            .accessibilityIdentifier("clipboard-launcher-command-enabled")
-                            LauncherFunctionIcon(kind: .searchCommand("clipboard"))
-                                .accessibilityHidden(true)
-                            Text(NSLocalizedString("剪贴板历史", comment: ""))
-                        }
-                    }
-                    .commandLinkMenu(app, .command, "clipboard")
-                    .settingsHighlightTarget("clipboard-launcher-command", router: app.settingsRouter)
-                    .task(id: app.settingsRouter.pendingCommandEditToken) {
-                        guard app.settingsRouter.pendingCommandEditID == "clipboard" else { return }
-                        await Task.yield()
-                        guard !Task.isCancelled else { return }
-                        focusedCommand = "launcher-clipboard"
-                        app.settingsRouter.pendingCommandEditID = nil
-                    }
+                    LauncherSearchCommandRow(app: app, commandID: "clipboard")
                 }
 
                 Section(NSLocalizedString("隐私保护", comment: "")) {

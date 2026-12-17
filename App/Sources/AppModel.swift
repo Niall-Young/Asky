@@ -392,7 +392,8 @@ final class AppModel {
                 || preferences.disabledSearchCommands.contains("menuItems") != oldValue.disabledSearchCommands.contains("menuItems") {
                 onMenuSearchHotKeySync?()
             }
-            if preferences.calculationHotKeys != oldValue.calculationHotKeys
+            if preferences.searchCommandHotKeys != oldValue.searchCommandHotKeys
+                || preferences.calculationHotKeys != oldValue.calculationHotKeys
                 || preferences.snippetsHotKey != oldValue.snippetsHotKey
                 || preferences.snippetCreateHotKey != oldValue.snippetCreateHotKey
                 || preferences.snippetManageHotKey != oldValue.snippetManageHotKey
