@@ -773,13 +773,6 @@ final class LauncherModel {
             for handler in Self.domainHandlers {
                 direct += handler.rootSearchResults(for: trimmed, pinyinQuery: pinyinQuery, in: self)
             }
-            // Place `Ask Snippets  @snippets` right after `Search Snippets` (before `Create Snippet`), matching Raycast.
-            if let searchSnippetsIdx = direct.firstIndex(where: { $0.target.kind == "search-command" && $0.target.identifier == SnippetCommand.search.rawValue }),
-               let askSnippetsIdx = direct.firstIndex(where: { $0.target.kind == AICapabilitiesLauncherDomain.targetKind && $0.target.identifier == "source:snippets" }),
-               askSnippetsIdx > searchSnippetsIdx + 1 {
-                let item = direct.remove(at: askSnippetsIdx)
-                direct.insert(item, at: searchSnippetsIdx + 1)
-            }
         }
         let hasExactSearchCommand = direct.contains { $0.target.kind == "search-command" }
         if filter == .all, !hasExactSearchCommand, !trimmed.isEmpty,
@@ -867,9 +860,13 @@ final class LauncherModel {
         // Exact command triggers must remain visible ahead of fuzzy app/shortcut matches,
         // except in the expanded empty-input default list where recent/common apps come first.
         if !isShowingDefaultExpandedResults {
-            let topCommandKinds: Set<String> = ["search-command", "plugin-command", AICapabilitiesLauncherDomain.targetKind]
+            let explicitAIQuery = AICapabilitiesLauncherDomain.isExplicitAIQuery(query)
+            let topCommandKinds: Set<String> = explicitAIQuery
+                ? [AICapabilitiesLauncherDomain.targetKind, "search-command", "plugin-command"]
+                : ["search-command", "plugin-command"]
             let exactEntries = merged.filter { topCommandKinds.contains($0.target.kind) }
             merged = exactEntries + merged.filter { !topCommandKinds.contains($0.target.kind) }
+            merged = AICapabilitiesLauncherDomain.arrangeResults(merged, explicitAIQuery: explicitAIQuery)
         }
         merged = merged.filter(QuitAskyCommand.isResult) + merged.filter { !QuitAskyCommand.isResult($0) }
         // Keep the answer first and Ask AI immediately below it, ahead of website searches.

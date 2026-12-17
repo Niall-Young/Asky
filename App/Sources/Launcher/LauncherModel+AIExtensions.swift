@@ -241,4 +241,119 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
             table: .launcher
         )
     }
+
+    static func isExplicitAIQuery(_ rawQuery: String) -> Bool {
+        let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return trimmed.hasPrefix("@") || trimmed.hasPrefix("ask ") || trimmed.hasPrefix("询问")
+    }
+
+    /// Finds the index of the natural local sibling row in `results` that an `ai-extension` row
+    /// should sit immediately underneath (and share a section with), matching Raycast's layout
+    /// across Snippets, Bookmarks, Clipboard, Quicklinks, Shortcuts, Windows, System Actions,
+    /// Calculator/Conversions, System Apps, and Plugins.
+    static func anchorIndex(for aiExtensionID: String, in results: [SearchResult]) -> Int? {
+        func firstSearchCommand(_ ids: Set<String>) -> Int? {
+            results.firstIndex { $0.target.kind == "search-command" && ids.contains($0.target.identifier) }
+        }
+        func lastSearchCommand(_ ids: Set<String>) -> Int? {
+            results.lastIndex { $0.target.kind == "search-command" && ids.contains($0.target.identifier) }
+        }
+        func firstApp(_ bundleNames: Set<String>) -> Int? {
+            results.firstIndex {
+                guard $0.source == .app else { return false }
+                let name = ($0.target.identifier as NSString).lastPathComponent
+                return bundleNames.contains(name)
+            }
+        }
+
+        if aiExtensionID.hasPrefix("plugin:") {
+            let pluginID = String(aiExtensionID.dropFirst("plugin:".count))
+            return results.lastIndex {
+                $0.target.kind == "plugin-command"
+                    && ($0.target.identifier == pluginID || $0.target.identifier.hasPrefix(pluginID + "/"))
+            }
+        }
+
+        switch aiExtensionID {
+        case "source:snippets":
+            return firstSearchCommand([SnippetCommand.search.rawValue])
+                ?? firstSearchCommand(Set(SnippetCommand.allCases.map(\.rawValue)))
+                ?? results.lastIndex { $0.target.kind == "snippet" }
+        case "source:chrome":
+            return lastSearchCommand(["bookmark", "tabs"])
+                ?? results.firstIndex { ["bookmark-search", "tab-search"].contains($0.target.kind) }
+                ?? firstApp(["Google Chrome.app", "Safari.app", "Arc.app"])
+        case "source:clipboard":
+            return firstSearchCommand(["clipboard"])
+        case "source:quicklinks":
+            return firstSearchCommand(["quickLinks"])
+                ?? results.lastIndex { LauncherModel.isQuicklinkKind($0.target.kind) }
+        case "source:shortcuts":
+            return firstSearchCommand(["shortcuts"])
+                ?? firstApp(["Shortcuts.app"])
+        case "source:windowManagement":
+            return lastSearchCommand(["windows", "windowManagement", "windowPreviousDisplay", "windowNextDisplay"])
+                ?? results.firstIndex { ["window-command", "window-room", "window-room-capture"].contains($0.target.kind) }
+        case "source:systemActions":
+            return firstSearchCommand(["systemActions"])
+                ?? results.firstIndex { $0.target.kind == "system-action" }
+        case "source:askySettings":
+            return lastSearchCommand(["calculator", "conversion", "currency", "calculatorHistory"])
+                ?? firstApp(["System Settings.app"])
+        case "source:calendar":
+            return firstApp(["Calendar.app"])
+        case "source:reminders":
+            return firstApp(["Reminders.app"])
+        case "source:notes":
+            return firstApp(["Notes.app"])
+        case "source:contacts":
+            return firstApp(["Contacts.app"])
+        case "source:maps":
+            return firstApp(["Maps.app"])
+        case "source:messages":
+            return firstApp(["Messages.app"])
+        case "source:terminal":
+            return firstApp(["Terminal.app", "iTerm.app", "Ghostty.app", "Warp.app"])
+        case "source:plugins":
+            return results.lastIndex { $0.target.kind == "plugin-command" }
+        default:
+            return nil
+        }
+    }
+
+    static func arrangeResults(_ merged: [SearchResult], explicitAIQuery: Bool) -> [SearchResult] {
+        guard !explicitAIQuery else { return merged }
+        let aiRows = merged.filter { $0.target.kind == Self.targetKind }
+        guard !aiRows.isEmpty else { return merged }
+
+        var arranged = merged.filter { $0.target.kind != Self.targetKind }
+        var unpaired: [SearchResult] = []
+
+        for aiRow in aiRows {
+            if let anchor = anchorIndex(for: aiRow.target.identifier, in: arranged) {
+                var insertAt = anchor + 1
+                while insertAt < arranged.count, arranged[insertAt].target.kind == Self.targetKind {
+                    insertAt += 1
+                }
+                arranged.insert(aiRow, at: insertAt)
+            } else {
+                unpaired.append(aiRow)
+            }
+        }
+
+        if !unpaired.isEmpty {
+            let fallbackStart = arranged.firstIndex { result in
+                if ["search-command", "plugin-command", Self.targetKind, "keyword-match", "quicklink-keyword-match", "launcher-alias"].contains(result.target.kind) {
+                    return false
+                }
+                if result.source == .app || result.source == .shortcut {
+                    return false
+                }
+                return true
+            } ?? arranged.endIndex
+            arranged.insert(contentsOf: unpaired, at: fallbackStart)
+        }
+
+        return arranged
+    }
 }

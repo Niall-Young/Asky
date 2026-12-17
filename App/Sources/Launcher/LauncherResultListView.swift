@@ -53,15 +53,16 @@ struct LauncherResultListView: View {
         if model.hasScope {
             return visible.map { .result(index: $0.offset, value: $0.element) }
         }
+        let allResults = model.results
         var order: [String] = []
         var groups: [String: [Row]] = [:]
         for (index, result) in visible {
-            let section = Self.section(for: result)
+            let section = Self.section(for: result, at: index, in: allResults)
             if groups[section] == nil { order.append(section) }
             groups[section, default: []].append(.result(index: index, value: result))
         }
         let showsHeaders = Set(visible.filter { $0.element.source != .askAI }
-            .map { Self.section(for: $0.element) }).count > 1
+            .map { Self.section(for: $0.element, at: $0.offset, in: allResults) }).count > 1
         return order.flatMap { section in
             (showsHeaders ? [Row.header(id: "section:\(section)", title: section)] : []) + (groups[section] ?? [])
         }
@@ -294,16 +295,18 @@ struct LauncherResultListView: View {
         return result.subtitle
     }
 
-    private static func section(for result: SearchResult) -> String {
+    static func section(for result: SearchResult, at index: Int, in allResults: [SearchResult]) -> String {
         if result.target.kind == AICapabilitiesLauncherDomain.targetKind {
-            if result.target.identifier == "source:snippets" {
-                return L10n.text("文本片段")
-            }
-            if result.target.identifier.hasPrefix("plugin:") {
-                return L10n.text("插件", table: .plugins)
+            if let anchorIdx = AICapabilitiesLauncherDomain.anchorIndex(for: result.target.identifier, in: allResults),
+               anchorIdx < index {
+                return baseSection(for: allResults[anchorIdx])
             }
             return L10n.text("AI 扩展", table: .launcher)
         }
+        return baseSection(for: result)
+    }
+
+    private static func baseSection(for result: SearchResult) -> String {
         if result.target.kind.hasPrefix("plugin-") { return L10n.text("插件", table: .plugins) }
         if QuitAskyCommand.isResult(result) { return title(.app) }
         if result.target.kind == "search-command", result.target.identifier == "colorPicker" { return L10n.text("取色") }
@@ -326,7 +329,9 @@ struct LauncherResultListView: View {
         if result.target.kind == "application-menu-item" || result.target.kind == "application-menu-permission" {
             return L10n.text("应用菜单", table: .launcher)
         }
-        if ["search-command", "tab-search", LauncherModel.fileSearchKind].contains(result.target.kind) { return L10n.text("搜索指令") }
+        if ["search-command", "tab-search", LauncherModel.bookmarkSearchKind, LauncherModel.fileSearchKind].contains(result.target.kind) {
+            return L10n.text("搜索指令")
+        }
         if ["keyword-match", "quicklink-keyword-match", "launcher-alias"].contains(result.target.kind) { return L10n.text("别名匹配") }
         if ["quicklink", "quicklink-expanded"].contains(result.target.kind) { return L10n.text("快速链接") }
         switch result.source {

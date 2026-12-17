@@ -289,7 +289,7 @@ extension LauncherModel {
             let exact = app.commandKeyword(command.id).caseInsensitiveCompare(trimmed) == .orderedSame
             let snippetCommand = SnippetCommand(rawValue: command.id)
             let isCategory = snippetCommand != nil || LauncherFilter(commandID: command.id) != nil
-                || ["clipboard", "colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
+                || ["clipboard", "bookmark", "tabs", "link", "colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
             var exactTitle = false
             var categoryName = false
             if isCategory && !trimmed.isEmpty {
@@ -300,7 +300,8 @@ extension LauncherModel {
                     categoryName = true
                 } else if command.rawTitle.localizedStandardContains(trimmed)
                     || command.localizedTitle.localizedStandardContains(trimmed)
-                    || snippetCommand?.matchesAlias(trimmed) == true {
+                    || snippetCommand?.matchesAlias(trimmed) == true
+                    || Self.matchesBuiltInCommandAlias(id: command.id, query: trimmed) {
                     categoryName = true
                 } else if let pinyinQuery {
                     if let rawPinyin = command.rawPinyin,
@@ -322,6 +323,56 @@ extension LauncherModel {
             else { nameMatches.append(result) }
         }
         return exactMatches + exactTitleMatches + nameMatches
+    }
+
+    static func matchesBuiltInCommandAlias(id: String, query: String) -> Bool {
+        guard query.count >= 2 else { return false }
+        let lower = query.lowercased()
+        let isASCII = query.allSatisfy(\.isASCII)
+        if isASCII && lower.count < 3 { return false }
+        let aliases: [String] = switch id {
+        case "bookmark":
+            ["bookmark", "bookmarks", "search bookmarks", "chrome bookmarks", "书签"]
+        case "tabs":
+            ["tab", "tabs", "chrome tabs", "search tabs", "open tabs", "标签页"]
+        case "link":
+            ["links", "search links"]
+        case "clipboard":
+            ["clipboard", "clipboard history", "search clipboard"]
+        case "quickLinks":
+            ["quicklink", "quicklinks", "search quicklinks", "快速链接", "搜索快速链接"]
+        case "shortcuts":
+            ["shortcut", "shortcuts", "apple shortcuts", "search shortcuts"]
+        case "windows":
+            ["window", "windows", "search windows"]
+        case "windowManagement":
+            ["window", "windows", "window management", "window tiling", "window rooms", "rooms"]
+        case "systemActions":
+            ["system", "system action", "system actions"]
+        case "calculator":
+            ["calculator", "calculation"]
+        case "conversion":
+            ["conversion", "conversions", "unit conversion", "units"]
+        case "currency":
+            ["currency", "exchange rate", "forex"]
+        case "calculatorHistory":
+            ["calculator", "calculation history", "conversion history"]
+        case "files":
+            ["files", "search files"]
+        case "applications":
+            ["applications", "apps", "search apps"]
+        case "menuItems":
+            ["menus", "menu items", "app menu", "search menu"]
+        case "colorPicker":
+            ["color picker", "colour picker", "eyedropper"]
+        default:
+            []
+        }
+        return aliases.contains { alias in
+            alias.caseInsensitiveCompare(query) == .orderedSame
+                || alias.lowercased().hasPrefix(lower)
+                || (!isASCII && alias.localizedStandardContains(query))
+        }
     }
 
     func executeSearchCommand(_ r: SearchResult) {

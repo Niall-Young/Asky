@@ -63,6 +63,8 @@ private enum SnippetLauncherRegression {
             .filter { ids.contains($0.target.identifier) || ($0.target.kind == AICapabilitiesLauncherDomain.targetKind && $0.target.identifier == "source:snippets") }
             .map(\.target.identifier)
         precondition(snippetRootIDs == ["snippets", "source:snippets", "snippet-create", "snippet-manage"])
+        let snippetSections = Set((0..<4).map { LauncherResultListView.section(for: model.results[$0], at: $0, in: model.results) })
+        precondition(snippetSections.count == 1)
         let askSnippetsRow = model.results.first { $0.target.identifier == "source:snippets" }
         precondition(askSnippetsRow?.subtitle == "@snippets")
         var receivedHandoff: AgentDraftHandoff?
@@ -71,6 +73,39 @@ private enum SnippetLauncherRegression {
             model.execute(askSnippetsRow, action: askSnippetsRow.primaryAction)
         }
         precondition(receivedHandoff?.prompt == "" && receivedHandoff?.capabilityTags.first?.source == .snippets)
+
+        // Verify other modules (bookmarks, quicklinks, clipboard) also pair `Search <Module>` first
+        // and `Ask <Module> @<handle>` immediately below in the exact same section.
+        let bookmarkModel = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: true)
+        bookmarkModel.setFilter(.all, query: "bookmark")
+        precondition(bookmarkModel.results.count >= 2)
+        precondition(bookmarkModel.results[0].target == TargetRef(kind: "search-command", identifier: "bookmark"))
+        precondition(bookmarkModel.results[1].target == TargetRef(kind: AICapabilitiesLauncherDomain.targetKind, identifier: "source:chrome"))
+        precondition(LauncherResultListView.section(for: bookmarkModel.results[0], at: 0, in: bookmarkModel.results)
+            == LauncherResultListView.section(for: bookmarkModel.results[1], at: 1, in: bookmarkModel.results))
+
+        bookmarkModel.setFilter(.all, query: "quicklink")
+        precondition(bookmarkModel.results.count >= 2)
+        precondition(bookmarkModel.results[0].target == TargetRef(kind: "search-command", identifier: "quickLinks"))
+        precondition(bookmarkModel.results[1].target == TargetRef(kind: AICapabilitiesLauncherDomain.targetKind, identifier: "source:quicklinks"))
+        precondition(LauncherResultListView.section(for: bookmarkModel.results[0], at: 0, in: bookmarkModel.results)
+            == LauncherResultListView.section(for: bookmarkModel.results[1], at: 1, in: bookmarkModel.results))
+
+        app.settings.enabledSources.insert(.clipboard)
+        bookmarkModel.setFilter(.all, query: "clipboard")
+        precondition(bookmarkModel.results.count >= 2)
+        precondition(bookmarkModel.results[0].target == TargetRef(kind: "search-command", identifier: "clipboard"))
+        precondition(bookmarkModel.results[1].target == TargetRef(kind: AICapabilitiesLauncherDomain.targetKind, identifier: "source:clipboard"))
+        precondition(LauncherResultListView.section(for: bookmarkModel.results[0], at: 0, in: bookmarkModel.results)
+            == LauncherResultListView.section(for: bookmarkModel.results[1], at: 1, in: bookmarkModel.results))
+        app.settings.enabledSources.remove(.clipboard)
+
+        bookmarkModel.setFilter(.all, query: "@")
+        let atSections = Set(bookmarkModel.results.enumerated()
+            .filter { $0.element.target.kind == AICapabilitiesLauncherDomain.targetKind }
+            .map { LauncherResultListView.section(for: $0.element, at: $0.offset, in: bookmarkModel.results) })
+        precondition(atSections.count == 1)
+
         model.setFilter(.all, query: "@settings 默认快捷键是什么")
         let inlineSettingsRow = model.results.first {
             $0.target.kind == AICapabilitiesLauncherDomain.targetKind && $0.target.identifier == "source:askySettings"
