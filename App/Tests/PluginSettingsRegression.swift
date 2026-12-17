@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import Contracts
 import LocalStore
-import ToolService
+@testable import ToolService
 
 @main @MainActor
 private enum PluginSettingsRegression {
@@ -171,6 +171,20 @@ private enum PluginSettingsRegression {
         try require(app.snippets.first?.keyword == ";sig", "uninstall deleted user data")
     }
 
+    static func installedSnippets(at root: URL) throws -> InstalledPlugin {
+        let snippets = SystemPlugin.snippets
+        var installed = try fixture(snippets.id, name: "Snippets", functional: false, agentVisible: false,
+                                    repository: snippets.repository)
+        installed.manifest.apiVersion = 3
+        installed.manifest.tools = []
+        installed.manifest.entry = "rules.json"
+        let directory = root.appending(path: "plugins").appending(path: snippets.id)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let rules: JSONValue = ["resultLimit": 10, "formats": ["date": "yyyy-MM-dd", "time": "HH:mm", "datetime": "yyyy-MM-dd HH:mm"]]
+        try rules.canonicalData().write(to: directory.appending(path: installed.manifest.entry))
+        return installed
+    }
+
     static func checkCatalogOffscreen() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-catalog-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -178,13 +192,18 @@ private enum PluginSettingsRegression {
         let legacy = try fixture("agent_sample", name: "Agent Sample", functional: false, agentVisible: true)
         var hybrid = try fixture("hybrid", name: "Hybrid", functional: true, agentVisible: true, repository: root.path)
         hybrid.enabled = true
-        store.setCodableSetting("plugins.installed", [legacy, hybrid])
+        let snippets = try installedSnippets(at: root)
+        store.setCodableSetting("plugins.installed", [legacy, hybrid, snippets])
         let app = try AppModel(root: root)
         let plugins = await app.tools.plugins.installed()
-        try require(plugins == [hybrid], "Only launcher plugins belong in the catalog")
+        try require(Set(plugins) == [hybrid, snippets], "Only launcher and system plugins belong in the catalog")
+        await app.tools.plugins.setReleaseLookup { repository in
+            PluginRelease(tag: "v1.2.0", version: "1.2.0", name: "Release", pageURL: URL(string: repository)!,
+                          archiveURL: nil, checksumURL: nil)
+        }
         let hits = SettingsSearchIndex.search("fmt", app: app, plugins: plugins)
         let destination = SettingsDestination.tab(.extensions, highlightID: "plugin-hybrid")
-        try require(hits.filter { $0.destination == destination }.count == 1, "Command must lead to one plugin row")
+        try require(hits.filter { $0.destination == destination }.count == 1, "Command must lead to one plugin card")
         app.settingsRouter.navigate(to: destination)
         try require(app.settingsRouter.highlightTargetID == "plugin-hybrid", "Missing highlight")
         let launcher = LauncherModel(app: app, searchProviders: [])
@@ -203,21 +222,34 @@ private enum PluginSettingsRegression {
         for appearance in ["light", "dark"] {
             app.preferences.appearance = appearance
             window.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
-            content.layoutSubtreeIfNeeded()
-            try await Task.sleep(for: .milliseconds(450))
-            content.layoutSubtreeIfNeeded()
-            let views = descendants(content)
-            try require(!window.isVisible && !window.isKeyWindow, "Window must remain offscreen")
-            try require(views.compactMap { $0 as? NSTextField }.contains {
-                ($0.placeholderString ?? $0.placeholderAttributedString?.string) == L10n.text("搜索插件或命令")
-            }, "Missing catalog search")
-            try require(!views.contains { $0.accessibilityIdentifier() == "plugin-tabs" }, "Unexpected plugin tabs")
-            guard let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds) else {
-                throw NSError(domain: "PluginSettings", code: 8)
-            }
-            content.cacheDisplay(in: content.bounds, to: bitmap)
-            if let png = bitmap.representation(using: .png, properties: [:]) {
-                try png.write(to: URL(filePath: "build/plugin-catalog-\(appearance).png"))
+            for (size, columns) in [(SettingsWindow.minimumSize, 2), (SettingsWindow.initialSize, 2),
+                                    (NSSize(width: 1160, height: 720), 3), (NSSize(width: 1400, height: 720), 4)] {
+                window.setContentSize(size)
+                content.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(450))
+                content.layoutSubtreeIfNeeded()
+                let views = descendants(content)
+                try require(!window.isVisible && !window.isKeyWindow, "Window must remain offscreen")
+                try require(views.compactMap { $0 as? NSTextField }.contains {
+                    ($0.placeholderString ?? $0.placeholderAttributedString?.string) == L10n.text("搜索插件或命令")
+                }, "Missing catalog search")
+                try require(!views.contains { $0.accessibilityIdentifier() == "plugin-tabs" }, "Unexpected plugin tabs")
+                // The installed cards are first and fourth. Their native menu anchors
+                // share a column at three columns and share a row at four columns.
+                let anchors = views.compactMap { $0 as? SettingsMoreMenuAnchorView }
+                try require(anchors.count == 2, "Expected two installed plugin cards")
+                let frames = anchors.map { $0.convert($0.bounds, to: content) }
+                let sameColumn = abs(frames[0].midX - frames[1].midX) < 2
+                let sameRow = abs(frames[0].midY - frames[1].midY) < 2
+                try require(sameColumn == (columns == 3) && sameRow == (columns == 4),
+                            "Unexpected grid at \(size.width): \(frames)")
+                let update = String(format: L10n.text("更新到 v%@", table: .plugins), "1.2.0")
+                try require(anchors.contains { $0.itemTitles.contains(update) }, "Missing release action")
+                let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
+                content.cacheDisplay(in: content.bounds, to: bitmap)
+                let suffix = size == SettingsWindow.initialSize ? "" : "-\(Int(size.width))"
+                try bitmap.representation(using: .png, properties: [:])!.write(
+                    to: URL(filePath: "build/plugin-catalog-\(appearance)\(suffix).png"))
             }
         }
     }
@@ -454,15 +486,7 @@ private enum PluginSettingsRegression {
         try await until { window.contentView?.subviews.contains(where: { $0 is SettingsDialogOverlay }) == false }
         window.close()
         let snippets = SystemPlugin.snippets
-        var installed = try fixture(snippets.id, name: "Snippets", functional: false, agentVisible: false,
-                                    repository: snippets.repository)
-        installed.manifest.apiVersion = 3
-        installed.manifest.tools = []
-        installed.manifest.entry = "rules.json"
-        let directory = root.appending(path: "plugins").appending(path: snippets.id)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let rules: JSONValue = ["resultLimit": 10, "formats": ["date": "yyyy-MM-dd", "time": "HH:mm", "datetime": "yyyy-MM-dd HH:mm"]]
-        try rules.canonicalData().write(to: directory.appending(path: installed.manifest.entry))
+        let installed = try installedSnippets(at: root)
         store.setCodableSetting("plugins.installed", [ai, installed])
         let merged = try AppModel(root: root)
         merged.settingsTab = SettingsPage.plugins.rawValue

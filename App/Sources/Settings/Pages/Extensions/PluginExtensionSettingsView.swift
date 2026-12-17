@@ -73,11 +73,33 @@ struct PluginExtensionSettingsView: View {
         label("插件将在本机执行代码，安装即表示信任该来源")
     }
 
-    /// One showcase row per repository: official catalog entries appear whether or not they are installed.
+    /// One card per repository: official catalog entries appear whether or not they are installed.
     private struct PluginEntry: Identifiable {
         let repository: String
         let installed: InstalledPlugin?
-        var id: String { repository }
+        var id: String {
+            if let installed { return "plugin-" + installed.id }
+            return "catalog-" + (SystemPlugin.official(repository)?.id ?? repository)
+        }
+        var module: SettingsExtensionID? {
+            (installed?.systemPlugin ?? SystemPlugin.official(repository))?.module
+        }
+        @MainActor var title: String { module?.title ?? installed?.manifest.name ?? repository }
+        @MainActor func versionLabel(update: PluginRelease?) -> String {
+            guard let installed else { return L10n.text("未安装") }
+            let version = installed.installedVersion
+            let current = version.lowercased().hasPrefix("v") ? version : "v" + version
+            return update.map { current + " → v" + $0.version } ?? current
+        }
+        @MainActor var summary: String {
+            if let module { return module.subtitle }
+            let commands = installed?.manifest.commands ?? []
+            if commands.count == 1, let subtitle = commands.first?.subtitle,
+               !subtitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return subtitle
+            }
+            return commands.map(\.title).joined(separator: " · ")
+        }
     }
     private func entries() -> [PluginEntry] {
         var result: [PluginEntry] = []
@@ -117,56 +139,36 @@ struct PluginExtensionSettingsView: View {
         SettingsPageScaffold {
             SettingsPageHeader(title: SettingsExtensionID.plugins.title)
         } content: {
-            SettingsForm {
-                SettingsToolbarBar(
-                    query: $query,
-                    focus: $searchFocused,
-                    placeholder: "搜索插件或命令",
-                    searchIdentifier: "plugin-search"
-                ) { EmptyView() }
-            } content: {
-                let entries = entries()
-                if !entries.isEmpty || !isSearching {
-                    Section {
-                        ForEach(entries) { entry in
-                            pluginRow(entry)
-                                .contextMenu {
-                                    if let plugin = entry.installed, let commands = plugin.manifest.commands, !commands.isEmpty {
-                                        Menu(L10n.text("复制深层链接")) {
-                                            ForEach(commands, id: \.name) { command in
-                                                if let url = AskyCommandLink(.plugin, plugin.id + "/" + command.name).url {
-                                                    Button(command.title) { app.copyCommandLink(url) }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                        }
-                        if !isSearching {
-                            HStack(spacing: 8) {
-                                Spacer()
-                                if plugins.contains(where: { !$0.isLocal }) {
-                                    SettingsButton(label("检查更新"), isLoading: checkingUpdates) {
-                                        startUpdateCheck(manual: true)
-                                    }
-                                    .accessibilityLabel(label("检查更新"))
-                                    .accessibilityIdentifier("plugin-check-updates")
-                                    .disabled(busy || checkingUpdates)
-                                }
-                                SettingsButton(pluginLabel("添加功能插件"), systemImage: "plus") { openAddDialog() }
-                                    .accessibilityLabel(pluginLabel("添加功能插件"))
-                                    .accessibilityIdentifier("plugin-add")
-                                    .disabled(busy)
+            ScrollViewReader { proxy in
+                SettingsPageScrollView {
+                    toolbar
+                    let entries = entries()
+                    if entries.isEmpty && isSearching {
+                        Text(pluginLabel("未找到匹配的插件"))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(SettingsMetrics.rowHorizontalPadding)
+                            .settingsCardSurface()
+                            .accessibilityIdentifier("plugin-no-results")
+                    } else {
+                        let target = entries.first { $0.id == app.settingsRouter.highlightTargetID }
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 12)], spacing: 12) {
+                            ForEach(entries) { entry in
+                                pluginCard(entry)
+                                    .contextMenu { commandLinks(entry) }
                             }
                         }
-                    }
-                } else {
-                    Section {
-                        Text(NSLocalizedString("未找到匹配的插件", tableName: "Plugins", comment: ""))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .accessibilityIdentifier("plugin-no-results")
+                        // A search destination can be outside the mounted grid until plugins load.
+                        .task(id: target == nil ? nil : app.settingsRouter.highlightNonce) {
+                            guard let target else { return }
+                            await Task.yield()
+                            guard !Task.isCancelled else { return }
+                            proxy.scrollTo(target.id, anchor: .center)
+                        }
                     }
                 }
+                .font(.system(size: SettingsMetrics.rowTitleSize))
+                .foregroundStyle(ThemeColor.kText)
             }
         }
         .onChange(of: app.settingsRouter.extensionPath.isEmpty) { _, atRoot in
@@ -208,51 +210,116 @@ struct PluginExtensionSettingsView: View {
             }
         }
     }
-    private func pluginRow(_ entry: PluginEntry) -> some View {
-        let source = entry.repository
-        let installed = entry.installed
-        let update = installed.flatMap { availableUpdates[$0.id] }
-        let official = installed?.isOfficial ?? true
-        let catalogID = SystemPlugin.official(source)?.id ?? source
-        return HStack(spacing: SettingsMetrics.rowSpacing) {
-            pluginIcon(repository: source, systemPlugin: installed?.systemPlugin)
-            VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                HStack(spacing: 6) {
-                    if official {
-                        Text(officialName(source))
-                        SettingsStatusBadge(title: label("官方"))
-                    } else if let installed {
-                        Text(installed.systemPlugin?.module.title ?? installed.manifest.name)
+    private var toolbar: some View {
+        SettingsToolbarBar(
+            query: $query,
+            focus: $searchFocused,
+            placeholder: "搜索插件或命令",
+            searchIdentifier: "plugin-search",
+            trailingWhenStacked: true
+        ) {
+            HStack(spacing: 8) {
+                if plugins.contains(where: { !$0.isLocal }) {
+                    SettingsButton(label("检查更新"), isLoading: checkingUpdates) {
+                        startUpdateCheck(manual: true)
                     }
+                    .accessibilityLabel(label("检查更新"))
+                    .accessibilityIdentifier("plugin-check-updates")
+                    .disabled(busy || checkingUpdates)
                 }
-                pluginSubtitle(entry)
-            }
-            Spacer(minLength: 12)
-            if let installed {
-                installedActions(installed, availableUpdate: update)
-            } else {
-                SettingsButton(label("安装"), systemImage: "arrow.down.to.line",
-                               isLoading: operationInProgress == .install(source)) { requestInstall(source) }
-                    .accessibilityLabel(label("安装"))
+                SettingsButton(pluginLabel("添加功能插件"), systemImage: "plus") { openAddDialog() }
+                    .accessibilityLabel(pluginLabel("添加功能插件"))
+                    .accessibilityIdentifier("plugin-add")
                     .disabled(busy)
             }
         }
+    }
+
+    @ViewBuilder
+    private func commandLinks(_ entry: PluginEntry) -> some View {
+        if let plugin = entry.installed, let commands = plugin.manifest.commands, !commands.isEmpty {
+            Menu(L10n.text("复制深层链接")) {
+                ForEach(commands, id: \.name) { command in
+                    if let url = AskyCommandLink(.plugin, plugin.id + "/" + command.name).url {
+                        Button(command.title) { app.copyCommandLink(url) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func pluginCard(_ entry: PluginEntry) -> some View {
+        let source = entry.repository
+        let installed = entry.installed
+        let update = installed.flatMap { availableUpdates[$0.id] }
+        let version = entry.versionLabel(update: update)
+        let summary = entry.summary
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                pluginIcon(repository: source, systemPlugin: installed?.systemPlugin)
+                VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
+                    HStack(spacing: 6) {
+                        Text(entry.title).fontWeight(.medium).lineLimit(1).help(entry.title)
+                        if installed?.isOfficial ?? true {
+                            SettingsStatusBadge(title: label("官方"))
+                        } else if installed?.isLocal == true {
+                            SettingsStatusBadge(title: pluginLabel("本地"))
+                        }
+                    }
+                    Text(version)
+                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                        .foregroundStyle(ThemeColor.kTextSubtlest)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(version)
+                }
+            }
+            Text(summary)
+                .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                .foregroundStyle(ThemeColor.kTextSubtle)
+                .lineLimit(2, reservesSpace: true)
+                .help(summary)
+            HStack(spacing: 2) {
+                if let installed {
+                    if let update {
+                        SettingsButton(label("更新"), isLoading: operationInProgress == .update(installed.id), isProminent: true) {
+                            updatePlugin(installed, targetRelease: update)
+                        }
+                        .accessibilityLabel(String(format: pluginLabel("更新到 v%@"), update.version))
+                        .accessibilityIdentifier("plugin-update-" + installed.id)
+                        .disabled(busy)
+                    }
+                    if installed.needsConfiguration {
+                        Text(label("需要配置"))
+                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                            .foregroundStyle(ThemeColor.kWarning)
+                            .lineLimit(2)
+                            .padding(.leading, update == nil ? 0 : 6)
+                    }
+                    Spacer(minLength: 0)
+                    installedActions(installed, availableUpdate: update)
+                } else {
+                    Spacer(minLength: 0)
+                    SettingsButton(label("安装"), systemImage: "arrow.down.to.line",
+                                   isLoading: operationInProgress == .install(source)) { requestInstall(source) }
+                        .accessibilityLabel(label("安装"))
+                        .disabled(busy)
+                }
+            }
+            .frame(height: SettingsMetrics.controlHeight)
+        }
+        .settingsHighlightTarget(entry.id, router: app.settingsRouter)
+        .padding(SettingsMetrics.rowHorizontalPadding)
+        .settingsCardSurface()
+        .contentShape(Rectangle())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(installed.map { "plugin-installed-" + $0.id }
             ?? "plugin-official-" + String(source.split(separator: "/").last ?? ""))
-        .settingsHighlightTarget(installed.map { "plugin-" + $0.id } ?? "catalog-" + catalogID, router: app.settingsRouter)
     }
+
     private func installedActions(_ plugin: InstalledPlugin,
                                   availableUpdate: PluginRelease?) -> some View {
         HStack(spacing: 6) {
-            if let release = availableUpdate {
-                SettingsButton(label("更新"), isLoading: operationInProgress == .update(plugin.id), isProminent: true) {
-                    updatePlugin(plugin, targetRelease: release)
-                }
-                .accessibilityLabel(String(format: pluginLabel("更新到 v%@"), release.version))
-                .accessibilityIdentifier("plugin-update-" + plugin.id)
-                .disabled(busy)
-            }
             if let system = plugin.systemPlugin, app.systemPlugins.installed(system) {
                 SettingsIconButton(systemImage: "gearshape") {
                     app.settingsRouter.navigate(to: .extensionModule(system.module))
@@ -380,29 +447,6 @@ struct PluginExtensionSettingsView: View {
         .onChange(of: addSource) { _, _ in repositoryError = "" }
         .accessibilityIdentifier("plugin-add-dialog")
     }
-    @ViewBuilder
-    private func pluginSubtitle(_ entry: PluginEntry) -> some View {
-        let description: String? = {
-            if let plugin = entry.installed, !plugin.isOfficial {
-                return plugin.isLocal ? pluginLabel("本地") : nil
-            }
-            return officialDescription(entry.repository)
-        }()
-        let needsConfig = entry.installed?.needsConfiguration == true
-        if description != nil || needsConfig {
-            HStack(spacing: 6) {
-                if let description {
-                    Text(description)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if needsConfig {
-                    Text(label("需要配置")).foregroundStyle(ThemeColor.kWarning)
-                }
-            }
-            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-            .foregroundStyle(ThemeColor.kTextSubtlest)
-        }
-    }
     private func pluginMenu(_ plugin: InstalledPlugin, availableUpdate: PluginRelease?) -> some View {
         var items: [SettingsMoreMenuItem] = []
         if !(plugin.manifest.configuration ?? []).isEmpty {
@@ -444,7 +488,7 @@ struct PluginExtensionSettingsView: View {
                 Image("Plugin").renderingMode(.original).resizable().scaledToFit()
             }
         }
-        .frame(width: 36, height: 36)
+        .frame(width: 44, height: 44)
         .accessibilityHidden(true)
     }
     private func reload() async {

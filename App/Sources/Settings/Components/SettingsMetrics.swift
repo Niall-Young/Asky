@@ -108,6 +108,7 @@ struct SettingsToolbarBar<Trailing: View>: View {
     let placeholder: String
     var placeholderTable: AppStringsTable = .localizable
     let searchIdentifier: String
+    var trailingWhenStacked = false
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
@@ -115,7 +116,8 @@ struct SettingsToolbarBar<Trailing: View>: View {
         let textWidth = (prompt as NSString).size(withAttributes: [
             .font: NSFont.systemFont(ofSize: SettingsMetrics.rowTitleSize)
         ]).width
-        SettingsToolbarLayout(fieldWidth: max(SettingsMetrics.searchFieldWidth, ceil(textWidth) + 60)) {
+        SettingsToolbarLayout(fieldWidth: max(SettingsMetrics.searchFieldWidth, ceil(textWidth) + 60),
+                              trailingWhenStacked: trailingWhenStacked) {
             SettingsSearchField(
                 query: $query,
                 focus: focus,
@@ -130,6 +132,7 @@ struct SettingsToolbarBar<Trailing: View>: View {
 
 struct SettingsToolbarLayout: Layout {
     let fieldWidth: CGFloat
+    var trailingWhenStacked = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let actions = subviews.dropFirst().first?.sizeThatFits(.unspecified) ?? .zero
@@ -146,8 +149,8 @@ struct SettingsToolbarLayout: Layout {
         let stacked = size.width > 0 && fieldWidth + 16 + size.width > bounds.width
         let width = stacked ? bounds.width : min(fieldWidth, bounds.width)
         subviews.first?.place(at: bounds.origin, proposal: .init(width: width, height: SettingsMetrics.controlHeight))
-        actions?.place(at: CGPoint(x: stacked ? bounds.minX : bounds.maxX - size.width,
-                                   y: bounds.maxY - size.height),
+        let actionX = stacked && !trailingWhenStacked ? bounds.minX : max(bounds.minX, bounds.maxX - size.width)
+        actions?.place(at: CGPoint(x: actionX, y: bounds.maxY - size.height),
                        proposal: .init(width: min(size.width, bounds.width), height: size.height))
     }
 }

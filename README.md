@@ -58,6 +58,8 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
 
 Asky 主应用内置轻量插件宿主，可在 **设置 › 插件** 按需安装、更新或回退插件，支持从公开 GitHub 仓库（优先通过 Release ZIP 与 SHA-256 校验安装）或本地文件夹安装，同时兼容 MCP 扩展。
 
+点击右上角的「添加功能插件」即可选择安装来源。插件卡片默认排成两列，窗口加宽后会显示更多列。有可用更新时，卡片会并排显示当前版本和新版本。
+
 #### 官方插件
 
 | 插件 | 说明 | 仓库 |
@@ -264,6 +266,8 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 ### Plugins
 
 Asky ships with a lightweight plugin host so you can install, update, or roll back plugins on demand in **Settings › Plugins**. Plugins can be installed from public GitHub repositories (preferring Release ZIP assets with SHA-256 verification) or local folders, alongside MCP support.
+
+Choose **Add Function Plugin** at the top right to select an installation source. Plugin cards appear in two columns by default, with more columns in wider windows. When an update is available, the card shows the installed and new versions side by side.
 
 #### Official Plugins
 
