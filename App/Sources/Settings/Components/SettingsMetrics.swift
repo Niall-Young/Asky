@@ -31,10 +31,6 @@ enum SettingsMetrics {
     static let controlHeight: CGFloat = 32
     static let standardInputWidth: CGFloat = 260
     static let keywordInputWidth: CGFloat = 88
-    static var commandShortcutWidth: CGFloat {
-        let prompt = L10n.text("录制快捷键") as NSString
-        return max(122, ceil(prompt.size(withAttributes: [.font: NSFont.systemFont(ofSize: rowTitleSize)]).width) + 16)
-    }
     static let hotkeyRecorderWidth: CGFloat = 172
     static let searchFieldWidth: CGFloat = 220
     static let dialogWidthCompact: CGFloat = 480
@@ -50,6 +46,38 @@ enum SettingsMetrics {
 }
 
 // MARK: - Unified Row & Label Primitives
+
+/// Commands keep the menu slot when idle so hovering never shifts the input columns.
+struct SettingsCommandRow<Label: View, Controls: View>: View {
+    let title: String
+    var actions: [SettingsMoreMenuItem] = []
+    var editing = false
+    @ViewBuilder var label: Label
+    @ViewBuilder var controls: Controls
+    @State private var hovered = false
+    @FocusState private var menuFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                label
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if !actions.isEmpty {
+                SettingsMoreMenu(items: actions)
+                    .focused($menuFocused)
+                    .accessibilityLabel(L10n.text("更多操作") + " " + title)
+                    .help(L10n.text("更多操作"))
+                    .opacity(hovered || menuFocused || editing ? 1 : 0)
+            }
+            controls
+        }
+        .environment(\.settingsInputStyle, .solid)
+        .contentShape(Rectangle())
+        .onHover { hovered = $0 }
+        .compactCommandRow()
+    }
+}
 
 /// Standard title + optional wrapped subtitle used consistently across toggles, pickers, and navigation rows.
 struct SettingsRowLabel: View {

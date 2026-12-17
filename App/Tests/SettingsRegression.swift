@@ -1979,7 +1979,7 @@ enum SettingsRegression {
                 let fields = views.compactMap { $0 as? NSTextField }.filter(\.isEditable)
                 let recorders = views.compactMap { $0 as? HotKeyRecorderField }
                 precondition(Set(fields.map(\.stringValue)) == ["app", "file", "ql", "sc"])
-                precondition(recorders.count == 4 && recorders.allSatisfy(\.inline))
+                precondition(recorders.count == 4 && recorders.allSatisfy { $0.bounds.width == SettingsMetrics.hotkeyRecorderWidth })
                 let frames = recorders.map { $0.convert($0.bounds, to: host) }.sorted { $0.midY < $1.midY }
                 for (first, second) in zip(frames, frames.dropFirst()) {
                     precondition(abs(second.midY - first.midY - 46) <= 1 && second.minX == first.minX,
@@ -1992,7 +1992,91 @@ enum SettingsRegression {
             }
         }
         try await assertCommandPages(app)
+        try await assertSnippetRows()
         print("Offscreen command keyword and shortcut alignment passed in both appearances")
+    }
+
+    private static func assertSnippetRows() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-snippets-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStore(root: root)
+        let system = SystemPlugin.snippets
+        let directory = root.appending(path: "plugins").appending(path: system.id)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let rules: JSONValue = ["resultLimit": 10, "formats": ["date": "yyyy-MM-dd", "time": "HH:mm", "datetime": "yyyy-MM-dd HH:mm"]]
+        try rules.canonicalData().write(to: directory.appending(path: "rules.json"))
+        let record: JSONValue = [
+            "manifest": ["id": .string(system.id), "name": "Snippets", "version": "1", "apiVersion": 3, "entry": "rules.json", "tools": []],
+            "repository": .string(system.repository), "commit": "fixture", "enabled": true, "configuration": [:]
+        ]
+        let plugin = try JSONDecoder().decode(InstalledPlugin.self, from: record.canonicalData())
+        store.setCodableSetting("plugins.installed", [plugin])
+        let app = try AppModel(root: root)
+        precondition(app.systemPlugins.active(.snippets))
+        app.settingsRouter.selectedTab = .snippets
+        let snippet = Snippet(name: "工作邮箱", content: "hello@example.com", keyword: ";mail")
+        app.upsertSnippet(snippet)
+        let disabled = Snippet(name: "备用邮箱", content: "other@example.com", keyword: ";other")
+        app.upsertSnippet(disabled)
+        app.setSnippetEnabled(id: disabled.id, enabled: false)
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        for scheme in [ColorScheme.light, .dark] {
+            for width in [SettingsMetrics.detailMinimumWidth, SettingsMetrics.windowInitialSize.width - SettingsMetrics.sidebarWidth] {
+                let size = NSSize(width: width, height: 760)
+                let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+                                      backing: .buffered, defer: false)
+                window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+                let host = NSHostingView(rootView: SettingsView(app: app)
+                    .frame(width: width, height: size.height)
+                    .background(SolidWindowPalette.settingsWindowBackground(scheme))
+                    .environment(\.colorScheme, scheme))
+                window.contentView = host
+                try await Task.sleep(for: .milliseconds(180))
+                host.layoutSubtreeIfNeeded()
+                precondition(!window.isVisible && !NSApp.isActive)
+                let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])!.write(
+                    to: URL(filePath: "build/snippet-rows-\(scheme)-\(Int(width)).png"))
+                let views = descendants(host)
+                let fields = views.compactMap { $0 as? NSTextField }.filter(\.isEditable)
+                let recorders = views.compactMap { $0 as? HotKeyRecorderField }
+                let menus = views.compactMap { $0 as? SettingsMoreMenuAnchorView }
+                var firstColumn: CGFloat?
+                for keyword in ["sn", "snc", "snm", ";mail", ";other"] {
+                    guard let field = fields.first(where: { $0.stringValue == keyword }) else {
+                        fatalError("Missing keyword \(keyword)")
+                    }
+                    let rect = field.convert(field.bounds, to: host)
+                    func aligned(_ view: NSView) -> Bool {
+                        abs(view.convert(view.bounds, to: host).midY - rect.midY) <= 1
+                    }
+                    guard let recorder = recorders.first(where: aligned), let menu = menus.first(where: aligned) else {
+                        fatalError("Missing shortcut or More for \(keyword)")
+                    }
+                    let frame = recorder.convert(recorder.bounds, to: host)
+                    precondition(menu.convert(menu.bounds, to: host).maxX < rect.minX && rect.maxX < frame.minX)
+                    precondition(frame.width == SettingsMetrics.hotkeyRecorderWidth && frame.height == SettingsMetrics.controlHeight)
+                    precondition(recorder.placeholder == L10n.text("录制快捷键"))
+                    // Sample a straight edge away from the text while neither field has focus.
+                    let scale = CGFloat(bitmap.pixelsWide) / host.bounds.width
+                    let y = Int((host.isFlipped ? frame.midY : host.bounds.height - frame.midY) * scale)
+                    for rightEdge in [frame.minX - 8, frame.maxX] {
+                        let edge = bitmap.colorAt(x: Int((rightEdge - 0.5) * scale), y: y)!
+                        let fill = bitmap.colorAt(x: Int((rightEdge - 4) * scale), y: y)!
+                        precondition(abs(edge.redComponent - fill.redComponent) > 0.03,
+                                     "Missing idle input border for \(keyword) in \(scheme)")
+                    }
+                    precondition(abs((firstColumn ?? rect.minX) - rect.minX) <= 1)
+                    firstColumn = rect.minX
+                    if keyword.hasPrefix(";") {
+                        precondition(menu.itemTitles == [L10n.text("编辑片段", table: .snippets),
+                            L10n.text("清除快捷键", table: .windowManagement), L10n.text("删除片段", table: .snippets)])
+                        precondition(!recorder.allowsDoubleTapModifier && !recorder.allowsPlainKey)
+                    }
+                }
+            }
+        }
     }
 
     private static func assertCommandPages(_ app: AppModel) async throws {
@@ -2038,7 +2122,7 @@ enum SettingsRegression {
                     guard let recorder = recorders.first(where: aligned),
                           let menu = views.compactMap({ $0 as? SettingsMoreMenuAnchorView }).first(where: aligned)
                     else { fatalError("Missing inline controls for \(keyword) on \(name)") }
-                    precondition(recorder.inline && recorder.allowsDoubleTapModifier && !recorder.allowsPlainKey)
+                    precondition(recorder.bounds.width == SettingsMetrics.hotkeyRecorderWidth && recorder.allowsDoubleTapModifier && !recorder.allowsPlainKey)
                     precondition(rect.maxX < recorder.convert(recorder.bounds, to: host).minX)
                     let required = keyword == "cb" || keyword == "sw"
                     let action = required ? L10n.text("恢复默认快捷键") : L10n.text("清除快捷键", table: .windowManagement)
@@ -2130,8 +2214,8 @@ enum SettingsRegression {
                 }
                 let rect = anchor.convert(anchor.bounds, to: host)
                 precondition(rect.size == NSSize(width: 28, height: 28))
-                precondition(abs(width - rect.midX - SettingsMetrics.rowActionGlyphSize / 2 - inset) <= 0.5,
-                             "Trailing alias action is out of alignment: \(rect)")
+                precondition(abs(width - inset - SettingsMetrics.keywordInputWidth - 8 - rect.maxX) <= 0.5,
+                             "More must sit immediately before the alias: \(rect)")
             }
         }
         try await assertSettingsScrolling(app)
@@ -2216,12 +2300,14 @@ enum SettingsRegression {
             try await Task.sleep(for: .milliseconds(200))
             view.layoutSubtreeIfNeeded()
         }
-        func buttons(in view: NSView) -> [NSButton] {
-            (view as? NSButton).map { [$0] } ?? view.subviews.flatMap { buttons(in: $0) }
+        func checkboxes(in view: NSView) -> [NSView] {
+            if view.identifier?.rawValue.hasPrefix("settings-checkbox-") == true { return [view] }
+            return view.subviews.flatMap(checkboxes)
         }
         let labels = ["calendar", "reminders", "notes", "contacts", "chrome", "shortcuts", "messages"]
-        let controls = buttons(in: view).filter { labels.contains($0.title) }
-        guard Set(controls.map(\.title)) == Set(labels),
+        let controls = checkboxes(in: view)
+        let identifiers = Set(controls.compactMap { $0.identifier?.rawValue })
+        guard Set(labels.map { "settings-checkbox-" + $0 }).isSubset(of: identifiers),
               controls.allSatisfy({ $0.bounds.height <= 32 && $0.bounds.width > 40 }) else {
             fatalError("MCP tool checkbox labels disappeared or controls expanded vertically")
         }
@@ -2361,10 +2447,11 @@ enum SettingsRegression {
             let check = marker("settings-checkbox", in: host)!
             let checkRect = host.convert(check.bounds, from: check)
             let checkY = host.isFlipped ? checkRect.midY : host.bounds.height - checkRect.midY
-            let checked = bitmap.colorAt(x: Int((checkRect.midX - 6) * scale), y: Int(checkY * scale))!
-            let tint = NSColor(brand.color(for: scheme)).usingColorSpace(bitmap.colorSpace)!
-            precondition(abs(checked.redComponent - tint.redComponent) < 0.03 &&
-                         abs(checked.blueComponent - tint.blueComponent) < 0.03)
+            let checked = bitmap.colorAt(x: Int((checkRect.maxX - 14) * scale), y: Int(checkY * scale))!
+            let surface = NSColor(SolidWindowPalette.windowBackground(scheme)).usingColorSpace(bitmap.colorSpace)!
+            precondition(abs(checked.redComponent - surface.redComponent) < 0.03 &&
+                         abs(checked.blueComponent - surface.blueComponent) < 0.03,
+                         "Checked boxes must retain their neutral background for every brand")
             let expected = NSColor(SolidWindowPalette.actionFill(scheme)).usingColorSpace(bitmap.colorSpace)!
             for (id, height) in [("settings-save", CGFloat(32)), ("chat-form-submit", ChatFormMetrics.controlHeight)] {
                 guard let view = marker(id, in: host) else { fatalError("Missing \(id)") }

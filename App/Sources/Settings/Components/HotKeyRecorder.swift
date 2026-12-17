@@ -11,12 +11,6 @@ enum HotKeyApplyResult: Equatable {
 
 /// Shared shortcut row used uniformly across Global Hotkeys and Local Shortcuts.
 struct SettingsShortcutRow: View {
-    static var actionWidth: CGFloat {
-        [L10n.text("清除"), L10n.text("恢复默认")].map {
-            ceil(($0 as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 14)]).width) + 24
-        }.max() ?? 0
-    }
-
     let title: String
     var subtitle: String? = nil
     let label: String
@@ -31,18 +25,8 @@ struct SettingsShortcutRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: SettingsMetrics.rowSpacing) {
-                SettingsRowLabel(title: title, subtitle: subtitle)
-                Spacer(minLength: 12)
-                HotKeyRecorder(
-                    label: label,
-                    allowsPlainKey: allowsPlainKey,
-                    allowsDoubleTapModifier: allowsDoubleTapModifier,
-                    onRecordingChange: onRecordingChange,
-                    apply: apply
-                )
-                .frame(width: SettingsMetrics.hotkeyRecorderWidth, height: SettingsMetrics.controlHeight)
-                SettingsButton(L10n.text("恢复默认"), minimumWidth: Self.actionWidth) {
+            SettingsCommandRow(title: title, actions: [
+                .action(L10n.text("恢复默认快捷键"), icon: "arrow.uturn.backward") {
                     switch reset() {
                     case .accepted:
                         settingsToast?.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
@@ -51,6 +35,16 @@ struct SettingsShortcutRow: View {
                         settingsToast?.showError(message.isEmpty ? fallback : message)
                     }
                 }
+            ]) {
+                SettingsRowLabel(title: title, subtitle: subtitle)
+            } controls: {
+                HotKeyRecorder(
+                    label: label,
+                    allowsPlainKey: allowsPlainKey,
+                    allowsDoubleTapModifier: allowsDoubleTapModifier,
+                    onRecordingChange: onRecordingChange,
+                    apply: apply
+                )
             }
             if !status.isEmpty, status != NSLocalizedString("已注册", comment: "") {
                 Text(status)
@@ -58,6 +52,7 @@ struct SettingsShortcutRow: View {
                     .foregroundStyle(ThemeColor.kTextSubtlest)
             }
         }
+        .compactCommandRow()
     }
 }
 
@@ -65,8 +60,6 @@ struct HotKeyRecorder: View {
     let label: String
     let allowsPlainKey: Bool
     var allowsDoubleTapModifier: Bool = false
-    var inline = false
-    var placeholder: String? = nil
     var onClear: (() -> Void)? = nil
     var onRecordingChange: ((Bool) -> Void)? = nil
     let apply: (UInt32, UInt32, String) -> HotKeyApplyResult
@@ -78,7 +71,6 @@ struct HotKeyRecorder: View {
     var body: some View {
         HotKeyRecorderControl(label: label, allowsPlainKey: allowsPlainKey,
                               allowsDoubleTapModifier: allowsDoubleTapModifier,
-                              inline: inline, placeholder: placeholder,
                               onClear: onClear,
                               onRecordingChange: onRecordingChange,
                               onVisualStateChange: { isRecording, isRejected in
@@ -86,7 +78,7 @@ struct HotKeyRecorder: View {
                                   rejected = isRejected
                               },
                               apply: apply)
-            .frame(width: inline ? SettingsMetrics.commandShortcutWidth : SettingsMetrics.hotkeyRecorderWidth,
+            .frame(width: SettingsMetrics.hotkeyRecorderWidth,
                    height: SettingsMetrics.controlHeight)
             .settingsInputChrome(scheme: scheme, focused: recording, error: recording && rejected,
                                  cornerRadius: 10)
@@ -97,8 +89,6 @@ private struct HotKeyRecorderControl: NSViewRepresentable {
     let label: String
     let allowsPlainKey: Bool
     let allowsDoubleTapModifier: Bool
-    let inline: Bool
-    let placeholder: String?
     let onClear: (() -> Void)?
     let onRecordingChange: ((Bool) -> Void)?
     let onVisualStateChange: ((Bool, Bool) -> Void)?
@@ -107,7 +97,6 @@ private struct HotKeyRecorderControl: NSViewRepresentable {
     func makeNSView(context: Context) -> HotKeyRecorderField {
         HotKeyRecorderField(label: label, allowsPlainKey: allowsPlainKey,
                             allowsDoubleTapModifier: allowsDoubleTapModifier,
-                            placeholder: placeholder,
                             onClear: onClear,
                             onRecordingChange: onRecordingChange,
                             onVisualStateChange: onVisualStateChange,
@@ -119,12 +108,10 @@ private struct HotKeyRecorderControl: NSViewRepresentable {
         view.apply = apply
         view.allowsPlainKey = allowsPlainKey
         view.allowsDoubleTapModifier = allowsDoubleTapModifier
-        view.inline = inline
-        view.placeholder = placeholder
         view.onClear = onClear
         view.onRecordingChange = onRecordingChange
         view.onVisualStateChange = onVisualStateChange
-        let spoken = label.isEmpty ? (placeholder ?? NSLocalizedString("未设置", comment: "")) : label
+        let spoken = label.isEmpty ? view.placeholder : label
         view.setAccessibilityLabel(String(format: NSLocalizedString("快捷键 %@，点击录制", comment: ""), spoken))
         view.needsDisplay = true
     }
@@ -276,8 +263,7 @@ final class HotKeyRecorderField: NSView {
     var apply: (UInt32, UInt32, String) -> HotKeyApplyResult
     var allowsPlainKey: Bool
     var allowsDoubleTapModifier: Bool
-    var inline = false
-    var placeholder: String?
+    var placeholder: String { L10n.text("录制快捷键") }
     var onClear: (() -> Void)?
     var onRecordingChange: ((Bool) -> Void)?
     var onVisualStateChange: ((Bool, Bool) -> Void)?
@@ -295,12 +281,11 @@ final class HotKeyRecorderField: NSView {
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
     override var intrinsicContentSize: NSSize {
-        NSSize(width: inline ? SettingsMetrics.commandShortcutWidth : SettingsMetrics.hotkeyRecorderWidth,
+        NSSize(width: SettingsMetrics.hotkeyRecorderWidth,
                height: SettingsMetrics.controlHeight)
     }
 
     init(label: String, allowsPlainKey: Bool, allowsDoubleTapModifier: Bool = false,
-         placeholder: String? = nil,
          onClear: (() -> Void)? = nil,
          onRecordingChange: ((Bool) -> Void)? = nil,
          onVisualStateChange: ((Bool, Bool) -> Void)? = nil,
@@ -308,15 +293,14 @@ final class HotKeyRecorderField: NSView {
         self.label = label
         self.allowsPlainKey = allowsPlainKey
         self.allowsDoubleTapModifier = allowsDoubleTapModifier
-        self.placeholder = placeholder
         self.onClear = onClear
         self.onRecordingChange = onRecordingChange
         self.onVisualStateChange = onVisualStateChange
         self.apply = apply
         super.init(frame: .zero)
-        toolTip = NSLocalizedString("录制快捷键", comment: "")
+        toolTip = placeholder
         setAccessibilityRole(.button)
-        let spoken = label.isEmpty ? (placeholder ?? NSLocalizedString("未设置", comment: "")) : label
+        let spoken = label.isEmpty ? placeholder : label
         setAccessibilityLabel(String(format: NSLocalizedString("快捷键 %@，点击录制", comment: ""), spoken))
     }
 
@@ -556,17 +540,6 @@ final class HotKeyRecorderField: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let ink = ThemeColor.kText.nsColor(for: effectiveAppearance, opaque: true)
-        if inline {
-            let value = recording ? Self.modifierSymbols(for: liveFlags).joined() : label
-            let text = value.isEmpty ? (placeholder ?? "") : value
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: SettingsMetrics.rowTitleSize),
-                .foregroundColor: value.isEmpty ? ThemeColor.kTextSubtlest.nsColor(for: effectiveAppearance) : ink,
-            ]
-            let height = (text as NSString).size(withAttributes: attrs).height
-            (text as NSString).draw(at: NSPoint(x: bounds.minX + 8, y: bounds.midY - height / 2), withAttributes: attrs)
-            return
-        }
         let parsed = Self.parse(label)
         let activeFlags: NSEvent.ModifierFlags = recording ? liveFlags : parsed.flags
         let keyText: String = recording ? "" : parsed.key
@@ -575,7 +548,7 @@ final class HotKeyRecorderField: NSView {
         let muted = ThemeColor.kTextDisabled.nsColor(for: effectiveAppearance)
         let font = NSFont.systemFont(ofSize: 13.5, weight: .medium)
 
-        if !recording, label.isEmpty, let placeholder, !placeholder.isEmpty {
+        if !recording, label.isEmpty {
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 13),
                 .foregroundColor: ThemeColor.kTextSubtlest.nsColor(for: effectiveAppearance),

@@ -295,27 +295,16 @@ struct WindowCommandSettingsRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
-                Toggle(L10n.text(command.titleKey, table: .windowManagement), isOn: Binding(
-                    get: { isVisible },
-                    set: { visible in
-                        if visible { app.preferences.disabledWindowCommands.remove(command.id.rawValue) }
-                        else { app.preferences.disabledWindowCommands.insert(command.id.rawValue) }
-                    }
-                ))
-                .toggleStyle(SettingsCheckboxStyle())
-                .disabled(!featureEnabled || !showsInLauncher)
-                .help(L10n.text("在启动器中显示此指令", table: .windowManagement))
-                .accessibilityIdentifier("window-command-visible-" + command.id.rawValue)
-
+            let title = L10n.text(command.titleKey, table: .windowManagement)
+            SettingsCommandRow(title: title, actions: [
+                .action(L10n.text("清除快捷键", table: .windowManagement), icon: "xmark", disabled: shortcut == nil) {
+                    app.shortcutCoordinator.clearWindowCommand(command.id)
+                }
+            ], editing: aliasFocus.wrappedValue == command.id) {
                 LauncherFunctionIcon(kind: .windowTiling(command))
                     .accessibilityHidden(true)
-
-                Text(L10n.text(command.titleKey, table: .windowManagement))
-                    .lineLimit(1)
-
-                Spacer(minLength: 12)
-
+                Text(title).lineLimit(1).help(title)
+            } controls: {
                 WindowCommandAliasField(
                     app: app,
                     commandID: command.id,
@@ -328,21 +317,23 @@ struct WindowCommandSettingsRow: View {
                     label: shortcut?.label ?? "",
                     allowsPlainKey: false,
                     allowsDoubleTapModifier: false,
-                    placeholder: L10n.text("未设置"),
                     onClear: { app.shortcutCoordinator.clearWindowCommand(command.id) },
                     onRecordingChange: { app.onHotKeyRecordingChange?($0) },
                     apply: { code, modifiers, label in
                         app.shortcutCoordinator.applyWindowCommand(command.id, code: code, modifiers: modifiers, label: label)
                     }
                 )
-                .frame(width: SettingsMetrics.hotkeyRecorderWidth, height: SettingsMetrics.controlHeight)
-
-                SettingsButton(L10n.text("清除")) {
-                    app.shortcutCoordinator.clearWindowCommand(command.id)
-                }
-                .disabled(shortcut == nil)
-                .help(L10n.text("清除快捷键", table: .windowManagement))
-                .accessibilityLabel(L10n.text("清除快捷键", table: .windowManagement))
+                Toggle(title, isOn: Binding(
+                    get: { isVisible },
+                    set: { visible in
+                        if visible { app.preferences.disabledWindowCommands.remove(command.id.rawValue) }
+                        else { app.preferences.disabledWindowCommands.insert(command.id.rawValue) }
+                    }
+                ))
+                .toggleStyle(SettingsCheckboxStyle())
+                .disabled(!featureEnabled || !showsInLauncher)
+                .help(L10n.text("在启动器中显示此指令", table: .windowManagement))
+                .accessibilityIdentifier("window-command-visible-" + command.id.rawValue)
             }
 
             if let registrationError, !registrationError.isEmpty {
@@ -352,6 +343,7 @@ struct WindowCommandSettingsRow: View {
                     .padding(.leading, 34)
             }
         }
+        .compactCommandRow()
     }
 }
 
@@ -371,7 +363,7 @@ private struct WindowCommandAliasField: View {
             .textFieldStyle(.plain)
             .font(.system(size: 13.5, design: .monospaced))
             .focused(focus, equals: commandID)
-            .settingsInputSurface(scheme: scheme, focused: focused)
+            .settingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: 8)
             .frame(width: SettingsMetrics.keywordInputWidth)
             .onSubmit(commit)
             .onAppear { draft = app.preferences.windowCommandAlias(commandID) }

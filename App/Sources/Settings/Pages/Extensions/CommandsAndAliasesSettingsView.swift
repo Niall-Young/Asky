@@ -302,7 +302,7 @@ struct CommandsAndAliasesSettingsView: View {
                         .foregroundStyle(ThemeColor.kTextSubtle)
                 }
                 ForEach(items) { item in
-                    HStack(spacing: SettingsMetrics.rowSpacing) {
+                    SettingsCommandRow(title: item.name, actions: quicklinkActions(item)) {
                         QuicklinkRowIcon(quicklink: item)
                         VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
                             Text(item.name)
@@ -315,14 +315,11 @@ struct CommandsAndAliasesSettingsView: View {
                                 .fileNameLineLimit(1)
                                 .help(item.template)
                         }
-                        Spacer(minLength: 12)
+                    } controls: {
                         if let keyword = item.normalizedKeyword {
                             AliasChip(text: keyword)
                         }
-                        quicklinkMenu(item)
-                            .settingsTrailingIcon()
                     }
-                    .contentShape(Rectangle())
                     .onTapGesture(count: 2) { quicklinkEditor = QuicklinkDraft(item) }
                     .commandLinkMenu(app, url: item.canOpenFromCommandLink ? AskyCommandLink(.quicklink, item.id.uuidString).url : nil)
                     .settingsHighlightTarget("quicklink-\(item.id.uuidString)", router: app.settingsRouter)
@@ -342,17 +339,15 @@ struct CommandsAndAliasesSettingsView: View {
         }
     }
 
-    private func quicklinkMenu(_ item: Quicklink) -> some View {
-        SettingsMoreMenu(items: [
+    private func quicklinkActions(_ item: Quicklink) -> [SettingsMoreMenuItem] {
+        [
             .action(loc("编辑"), icon: "edit-3") { quicklinkEditor = QuicklinkDraft(item) },
             .divider,
             .action(loc("删除"), icon: "trash", destructive: true) {
                 app.preferences.quicklinks.removeAll { $0.id == item.id }
                 app.settingsToast.showSuccess(loc("已删除"))
             },
-        ])
-        .accessibilityLabel(loc("更多操作") + " " + item.name)
-        .help(loc("更多操作"))
+        ]
     }
 
     @ViewBuilder
@@ -365,16 +360,13 @@ struct CommandsAndAliasesSettingsView: View {
                         .foregroundStyle(ThemeColor.kTextSubtle)
                 }
                 ForEach(items) { item in
-                    HStack(spacing: SettingsMetrics.rowSpacing) {
+                    SettingsCommandRow(title: item.alias, actions: aliasActions(item)) {
                         AliasTargetIcon(kind: item.kind, target: item.target)
                         Text(AliasDraft.displayName(kind: item.kind, target: item.target))
                             .lineLimit(1)
-                        Spacer(minLength: 12)
+                    } controls: {
                         AliasChip(text: item.alias)
-                        aliasMenu(item)
-                            .settingsTrailingIcon()
                     }
-                    .contentShape(Rectangle())
                     .onTapGesture(count: 2) { editor = AliasDraft(item) }
                     .commandLinkMenu(app, url: item.kind == "shortcut" ? AskyCommandLink(.shortcut, item.target).url : nil)
                     .settingsHighlightTarget("alias-" + item.id.uuidString, router: app.settingsRouter)
@@ -407,10 +399,11 @@ struct CommandsAndAliasesSettingsView: View {
                         .foregroundStyle(ThemeColor.kTextSubtle)
                 }
                 ForEach(items, id: \.path) { item in
-                    HStack(spacing: SettingsMetrics.rowSpacing) {
-                        AliasTargetIcon(kind: "app", target: item.path, size: 30)
+                    let title = AliasDraft.displayName(kind: "app", target: item.path)
+                    SettingsCommandRow(title: title, actions: appHotKeyActions(path: item.path, shortcut: item.shortcut)) {
+                        AliasTargetIcon(kind: "app", target: item.path)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(AliasDraft.displayName(kind: "app", target: item.path))
+                            Text(title)
                                 .fileNameLineLimit(1)
                             if let error = app.applicationHotKeyErrors[item.path] {
                                 Text(error)
@@ -419,11 +412,10 @@ struct CommandsAndAliasesSettingsView: View {
                                     .lineLimit(1)
                             }
                         }
-                        Spacer(minLength: 12)
+                    } controls: {
                         HotKeyRecorder(
                             label: item.shortcut.label,
                             allowsPlainKey: false,
-                            placeholder: loc("快捷键"),
                             onClear: {
                                 app.preferences.setApplicationHotKey(nil, forPath: item.path)
                             },
@@ -446,9 +438,7 @@ struct CommandsAndAliasesSettingsView: View {
                             return .accepted
                         }
                         .help(app.applicationHotKeyErrors[item.path] ?? loc("快捷键"))
-                        appHotKeyMenu(path: item.path, shortcut: item.shortcut)
                     }
-                    .contentShape(Rectangle())
                     .onTapGesture(count: 2) {
                         appHotKeyEditor = AppHotKeyDraft(target: item.path, shortcut: item.shortcut)
                     }
@@ -467,9 +457,8 @@ struct CommandsAndAliasesSettingsView: View {
         }
     }
 
-    private func appHotKeyMenu(path: String, shortcut: LauncherActionShortcut) -> some View {
-        let displayName = AliasDraft.displayName(kind: "app", target: path)
-        return SettingsMoreMenu(items: [
+    private func appHotKeyActions(path: String, shortcut: LauncherActionShortcut) -> [SettingsMoreMenuItem] {
+        [
             .action(loc("编辑"), icon: "edit-3") {
                 appHotKeyEditor = AppHotKeyDraft(target: path, shortcut: shortcut)
             },
@@ -478,9 +467,7 @@ struct CommandsAndAliasesSettingsView: View {
                 app.preferences.setApplicationHotKey(nil, forPath: path)
                 app.settingsToast.showSuccess(loc("已删除"))
             }
-        ])
-        .accessibilityLabel(loc("更多操作") + " " + displayName)
-        .help(loc("更多操作"))
+        ]
     }
 
     @ViewBuilder
@@ -512,17 +499,15 @@ struct CommandsAndAliasesSettingsView: View {
         }
     }
 
-    private func aliasMenu(_ item: LauncherAlias) -> some View {
-        SettingsMoreMenu(items: [
+    private func aliasActions(_ item: LauncherAlias) -> [SettingsMoreMenuItem] {
+        [
             .action(loc("编辑"), icon: "edit-3") { editor = AliasDraft(item) },
             .divider,
             .action(loc("删除"), icon: "trash", destructive: true) {
                 app.preferences.aliases.removeAll { $0.id == item.id }
                 app.settingsToast.showSuccess(loc("已删除"))
             }
-        ])
-        .accessibilityLabel(loc("更多操作") + " " + item.alias)
-        .help(loc("更多操作"))
+        ]
     }
 }
 
@@ -624,7 +609,6 @@ private struct AppHotKeyEditor: View {
                                 HotKeyRecorder(
                                     label: draft.shortcut?.label ?? "",
                                     allowsPlainKey: false,
-                                    placeholder: loc("快捷键"),
                                     onClear: { draft.shortcut = nil },
                                     onRecordingChange: { app.onHotKeyRecordingChange?($0) }
                                 ) { code, modifiers, label in
@@ -682,7 +666,7 @@ private struct AliasTargetIcon: View {
     let kind: String
     let target: String
     // System application icons include a transparent border around the visible 24 pt tile.
-    var size: CGFloat = 30
+    var size: CGFloat = LauncherLayout.rowIconSize
     var body: some View {
         Image(nsImage: ToolService.launcherIcon(filePath: kind == "app" ? target : "/System/Applications/Shortcuts.app"))
             .resizable().scaledToFit()
@@ -698,10 +682,10 @@ private struct AliasChip: View {
     var body: some View {
         Text(text)
             .font(.system(size: 13.5, design: .monospaced))
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .settingsInputChrome(scheme: scheme, focused: false, cornerRadius: 5)
-            .environment(\.settingsInputStyle, .solid)
-            .help(loc("别名"))
+            .lineLimit(1)
+            .frame(minWidth: SettingsMetrics.keywordInputWidth - 16, alignment: .leading)
+            .settingsInputSurface(scheme: scheme, focused: false, horizontalPadding: 8)
+            .help(text)
     }
 }
 

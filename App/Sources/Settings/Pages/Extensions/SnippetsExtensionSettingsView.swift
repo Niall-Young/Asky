@@ -111,17 +111,13 @@ struct SnippetsExtensionSettingsView: View {
 
     @ViewBuilder
     private func snippetRow(_ snippet: Snippet) -> some View {
-        HStack(spacing: SettingsMetrics.rowSpacing) {
-            Toggle(snippet.name, isOn: Binding(
-                get: { snippet.enabled },
-                set: { app.setSnippetEnabled(id: snippet.id, enabled: $0) }
-            ))
-            .toggleStyle(SettingsCheckboxStyle())
-            .accessibilityIdentifier("snippet-enabled-\(snippet.id)")
-
+        SettingsCommandRow(title: snippet.name, actions: snippetActions(snippet),
+                           editing: focusedKeyword == snippet.id) {
+            LauncherFunctionIcon(kind: .snippets)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
                 Text(snippet.name)
-                    .font(.system(size: SettingsMetrics.rowTitleSize, weight: .medium))
+                    .font(.system(size: SettingsMetrics.rowTitleSize))
                     .foregroundStyle(snippet.enabled ? ThemeColor.kText : ThemeColor.kTextSubtle)
                     .lineLimit(1)
                 Text(snippet.previewLine.isEmpty ? " " : snippet.previewLine)
@@ -129,8 +125,7 @@ struct SnippetsExtensionSettingsView: View {
                     .foregroundStyle(ThemeColor.kTextSubtlest)
                     .lineLimit(1)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
+        } controls: {
             SettingsKeywordField(
                 placeholder: L10n.text("关键词"),
                 accessibilityLabel: snippet.name + " " + L10n.text("关键词"),
@@ -141,12 +136,10 @@ struct SnippetsExtensionSettingsView: View {
                 focusValue: snippet.id,
                 onCommit: { app.commandCoordinator.saveSnippetKeyword($0, for: snippet.id) }
             )
-            .frame(width: SettingsMetrics.keywordInputWidth)
 
             HotKeyRecorder(
                 label: app.preferences.snippetHotKeys[snippet.id]?.label ?? "",
                 allowsPlainKey: false,
-                placeholder: L10n.text("快捷键"),
                 onClear: { app.preferences.snippetHotKeys.removeValue(forKey: snippet.id) },
                 onRecordingChange: { app.onHotKeyRecordingChange?($0) }
             ) { code, modifiers, label in
@@ -161,41 +154,36 @@ struct SnippetsExtensionSettingsView: View {
             }
             .help(app.snippetHotKeyErrors[snippet.id] ?? L10n.text("快捷键"))
 
-            HStack(spacing: 6) {
-                Button {
-                    app.onEditSnippet?(snippet)
-                } label: {
-                    Image(mingCute: "edit-3", size: 14)
-                        .foregroundStyle(ThemeColor.kIconSubtle)
-                        .frame(width: 26, height: 26)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressless)
-                .help(L10n.text("编辑片段", table: .snippets))
-                .accessibilityLabel(L10n.text("编辑片段", table: .snippets))
-                .accessibilityIdentifier("snippet-edit-\(snippet.id)")
-
-                Button {
-                    let window = NSApp.keyWindow
-                    Task { @MainActor in
-                        if await app.confirmSnippetDeletion(snippet, in: window) {
-                            app.settingsToast.showSuccess(L10n.text("已删除文本片段", table: .snippets))
-                        }
-                    }
-                } label: {
-                    Image(mingCute: "trash", size: 14)
-                        .foregroundStyle(ThemeColor.kTextNegative)
-                        .frame(width: 26, height: 26)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressless)
-                .help(L10n.text("删除片段", table: .snippets))
-                .accessibilityLabel(L10n.text("删除片段", table: .snippets))
-                .accessibilityIdentifier("snippet-delete-\(snippet.id)")
-            }
+            Toggle(snippet.name, isOn: Binding(
+                get: { snippet.enabled },
+                set: { app.setSnippetEnabled(id: snippet.id, enabled: $0) }
+            ))
+            .toggleStyle(SettingsCheckboxStyle())
+            .accessibilityIdentifier("snippet-enabled-\(snippet.id)")
         }
         .commandLinkMenu(app, .snippet, snippet.id)
         .settingsHighlightTarget("snippet-\(snippet.id)", router: app.settingsRouter)
+    }
+
+    private func snippetActions(_ snippet: Snippet) -> [SettingsMoreMenuItem] {
+        [
+            .action(L10n.text("编辑片段", table: .snippets), icon: "edit-3") {
+                app.onEditSnippet?(snippet)
+            },
+            .action(L10n.text("清除快捷键", table: .windowManagement), icon: "xmark",
+                    disabled: app.preferences.snippetHotKeys[snippet.id] == nil) {
+                app.preferences.snippetHotKeys.removeValue(forKey: snippet.id)
+            },
+            .divider,
+            .action(L10n.text("删除片段", table: .snippets), icon: "trash", destructive: true) {
+                let window = NSApp.keyWindow
+                Task { @MainActor in
+                    if await app.confirmSnippetDeletion(snippet, in: window) {
+                        app.settingsToast.showSuccess(L10n.text("已删除文本片段", table: .snippets))
+                    }
+                }
+            }
+        ]
     }
 
     private func refreshAccessibility() async {

@@ -6,7 +6,7 @@ enum SettingsPalette {
     static func separator(_ scheme: ColorScheme) -> Color {
         SolidWindowPalette.separator(scheme)
     }
-    /// Brand accent for Settings switches, checkboxes and radio buttons.
+    /// Brand accent for Settings switches and radio buttons.
     @MainActor
     static func brandTint(_ scheme: ColorScheme) -> Color {
         BrandTheme.shared.color.color(for: scheme)
@@ -923,31 +923,34 @@ extension SettingsFilePicker where Leading == EmptyView {
     }
 }
 
-/// Preserve native keyboard, focus and accessibility behavior. macOS otherwise
-/// substitutes its inactive gray for the selected tint in a non-key window.
-private struct SettingsCheckmark: View {
+struct SettingsCheckboxStyle: ToggleStyle {
+    var showsLabel = false
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.isEnabled) private var enabled
 
-    var body: some View {
-        Image(mingCute: "checkmark", size: 12)
-            .foregroundStyle(SettingsPalette.brandForeground(scheme))
-            .frame(width: 16, height: 16)
-            .background(SettingsPalette.brandTint(scheme), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-            .opacity(enabled ? 1 : 0.45)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-}
-
-struct SettingsCheckboxStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
-        Toggle(configuration)
-            .toggleStyle(.checkbox)
-            .labelsHidden()
-            .overlay {
-                if configuration.isOn { SettingsCheckmark() }
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            HStack(spacing: 4) {
+                if showsLabel { configuration.label }
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .strokeBorder(SolidWindowPalette.inputBorder(scheme, contrast: contrast), lineWidth: 1)
+                    .frame(width: 16, height: 16)
+                    .overlay {
+                        if configuration.isOn {
+                            Image(mingCute: "checkmark", size: 12).foregroundStyle(ThemeColor.kText)
+                        }
+                    }
+                    .frame(width: SettingsMetrics.rowActionSize, height: SettingsMetrics.controlHeight)
             }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressless)
+        .opacity(enabled ? 1 : 0.45)
+        .padding(.trailing, -6)
+        .accessibilityRepresentation { Toggle(configuration).toggleStyle(.checkbox) }
     }
 }
 
@@ -956,38 +959,13 @@ struct SettingsCheckbox: View {
     @Binding var isOn: Bool
 
     var body: some View {
-        NativeSettingsCheckbox(title: title, isOn: $isOn)
-            .overlay(alignment: .leading) {
-                if isOn { SettingsCheckmark() }
-            }
-    }
-}
-
-private struct NativeSettingsCheckbox: NSViewRepresentable {
-    let title: String
-    @Binding var isOn: Bool
-    @Environment(\.isEnabled) private var enabled
-
-    func makeCoordinator() -> Coordinator { Coordinator(isOn: $isOn) }
-    func makeNSView(context: Context) -> NSButton {
-        let button = NSButton(checkboxWithTitle: title, target: context.coordinator,
-                              action: #selector(Coordinator.toggle(_:)))
-        button.font = .systemFont(ofSize: 14)
-        return button
-    }
-    func updateNSView(_ button: NSButton, context: Context) {
-        context.coordinator.isOn = $isOn
-        button.title = title
-        button.state = isOn ? .on : .off
-        button.isEnabled = enabled
-    }
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSButton, context: Context) -> CGSize? {
-        nsView.intrinsicContentSize
-    }
-    final class Coordinator: NSObject {
-        var isOn: Binding<Bool>
-        init(isOn: Binding<Bool>) { self.isOn = isOn }
-        @MainActor @objc func toggle(_ sender: NSButton) { isOn.wrappedValue = sender.state == .on }
+        Toggle(isOn: $isOn) {
+            Text(title)
+                .font(.system(size: SettingsMetrics.rowTitleSize))
+                .foregroundStyle(ThemeColor.kText)
+        }
+        .toggleStyle(SettingsCheckboxStyle(showsLabel: true))
+        .background(ChatFormControlMarker(id: "settings-checkbox-" + title))
     }
 }
 

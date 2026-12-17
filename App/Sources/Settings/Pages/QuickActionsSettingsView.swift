@@ -107,7 +107,17 @@ struct QuickActionsSettingsView: View {
 
     private func row(_ binding: Binding<QuickAction>) -> some View {
         let item = binding.wrappedValue
-        return HStack(spacing: 10) {
+        var actions: [SettingsMoreMenuItem] = [
+            .action(L10n.text("编辑"), icon: "edit-3") { app.onEditQuickAction?(item) },
+            .action(L10n.text("清除快捷键", table: .windowManagement), icon: "xmark", disabled: item.shortcut == nil) {
+                binding.shortcut.wrappedValue = nil
+            }
+        ]
+        if item.preset == nil {
+            actions.append(.divider)
+            actions.append(.action(L10n.text("删除"), icon: "trash", destructive: true) { pendingDelete = item })
+        }
+        return SettingsCommandRow(title: item.title, actions: actions) {
             LauncherFunctionIcon(kind: .quickAction(item.preset))
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title).lineLimit(1)
@@ -116,17 +126,11 @@ struct QuickActionsSettingsView: View {
                     Text(error).foregroundStyle(ThemeColor.kTextNegative).font(.caption)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if item.preset == nil {
-                SettingsButton("", role: .destructive, systemImage: "trash") { pendingDelete = item }
-                    .help(L10n.text("删除")).accessibilityLabel(L10n.text("删除"))
-            }
-            SettingsButton("", systemImage: "edit-3") {
-                app.onEditQuickAction?(item)
-            }
-            .help(L10n.text("编辑")).accessibilityLabel(L10n.text("编辑"))
+        } controls: {
+            SettingsChoice(selection: binding.replace, options: [(false, L10n.text("预览")), (true, L10n.text("替换", table: .quickActions))])
+                .disabled(item.preset == .summarize)
             HotKeyRecorder(label: item.shortcut?.label ?? "", allowsPlainKey: false,
-                           placeholder: L10n.text("快捷键"), onClear: { binding.shortcut.wrappedValue = nil },
+                           onClear: { binding.shortcut.wrappedValue = nil },
                            onRecordingChange: { app.onHotKeyRecordingChange?($0) }) { code, modifiers, label in
                 if let message = app.shortcutCoordinator.conflictMessage(for: .quickAction(item.id), code: code, modifiers: modifiers) {
                     return .rejected(message)
@@ -137,8 +141,6 @@ struct QuickActionsSettingsView: View {
                 binding.shortcut.wrappedValue = .init(code: code, modifiers: modifiers, label: label)
                 return .accepted
             }
-            SettingsChoice(selection: binding.replace, options: [(false, L10n.text("预览")), (true, L10n.text("替换", table: .quickActions))])
-                .disabled(item.preset == .summarize)
             Toggle(item.title, isOn: binding.enabled).toggleStyle(SettingsCheckboxStyle())
         }
     }

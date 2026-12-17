@@ -160,7 +160,14 @@ private struct WindowRoomSettingsRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 10) {
+            SettingsCommandRow(title: room.name, actions: [
+                .action(L10n.text("编辑"), icon: "edit-3", onEdit),
+                .action(L10n.text("清除快捷键", table: .windowManagement), icon: "xmark", disabled: room.hotKey == nil) {
+                    app.shortcutCoordinator.clearWindowRoomHotKey(room.id)
+                },
+                .divider,
+                .action(NSLocalizedString("删除场景", comment: ""), icon: "trash", destructive: true, onDelete),
+            ]) {
                 LauncherFunctionIcon(kind: .windowRoom(room.iconSymbol))
                     .accessibilityHidden(true)
 
@@ -176,35 +183,19 @@ private struct WindowRoomSettingsRow: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
-
-                Spacer(minLength: 10)
-
+            } controls: {
+                SettingsButton(NSLocalizedString("恢复", comment: ""), action: onRestore)
+                    .disabled(!enabled || room.items.isEmpty)
                 HotKeyRecorder(
                     label: room.hotKey?.label ?? "",
                     allowsPlainKey: false,
                     allowsDoubleTapModifier: false,
-                    placeholder: NSLocalizedString("快捷键", comment: ""),
                     onClear: { app.shortcutCoordinator.clearWindowRoomHotKey(room.id) },
                     onRecordingChange: { app.onHotKeyRecordingChange?($0) },
                     apply: { code, modifiers, label in
                         app.shortcutCoordinator.applyWindowRoomHotKey(room.id, code: code, modifiers: modifiers, label: label)
                     }
                 )
-
-                SettingsButton(NSLocalizedString("恢复", comment: ""), action: onRestore)
-                    .disabled(!enabled || room.items.isEmpty)
-
-                SettingsMoreMenu(items: [
-                    .action(L10n.text("编辑"), icon: "edit-3", onEdit),
-                    .action(L10n.text("清除快捷键", table: .windowManagement), icon: "xmark", disabled: room.hotKey == nil) {
-                        app.shortcutCoordinator.clearWindowRoomHotKey(room.id)
-                    },
-                    .divider,
-                    .action(NSLocalizedString("删除场景", comment: ""), icon: "trash", destructive: true, onDelete),
-                ])
-                .settingsTrailingIcon()
-                .accessibilityLabel(L10n.text("更多操作") + " " + room.name)
-                .help(L10n.text("更多操作"))
             }
 
             if let registrationError, !registrationError.isEmpty {
@@ -214,6 +205,7 @@ private struct WindowRoomSettingsRow: View {
                     .padding(.leading, 38)
             }
         }
+        .compactCommandRow()
     }
 }
 
@@ -333,24 +325,14 @@ struct WindowRoomCaptureDialog: View {
     }
 
     private func captureCandidateRow(_ candidate: WindowRoomCapturedWindow) -> some View {
-        let isSelected = selectedIDs.contains(candidate.id)
-        return Button {
-            if isSelected {
-                selectedIDs.remove(candidate.id)
-            } else {
-                selectedIDs.insert(candidate.id)
+        Toggle(isOn: Binding(
+            get: { selectedIDs.contains(candidate.id) },
+            set: { checked in
+                if checked { selectedIDs.insert(candidate.id) }
+                else { selectedIDs.remove(candidate.id) }
             }
-        } label: {
+        )) {
             HStack(spacing: 10) {
-                Toggle("", isOn: Binding(
-                    get: { isSelected },
-                    set: { checked in
-                        if checked { selectedIDs.insert(candidate.id) }
-                        else { selectedIDs.remove(candidate.id) }
-                    }
-                ))
-                .toggleStyle(SettingsCheckboxStyle())
-
                 appIconView(bundleID: candidate.bundleIdentifier, path: candidate.applicationPath)
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -380,10 +362,9 @@ struct WindowRoomCaptureDialog: View {
 
                 Spacer(minLength: 0)
             }
-            .settingsCardRow()
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.pressless)
+        .toggleStyle(SettingsCheckboxStyle(showsLabel: true))
+        .settingsCardRow()
     }
 
     private func defaultRoomName() -> String {
@@ -533,7 +514,6 @@ struct WindowRoomEditorDialog: View {
                                 label: hotKey?.label ?? "",
                                 allowsPlainKey: false,
                                 allowsDoubleTapModifier: false,
-                                placeholder: NSLocalizedString("未设置", comment: ""),
                                 onClear: { hotKey = nil },
                                 onRecordingChange: { app.onHotKeyRecordingChange?($0) },
                                 apply: { code, modifiers, label in
@@ -544,7 +524,6 @@ struct WindowRoomEditorDialog: View {
                                     return check
                                 }
                             )
-                            .frame(width: 152, height: SettingsMetrics.controlHeight)
                             SettingsButton(L10n.text("清除")) {
                                 hotKey = nil
                             }

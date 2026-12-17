@@ -143,24 +143,12 @@ struct SystemActionSettingsRow: View {
     private var isEnabled: Bool { app.preferences.isSystemActionEnabled(action.id) }
 
     var body: some View {
-        HStack(spacing: 10) {
-            Toggle(L10n.text(action.titleKey, table: .systemActions), isOn: Binding(
-                get: { isEnabled },
-                set: { app.setSystemActionVisible(action.id, $0) }
-            ))
-            .toggleStyle(SettingsCheckboxStyle())
-            .disabled(!featureEnabled)
-            .help(L10n.text("在启动器中显示此系统动作", table: .systemActions))
-            .accessibilityIdentifier("system-action-enabled-" + action.id.rawValue)
-
+        let title = L10n.text(action.titleKey, table: .systemActions)
+        SettingsCommandRow(title: title, editing: aliasFocus.wrappedValue == action.id) {
             LauncherFunctionIcon(kind: .systemAction(action))
                 .accessibilityHidden(true)
-
-            Text(L10n.text(action.titleKey, table: .systemActions))
-                .lineLimit(1)
-
-            Spacer(minLength: 12)
-
+            Text(title).lineLimit(1).help(title)
+        } controls: {
             SystemActionAliasField(
                 app: app,
                 actionID: action.id,
@@ -168,6 +156,15 @@ struct SystemActionSettingsRow: View {
             )
             .disabled(!featureEnabled || !isEnabled)
             .opacity((featureEnabled && isEnabled) ? 1 : 0.45)
+            Color.clear.frame(width: SettingsMetrics.hotkeyRecorderWidth, height: 1)
+            Toggle(title, isOn: Binding(
+                get: { isEnabled },
+                set: { app.setSystemActionVisible(action.id, $0) }
+            ))
+            .toggleStyle(SettingsCheckboxStyle())
+            .disabled(!featureEnabled)
+            .help(L10n.text("在启动器中显示此系统动作", table: .systemActions))
+            .accessibilityIdentifier("system-action-enabled-" + action.id.rawValue)
         }
     }
 }
@@ -188,7 +185,7 @@ private struct SystemActionAliasField: View {
             .textFieldStyle(.plain)
             .font(.system(size: 13.5, design: .monospaced))
             .focused(focus, equals: actionID)
-            .settingsInputSurface(scheme: scheme, focused: focused)
+            .settingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: 8)
             .frame(width: SettingsMetrics.keywordInputWidth)
             .onSubmit(commit)
             .onAppear { draft = app.preferences.systemActionAlias(actionID) }

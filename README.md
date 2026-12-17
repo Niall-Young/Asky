@@ -50,7 +50,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
   - **添加** 在「配置」或聊天头像弹窗中点击「添加伙伴」，导入透明背景的静态 PNG（不超过 5 MB，宽高各 128–2048 像素）。拖动图片调整位置，用「−」「+」或直接输入百分比缩放。最小可缩至 25%，留白保持透明。点击「完成」将裁剪后的头像保存到本机。在「配置」中点击「保存」即可应用选中的头像。
   - **删除** 仅「配置」中的自定义伙伴显示减号。点击减号立即删除，无需再次确认。删除正在使用的头像后，会恢复为默认头像「宇航员」。
 - **快速操作** 在「设置 › 智能 › 快速操作」添加自定义提示词、别名和全局快捷键。选中文字后，从启动器或快捷键执行修正语法、改写、翻译、总结或自定义操作。预览文字出现后，按一次回车即可置入。如果还在生成，Asky 会等结果完整后再替换选区。也可设置为自动替换。总结始终只提供预览和复制。
-- **外观** 在「设置 › 通用」选择品牌色，用于设置中的开关、复选框、单选按钮和聊天中自己发送的消息气泡。设置侧栏采用系统磨砂玻璃，底部柔光跟随品牌色。滚动时，列表项在标题和搜索框后方逐渐模糊淡出。设置侧栏和页面工具栏使用圆角搜索框，弹出菜单中的搜索栏保持无边框。设置和 AI 对话的文字按钮采用中性色圆角矩形。聊天头像下方的「Asky」名牌采用液态玻璃胶囊样式。玻璃窗口中的按钮和设置导航栏的关闭、返回按钮均支持液态玻璃。
+- **外观** 在「设置 › 通用」选择品牌色，用于设置中的开关、单选按钮和聊天中自己发送的消息气泡。复选框采用中性色描边。设置侧栏采用系统磨砂玻璃，底部柔光跟随品牌色。滚动时，列表项在标题和搜索框后方逐渐模糊淡出。设置侧栏和页面工具栏使用圆角搜索框，弹出菜单中的搜索栏保持无边框。设置和 AI 对话的文字按钮采用中性色圆角矩形。聊天头像下方的「Asky」名牌采用液态玻璃胶囊样式。玻璃窗口中的按钮和设置导航栏的关闭、返回按钮均支持液态玻璃。
 - **浮动提示** 采用胶囊形外观，支持液态玻璃。左侧实心圆形图标与首行文字居中对齐，顶部光晕与图标同色。绿色对勾表示成功，琥珀色叹号表示警告，红色叉号表示失败。启动器复制、剪贴板复制与系统动作触发后立即收起面板，并在屏幕底部独立弹出结果提示。
 - **原生体验与隐私** Asky 使用 SwiftUI 和 AppKit，适配系统外观、减少动态效果与 macOS 26+ 液态玻璃，支持 8 种界面语言和配置备份。用户数据不上传到作者服务器，API Key 存于系统钥匙串（详见[隐私政策](PRIVACY.md)）。
 
@@ -142,7 +142,9 @@ brew install --cask niall-young/asky/asky
 >
 > 剪贴板历史 `cb`、文本片段 `sn` / `snc` / `snm`、窗口管理 `wm` / `sw` 和系统动作 `sa` 都可在各自设置页的同一行编辑指令词和全局快捷键。搜索应用菜单 `menu` 在「设置 › 启动器 › 搜索指令」中配置。「更多操作」可单独恢复默认指令，也可恢复剪贴板历史或搜索窗口的默认快捷键，或清除其他可选快捷键。
 
-> 其余通用搜索指令和网页指令分别在「设置 › 启动器」下的「搜索指令」和「内置指令」中修改，「终端」中修改终端前缀。在「文本片段」列表中可直接修改每个片段的展开关键词和快捷键。
+> 其余通用搜索指令和网页指令分别在「设置 › 启动器」下的「搜索指令」和「内置指令」中修改，「终端」中修改终端前缀。
+>
+> 在「文本片段」列表中，展开关键词和快捷键都有常显边框，行尾的勾选框控制片段是否启用。将指针移到该行，点「更多操作」可编辑或删除片段、清除快捷键。
 
 更多示例见[使用指南](https://asky.work/docs)。配置模型后，也可以按 `⌃⇧A` 直接问 Asky「怎么把浏览器和笔记窗口一起保存为场景？」
 
@@ -240,7 +242,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
   - **Add** Click **Add Companion** in **Configure** or the chat avatar picker to import a transparent, static PNG (up to 5 MB, 128–2048 pixels per side). Drag to reposition the image. Use **−** and **+** or enter a percentage to zoom. You can zoom out to 25% and keep the margins transparent. Click **Done** to save the cropped avatar on this Mac. In **Configure**, click **Save** to apply the selected avatar.
   - **Delete** Only custom companions in **Configure** have a minus sign. Click it to delete the companion immediately, without a confirmation prompt. Deleting the active avatar restores the default avatar, Astronaut.
 - **Quick Actions** let you fix grammar, rewrite, translate, summarize, or apply a custom prompt to selected text. Set up prompts, aliases, and global shortcuts in Settings › Intelligence › Quick Actions. Run actions from the launcher or a shortcut. Once text appears in the preview, press Return once to replace the selection. If the result is still streaming, Asky waits for the full text before inserting it. You can also enable automatic replacement. You can preview and copy summaries, but they never replace the selection.
-- **Appearance** Choose a brand color in Settings › General for switches, checkboxes, and radio buttons in Settings and for your own chat bubbles. The frosted Settings sidebar has a soft glow at the bottom that follows your brand color. As you scroll, items blur and fade behind the title and search field. Search fields in the Settings sidebar and page toolbars have rounded borders. Search fields in pop-up menus are borderless. Labeled buttons in Settings and AI chat use neutral rounded rectangles. The “Asky” nameplate below the chat avatar uses a Liquid Glass capsule. Buttons in glass windows and the Close and Back buttons in the Settings navigation bar support Liquid Glass.
+- **Appearance** Choose a brand color in Settings › General for switches and radio buttons in Settings and for your own chat bubbles. Checkboxes have a neutral outline. The frosted Settings sidebar has a soft glow at the bottom that follows your brand color. As you scroll, items blur and fade behind the title and search field. Search fields in the Settings sidebar and page toolbars have rounded borders. Search fields in pop-up menus are borderless. Labeled buttons in Settings and AI chat use neutral rounded rectangles. The “Asky” nameplate below the chat avatar uses a Liquid Glass capsule. Buttons in glass windows and the Close and Back buttons in the Settings navigation bar support Liquid Glass.
 - **Toasts** have a capsule shape and support Liquid Glass. The filled circular icon on the left is centered on the first line of text and matches the glow along the top. A green checkmark means success, an amber exclamation mark signals a warning, and a red cross indicates failure. Copy actions in the launcher and Clipboard History, as well as system actions, dismiss the panel immediately and show their completion toast independently at the bottom of the screen.
 - **Native Experience & Privacy** Asky uses SwiftUI and AppKit and supports system appearance, Reduce Motion, macOS 26+ Liquid Glass, 8 interface languages, and versioned JSON config backups. User data never goes to author servers, and API keys stay in Keychain (see [Privacy Policy](PRIVACY.md)).
 
@@ -332,7 +334,9 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 >
 > Edit the keyword and global shortcut in the same row on the settings page for Clipboard History `cb`, Snippets `sn` / `snc` / `snm`, Window Management `wm` / `sw`, or System Actions `sa`. Configure Search App Menus `menu` in Settings › Launcher › Search Commands. More Actions lets you reset the keyword separately, restore the default shortcut for Clipboard History or Search Windows, or clear an optional shortcut.
 
-> Edit remaining standalone search commands in Settings › Launcher › Search Commands, web commands in Built-in Commands, and the terminal prefix in Terminal. In Snippets, edit each snippet’s expansion keyword and keyboard shortcut directly in the list.
+> Edit remaining standalone search commands in Settings › Launcher › Search Commands, web commands in Built-in Commands, and the terminal prefix in Terminal.
+>
+> In Snippets, the expansion keyword and shortcut fields keep their borders visible. Use the checkbox on the right to enable or disable the snippet. Hover over the row and open More Actions to edit or delete the snippet or clear its shortcut.
 
 See the [user guide (Chinese)](https://asky.work/docs) for examples. After configuring a model, press `⌃⇧A` and ask Asky “How do I save my browser and notes windows together as a window layout?”
 

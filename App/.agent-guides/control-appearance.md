@@ -1,8 +1,10 @@
 ---
-description: Use when styling labeled buttons, the chat avatar badge, or the user-selected brand color.
+description: Use when styling Settings rows and inputs, labeled buttons, the chat avatar badge, or the user-selected brand color.
 ---
 
-Reserve the selected brand color for Settings switches, checkboxes and radio buttons, the soft glow at the bottom of the Settings sidebar, and the user's chat bubbles. Keep the glow behind the list so text and icons stay fully visible. Use neutral colors for other actions and selections, keeping destructive actions visually distinct.
+Reserve the selected brand color for Settings switches and radio buttons, the soft glow at the bottom of the Settings sidebar, and the user's chat bubbles. Keep the glow behind the list so text and icons stay fully visible. Use neutral colors for other actions and selections, keeping destructive actions visually distinct.
+
+Use `SettingsCommandRow` for command and shortcut lists. Put the icon and title on the left, then More, the keyword and shortcut fields, and the checkbox on the right where applicable. Keep the rounded input borders visible at rest. Use the neutral outlined `SettingsCheckboxStyle` for Settings checkboxes.
 
 Match labeled buttons to the surface behind them. Use Liquid Glass buttons only on glass windows or glass dialogs. On solid surfaces such as Settings and AI chat, use solid rounded rectangles like the Settings buttons, with height suited to the layout. Avoid capsules there.
 

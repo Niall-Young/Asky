@@ -289,21 +289,17 @@ private struct BackupToggle: View {
                 if enabled { selection.insert(section) } else { selection.remove(section) }
             }
         )
-        HStack(spacing: 8) {
-            Toggle(section.title, isOn: selected)
-                .toggleStyle(SettingsCheckboxStyle())
-                .fixedSize()
-                .accessibilityHint(Text(detail ?? ""))
-                .accessibilityIdentifier("backup-section-" + section.rawValue)
+        Toggle(isOn: selected) {
             HStack(spacing: 8) {
                 BackupTile(asset: section.tab.iconAsset)
                 SettingsRowLabel(title: section.title, subtitle: detail)
                 Spacer(minLength: 0)
             }
-            .contentShape(Rectangle())
-            .onTapGesture { selected.wrappedValue.toggle() }
-            .accessibilityHidden(true)
         }
+        .toggleStyle(SettingsCheckboxStyle(showsLabel: true))
+        .accessibilityLabel(section.title)
+        .accessibilityHint(Text(detail ?? ""))
+        .accessibilityIdentifier("backup-section-" + section.rawValue)
     }
 }
 

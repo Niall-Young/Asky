@@ -234,10 +234,8 @@ struct LauncherSearchCommandRow: View {
     var linkURL: URL? = nil
     var focus: FocusState<String?>.Binding? = nil
     @FocusState private var localFocus: String?
-    @FocusState private var menuFocused: Bool
     @State private var keywordError: String?
     @State private var resetRequest = 0
-    @State private var hovered = false
 
     private var displayTitle: String {
         L10n.text(titleKey ?? AppModel.searchCommands.first(where: { $0.0 == commandID })?.1 ?? commandID)
@@ -285,7 +283,8 @@ struct LauncherSearchCommandRow: View {
         let shortcut = builtIn ? nil : CommandShortcut(app: app, commandID: commandID)
         let checkboxID = builtIn ? "command-enabled-" : "search-command-enabled-"
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
+            SettingsCommandRow(title: displayTitle, actions: menuItems(for: shortcut),
+                               editing: (focus ?? $localFocus).wrappedValue == commandID) {
                 Group {
                     if builtIn {
                         CommandIcon(keyword: commandID)
@@ -297,31 +296,22 @@ struct LauncherSearchCommandRow: View {
                 Text(displayTitle)
                     .lineLimit(1)
                     .help(displayTitle)
-                    .padding(.leading, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                SettingsMoreMenu(items: menuItems(for: shortcut))
-                    .focused($menuFocused)
-                    .accessibilityLabel(L10n.text("更多操作") + " " + displayTitle)
-                    .help(L10n.text("更多操作"))
-                    .opacity(hovered || menuFocused || (focus ?? $localFocus).wrappedValue == commandID ? 1 : 0)
-                keywordField.modifier(CommandFieldHover())
+            } controls: {
+                keywordField
                 if let shortcut {
                     HotKeyRecorder(
                         label: shortcut.label,
                         allowsPlainKey: false,
                         allowsDoubleTapModifier: true,
-                        inline: true,
-                        placeholder: L10n.text("录制快捷键"),
                         onClear: shortcut.clear,
                         onRecordingChange: { app.onHotKeyRecordingChange?($0) },
                         apply: shortcut.apply
                     )
-                    .modifier(CommandFieldHover())
                 } else {
-                    Color.clear.frame(width: SettingsMetrics.commandShortcutWidth, height: 1)
+                    Color.clear.frame(width: SettingsMetrics.hotkeyRecorderWidth, height: 1)
                 }
                 Toggle(displayTitle, isOn: enabled)
-                    .toggleStyle(CommandCheckboxStyle())
+                    .toggleStyle(SettingsCheckboxStyle())
                     .accessibilityIdentifier(commandID == "clipboard" ? "clipboard-launcher-command-enabled" : checkboxID + commandID)
             }
             if let keywordError {
@@ -336,9 +326,6 @@ struct LauncherSearchCommandRow: View {
                     .foregroundStyle(ThemeColor.kTextSubtlest)
             }
         }
-        .environment(\.settingsInputStyle, .borderlessSolid)
-        .contentShape(Rectangle())
-        .onHover { hovered = $0 }
         .commandLinkMenu(app, url: linkURL ?? AskyCommandLink(.command, commandID).url)
         .settingsHighlightTarget(commandID == "clipboard" ? "clipboard-launcher-command" : "command-" + commandID,
                                  router: app.settingsRouter)
@@ -350,41 +337,5 @@ struct LauncherSearchCommandRow: View {
             router.pendingCommandEditID = nil
         }
         .compactCommandRow()
-    }
-}
-
-private struct CommandFieldHover: ViewModifier {
-    @State private var hovered = false
-    @Environment(\.colorScheme) private var scheme
-
-    func body(content: Content) -> some View {
-        content
-            .environment(\.settingsInputFill, hovered ? SolidWindowPalette.settingsInputBackground(scheme) : .clear)
-            .onHover { hovered = $0 }
-    }
-}
-
-private struct CommandCheckboxStyle: ToggleStyle {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    func makeBody(configuration: Configuration) -> some View {
-        Button {
-            configuration.isOn.toggle()
-        } label: {
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .strokeBorder(SolidWindowPalette.inputBorder(scheme, contrast: contrast), lineWidth: 1)
-                .frame(width: 16, height: 16)
-                .overlay {
-                    if configuration.isOn {
-                        Image(mingCute: "checkmark", size: 12).foregroundStyle(ThemeColor.kText)
-                    }
-                }
-                .frame(width: 28, height: 32)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.pressless)
-        .padding(.trailing, -6)
-        .accessibilityRepresentation { Toggle(configuration).toggleStyle(.checkbox) }
     }
 }
