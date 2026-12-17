@@ -118,6 +118,7 @@ extension SurfacePanel {
         if let contentView {
             WindowSurface.updateCorners(of: contentView, radius: radius, circular: true)
         }
+        matchesActiveAppearance = true
         return size
     }
 }

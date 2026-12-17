@@ -1534,6 +1534,7 @@ enum ClipboardRegression {
                 let host = panel.contentView!
                 host.layoutSubtreeIfNeeded()
                 precondition(!panel.isVisible && !panel.canBecomeKey)
+                precondition(panel.matchesActiveAppearance, "standalone toast panel must compensate for non-key glass dimming")
                 precondition(panel.frame.size == size, "hosting must preserve the measured surface size")
                 let multiline = message.contains("\n")
                 precondition(multiline ? size.height > 48 : size.height == 48)
