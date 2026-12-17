@@ -22,18 +22,26 @@ extension ClipboardAccess.SearchScope {
 
 private struct ClipboardColorPreview: View {
     let value: ClipboardColor
-    var diameter: CGFloat = 160
 
     var body: some View {
-        VStack(spacing: diameter > 64 ? 16 : 8) {
-            Circle().fill(value.color)
-                .overlay { Circle().strokeBorder(ThemeColor.kBorderIntense, lineWidth: 1) }
-                .frame(width: diameter, height: diameter)
+        let swatch = RoundedRectangle(cornerRadius: 8)
+        VStack(spacing: 0) {
+            swatch.fill(value.color)
+                .overlay { swatch.strokeBorder(.black.opacity(0.25), lineWidth: 0.5) }
+                .frame(maxHeight: 120)
                 .accessibilityHidden(true)
-            Text(value.text).textStyle(.resultPrimary).monospaced()
-                .lineLimit(2).multilineTextAlignment(.center)
+            Text(value.text.trimmingCharacters(in: .whitespacesAndNewlines))
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.black)
+                .lineLimit(2)
                 .textSelection(.enabled)
+                .padding(.horizontal, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: 40)
         }
+        .frame(maxWidth: 180)
+        .padding(4)
+        .background(.white, in: RoundedRectangle(cornerRadius: 12))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -1320,9 +1328,10 @@ private struct ClipboardHistoryRow: View {
                         RoundedRectangle(cornerRadius: 6).fill(ThemeColor.kBackgroundNeutral)
                     }
                 } else if let value = ClipboardColor(item: item) {
-                    Circle().fill(value.color)
-                        .overlay { Circle().strokeBorder(ThemeColor.kBorderIntense, lineWidth: 1) }
-                        .padding(2)
+                    let swatch = RoundedRectangle(cornerRadius: 6)
+                    swatch.fill(value.color)
+                        .overlay { swatch.strokeBorder(ThemeColor.kBorderIntense, lineWidth: 0.5) }
+                        .frame(width: 22, height: 22)
                 } else if item.kind == .text {
                     Image(mingCute: "doc.on.clipboard", size: 18)
                         .foregroundStyle(ThemeColor.kIconSubtle)
@@ -1414,6 +1423,7 @@ struct ClipboardListDetail: View {
     }
 
     var body: some View {
+        let color = ClipboardColor(item: item)
         VStack(alignment: .leading, spacing: 16) {
             Group {
                 if item.kind == .image {
@@ -1437,8 +1447,8 @@ struct ClipboardListDetail: View {
                     NativeVideoPreview(url: url).id(url)
                         .clipShape(RoundedRectangle(cornerRadius: 16))
                         .padding(.horizontal, GlassWindowLayout.contentInset)
-                } else if let value = ClipboardColor(item: item) {
-                    ClipboardColorPreview(value: value).padding(.horizontal, GlassWindowLayout.contentInset)
+                } else if let color {
+                    ClipboardColorPreview(value: color).padding(.horizontal, GlassWindowLayout.contentInset)
                 } else if item.kind == .file, let icon = ClipboardAccess.fileIcon(for: item) {
                     VStack(spacing: 16) {
                         Image(nsImage: icon).resizable().scaledToFit()
@@ -1460,7 +1470,7 @@ struct ClipboardListDetail: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             Rectangle().fill(ThemeColor.kBorder).frame(height: 1).padding(.horizontal, GlassWindowLayout.contentInset)
-            ClipboardInformation(item: item)
+            ClipboardInformation(item: item, isColor: color != nil)
         }
         // Inset the content so the scroll indicator stays at the pane edge.
         .padding(.vertical, GlassWindowLayout.contentInset).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1487,6 +1497,7 @@ struct ClipboardListDetail: View {
 
 private struct ClipboardInformation: View {
     let item: ClipboardItem
+    let isColor: Bool
     private func label(_ key: String) -> String { NSLocalizedString(key, tableName: "Clipboard", comment: "") }
 
     var body: some View {
@@ -1501,10 +1512,14 @@ private struct ClipboardInformation: View {
                 }
             },
             .init(label("类型")) {
-                Text(info.typeName ?? label(item.kind == .image ? "图片" : item.kind == .file ? "文件" : "文本"))
+                if isColor {
+                    Text(label("颜色"))
+                } else {
+                    Text(info.typeName ?? label(item.kind == .image ? "图片" : item.kind == .file ? "文件" : "文本"))
+                }
             },
-            .init(label("尺寸")) { Text(info.pixelDimensions ?? "—") },
-            .init(label("大小")) {
+            isColor ? nil : .init(label("尺寸")) { Text(info.pixelDimensions ?? "—") },
+            isColor ? nil : .init(label("大小")) {
                 Text(info.byteSize.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "—")
             },
             .init(label("复制时间")) {
