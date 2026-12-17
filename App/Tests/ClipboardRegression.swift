@@ -1214,8 +1214,8 @@ enum ClipboardRegression {
             pendingTextInsertions: [], consumeTextInsertions: { _ in },
             onTextChanged: { text in
                 draft = text
-            }, pasteAttachment: {
-                if NSPasteboard.general.data(forType: .png) != nil { attachmentPastes += 1; return true }
+            }, pasteAttachment: { pasteboard in
+                if pasteboard.data(forType: .png) != nil { attachmentPastes += 1; return true }
                 return false
             }, pasteLongText: { _ in false },
             submit: { preconditionFailure("paste must never submit the message") }))

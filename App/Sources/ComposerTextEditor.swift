@@ -178,7 +178,7 @@ final class ComposerCapabilityEditor {
 }
 
 private final class ComposerTextView: NSTextView {
-    var pasteAttachment: () -> Bool = { false }
+    var pasteAttachment: (NSPasteboard) -> Bool = { _ in false }
     var pasteLongText: (String) -> Bool = { _ in false }
     var onMarkedTextChanged: ((Bool) -> Void)?
     var onUserInteract: () -> Void = {}
@@ -1037,9 +1037,25 @@ private final class ComposerTextView: NSTextView {
         return super.validateUserInterfaceItem(item)
     }
 
+    // Prefer attachments over the path or text representation offered by the same drag.
+    private static let attachmentTypes: [NSPasteboard.PasteboardType] = [.fileURL, .png, .tiff]
+
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
+        Self.attachmentTypes + super.acceptableDragTypes
+    }
+
+    override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
+        Self.attachmentTypes + super.readablePasteboardTypes
+    }
+
+    override func readSelection(from pasteboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        if pasteAttachment(pasteboard) { return true }
+        return super.readSelection(from: pasteboard, type: type)
+    }
+
     override func paste(_ sender: Any?) {
         onUserInteract()
-        if pasteAttachment() { return }
+        if pasteAttachment(.general) { return }
         guard let string = NSPasteboard.general.string(forType: .string), !string.isEmpty else { return }
         if pasteLongText(string) { return }
         insertPlainString(string)
@@ -1084,7 +1100,7 @@ struct ComposerTextEditor: NSViewRepresentable {
     var onUserInteract: () -> Void = {}
     var onProgrammaticFocus: () -> Void = {}
     var handleMentionKey: (NSEvent) -> Bool = { _ in false }
-    var pasteAttachment: () -> Bool
+    var pasteAttachment: (NSPasteboard) -> Bool
     var pasteLongText: (String) -> Bool
     var submit: () -> Void
     var shortcuts = SettingsPreferences()

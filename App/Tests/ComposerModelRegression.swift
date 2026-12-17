@@ -9,8 +9,79 @@ private final class PanelState {
     var mounted = false
 }
 
+@MainActor
+private final class ComposerDrag: NSObject, NSDraggingInfo {
+    let draggingPasteboard = NSPasteboard.withUniqueName()
+    let draggingSourceOperationMask: NSDragOperation = .copy
+    var draggingDestinationWindow: NSWindow?
+    var draggingLocation: NSPoint = .zero
+    var draggedImageLocation: NSPoint = .zero
+    nonisolated var draggedImage: NSImage? { nil }
+    var draggingSource: Any? { nil }
+    var draggingSequenceNumber = 0
+    var draggingFormation: NSDraggingFormation = .default
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 1
+    var springLoadingHighlight: NSSpringLoadingHighlight = .none
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    func resetSpringLoading() {}
+    func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?,
+        classes: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any],
+        using block: @escaping (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+
+    func drop(into editor: NSTextView) {
+        draggingDestinationWindow = editor.window
+        draggingLocation = editor.convert(NSPoint(x: editor.bounds.midX, y: editor.bounds.midY), to: nil)
+        draggingSequenceNumber += 1
+        precondition(editor.draggingEntered(self).contains(.copy))
+        precondition(editor.draggingUpdated(self).contains(.copy))
+        precondition(editor.prepareForDragOperation(self))
+        precondition(editor.performDragOperation(self))
+        editor.concludeDragOperation(self)
+    }
+}
+
 @main @MainActor
 enum ComposerModelRegression {
+    static func checkDrops(editor: NSTextView, chat: AgentModel, root: URL) throws {
+        let drag = ComposerDrag()
+        let board = drag.draggingPasteboard
+        defer { board.releaseGlobally() }
+        let draft = chat.draft
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 10, pixelsHigh: 10,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let png = bitmap.representation(using: .png, properties: [:])!
+        let screenshot = root.appending(path: "1Capture_test.png")
+        try png.write(to: screenshot)
+        let item = NSPasteboardItem()
+        item.setString(screenshot.path, forType: .string)
+        item.setString(screenshot.absoluteString, forType: .fileURL)
+        item.setData(png, forType: .png)
+        precondition(board.writeObjects([item]))
+        drag.drop(into: editor)
+        try FileManager.default.removeItem(at: screenshot)
+        precondition(chat.attachments.count == 1 && chat.attachments[0].kind == .image)
+        let file = chat.attachments[0]
+        let copy = URL(filePath: file.path)
+        let contents = try Data(contentsOf: copy)
+        precondition(copy.lastPathComponent == screenshot.lastPathComponent && contents == png)
+        precondition(chat.attachmentThumbnails[file.id] != nil)
+
+        board.clearContents()
+        precondition(board.setData(png, forType: .png))
+        drag.drop(into: editor)
+        precondition(chat.attachments.map(\.kind) == [.image, .image])
+        precondition(editor.string == draft && chat.draft == draft)
+        for attachment in chat.attachments { chat.removeAttachment(attachment) }
+
+        board.clearContents()
+        precondition(board.setString(screenshot.path, forType: .string))
+        drag.drop(into: editor)
+        precondition(chat.attachments.isEmpty && editor.string.contains(screenshot.path))
+        chat.prefillDraft(draft)
+    }
+
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -198,6 +269,8 @@ enum ComposerModelRegression {
         let scroll = editor.enclosingScrollView!
         precondition(abs(scroll.convert(scroll.bounds, to: chatHost).minX - button.maxX) < 1)
         chat.prefillDraft("🔎Ask后文")
+        try await settle()
+        try checkDrops(editor: editor, chat: chat, root: root)
         try await settle()
         editor.setSelectedRange(NSRange(location: 5, length: 0))
         window.makeFirstResponder(nil)

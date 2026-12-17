@@ -163,11 +163,11 @@ public enum ComposerAttachmentService {
         }
     }
 
-    @MainActor public static func pastedFiles() -> [URL] {
-        (NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+    @MainActor public static func pastedFiles(from pasteboard: NSPasteboard = .general) -> [URL] {
+        (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
     }
 
-    @MainActor public static func pastedImage() -> Data? {
-        NSPasteboard.general.data(forType: .png) ?? NSPasteboard.general.data(forType: .tiff)
+    @MainActor public static func pastedImage(from pasteboard: NSPasteboard = .general) -> Data? {
+        pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff)
     }
 }

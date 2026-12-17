@@ -4950,9 +4950,9 @@ private struct Composer: View {
                 onUserInteract: { compactState.expand() },
                 onProgrammaticFocus: { compactState.expand() },
                 handleMentionKey: { handleMentionKeyEvent($0) },
-                pasteAttachment: {
+                pasteAttachment: { pasteboard in
                     compactState.expand()
-                    return model.pasteAttachments()
+                    return model.pasteAttachments(from: pasteboard)
                 },
                 pasteLongText: {
                     let collapsed = model.collapsePastedTextIfNeeded($0)

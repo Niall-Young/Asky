@@ -1540,10 +1540,10 @@ final class AgentModel {
     }
 
     /// Return false for plain text so NSTextView preserves normal paste and undo.
-    func pasteAttachments() -> Bool {
-        let files = ComposerAttachmentService.pastedFiles()
+    func pasteAttachments(from pasteboard: NSPasteboard) -> Bool {
+        let files = ComposerAttachmentService.pastedFiles(from: pasteboard)
         if !files.isEmpty { files.forEach { attach(fileURL: $0) }; return true }
-        guard let image = ComposerAttachmentService.pastedImage() else { return false }
+        guard let image = ComposerAttachmentService.pastedImage(from: pasteboard) else { return false }
         do { addAttachment(try ComposerAttachmentService.importImage(image, into: app.store.attachmentsDirectory)) }
         catch { reportAttachmentError(error) }
         return true

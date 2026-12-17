@@ -538,7 +538,7 @@ enum LocalShortcutsRegression {
                 precondition(!agentPreferences.setShortcut(.newline, .init(code: 40, modifiers: 4096, label: "⌃ K")))
                 let composer = ComposerTextEditor(
                     height: .constant(44), isFocused: .constant(false), resetRevision: 0,
-                    onTextChanged: { draft = $0 }, pasteAttachment: { false }, pasteLongText: { _ in false },
+                    onTextChanged: { draft = $0 }, pasteAttachment: { _ in false }, pasteLongText: { _ in false },
                     submit: { sends += 1 }, shortcuts: agentPreferences)
                 let host = NSHostingView(rootView: composer)
                 host.frame = NSRect(x: 0, y: 0, width: 400, height: 100)
