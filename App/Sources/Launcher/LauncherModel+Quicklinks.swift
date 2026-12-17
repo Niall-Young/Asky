@@ -60,7 +60,7 @@ struct QuicklinksLauncherDomain: LauncherDomainHandler {
             ),
             LauncherAction(
                 title: item.targetKind == .localPath ? "复制展开后的路径" : "复制展开后的链接",
-                icon: item.targetKind == .localPath ? "directory" : "link",
+                icon: "copy",
                 shortcut: nil,
                 kind: .copyQuicklinkTarget(item.id)
             ),
@@ -76,7 +76,7 @@ struct QuicklinksLauncherDomain: LauncherDomainHandler {
         }
         actions.append(LauncherAction(
             title: "编辑快速链接",
-            icon: "pencil",
+            icon: "edit-3",
             shortcut: nil,
             kind: .editQuicklink(item.id)
         ))

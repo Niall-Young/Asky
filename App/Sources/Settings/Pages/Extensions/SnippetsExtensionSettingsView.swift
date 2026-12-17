@@ -165,7 +165,7 @@ struct SnippetsExtensionSettingsView: View {
                 Button {
                     app.onEditSnippet?(snippet)
                 } label: {
-                    Image(mingCute: "pencil", size: 14)
+                    Image(mingCute: "edit-3", size: 14)
                         .foregroundStyle(ThemeColor.kIconSubtle)
                         .frame(width: 26, height: 26)
                         .contentShape(Rectangle())

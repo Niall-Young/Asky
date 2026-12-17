@@ -81,7 +81,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
             ))
             actions.append(LauncherAction(
                 title: "复制路径",
-                icon: "directory",
+                icon: "copy",
                 shortcut: model.actionPreferences.copyPathHotKey.label,
                 kind: .copyPath,
                 group: .copy,
@@ -89,7 +89,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
             ))
             actions.append(LauncherAction(
                 title: "复制文件名",
-                icon: "textbox",
+                icon: "copy",
                 shortcut: model.actionPreferences.shortcut(.copyName).label,
                 kind: .copyFileName,
                 group: .copy,
@@ -99,7 +99,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
         if let bundleID {
             actions.append(LauncherAction(
                 title: "复制 Bundle ID",
-                icon: "hashtag",
+                icon: "copy",
                 shortcut: Self.copyBundleIDShortcut.label,
                 kind: .copyBundleID(bundleID),
                 group: .copy,
@@ -131,7 +131,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
         let hasAlias = model.app.preferences.hasApplicationAlias(forPath: path)
         actions.append(LauncherAction(
             title: hasAlias ? "编辑应用别名" : "设置应用别名",
-            icon: "tag",
+            icon: hasAlias ? "edit-3" : "gearshape",
             shortcut: Self.configureAliasShortcut.label,
             kind: .configureAppAlias(path),
             group: .configure,
@@ -140,7 +140,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
         let hasHotKey = model.app.preferences.applicationHotKey(forPath: path) != nil
         actions.append(LauncherAction(
             title: hasHotKey ? "编辑全局快捷键" : "设置全局快捷键",
-            icon: "keyboard",
+            icon: hasHotKey ? "edit-3" : "gearshape",
             shortcut: Self.configureHotKeyShortcut.label,
             kind: .configureAppHotKey(path),
             group: .configure,
@@ -185,7 +185,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
         if !isSelf {
             actions.append(LauncherAction(
                 title: "在搜索中隐藏",
-                icon: "forbid",
+                icon: "eye.slash",
                 shortcut: Self.hideFromSearchShortcut.label,
                 kind: .hideApplicationFromSearch(path),
                 group: .process,

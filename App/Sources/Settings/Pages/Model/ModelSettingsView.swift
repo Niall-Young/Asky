@@ -278,7 +278,7 @@ private struct ModelProfileRow: View {
 
             HStack(spacing: 4) {
                 if profile.configuration.localProvider == nil {
-                    SettingsIconButton(systemImage: "pencil", action: onEdit)
+                    SettingsIconButton(systemImage: "edit-3", action: onEdit)
                         .help(NSLocalizedString("编辑", comment: ""))
                         .accessibilityLabel(NSLocalizedString("编辑", comment: ""))
                 }

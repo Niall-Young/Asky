@@ -121,7 +121,7 @@ struct QuickActionsSettingsView: View {
                 SettingsButton("", role: .destructive, systemImage: "trash") { pendingDelete = item }
                     .help(L10n.text("删除")).accessibilityLabel(L10n.text("删除"))
             }
-            SettingsButton("", systemImage: "pencil") {
+            SettingsButton("", systemImage: "edit-3") {
                 app.onEditQuickAction?(item)
             }
             .help(L10n.text("编辑")).accessibilityLabel(L10n.text("编辑"))

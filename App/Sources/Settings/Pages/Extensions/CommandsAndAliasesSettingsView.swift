@@ -404,7 +404,7 @@ struct CommandsAndAliasesSettingsView: View {
 
     private func quicklinkMenu(_ item: Quicklink) -> some View {
         SettingsMoreMenu(items: [
-            .action(loc("编辑"), icon: "pencil") { quicklinkEditor = QuicklinkDraft(item) },
+            .action(loc("编辑"), icon: "edit-3") { quicklinkEditor = QuicklinkDraft(item) },
             .divider,
             .action(loc("删除"), icon: "trash", destructive: true) {
                 app.preferences.quicklinks.removeAll { $0.id == item.id }
@@ -530,7 +530,7 @@ struct CommandsAndAliasesSettingsView: View {
     private func appHotKeyMenu(path: String, shortcut: LauncherActionShortcut) -> some View {
         let displayName = AliasDraft.displayName(kind: "app", target: path)
         return SettingsMoreMenu(items: [
-            .action(loc("编辑"), icon: "pencil") {
+            .action(loc("编辑"), icon: "edit-3") {
                 appHotKeyEditor = AppHotKeyDraft(target: path, shortcut: shortcut)
             },
             .divider,
@@ -574,7 +574,7 @@ struct CommandsAndAliasesSettingsView: View {
 
     private func aliasMenu(_ item: LauncherAlias) -> some View {
         SettingsMoreMenu(items: [
-            .action(loc("编辑"), icon: "pencil") { editor = AliasDraft(item) },
+            .action(loc("编辑"), icon: "edit-3") { editor = AliasDraft(item) },
             .divider,
             .action(loc("删除"), icon: "trash", destructive: true) {
                 app.preferences.aliases.removeAll { $0.id == item.id }

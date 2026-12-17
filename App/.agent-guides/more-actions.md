@@ -4,4 +4,4 @@ description: Use when adding or changing action bar buttons or a “更多” (M
 
 Lead every More menu row (Launcher, Clipboard, Content Preview, and Settings) and every left or direct footer action button with its action icon (`LauncherActionIconView`). Keep the collapsed “更多” trigger button text-and-shortcut only, and keep shortcuts right-aligned in menus.
 
-When an action targets a specific application (such as pasting into a captured app, opening an app or file/URL in its handler app, or revealing in Finder), show that application's logo; otherwise use a distinct monochrome MingCute glyph.
+When an action targets a specific application (such as pasting into a captured app, opening an app or file/URL in its handler app, or revealing in Finder), show that application's logo. Otherwise choose a monochrome MingCute glyph by action. Reuse the same icon for related actions, even within one menu. Use `copy` for copying, `gearshape` for configuration and `edit-3` for editing.

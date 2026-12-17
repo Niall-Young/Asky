@@ -236,7 +236,7 @@ extension LauncherModel {
             actions.insert(scopedGrouped, at: actions.firstIndex(where: trailingGroupIndex) ?? actions.endIndex)
         }
         if let url = commandLink(for: result)?.url {
-            let copy = LauncherAction(title: "复制深层链接", icon: "link",
+            let copy = LauncherAction(title: "复制深层链接", icon: "copy",
                                       shortcut: actionPreferences.shortcut(.copyCommandLink).label,
                                       kind: .copyCommandLink(url), table: .localizable,
                                       group: .configure)
@@ -292,21 +292,21 @@ extension LauncherModel {
                 actions.append(LauncherAction(title: "拷贝", icon: "copy",
                                               shortcut: actionPreferences.shortcut(.copyFile).label, kind: .copyFile, group: .copy))
             }
-            actions.append(LauncherAction(title: "复制路径", icon: "directory",
+            actions.append(LauncherAction(title: "复制路径", icon: "copy",
                                           shortcut: actionPreferences.copyPathHotKey.label, kind: .copyPath, group: .copy))
         }
         if [.file, .app].contains(result.source), result.actions.contains(.revealInFinder) {
-            actions.append(LauncherAction(title: "复制文件名", icon: "textbox",
+            actions.append(LauncherAction(title: "复制文件名", icon: "copy",
                                           shortcut: actionPreferences.shortcut(.copyName).label, kind: .copyFileName, group: .copy))
             actions.append(LauncherAction(title: "展示文件信息", icon: "info.circle",
                                           shortcut: actionPreferences.shortcut(.fileInfo).label, kind: .showFileInfo, group: .finder))
         }
         let link = result.source == .chromeTab ? result.subtitle : result.target.identifier
         if [.link, .bookmark, .chromeTab].contains(result.source), LauncherWebURL.parse(link) != nil {
-            actions.append(LauncherAction(title: "复制链接", icon: "link", shortcut: nil, kind: .result(.copy(link))))
+            actions.append(LauncherAction(title: "复制链接", icon: "copy", shortcut: nil, kind: .result(.copy(link))))
         }
         if let id = builtInCommandIDs[result.id] {
-            actions.append(LauncherAction(title: "编辑快捷指令", icon: "pencil", shortcut: nil, kind: .editCommand(id)))
+            actions.append(LauncherAction(title: "编辑快捷指令", icon: "edit-3", shortcut: nil, kind: .editCommand(id)))
             actions.append(LauncherAction(title: "停用", icon: "forbid", shortcut: nil, kind: .disableCommand(id)))
         }
         return actions
