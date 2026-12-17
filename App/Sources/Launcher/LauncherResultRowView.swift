@@ -129,6 +129,16 @@ struct MenuItemResultRow: View {
     }
 }
 
+extension SearchResult {
+    // Exact alias matches store the trigger in the title and the app name in the subtitle.
+    private var isAppAlias: Bool { target.kind == "launcher-alias" && primaryAction == .open }
+    fileprivate var launcherRowSource: SearchSource { isAppAlias ? .app : source }
+
+    var launcherRowTitle: String {
+        isAppAlias && !subtitle.isEmpty ? subtitle : title
+    }
+}
+
 struct ResultRow: View {
     let result: SearchResult
     let selected: Bool
@@ -196,16 +206,13 @@ struct ResultRow: View {
         if result.target.kind == "application-window", let applicationIconPath, !applicationIconPath.isEmpty {
             return .file(path: applicationIconPath)
         }
-        switch result.source {
+        switch result.launcherRowSource {
         case .app: return .file(path: result.target.identifier)
         case .file: return result.target.kind == LauncherModel.fileSearchKind ? nil : .file(path: result.target.identifier, includeType: true)
         case .shortcut: return .application(bundleID: "com.apple.shortcuts")
         case .terminal: return .application(bundleID: terminalApplication.rawValue)
         case .bookmark, .keyword:
             if result.source == .keyword, let keyword, CommandIcon.Brand(rawValue: keyword) != nil { return nil }
-            if result.target.kind == "launcher-alias", result.primaryAction == .open {
-                return .file(path: result.target.identifier)
-            }
             if result.target.kind == "launcher-alias", case .runShortcut = result.primaryAction {
                 return .application(bundleID: "com.apple.shortcuts")
             }
@@ -235,14 +242,15 @@ struct ResultRow: View {
                     .foregroundStyle(ThemeColor.kText)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                HStack(alignment: keyword == nil ? .firstTextBaseline : .center, spacing: 8) {
+                let titleTag = result.launcherRowSource == .app ? alias : keyword
+                HStack(alignment: titleTag == nil ? .firstTextBaseline : .center, spacing: 8) {
                     Text(primaryTitle)
                         .font(.system(size: 14)).lineLimit(1)
                         .truncationMode((result.source == .file || result.target.kind == "window-room") ? .middle : .tail)
                         .foregroundStyle(ThemeColor.kText)
                         .layoutPriority(1)
-                    if let keyword, result.target.kind != "quicklink-expanded" {
-                        LauncherKeyCapTag(text: keyword)
+                    if let titleTag, !titleTag.isEmpty, result.target.kind != "quicklink-expanded" {
+                        LauncherKeyCapTag(text: titleTag)
                             .fixedSize()
                     }
                     if (isQuicklinkResult || isMenuPermissionResult || isAIExtensionResult), !result.subtitle.isEmpty {
@@ -336,7 +344,7 @@ struct ResultRow: View {
 
     private var primaryTitle: String {
         isQuicklinkResult || isMenuPermissionResult || isAIExtensionResult || keyword == nil || result.target.kind == "snippet"
-            ? result.title
+            ? result.launcherRowTitle
             : result.title.components(separatedBy: "：").first ?? result.title
     }
 
@@ -373,8 +381,8 @@ struct ResultRow: View {
             return L10n.text("窗口", table: .launcher, comment: "Result type")
         }
         let key: String
-        switch result.source {
-        case .app: key = "应用"
+        switch result.launcherRowSource {
+        case .app: return "App"
         case .file:
             return presentation?.fileType
                 ?? L10n.text("文件", table: .launcher, comment: "Result type")
@@ -433,7 +441,7 @@ struct ResultRow: View {
     }
 
     @ViewBuilder private var sourceIcon: some View {
-        switch result.source {
+        switch result.launcherRowSource {
         case .app, .file:
             systemIcon(fallback: result.source == .file ? .files : .applications)
         case .shortcut:
@@ -468,8 +476,6 @@ struct ResultRow: View {
                 }
             } else if result.source == .keyword, let keyword, CommandIcon.Brand(rawValue: keyword) != nil {
                 CommandIcon(keyword: keyword)
-            } else if result.target.kind == "launcher-alias", result.primaryAction == .open {
-                systemIcon(fallback: .applications)
             } else if result.target.kind == "launcher-alias", case .runShortcut = result.primaryAction {
                 systemIcon(fallback: .shortcuts)
             } else if result.target.kind == "bookmark-search" {

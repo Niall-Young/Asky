@@ -181,7 +181,7 @@ struct LauncherResultListView: View {
 
     private var rowCategory: ResultRow.Category {
         if model.isBookmarkScope || model.isTabScope { return .browser }
-        if [.applications, .shortcuts, .quickLinks].contains(model.filter) { return .command }
+        if [.shortcuts, .quickLinks].contains(model.filter) { return .command }
         return .standard
     }
 
@@ -227,12 +227,12 @@ struct LauncherResultListView: View {
                                               quicklink: model.quicklink(for: r),
                                               windowRoomIconSymbol: model.windowRoomIconSymbol(for: r),
                                               category: rowCategory,
-                                              alias: rowCategory == .command ? model.configuredAlias(for: r) : nil)
+                                              alias: model.configuredAlias(for: r))
                                 }
                             }
                             .buttonStyle(.pressless)
                             .launcherSearchBlur()
-                            .accessibilityLabel(i == 0 && model.hasAnswerCard ? model.answerCardLabel : r.title)
+                            .accessibilityLabel(i == 0 && model.hasAnswerCard ? model.answerCardLabel : r.launcherRowTitle)
                             .accessibilityAddTraits(i == model.selection ? .isSelected : [])
                             .onHover { inside in
                                 guard inside, !model.isActionsMenuPresented else { return }
