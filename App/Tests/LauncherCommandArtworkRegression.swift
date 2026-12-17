@@ -50,6 +50,9 @@ enum LauncherCommandArtworkRegression {
             .map { AgentCapabilityCatalog.tag(for: $0) }
             + ChromeCapability.allCases.map { $0.option.makeTag() }
         for scheme in [ColorScheme.light, .dark] {
+            for id in ["bookmark", "tabs"] {
+                verifyResultIcon(id, scheme)
+            }
             for scale in [1, 2] {
                 for scope in ClipboardAccess.SearchScope.allCases {
                     let icon = scope.typeLabel.label.fixedSize()
@@ -129,6 +132,21 @@ enum LauncherCommandArtworkRegression {
             }
         }
         print("Verified \(names.count) command icons, \(sources.count) data sources and custom window artwork at 1x and 2x in both appearances")
+    }
+
+    // At 2× the 1.5 pt inset on either side of the 21 pt tile is exactly three pixels.
+    private static func verifyResultIcon(_ id: String, _ scheme: ColorScheme) {
+        let result = SearchResult(source: .keyword, target: .init(kind: "search-command", identifier: id),
+                                  title: id, actions: [])
+        let row = ResultRow(result: result, selected: false, keyword: nil, category: .command)
+            .frame(width: 300)
+        let image = NSBitmapImageRep(data: pixels(row, scheme, 2))!
+        let start = Int(LauncherLayout.rowHorizontalPadding * 2)
+        let mid = image.pixelsHigh / 2
+        for i in 0..<48 {
+            let visible = image.colorAt(x: start + i, y: mid)!.alphaComponent > 0.5
+            precondition(visible == (3..<45).contains(i), "Incorrect result icon bounds for \\(id) at pixel \\(i)")
+        }
     }
 
     private static func pixels(_ view: some View, _ scheme: ColorScheme, _ scale: Int) -> Data {

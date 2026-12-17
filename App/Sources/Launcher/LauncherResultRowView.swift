@@ -72,10 +72,13 @@ struct TimeZoneResultRow: View {
 }
 
 private extension View {
-    /// Enlarge 20 pt logos without moving the title or resizing the shared search field icons.
+    /// Full-bleed command tiles need less enlargement than inset application artwork.
     func resultRowIcon(isLogo: Bool = true) -> some View {
-        frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-            .scaleEffect(isLogo ? 22 / LauncherIconTile.size : 1)
+        let logoSize: CGFloat = 22
+        let commandSize: CGFloat = 21
+        return frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+            .environment(\.launcherCommandIconScale, isLogo ? commandSize / logoSize : 1)
+            .scaleEffect(isLogo ? logoSize / LauncherIconTile.size : 1)
     }
 }
 

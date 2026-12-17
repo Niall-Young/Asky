@@ -14,6 +14,10 @@ enum ToolIconPalette {
     static let purple = Color(.sRGB, red: 122 / 255, green: 91 / 255, blue: 186 / 255, opacity: 1)
 }
 
+extension EnvironmentValues {
+    @Entry var launcherCommandIconScale: CGFloat = 1
+}
+
 /// The artwork includes its own tile. User-selected room symbols and commands
 /// without artwork keep the original MingCute treatment.
 struct LauncherFunctionIcon: View {
@@ -119,6 +123,7 @@ struct LauncherFunctionIcon: View {
     }
 
     let kind: Kind
+    @Environment(\.launcherCommandIconScale) private var commandScale
 
     var body: some View {
         Group {
@@ -136,6 +141,7 @@ struct LauncherFunctionIcon: View {
             }
         }
         .frame(width: LauncherIconTile.size, height: LauncherIconTile.size)
+        .scaleEffect(commandScale)
         .fixedSize()
         .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
     }
