@@ -697,6 +697,31 @@ enum LauncherWindowRegression {
         try require(model.toggleActionsMenu() && model.isActionsMenuPresented, "Two actions must keep More")
         model.selection = 2
         try require(!model.isActionsMenuPresented && !model.toggleActionsMenu(), "No empty More menu")
+
+        model.results.append(SearchResult(source: .app, target: TargetRef(kind: "app", identifier: "/Applications/Orca.app"),
+                                          title: "Orca", actions: [.open, .revealInFinder], score: 1))
+        model.selection = 3
+        try require(model.finderLauncherAction != nil && model.toggleActionsMenu(), "Keep Reveal in Finder in the footer")
+        let actions = model.secondaryActions
+        try require(actions.map(\.icon) == ["copy", "route", "text", "finder"], "Distinct app actions with Finder for file info")
+        let scheme: ColorScheme = NSApp.appearance?.name == .darkAqua ? .dark : .light
+        for scale in [1, 2] {
+            let renderer = ImageRenderer(content: LauncherActionsMenu(model: model)
+                .environment(\.colorScheme, scheme)
+                .environment(\.displayScale, CGFloat(scale)))
+            renderer.scale = CGFloat(scale)
+            guard let image = renderer.cgImage else { throw CocoaError(.fileReadUnknown) }
+            let pixels = NSBitmapImageRep(cgImage: image)
+            for index in actions.indices {
+                let top = 8 + index * 40 + 9
+                let hasIcon = (top * scale..<(top + 18) * scale).contains { y in
+                    (18 * scale..<36 * scale).contains { x in
+                        (pixels.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5
+                    }
+                }
+                try require(hasIcon, "Missing menu icon for \(actions[index].title) at \(scale)x")
+            }
+        }
     }
 
     private static func checkActionBar() async throws {

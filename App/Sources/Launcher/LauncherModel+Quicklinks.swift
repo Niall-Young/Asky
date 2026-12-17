@@ -43,7 +43,7 @@ struct QuicklinksLauncherDomain: LauncherDomainHandler {
         if item.targetKind == .localPath, (!item.supportsQuery || result.target.kind == "quicklink-expanded") {
             actions.append(LauncherAction(
                 title: "在访达中显示",
-                icon: "folder",
+                icon: "finder",
                 shortcut: model.actionPreferences.revealInFinderHotKey.label,
                 kind: .revealQuicklinkInFinder(item.id)
             ))

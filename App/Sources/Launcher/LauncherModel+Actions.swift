@@ -233,16 +233,16 @@ extension LauncherModel {
         }
         if result.actions.contains(.revealInFinder) {
             if [.file, .app].contains(result.source) {
-                actions.append(LauncherAction(title: "拷贝", icon: "doc.on.clipboard",
+                actions.append(LauncherAction(title: "拷贝", icon: "copy",
                                               shortcut: actionPreferences.shortcut(.copyFile).label, kind: .copyFile))
             }
-            actions.append(LauncherAction(title: "复制路径", icon: "doc.on.clipboard",
+            actions.append(LauncherAction(title: "复制路径", icon: "route",
                                           shortcut: actionPreferences.copyPathHotKey.label, kind: .copyPath))
         }
         if [.file, .app].contains(result.source), result.actions.contains(.revealInFinder) {
-            actions.append(LauncherAction(title: "复制文件名", icon: "doc.on.clipboard",
+            actions.append(LauncherAction(title: "复制文件名", icon: "text",
                                           shortcut: actionPreferences.shortcut(.copyName).label, kind: .copyFileName))
-            actions.append(LauncherAction(title: "展示文件信息", icon: "info.circle",
+            actions.append(LauncherAction(title: "展示文件信息", icon: "finder",
                                           shortcut: actionPreferences.shortcut(.fileInfo).label, kind: .showFileInfo))
         }
         let link = result.source == .chromeTab ? result.subtitle : result.target.identifier

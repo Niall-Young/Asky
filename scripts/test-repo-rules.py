@@ -409,6 +409,23 @@ class RepoRulesTests(unittest.TestCase):
             errs = rules.check_sent_card_invariants(root)
             self.assertEqual(len(errs), 3)
 
+    def test_e16_launcher_menu_requires_the_action_icon(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            launcher = root / 'App/Sources/LauncherActions.swift'
+            launcher.parent.mkdir(parents=True)
+            for icon, expected in [('Image(mingCute: action.icon, size: 18)', 0),
+                                   ('Image(mingCute: "folder")', 1), ('', 1)]:
+                launcher.write_text(
+                    'struct LauncherActionsMenu: View {\n'
+                    '    var body: some View {\n'
+                    '        HStack { ' + icon + '\n            Text(action.localizedTitle) }\n'
+                    '    }\n'
+                    '}\n',
+                    encoding='utf-8',
+                )
+                self.assertEqual(len(rules.check_more_actions_menu_invariants(root)), expected)
+
     def test_e16_more_actions_menu_rejects_leading_icons(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

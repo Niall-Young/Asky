@@ -34,7 +34,7 @@ struct LauncherAction {
     init(action: ResultAction, source: SearchSource, shortcut: String? = nil) {
         let presentation: (String, String) = switch action {
         case .open: (source == .app ? "打开应用" : source == .clipboard ? "复制" : "打开", "arrow.up.right")
-        case .revealInFinder: ("在访达中显示", "folder")
+        case .revealInFinder: ("在访达中显示", "finder")
         case .switchTo: ("切换标签页", "globe")
         case .copy: ("复制结果", "doc.on.clipboard")
         case .openURL: ("打开链接", "link")
@@ -243,10 +243,12 @@ struct LauncherActionsMenu: View {
         VStack(spacing: 4) {
             ForEach(Array(model.secondaryActions.enumerated()), id: \.offset) { index, action in
                 Button { model.performLauncherAction(action) } label: {
-                    HStack(spacing: 10) {
-                        Text(action.localizedTitle)
-                        Spacer(minLength: 8)
-                        if let shortcut = action.shortcut { LauncherActionKeyCap(value: shortcut) }
+                    HStack(spacing: 8) {
+                        Image(mingCute: action.icon, size: 18)
+                            .accessibilityHidden(true)
+                        Text(action.localizedTitle).lineLimit(1)
+                        Spacer(minLength: 0)
+                        if let shortcut = action.shortcut { LauncherActionKeyCap(value: shortcut).fixedSize() }
                     }
                     .font(.system(size: 13))
                     .foregroundStyle(action.isNegative ? ThemeColor.kTextNegative : ThemeColor.kText)
