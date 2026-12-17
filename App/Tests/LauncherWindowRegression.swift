@@ -42,8 +42,9 @@ enum LauncherWindowRegression {
         let secondaryActionsOnly = CommandLine.arguments.contains("--secondary-actions")
         let unifiedClipboardOnly = CommandLine.arguments.contains("--unified-clipboard")
         let searchEdgeOnly = CommandLine.arguments.contains("--search-edge")
+        let selectionOnly = CommandLine.arguments.contains("--stale-selection")
         let offscreenRouting = CommandLine.arguments.contains("--ai-routing") && CommandLine.arguments.contains("--offscreen")
-        application.setActivationPolicy((secondaryActionsOnly || unifiedClipboardOnly || searchEdgeOnly || offscreenRouting) ? .prohibited : .accessory)
+        application.setActivationPolicy((secondaryActionsOnly || unifiedClipboardOnly || searchEdgeOnly || selectionOnly || offscreenRouting) ? .prohibited : .accessory)
         Task { @MainActor in
             do {
                 let appearances: [NSAppearance.Name] = CommandLine.arguments.contains("--dark-only")
@@ -84,7 +85,7 @@ enum LauncherWindowRegression {
                         try await checkCompactResults()
                     } else if CommandLine.arguments.contains("--bookmarks") {
                         try await checkBookmarks()
-                    } else if CommandLine.arguments.contains("--stale-selection") {
+                    } else if selectionOnly {
                         try await checkStaleSelection()
                     } else if CommandLine.arguments.contains("--accessories-preview") {
                         try await previewAccessories()
@@ -1143,6 +1144,29 @@ enum LauncherWindowRegression {
             throw NSError(domain: "StaleSelection", code: 2,
                           userInfo: [NSLocalizedDescriptionKey: "scoped search did not settle: \(model.results.map(\.title))"])
         }
+        // Source order puts files between bookmark and tab searches, but both commands
+        // appear together above the file section.
+        let folderURL = root.appending(path: "orca", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
+        let folder = SearchResult(source: .file, target: TargetRef(kind: "file", identifier: folderURL.path),
+                                  title: "orca", actions: [.open], score: 1)
+        let grouped = LauncherModel(app: app, searchProviders: [
+            CompactProvider(source: .bookmark, results: []),
+            CompactProvider(source: .chromeTab, results: []),
+            CompactProvider(source: .file, results: [folder]),
+        ])
+        grouped.query = "orca"
+        try await settle(grouped)
+        try require(grouped.selectedActionResult?.target.kind == "bookmark-search", "bookmark search must start the command section")
+        grouped.move(1)
+        try require(grouped.selectedActionResult?.target.kind == "tab-search", "Down must reach tab search before the folder")
+        grouped.move(1)
+        try require(grouped.selectedActionResult?.target == folder.target, "Down must cross the header to the folder")
+        grouped.move(-1)
+        try require(grouped.selectedActionResult?.target.kind == "tab-search", "Up from the folder must return to tab search")
+        grouped.submit(.executeSelection)
+        try require(grouped.isTabScope && grouped.inputText == "orca", "Return must search open tabs with the original query")
+
         for (name, source, keyword) in [("bookmark", SearchSource.bookmark, app.commandKeyword("bookmark")),
                                        ("tab", SearchSource.chromeTab, app.commandKeyword("tabs"))] {
             let model = LauncherModel(app: app, searchProviders: [ScopedDelayProvider(source: source, delay: .milliseconds(300))])

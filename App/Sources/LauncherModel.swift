@@ -885,13 +885,24 @@ final class LauncherModel {
         selection = min(selection, max(0, results.count - 1))
     }
 
+    var groupedResultSections: LauncherResultSections? {
+        guard !hasScope, !hasAnswerCard, results.first?.source != .askAI else { return nil }
+        return LauncherResultSections(results)
+    }
+
     func move(_ delta: Int) {
         if isActionsMenuPresented {
             actionSelection = min(max(actionSelection + delta, 0), max(0, secondaryActions.count - 1))
             return
         }
         guard !results.isEmpty else { return }
-        selection = min(max(selection + delta, 0), results.count - 1)
+        if let sections = groupedResultSections {
+            let order = sections.groups.flatMap(\.indices)
+            guard let position = order.firstIndex(of: selection) else { return }
+            selection = order[min(max(position + delta, 0), order.count - 1)]
+        } else {
+            selection = min(max(selection + delta, 0), results.count - 1)
+        }
     }
 
     /// Return executes the selection; ⌘Return explicitly submits to AI.

@@ -50,21 +50,14 @@ struct LauncherResultListView: View {
             }
             return flattened
         }
-        if model.hasScope {
+        guard let sections = model.groupedResultSections else {
             return visible.map { .result(index: $0.offset, value: $0.element) }
         }
-        let allResults = model.results
-        var order: [String] = []
-        var groups: [String: [Row]] = [:]
-        for (index, result) in visible {
-            let section = Self.section(for: result, at: index, in: allResults)
-            if groups[section] == nil { order.append(section) }
-            groups[section, default: []].append(.result(index: index, value: result))
-        }
-        let showsHeaders = Set(visible.filter { $0.element.source != .askAI }
-            .map { Self.section(for: $0.element, at: $0.offset, in: allResults) }).count > 1
-        return order.flatMap { section in
-            (showsHeaders ? [Row.header(id: "section:\(section)", title: section)] : []) + (groups[section] ?? [])
+        return sections.groups.flatMap { group -> [Row] in
+            let header = Row.header(id: "section:\(group.title)", title: group.title)
+            return (sections.showsHeaders ? [header] : []) + group.indices.map {
+                .result(index: $0, value: visible[$0].element)
+            }
         }
     }
 
@@ -195,6 +188,7 @@ struct LauncherResultListView: View {
     @ViewBuilder
     private var singleColumnBody: some View {
         let rows = self.rows
+        let lastRowID = rows.last?.id
         let topPadding: CGFloat = switch rows.first {
         case .header: 0
         default: LauncherLayout.listTopPadding
@@ -249,7 +243,7 @@ struct LauncherResultListView: View {
                                 pointerSelection = i
                                 model.selection = i
                             }
-                            .padding(.bottom, r.id == visibleResults.last?.id ? bottomPadding : 0)
+                            .padding(.bottom, r.id == lastRowID ? bottomPadding : 0)
                             .id(r.id)
                         }
                     }
@@ -293,6 +287,30 @@ struct LauncherResultListView: View {
         guard result.target.kind == "application-menu-item", !result.subtitle.isEmpty,
               result.subtitle != previous?.subtitle else { return nil }
         return result.subtitle
+    }
+}
+
+/// Preserve the first occurrence of each section and the rank within it.
+/// Indices still address the original results for selection, scrolling and execution.
+@MainActor
+struct LauncherResultSections {
+    private(set) var groups: [(title: String, indices: [Int])] = []
+    let showsHeaders: Bool
+
+    init(_ results: [SearchResult]) {
+        var positions: [String: Int] = [:]
+        var nonAISections = Set<String>()
+        for (index, result) in results.enumerated() {
+            let title = Self.section(for: result, at: index, in: results)
+            if result.source != .askAI { nonAISections.insert(title) }
+            if let position = positions[title] {
+                groups[position].indices.append(index)
+            } else {
+                positions[title] = groups.count
+                groups.append((title, [index]))
+            }
+        }
+        showsHeaders = nonAISections.count > 1
     }
 
     static func section(for result: SearchResult, at index: Int, in allResults: [SearchResult]) -> String {
