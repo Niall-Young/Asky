@@ -490,7 +490,7 @@ struct ResultRow: View {
         } else {
             switch result.target.identifier {
             case "source:snippets":
-                LauncherFunctionIcon(kind: .snippets)
+                LauncherFunctionIcon(kind: .snippetAsk)
             case "source:chrome":
                 LauncherFunctionIcon(kind: .bookmark)
             case "source:clipboard":

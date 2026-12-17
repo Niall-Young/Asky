@@ -12,7 +12,7 @@ enum LauncherCommandArtworkRegression {
         NSApplication.shared.setActivationPolicy(.prohibited)
         var kinds = AppModel.searchCommands.map { Kind.searchCommand($0.0) }
         kinds += QuickAction.Preset.allCases.map { Kind.quickAction($0) }
-        kinds += [.quickAction(nil), .plugin, .quit, .timeZone, .windowRoom(), .windowRoomCapture]
+        kinds += [.quickAction(nil), .plugin, .quit, .timeZone, .windowRoom(), .windowRoomCapture, .snippetAsk]
         kinds += SystemActionCatalog.all.map(Kind.systemAction)
         kinds += WindowTilingCatalog.all.map(Kind.windowTiling)
         for scope in ClipboardAccess.SearchScope.allCases {

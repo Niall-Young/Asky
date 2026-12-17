@@ -39,6 +39,7 @@ struct LauncherFunctionIcon: View {
         static let shortcuts = Kind("shortcuts", "command", ToolIconPalette.pink)
         static let ai = Kind("ai", "sparkles", ToolIconPalette.purple)
         static let snippets = Kind("snippets", "text.document", ToolIconPalette.teal)
+        static let snippetAsk = Kind("snippet-ask", "text.document", ToolIconPalette.teal)
         static let snippetManage = Kind("snippet-manage", "text.document", ToolIconPalette.teal)
         static let snippetCreate = Kind("snippet-create", "text.document", ToolIconPalette.teal)
         static let windowManagement = Kind("windowManagement", "layout_4_line", ToolIconPalette.indigo)
