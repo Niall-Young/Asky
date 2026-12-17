@@ -89,7 +89,6 @@ struct LauncherActionLabel: View {
     var tableName = "Launcher"
     var isNegative = false
     var titleArgument: String?
-    var icon: NSImage?
 
     var localizedTitle: String {
         let format = NSLocalizedString(title, tableName: tableName, comment: "Launcher action")
@@ -98,13 +97,6 @@ struct LauncherActionLabel: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            if let icon {
-                Image(nsImage: icon)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 16, height: 16)
-                    .accessibilityHidden(true)
-            }
             Text(localizedTitle).lineLimit(1)
             if let shortcut { LauncherActionKeyCap(value: shortcut) }
         }

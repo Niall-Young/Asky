@@ -138,10 +138,10 @@ final class ClipboardController {
     private var pasteTarget: ClipboardPasteTarget? {
         didSet {
             hasPasteTarget = pasteTarget?.canPaste == true
-            pasteDestination = pasteTarget?.destination
+            pasteDestinationName = pasteTarget?.destinationName
         }
     }
-    private(set) var pasteDestination: (name: String, icon: NSImage?)?
+    private(set) var pasteDestinationName: String?
     private var pasteTask: Task<Void, Never>?
     private var keepingOpenForPaste = false
     var openedDirectly = true
@@ -1090,10 +1090,10 @@ private struct ClipboardActionBar: View {
         HStack {
             Button { controller.hasPasteTarget ? controller.pasteSelection() : controller.copySelection() } label: {
                 if controller.hasPasteTarget {
-                    let destination = controller.pasteDestination
-                    LauncherActionLabel(title: destination == nil ? "粘贴到光标位置" : "粘贴到 %@",
+                    let name = controller.pasteDestinationName
+                    LauncherActionLabel(title: name == nil ? "粘贴到光标位置" : "粘贴到 %@",
                                         shortcut: controller.shortcutPreferences.shortcut(.paste).label,
-                                        tableName: "Clipboard", titleArgument: destination?.name, icon: destination?.icon)
+                                        tableName: "Clipboard", titleArgument: name)
                 } else {
                     label("复制到剪贴板", shortcut: controller.shortcutPreferences.shortcut(.clipboardCopy).label)
                 }

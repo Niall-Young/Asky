@@ -358,18 +358,16 @@ struct ClipboardPasteTargetTests {
         #expect(!ClipboardPasteTarget.unavailable.canPaste)
     }
 
-    @Test func destinationUsesCapturedApplicationOnlyForPasteableTargets() throws {
+    @Test func destinationNameUsesCapturedApplicationOnlyForPasteableTargets() throws {
         let app = try #require(NSWorkspace.shared.runningApplications.first {
             !$0.isTerminated && $0.activationPolicy == .regular && $0.localizedName?.isEmpty == false
         })
         for state in [ClipboardPasteTarget.FocusState.input, .unknown] {
             let target = ClipboardPasteTarget(application: app, focusState: state)
-            let destination = try #require(target.destination)
-            #expect(destination.name == app.localizedName)
-            #expect((destination.icon != nil) == (app.icon != nil))
+            #expect(target.destinationName == app.localizedName)
         }
-        #expect(ClipboardPasteTarget(application: app, focusState: .nonInput).destination == nil)
-        #expect(ClipboardPasteTarget.unavailable.destination == nil)
+        #expect(ClipboardPasteTarget(application: app, focusState: .nonInput).destinationName == nil)
+        #expect(ClipboardPasteTarget.unavailable.destinationName == nil)
     }
 
     @Test func deepWebAreaSelectionReachesBeyondEightLevels() {
