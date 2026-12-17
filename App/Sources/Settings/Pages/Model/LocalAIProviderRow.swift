@@ -29,14 +29,12 @@ struct LocalAIProviderRow: View {
     var body: some View {
         HStack(spacing: SettingsMetrics.rowSpacing) {
             VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                HStack(spacing: 8) {
+                HStack(spacing: SettingsMetrics.rowSpacing) {
                     Text(provider.title)
                     if let result, !saved.isEmpty, error == nil {
-                        let status = [NSLocalizedString("已连接", comment: ""), result.plan]
-                            .compactMap { $0 }.joined(separator: " · ")
-                        Circle()
-                            .fill(ThemeColor.kTextPositive)
-                            .frame(width: 7, height: 7)
+                        let title = NSLocalizedString("已连接", comment: "")
+                        let status = [title, result.plan].compactMap { $0 }.joined(separator: " · ")
+                        SettingsStatusBadge(title: title, tone: .positive)
                             .accessibilityLabel(status)
                             .help(status)
                     }
