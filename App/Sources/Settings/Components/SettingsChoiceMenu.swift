@@ -43,6 +43,23 @@ enum SettingsChoiceLayout {
     }
 }
 
+/// Placement and drawing must use the same dimensions, including for menus hosted outside Settings.
+struct MenuRowMetrics: Equatable {
+    let minimumWidth: CGFloat
+    let height: CGFloat
+    let fontSize: CGFloat
+    let iconSlotWidth: CGFloat
+    let iconSpacing: CGFloat
+
+    var font: Font { .system(size: fontSize, weight: .medium) }
+    var measurementFont: NSFont { .systemFont(ofSize: fontSize, weight: .medium) }
+
+    static let settings = MenuRowMetrics(
+        minimumWidth: 0, height: SettingsChoiceLayout.rowHeight, fontSize: 13,
+        iconSlotWidth: SettingsChoiceLayout.iconSize, iconSpacing: SettingsChoiceLayout.iconSpacing
+    )
+}
+
 struct SettingsChoiceOption: Identifiable {
     let id: Int
     let title: String
@@ -78,16 +95,17 @@ struct SettingsChoiceMenuPlacement: Equatable {
         selectedIndex: Int,
         originalTriggerWidth: CGFloat,
         originalSelectedIndex: Int,
-        searchable: Bool = false
+        searchable: Bool = false,
+        menuRows: MenuRowMetrics = .settings
     ) -> SettingsChoiceMenuPlacement {
         let margin = SettingsChoiceLayout.edgeMargin
         let hasAnyImage = options.contains { $0.image != nil }
-        let rowFont = NSFont.systemFont(ofSize: 13, weight: .medium)
+        let rowFont = menuRows.measurementFont
         let widestTitle = options.map { option in
             ceil((option.title as NSString).size(withAttributes: [.font: rowFont]).width)
         }.max() ?? 0
 
-        let iconColumn: CGFloat = hasAnyImage ? (SettingsChoiceLayout.iconSize + SettingsChoiceLayout.iconSpacing) : 0
+        let iconColumn: CGFloat = hasAnyImage ? (menuRows.iconSlotWidth + menuRows.iconSpacing) : 0
         let idealWidth = SettingsChoiceLayout.menuPadding * 2
             + SettingsChoiceLayout.rowHorizontalPadding * 2
             + iconColumn
@@ -96,14 +114,13 @@ struct SettingsChoiceMenuPlacement: Equatable {
             + SettingsChoiceLayout.checkmarkSize
             + 8
 
-        let effectiveMinWidth = searchable
-            ? max(SettingsChoiceLayout.minMenuWidth, SettingsChoiceLayout.searchableMinMenuWidth)
-            : SettingsChoiceLayout.minMenuWidth
+        let effectiveMinWidth = max(menuRows.minimumWidth, SettingsChoiceLayout.minMenuWidth,
+                                    searchable ? SettingsChoiceLayout.searchableMinMenuWidth : 0)
         let maxAllowedWidth = max(effectiveMinWidth, min(SettingsChoiceLayout.maxMenuWidth, containerSize.width - margin * 2))
         let menuWidth = min(maxAllowedWidth, max(triggerRect.width, max(effectiveMinWidth, idealWidth)))
 
         let count = max(1, options.count)
-        let rowsHeight = CGFloat(count) * SettingsChoiceLayout.rowHeight
+        let rowsHeight = CGFloat(count) * menuRows.height
             + CGFloat(max(0, count - 1)) * SettingsChoiceLayout.rowSpacing
         let naturalHeight = searchable
             ? SettingsChoiceLayout.searchHeaderTotalHeight + 4 + rowsHeight + SettingsChoiceLayout.menuPadding
@@ -334,6 +351,7 @@ final class SettingsChoiceOverlayModel {
     let triggerRect: CGRect
     let containerSize: CGSize
     let topInset: CGFloat
+    let menuRows: MenuRowMetrics
     let hasAnyImage: Bool
     let searchable: Bool
     let searchPlaceholder: String
@@ -384,6 +402,7 @@ final class SettingsChoiceOverlayModel {
         containerSize: CGSize,
         topInset: CGFloat,
         searchable: Bool = false,
+        menuRows: MenuRowMetrics = .settings,
         searchPlaceholder: String = NSLocalizedString("搜索…", comment: ""),
         onSelect: @escaping (Int) -> Void,
         onRequestClose: @escaping () -> Void
@@ -400,6 +419,7 @@ final class SettingsChoiceOverlayModel {
         self.triggerRect = triggerRect
         self.containerSize = containerSize
         self.topInset = topInset
+        self.menuRows = menuRows
         self.hasAnyImage = options.contains { $0.image != nil }
         let computed = SettingsChoiceMenuPlacement.compute(
             triggerRect: triggerRect,
@@ -409,7 +429,8 @@ final class SettingsChoiceOverlayModel {
             selectedIndex: selectedIndex,
             originalTriggerWidth: triggerRect.width,
             originalSelectedIndex: selectedIndex,
-            searchable: searchable
+            searchable: searchable,
+            menuRows: menuRows
         )
         self.basePlacement = computed
         self.cachedSelectedIndexForWidth = selectedIndex
@@ -487,6 +508,7 @@ final class SettingsChoiceOverlayModel {
 
 private struct SettingsChoiceRowView: View {
     let option: SettingsChoiceOption
+    let menuRows: MenuRowMetrics
     let hasAnyImage: Bool
     let isSelected: Bool
     let isKeyboardHighlighted: Bool
@@ -510,10 +532,11 @@ private struct SettingsChoiceRowView: View {
                         }
                     }
                     .frame(width: SettingsChoiceLayout.iconSize, height: SettingsChoiceLayout.iconSize)
-                    .padding(.trailing, SettingsChoiceLayout.iconSpacing)
+                    .frame(width: menuRows.iconSlotWidth)
+                    .padding(.trailing, menuRows.iconSpacing)
                 }
                 Text(option.title)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(menuRows.font)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .layoutPriority(1)
@@ -525,7 +548,7 @@ private struct SettingsChoiceRowView: View {
             }
             .foregroundStyle(ThemeColor.kText)
             .padding(.horizontal, SettingsChoiceLayout.rowHorizontalPadding)
-            .frame(height: SettingsChoiceLayout.rowHeight)
+            .frame(height: menuRows.height)
         }
         .buttonStyle(SettingsChoiceRowButtonStyle(keyboardHighlighted: isKeyboardHighlighted))
         .onHover { hovering in
@@ -811,6 +834,7 @@ struct SettingsChoiceMenuContent: View {
         ForEach(items) { option in
             SettingsChoiceRowView(
                 option: option,
+                menuRows: model.menuRows,
                 hasAnyImage: model.hasAnyImage,
                 isSelected: option.id == model.selectedIndex,
                 isKeyboardHighlighted: model.keyboardNavigationActive && option.id == model.highlightedIndex,
@@ -1157,6 +1181,7 @@ final class SettingsChoicePresenter {
         actionTitle: String? = nil,
         triggerLabel: AnyView? = nil,
         searchable: Bool = false,
+        menuRows: MenuRowMetrics = .settings,
         searchPlaceholder: String = NSLocalizedString("搜索…", comment: ""),
         onSelect: @escaping (Int) -> Void,
         onOpenChanged: @escaping (Bool) -> Void
@@ -1177,6 +1202,7 @@ final class SettingsChoicePresenter {
             containerSize: resolved.contentView.bounds.size,
             topInset: resolved.topInset,
             searchable: searchable,
+            menuRows: menuRows,
             searchPlaceholder: searchPlaceholder,
             onSelect: { [weak self] index in
                 self?.choose(index: index, sessionID: sessionID, apply: onSelect)

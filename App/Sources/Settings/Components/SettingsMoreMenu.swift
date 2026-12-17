@@ -50,33 +50,35 @@ struct SettingsMoreMenuPlacement: Equatable {
         triggerRect: CGRect,
         containerSize: CGSize,
         topInset: CGFloat,
-        entries: [SettingsMoreMenuEntry]
+        entries: [SettingsMoreMenuEntry],
+        menuRows: MenuRowMetrics = .settings
     ) -> SettingsMoreMenuPlacement {
         let margin = SettingsChoiceLayout.edgeMargin
-        let rowFont = NSFont.systemFont(ofSize: 13, weight: .medium)
+        let rowFont = menuRows.measurementFont
         let widestTitle = entries.compactMap(\.title).map { title in
             ceil((title as NSString).size(withAttributes: [.font: rowFont]).width)
         }.max() ?? 0
 
         let idealWidth = SettingsChoiceLayout.menuPadding * 2
             + SettingsChoiceLayout.rowHorizontalPadding * 2
-            + (entries.contains { $0.icon != nil } ? SettingsChoiceLayout.iconSize + SettingsChoiceLayout.iconSpacing : 0)
+            + (entries.contains { $0.icon != nil } ? menuRows.iconSlotWidth + menuRows.iconSpacing : 0)
             + widestTitle
             + 8
 
+        let minimumWidth = max(SettingsMoreMenuLayout.minMenuWidth, menuRows.minimumWidth)
         let maxAllowedWidth = max(
-            SettingsMoreMenuLayout.minMenuWidth,
+            minimumWidth,
             min(SettingsChoiceLayout.maxMenuWidth, containerSize.width - margin * 2)
         )
         let menuWidth = min(
             maxAllowedWidth,
-            max(triggerRect.width, max(SettingsMoreMenuLayout.minMenuWidth, idealWidth))
+            max(triggerRect.width, minimumWidth, idealWidth)
         )
 
         let itemHeights: CGFloat = entries.reduce(0) { partial, entry in
             switch entry.kind {
             case .action:
-                return partial + SettingsChoiceLayout.rowHeight
+                return partial + menuRows.height
             case .divider:
                 return partial + SettingsMoreMenuLayout.dividerRowHeight
             }
@@ -160,6 +162,7 @@ struct SettingsMoreMenu: View {
     let items: [SettingsMoreMenuItem]
     var triggerIcon = Image(nsImage: MingCute.image("ellipsis.vertical", size: 15, canvas: 28))
     var triggerIdentifier = "settings-more-menu-trigger"
+    var menuRows: MenuRowMetrics = .settings
     @State private var hovered = false
     @State private var anchorBox = SettingsMoreMenuAnchorBox()
     @State private var activeSessionID: UUID?
@@ -213,6 +216,7 @@ struct SettingsMoreMenu: View {
             from: anchor,
             triggerIcon: triggerIcon,
             items: items,
+            menuRows: menuRows,
             onOpenChanged: { open in
                 isPresenting = open
                 if !open { activeSessionID = nil }
@@ -231,6 +235,7 @@ struct SettingsMoreMenu: View {
 final class SettingsMoreMenuOverlayModel {
     let id: UUID
     let entries: [SettingsMoreMenuEntry]
+    let menuRows: MenuRowMetrics
     let triggerRect: CGRect
     let placement: SettingsMoreMenuPlacement
     var highlightedID: Int?
@@ -247,17 +252,20 @@ final class SettingsMoreMenuOverlayModel {
         triggerRect: CGRect,
         containerSize: CGSize,
         topInset: CGFloat,
+        menuRows: MenuRowMetrics = .settings,
         onInvoke: @escaping (Int) -> Void,
         onRequestClose: @escaping () -> Void
     ) {
         self.id = id
         self.entries = entries
+        self.menuRows = menuRows
         self.triggerRect = triggerRect
         self.placement = SettingsMoreMenuPlacement.compute(
             triggerRect: triggerRect,
             containerSize: containerSize,
             topInset: topInset,
-            entries: entries
+            entries: entries,
+            menuRows: menuRows
         )
         self.onInvoke = onInvoke
         self.onRequestClose = onRequestClose
@@ -294,6 +302,7 @@ private struct SettingsMoreMenuRowView: View {
     let id: Int
     let title: String
     let icon: String?
+    let menuRows: MenuRowMetrics
     let disabled: Bool
     let destructive: Bool
     let isKeyboardHighlighted: Bool
@@ -314,12 +323,13 @@ private struct SettingsMoreMenuRowView: View {
             HStack(spacing: 0) {
                 if let icon {
                     Image(mingCute: icon, size: SettingsChoiceLayout.iconSize)
-                        .padding(.trailing, SettingsChoiceLayout.iconSpacing)
+                        .frame(width: menuRows.iconSlotWidth)
+                        .padding(.trailing, menuRows.iconSpacing)
                         .foregroundStyle(ThemeColor.kIcon)
                         .accessibilityHidden(true)
                 }
                 Text(title)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(menuRows.font)
                     .foregroundStyle(foregroundStyle)
                     .opacity(destructive && disabled ? 0.45 : 1)
                     .lineLimit(1)
@@ -327,7 +337,7 @@ private struct SettingsMoreMenuRowView: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, SettingsChoiceLayout.rowHorizontalPadding)
-            .frame(height: SettingsChoiceLayout.rowHeight)
+            .frame(height: menuRows.height)
         }
         .buttonStyle(SettingsChoiceRowButtonStyle(keyboardHighlighted: isKeyboardHighlighted))
         .disabled(disabled)
@@ -441,6 +451,7 @@ private struct SettingsMoreMenuOverlayView: View {
                         id: entry.id,
                         title: title,
                         icon: entry.icon,
+                        menuRows: model.menuRows,
                         disabled: disabled,
                         destructive: destructive,
                         isKeyboardHighlighted: model.keyboardNavigationActive && model.highlightedID == entry.id,
@@ -510,6 +521,7 @@ final class SettingsMoreMenuPresenter {
         from anchor: SettingsMoreMenuAnchorView,
         triggerIcon: Image,
         items: [SettingsMoreMenuItem],
+        menuRows: MenuRowMetrics = .settings,
         onOpenChanged: @escaping (Bool) -> Void
     ) -> UUID? {
         let entries: [SettingsMoreMenuEntry] = items.enumerated().map { index, item in
@@ -537,6 +549,7 @@ final class SettingsMoreMenuPresenter {
             triggerRect: resolved.rect,
             containerSize: resolved.contentView.bounds.size,
             topInset: resolved.topInset,
+            menuRows: menuRows,
             onInvoke: { [weak self] entryID in
                 self?.invoke(entryID: entryID, sessionID: sessionID)
             },

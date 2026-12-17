@@ -4947,7 +4947,7 @@ private struct Composer: View {
                     .action(NSLocalizedString("上传文件", comment: ""), icon: "attachment", triggerFileImport),
                     .action(NSLocalizedString("选择功能", comment: ""), icon: "at", insertCapabilityMention)
                 ], triggerIcon: Image(nsImage: MingCute.image("plus", size: 14, canvas: AgentLayout.composerButtonSize)),
-                   triggerIdentifier: "composer-add-menu")
+                   triggerIdentifier: "composer-add-menu", menuRows: AgentMenuLayout.rows)
                 .accessibilityLabel(NSLocalizedString("添加", comment: ""))
 
                 Spacer(minLength: 0)
@@ -5160,11 +5160,14 @@ private struct ComposerModelLabel: View {
             Image(nsImage: profile.providerIcon)
                 .resizable()
                 .scaledToFit()
-                .frame(width: 16, height: 16)
+                .frame(width: AgentMenuLayout.iconSize, height: AgentMenuLayout.iconSize)
+                .frame(width: expanded ? AgentMenuLayout.iconSlotWidth : nil)
+                .padding(.trailing, expanded ? AgentMenuLayout.iconSpacing - 5 : 0)
                 .accessibilityHidden(true)
             if expanded {
                 Text(profile.menuTitle)
                     .truncationMode(.middle)
+                Spacer(minLength: 0)
             }
             if let effort {
                 Text(effort.localizedTitle)
@@ -5176,11 +5179,11 @@ private struct ComposerModelLabel: View {
                     .accessibilityHidden(true)
             }
         }
-        .font(.system(size: 13, weight: expanded ? .medium : .regular))
+        .font(expanded ? AgentMenuLayout.rowFont : .system(size: 13))
         .foregroundStyle(expanded ? ThemeColor.kText : ThemeColor.kTextSubtle)
         .lineLimit(1)
-        .padding(.horizontal, 7)
-        .frame(height: 28)
+        .padding(.horizontal, expanded ? AgentMenuLayout.rowHorizontalPadding : 7)
+        .frame(height: expanded ? AgentMenuLayout.rowHeight : 28)
         .contentShape(Rectangle())
     }
 }
@@ -5198,7 +5201,7 @@ private struct ComposerModelChoice: View {
         Group {
             if canSwitch, let showModels {
                 Button(action: showModels) { label }
-                    .buttonStyle(SettingsChoiceTriggerButtonStyle())
+                    .buttonStyle(SettingsChoiceRowButtonStyle(keyboardHighlighted: false))
                     .accessibilityValue(active.menuDetails)
             } else if canSwitch {
                 SettingsChoice(
@@ -5209,7 +5212,8 @@ private struct ComposerModelChoice: View {
                     images: Dictionary(catalog.profiles.map { ($0.id, $0.providerIcon) }, uniquingKeysWith: { first, _ in first }),
                     searchable: true,
                     searchKeywords: Dictionary(catalog.profiles.map { ($0.id, $0.menuDetails) }, uniquingKeysWith: { first, _ in first }),
-                    triggerLabel: AnyView(label)
+                    triggerLabel: AnyView(label),
+                    menuRows: AgentMenuLayout.rows
                 )
             } else {
                 label.accessibilityElement(children: .ignore)
@@ -5270,18 +5274,13 @@ struct ReasoningEffortMenu: View {
     @State private var hoveredIndex: Int?
 
     static let horizontalPadding: CGFloat = 12
-    static let topPadding: CGFloat = 10
-    static let bottomPadding: CGFloat = 12
-    static let titleHeight: CGFloat = 28
-    static let titleTrackSpacing: CGFloat = 8
     static let trackHeight: CGFloat = 28
     static let thumbInset: CGFloat = 3
     static let thumbDiameter: CGFloat = trackHeight - thumbInset * 2
     static let dotDiameter: CGFloat = 5
 
-    static let height: CGFloat = topPadding + titleHeight + titleTrackSpacing + trackHeight + bottomPadding
-
-    static let width: CGFloat = 256
+    static let height = AgentMenuLayout.padding * 2 + AgentMenuLayout.rowHeight * 2 + AgentMenuLayout.rowSpacing
+    static let width = AgentMenuLayout.width
 
     var body: some View {
         let options = active.configuration.availableEfforts
@@ -5305,10 +5304,9 @@ struct ReasoningEffortMenu: View {
         let trackFill = SolidWindowPalette.reasoningTrackFill(scheme)
         let snapAnimation: Animation? = reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.84)
 
-        VStack(spacing: Self.titleTrackSpacing) {
+        VStack(spacing: AgentMenuLayout.rowSpacing) {
             ComposerModelChoice(model: model, catalog: catalog, active: active, effort: activeOption,
                                 showModels: showModels)
-                .frame(height: Self.titleHeight)
 
             // Single flush track capsule — active fill shares the exact outer edge with no nested bezel.
             ZStack(alignment: .leading) {
@@ -5462,10 +5460,9 @@ struct ReasoningEffortMenu: View {
                     model.reasoningEffort = options[next]
                 }
             }
+            .frame(height: AgentMenuLayout.rowHeight)
         }
-        .padding(.horizontal, Self.horizontalPadding)
-        .padding(.top, Self.topPadding)
-        .padding(.bottom, Self.bottomPadding)
+        .padding(AgentMenuLayout.padding)
         .frame(width: menuWidth, height: Self.height)
         .actionArrowCursor()
         .onDisappear {
@@ -5970,7 +5967,7 @@ final class ComposerModelMenu {
                                      searchKeywords: profile.menuDetails)
             },
             selectedIndex: selected, triggerRect: trigger, containerSize: containerSize,
-            topInset: 0, searchable: true,
+            topInset: 0, searchable: true, menuRows: AgentMenuLayout.rows,
             onSelect: { [weak self] index in
                 guard let self, self.choices?.id == menuID, profiles.indices.contains(index) else { return }
                 self.close()

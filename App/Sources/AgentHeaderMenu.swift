@@ -3,7 +3,7 @@ import SwiftUI
 import Theme
 
 /// Shared geometry and typography for in-window glass action menus in the AI chat window
-/// (header menu, approval mode menu, and chat bubble more menus).
+/// (header, composer, approval mode, and chat bubble menus).
 enum AgentMenuLayout {
     static let width: CGFloat = 220
     static let cornerRadius: CGFloat = 18
@@ -15,7 +15,11 @@ enum AgentMenuLayout {
     static let iconSize: CGFloat = 16
     static let iconSlotWidth: CGFloat = 20
     static let iconSpacing: CGFloat = 10
-    static let rowFont: Font = .system(size: 14, weight: .medium)
+    static let rows = MenuRowMetrics(
+        minimumWidth: width, height: rowHeight, fontSize: 14,
+        iconSlotWidth: iconSlotWidth, iconSpacing: iconSpacing
+    )
+    static let rowFont = rows.font
 }
 
 /// One row of the chat header menu.

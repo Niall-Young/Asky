@@ -437,15 +437,15 @@ struct ComposerCapabilityMentionMenu: View {
     @Binding var selectedIndex: Int
     let onSelect: (AgentCapabilityOption) -> Void
 
-    private typealias Layout = SettingsChoiceLayout
+    private typealias Layout = AgentMenuLayout
 
     static func height(for count: Int) -> CGFloat {
         let rows = CGFloat(min(count, 6))
-        return rows * Layout.rowHeight + max(0, rows - 1) * Layout.rowSpacing + 2 * Layout.menuPadding
+        return rows * Layout.rowHeight + max(0, rows - 1) * Layout.rowSpacing + 2 * Layout.padding
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Layout.menuCornerRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius, style: .continuous)
 
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
@@ -455,9 +455,9 @@ struct ComposerCapabilityMentionMenu: View {
                             onSelect(option)
                         } label: {
                             HStack(spacing: Layout.iconSpacing) {
-                                CapabilityLogo(source: option.source, pluginID: option.pluginID, size: 20)
+                                CapabilityLogo(source: option.source, pluginID: option.pluginID, size: Layout.iconSlotWidth)
                                 Text(option.title)
-                                    .font(.system(size: 13, weight: .medium))
+                                    .font(Layout.rowFont)
                                     .foregroundStyle(ThemeColor.kText)
                                     .lineLimit(1)
                             }
@@ -465,7 +465,7 @@ struct ComposerCapabilityMentionMenu: View {
                             .frame(maxWidth: .infinity, minHeight: Layout.rowHeight, alignment: .leading)
                             .background {
                                 if index == selectedIndex {
-                                    RoundedRectangle(cornerRadius: Layout.rowCornerRadius, style: .continuous)
+                                    RoundedRectangle(cornerRadius: SettingsChoiceLayout.rowCornerRadius, style: .continuous)
                                         .fill(ThemeColor.kInteractionHover)
                                 }
                             }
@@ -489,8 +489,8 @@ struct ComposerCapabilityMentionMenu: View {
                 if let first = ids.first { proxy.scrollTo(first, anchor: .top) }
             }
         }
-        .padding(Layout.menuPadding)
-        .frame(width: Layout.searchableMinMenuWidth, height: Self.height(for: options.count))
+        .padding(Layout.padding)
+        .frame(width: Layout.width, height: Self.height(for: options.count))
         .actionArrowCursor()
         .background {
             shape.fill(Color(nsColor: .controlBackgroundColor))

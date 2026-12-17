@@ -65,6 +65,18 @@ enum ComposerModelRegression {
         let size = control.fittingSize
         precondition(size.width < 100 && size.height == 28, "Compact picker grew to \(size)")
 
+        let twoRows = AgentMenuLayout.padding * 2 + AgentMenuLayout.rowHeight * 2 + AgentMenuLayout.rowSpacing
+        precondition(ReasoningEffortMenu.width == AgentMenuLayout.width && ReasoningEffortMenu.height == twoRows)
+        precondition(ComposerCapabilityMentionMenu.height(for: 2) == twoRows)
+        func checkModelMenu(_ menu: SettingsChoiceOverlayModel) {
+            let count = CGFloat(menu.options.count)
+            let rows = count * AgentMenuLayout.rowHeight + (count - 1) * AgentMenuLayout.rowSpacing
+            let height = SettingsChoiceLayout.searchHeaderTotalHeight + 4 + rows + AgentMenuLayout.padding
+            precondition(menu.menuRows == AgentMenuLayout.rows)
+            precondition(menu.placement.menuRect.width >= AgentMenuLayout.width)
+            precondition(menu.placement.menuRect.height == ceil(height))
+        }
+
         // Exercise the real menus in a window that is never ordered on screen.
         let state = PanelState()
         let modelMenu = ComposerModelMenu()
@@ -106,6 +118,7 @@ enum ComposerModelRegression {
             try await wait()
             guard let menu = modelMenu.choices else { fatalError("Missing inline model search") }
             precondition(state.mounted && state.showing && presenter.activeOverlay == nil)
+            checkModelMenu(menu)
             precondition(menu.placement.menuRect.maxX == host.bounds.width - 24)
             precondition(abs(menu.placement.menuRect.maxY - (host.bounds.height - 24)) <= 1)
             precondition(hasSearchField(host), "Search should be in the original view hierarchy")
@@ -145,6 +158,7 @@ enum ComposerModelRegression {
         precondition(!state.mounted && !state.showing && model.reasoningEffort == nil && modelMenu.choices == nil)
         anchor(host)!.openMenu()
         try await wait()
+        checkModelMenu(presenter.activeOverlay!.model)
         presenter.activeOverlay!.model.onSelect(1)
         try await wait()
         precondition(model.reasoningEffort == .high && !state.mounted && presenter.activeOverlay == nil)
@@ -191,6 +205,8 @@ enum ComposerModelRegression {
         try await settle()
         let actions = SettingsMoreMenuPresenter.shared
         guard let overlay = actions.activeOverlay else { fatalError("Missing add menu") }
+        precondition(overlay.model.menuRows == AgentMenuLayout.rows)
+        precondition(overlay.model.placement.menuRect.size == CGSize(width: AgentMenuLayout.width, height: twoRows))
         precondition(overlay.model.entries.compactMap(\.title) == add.itemTitles)
         precondition(overlay.model.entries.compactMap(\.icon) == ["attachment", "at"])
         precondition(chat.draft == "🔎Ask后文")

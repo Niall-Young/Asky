@@ -1246,6 +1246,7 @@ struct SettingsChoice<Value: Hashable>: View {
     let options: [(Value, String)]
     var images: [Value: NSImage] = [:]
     var searchable: Bool = false
+    private var menuRows: MenuRowMetrics = .settings
     var searchPlaceholder: String = NSLocalizedString("搜索…", comment: "")
     var searchKeywords: [Value: String] = [:]
     @State private var anchorBox = SettingsChoiceAnchorBox()
@@ -1256,9 +1257,10 @@ struct SettingsChoice<Value: Hashable>: View {
     init(selection: Binding<Value>, options: [(Value, String)], images: [Value: NSImage] = [:],
          searchable: Bool = false, searchPlaceholder: String = NSLocalizedString("搜索…", comment: ""),
          searchKeywords: [Value: String] = [:], triggerLabel: AnyView? = nil,
-         onOpenChanged: ((Bool) -> Void)? = nil) {
+         menuRows: MenuRowMetrics = .settings, onOpenChanged: ((Bool) -> Void)? = nil) {
         destination = .selection(selection)
         self.triggerLabel = triggerLabel
+        self.menuRows = menuRows
         self.onOpenChanged = onOpenChanged
         self.options = options
         self.images = images
@@ -1350,6 +1352,7 @@ struct SettingsChoice<Value: Hashable>: View {
             actionTitle: actionTitle,
             triggerLabel: triggerLabel,
             searchable: searchable,
+            menuRows: menuRows,
             searchPlaceholder: searchPlaceholder,
             onSelect: { index in
                 selectOption(at: index)
