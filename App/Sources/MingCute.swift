@@ -17,6 +17,8 @@ enum MingCute {
         "chevron.down": "MingCute-down",
         "ellipsis.vertical": "MingCute-more_2",
         "plus": "MingCute-add",
+        "attachment": "MingCute-attachment",
+        "at": "MingCute-at",
         "trash": "MingCute-delete_2",
         "arrow.clockwise": "MingCute-refresh_1",
         "arrow.up": "MingCute-arrow_up",

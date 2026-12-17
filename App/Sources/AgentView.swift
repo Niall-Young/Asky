@@ -4944,8 +4944,8 @@ private struct Composer: View {
 
             HStack(spacing: 6) {
                 SettingsMoreMenu(items: [
-                    .action(NSLocalizedString("上传文件", comment: ""), icon: "eject", triggerFileImport),
-                    .action(NSLocalizedString("选择功能", comment: ""), icon: "square.grid.2x2", insertCapabilityMention)
+                    .action(NSLocalizedString("上传文件", comment: ""), icon: "attachment", triggerFileImport),
+                    .action(NSLocalizedString("选择功能", comment: ""), icon: "at", insertCapabilityMention)
                 ], triggerIcon: Image(nsImage: MingCute.image("plus", size: 14, canvas: AgentLayout.composerButtonSize)),
                    triggerIdentifier: "composer-add-menu")
                 .accessibilityLabel(NSLocalizedString("添加", comment: ""))

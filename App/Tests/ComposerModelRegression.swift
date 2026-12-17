@@ -192,7 +192,7 @@ enum ComposerModelRegression {
         let actions = SettingsMoreMenuPresenter.shared
         guard let overlay = actions.activeOverlay else { fatalError("Missing add menu") }
         precondition(overlay.model.entries.compactMap(\.title) == add.itemTitles)
-        precondition(overlay.model.entries.compactMap(\.icon) == ["eject", "square.grid.2x2"])
+        precondition(overlay.model.entries.compactMap(\.icon) == ["attachment", "at"])
         precondition(chat.draft == "🔎Ask后文")
         overlay.model.onInvoke(1)
         try await settle()
