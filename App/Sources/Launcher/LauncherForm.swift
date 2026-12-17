@@ -11,6 +11,13 @@ enum LauncherForm {
     func handle(_ event: NSEvent, model: LauncherModel) -> Bool {
         guard event.type == .keyDown, (event.window?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        if case .snippet(let form) = self, !form.isPrompt,
+           model.actionPreferences.shortcut(.askAI).matches(event) {
+            if !event.isARepeat {
+                model.askAIFromSnippetForm(form)
+            }
+            return true
+        }
         switch Int(event.keyCode) {
         case kVK_Escape:
             model.closeForm()
@@ -45,6 +52,8 @@ struct LauncherFormLayout<Content: View>: View {
     var isPrompt = false
     var canSubmit = true
     let error: String?
+    var askAIShortcut: String? = nil
+    var askAI: (() -> Void)? = nil
     let cancel: () -> Void
     let submit: () -> Void
     @ViewBuilder let content: Content
@@ -70,6 +79,11 @@ struct LauncherFormLayout<Content: View>: View {
                 Spacer()
                 if let error {
                     Text(error).font(.system(size: 12)).foregroundStyle(ThemeColor.kTextNegative).lineLimit(2)
+                }
+                if let askAI {
+                    Button(action: askAI) {
+                        LauncherActionLabel(title: "询问 AI", shortcut: askAIShortcut, tableName: "Launcher")
+                    }
                 }
                 Button(action: submit) {
                     LauncherActionLabel(title: isPrompt ? "确定" : "保存", shortcut: isPrompt ? "↵" : "⌘ ↵", tableName: "Localizable")

@@ -136,6 +136,7 @@ private final class ComposerTextView: NSTextView {
     var onMarkedTextChanged: ((Bool) -> Void)?
     var onUserInteract: () -> Void = {}
     var onProgrammaticFocus: () -> Void = {}
+    var handleMentionKey: (NSEvent) -> Bool = { _ in false }
     var isSingleLine = true
     var isCompact = false
     var shortcuts = SettingsPreferences()
@@ -889,6 +890,7 @@ private final class ComposerTextView: NSTextView {
 
     override func keyDown(with event: NSEvent) {
         onUserInteract()
+        if !hasMarkedText(), handleMentionKey(event) { return }
         if !hasMarkedText(), shortcuts.shortcut(.send).matches(event) { submit(); return }
         if !hasMarkedText(), shortcuts.shortcut(.newline).matches(event) {
             insertNewlineIgnoringFieldEditor(nil); return
@@ -949,6 +951,7 @@ struct ComposerTextEditor: NSViewRepresentable {
     var onLayoutMetricsChanged: (CGFloat, Bool) -> Void = { _, _ in }
     var onUserInteract: () -> Void = {}
     var onProgrammaticFocus: () -> Void = {}
+    var handleMentionKey: (NSEvent) -> Bool = { _ in false }
     var pasteAttachment: () -> Bool
     var pasteLongText: (String) -> Bool
     var submit: () -> Void
@@ -1017,6 +1020,7 @@ struct ComposerTextEditor: NSViewRepresentable {
         editor.pasteLongText = pasteLongText
         editor.onUserInteract = onUserInteract
         editor.onProgrammaticFocus = onProgrammaticFocus
+        editor.handleMentionKey = handleMentionKey
         editor.isSingleLine = isSingleLine
         editor.isCompact = isCompact
         editor.shortcuts = shortcuts

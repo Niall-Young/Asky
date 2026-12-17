@@ -62,11 +62,12 @@ private final class ClipboardPanel: NSPanel {
 }
 
 enum ClipboardHistoryAction {
-    case preview, copy, pasteKeepingOpen, delete, clearAll
+    case preview, askAI, copy, pasteKeepingOpen, delete, clearAll
 
     var title: String {
         switch self {
         case .preview: "快速预览"
+        case .askAI: "询问 AI"
         case .copy: "复制到剪贴板"
         case .pasteKeepingOpen: "粘贴并保持窗口开启"
         case .delete: "删除记录"
@@ -77,6 +78,7 @@ enum ClipboardHistoryAction {
     var shortcut: LocalShortcutAction? {
         switch self {
         case .preview: .clipboardPreview
+        case .askAI: .askAI
         case .copy: .clipboardCopy
         case .pasteKeepingOpen: .clipboardPasteKeepingOpen
         case .delete: .delete
@@ -140,10 +142,11 @@ final class ClipboardController {
     private let pasteTargetProvider: @MainActor () -> ClipboardPasteTarget
     private let revealInFinder: @MainActor ([URL]) -> Void
     private(set) var hasPasteTarget = false
+    var onAskAIHandoff: ((AgentDraftHandoff) -> Void)?
     var actionKinds: [ClipboardHistoryAction] { presentedActionKinds ?? availableActionKinds }
 
     private var availableActionKinds: [ClipboardHistoryAction] {
-        var actions: [ClipboardHistoryAction] = hasPasteTarget ? [.copy, .pasteKeepingOpen, .delete, .clearAll] : [.copy, .delete, .clearAll]
+        var actions: [ClipboardHistoryAction] = hasPasteTarget ? [.copy, .pasteKeepingOpen, .askAI, .delete, .clearAll] : [.copy, .askAI, .delete, .clearAll]
         if selectedPreviewFile != nil { actions.insert(.preview, at: 0) }
         return actions
     }
@@ -552,6 +555,7 @@ final class ClipboardController {
         switch actions[index] {
         case .preview:
             if let file = PreviewFile(clipboardItem: item), file.isAvailable { showPreview(file, for: item) }
+        case .askAI: askAIWithSelectedItem()
         case .copy: copy(item)
         case .pasteKeepingOpen: pasteSelection(keepingOpen: true)
         case .delete: delete(item)
@@ -641,6 +645,11 @@ final class ClipboardController {
             return true
         }
         if matches(.clipboardMore) { toggleActionsMenu(); return true }
+        if matches(.askAI) {
+            isActionsMenuPresented = false
+            if !event.isARepeat { askAIWithSelectedItem() }
+            return true
+        }
         if matches(.clipboardCopy) {
             isActionsMenuPresented = false
             if !event.isARepeat { submitSelection(copyOnly: true) }
@@ -674,6 +683,32 @@ final class ClipboardController {
     }
 
     var shortcutPreferences: SettingsPreferences { app.preferences }
+
+    func askAIWithSelectedItem() {
+        guard let onAskAIHandoff else { return }
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        var contextTitle: String?
+        var contextPayload: String?
+        if let item = selectedItem {
+            if let text = item.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+                contextTitle = String(text.replacingOccurrences(of: "\n", with: " ").prefix(24))
+                contextPayload = "选中剪贴板文本：\n\(String(text.prefix(2_000)))"
+            } else if let ocr = item.ocrText?.trimmingCharacters(in: .whitespacesAndNewlines), !ocr.isEmpty {
+                contextTitle = item.sourceApp ?? L10n.text("图片", table: .clipboard)
+                contextPayload = "选中剪贴板图片 OCR 文字：\n\(String(ocr.prefix(1_500)))"
+            } else if !item.filePaths.isEmpty {
+                contextTitle = URL(fileURLWithPath: item.filePaths[0]).lastPathComponent
+                contextPayload = "选中剪贴板文件路径：\n\(item.filePaths.joined(separator: "\n"))"
+            }
+        }
+        let tag = AgentCapabilityCatalog.tag(
+            for: .clipboard,
+            contextTitle: contextTitle,
+            contextPayload: contextPayload
+        )
+        hide()
+        onAskAIHandoff(AgentDraftHandoff(prompt: trimmedQuery, capabilityTags: [tag]))
+    }
 
     func refresh(onlyIfChanged: Bool = false) {
         if onlyIfChanged && isLoading { return }

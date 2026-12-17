@@ -6,6 +6,12 @@ public struct ChromeBookmark: Sendable, Hashable {
     public let title: String
     public let url: URL
     public let addedAt: Date?
+
+    public init(title: String, url: URL, addedAt: Date? = nil) {
+        self.title = title
+        self.url = url
+        self.addedAt = addedAt
+    }
 }
 
 /// Local Chrome bookmark files only. Never reads history or starts the browser.

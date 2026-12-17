@@ -150,3 +150,131 @@ public struct ChromeActivateTabTool: ToolAdapter {
         return AdapterOutput(output: ["title": .string(tab.title), "url": .string(tab.url)], targets: [tab.ref])
     }
 }
+
+public struct ChromeSearchBookmarksTool: ToolAdapter {
+    private let loadBookmarks: @Sendable () throws -> [ChromeBookmark]
+    private let urlOpener: @MainActor @Sendable (URL) -> Bool
+
+    public init(loadBookmarks: @escaping @Sendable () throws -> [ChromeBookmark] = { try ChromeBookmarkService.read() },
+                urlOpener: @escaping @MainActor @Sendable (URL) -> Bool = { ToolService.openLauncherURL($0) }) {
+        self.loadBookmarks = loadBookmarks
+        self.urlOpener = urlOpener
+    }
+
+    public var definition: ToolDefinition {
+        ToolDefinition(
+            name: "chrome_search_bookmarks",
+            summary: CoreLocalization.text("搜索或列出 Chrome 书签（支持标题、拼音与网址匹配）"),
+            inputSchema: Args.schema(["query": Args.stringProp, "limit": Args.intProp], required: []),
+            source: .chrome,
+            effect: .read,
+            confirmation: .never,
+            externallyExposable: true
+        )
+    }
+
+    public func execute(_ a: JSONValue) async throws -> AdapterOutput {
+        let query = (try Args.string(a["query"], "query", required: false)) ?? ""
+        let limit = Args.int(a["limit"], default: 30, max: 100)
+        let bookmarks: [ChromeBookmark]
+        do {
+            bookmarks = try loadBookmarks()
+        } catch ChromeBookmarkService.ReadFailure.permissionDenied {
+            throw ToolError(.permissionDenied, CoreLocalization.text("未授权读取 Chrome 书签目录，请在设置中授权书签文件夹"))
+        } catch {
+            throw ToolError(.unavailable, CoreLocalization.text("无法读取 Chrome 书签目录"))
+        }
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matched: [ChromeBookmark]
+        if q.isEmpty {
+            matched = Array(bookmarks.sorted { ($0.addedAt ?? .distantPast) > ($1.addedAt ?? .distantPast) }.prefix(limit))
+        } else if let webQuery = FuzzyMatch.WebQuery(q) {
+            let scored: [(ChromeBookmark, Double)] = bookmarks.compactMap { item in
+                let preparedTitle = FuzzyMatch.PreparedCandidate(item.title)
+                let normalizedURL = FuzzyMatch.normalize(item.url.absoluteString)
+                if let s = FuzzyMatch.webScore(webQuery, title: preparedTitle, normalizedURL: normalizedURL) {
+                    return (item, s)
+                }
+                if PinyinMatcher.matches(q, in: item.title) {
+                    return (item, 0.45)
+                }
+                return nil
+            }
+            matched = scored.sorted { $0.1 > $1.1 }.prefix(limit).map(\.0)
+        } else {
+            let lowered = q.lowercased()
+            matched = Array(bookmarks.filter {
+                $0.title.lowercased().contains(lowered)
+                    || $0.url.absoluteString.lowercased().contains(lowered)
+                    || PinyinMatcher.matches(q, in: $0.title)
+            }.prefix(limit))
+        }
+        let items: [JSONValue] = matched.map { item in
+            var dict: [String: JSONValue] = [
+                "title": .string(item.title),
+                "url": .string(item.url.absoluteString),
+            ]
+            if let addedAt = item.addedAt {
+                dict["addedAt"] = .string(Args.iso(addedAt))
+            }
+            return .object(dict)
+        }
+        let targets = matched.map { TargetRef(kind: "url", identifier: $0.url.absoluteString) }
+        return AdapterOutput(output: .array(items), targets: targets)
+    }
+}
+
+public struct ChromeOpenURLTool: ToolAdapter {
+    private let urlOpener: @MainActor @Sendable (URL) -> Bool
+
+    public init(urlOpener: @escaping @MainActor @Sendable (URL) -> Bool = { ToolService.openLauncherURL($0) }) {
+        self.urlOpener = urlOpener
+    }
+
+    public var definition: ToolDefinition {
+        ToolDefinition(
+            name: "chrome_open_url",
+            summary: CoreLocalization.text("在默认浏览器中打开书签或网页链接"),
+            inputSchema: Args.schema(["url": Args.stringProp, "title": Args.stringProp], required: ["url"]),
+            source: .chrome,
+            effect: .write,
+            writeKind: .create,
+            confirmation: .explicitDirectOtherwiseConfirm,
+            externallyExposable: true
+        )
+    }
+
+    private func validatedURL(_ a: JSONValue) throws -> (url: URL, title: String?) {
+        let raw = try Args.requiredString(a, "url")
+        let title = try Args.string(a["title"], "title", required: false)
+        let normalized = raw.lowercased().hasPrefix("www.") ? "https://" + raw : raw
+        guard let url = URL(string: normalized),
+              let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme),
+              let host = url.host, !host.isEmpty else {
+            throw ToolError(.invalidArguments, CoreLocalization.text("仅支持打开 http 或 https 网页链接"))
+        }
+        return (url, title)
+    }
+
+    public func preview(_ a: JSONValue) async throws -> ConfirmationPreview {
+        let (url, title) = try validatedURL(a)
+        return ConfirmationPreview(
+            target: title ?? url.host ?? url.absoluteString,
+            changes: [url.absoluteString]
+        )
+    }
+
+    public func execute(_ a: JSONValue) async throws -> AdapterOutput {
+        let (url, title) = try validatedURL(a)
+        let opened = await MainActor.run { urlOpener(url) }
+        guard opened else {
+            throw ToolError(.adapterFailure, CoreLocalization.text("无法在浏览器中打开该链接"))
+        }
+        let resolvedTitle = title ?? url.host ?? url.absoluteString
+        return AdapterOutput(
+            output: ["title": .string(resolvedTitle), "url": .string(url.absoluteString)],
+            targets: [TargetRef(kind: "url", identifier: url.absoluteString)]
+        )
+    }
+}

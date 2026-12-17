@@ -56,6 +56,12 @@ struct DataAndMCPSettingsView: View {
         (.messages, NSLocalizedString("信息", comment: "")),
         (.memory, NSLocalizedString("个人记忆", comment: "")),
         (.maps, NSLocalizedString("路线时间", comment: "")),
+        (.snippets, NSLocalizedString("文本片段", comment: "")),
+        (.quicklinks, NSLocalizedString("快速链接", comment: "")),
+        (.windowManagement, NSLocalizedString("窗口管理", comment: "")),
+        (.systemActions, NSLocalizedString("系统动作", comment: "")),
+        (.askySettings, NSLocalizedString("设置与计算换算", comment: "")),
+        (.clipboard, NSLocalizedString("剪贴板历史", comment: "")),
     ]
 
     private var notesFoldersSummary: String {
@@ -262,7 +268,10 @@ struct DataAndMCPSettingsView: View {
 
     // MARK: - External MCP
 
-    static let exposableSources: [DataSourceID] = [.calendar, .reminders, .notes, .contacts, .chrome, .shortcuts, .messages]
+    static let exposableSources: [DataSourceID] = [
+        .calendar, .reminders, .notes, .contacts, .chrome, .shortcuts, .messages,
+        .snippets, .quicklinks, .windowManagement, .systemActions
+    ]
 
     @ViewBuilder
     private var mcpSections: some View {

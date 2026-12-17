@@ -175,8 +175,25 @@ extension LauncherModel {
     }
 
     var secondaryActions: [LauncherAction] {
-        guard let result = selectedActionResult, result.primaryAction != nil else { return [] }
+        let scopedAskAction = LauncherAction(
+            title: "询问 AI",
+            icon: "sparkles",
+            shortcut: actionPreferences.shortcut(.askAI).label,
+            kind: .askAIScoped,
+            table: .launcher
+        )
+        guard let result = selectedActionResult, result.primaryAction != nil else {
+            if hasScope, !isAIScope, currentAICapabilityTag(includingSelection: false) != nil {
+                return [scopedAskAction]
+            }
+            return []
+        }
         var actions = secondaryActions(for: result)
+        if result.source != .askAI,
+           hasScope, !isAIScope,
+           currentAICapabilityTag(includingSelection: true) != nil {
+            actions.insert(scopedAskAction, at: actions.firstIndex(where: \.isNegative) ?? actions.endIndex)
+        }
         if let url = commandLink(for: result)?.url {
             let copy = LauncherAction(title: "复制深层链接", icon: "link",
                                       shortcut: actionPreferences.shortcut(.copyCommandLink).label,
@@ -277,6 +294,11 @@ extension LauncherModel {
             }
         }
         switch action.kind {
+        case .askAIScoped:
+            let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let tag = currentAICapabilityTag(includingSelection: true) {
+                submitScopedAskAI(prompt: text, tag: tag)
+            }
         case .copyCommandLink(let url):
             guard let result, commandLink(for: result)?.url == url else { return }
             copyCommandLink(url)

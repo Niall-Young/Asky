@@ -16,6 +16,11 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
         case mapPlaces
         case shortcut
         case memory
+        case snippet
+        case bookmark
+        case calculation
+        case clipboardItem
+        case systemCapability
     }
 
     public struct Action: Sendable, Hashable, Codable {
@@ -27,6 +32,8 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
             case openMaps
             case openMemoryFile
             case openShortcuts
+            case copyText
+            case openURL
         }
 
         public var kind: Kind
@@ -133,6 +140,16 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
             guard intent == .explicitRequest else { return nil }
             return memoryCard(id: id, tool: tool, output: result.output,
                               arguments: arguments, targets: result.targets, language: language)
+        case "snippets_search", "snippets_create", "snippets_update":
+            return snippetCard(id: id, tool: tool, payload: payload, output: result.output, language: language)
+        case "chrome_open_url", "chrome_activate_tab", "chrome_search_bookmarks":
+            return bookmarkCard(id: id, tool: tool, output: result.output, language: language)
+        case "calculator_evaluate":
+            return calculationCard(id: id, output: result.output, language: language)
+        case "clipboard_copy", "clipboard_search":
+            return clipboardCard(id: id, tool: tool, output: result.output, language: language)
+        case "quicklinks_open", "window_tile", "window_restore_room", "system_actions_toggle", "system_actions_confirm_run":
+            return systemCapabilityCard(id: id, tool: tool, output: result.output, language: language)
         default:
             return nil
         }
@@ -276,7 +293,7 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
                 }
             }
 
-        case .messagesDraft, .mapRoutes, .shortcut:
+        case .messagesDraft, .mapRoutes, .shortcut, .snippet, .bookmark, .calculation, .clipboardItem, .systemCapability:
             break
         }
 
@@ -807,6 +824,215 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
         )
     }
 
+    private static func snippetCard(
+        id: String, tool: String, payload: JSONValue?, output: JSONValue?, language: String?
+    ) -> ToolResultCard? {
+        let category = CoreLocalization.text("文本片段", language: language)
+        let copyLabel = CoreLocalization.text("复制内容", language: language)
+        if tool == "snippets_search" {
+            guard let items = output?.arrayValue, !items.isEmpty else { return nil }
+            if items.count == 1, let first = items.first {
+                let name = nonEmpty(first["name"]?.stringValue) ?? category
+                let value = nonEmpty(first["expandedText"]?.stringValue) ?? nonEmpty(first["content"]?.stringValue) ?? ""
+                guard !value.isEmpty else { return nil }
+                return ToolResultCard(
+                    id: id,
+                    kind: .snippet,
+                    source: .snippets,
+                    categoryTitle: category,
+                    headline: name,
+                    title: truncate(value, limit: 200),
+                    action: Action(kind: .copyText, label: copyLabel, target: value)
+                )
+            }
+            let rows: [DetailRow] = items.prefix(5).compactMap { item in
+                guard let name = nonEmpty(item["name"]?.stringValue) else { return nil }
+                let preview = nonEmpty(item["expandedText"]?.stringValue) ?? nonEmpty(item["content"]?.stringValue)
+                let summary = preview.map { "\(name)：\(truncate($0, limit: 80))" } ?? name
+                return DetailRow(title: summary)
+            }
+            guard !rows.isEmpty else { return nil }
+            let primaryValue = nonEmpty(items.first?["expandedText"]?.stringValue) ?? nonEmpty(items.first?["content"]?.stringValue)
+            let action = primaryValue.map { Action(kind: .copyText, label: copyLabel, target: $0) }
+            return ToolResultCard(
+                id: id,
+                kind: .snippet,
+                source: .snippets,
+                categoryTitle: category,
+                headline: "",
+                rows: rows,
+                action: action
+            )
+        }
+        let body = payload ?? output
+        guard let name = nonEmpty(body?["name"]?.stringValue) else { return nil }
+        let content = nonEmpty(body?["content"]?.stringValue) ?? ""
+        return ToolResultCard(
+            id: id,
+            kind: .snippet,
+            source: .snippets,
+            categoryTitle: category,
+            headline: name,
+            title: truncate(content, limit: 200),
+            action: content.isEmpty ? nil : Action(kind: .copyText, label: copyLabel, target: content)
+        )
+    }
+
+    private static func bookmarkCard(
+        id: String, tool: String, output: JSONValue?, language: String?
+    ) -> ToolResultCard? {
+        let category = CoreLocalization.text("书签与网页", language: language)
+        let openLabel = CoreLocalization.text("在浏览器中打开", language: language)
+        if tool == "chrome_search_bookmarks" {
+            guard let items = output?.arrayValue, !items.isEmpty else { return nil }
+            if items.count == 1, let first = items.first, let url = nonEmpty(first["url"]?.stringValue) {
+                let title = nonEmpty(first["title"]?.stringValue) ?? url
+                return ToolResultCard(
+                    id: id,
+                    kind: .bookmark,
+                    source: .chrome,
+                    categoryTitle: category,
+                    headline: title,
+                    title: url,
+                    action: Action(kind: .openURL, label: openLabel, target: url)
+                )
+            }
+            let rows: [DetailRow] = items.prefix(5).compactMap { item in
+                guard let url = nonEmpty(item["url"]?.stringValue) else { return nil }
+                let title = nonEmpty(item["title"]?.stringValue) ?? url
+                return DetailRow(title: title, subtitle: url)
+            }
+            guard !rows.isEmpty else { return nil }
+            let firstURL = nonEmpty(items.first?["url"]?.stringValue)
+            return ToolResultCard(
+                id: id,
+                kind: .bookmark,
+                source: .chrome,
+                categoryTitle: category,
+                headline: "",
+                rows: rows,
+                action: firstURL.map { Action(kind: .openURL, label: openLabel, target: $0) }
+            )
+        }
+        guard let url = nonEmpty(output?["url"]?.stringValue) else { return nil }
+        let title = nonEmpty(output?["title"]?.stringValue) ?? url
+        return ToolResultCard(
+            id: id,
+            kind: .bookmark,
+            source: .chrome,
+            categoryTitle: category,
+            headline: title,
+            title: url,
+            action: Action(kind: .openURL, label: openLabel, target: url)
+        )
+    }
+
+    private static func calculationCard(
+        id: String, output: JSONValue?, language: String?
+    ) -> ToolResultCard? {
+        guard let kind = output?["kind"]?.stringValue, kind != "history",
+              let result = nonEmpty(output?["result"]?.stringValue) else { return nil }
+        let equation = nonEmpty(output?["equation"]?.stringValue) ?? nonEmpty(output?["expression"]?.stringValue) ?? ""
+        return ToolResultCard(
+            id: id,
+            kind: .calculation,
+            source: .askySettings,
+            categoryTitle: CoreLocalization.text("计算与换算", language: language),
+            headline: result,
+            title: equation,
+            action: Action(kind: .copyText, label: CoreLocalization.text("复制结果", language: language), target: result)
+        )
+    }
+
+    private static func clipboardCard(
+        id: String, tool: String, output: JSONValue?, language: String?
+    ) -> ToolResultCard? {
+        let category = CoreLocalization.text("剪贴板历史", language: language)
+        let copyLabel = CoreLocalization.text("复制内容", language: language)
+        if tool == "clipboard_copy" {
+            let text = nonEmpty(output?["text"]?.stringValue) ?? nonEmpty(output?["preview"]?.stringValue) ?? ""
+            guard !text.isEmpty else { return nil }
+            return ToolResultCard(
+                id: id,
+                kind: .clipboardItem,
+                source: .clipboard,
+                categoryTitle: category,
+                headline: CoreLocalization.text("已复制到剪贴板", language: language),
+                title: truncate(text, limit: 160),
+                action: Action(kind: .copyText, label: copyLabel, target: text)
+            )
+        }
+        guard let items = output?.arrayValue, !items.isEmpty else { return nil }
+        if items.count == 1, let first = items.first {
+            let text = nonEmpty(first["text"]?.stringValue) ?? nonEmpty(first["ocrText"]?.stringValue) ?? ""
+            guard !text.isEmpty else { return nil }
+            let sourceApp = nonEmpty(first["sourceApp"]?.stringValue) ?? category
+            return ToolResultCard(
+                id: id,
+                kind: .clipboardItem,
+                source: .clipboard,
+                categoryTitle: category,
+                headline: sourceApp,
+                title: truncate(text, limit: 180),
+                action: Action(kind: .copyText, label: copyLabel, target: text)
+            )
+        }
+        return nil
+    }
+
+    private static func systemCapabilityCard(
+        id: String, tool: String, output: JSONValue?, language: String?
+    ) -> ToolResultCard? {
+        switch tool {
+        case "quicklinks_open":
+            guard let name = nonEmpty(output?["name"]?.stringValue) else { return nil }
+            let target = nonEmpty(output?["target"]?.stringValue) ?? ""
+            let isWeb = target.lowercased().hasPrefix("http://") || target.lowercased().hasPrefix("https://")
+            return ToolResultCard(
+                id: id,
+                kind: .systemCapability,
+                source: .quicklinks,
+                categoryTitle: CoreLocalization.text("快速链接", language: language),
+                headline: name,
+                title: truncate(target, limit: 160),
+                action: isWeb ? Action(kind: .openURL, label: CoreLocalization.text("在浏览器中打开", language: language), target: target) : nil
+            )
+        case "window_tile":
+            guard let title = nonEmpty(output?["title"]?.stringValue) else { return nil }
+            let app = nonEmpty(output?["application"]?.stringValue) ?? ""
+            return ToolResultCard(
+                id: id,
+                kind: .systemCapability,
+                source: .windowManagement,
+                categoryTitle: CoreLocalization.text("窗口管理", language: language),
+                headline: title,
+                title: app
+            )
+        case "window_restore_room":
+            guard let name = nonEmpty(output?["name"]?.stringValue) else { return nil }
+            return ToolResultCard(
+                id: id,
+                kind: .systemCapability,
+                source: .windowManagement,
+                categoryTitle: CoreLocalization.text("窗口管理", language: language),
+                headline: name
+            )
+        case "system_actions_toggle", "system_actions_confirm_run":
+            guard let title = nonEmpty(output?["title"]?.stringValue) else { return nil }
+            let message = nonEmpty(output?["message"]?.stringValue) ?? ""
+            return ToolResultCard(
+                id: id,
+                kind: .systemCapability,
+                source: .systemActions,
+                categoryTitle: CoreLocalization.text("系统动作", language: language),
+                headline: title,
+                title: message
+            )
+        default:
+            return nil
+        }
+    }
+
     // MARK: - Formatting helpers
 
     private static func calendarCategoryTitle(
@@ -1221,7 +1447,7 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
             }
             lines.append(contentsOf: extraMeta)
 
-        case .note, .messagesDraft, .shortcut, .memory:
+        case .note, .messagesDraft, .shortcut, .memory, .snippet, .bookmark, .calculation, .clipboardItem, .systemCapability:
             let header = [category, headline == category ? nil : headline]
                 .compactMap { $0 }
                 .joined(separator: " · ")

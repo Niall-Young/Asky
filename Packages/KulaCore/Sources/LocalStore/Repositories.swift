@@ -272,6 +272,39 @@ public enum MessageSegment: Sendable, Hashable, Codable {
     }
 }
 
+/// Capability / module tag attached to a user message via `@` mention or Launcher handoff.
+public struct MessageCapabilityTag: Sendable, Hashable, Codable, Identifiable {
+    public var id: String
+    public var source: DataSourceID
+    public var title: String
+    public var pluginID: String?
+    public var contextTitle: String?
+    public var contextPayload: String?
+
+    public init(
+        id: String,
+        source: DataSourceID,
+        title: String,
+        pluginID: String? = nil,
+        contextTitle: String? = nil,
+        contextPayload: String? = nil
+    ) {
+        self.id = id
+        self.source = source
+        self.title = title
+        self.pluginID = pluginID
+        self.contextTitle = contextTitle
+        self.contextPayload = contextPayload
+    }
+
+    public var badgeText: String {
+        if let contextTitle, !contextTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "\(title) · \(contextTitle)"
+        }
+        return title
+    }
+}
+
 /// Transcript presentation and user-selected context; no raw tool arguments or results.
 public struct MessagePresentation: Sendable, Hashable, Codable {
     public var responseID: String?
@@ -298,6 +331,8 @@ public struct MessagePresentation: Sendable, Hashable, Codable {
     public var resultCard: ToolResultCard?
     /// Generated file cards produced by `file_create` or compatible plugins.
     public var generatedFiles: [GeneratedFileCard]?
+    /// User-attached `@` capability / module tags for tool and context focus.
+    public var capabilityTags: [MessageCapabilityTag]?
 
     public init(responseID: String? = nil, toolName: String? = nil, toolStatus: ExecutionStatus? = nil,
                 toolError: String? = nil, needsPermissionSettings: Bool = false,
@@ -307,7 +342,8 @@ public struct MessagePresentation: Sendable, Hashable, Codable {
                 agentReaction: String? = nil, userReaction: String? = nil,
                 cardReactions: [String: String]? = nil,
                 resultCard: ToolResultCard? = nil,
-                generatedFiles: [GeneratedFileCard]? = nil) {
+                generatedFiles: [GeneratedFileCard]? = nil,
+                capabilityTags: [MessageCapabilityTag]? = nil) {
         self.responseID = responseID
         self.toolName = toolName
         self.toolStatus = toolStatus
@@ -324,6 +360,7 @@ public struct MessagePresentation: Sendable, Hashable, Codable {
         self.cardReactions = cardReactions
         self.resultCard = resultCard
         self.generatedFiles = generatedFiles
+        self.capabilityTags = capabilityTags
     }
 
     /// Serialize inline segments into prompt text with positional anchors matching attachments and context.

@@ -15,7 +15,13 @@ import Router
 
 /// Persisted user settings (non-secret). Secrets stay in Keychain.
 struct AppSettings: Codable, Equatable, Sendable {
-    var enabledSources: Set<DataSourceID> = [.calendar, .reminders, .notes, .contacts, .chrome, .shortcuts, .messages, .memory]
+    static let defaultBuiltinAISources: Set<DataSourceID> = [
+        .snippets, .quicklinks, .windowManagement, .systemActions, .askySettings
+    ]
+    var enabledSources: Set<DataSourceID> = [
+        .calendar, .reminders, .notes, .contacts, .chrome, .shortcuts, .messages, .memory,
+        .snippets, .quicklinks, .windowManagement, .systemActions, .askySettings
+    ]
     var fileScopes: [String] = [FileManager.default.homeDirectoryForCurrentUser.path]
     static let legacyDefaultExcludedDirectories = ["Library", ".Trash", "node_modules", ".git"]
     static let defaultExcludedDirectories = [
@@ -732,6 +738,11 @@ final class AppModel {
             }
             store.setSetting("migration.excludedDirectories.v2", "1")
         }
+        if store.setting("migration.builtinAISources.v1") == nil {
+            loadedSettings.enabledSources.formUnion(AppSettings.defaultBuiltinAISources)
+            store.setCodableSetting(AppSettings.key, loadedSettings)
+            store.setSetting("migration.builtinAISources.v1", "1")
+        }
         settings = loadedSettings
         let savedPreferences = store.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self) ?? SettingsPreferences()
         preferences = savedPreferences
@@ -748,30 +759,50 @@ final class AppModel {
         memory.migrateLegacyChineseTemplatesIfNeeded()
         MemoryConsolidator.scheduleEnglishMigrationIfNeeded(store: store, memory: memory)
         let instances = MCPInstanceStore(store)
+        let pluginStateBox = OSAllocatedUnfairLock<SystemPluginState?>(initialState: nil)
         tools = ToolService(store: store, policy: {
             let s = reader.load()
-            return PolicySnapshot(enabledSources: s.enabledSources.union(s.webSearchEnabled == false ? [.plugins] : [.plugins, .web]),
+            var activeSources = s.enabledSources.union(s.webSearchEnabled == false ? [.plugins] : [.plugins, .web])
+            if let pluginSnapshot = pluginStateBox.withLock({ $0 }) {
+                if !pluginSnapshot.active(.snippets) { activeSources.remove(.snippets) }
+                if !pluginSnapshot.active(.windows) { activeSources.remove(.windowManagement) }
+                if !pluginSnapshot.active(.systemActions) { activeSources.remove(.systemActions) }
+            }
+            return PolicySnapshot(enabledSources: activeSources,
                                   mcpInstances: Dictionary(uniqueKeysWithValues: instances.all().map { ($0.id, $0) }),
                                   approvalMode: s.approvalMode ?? .autoReview)
         }, presenter: { request in await confirmations.present(request) },
            pluginRuntime: .legacyCompatibility(bundleResources: Bundle.main.resourceURL),
            authorize: { source, origin in try await SystemPermissions.require(source, origin: origin) })
         let initialPlugins = tools.plugins.initialSystemPlugins
+        pluginStateBox.withLock { $0 = initialPlugins }
         systemPlugins = initialPlugins
         systemActionMatcher = Self.matcher(for: initialPlugins)
+        let exchangeService = ExchangeRateService(cacheURL: store.root.appending(path: "ecb-rates.json"))
+        exchange = exchangeService
+        let builtinConfig = Self.makeBuiltinToolsConfig(
+            store: store,
+            reader: reader,
+            exchange: exchangeService,
+            pluginStateBox: pluginStateBox
+        )
         native = NativeTools(notesFolders: { reader.load().notesFolders },
                              messagesEnabled: {
                                  let s = reader.load()
                                  return s.advisorReadsMessages == true && s.enabledSources.contains(.messages)
                              },
                              messagesDays: { reader.load().messagesLookback },
-                             contactsEnabled: { reader.load().enabledSources.contains(.contacts) })
+                             contactsEnabled: { reader.load().enabledSources.contains(.contacts) },
+                             bookmarksLoader: {
+                                 try ChromeBookmarkService.read(accessBookmark: reader.load().chromeBookmarkFolderAccess)
+                             },
+                             builtin: builtinConfig)
         gateway = MCPGateway(store: store, tools: tools)
-        exchange = ExchangeRateService(cacheURL: store.root.appending(path: "ecb-rates.json"))
         terminal = TerminalRunner(spillDirectory: store.outputDirectory)
         settingsRouter.isInstalled = { [weak self] in self?.systemPlugins.installed($0) == true }
         Task { [weak self, changes = tools.plugins.systemPluginChanges] in
             for await snapshot in changes {
+                pluginStateBox.withLock { $0 = snapshot }
                 guard let self else { break }
                 self.systemPlugins = snapshot
             }
@@ -1049,7 +1080,112 @@ final class AppModel {
     /// External MCP clients are mid-request, or were within the last two minutes.
     var isMCPBusy: Bool { mcpServer?.isBusy(within: 120) == true }
 
+    func notifySnippetsChangedFromTool() {
+        snippetsRevision &+= 1
+        onSnippetsConfigChange?()
+    }
+
     static var bridgeExecutablePath: String {
         Bundle.main.bundleURL.appending(path: "Contents/MacOS/asky-mcp").path
     }
+
+    nonisolated private static func makeBuiltinToolsConfig(
+        store: LocalStore,
+        reader: SettingsReader,
+        exchange: ExchangeRateService,
+        pluginStateBox: OSAllocatedUnfairLock<SystemPluginState?>
+    ) -> AskyBuiltinToolsConfig {
+        let loadPrefs: @Sendable () -> SettingsPreferences = {
+            store.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self) ?? SettingsPreferences()
+        }
+        return AskyBuiltinToolsConfig(
+            store: store,
+            exchange: exchange,
+            quicklinks: { loadPrefs().quicklinks },
+            windowRooms: { loadPrefs().windowRooms },
+            windowTilingOptions: { loadPrefs().windowTilingOptions },
+            enabledSystemActions: {
+                let prefs = loadPrefs()
+                let disabled = prefs.disabledSystemActions
+                let allowedByPlugin: Set<SystemActionID>
+                if let rules = pluginStateBox.withLock({ $0 })?.actions {
+                    allowedByPlugin = Set(rules.actions.keys.compactMap(SystemActionID.init(rawValue:)))
+                } else {
+                    allowedByPlugin = Set(SystemActionID.allCases)
+                }
+                return allowedByPlugin.filter { !disabled.contains($0.rawValue) }
+            },
+            snippetFormats: {
+                pluginStateBox.withLock({ $0 })?.snippets?.formats
+                    ?? ["date": "yyyy-MM-dd", "time": "HH:mm", "datetime": "yyyy-MM-dd HH:mm"]
+            },
+            settingsSnapshot: {
+                let s = reader.load()
+                let p = loadPrefs()
+                let shortcuts: [String: JSONValue] = [
+                    "launcher": .string(p.hotKeyLabel),
+                    "agentChat": .string(p.agentHotKeyLabel),
+                    "clipboardHistory": .string(p.clipboardHotKeyLabel),
+                    "windowSearch": .string(p.windowSearchHotKeyLabel),
+                    "menuSearch": .string(p.menuSearchHotKey?.label ?? ""),
+                    "snippets": .string(p.snippetsHotKey?.label ?? ""),
+                    "windowManagement": .string(p.windowManagementHotKey?.label ?? ""),
+                    "systemActions": .string(p.systemActionsHotKey?.label ?? ""),
+                ]
+                let defaultKeywords: [String: String] = [
+                    "clipboard": "cb",
+                    "snippets": "sn",
+                    "windowSearch": "sw",
+                    "windowManagement": "wm",
+                    "systemActions": "sa",
+                    "menuItems": "menu",
+                    "files": "file",
+                    "apps": "app",
+                    "quicklinks": "ql",
+                    "shortcuts": "sc",
+                    "calculatorHistory": "calc",
+                    "math": "math",
+                    "unit": "unit",
+                    "currency": "fx",
+                    "colorPicker": "co",
+                    "terminal": s.terminalCommandKeyword,
+                ]
+                var keywordsObj: [String: JSONValue] = [:]
+                for (key, fallback) in defaultKeywords {
+                    keywordsObj[key] = .string(p.commandKeywords[key] ?? fallback)
+                }
+                let general: [String: JSONValue] = [
+                    "appearance": .string(p.appearance),
+                    "brandColor": .string(p.brandColor),
+                    "language": .string(p.language.rawValue),
+                    "defaultCurrency": .string(p.defaultCurrencyCode),
+                    "defaultTimeZone": .string(p.defaultTimeZoneIdentifier),
+                    "useNumberGroupingSeparator": .bool(p.useNumberGroupingSeparator),
+                    "clipboardRecordingEnabled": .bool(s.clipboardEnabled),
+                    "clipboardRetentionHours": .number(Double(s.clipboardRetention.rawValue)),
+                    "calculatorHistoryRetentionDays": .number(Double(s.calculatorHistoryRetention.rawValue)),
+                    "snippetAutoExpandEnabled": .bool(p.snippetAutoExpandEnabled),
+                    "quicklinksCount": .number(Double(p.quicklinks.count)),
+                    "windowRoomsCount": .number(Double(p.windowRooms.count)),
+                    "snippetsCount": .number(Double(SnippetStore(store).all().count)),
+                ]
+                let sources = s.enabledSources.map(\.rawValue).sorted().map(JSONValue.string)
+                return [
+                    "shortcuts": .object(shortcuts),
+                    "keywords": .object(keywordsObj),
+                    "general": .object(general),
+                    "sources": .array(sources),
+                ]
+            },
+            onSnippetsChanged: {
+                Task { @MainActor in
+                    NotificationCenter.default.post(name: .askySnippetsDidChangeFromTool, object: nil)
+                }
+            }
+        )
+    }
+}
+
+extension Notification.Name {
+    static let askySnippetsDidChangeFromTool = Notification.Name("asky.snippetsDidChangeFromTool")
 }

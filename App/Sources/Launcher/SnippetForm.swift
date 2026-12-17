@@ -115,6 +115,8 @@ struct SnippetFormView: View {
         LauncherFormLayout(
             icon: !form.isPrompt && form.original == nil ? .snippetCreate : .snippets,
             title: title, isPrompt: form.isPrompt, error: form.error,
+            askAIShortcut: form.isPrompt ? nil : model.actionPreferences.shortcut(.askAI).label,
+            askAI: form.isPrompt ? nil : { model.askAIFromSnippetForm(form) },
             cancel: model.closeForm, submit: { form.submit(model) }
         ) {
             if form.isPrompt { arguments } else { editor }

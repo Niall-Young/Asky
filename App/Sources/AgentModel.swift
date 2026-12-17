@@ -30,6 +30,7 @@ struct ChatItem: Identifiable, Hashable {
     var cardReactions: [String: String] = [:]
     var resultCard: ToolResultCard? = nil
     var generatedFiles: [GeneratedFileCard] = []
+    var capabilityTags: [MessageCapabilityTag] = []
 
     var isToolCard: Bool {
         if case .tool = kind {
@@ -82,7 +83,8 @@ struct ChatItem: Identifiable, Hashable {
             userReaction: userReaction,
             cardReactions: cardReactions.isEmpty ? nil : cardReactions,
             resultCard: resultCard,
-            generatedFiles: generatedFiles.isEmpty ? nil : generatedFiles)
+            generatedFiles: generatedFiles.isEmpty ? nil : generatedFiles,
+            capabilityTags: capabilityTags.isEmpty ? nil : capabilityTags)
     }
 
     var pluginID: String? {
@@ -101,6 +103,13 @@ struct ChatItem: Identifiable, Hashable {
         case let n where n.hasPrefix("messages_"): return "message"
         case let n where n.hasPrefix("chrome_"): return "globe"
         case let n where n.hasPrefix("shortcuts_"): return "square.stack.3d.up"
+        case let n where n.hasPrefix("snippets_"): return "doc.text"
+        case let n where n.hasPrefix("clipboard_"): return "doc.on.clipboard"
+        case let n where n.hasPrefix("quicklinks_"): return "link"
+        case let n where n.hasPrefix("window_"): return "layout_4_line"
+        case let n where n.hasPrefix("system_actions_"): return "bolt"
+        case let n where n.hasPrefix("calculator_"): return "equal.square"
+        case "asky_inspect_settings": return "gearshape"
         case let n where n.hasPrefix("plugin_"): return "tool"
         case "web_search": return "magnifyingglass"
         case FileCreateTool.toolName: return "text.document"
@@ -225,6 +234,7 @@ final class AgentModel {
         let attachments: [AttachmentRef]
         let quotes: [MessageQuote]
         let pastedTexts: [MessagePastedText]
+        let capabilityTags: [MessageCapabilityTag]
     }
 
     private var responseStartIndex = 0
@@ -266,6 +276,8 @@ final class AgentModel {
     var draft = ""
     var quotes: [MessageQuote] = []
     var pastedTexts: [MessagePastedText] = []
+    var capabilityTags: [MessageCapabilityTag] = []
+    private(set) var installedAIPlugins: [InstalledPlugin] = []
     var pendingTextInsertions: [ComposerPlainTextInsertion] = []
     private(set) var composerResetRevision = 0
     private(set) var quoteFocusRevision = 0
@@ -429,11 +441,55 @@ final class AgentModel {
         quoteFocusRevision += 1
     }
 
+    func applyLauncherHandoff(_ handoff: AgentDraftHandoff) {
+        for tag in handoff.capabilityTags {
+            addCapabilityTag(tag)
+        }
+        prefillDraft(handoff.prompt)
+    }
+
+    func refreshInstalledAIPlugins() {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let list = await self.app.tools.plugins.installed()
+            self.installedAIPlugins = list
+        }
+    }
+
+    var availableCapabilityOptions: [AgentCapabilityOption] {
+        AgentCapabilityCatalog.availableOptions(
+            enabledSources: app.settings.enabledSources,
+            webSearchEnabled: app.settings.webSearchEnabled != false,
+            advisorReadsMessages: app.settings.advisorReadsMessages == true,
+            systemPlugins: app.systemPlugins,
+            aiPlugins: installedAIPlugins
+        )
+    }
+
+    func addCapabilityTag(_ tag: MessageCapabilityTag) {
+        if let idx = capabilityTags.firstIndex(where: { $0.id == tag.id }) {
+            capabilityTags[idx] = tag
+        } else {
+            capabilityTags.append(tag)
+        }
+        quoteFocusRevision += 1
+    }
+
+    func removeCapabilityTag(_ id: String) {
+        capabilityTags.removeAll { $0.id == id }
+    }
+
+    func acceptCapabilityMention(_ option: AgentCapabilityOption, match: ComposerMentionMatch?) {
+        let updatedText = match?.replacingWithEmpty(in: draft) ?? draft
+        addCapabilityTag(option.makeTag())
+        prefillDraft(updatedText)
+    }
+
     var attachments: [AttachmentRef] = []
     var attachmentThumbnails: [String: Data] = [:]
 
     var isComposerEmpty: Bool {
-        draft.isEmpty && attachments.isEmpty && quotes.isEmpty && pastedTexts.isEmpty
+        draft.isEmpty && attachments.isEmpty && quotes.isEmpty && pastedTexts.isEmpty && capabilityTags.isEmpty
     }
 
     enum ComposerPrimaryAction: Equatable {
@@ -738,7 +794,8 @@ final class AgentModel {
             userReaction: p?.userReaction.flatMap { AgentReactionReply.isEmoji($0) ? $0 : nil },
             cardReactions: (p?.cardReactions ?? [:]).filter { AgentReactionReply.isEmoji($0.value) },
             resultCard: p?.resultCard?.normalizedForDisplay(),
-            generatedFiles: p?.generatedFiles ?? [])
+            generatedFiles: p?.generatedFiles ?? [],
+            capabilityTags: p?.capabilityTags ?? [])
     }
 
     /// Attach or clear the user's emoji reaction on an AI-generated bubble without invoking the agent.
@@ -923,6 +980,7 @@ final class AgentModel {
         draft = ""
         quotes = []
         pastedTexts = []
+        capabilityTags = []
         pendingTextInsertions = []
         attachments = []
         attachmentThumbnails = [:]
@@ -963,7 +1021,8 @@ final class AgentModel {
         excludingConversationID cid: String,
         excludingMessageIDs: Set<String> = [],
         quotes submittedQuotes: [MessageQuote],
-        pastedTexts submittedPastedTexts: [MessagePastedText]
+        pastedTexts submittedPastedTexts: [MessagePastedText],
+        capabilityTags submittedCapabilityTags: [MessageCapabilityTag] = []
     ) -> (snippets: [ContextSnippet], pendingRelevantHistory: PendingRelevantHistory?) {
         var context: [ContextSnippet] = []
         var excludedForSearch = excludingMessageIDs
@@ -1007,6 +1066,18 @@ final class AgentModel {
             context.append(ContextSnippet(sourceID: "pasted-texts", text:
                 "用户粘贴的完整文本片段，按编号对应本轮消息中的 [粘贴文本 N]：\n" + MessagePastedText.contextText(submittedPastedTexts)))
         }
+        if !submittedCapabilityTags.isEmpty {
+            var activeSources = app.settings.enabledSources
+            if app.settings.webSearchEnabled != false { activeSources.insert(.web) }
+            if app.settings.advisorReadsMessages != true { activeSources.remove(.messages) }
+            if !app.systemPlugins.active(.snippets) { activeSources.remove(.snippets) }
+            if !app.systemPlugins.active(.windows) { activeSources.remove(.windowManagement) }
+            if !app.systemPlugins.active(.systemActions) { activeSources.remove(.systemActions) }
+            context.append(ContextSnippet(
+                sourceID: "capability-focus",
+                text: AgentCapabilityCatalog.contextGuidance(for: submittedCapabilityTags, activeSources: activeSources)
+            ))
+        }
         return (context, pendingRelevantHistory)
     }
 
@@ -1046,6 +1117,7 @@ final class AgentModel {
         let submittedAttachments = fromComposer ? attachments : []
         let submittedQuotes = fromComposer ? quotes : []
         let submittedPastedTexts = fromComposer ? pastedTexts : []
+        let submittedCapabilityTags = fromComposer ? capabilityTags : []
         let submittedSegments: [MessageSegment]? = nil
         let input = submittedText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (!input.isEmpty || !submittedAttachments.isEmpty || !submittedQuotes.isEmpty || !submittedPastedTexts.isEmpty),
@@ -1073,12 +1145,13 @@ final class AgentModel {
             guard let activeCID = conversationID else { return false }
             let message: StoredMessage
             do {
-                let presentation: MessagePresentation? = (submittedQuotes.isEmpty && submittedPastedTexts.isEmpty && submittedSegments == nil)
+                let presentation: MessagePresentation? = (submittedQuotes.isEmpty && submittedPastedTexts.isEmpty && submittedCapabilityTags.isEmpty && submittedSegments == nil)
                     ? nil
                     : MessagePresentation(
                         quotes: submittedQuotes.isEmpty ? nil : submittedQuotes,
                         pastedTexts: submittedPastedTexts.isEmpty ? nil : submittedPastedTexts,
-                        segments: submittedSegments
+                        segments: submittedSegments,
+                        capabilityTags: submittedCapabilityTags.isEmpty ? nil : submittedCapabilityTags
                     )
                 message = try store.append(conversationID: activeCID, role: "user", text: text,
                                            attachments: submittedAttachments, presentation: presentation)
@@ -1094,7 +1167,8 @@ final class AgentModel {
                 text: text,
                 attachments: submittedAttachments,
                 quotes: submittedQuotes,
-                pastedTexts: submittedPastedTexts
+                pastedTexts: submittedPastedTexts,
+                capabilityTags: submittedCapabilityTags
             ))
             return true
         }
@@ -1110,7 +1184,8 @@ final class AgentModel {
             text: text,
             excludingConversationID: cid,
             quotes: submittedQuotes,
-            pastedTexts: submittedPastedTexts
+            pastedTexts: submittedPastedTexts,
+            capabilityTags: submittedCapabilityTags
         )
         do {
             let message: StoredMessage
@@ -1124,12 +1199,13 @@ final class AgentModel {
                     items[index].submittedFormValues = submission.values
                 }
             } else {
-                let presentation: MessagePresentation? = (submittedQuotes.isEmpty && submittedPastedTexts.isEmpty && submittedSegments == nil)
+                let presentation: MessagePresentation? = (submittedQuotes.isEmpty && submittedPastedTexts.isEmpty && submittedCapabilityTags.isEmpty && submittedSegments == nil)
                     ? nil
                     : MessagePresentation(
                         quotes: submittedQuotes.isEmpty ? nil : submittedQuotes,
                         pastedTexts: submittedPastedTexts.isEmpty ? nil : submittedPastedTexts,
-                        segments: submittedSegments
+                        segments: submittedSegments,
+                        capabilityTags: submittedCapabilityTags.isEmpty ? nil : submittedCapabilityTags
                     )
                 message = try store.append(conversationID: cid, role: "user", text: text, attachments: submittedAttachments,
                     presentation: presentation)
@@ -1173,6 +1249,7 @@ final class AgentModel {
         let combinedAttachments = Array(followUps.flatMap(\.attachments).prefix(16))
         let combinedQuotes = followUps.flatMap(\.quotes)
         let combinedPastedTexts = followUps.flatMap(\.pastedTexts)
+        let combinedCapabilityTags = followUps.flatMap(\.capabilityTags)
         guard let cid = try? store.create(title: String(combinedText.prefix(40))) else {
             Task { await app.maintainConversationHistory() }
             return
@@ -1183,7 +1260,8 @@ final class AgentModel {
             excludingConversationID: cid,
             excludingMessageIDs: Set(followUps.map(\.id)),
             quotes: combinedQuotes,
-            pastedTexts: combinedPastedTexts
+            pastedTexts: combinedPastedTexts,
+            capabilityTags: combinedCapabilityTags
         )
         var context = built.snippets
         let targetHint = followUps.count > 1 ? "这 \(followUps.count) 条新消息" : "下面这条新消息"
@@ -1222,7 +1300,10 @@ final class AgentModel {
     }
 
     func performCardAction(_ action: ToolResultCard.Action) {
-        ToolService.performCardAction(action, memoryRoot: app.memory.root)
+        let ok = ToolService.performCardAction(action, memoryRoot: app.memory.root)
+        if ok, action.kind == .copyText {
+            WindowRoomHUD.shared.show(L10n.text("已复制"), kind: .success)
+        }
     }
 
     func beginResponse(taskID: String, now: Date = Date(), reactionTarget overrideTarget: (id: String, conversationID: String)? = nil) {

@@ -106,8 +106,8 @@ extension ToolService {
         case .messages: bundleID = "com.apple.MobileSMS"
         case .maps: bundleID = "com.apple.Maps"
         case .terminal: bundleID = "com.apple.Terminal"
-        case .clipboard, .plugins, .web: return nil
-        case .memory: return launcherIcon(filePath: Bundle.main.bundlePath)
+        case .clipboard, .plugins, .web, .snippets, .quicklinks, .windowManagement, .systemActions: return nil
+        case .memory, .askySettings: return launcherIcon(filePath: Bundle.main.bundlePath)
         }
         guard let application = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
         return launcherIcon(filePath: application.path)

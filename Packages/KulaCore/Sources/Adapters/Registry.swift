@@ -292,14 +292,20 @@ public struct NativeTools: Sendable {
     private let messagesEnabled: @Sendable () -> Bool
     private let contactsEnabled: @Sendable () -> Bool
     private let messagesDays: @Sendable () -> Int
+    private let bookmarksLoader: @Sendable () throws -> [ChromeBookmark]
+    private let builtin: AskyBuiltinToolsConfig?
 
     public init(notesFolders: @escaping @Sendable () -> [NotesFolder],
                 messagesEnabled: @escaping @Sendable () -> Bool = { false },
                 messagesDays: @escaping @Sendable () -> Int = { 3 },
-                contactsEnabled: @escaping @Sendable () -> Bool = { false }) {
+                contactsEnabled: @escaping @Sendable () -> Bool = { false },
+                bookmarksLoader: @escaping @Sendable () throws -> [ChromeBookmark] = { try ChromeBookmarkService.read() },
+                builtin: AskyBuiltinToolsConfig? = nil) {
         self.messagesEnabled = messagesEnabled
         self.messagesDays = messagesDays
         self.contactsEnabled = contactsEnabled
+        self.bookmarksLoader = bookmarksLoader
+        self.builtin = builtin
         notes = NotesBridge(allowed: notesFolders)
     }
 
@@ -313,8 +319,12 @@ public struct NativeTools: Sendable {
                 contactsEnabled() ? contacts.nameIndex() : [:]
             }),
             ChromeListTabsTool(chrome), ChromeActivateTabTool(chrome),
+            ChromeSearchBookmarksTool(loadBookmarks: bookmarksLoader), ChromeOpenURLTool(),
             ShortcutsListTool(), ShortcutsRunTool(), WebSearchTool(), WebReadPageTool(), MapsSearchPlacesTool(), MapsRoutesTool(),
         ]
+        if let builtin {
+            all += builtin.adapters()
+        }
         if let memory {
             all += [
                 MemoryReadTool(memory),

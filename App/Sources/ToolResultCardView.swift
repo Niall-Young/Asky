@@ -103,9 +103,9 @@ struct ToolResultCardView: View {
             reminderContent
         case .reminderList:
             reminderListContent
-        case .note, .messagesDraft, .shortcut:
+        case .note, .messagesDraft, .shortcut, .calculation, .systemCapability:
             summaryContent
-        case .memory:
+        case .memory, .snippet, .bookmark, .clipboardItem:
             memoryContent
         case .mapRoutes:
             mapRoutesContent

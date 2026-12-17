@@ -79,7 +79,8 @@ public struct NativePromptCapabilities: OptionSet, Hashable, Sendable {
             case .maps:      caps.insert(.maps)
             case .memory:    caps.insert(.memory)
             case .shortcuts: caps.insert(.shortcuts)
-            case .web, .chrome, .clipboard, .plugins, .terminal:
+            case .web, .chrome, .clipboard, .plugins, .terminal,
+                 .snippets, .quicklinks, .windowManagement, .systemActions, .askySettings:
                 break
             }
         }

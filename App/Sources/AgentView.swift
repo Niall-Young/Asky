@@ -266,6 +266,15 @@ final class AgentWindowController {
         }
     }
 
+    /// Opens the chat window carrying `@` capability tags (and optional draft prompt/item context) from Launcher.
+    func show(handoff: AgentDraftHandoff) {
+        show()
+        model.applyLauncherHandoff(handoff)
+        if model.pendingDeleteMessage == nil {
+            window?.requestComposerFocus()
+        }
+    }
+
     func prepareForAuthentication() {
         restoreAuthenticationWindow = window?.isVisible == true && window?.isMiniaturized == false
         presentation.yieldToAuthentication()
@@ -421,7 +430,7 @@ enum ChatTranscriptBubbleLayout {
                 switch item.kind {
                 case .user:
                     let hasLegacyAboveCards = (item.segments ?? []).isEmpty
-                        && (!item.attachments.isEmpty || !item.quotes.isEmpty)
+                        && (!item.attachments.isEmpty || !item.quotes.isEmpty || !item.capabilityTags.isEmpty)
                     entry = Entry(
                         groupIndex: groupIndex,
                         itemIndex: itemIndex,
@@ -4100,8 +4109,9 @@ private struct ChatBubble: View {
         case .user:
             let bodyText = userPlainBodyText
             let hasQuotes = !item.quotes.isEmpty
+            let hasCapabilityTags = !item.capabilityTags.isEmpty
             let hasArtifacts = !item.attachments.isEmpty || !item.pastedTexts.isEmpty
-            let showsTextBubble = !bodyText.isEmpty || (!hasQuotes && !hasArtifacts)
+            let showsTextBubble = !bodyText.isEmpty || (!hasQuotes && !hasArtifacts && !hasCapabilityTags)
             let link = ChatLinkCardCandidate.firstLink(in: bodyText.isEmpty ? item.text : bodyText,
                                                        skippingCitations: false)
             let connectsLinkCard = showsTextBubble && link != nil
@@ -4112,6 +4122,9 @@ private struct ChatBubble: View {
                                                   connectsBelow: grouping.connectsBelow)
             let bubbleShape = textGrouping.shape(for: .trailing)
             VStack(alignment: .trailing, spacing: 8) {
+                if hasCapabilityTags {
+                    SentCapabilityTagRow(tags: item.capabilityTags)
+                }
                 if hasArtifacts {
                     SentAttachmentDeck(
                         attachments: item.attachments,
@@ -4616,20 +4629,46 @@ private struct Composer: View {
     @State private var isMultiline = false
     @State private var cachedQuotes: [MessageQuote] = []
     @State private var quoteDismissTask: Task<Void, Never>?
+    @State private var mentionSelectionIndex = 0
+    @State private var dismissedMentionQuery: String?
+    @State private var showingManualMentionMenu = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
     private var hasLiveQuotes: Bool { !model.quotes.isEmpty }
+    private var hasCapabilityTags: Bool { !model.capabilityTags.isEmpty }
     private var hasMediaCards: Bool { !model.attachments.isEmpty || !model.pastedTexts.isEmpty }
-    private var hasCards: Bool { hasLiveQuotes || hasMediaCards }
+    private var hasCards: Bool { hasLiveQuotes || hasMediaCards || hasCapabilityTags }
     private var activeQuoteList: [MessageQuote] { hasLiveQuotes ? model.quotes : cachedQuotes }
     private var isCompact: Bool { compactState.isCompact && !hasCards }
     private var showsCardsSlot: Bool { !isCompact && (hasCards || !cachedQuotes.isEmpty) }
     private var isExpandedLayout: Bool { !isCompact && (isMultiline || showsCardsSlot) }
 
+    private var activeMentionMatch: ComposerMentionMatch? {
+        guard !hasMarkedText else { return nil }
+        guard let match = ComposerMentionMatch.detect(in: model.draft) else { return nil }
+        if dismissedMentionQuery == match.query { return nil }
+        return match
+    }
+
+    private var filteredMentionOptions: [AgentCapabilityOption] {
+        let all = model.availableCapabilityOptions
+        if let match = activeMentionMatch {
+            return all.filter { $0.matches(query: match.query) }
+        }
+        if showingManualMentionMenu {
+            return all
+        }
+        return []
+    }
+
+    private var isMentionMenuPresented: Bool {
+        !isCompact && !filteredMentionOptions.isEmpty && (activeMentionMatch != nil || showingManualMentionMenu)
+    }
+
     private var singleLineAvailableWidth: CGFloat {
-        let leading = AgentLayout.composerToolbarInset + AgentLayout.composerButtonSize
+        let leading = AgentLayout.composerToolbarInset + AgentLayout.composerButtonSize * 2 + 6
         let trailing = AgentLayout.composerToolbarInset + trailingControlsWidth
         let editorHorizontalInset: CGFloat = 16
         return max(80, composerWidth - leading - trailing - editorHorizontalInset)
@@ -4652,7 +4691,8 @@ private struct Composer: View {
         guard showsCardsSlot else { return 0 }
         return ComposerCardMetrics.extraComposerHeight(
             quoteCount: model.quotes.count,
-            mediaCount: model.attachments.count + model.pastedTexts.count
+            mediaCount: model.attachments.count + model.pastedTexts.count,
+            capabilityTagCount: model.capabilityTags.count
         )
     }
 
@@ -4674,6 +4714,19 @@ private struct Composer: View {
 
     var body: some View {
         glassShell
+            .overlay(alignment: .topLeading) {
+                if isMentionMenuPresented {
+                    ComposerCapabilityMentionMenu(
+                        options: filteredMentionOptions,
+                        selectedIndex: min(mentionSelectionIndex, max(0, filteredMentionOptions.count - 1)),
+                        onSelect: { option in
+                            selectCapabilityOption(option)
+                        }
+                    )
+                    .offset(y: -(CGFloat(min(filteredMentionOptions.count, 6)) * 42 + 20))
+                    .transition(.opacity)
+                }
+            }
             .accessibilityIdentifier("agent-composer-shell")
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
                 if width > 0, abs(composerWidth - width) > 0.5 {
@@ -4691,6 +4744,21 @@ private struct Composer: View {
             .onAppear {
                 cachedQuotes = model.quotes
                 compactState.canCollapse = !hasMarkedText && !hasCards
+                model.refreshInstalledAIPlugins()
+                updateMultilineState()
+            }
+            .onChange(of: model.draft) { _, newDraft in
+                if let match = ComposerMentionMatch.detect(in: newDraft) {
+                    if dismissedMentionQuery != nil && dismissedMentionQuery != match.query {
+                        dismissedMentionQuery = nil
+                    }
+                    showingManualMentionMenu = false
+                    mentionSelectionIndex = 0
+                } else {
+                    dismissedMentionQuery = nil
+                }
+            }
+            .onChange(of: model.capabilityTags) { _, _ in
                 updateMultilineState()
             }
             .onChange(of: model.quotes) { _, newQuotes in
@@ -4787,6 +4855,17 @@ private struct Composer: View {
                 let liveQuoteBannerHeight = ComposerCardMetrics.quoteBannerHeight(count: model.quotes.count)
                 let renderedQuoteBannerHeight = ComposerCardMetrics.quoteBannerHeight(count: activeQuoteList.count)
                 VStack(alignment: .leading, spacing: 0) {
+                    if hasCapabilityTags {
+                        ComposerCapabilityTagBar(
+                            tags: model.capabilityTags,
+                            onRemove: { id in
+                                withAnimation(ComposerCardMotion.heightAnimation(reduceMotion: reduceMotion)) {
+                                    model.removeCapabilityTag(id)
+                                }
+                            }
+                        )
+                        .padding(.bottom, (!activeQuoteList.isEmpty || hasMediaCards) ? ComposerCardMetrics.sectionSpacing : 0)
+                    }
                     if !activeQuoteList.isEmpty {
                         ComposerQuoteBanner(
                             quotes: activeQuoteList,
@@ -4852,6 +4931,7 @@ private struct Composer: View {
                 },
                 onUserInteract: { compactState.expand() },
                 onProgrammaticFocus: { compactState.expand() },
+                handleMentionKey: { handleMentionKeyEvent($0) },
                 pasteAttachment: {
                     compactState.expand()
                     return model.pasteAttachments()
@@ -4865,11 +4945,11 @@ private struct Composer: View {
                 shortcuts: model.shortcutPreferences
             )
             .frame(height: activeEditorHeight)
-            .padding(.leading, isExpandedLayout ? AgentLayout.multilineComposerHorizontalPadding : AgentLayout.composerToolbarInset + AgentLayout.composerButtonSize)
+            .padding(.leading, isExpandedLayout ? AgentLayout.multilineComposerHorizontalPadding : AgentLayout.composerToolbarInset + AgentLayout.composerButtonSize * 2 + 6)
             .padding(.trailing, isExpandedLayout ? AgentLayout.multilineComposerHorizontalPadding : AgentLayout.composerToolbarInset + trailingControlsWidth)
             .padding(.bottom, isExpandedLayout ? AgentLayout.multilineComposerEditorBottomPadding : AgentLayout.composerToolbarInset)
 
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Button {
                     triggerFileImport()
                 } label: {
@@ -4878,6 +4958,21 @@ private struct Composer: View {
                 }
                 .buttonStyle(AgentIconButtonStyle())
                 .accessibilityLabel(NSLocalizedString("选择文件或图片", comment: ""))
+
+                Button {
+                    compactState.expand()
+                    model.refreshInstalledAIPlugins()
+                    mentionSelectionIndex = 0
+                    showingManualMentionMenu.toggle()
+                    editorFocused = true
+                } label: {
+                    Text("@")
+                        .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                        .frame(width: AgentLayout.composerButtonSize, height: AgentLayout.composerButtonSize)
+                }
+                .buttonStyle(AgentIconButtonStyle())
+                .accessibilityLabel(NSLocalizedString("关联功能或插件", comment: ""))
+                .help(NSLocalizedString("关联功能或插件（@）", comment: ""))
 
                 Spacer(minLength: 0)
 
@@ -4948,6 +5043,43 @@ private struct Composer: View {
         quoteDismissTask = nil
         if model.quotes.isEmpty {
             cachedQuotes = []
+        }
+    }
+
+    private func selectCapabilityOption(_ option: AgentCapabilityOption) {
+        let match = activeMentionMatch
+        showingManualMentionMenu = false
+        dismissedMentionQuery = nil
+        mentionSelectionIndex = 0
+        withAnimation(ComposerCardMotion.heightAnimation(reduceMotion: reduceMotion)) {
+            model.acceptCapabilityMention(option, match: match)
+        }
+        editorFocused = true
+    }
+
+    private func handleMentionKeyEvent(_ event: NSEvent) -> Bool {
+        guard isMentionMenuPresented else { return false }
+        let options = filteredMentionOptions
+        guard !options.isEmpty else { return false }
+        switch event.keyCode {
+        case 125: // Down arrow
+            mentionSelectionIndex = (mentionSelectionIndex + 1) % options.count
+            return true
+        case 126: // Up arrow
+            mentionSelectionIndex = (mentionSelectionIndex - 1 + options.count) % options.count
+            return true
+        case 36, 76, 48: // Return, Keypad Enter, Tab
+            let idx = min(mentionSelectionIndex, options.count - 1)
+            selectCapabilityOption(options[idx])
+            return true
+        case 53: // Escape
+            if let match = activeMentionMatch {
+                dismissedMentionQuery = match.query
+            }
+            showingManualMentionMenu = false
+            return true
+        default:
+            return false
         }
     }
 

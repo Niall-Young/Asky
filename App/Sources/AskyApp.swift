@@ -181,6 +181,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.launcher.hide()
             self?.agentWindow.show(prompt: prompt)
         }
+        launcherModel.onAskAIHandoff = { [weak self] handoff in
+            self?.launcher.hide()
+            self?.agentWindow.show(handoff: handoff)
+        }
+        launcher.clipboard.onAskAIHandoff = { [weak self] handoff in
+            self?.launcher.hide()
+            self?.agentWindow.show(handoff: handoff)
+        }
 
         model.onHotKeyChange = { [weak self] code, modifiers in self?.registerHotKey(code: code, modifiers: modifiers) ?? false }
         _ = registerHotKey(code: model.preferences.hotKeyCode, modifiers: model.preferences.hotKeyModifiers)
@@ -276,6 +284,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         self.syncQuickActionHotKeys()
         model.onSnippetsConfigChange = { [weak self] in self?.syncSnippetExpander() }
+        NotificationCenter.default.addObserver(forName: .askySnippetsDidChangeFromTool, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.model.notifySnippetsChangedFromTool()
+                if self?.launcher.isVisible == true {
+                    self?.launcherModel.update()
+                }
+            }
+        }
         syncSnippetExpander()
         reminders = ProactiveReminders(app: model)
         model.onSettingsChange = { [weak self] in

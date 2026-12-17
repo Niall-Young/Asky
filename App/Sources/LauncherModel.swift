@@ -182,6 +182,7 @@ final class LauncherModel {
     var onHide: () -> Void = {}
     var onPreviewFile: (PreviewFile) -> Void = { _ in }
     var onAskAI: (String) -> Void = { _ in }
+    var onAskAIHandoff: ((AgentDraftHandoff) -> Void)?
     var onEnterClipboard: (String) -> Void = { _ in }
     var onLeaveClipboard: () -> Void = {}
 
@@ -812,8 +813,19 @@ final class LauncherModel {
            var ask = router.askAIResult(for: query) {
             ask.title = L10n.format("询问 AI：%@", query)
             merged.append(ask)
+        } else if hasScope, !isAIScope, filter != .snippets, merged.isEmpty, !isSearching,
+                  currentAICapabilityTag(includingSelection: false) != nil,
+                  !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+            merged.append(SearchResult(
+                source: .askAI,
+                target: TargetRef(kind: "scoped-ask-ai", identifier: trimmed),
+                title: L10n.format("询问 AI：%@", trimmed),
+                actions: [.askAI(prompt: trimmed)],
+                score: 1
+            ))
         }
-        merged = merged.filter { filter.includes($0.source) && isPermitted($0) }
+        merged = merged.filter { ($0.source == .askAI && $0.target.kind == "scoped-ask-ai") || (filter.includes($0.source) && isPermitted($0)) }
         let order: [SearchSource] = [.app, .link, .bookmark, .file, .chromeTab, .shortcut, .keyword, .calculator, .conversion, .currency, .timeZone, .terminal, .askAI]
         let isPriorityEntry: (SearchResult) -> Bool = { result in
             if result.source == .askAI { return preferAI }
@@ -875,6 +887,10 @@ final class LauncherModel {
         switch kind {
         case .submitToAI:
             let text = (isAIScope ? inputText : query).trimmingCharacters(in: .whitespacesAndNewlines)
+            if hasScope, !isAIScope, let tag = currentAICapabilityTag(includingSelection: text.isEmpty) {
+                submitScopedAskAI(prompt: text, tag: tag)
+                return
+            }
             guard !text.isEmpty else { return }
             onAskAI(text)
         case .executeSelection:
@@ -975,7 +991,170 @@ final class LauncherModel {
         case .runShortcut(let name):
             runShortcut(name)
         case .askAI(let prompt):
+            if r.target.kind == "scoped-ask-ai", let tag = currentAICapabilityTag(includingSelection: false) {
+                submitScopedAskAI(prompt: prompt, tag: tag)
+                return
+            }
             onAskAI(prompt)
+        }
+    }
+
+    func submitScopedAskAI(prompt: String, tag: MessageCapabilityTag) {
+        let handoff = AgentDraftHandoff(prompt: prompt, capabilityTags: [tag])
+        if let onAskAIHandoff {
+            onAskAIHandoff(handoff)
+        } else if !prompt.isEmpty {
+            onAskAI(prompt)
+        }
+    }
+
+    func askAIFromSnippetForm(_ form: SnippetForm) {
+        let draftName = form.draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let draftKeyword = form.draft.normalizedKeyword
+        let draftContent = form.draft.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        var payloadLines: [String] = []
+        if !draftName.isEmpty { payloadLines.append("当前草稿名称：\(draftName)") }
+        if !draftKeyword.isEmpty { payloadLines.append("当前草稿关键词：\(draftKeyword)") }
+        if !draftContent.isEmpty { payloadLines.append("当前草稿内容：\n\(String(draftContent.prefix(1_500)))") }
+        let contextTitle: String? = !draftName.isEmpty
+            ? draftName
+            : (form.original == nil ? L10n.text("新建片段", table: .snippets) : L10n.text("编辑片段", table: .snippets))
+        let tag = AgentCapabilityCatalog.tag(
+            for: .snippets,
+            contextTitle: payloadLines.isEmpty ? nil : contextTitle,
+            contextPayload: payloadLines.isEmpty ? nil : payloadLines.joined(separator: "\n")
+        )
+        activeForm = nil
+        submitScopedAskAI(prompt: "", tag: tag)
+    }
+
+    func currentAICapabilityTag(includingSelection: Bool) -> MessageCapabilityTag? {
+        if let scope = pluginScope {
+            return MessageCapabilityTag(
+                id: "plugin:\(scope.pluginID)",
+                source: .plugins,
+                title: scope.pluginName,
+                pluginID: scope.pluginID
+            )
+        }
+        if isBookmarkScope || isTabScope {
+            if includingSelection, let r = selectedActionResult, [.bookmark, .chromeTab].contains(r.source) {
+                let url = r.subtitle.isEmpty ? r.target.identifier : r.subtitle
+                return AgentCapabilityCatalog.tag(
+                    for: .chrome,
+                    contextTitle: String(r.title.prefix(32)),
+                    contextPayload: "标题：\(r.title)\n网址：\(url)"
+                )
+            }
+            return AgentCapabilityCatalog.tag(for: .chrome)
+        }
+        if isClipboardScope {
+            return AgentCapabilityCatalog.tag(for: .clipboard)
+        }
+        if let ql = quicklinkScope {
+            return AgentCapabilityCatalog.tag(
+                for: .quicklinks,
+                contextTitle: ql.name,
+                contextPayload: "名称：\(ql.name)\n模板：\(ql.template)"
+            )
+        }
+        switch filter {
+        case .snippets:
+            if includingSelection, let snippet = selectedSnippet {
+                return AgentCapabilityCatalog.tag(
+                    for: .snippets,
+                    contextTitle: String(snippet.name.prefix(32)),
+                    contextPayload: "名称：\(snippet.name)\n关键词：\(snippet.normalizedKeyword)\n内容：\n\(String(snippet.content.prefix(1_500)))"
+                )
+            }
+            return AgentCapabilityCatalog.tag(for: .snippets)
+        case .quickLinks:
+            if includingSelection, let r = selectedActionResult, Self.isQuicklinkKind(r.target.kind),
+               let item = app.preferences.quicklinks.first(where: { $0.id.uuidString == r.target.identifier }) {
+                return AgentCapabilityCatalog.tag(
+                    for: .quicklinks,
+                    contextTitle: String(item.name.prefix(32)),
+                    contextPayload: "名称：\(item.name)\n模板：\(item.template)"
+                )
+            }
+            return AgentCapabilityCatalog.tag(for: .quicklinks)
+        case .windows, .windowManagement:
+            if includingSelection, let r = selectedActionResult {
+                return AgentCapabilityCatalog.tag(
+                    for: .windowManagement,
+                    contextTitle: String(r.title.prefix(32)),
+                    contextPayload: "当前选中项：\(r.title)" + (r.subtitle.isEmpty ? "" : "（\(r.subtitle)）")
+                )
+            }
+            return AgentCapabilityCatalog.tag(for: .windowManagement)
+        case .systemActions:
+            if includingSelection, let r = selectedActionResult {
+                return AgentCapabilityCatalog.tag(
+                    for: .systemActions,
+                    contextTitle: String(r.title.prefix(32)),
+                    contextPayload: "当前选中系统动作：\(r.title) (\(r.target.identifier))"
+                )
+            }
+            return AgentCapabilityCatalog.tag(for: .systemActions)
+        case .calculator, .conversion, .currency, .calculatorHistory:
+            if includingSelection, let r = selectedActionResult, let rec = calculatorHistoryRecord(for: r) {
+                return AgentCapabilityCatalog.tag(
+                    for: .askySettings,
+                    contextTitle: String(rec.expression.prefix(24)),
+                    contextPayload: "算式：\(rec.expression)\n结果：\(rec.result)" + (rec.equation.map { "\n完整换算：\($0)" } ?? "")
+                )
+            }
+            return AgentCapabilityCatalog.tag(for: .askySettings)
+        case .shortcuts:
+            if includingSelection, let r = selectedActionResult, r.source == .shortcut {
+                return AgentCapabilityCatalog.tag(
+                    for: .shortcuts,
+                    contextTitle: String(r.title.prefix(32)),
+                    contextPayload: "快捷指令名称：\(r.title)"
+                )
+            }
+            return AgentCapabilityCatalog.tag(for: .shortcuts)
+        case .all:
+            guard let r = selectedActionResult else { return nil }
+            switch r.source {
+            case .bookmark, .chromeTab:
+                let url = r.subtitle.isEmpty ? r.target.identifier : r.subtitle
+                return AgentCapabilityCatalog.tag(
+                    for: .chrome,
+                    contextTitle: String(r.title.prefix(32)),
+                    contextPayload: "标题：\(r.title)\n网址：\(url)"
+                )
+            case .calculator, .conversion, .currency, .timeZone:
+                return AgentCapabilityCatalog.tag(for: .askySettings)
+            case .shortcut:
+                return AgentCapabilityCatalog.tag(
+                    for: .shortcuts,
+                    contextTitle: String(r.title.prefix(32)),
+                    contextPayload: "快捷指令名称：\(r.title)"
+                )
+            default:
+                if r.target.kind == "snippet", let snippet = app.snippets.first(where: { $0.id == r.target.identifier }) {
+                    return AgentCapabilityCatalog.tag(
+                        for: .snippets,
+                        contextTitle: String(snippet.name.prefix(32)),
+                        contextPayload: "名称：\(snippet.name)\n关键词：\(snippet.normalizedKeyword)\n内容：\n\(String(snippet.content.prefix(1_500)))"
+                    )
+                }
+                if Self.isQuicklinkKind(r.target.kind),
+                   let item = app.preferences.quicklinks.first(where: { $0.id.uuidString == r.target.identifier }) {
+                    return AgentCapabilityCatalog.tag(
+                        for: .quicklinks,
+                        contextTitle: String(item.name.prefix(32)),
+                        contextPayload: "名称：\(item.name)\n模板：\(item.template)"
+                    )
+                }
+                if r.target.kind == "system-action" {
+                    return AgentCapabilityCatalog.tag(for: .systemActions, contextTitle: String(r.title.prefix(32)))
+                }
+                return nil
+            }
+        case .applications, .files, .menuItems:
+            return nil
         }
     }
 }

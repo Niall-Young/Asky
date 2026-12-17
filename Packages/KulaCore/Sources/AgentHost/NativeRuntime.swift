@@ -74,7 +74,8 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
             switch definition.source {
             case .web, .maps, .plugins, .terminal:
                 return true
-            case .calendar, .reminders, .notes, .contacts, .chrome, .shortcuts, .messages, .memory, .clipboard:
+            case .calendar, .reminders, .notes, .contacts, .chrome, .shortcuts, .messages, .memory, .clipboard,
+                 .snippets, .quicklinks, .windowManagement, .systemActions, .askySettings:
                 return false
             }
         }

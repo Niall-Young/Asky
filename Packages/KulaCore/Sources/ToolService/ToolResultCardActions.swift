@@ -47,6 +47,15 @@ extension ToolService {
             return NSWorkspace.shared.open(memoryRoot)
         case .openShortcuts:
             return openApplication(bundleID: "com.apple.shortcuts")
+        case .copyText:
+            guard let text = action.target, !text.isEmpty else { return false }
+            return ClipboardAccess.copyText(text)
+        case .openURL:
+            guard let raw = action.target, !raw.isEmpty,
+                  let url = URL(string: raw),
+                  let scheme = url.scheme?.lowercased(),
+                  ["http", "https"].contains(scheme) else { return false }
+            return NSWorkspace.shared.open(url)
         }
     }
 

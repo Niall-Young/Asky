@@ -3,6 +3,7 @@ import CryptoKit
 
 public enum DataSourceID: String, Sendable, Codable, CaseIterable {
     case calendar, reminders, notes, contacts, chrome, shortcuts, messages, terminal, memory, clipboard, maps, plugins, web
+    case snippets, quicklinks, windowManagement, systemActions, askySettings
 }
 
 public enum ToolEffect: String, Sendable, Codable {

@@ -29,6 +29,11 @@ struct DataSourceIcon: View {
         case .clipboard: "doc.on.clipboard"
         case .plugins: "puzzlepiece.extension"
         case .memory: "brain"
+        case .snippets: "doc.text"
+        case .quicklinks: "link"
+        case .windowManagement: "layout_4_line"
+        case .systemActions: "bolt"
+        case .askySettings: "gearshape"
         }
     }
 }

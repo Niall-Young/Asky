@@ -159,6 +159,47 @@ enum ComposerModelRegression {
         app.activeConversationIDs.insert("busy")
         await model.switchModel(to: fixed.id)
         precondition(model.modelCatalog.activeID == deepSeek[0].id)
+
+        // Verify @ capability mention detection ignores email addresses and strips matched tokens cleanly.
+        precondition(ComposerMentionMatch.detect(in: "发邮件给 niall@asky.work") == nil)
+        let match = ComposerMentionMatch.detect(in: "帮我查一下 @sn")
+        precondition(match?.query == "sn")
+        if let option = model.availableCapabilityOptions.first(where: { $0.source == .askySettings }) {
+            model.draft = "查看快捷键 @set"
+            model.acceptCapabilityMention(option, match: ComposerMentionMatch.detect(in: model.draft))
+            precondition(model.draft == "查看快捷键 ")
+            precondition(model.capabilityTags.map(\.source) == [.askySettings])
+            model.removeCapabilityTag(option.id)
+            precondition(model.capabilityTags.isEmpty)
+        }
+
+        // Verify Launcher scoped handoff carries @ capability tags into AgentModel.
+        let launcherModel = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: true)
+        var receivedHandoff: AgentDraftHandoff?
+        launcherModel.onAskAIHandoff = { receivedHandoff = $0 }
+        launcherModel.setFilter(.quickLinks, query: "GitHub")
+        launcherModel.submit(.submitToAI)
+        precondition(receivedHandoff?.prompt == "GitHub")
+        precondition(receivedHandoff?.capabilityTags.first?.source == .quicklinks)
+        if let receivedHandoff {
+            model.applyLauncherHandoff(receivedHandoff)
+            precondition(model.draft == "GitHub" && model.capabilityTags.first?.source == .quicklinks)
+        }
+
+        // Verify SnippetForm (New/Edit Snippet) Ask AI handoff carries @Snippets tag + draft context.
+        launcherModel.editSnippet(nil, text: "niall@asky.work", direct: true)
+        guard let snippetForm = launcherModel.snippetForm else {
+            preconditionFailure("Expected SnippetForm")
+        }
+        snippetForm.draft.name = "工作邮箱"
+        snippetForm.draft.keyword = ";mail"
+        receivedHandoff = nil
+        launcherModel.askAIFromSnippetForm(snippetForm)
+        precondition(launcherModel.snippetForm == nil)
+        precondition(receivedHandoff?.capabilityTags.first?.source == .snippets)
+        precondition(receivedHandoff?.capabilityTags.first?.contextTitle == "工作邮箱")
+        precondition(receivedHandoff?.capabilityTags.first?.contextPayload?.contains("niall@asky.work") == true)
+
         print("Offscreen composer model checks passed, compact size \(size)")
     }
 }

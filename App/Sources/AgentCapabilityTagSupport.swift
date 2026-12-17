@@ -1,0 +1,474 @@
+import AppKit
+import Contracts
+import LocalStore
+import SwiftUI
+import Theme
+import ToolService
+
+/// Payload passed when jumping from a Launcher scope or item to the AI chat window.
+struct AgentDraftHandoff: Equatable, Sendable {
+    var prompt: String
+    var capabilityTags: [MessageCapabilityTag]
+
+    init(prompt: String = "", capabilityTags: [MessageCapabilityTag] = []) {
+        self.prompt = prompt
+        self.capabilityTags = capabilityTags
+    }
+}
+
+/// One selectable `@` capability entry offered in the chat composer.
+struct AgentCapabilityOption: Identifiable, Equatable, Sendable {
+    var id: String
+    var source: DataSourceID
+    var title: String
+    var subtitle: String
+    var aliases: [String]
+    var pluginID: String?
+
+    func makeTag(contextTitle: String? = nil, contextPayload: String? = nil) -> MessageCapabilityTag {
+        MessageCapabilityTag(
+            id: id,
+            source: source,
+            title: title,
+            pluginID: pluginID,
+            contextTitle: contextTitle,
+            contextPayload: contextPayload
+        )
+    }
+
+    func matches(query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if q.isEmpty { return true }
+        if title.localizedStandardContains(q) || subtitle.localizedStandardContains(q) {
+            return true
+        }
+        if aliases.contains(where: { $0.localizedStandardContains(q) }) {
+            return true
+        }
+        if PinyinMatcher.matches(q, in: title) {
+            return true
+        }
+        return false
+    }
+}
+
+enum AgentCapabilityCatalog {
+    static func tag(
+        for source: DataSourceID,
+        contextTitle: String? = nil,
+        contextPayload: String? = nil
+    ) -> MessageCapabilityTag {
+        let descriptor = descriptor(for: source)
+        return MessageCapabilityTag(
+            id: "source:\(source.rawValue)",
+            source: source,
+            title: descriptor.title,
+            contextTitle: contextTitle,
+            contextPayload: contextPayload
+        )
+    }
+
+    static func descriptor(for source: DataSourceID) -> (title: String, subtitle: String, aliases: [String], toolPrefixHint: String) {
+        switch source {
+        case .snippets:
+            return (
+                NSLocalizedString("文本片段", comment: ""),
+                NSLocalizedString("查询、展开、创建或修改本机文本片段", comment: ""),
+                ["sn", "snippet", "snippets", "片段", "模板"],
+                "snippets_search, snippets_create, snippets_update, snippets_delete"
+            )
+        case .chrome:
+            return (
+                NSLocalizedString("Chrome 标签与书签", comment: ""),
+                NSLocalizedString("搜索书签、打开网页或切换 Chrome 标签页", comment: ""),
+                ["bm", "bookmark", "bookmarks", "chrome", "tab", "tabs", "书签", "浏览器", "网页"],
+                "chrome_search_bookmarks, chrome_open_url, chrome_list_tabs, chrome_activate_tab"
+            )
+        case .askySettings:
+            return (
+                NSLocalizedString("设置与计算换算", comment: ""),
+                NSLocalizedString("查询当前快捷键、配置、换算单位与实时计算汇率", comment: ""),
+                ["settings", "config", "calc", "math", "unit", "fx", "设置", "单位", "换算", "计算", "汇率", "快捷键"],
+                "asky_inspect_settings, calculator_evaluate"
+            )
+        case .clipboard:
+            return (
+                NSLocalizedString("剪贴板历史", comment: ""),
+                NSLocalizedString("检索近期复制的文本、链接、邮箱或写入剪贴板", comment: ""),
+                ["cb", "clipboard", "pasteboard", "剪贴板", "复制"],
+                "clipboard_search, clipboard_copy"
+            )
+        case .quicklinks:
+            return (
+                NSLocalizedString("快速链接", comment: ""),
+                NSLocalizedString("查询并带参数打开自定义 Quicklinks", comment: ""),
+                ["ql", "quicklink", "quicklinks", "链接"],
+                "quicklinks_list, quicklinks_open"
+            )
+        case .windowManagement:
+            return (
+                NSLocalizedString("窗口管理", comment: ""),
+                NSLocalizedString("列出打开的窗口、执行分屏或恢复多窗口场景", comment: ""),
+                ["wm", "sw", "window", "windows", "room", "rooms", "窗口", "分屏", "场景"],
+                "window_list, window_tile, window_restore_room"
+            )
+        case .systemActions:
+            return (
+                NSLocalizedString("系统动作", comment: ""),
+                NSLocalizedString("查询或切换深色模式、防休眠、静音等系统动作", comment: ""),
+                ["sa", "system", "actions", "系统", "深色", "锁屏"],
+                "system_actions_list, system_actions_toggle, system_actions_confirm_run"
+            )
+        case .calendar:
+            return (
+                NSLocalizedString("日历", comment: ""),
+                NSLocalizedString("查询、创建或更新日历日程", comment: ""),
+                ["calendar", "event", "日历", "日程"],
+                "calendar_list_calendars, calendar_search_events, calendar_create_event, calendar_update_event, calendar_delete_event"
+            )
+        case .reminders:
+            return (
+                NSLocalizedString("提醒事项", comment: ""),
+                NSLocalizedString("查看或新建待办提醒事项", comment: ""),
+                ["reminder", "reminders", "todo", "提醒", "待办"],
+                "reminders_list, reminders_create"
+            )
+        case .notes:
+            return (
+                NSLocalizedString("备忘录", comment: ""),
+                NSLocalizedString("在授权的备忘录文件夹中检索、读取或新建笔记", comment: ""),
+                ["note", "notes", "备忘录", "笔记"],
+                "notes_list_folders, notes_search, notes_read, notes_create, notes_append"
+            )
+        case .contacts:
+            return (
+                NSLocalizedString("通讯录", comment: ""),
+                NSLocalizedString("查找联系人或准备信息草稿", comment: ""),
+                ["contact", "contacts", "通讯录", "联系人"],
+                "contacts_search, messages_prepare_draft"
+            )
+        case .shortcuts:
+            return (
+                NSLocalizedString("快捷指令", comment: ""),
+                NSLocalizedString("列出并运行 Apple 快捷指令", comment: ""),
+                ["sc", "shortcut", "shortcuts", "快捷指令"],
+                "shortcuts_list, shortcuts_run"
+            )
+        case .maps:
+            return (
+                NSLocalizedString("路线时间", comment: ""),
+                NSLocalizedString("搜索地点与路线耗时", comment: ""),
+                ["map", "maps", "route", "地图", "路线"],
+                "maps_search_places, maps_routes"
+            )
+        case .memory:
+            return (
+                NSLocalizedString("个人记忆", comment: ""),
+                NSLocalizedString("检索或更新本地个人记忆", comment: ""),
+                ["memory", "记忆"],
+                "memory_read, memory_search, memory_save, memory_correct, memory_forget"
+            )
+        case .web:
+            return (
+                NSLocalizedString("联网搜索", comment: ""),
+                NSLocalizedString("检索公开网页与读取页面详情", comment: ""),
+                ["web", "search", "联网", "网页搜索"],
+                "web_search, web_read_page"
+            )
+        case .messages:
+            return (
+                NSLocalizedString("信息", comment: ""),
+                NSLocalizedString("读取授权范围内的近期短信与 iMessage", comment: ""),
+                ["sms", "imessage", "messages", "短信", "信息"],
+                "messages_search, messages_prepare_draft"
+            )
+        case .plugins:
+            return (
+                NSLocalizedString("插件", comment: ""),
+                NSLocalizedString("调用已启用的 AI 扩展插件", comment: ""),
+                ["plugin", "plugins", "插件"],
+                "plugin_*"
+            )
+        case .terminal:
+            return (
+                NSLocalizedString("终端", comment: ""),
+                NSLocalizedString("终端命令参考", comment: ""),
+                ["terminal", "shell", "终端"],
+                ""
+            )
+        }
+    }
+
+    static let mentionOrder: [DataSourceID] = [
+        .snippets, .chrome, .askySettings, .clipboard, .quicklinks,
+        .windowManagement, .systemActions, .calendar, .reminders,
+        .notes, .contacts, .shortcuts, .maps, .memory, .web, .messages
+    ]
+
+    static func availableOptions(
+        enabledSources: Set<DataSourceID>,
+        webSearchEnabled: Bool,
+        advisorReadsMessages: Bool,
+        systemPlugins: SystemPluginState,
+        aiPlugins: [InstalledPlugin]
+    ) -> [AgentCapabilityOption] {
+        var active = enabledSources
+        if webSearchEnabled { active.insert(.web) }
+        if !advisorReadsMessages { active.remove(.messages) }
+        if !systemPlugins.active(.snippets) { active.remove(.snippets) }
+        if !systemPlugins.active(.windows) { active.remove(.windowManagement) }
+        if !systemPlugins.active(.systemActions) { active.remove(.systemActions) }
+
+        var options: [AgentCapabilityOption] = []
+        for source in mentionOrder where active.contains(source) {
+            let desc = descriptor(for: source)
+            options.append(AgentCapabilityOption(
+                id: "source:\(source.rawValue)",
+                source: source,
+                title: desc.title,
+                subtitle: desc.subtitle,
+                aliases: desc.aliases + [source.rawValue],
+                pluginID: nil
+            ))
+        }
+        for plugin in aiPlugins where plugin.enabled && plugin.manifest.apiVersion != 3 {
+            let firstVisibleTool = plugin.manifest.tools.first { $0.agentVisible != false }
+            guard let firstVisibleTool else { continue }
+            options.append(AgentCapabilityOption(
+                id: "plugin:\(plugin.id)",
+                source: .plugins,
+                title: plugin.manifest.name,
+                subtitle: firstVisibleTool.description.isEmpty ? NSLocalizedString("调用已启用的 AI 扩展插件", comment: "") : firstVisibleTool.description,
+                aliases: [plugin.id, plugin.manifest.name],
+                pluginID: plugin.id
+            ))
+        }
+        return options
+    }
+
+    static func contextGuidance(
+        for tags: [MessageCapabilityTag],
+        activeSources: Set<DataSourceID>
+    ) -> String {
+        var lines: [String] = [
+            "用户在本轮消息中显式挂载了以下功能标签（类似 @扩展 聚焦）。请优先使用对应能力工具查询或执行，并在拿到确切信息后直接给出方便复制或操作的结果，无需让用户自行去设置页翻找："
+        ]
+        for tag in tags {
+            if let pluginID = tag.pluginID {
+                lines.append("- @\(tag.title)（插件 ID: \(pluginID)，优先使用 plugin_\(pluginID)__* 工具，必要时先调用 \(PluginManager.guidanceReadToolName)）")
+            } else {
+                let desc = descriptor(for: tag.source)
+                let enabled = activeSources.contains(tag.source)
+                if enabled {
+                    lines.append("- @\(tag.title)（优先调用工具：\(desc.toolPrefixHint)）")
+                } else {
+                    lines.append("- @\(tag.title)（注意：该数据源当前未在「设置 › 数据来源」或「设置 › 插件」中启用；若下方无附带条目内容且工具不可用，请提示用户前往「设置 › 数据来源」开启「\(tag.title)」）")
+                }
+            }
+            if let payload = tag.contextPayload?.trimmingCharacters(in: .whitespacesAndNewlines), !payload.isEmpty {
+                lines.append("  关联上下文（\(tag.contextTitle ?? tag.title)）：\n  \(payload)")
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+}
+
+/// Detects an active trailing `@query` token in the chat composer while ignoring email addresses.
+struct ComposerMentionMatch: Equatable, Sendable {
+    var query: String
+    var replacementRange: Range<String.Index>
+
+    static func detect(in text: String) -> ComposerMentionMatch? {
+        guard !text.isEmpty else { return nil }
+        // Find the last `@` in the draft; only trigger if nothing after `@` contains whitespace/newlines.
+        guard let atIndex = text.lastIndex(of: "@") else { return nil }
+        let afterAt = text[text.index(after: atIndex)...]
+        if afterAt.contains(where: { $0.isWhitespace || $0.isNewline }) {
+            return nil
+        }
+        // Ignore email-like tokens where `@` is preceded by an ASCII letter, digit, dot, underscore, or hyphen.
+        if atIndex > text.startIndex {
+            let prev = text[text.index(before: atIndex)]
+            if prev.isASCII && (prev.isLetter || prev.isNumber || "._-+%".contains(prev)) {
+                return nil
+            }
+        }
+        let token = String(afterAt)
+        if token.count > 32 { return nil }
+        return ComposerMentionMatch(query: token, replacementRange: atIndex..<text.endIndex)
+    }
+
+    func replacingWithEmpty(in text: String) -> String {
+        var copy = text
+        copy.replaceSubrange(replacementRange, with: "")
+        return copy
+    }
+}
+
+// MARK: - Composer & Sent Message Capability Tag Views
+
+struct ComposerCapabilityTagBar: View {
+    let tags: [MessageCapabilityTag]
+    let onRemove: (String) -> Void
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    nonisolated static let height: CGFloat = 28
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                ForEach(tags) { tag in
+                    ComposerCapabilityTagChip(tag: tag) {
+                        onRemove(tag.id)
+                    }
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .frame(height: Self.height)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct ComposerCapabilityTagChip: View {
+    let tag: MessageCapabilityTag
+    let onRemove: () -> Void
+    @State private var hoveringRemove = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        HStack(spacing: 6) {
+            DataSourceIcon(source: tag.source)
+                .frame(width: 14, height: 14)
+            Text("@" + tag.badgeText)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(ThemeColor.kText.color(for: scheme))
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Button(action: onRemove) {
+                Image(mingCute: "xmark", size: 9.5)
+                    .foregroundStyle(ThemeColor.kTextSubtle.color(for: scheme))
+                    .frame(width: 16, height: 16)
+                    .background(
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(hoveringRemove ? ThemeColor("borderIntense").color(for: scheme) : Color.clear)
+                    )
+            }
+            .buttonStyle(.pressless)
+            .onHover { hoveringRemove = $0 }
+            .accessibilityLabel(NSLocalizedString("移除能力标签", comment: ""))
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 5)
+        .frame(height: ComposerCapabilityTagBar.height)
+        .background(
+            shape.fill(SolidWindowPalette.composerSurfaceFill(scheme, reduceTransparency: reduceTransparency))
+        )
+        .overlay(
+            shape.strokeBorder(SolidWindowPalette.composerSurfaceBorder(scheme), lineWidth: 0.5)
+        )
+    }
+}
+
+/// Flat non-interactive capability badges rendered above a sent user message (obeys E15: no shadow or hover lift).
+struct SentCapabilityTagRow: View {
+    let tags: [MessageCapabilityTag]
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(tags) { tag in
+                let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+                HStack(spacing: 5) {
+                    DataSourceIcon(source: tag.source)
+                        .frame(width: 13, height: 13)
+                    Text("@" + tag.badgeText)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(ThemeColor.kTextSubtle.color(for: scheme))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 24)
+                .background(shape.fill(SolidWindowPalette.chatBubble(scheme)))
+                .overlay(shape.strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1))
+            }
+        }
+    }
+}
+
+/// Floating `@` capability menu anchored above the chat composer.
+struct ComposerCapabilityMentionMenu: View {
+    let options: [AgentCapabilityOption]
+    let selectedIndex: Int
+    let onSelect: (AgentCapabilityOption) -> Void
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var hoveredID: String?
+
+    private static let rowHeight: CGFloat = 42
+    private static let maxVisibleRows: Int = 6
+
+    var body: some View {
+        let visibleCount = min(options.count, Self.maxVisibleRows)
+        let listHeight = CGFloat(visibleCount) * Self.rowHeight
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+
+        ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                VStack(spacing: 2) {
+                    ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
+                        let isActiveRow = index == selectedIndex || hoveredID == option.id
+                        Button {
+                            onSelect(option)
+                        } label: {
+                            HStack(spacing: 10) {
+                                DataSourceIcon(source: option.source)
+                                    .frame(width: 20, height: 20)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(option.title)
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundStyle(ThemeColor.kText.color(for: scheme))
+                                        .lineLimit(1)
+                                    Text(option.subtitle)
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(ThemeColor.kTextSubtlest.color(for: scheme))
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 10)
+                            .frame(height: Self.rowHeight - 2)
+                            .background(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .fill(isActiveRow ? ThemeColor("backgroundPrimarySubtle").color(for: scheme) : Color.clear)
+                            )
+                            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        }
+                        .buttonStyle(.pressless)
+                        .id(option.id)
+                        .onHover { inside in
+                            if inside { hoveredID = option.id }
+                            else if hoveredID == option.id { hoveredID = nil }
+                        }
+                    }
+                }
+                .padding(6)
+            }
+            .scrollIndicators(.hidden)
+            .frame(width: 308, height: listHeight + 12)
+            .onChange(of: selectedIndex) { _, idx in
+                if options.indices.contains(idx) {
+                    proxy.scrollTo(options[idx].id)
+                }
+            }
+        }
+        .clipShape(shape)
+        .nativeGlassBackground(in: shape)
+        .accessibilityIdentifier("composer-capability-mention-menu")
+    }
+}
