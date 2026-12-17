@@ -6,6 +6,8 @@ import ToolService
 struct SettingsSidebar: View {
     nonisolated private static let maxFadeHeight: CGFloat = 64
 
+    private static let headerInset = SettingsMetrics.headerHeight + SettingsSearchField.height
+
     @Bindable var app: AppModel
     let subpageChrome: SettingsSubpageChrome
     let updateChrome: () -> Void
@@ -28,66 +30,45 @@ struct SettingsSidebar: View {
         SettingsSearchIndex.search(router.searchQuery, app: app, plugins: plugins)
     }
 
+    private var usesTransparency: Bool { !reduceTransparency && contrast == .standard }
+
     var body: some View {
-        @Bindable var routerBinding = app.settingsRouter
-        VStack(spacing: 0) {
-            ZStack(alignment: .leading) {
-                SettingsTitlebarDragArea()
-                Text(NSLocalizedString("Settings", comment: ""))
-                    .font(.system(size: SettingsMetrics.pageTitleSize, weight: .medium))
-                    .foregroundStyle(ThemeColor.kText)
-                    .lineLimit(1)
-                    .padding(.horizontal, 18)
-                    .allowsHitTesting(false)
-            }
-            .frame(height: SettingsMetrics.headerHeight)
-
-            SettingsSearchField(
-                query: $routerBinding.searchQuery,
-                focus: $searchFocused,
-                placeholder: L10n.text("搜索设置…"),
-                identifier: "settings-global-search",
-                horizontalInset: 20
-            )
-            .onSubmit {
-                if let first = searchResults.first { openResult(first) }
-            }
-            .onExitCommand {
-                if !router.searchQuery.isEmpty {
-                    router.searchQuery = ""
-                }
-                searchFocused = false
-            }
-
-            GeometryReader { bounds in
-                let compact = bounds.size.height < 566
-                ScrollViewReader { proxy in
-                    SearchResultsScrollView(topFade: 24, bottomFade: Self.maxFadeHeight) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            if isSearching {
-                                searchResultsList
-                            } else {
-                                ForEach(Array(SettingsSidebarGroup.allCases.enumerated()), id: \.element) { index, group in
-                                    sidebarGroup(group, isFirst: index == 0, compact: compact, proxy: proxy)
-                                }
+        GeometryReader { bounds in
+            let compact = bounds.size.height - Self.headerInset < 566
+            ScrollViewReader { proxy in
+                SearchResultsScrollView(topFade: 0, bottomFade: Self.maxFadeHeight) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if isSearching {
+                            searchResultsList
+                        } else {
+                            ForEach(Array(SettingsSidebarGroup.allCases.enumerated()), id: \.element) { index, group in
+                                sidebarGroup(group, isFirst: index == 0, compact: compact, proxy: proxy)
                             }
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.bottom, 14)
-                        .settingsScrollContent()
                     }
-                    .settingsScrollIndicator()
-                    .id(isSearching)
+                    .padding(.horizontal, 10)
+                    .padding(.top, Self.headerInset)
+                    .padding(.bottom, 14)
+                    .settingsScrollContent()
                 }
+                .mask { headerFade }
+                .settingsScrollIndicator(topInset: Self.headerInset)
+                .id(isSearching)
             }
         }
+        .overlay(alignment: .top) { header }
         .background {
-            if reduceTransparency || contrast == .increased {
+            if !usesTransparency {
                 SolidWindowPalette.sidebarBackground(scheme)
             } else {
-                ZStack {
+                ZStack(alignment: .bottom) {
                     LegacyBackdropBlur(scheme: scheme, material: .popover)
                     SolidWindowPalette.sidebarFrostedWash(scheme)
+                    EllipticalGradient(
+                        colors: [SettingsPalette.brandTint(scheme).opacity(scheme == .dark ? 0.18 : 0.13), .clear],
+                        center: .bottom, startRadiusFraction: 0, endRadiusFraction: 1
+                    )
+                    .frame(height: 112)
                 }
                 .allowsHitTesting(false)
             }
@@ -111,6 +92,58 @@ struct SettingsSidebar: View {
         .onChange(of: app.preferences.appearance) { _, _ in updateChrome() }
     }
 
+    private var header: some View {
+        @Bindable var routerBinding = app.settingsRouter
+        return VStack(spacing: 0) {
+            Text(NSLocalizedString("Settings", comment: ""))
+                .font(.system(size: SettingsMetrics.pageTitleSize, weight: .medium))
+                .foregroundStyle(ThemeColor.kText)
+                .lineLimit(1)
+                .padding(.horizontal, 18)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: SettingsMetrics.headerHeight)
+                .allowsHitTesting(false)
+
+            SettingsSearchField(
+                query: $routerBinding.searchQuery,
+                focus: $searchFocused,
+                placeholder: L10n.text("搜索设置…"),
+                identifier: "settings-global-search",
+                horizontalInset: 20
+            )
+            .environment(\.settingsInputFill, usesTransparency
+                         ? SolidWindowPalette.settingsInputBackground(scheme).opacity(0.55) : nil)
+            .onSubmit {
+                if let first = searchResults.first { openResult(first) }
+            }
+            .onExitCommand {
+                if !router.searchQuery.isEmpty {
+                    router.searchQuery = ""
+                }
+                searchFocused = false
+            }
+        }
+        .background { SettingsTitlebarDragArea() }
+    }
+
+    private var headerFade: some View {
+        VStack(spacing: 0) {
+            if usesTransparency {
+                LinearGradient(stops: [
+                    .init(color: .clear, location: 0),
+                    .init(color: .black.opacity(0.12), location: 0.3),
+                    .init(color: .black.opacity(0.22), location: 0.8),
+                    .init(color: .black.opacity(0.32), location: 0.9),
+                    .init(color: .black, location: 1)
+                ], startPoint: .top, endPoint: .bottom)
+                .frame(height: Self.headerInset)
+            } else {
+                Color.clear.frame(height: Self.headerInset)
+            }
+            Color.black
+        }
+    }
+
     private func sidebarGroup(_ group: SettingsSidebarGroup, isFirst: Bool, compact: Bool,
                               proxy: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: compact ? 0 : 2) {
@@ -120,6 +153,7 @@ struct SettingsSidebar: View {
                 .padding(.horizontal, 10)
                 .padding(.top, isFirst ? 2 : (compact ? 8 : 14))
                 .padding(.bottom, compact ? 2 : 4)
+                .sidebarHeaderBlur(inset: Self.headerInset)
 
             ForEach(group.tabs.filter { $0.plugin.map(app.systemPlugins.installed) ?? true }) { tab in
                 let isSelected = router.selectedTab == tab
@@ -150,6 +184,7 @@ struct SettingsSidebar: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressless)
+                .sidebarHeaderBlur(inset: Self.headerInset)
                 .onHover { hovering in
                     if hovering {
                         hoveredTab = tab
@@ -165,14 +200,14 @@ struct SettingsSidebar: View {
                     if isSelected {
                         GeometryReader { row in
                             Color.clear.onAppear {
-                                // Keep the newly selected row above the fade, leaving visible rows in place.
-                                if let viewport = row.bounds(of: .scrollView),
-                                   viewport.maxY < row.size.height + Self.maxFadeHeight {
-                                    let travel = max(1, viewport.height - row.size.height)
+                                // Keep the selection between the pinned header and the bottom fade.
+                                guard let viewport = row.bounds(of: .scrollView) else { return }
+                                let travel = max(1, viewport.height - row.size.height)
+                                if viewport.minY + Self.headerInset > 0 {
+                                    proxy.scrollTo(tab, anchor: UnitPoint(x: 0.5, y: Self.headerInset / travel))
+                                } else if viewport.maxY < row.size.height + Self.maxFadeHeight {
                                     let anchor = UnitPoint(x: 0.5, y: max(0, 1 - Self.maxFadeHeight / travel))
                                     proxy.scrollTo(tab, anchor: anchor)
-                                } else {
-                                    proxy.scrollTo(tab)
                                 }
                             }
                         }
@@ -241,6 +276,7 @@ struct SettingsSidebar: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.pressless)
+                    .sidebarHeaderBlur(inset: Self.headerInset)
                     .onHover { hovering in
                         if hovering {
                             hoveredSearchID = item.id
@@ -252,6 +288,16 @@ struct SettingsSidebar: View {
                 }
             }
             .padding(.top, 4)
+        }
+    }
+}
+
+private extension View {
+    /// Keep the list crisp until a row moves behind the pinned controls.
+    func sidebarHeaderBlur(inset: CGFloat) -> some View {
+        visualEffect { content, geometry in
+            let y = geometry.frame(in: .scrollView).midY
+            return content.blur(radius: min(2.5, max(0, (inset - y) / 10)))
         }
     }
 }
