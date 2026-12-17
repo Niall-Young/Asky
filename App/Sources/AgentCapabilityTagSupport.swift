@@ -518,7 +518,8 @@ struct SentCapabilityBadge: Hashable {
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
-        .padding(.horizontal, 6)
+        .padding(.leading, 4)
+        .padding(.trailing, 6)
         .frame(maxWidth: 196, minHeight: 22, maxHeight: 22)
         .fixedSize(horizontal: true, vertical: false)
         .background(shape.fill(SolidWindowPalette.chatBubble(scheme)))
