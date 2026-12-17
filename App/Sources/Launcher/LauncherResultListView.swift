@@ -295,6 +295,15 @@ struct LauncherResultListView: View {
     }
 
     private static func section(for result: SearchResult) -> String {
+        if result.target.kind == AICapabilitiesLauncherDomain.targetKind {
+            if result.target.identifier == "source:snippets" {
+                return L10n.text("文本片段")
+            }
+            if result.target.identifier.hasPrefix("plugin:") {
+                return L10n.text("插件", table: .plugins)
+            }
+            return L10n.text("AI 扩展", table: .launcher)
+        }
         if result.target.kind.hasPrefix("plugin-") { return L10n.text("插件", table: .plugins) }
         if QuitAskyCommand.isResult(result) { return title(.app) }
         if result.target.kind == "search-command", result.target.identifier == "colorPicker" { return L10n.text("取色") }

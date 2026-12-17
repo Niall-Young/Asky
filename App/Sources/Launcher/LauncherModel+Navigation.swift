@@ -234,7 +234,9 @@ extension LauncherModel {
 
     func keyword(for result: SearchResult) -> String? {
         guard result.source == .keyword else { return nil }
-        if result.target.kind == "application-menu-item" || result.target.kind == "application-menu-permission" {
+        if result.target.kind == "application-menu-item"
+            || result.target.kind == "application-menu-permission"
+            || result.target.kind == AICapabilitiesLauncherDomain.targetKind {
             return nil
         }
         if result.target.kind == "search-command", SnippetCommand(rawValue: result.target.identifier) != nil {

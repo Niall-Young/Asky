@@ -57,6 +57,31 @@ private enum SnippetLauncherRegression {
 
         model.execute(defaults[0], action: .open)
         precondition(model.filter == .snippets)
+        model.setFilter(.all, query: "snippet")
+        try await Task.sleep(for: .milliseconds(300))
+        let snippetRootIDs = model.results
+            .filter { ids.contains($0.target.identifier) || ($0.target.kind == AICapabilitiesLauncherDomain.targetKind && $0.target.identifier == "source:snippets") }
+            .map(\.target.identifier)
+        precondition(snippetRootIDs == ["snippets", "source:snippets", "snippet-create", "snippet-manage"])
+        let askSnippetsRow = model.results.first { $0.target.identifier == "source:snippets" }
+        precondition(askSnippetsRow?.subtitle == "@snippets")
+        var receivedHandoff: AgentDraftHandoff?
+        model.onAskAIHandoff = { receivedHandoff = $0 }
+        if let askSnippetsRow {
+            model.execute(askSnippetsRow, action: askSnippetsRow.primaryAction)
+        }
+        precondition(receivedHandoff?.prompt == "" && receivedHandoff?.capabilityTags.first?.source == .snippets)
+        model.setFilter(.all, query: "@settings 默认快捷键是什么")
+        let inlineSettingsRow = model.results.first {
+            $0.target.kind == AICapabilitiesLauncherDomain.targetKind && $0.target.identifier == "source:askySettings"
+        }
+        precondition(inlineSettingsRow?.subtitle == "@settings")
+        receivedHandoff = nil
+        if let inlineSettingsRow {
+            model.execute(inlineSettingsRow, action: inlineSettingsRow.primaryAction)
+        }
+        precondition(receivedHandoff?.prompt == "默认快捷键是什么" && receivedHandoff?.capabilityTags.first?.source == .askySettings)
+        model.onAskAIHandoff = nil
         model.setFilter(.all, query: "新建片段")
         try await Task.sleep(for: .milliseconds(300))
         precondition(model.results.filter { $0.target.identifier == "snippet-create" }.count == 1)

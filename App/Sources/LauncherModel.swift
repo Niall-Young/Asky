@@ -19,6 +19,7 @@ final class LauncherModel {
         MenuSearchLauncherDomain(),
         SnippetsLauncherDomain(),
         SystemActionsLauncherDomain(),
+        AICapabilitiesLauncherDomain(),
     ]
 
     static let bookmarkSearchKind = "bookmark-search"
@@ -39,6 +40,7 @@ final class LauncherModel {
     var quicklinkText = ""
 
     var pluginCommands: [PluginLauncherCommand] = []
+    var installedAIPlugins: [InstalledPlugin] = []
     var preparedPluginCommands: [(entry: PluginLauncherCommand, candidate: FuzzyMatch.PreparedCandidate)] = []
     var pluginScope: PluginLauncherCommand?
     var pluginText = ""
@@ -262,8 +264,11 @@ final class LauncherModel {
         pluginCatalogTask = Task { [weak self] in
             guard let self else { return }
             let commands = await self.app.tools.plugins.launcherCommands()
+            let installed = await self.app.tools.plugins.installed()
             guard !Task.isCancelled else { return }
-            guard commands != self.pluginCommands else { return }
+            let pluginsChanged = installed != self.installedAIPlugins
+            self.installedAIPlugins = installed
+            guard commands != self.pluginCommands || pluginsChanged else { return }
             self.pluginCommands = commands
             self.preparedPluginCommands = commands.map { entry in
                 let text = [entry.command.title, entry.command.keyword ?? "", entry.pluginName].joined(separator: " ")
@@ -768,6 +773,13 @@ final class LauncherModel {
             for handler in Self.domainHandlers {
                 direct += handler.rootSearchResults(for: trimmed, pinyinQuery: pinyinQuery, in: self)
             }
+            // Place `Ask Snippets  @snippets` right after `Search Snippets` (before `Create Snippet`), matching Raycast.
+            if let searchSnippetsIdx = direct.firstIndex(where: { $0.target.kind == "search-command" && $0.target.identifier == SnippetCommand.search.rawValue }),
+               let askSnippetsIdx = direct.firstIndex(where: { $0.target.kind == AICapabilitiesLauncherDomain.targetKind && $0.target.identifier == "source:snippets" }),
+               askSnippetsIdx > searchSnippetsIdx + 1 {
+                let item = direct.remove(at: askSnippetsIdx)
+                direct.insert(item, at: searchSnippetsIdx + 1)
+            }
         }
         let hasExactSearchCommand = direct.contains { $0.target.kind == "search-command" }
         if filter == .all, !hasExactSearchCommand, !trimmed.isEmpty,
@@ -801,7 +813,7 @@ final class LauncherModel {
             // Wait for a concrete match before showing generic shortcuts. If none
             // arrives, keep the shortcuts available below the default AI action.
             let hasLocalMatch = merged.contains {
-                if ["search-command", "plugin-command", "snippet", "quick-action", "system-action"].contains($0.target.kind) || Self.isQuicklinkKind($0.target.kind) { return true }
+                if ["search-command", "plugin-command", "snippet", "quick-action", "system-action", AICapabilitiesLauncherDomain.targetKind].contains($0.target.kind) || Self.isQuicklinkKind($0.target.kind) { return true }
                 return ($0.source != .keyword || ($0.target.kind == "keyword-match" || $0.target.kind == "launcher-alias" || QuitAskyCommand.isResult($0))) && $0.source != .askAI && $0.target.kind != "bookmark-search" && $0.target.kind != "tab-search" && $0.target.kind != Self.fileSearchKind
             }
             preferAI = !hasLocalMatch
@@ -855,8 +867,9 @@ final class LauncherModel {
         // Exact command triggers must remain visible ahead of fuzzy app/shortcut matches,
         // except in the expanded empty-input default list where recent/common apps come first.
         if !isShowingDefaultExpandedResults {
-            let exactEntries = merged.filter { ["search-command", "plugin-command"].contains($0.target.kind) }
-            merged = exactEntries + merged.filter { !["search-command", "plugin-command"].contains($0.target.kind) }
+            let topCommandKinds: Set<String> = ["search-command", "plugin-command", AICapabilitiesLauncherDomain.targetKind]
+            let exactEntries = merged.filter { topCommandKinds.contains($0.target.kind) }
+            merged = exactEntries + merged.filter { !topCommandKinds.contains($0.target.kind) }
         }
         merged = merged.filter(QuitAskyCommand.isResult) + merged.filter { !QuitAskyCommand.isResult($0) }
         // Keep the answer first and Ask AI immediately below it, ahead of website searches.
