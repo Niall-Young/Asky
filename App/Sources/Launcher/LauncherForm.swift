@@ -74,7 +74,7 @@ struct LauncherFormLayout<Content: View>: View {
 
             HStack {
                 Button(action: cancel) {
-                    LauncherActionLabel(title: "取消", shortcut: "Esc", tableName: "Localizable")
+                    LauncherActionLabel(title: "取消", shortcut: "Esc", tableName: "Localizable", actionIcon: .mingCute("xmark"))
                 }
                 Spacer()
                 if let error {
@@ -82,11 +82,12 @@ struct LauncherFormLayout<Content: View>: View {
                 }
                 if let askAI {
                     Button(action: askAI) {
-                        LauncherActionLabel(title: "询问 AI", shortcut: askAIShortcut, tableName: "Launcher")
+                        LauncherActionLabel(title: "询问 AI", shortcut: askAIShortcut, tableName: "Launcher", actionIcon: .mingCute("sparkles"))
                     }
                 }
                 Button(action: submit) {
-                    LauncherActionLabel(title: isPrompt ? "确定" : "保存", shortcut: isPrompt ? "↵" : "⌘ ↵", tableName: "Localizable")
+                    LauncherActionLabel(title: isPrompt ? "确定" : "保存", shortcut: isPrompt ? "↵" : "⌘ ↵",
+                                        tableName: "Localizable", actionIcon: .mingCute("checkmark"))
                 }
                 .disabled(!canSubmit)
                 .opacity(canSubmit ? 1 : 0.5)

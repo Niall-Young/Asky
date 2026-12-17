@@ -4,7 +4,7 @@ import SwiftUI
 import Theme
 
 enum SettingsMoreMenuItem {
-    case action(String, icon: String? = nil, disabled: Bool = false, destructive: Bool = false, () -> Void)
+    case action(String, icon: String? = nil, actionIcon: LauncherActionIcon? = nil, disabled: Bool = false, destructive: Bool = false, () -> Void)
     case divider
 }
 
@@ -25,6 +25,11 @@ struct SettingsMoreMenuEntry: Identifiable {
     let id: Int
     let kind: Kind
     var icon: String?
+    var actionIcon: LauncherActionIcon?
+
+    var resolvedActionIcon: LauncherActionIcon? {
+        actionIcon ?? icon.map { .mingCute($0) }
+    }
 
     var isSelectable: Bool {
         if case .action(_, let disabled, _, _) = kind {
@@ -61,7 +66,7 @@ struct SettingsMoreMenuPlacement: Equatable {
 
         let idealWidth = SettingsChoiceLayout.menuPadding * 2
             + SettingsChoiceLayout.rowHorizontalPadding * 2
-            + (entries.contains { $0.icon != nil } ? menuRows.iconSlotWidth + menuRows.iconSpacing : 0)
+            + (entries.contains { $0.resolvedActionIcon != nil } ? menuRows.iconSlotWidth + menuRows.iconSpacing : 0)
             + widestTitle
             + 8
 
@@ -172,7 +177,7 @@ struct SettingsMoreMenu: View {
 
     private var actionTitles: [String] {
         items.compactMap { item in
-            if case .action(let title, _, _, _, _) = item { return title }
+            if case .action(let title, _, _, _, _, _) = item { return title }
             return nil
         }
     }
@@ -302,7 +307,7 @@ final class SettingsMoreMenuOverlayModel {
 private struct SettingsMoreMenuRowView: View {
     let id: Int
     let title: String
-    let icon: String?
+    let actionIcon: LauncherActionIcon?
     let menuRows: MenuRowMetrics
     let disabled: Bool
     let destructive: Bool
@@ -322,12 +327,12 @@ private struct SettingsMoreMenuRowView: View {
             onInvoke(id)
         } label: {
             HStack(spacing: 0) {
-                if let icon {
-                    Image(mingCute: icon, size: SettingsChoiceLayout.iconSize)
+                if let actionIcon {
+                    LauncherActionIconView(icon: actionIcon, size: SettingsChoiceLayout.iconSize)
                         .frame(width: menuRows.iconSlotWidth)
                         .padding(.trailing, menuRows.iconSpacing)
-                        .foregroundStyle(ThemeColor.kIcon)
-                        .accessibilityHidden(true)
+                        .foregroundStyle(foregroundStyle)
+                        .opacity(destructive && disabled ? 0.45 : (disabled ? 0.45 : 1))
                 }
                 Text(title)
                     .font(menuRows.font)
@@ -451,7 +456,7 @@ private struct SettingsMoreMenuOverlayView: View {
                     SettingsMoreMenuRowView(
                         id: entry.id,
                         title: title,
-                        icon: entry.icon,
+                        actionIcon: entry.resolvedActionIcon,
                         menuRows: model.menuRows,
                         disabled: disabled,
                         destructive: destructive,
@@ -529,11 +534,12 @@ final class SettingsMoreMenuPresenter {
             switch item {
             case .divider:
                 return SettingsMoreMenuEntry(id: index, kind: .divider)
-            case .action(let title, let icon, let disabled, let destructive, let handler):
+            case .action(let title, let icon, let actionIcon, let disabled, let destructive, let handler):
                 return SettingsMoreMenuEntry(
                     id: index,
                     kind: .action(title: title, disabled: disabled, destructive: destructive, handler: handler),
-                    icon: icon
+                    icon: icon,
+                    actionIcon: actionIcon
                 )
             }
         }

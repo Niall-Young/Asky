@@ -404,9 +404,9 @@ struct CommandsAndAliasesSettingsView: View {
 
     private func quicklinkMenu(_ item: Quicklink) -> some View {
         SettingsMoreMenu(items: [
-            .action(loc("编辑")) { quicklinkEditor = QuicklinkDraft(item) },
+            .action(loc("编辑"), icon: "pencil") { quicklinkEditor = QuicklinkDraft(item) },
             .divider,
-            .action(loc("删除"), destructive: true) {
+            .action(loc("删除"), icon: "trash", destructive: true) {
                 app.preferences.quicklinks.removeAll { $0.id == item.id }
                 app.settingsToast.showSuccess(loc("已删除"))
             },
@@ -530,11 +530,11 @@ struct CommandsAndAliasesSettingsView: View {
     private func appHotKeyMenu(path: String, shortcut: LauncherActionShortcut) -> some View {
         let displayName = AliasDraft.displayName(kind: "app", target: path)
         return SettingsMoreMenu(items: [
-            .action(loc("编辑")) {
+            .action(loc("编辑"), icon: "pencil") {
                 appHotKeyEditor = AppHotKeyDraft(target: path, shortcut: shortcut)
             },
             .divider,
-            .action(loc("删除"), destructive: true) {
+            .action(loc("删除"), icon: "trash", destructive: true) {
                 app.preferences.setApplicationHotKey(nil, forPath: path)
                 app.settingsToast.showSuccess(loc("已删除"))
             }
@@ -574,9 +574,9 @@ struct CommandsAndAliasesSettingsView: View {
 
     private func aliasMenu(_ item: LauncherAlias) -> some View {
         SettingsMoreMenu(items: [
-            .action(loc("编辑")) { editor = AliasDraft(item) },
+            .action(loc("编辑"), icon: "pencil") { editor = AliasDraft(item) },
             .divider,
-            .action(loc("删除"), destructive: true) {
+            .action(loc("删除"), icon: "trash", destructive: true) {
                 app.preferences.aliases.removeAll { $0.id == item.id }
                 app.settingsToast.showSuccess(loc("已删除"))
             }
@@ -1079,7 +1079,7 @@ private struct QuicklinkEditor: View {
                                 emptyButtonTitle: cmdLoc("默认应用…"),
                                 changeButtonTitle: loc("更换…"),
                                 moreMenuItems: applicationDisplayName == nil ? [] : [
-                                    .action(cmdLoc("使用默认应用")) { draft.applicationPath = "" },
+                                    .action(cmdLoc("使用默认应用"), icon: "arrow.uturn.backward") { draft.applicationPath = "" },
                                 ],
                                 onChoose: chooseApplication
                             ) {

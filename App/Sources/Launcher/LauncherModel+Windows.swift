@@ -26,7 +26,14 @@ struct WindowManagementLauncherDomain: LauncherDomainHandler {
     func primaryAction(for result: SearchResult, action: ResultAction, in model: LauncherModel) -> LauncherAction? {
         let shortcut = model.actionPreferences.shortcut(.execute).label
         if result.target.kind == "application-window" {
-            return LauncherAction(title: "切换窗口", icon: "web", shortcut: shortcut, kind: .result(action))
+            let appPath = model.windowApplicationPath(for: result)
+            return LauncherAction(
+                title: "切换窗口",
+                icon: "web",
+                actionIcon: appPath.flatMap { $0.isEmpty ? nil : .applicationBundle(path: $0, fallback: "web") },
+                shortcut: shortcut,
+                kind: .result(action)
+            )
         }
         if result.target.kind == "window-command" {
             return LauncherAction(title: result.title, icon: "layout_4_line", shortcut: shortcut, kind: .result(action))
@@ -35,7 +42,7 @@ struct WindowManagementLauncherDomain: LauncherDomainHandler {
             return LauncherAction(title: L10n.text("恢复场景"), icon: "layout_4_line", shortcut: shortcut, kind: .result(action))
         }
         if result.target.kind == "window-room-capture" {
-            return LauncherAction(title: L10n.text("新建场景"), icon: "layout_4_line", shortcut: shortcut, kind: .result(action))
+            return LauncherAction(title: L10n.text("新建场景"), icon: "plus", shortcut: shortcut, kind: .result(action))
         }
         return nil
     }

@@ -124,7 +124,7 @@ extension LauncherModel {
         if filter == .snippets && results.isEmpty { return SnippetOperation.create.action }
         guard let result = selectedActionResult, let action = result.primaryAction else { return nil }
         if QuitAskyCommand.isResult(result) {
-            return LauncherAction(title: "退出 Asky", icon: "xmark", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
+            return LauncherAction(title: "退出 Asky", icon: "power", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
         }
         for handler in Self.domainHandlers {
             if let primary = handler.primaryAction(for: result, action: action, in: self) {
@@ -132,7 +132,8 @@ extension LauncherModel {
             }
         }
         if ["search-command", "keyword-match"].contains(result.target.kind) {
-            return LauncherAction(title: result.title, icon: "magnifyingglass", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
+            let commandIcon = Self.searchCommandActionIcon(for: result.target.identifier)
+            return LauncherAction(title: result.title, icon: commandIcon, shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
         }
         if result.target.kind == Self.fileSearchKind {
             return LauncherAction(title: "搜索文件", icon: "folder", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
@@ -143,7 +144,33 @@ extension LauncherModel {
         if result.target.kind == Self.bookmarkSearchKind {
             return LauncherAction(title: "搜索书签", icon: "bookmark", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
         }
-        return LauncherAction(action: action, source: result.source, shortcut: actionPreferences.shortcut(.execute).label)
+        return LauncherAction(
+            action: action,
+            source: result.source,
+            targetIdentifier: result.target.identifier,
+            terminalBundleID: terminalApplication.rawValue,
+            shortcut: actionPreferences.shortcut(.execute).label
+        )
+    }
+
+    private static func searchCommandActionIcon(for identifier: String) -> String {
+        switch identifier {
+        case "clipboard": "doc.on.clipboard"
+        case "snippets", "snippet-manage": "note.text"
+        case "snippet-create": "plus"
+        case "windows": "layout_4_line"
+        case "menu-search": "line.2.horizontal"
+        case "system-actions": "bolt"
+        case "quicklinks": "link"
+        case "quicklink-create": "plus"
+        case "calculator-history", "math-history", "unit-history", "currency-history": "equal.square"
+        case "color-picker": "eyedropper"
+        case "files", "file-search": "folder"
+        case "bookmarks", "bookmark-search": "bookmark"
+        case "tabs", "tab-search": "globe"
+        case "shortcuts": "square.stack.3d.up"
+        default: "magnifyingglass"
+        }
     }
 
     var finderLauncherAction: LauncherAction? {
@@ -236,7 +263,7 @@ extension LauncherModel {
         if let answer = selectedCalculationAnswer {
             return [LauncherAction(title: "将答案放入搜索栏", icon: "text.cursor",
                                    shortcut: Self.fillAnswerShortcut.label, kind: .fillAnswer(answer.answer)),
-                    LauncherAction(title: "拷贝计算", icon: "doc.on.clipboard",
+                    LauncherAction(title: "拷贝计算", icon: "copy",
                                    shortcut: Self.copyCalculationShortcut.label, kind: .copyCalculation(answer.expression))]
         }
         if result.target.kind == "calculator-history" {
@@ -246,11 +273,16 @@ extension LauncherModel {
         var actions = result.actions.dropFirst().filter {
             finderLauncherAction == nil || $0 != .revealInFinder
         }.map {
-            LauncherAction(action: $0, source: result.source,
-                           shortcut: $0 == .revealInFinder ? actionPreferences.revealInFinderHotKey.label : nil)
+            LauncherAction(
+                action: $0,
+                source: result.source,
+                targetIdentifier: result.target.identifier,
+                terminalBundleID: terminalApplication.rawValue,
+                shortcut: $0 == .revealInFinder ? actionPreferences.revealInFinderHotKey.label : nil
+            )
         }
         if canEnterSelectedFolder {
-            actions.append(LauncherAction(title: "搜索文件夹", icon: "folder",
+            actions.append(LauncherAction(title: "搜索文件夹", icon: "folder.open",
                                           shortcut: actionPreferences.shortcut(.enterFolder).label, kind: .enterFolder))
         } else if let preview = previewLauncherAction {
             actions.insert(preview, at: 0)
@@ -260,13 +292,13 @@ extension LauncherModel {
                 actions.append(LauncherAction(title: "拷贝", icon: "copy",
                                               shortcut: actionPreferences.shortcut(.copyFile).label, kind: .copyFile, group: .copy))
             }
-            actions.append(LauncherAction(title: "复制路径", icon: "route",
+            actions.append(LauncherAction(title: "复制路径", icon: "directory",
                                           shortcut: actionPreferences.copyPathHotKey.label, kind: .copyPath, group: .copy))
         }
         if [.file, .app].contains(result.source), result.actions.contains(.revealInFinder) {
-            actions.append(LauncherAction(title: "复制文件名", icon: "text",
+            actions.append(LauncherAction(title: "复制文件名", icon: "textbox",
                                           shortcut: actionPreferences.shortcut(.copyName).label, kind: .copyFileName, group: .copy))
-            actions.append(LauncherAction(title: "展示文件信息", icon: "finder",
+            actions.append(LauncherAction(title: "展示文件信息", icon: "info.circle",
                                           shortcut: actionPreferences.shortcut(.fileInfo).label, kind: .showFileInfo, group: .finder))
         }
         let link = result.source == .chromeTab ? result.subtitle : result.target.identifier
@@ -275,7 +307,7 @@ extension LauncherModel {
         }
         if let id = builtInCommandIDs[result.id] {
             actions.append(LauncherAction(title: "编辑快捷指令", icon: "pencil", shortcut: nil, kind: .editCommand(id)))
-            actions.append(LauncherAction(title: "停用", icon: "xmark", shortcut: nil, kind: .disableCommand(id)))
+            actions.append(LauncherAction(title: "停用", icon: "forbid", shortcut: nil, kind: .disableCommand(id)))
         }
         return actions
     }

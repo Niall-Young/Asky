@@ -409,42 +409,51 @@ class RepoRulesTests(unittest.TestCase):
             errs = rules.check_sent_card_invariants(root)
             self.assertEqual(len(errs), 3)
 
-    def test_e16_launcher_menu_requires_the_action_icon(self):
+    def test_e16_all_more_menus_require_launcher_action_icon_view(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            launcher = root / 'App/Sources/LauncherActions.swift'
-            launcher.parent.mkdir(parents=True)
-            for icon, expected in [('Image(mingCute: action.icon, size: 18)', 0),
-                                   ('Image(mingCute: "folder")', 1), ('', 1)]:
-                launcher.write_text(
+            cases = [
+                (
+                    root / 'App/Sources/LauncherActions.swift',
                     'struct LauncherActionsMenu: View {\n'
                     '    var body: some View {\n'
-                    '        HStack { ' + icon + '\n            Text(action.localizedTitle) }\n'
+                    '        HStack { ICON\n            Text(action.localizedTitle) }\n'
                     '    }\n'
                     '}\n',
+                ),
+                (
+                    root / 'App/Sources/ClipboardWindow.swift',
+                    'struct ClipboardActionsMenu: View {\n'
+                    '    var body: some View {\n'
+                    '        HStack { ICON\n            Text("Copy") }\n'
+                    '    }\n'
+                    '}\n',
+                ),
+                (
+                    root / 'App/Sources/ContentPreviewWindow.swift',
+                    'struct PreviewActionBar: View {\n'
+                    '    private var menu: some View {\n'
+                    '        HStack(spacing: 8) {\n'
+                    '            ICON\n'
+                    '            Text("Copy")\n'
+                    '        }\n'
+                    '    }\n'
+                    '}\n',
+                ),
+            ]
+            for path, template in cases:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(
+                    template.replace('ICON', 'LauncherActionIconView(icon: .mingCute("copy"), size: 18)'),
                     encoding='utf-8',
                 )
-                self.assertEqual(len(rules.check_more_actions_menu_invariants(root)), expected)
+            self.assertEqual(len(rules.check_more_actions_menu_invariants(root)), 0)
 
-    def test_e16_more_actions_menu_rejects_leading_icons(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            preview = root / 'App/Sources/ContentPreviewWindow.swift'
-            preview.parent.mkdir(parents=True)
-            preview.write_text(
-                'struct PreviewActionBar: View {\n'
-                '    private var menu: some View {\n'
-                '        HStack(spacing: 10) {\n'
-                '            Image(mingCute: "doc", size: 16)\n'
-                '            Text("Copy")\n'
-                '        }\n'
-                '    }\n'
-                '}\n',
-                encoding='utf-8',
-            )
+            for path, template in cases:
+                path.write_text(template.replace('ICON', ''), encoding='utf-8')
             errs = rules.check_more_actions_menu_invariants(root)
-            self.assertEqual(len(errs), 1)
-            self.assertIn('[E16]', errs[0])
+            self.assertEqual(len(errs), 3)
+            self.assertTrue(all('[E16]' in err for err in errs))
 
     def test_e17_shortcut_coordination_catches_unhandled_case_and_unchecked_sync(self):
         with tempfile.TemporaryDirectory() as tmp:

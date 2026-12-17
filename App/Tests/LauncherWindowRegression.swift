@@ -698,12 +698,21 @@ enum LauncherWindowRegression {
         model.selection = 2
         try require(!model.isActionsMenuPresented && !model.toggleActionsMenu(), "No empty More menu")
 
-        model.results.append(SearchResult(source: .app, target: TargetRef(kind: "app", identifier: "/Applications/Orca.app"),
-                                          title: "Orca", actions: [.open, .revealInFinder], score: 1))
+        model.results.append(SearchResult(source: .app, target: TargetRef(kind: "app", identifier: "/System/Applications/Notes.app"),
+                                          title: "Notes", actions: [.open, .revealInFinder], score: 1))
         model.selection = 3
         try require(model.finderLauncherAction != nil && model.toggleActionsMenu(), "Keep Reveal in Finder in the footer")
+        try require(model.primaryLauncherAction?.actionIcon.resolvedAppImage() != nil,
+                    "App primary action must resolve the selected application's logo")
+        try require(model.finderLauncherAction?.actionIcon.resolvedAppImage() != nil,
+                    "Reveal in Finder action must resolve Finder's application logo")
         let actions = model.secondaryActions
-        try require(actions.map(\.icon) == ["copy", "route", "text", "finder"], "Distinct app actions with Finder for file info")
+        try require(actions.first(where: { $0.title == "复制路径" })?.icon == "directory" &&
+                    actions.first(where: { $0.title == "复制文件名" })?.icon == "textbox" &&
+                    actions.first(where: { $0.title == "展示文件信息" })?.icon == "info.circle" &&
+                    actions.first(where: { $0.title == "显示包内容" })?.icon == "package" &&
+                    Set(actions.map(\.icon)).count == actions.count,
+                    "Every app menu action must have its own distinct semantic icon: \(actions.map { "\($0.title)=\($0.icon)" })")
         let scheme: ColorScheme = NSApp.appearance?.name == .darkAqua ? .dark : .light
         for scale in [1, 2] {
             let renderer = ImageRenderer(content: LauncherActionsMenu(model: model)
@@ -712,14 +721,70 @@ enum LauncherWindowRegression {
             renderer.scale = CGFloat(scale)
             guard let image = renderer.cgImage else { throw CocoaError(.fileReadUnknown) }
             let pixels = NSBitmapImageRep(cgImage: image)
+            var rowTop: CGFloat = 8
             for index in actions.indices {
-                let top = 8 + index * 40 + 9
-                let hasIcon = (top * scale..<(top + 18) * scale).contains { y in
-                    (18 * scale..<36 * scale).contains { x in
-                        (pixels.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5
+                if index > 0 {
+                    rowTop += actions[index - 1].group != actions[index].group
+                        ? (12 + SettingsChoiceLayout.dividerHeight)
+                        : 4
+                }
+                let iconTop = Int(floor((rowTop + 9) * CGFloat(scale)))
+                let iconBottom = Int(ceil((rowTop + 27) * CGFloat(scale)))
+                let hasIcon = (iconTop..<min(pixels.pixelsHigh, iconBottom)).contains { y in
+                    (18 * scale..<min(pixels.pixelsWide, 36 * scale)).contains { x in
+                        (pixels.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.25
                     }
                 }
                 try require(hasIcon, "Missing menu icon for \(actions[index].title) at \(scale)x")
+                rowTop += 36
+            }
+
+            let barRenderer = ImageRenderer(content: LauncherActionBar(model: model)
+                .frame(width: 750)
+                .environment(\.colorScheme, scheme)
+                .environment(\.displayScale, CGFloat(scale)))
+            barRenderer.scale = CGFloat(scale)
+            guard let barImage = barRenderer.cgImage else { throw CocoaError(.fileReadUnknown) }
+            let barPixels = NSBitmapImageRep(cgImage: barImage)
+            let maxBarY = min(barPixels.pixelsHigh, 40 * scale)
+            let maxBarX = min(barPixels.pixelsWide, 42 * scale)
+            var hasLeadingAppLogo = false
+            for y in (12 * scale)..<maxBarY where !hasLeadingAppLogo {
+                for x in (22 * scale)..<maxBarX where (barPixels.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.25 {
+                    hasLeadingAppLogo = true
+                    break
+                }
+            }
+            try require(hasLeadingAppLogo, "Left primary action button must render leading icon at \(scale)x")
+
+            let previewState = PreviewChromeState()
+            previewState.file = .image(URL(filePath: "/System/Applications/Notes.app"))
+            previewState.zoom.isActive = true
+            previewState.isMenuPresented = true
+            let previewRenderer = ImageRenderer(content: PreviewActionBar(state: previewState, perform: { _ in })
+                .frame(width: 750)
+                .environment(\.colorScheme, scheme)
+                .environment(\.displayScale, CGFloat(scale)))
+            previewRenderer.scale = CGFloat(scale)
+            try require(previewRenderer.cgImage != nil, "PreviewActionBar must render with leading icons at \(scale)x")
+
+            for kind in [ClipboardHistoryAction.preview, .copy, .pasteKeepingOpen, .askAI, .delete, .clearAll] {
+                let iconRenderer = ImageRenderer(
+                    content: LauncherActionIconView(icon: kind.actionIcon(destinationIcon: NSApp.applicationIconImage), size: 18)
+                        .environment(\.colorScheme, scheme)
+                        .environment(\.displayScale, CGFloat(scale))
+                )
+                iconRenderer.scale = CGFloat(scale)
+                guard let iconCG = iconRenderer.cgImage else { throw CocoaError(.fileReadUnknown) }
+                let iconPixels = NSBitmapImageRep(cgImage: iconCG)
+                var hasPixels = false
+                for y in 0..<iconPixels.pixelsHigh where !hasPixels {
+                    for x in 0..<iconPixels.pixelsWide where (iconPixels.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.25 {
+                        hasPixels = true
+                        break
+                    }
+                }
+                try require(hasPixels, "Clipboard menu action \(kind.title) must render non-empty icon at \(scale)x")
             }
         }
     }

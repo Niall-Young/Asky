@@ -216,8 +216,8 @@ struct PanelShortcutRow: View {
                 .frame(width: SettingsMetrics.hotkeyRecorderWidth, height: SettingsMetrics.controlHeight)
                 if showsCommand {
                     SettingsMoreMenu(items: [
-                        .action(L10n.text("恢复默认指令")) { resetRequest += 1 },
-                        .action(L10n.text("清除快捷键", table: .windowManagement), disabled: panel.hotKey(in: app.preferences) == nil) {
+                        .action(L10n.text("恢复默认指令"), icon: "arrow.uturn.backward") { resetRequest += 1 },
+                        .action(L10n.text("清除快捷键", table: .windowManagement), icon: "xmark", disabled: panel.hotKey(in: app.preferences) == nil) {
                             coordinator.clearPanelHotKey(panel)
                         }
                     ])

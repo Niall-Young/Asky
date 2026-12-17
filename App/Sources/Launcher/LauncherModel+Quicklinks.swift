@@ -16,26 +16,51 @@ struct QuicklinksLauncherDomain: LauncherDomainHandler {
         return true
     }
 
+    private func openActionIcon(for item: Quicklink) -> LauncherActionIcon {
+        if let appPath = item.normalizedApplicationPath {
+            return .applicationBundle(path: appPath, fallback: "arrow.up.right")
+        }
+        if let resolved = try? item.resolve().get() {
+            switch item.targetKind {
+            case .localPath:
+                return .defaultAppForFile(path: resolved.displayTarget, fallback: "arrow.up.right")
+            case .web, .deeplink, .none:
+                return .defaultAppForURL(resolved.url, fallback: "arrow.up.right")
+            }
+        }
+        return .mingCute("arrow.up.right")
+    }
+
     func primaryAction(for result: SearchResult, action: ResultAction, in model: LauncherModel) -> LauncherAction? {
         guard LauncherModel.isQuicklinkKind(result.target.kind), let item = model.quicklink(for: result) else { return nil }
         if result.target.kind != "quicklink-expanded", item.supportsQuery {
             return LauncherAction(title: item.name, icon: "magnifyingglass", shortcut: model.actionPreferences.shortcut(.execute).label, kind: .openQuicklink(item.id))
         }
-        return LauncherAction(title: "打开", icon: "arrow.up.right", shortcut: model.actionPreferences.shortcut(.execute).label, kind: .openQuicklink(item.id))
+        return LauncherAction(
+            title: "打开",
+            icon: "arrow.up.right",
+            actionIcon: openActionIcon(for: item),
+            shortcut: model.actionPreferences.shortcut(.execute).label,
+            kind: .openQuicklink(item.id)
+        )
     }
 
     func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {
         guard LauncherModel.isQuicklinkKind(result.target.kind), let item = model.quicklink(for: result) else { return nil }
+        let openIcon: LauncherActionIcon = (result.target.kind != "quicklink-expanded" && item.supportsQuery)
+            ? .mingCute("magnifyingglass")
+            : openActionIcon(for: item)
         var actions = [
             LauncherAction(
                 title: "打开",
                 icon: "arrow.up.right",
+                actionIcon: openIcon,
                 shortcut: model.actionPreferences.shortcut(.execute).label,
                 kind: .openQuicklink(item.id)
             ),
             LauncherAction(
                 title: item.targetKind == .localPath ? "复制展开后的路径" : "复制展开后的链接",
-                icon: "doc.on.clipboard",
+                icon: item.targetKind == .localPath ? "directory" : "link",
                 shortcut: nil,
                 kind: .copyQuicklinkTarget(item.id)
             ),
@@ -43,7 +68,8 @@ struct QuicklinksLauncherDomain: LauncherDomainHandler {
         if item.targetKind == .localPath, (!item.supportsQuery || result.target.kind == "quicklink-expanded") {
             actions.append(LauncherAction(
                 title: "在访达中显示",
-                icon: "finder",
+                icon: "folder",
+                actionIcon: .application(bundleID: "com.apple.finder", fallback: "folder"),
                 shortcut: model.actionPreferences.revealInFinderHotKey.label,
                 kind: .revealQuicklinkInFinder(item.id)
             ))

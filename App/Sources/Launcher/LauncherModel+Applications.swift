@@ -46,6 +46,18 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
         return result.target.kind == "launcher-alias" && result.primaryAction == .open
     }
 
+    func primaryAction(for result: SearchResult, action: ResultAction, in model: LauncherModel) -> LauncherAction? {
+        guard Self.isApplicationResult(result), action == .open else { return nil }
+        let path = result.target.identifier
+        return LauncherAction(
+            title: "打开应用",
+            icon: "arrow.up.right",
+            actionIcon: path.isEmpty ? nil : .applicationBundle(path: path, fallback: "arrow.up.right"),
+            shortcut: model.actionPreferences.shortcut(.execute).label,
+            kind: .result(action)
+        )
+    }
+
     func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {
         guard Self.isApplicationResult(result) else { return nil }
         _ = model.applicationStateRevision
@@ -69,7 +81,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
             ))
             actions.append(LauncherAction(
                 title: "复制路径",
-                icon: MingCute.resolvedSymbol("directory", fallback: MingCute.resolvedSymbol("route", fallback: "folder")),
+                icon: "directory",
                 shortcut: model.actionPreferences.copyPathHotKey.label,
                 kind: .copyPath,
                 group: .copy,
@@ -77,7 +89,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
             ))
             actions.append(LauncherAction(
                 title: "复制文件名",
-                icon: MingCute.resolvedSymbol("textbox", fallback: MingCute.resolvedSymbol("text", fallback: "doc.text")),
+                icon: "textbox",
                 shortcut: model.actionPreferences.shortcut(.copyName).label,
                 kind: .copyFileName,
                 group: .copy,
@@ -87,7 +99,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
         if let bundleID {
             actions.append(LauncherAction(
                 title: "复制 Bundle ID",
-                icon: MingCute.resolvedSymbol("tag", fallback: "doc.on.clipboard"),
+                icon: "hashtag",
                 shortcut: Self.copyBundleIDShortcut.label,
                 kind: .copyBundleID(bundleID),
                 group: .copy,
@@ -107,7 +119,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
             ))
             actions.append(LauncherAction(
                 title: "显示包内容",
-                icon: MingCute.resolvedSymbol("package", fallback: "folder"),
+                icon: "package",
                 shortcut: Self.showPackageContentsShortcut.label,
                 kind: .showPackageContents,
                 group: .finder,
@@ -119,7 +131,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
         let hasAlias = model.app.preferences.hasApplicationAlias(forPath: path)
         actions.append(LauncherAction(
             title: hasAlias ? "编辑应用别名" : "设置应用别名",
-            icon: "text.cursor",
+            icon: "tag",
             shortcut: Self.configureAliasShortcut.label,
             kind: .configureAppAlias(path),
             group: .configure,
@@ -155,7 +167,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
             ))
             actions.append(LauncherAction(
                 title: "强制退出应用",
-                icon: MingCute.resolvedSymbol("octagon.exclamationmark", fallback: "xmark"),
+                icon: "octagon.exclamationmark",
                 shortcut: Self.forceQuitShortcut.label,
                 kind: .forceQuitApplication(path),
                 group: .process,
@@ -173,7 +185,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
         if !isSelf {
             actions.append(LauncherAction(
                 title: "在搜索中隐藏",
-                icon: MingCute.resolvedSymbol("forbid", fallback: "eye.slash"),
+                icon: "forbid",
                 shortcut: Self.hideFromSearchShortcut.label,
                 kind: .hideApplicationFromSearch(path),
                 group: .process,

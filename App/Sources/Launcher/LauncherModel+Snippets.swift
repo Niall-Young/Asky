@@ -44,7 +44,7 @@ enum SnippetOperation: CaseIterable {
 
     var action: LauncherAction {
         let (title, icon): (String, String) = switch self {
-        case .copy: ("仅复制展开文本", "doc.on.clipboard")
+        case .copy: ("仅复制展开文本", "copy")
         case .edit: ("编辑片段", "pencil")
         case .create: ("新建片段", "plus")
         case .delete: ("删除片段", "trash")
@@ -73,8 +73,15 @@ struct SnippetsLauncherDomain: LauncherDomainHandler {
         guard model.app.systemPlugins.active(.snippets) else { return nil }
         let shortcut = model.actionPreferences.shortcut(.execute).label
         guard result.target.kind == "snippet" else { return nil }
-        return LauncherAction(title: model.snippetPasteTarget.canPaste ? "粘贴片段" : "复制片段",
-                              icon: "doc.on.clipboard", shortcut: shortcut, kind: .result(action))
+        let canPaste = model.snippetPasteTarget.canPaste
+        let icon = canPaste ? "paste" : "copy"
+        let actionIcon: LauncherActionIcon = if canPaste, let appIcon = model.snippetPasteTarget.destination?.icon {
+            .appImage(appIcon, fallback: "paste")
+        } else {
+            .mingCute(icon)
+        }
+        return LauncherAction(title: canPaste ? "粘贴片段" : "复制片段",
+                              icon: icon, actionIcon: actionIcon, shortcut: shortcut, kind: .result(action))
     }
 
     func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {

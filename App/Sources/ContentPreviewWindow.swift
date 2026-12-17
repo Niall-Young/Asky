@@ -774,9 +774,12 @@ struct PreviewActionBar: View {
 
     private func expandButton(shortcut: String?) -> some View {
         Button { perform(.previewExpand) } label: {
-            LauncherActionLabel(title: state.isExpanded ? "还原窗口" : "全屏",
-                                shortcut: shortcut,
-                                tableName: state.isExpanded ? "Localizable" : "WindowManagement")
+            LauncherActionLabel(
+                title: state.isExpanded ? "还原窗口" : "全屏",
+                shortcut: shortcut,
+                tableName: state.isExpanded ? "Localizable" : "WindowManagement",
+                actionIcon: .mingCute(state.isExpanded ? "fullscreen.exit" : "arrow.up.left.and.arrow.down.right")
+            )
         }
         .buttonStyle(LauncherActionButtonStyle())
         .focusable(false)
@@ -826,11 +829,13 @@ struct PreviewActionBar: View {
         VStack(spacing: 4) {
             ForEach(Array(state.menuActions.enumerated()), id: \.element) { index, action in
                 Button { perform(action) } label: {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        LauncherActionIconView(icon: actionIcon(for: action), size: 18)
                         Text(label(for: action))
                             .lineLimit(1)
                         Spacer(minLength: 8)
                         LauncherActionKeyCap(value: state.shortcut(action).label)
+                            .fixedSize()
                     }
                     .font(.system(size: 13))
                     .padding(.horizontal, 10)
@@ -850,6 +855,26 @@ struct PreviewActionBar: View {
         .frame(width: LauncherLayout.actionsMenuWidth)
         .foregroundStyle(ThemeColor.kText)
         .accessibilityIdentifier("content-preview-actions-menu")
+    }
+
+    private func actionIcon(for action: LocalShortcutAction) -> LauncherActionIcon {
+        switch action {
+        case .previewSave:
+            return .mingCute("arrow.down.to.line")
+        case .previewOpen:
+            if let url = state.file?.url {
+                return .defaultAppForFile(path: url.path, fallback: "arrow.up.right")
+            }
+            return .mingCute("arrow.up.right")
+        case .previewCopy:
+            return .mingCute(state.copiedFeedback ? "checkmark" : "copy")
+        case .previewSource:
+            return .mingCute(state.showingHTMLSource ? "globe" : "chevron.left.forwardslash.chevron.right")
+        case .previewZoomReset:
+            return .mingCute("arrow.clockwise")
+        default:
+            return .mingCute("arrow.up.right")
+        }
     }
 
     private func label(for action: LocalShortcutAction) -> String {

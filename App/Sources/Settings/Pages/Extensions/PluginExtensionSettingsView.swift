@@ -453,26 +453,29 @@ struct PluginExtensionSettingsView: View {
     private func pluginMenu(_ plugin: InstalledPlugin, availableUpdate: PluginRelease?) -> some View {
         var items: [SettingsMoreMenuItem] = []
         if !(plugin.manifest.configuration ?? []).isEmpty {
-            items.append(.action(label("配置")) { editing = plugin })
+            items.append(.action(label("配置"), icon: "gearshape") { editing = plugin })
         }
         let updateTitle = availableUpdate.map { String(format: pluginLabel("更新到 v%@"), $0.version) } ?? label("更新")
-        items.append(.action(updateTitle) { updatePlugin(plugin, targetRelease: availableUpdate) })
+        items.append(.action(updateTitle, icon: "arrow.clockwise") { updatePlugin(plugin, targetRelease: availableUpdate) })
         if let releaseURL = availableUpdate?.pageURL ?? plugin.releasePageURL {
-            items.append(.action(label("查看发布说明")) { _ = ToolService.openLauncherURL(releaseURL) })
+            items.append(.action(label("查看发布说明"), icon: "doc.text") { _ = ToolService.openLauncherURL(releaseURL) })
         }
-        items.append(.action(label("回退"), disabled: plugin.previousCommit == nil) {
+        items.append(.action(label("回退"), icon: "arrow.uturn.backward", disabled: plugin.previousCommit == nil) {
             perform("回退插件", completion: "插件已回退", refreshUpdateID: plugin.id) { try await manager.rollback(plugin.id) }
         })
         if plugin.isLocal {
             let folder = URL(filePath: plugin.repository)
-            items.append(.action(label("在访达中显示"), disabled: !FileManager.default.fileExists(atPath: folder.path)) {
+            items.append(.action(label("在访达中显示"),
+                                 actionIcon: .application(bundleID: "com.apple.finder", fallback: "folder"),
+                                 disabled: !FileManager.default.fileExists(atPath: folder.path)) {
                 ToolService.revealInFinder(folder)
             })
         } else if let url = URL(string: plugin.repository) {
-            items.append(.action(label("在 GitHub 查看项目")) { _ = ToolService.openLauncherURL(url) })
+            items.append(.action(label("在 GitHub 查看项目"),
+                                 actionIcon: .defaultAppForURL(url, fallback: "globe")) { _ = ToolService.openLauncherURL(url) })
         }
         items.append(.divider)
-        items.append(.action(label("卸载"), destructive: true) {
+        items.append(.action(label("卸载"), icon: "trash", destructive: true) {
             perform("卸载插件", completion: "插件已卸载", clearUpdateID: plugin.id) { try await manager.uninstall(plugin.id) }
         })
         return SettingsMoreMenu(items: items)

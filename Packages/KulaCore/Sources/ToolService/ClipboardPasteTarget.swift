@@ -35,11 +35,15 @@ public struct ClipboardPasteTarget {
     }
 
     /// The recipient captured before the launcher took keyboard focus.
-    public var destinationName: String? {
+    public var destination: (name: String, icon: NSImage?)? {
         guard canPaste, let app = isLocal ? NSRunningApplication.current : application,
               let name = app.localizedName?.trimmingCharacters(in: .whitespacesAndNewlines),
               !name.isEmpty else { return nil }
-        return name
+        return (name, app.icon)
+    }
+
+    public var destinationName: String? {
+        destination?.name
     }
 
     private var localInputIsAvailable: Bool {

@@ -252,15 +252,16 @@ struct AgentSettingsView: View {
 
     private func generatedFilesDirectoryMenuItems(for folderURL: URL) -> [SettingsMoreMenuItem] {
         var items: [SettingsMoreMenuItem] = [
-            .action(NSLocalizedString("更换…", comment: "")) {
+            .action(NSLocalizedString("更换…", comment: ""), icon: "folder.open") {
                 chooseGeneratedFilesDirectory(initial: folderURL)
             },
-            .action(NSLocalizedString("在访达中打开目录", comment: "")) {
+            .action(NSLocalizedString("在访达中打开目录", comment: ""),
+                    actionIcon: .application(bundleID: "com.apple.finder", fallback: "folder")) {
                 GeneratedFileService.openOutputDirectory(folderURL)
             }
         ]
         if app.settings.hasCustomGeneratedFilesDirectory {
-            items.append(.action(NSLocalizedString("恢复默认", comment: "")) {
+            items.append(.action(NSLocalizedString("恢复默认", comment: ""), icon: "arrow.uturn.backward") {
                 app.settings.generatedFilesDirectory = nil
                 app.settingsToast.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
             })

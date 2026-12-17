@@ -1,7 +1,7 @@
 ---
-description: Use when adding or changing a “更多” (More) actions menu.
+description: Use when adding or changing action bar buttons or a “更多” (More) actions menu.
 ---
 
-In the launcher's expanded More menu, show each action's monochrome MingCute icon before its title. Use the local Finder glyph for Finder actions. Keep the collapsed buttons text-only.
+Lead every More menu row (Launcher, Clipboard, Content Preview, and Settings) and every left or direct footer action button with its action icon (`LauncherActionIconView`). Keep the collapsed “更多” trigger button text-and-shortcut only, and keep shortcuts right-aligned in menus.
 
-In other More menus, start each row with the action title and omit leading icons and their reserved space. Keep shortcuts right-aligned throughout.
+When an action targets a specific application (such as pasting into a captured app, opening an app or file/URL in its handler app, or revealing in Finder), show that application's logo; otherwise use a distinct monochrome MingCute glyph.

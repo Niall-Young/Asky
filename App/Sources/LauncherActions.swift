@@ -1,7 +1,129 @@
+import AppKit
 import SwiftUI
 import Contracts
 import Theme
 import ToolService
+
+enum LauncherActionIcon: Equatable {
+    case mingCute(String)
+    case appImage(NSImage, fallback: String)
+    case application(bundleID: String, fallback: String)
+    case applicationBundle(path: String, fallback: String)
+    case defaultAppForFile(path: String, fallback: String)
+    case defaultAppForURL(URL, fallback: String)
+
+    var fallbackSymbol: String {
+        switch self {
+        case .mingCute(let symbol),
+             .appImage(_, let symbol),
+             .application(_, let symbol),
+             .applicationBundle(_, let symbol),
+             .defaultAppForFile(_, let symbol),
+             .defaultAppForURL(_, let symbol):
+            return symbol
+        }
+    }
+
+    @MainActor
+    func resolvedAppImage() -> NSImage? {
+        switch self {
+        case .mingCute:
+            return nil
+        case .appImage(let image, _):
+            return LauncherActionAppIconCache.rasterized(image)
+        case .application(let bundleID, _):
+            return LauncherActionAppIconCache.icon(forBundleIdentifier: bundleID)
+        case .applicationBundle(let path, _):
+            return LauncherActionAppIconCache.icon(forApplicationPath: path)
+        case .defaultAppForFile(let path, _):
+            return LauncherActionAppIconCache.defaultAppIcon(forFilePath: path)
+        case .defaultAppForURL(let url, _):
+            return LauncherActionAppIconCache.defaultAppIcon(for: url)
+        }
+    }
+}
+
+@MainActor
+enum LauncherActionAppIconCache {
+    private static let cache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 96
+        return cache
+    }()
+
+    static func rasterized(_ image: NSImage) -> NSImage {
+        let key = "img:\(ObjectIdentifier(image).hashValue)" as NSString
+        if let cached = cache.object(forKey: key) { return cached }
+        let bitmap = ToolService.rasterizedIcon(image, pixelSize: 64)
+        cache.setObject(bitmap, forKey: key)
+        return bitmap
+    }
+
+    static func icon(forApplicationPath path: String) -> NSImage? {
+        guard !path.isEmpty else { return nil }
+        let key = "path:\(path)" as NSString
+        if let cached = cache.object(forKey: key) { return cached }
+        guard FileManager.default.fileExists(atPath: path) else { return nil }
+        let bitmap = ToolService.rasterizedIcon(NSWorkspace.shared.icon(forFile: path), pixelSize: 64)
+        cache.setObject(bitmap, forKey: key)
+        return bitmap
+    }
+
+    static func icon(forBundleIdentifier bundleID: String) -> NSImage? {
+        let key = "bundle:\(bundleID)" as NSString
+        if let cached = cache.object(forKey: key) { return cached }
+        let resolvedPath = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)?.path
+            ?? (bundleID == "com.apple.finder" ? "/System/Library/CoreServices/Finder.app" : nil)
+        guard let path = resolvedPath, let bitmap = icon(forApplicationPath: path) else { return nil }
+        cache.setObject(bitmap, forKey: key)
+        return bitmap
+    }
+
+    static func defaultAppIcon(forFilePath filePath: String) -> NSImage? {
+        guard !filePath.isEmpty, FileManager.default.fileExists(atPath: filePath) else { return nil }
+        let url = URL(fileURLWithPath: filePath)
+        let ext = url.pathExtension.lowercased()
+        var isDir: ObjCBool = false
+        _ = FileManager.default.fileExists(atPath: filePath, isDirectory: &isDir)
+        let cacheKey = (isDir.boolValue && !filePath.hasSuffix(".app")
+            ? "default:dir"
+            : (!ext.isEmpty ? "default:ext:\(ext)" : "default:file:\(filePath)")) as NSString
+        if let cached = cache.object(forKey: cacheKey) { return cached }
+        guard let appURL = NSWorkspace.shared.urlForApplication(toOpen: url),
+              let bitmap = icon(forApplicationPath: appURL.path) else { return nil }
+        cache.setObject(bitmap, forKey: cacheKey)
+        return bitmap
+    }
+
+    static func defaultAppIcon(for url: URL) -> NSImage? {
+        let scheme = (url.scheme ?? "").lowercased()
+        let cacheKey = (!scheme.isEmpty ? "url:\(scheme)" : "url:\(url.absoluteString)") as NSString
+        if let cached = cache.object(forKey: cacheKey) { return cached }
+        guard let appURL = NSWorkspace.shared.urlForApplication(toOpen: url),
+              let bitmap = icon(forApplicationPath: appURL.path) else { return nil }
+        cache.setObject(bitmap, forKey: cacheKey)
+        return bitmap
+    }
+}
+
+struct LauncherActionIconView: View {
+    let icon: LauncherActionIcon
+    var size: CGFloat = 16
+
+    var body: some View {
+        if let nsImage = icon.resolvedAppImage() {
+            Image(nsImage: nsImage)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        } else {
+            Image(mingCute: icon.fallbackSymbol, size: size)
+                .accessibilityHidden(true)
+        }
+    }
+}
 
 enum LauncherActionGroup: Hashable, Sendable {
     case primary
@@ -39,6 +161,7 @@ struct LauncherAction {
     var isNegative: Bool { Self.isNegativeKind(kind) }
     let title: String
     let icon: String
+    let actionIcon: LauncherActionIcon
     let shortcut: String?
     let kind: Kind
     let localizationTable: AppStringsTable
@@ -48,6 +171,7 @@ struct LauncherAction {
     init(
         title: String,
         icon: String,
+        actionIcon: LauncherActionIcon? = nil,
         shortcut: String?,
         kind: Kind,
         table: AppStringsTable = .launcher,
@@ -56,6 +180,7 @@ struct LauncherAction {
     ) {
         self.title = title
         self.icon = icon
+        self.actionIcon = actionIcon ?? .mingCute(icon)
         self.shortcut = shortcut
         self.kind = kind
         self.localizationTable = table
@@ -78,18 +203,54 @@ struct LauncherAction {
         }
     }
 
-    init(action: ResultAction, source: SearchSource, shortcut: String? = nil, group: LauncherActionGroup? = nil) {
-        let presentation: (String, String) = switch action {
-        case .open: (source == .app ? "打开应用" : source == .clipboard ? "复制" : "打开", "arrow.up.right")
-        case .revealInFinder: ("在访达中显示", "finder")
-        case .switchTo: ("切换标签页", "globe")
-        case .copy: ("复制结果", "doc.on.clipboard")
-        case .openURL: ("打开链接", "link")
-        case .runTerminal: ("运行命令", "terminal")
-        case .runShortcut: ("运行快捷指令", "square.stack.3d.up")
-        case .askAI: ("询问 AI", "sparkles")
+    init(
+        action: ResultAction,
+        source: SearchSource,
+        targetIdentifier: String? = nil,
+        terminalBundleID: String? = nil,
+        shortcut: String? = nil,
+        group: LauncherActionGroup? = nil
+    ) {
+        let presentation: (String, String, LauncherActionIcon?) = switch action {
+        case .open:
+            switch source {
+            case .app:
+                ("打开应用", "arrow.up.right",
+                 targetIdentifier.flatMap { $0.isEmpty ? nil : .applicationBundle(path: $0, fallback: "arrow.up.right") })
+            case .clipboard:
+                ("复制", "copy", nil)
+            case .file:
+                ("打开", "arrow.up.right",
+                 targetIdentifier.flatMap { $0.isEmpty ? nil : .defaultAppForFile(path: $0, fallback: "arrow.up.right") })
+            default:
+                ("打开", "arrow.up.right", nil)
+            }
+        case .revealInFinder:
+            ("在访达中显示", "folder", .application(bundleID: "com.apple.finder", fallback: "folder"))
+        case .switchTo:
+            ("切换标签页", "globe",
+             source == .chromeTab ? .application(bundleID: "com.google.Chrome", fallback: "globe") : nil)
+        case .copy:
+            ("复制结果", "copy", nil)
+        case .openURL(let url):
+            ("打开链接", "link", .defaultAppForURL(url, fallback: "link"))
+        case .runTerminal:
+            ("运行命令", "terminal",
+             terminalBundleID.map { .application(bundleID: $0, fallback: "terminal") })
+        case .runShortcut:
+            ("运行快捷指令", "square.stack.3d.up",
+             .application(bundleID: "com.apple.shortcuts", fallback: "square.stack.3d.up"))
+        case .askAI:
+            ("询问 AI", "sparkles", nil)
         }
-        self.init(title: presentation.0, icon: presentation.1, shortcut: shortcut, kind: .result(action), group: group)
+        self.init(
+            title: presentation.0,
+            icon: presentation.1,
+            actionIcon: presentation.2,
+            shortcut: shortcut,
+            kind: .result(action),
+            group: group
+        )
     }
 }
 
@@ -124,7 +285,8 @@ struct LauncherActionBar: View {
     private func actionButton(_ action: LauncherAction) -> some View {
         Button { model.performLauncherAction(action) } label: {
             LauncherActionLabel(title: action.title, shortcut: action.shortcut,
-                                tableName: action.localizationTable.rawValue, isNegative: action.isNegative)
+                                tableName: action.localizationTable.rawValue, isNegative: action.isNegative,
+                                actionIcon: action.actionIcon)
         }
         .buttonStyle(LauncherActionButtonStyle())
     }
@@ -136,6 +298,7 @@ struct LauncherActionLabel: View {
     var tableName = "Launcher"
     var isNegative = false
     var titleArgument: String?
+    var actionIcon: LauncherActionIcon?
 
     var localizedTitle: String {
         let format = NSLocalizedString(title, tableName: tableName, comment: "Launcher action")
@@ -143,13 +306,16 @@ struct LauncherActionLabel: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 7) {
+            if let actionIcon {
+                LauncherActionIconView(icon: actionIcon, size: 16)
+            }
             Text(localizedTitle).lineLimit(1)
             if let shortcut { LauncherActionKeyCap(value: shortcut) }
         }
         .font(.system(size: 12, weight: .medium))
         .foregroundStyle(isNegative ? ThemeColor.kTextNegative : ThemeColor.kText)
-        .padding(.leading, 12)
+        .padding(.leading, actionIcon == nil ? 12 : 10)
         .padding(.trailing, shortcut == nil ? 12 : 7)
         .frame(height: 32)
         .contentShape(Capsule())
@@ -310,8 +476,7 @@ struct LauncherActionsMenu: View {
                     }
                     Button { model.performLauncherAction(action) } label: {
                         HStack(spacing: 8) {
-                            Image(mingCute: action.icon, size: 18)
-                                .accessibilityHidden(true)
+                            LauncherActionIconView(icon: action.actionIcon, size: 18)
                             Text(action.localizedTitle).lineLimit(1)
                             Spacer(minLength: 0)
                             if let shortcut = action.shortcut { LauncherActionKeyCap(value: shortcut).fixedSize() }

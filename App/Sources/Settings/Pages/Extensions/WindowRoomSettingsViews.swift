@@ -195,12 +195,12 @@ private struct WindowRoomSettingsRow: View {
                     .disabled(!enabled || room.items.isEmpty)
 
                 SettingsMoreMenu(items: [
-                    .action(L10n.text("编辑"), onEdit),
-                    .action(L10n.text("清除快捷键", table: .windowManagement), disabled: room.hotKey == nil) {
+                    .action(L10n.text("编辑"), icon: "pencil", onEdit),
+                    .action(L10n.text("清除快捷键", table: .windowManagement), icon: "xmark", disabled: room.hotKey == nil) {
                         app.shortcutCoordinator.clearWindowRoomHotKey(room.id)
                     },
                     .divider,
-                    .action(NSLocalizedString("删除场景", comment: ""), destructive: true, onDelete),
+                    .action(NSLocalizedString("删除场景", comment: ""), icon: "trash", destructive: true, onDelete),
                 ])
                 .settingsTrailingIcon()
                 .accessibilityLabel(L10n.text("更多操作") + " " + room.name)

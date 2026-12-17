@@ -27,9 +27,11 @@ struct MenuSearchLauncherDomain: LauncherDomainHandler {
             )
         }
         if result.target.kind == "application-menu-item" {
+            let appPath = model.menuSearchApplicationPath
             return LauncherAction(
                 title: "执行菜单项",
                 icon: "line.2.horizontal",
+                actionIcon: appPath.flatMap { $0.isEmpty ? nil : .applicationBundle(path: $0, fallback: "line.2.horizontal") },
                 shortcut: shortcut,
                 kind: .result(action)
             )

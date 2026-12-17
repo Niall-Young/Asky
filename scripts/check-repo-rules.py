@@ -795,9 +795,9 @@ def check_sent_card_invariants(root: Path) -> list[str]:
 
 
 def check_more_actions_menu_invariants(root: Path) -> list[str]:
-    """Rule E16: Only the expanded launcher More menu leads with an action icon.
+    """Rule E16: Every More actions menu row and footer action label renders LauncherActionIconView.
 
-    Mechanically enforces App/.agent-guides/more-actions.md (repeated fixes: 3b4c97e9, 4542ac6d).
+    Mechanically enforces App/.agent-guides/more-actions.md across Launcher, Clipboard, Preview, and Settings.
     """
     errors: list[str] = []
     app_sources = root / 'App/Sources'
@@ -811,8 +811,7 @@ def check_more_actions_menu_invariants(root: Path) -> list[str]:
         (app_sources / 'ContentPreviewWindow.swift', re.compile(r'\bprivate\s+var\s+menu\s*:\s*some\s+View\s*\{'), 'PreviewActionBar.menu'),
     ]
     hstack_re = re.compile(r'\bHStack(?:\s*\([^)]*\))?\s*\{')
-    action_icon_re = re.compile(r'^\s*Image\s*\(\s*mingCute:\s*action\.icon\b')
-    leading_icon_re = re.compile(r'^\s*(?:Image\s*\(|MingCute\b|icon\s*\(|Color\.clear\b|EmptyView\s*\()')
+    action_icon_re = re.compile(r'\bLauncherActionIconView\s*\(')
 
     for path, decl_re, label in targets:
         if not path.exists():
@@ -825,14 +824,10 @@ def check_more_actions_menu_invariants(root: Path) -> list[str]:
                 if span is None:
                     continue
                 inner = body[span[0] + 1 : span[1] - 1]
-                if label == 'LauncherActionsMenu':
-                    if not action_icon_re.search(inner):
-                        line = src.count('\n', 0, start + hm.start()) + 1
-                        errors.append(f'{rel}:{line}: [E16] {label} row must start with the MingCute icon for the action')
-                elif leading_icon_re.search(inner):
+                if not action_icon_re.search(inner):
                     line = src.count('\n', 0, start + hm.start()) + 1
                     errors.append(
-                        f'{rel}:{line}: [E16] {label} row must start with Text(...) and omit leading icons or reserved icon space'
+                        f'{rel}:{line}: [E16] {label} row must render a leading LauncherActionIconView(...)'
                     )
     return errors
 

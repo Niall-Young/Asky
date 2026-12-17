@@ -25,7 +25,7 @@ extension ToolService {
 
     /// Rasterizes a multi-representation system icon to a single bounded bitmap so
     /// caches never retain 512px/1024px ICNS representations in memory.
-    nonisolated static func rasterizedIcon(_ source: NSImage, pixelSize: Int) -> NSImage {
+    public nonisolated static func rasterizedIcon(_ source: NSImage, pixelSize: Int) -> NSImage {
         autoreleasepool {
             guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixelSize, pixelsHigh: pixelSize,
                                              bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,

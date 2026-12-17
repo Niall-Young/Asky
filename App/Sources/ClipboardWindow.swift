@@ -85,6 +85,22 @@ enum ClipboardHistoryAction {
         case .clearAll: nil
         }
     }
+
+    var isNegative: Bool {
+        self == .delete || self == .clearAll
+    }
+
+    func actionIcon(destinationIcon: NSImage?) -> LauncherActionIcon {
+        switch self {
+        case .preview: .mingCute("eye")
+        case .askAI: .mingCute("sparkles")
+        case .copy: .mingCute("copy")
+        case .pasteKeepingOpen:
+            destinationIcon.map { .appImage($0, fallback: "paste") } ?? .mingCute("paste")
+        case .delete: .mingCute("trash")
+        case .clearAll: .mingCute("eraser")
+        }
+    }
 }
 
 @MainActor @Observable
@@ -138,10 +154,11 @@ final class ClipboardController {
     private var pasteTarget: ClipboardPasteTarget? {
         didSet {
             hasPasteTarget = pasteTarget?.canPaste == true
-            pasteDestinationName = pasteTarget?.destinationName
+            pasteDestination = pasteTarget?.destination
         }
     }
-    private(set) var pasteDestinationName: String?
+    private(set) var pasteDestination: (name: String, icon: NSImage?)?
+    var pasteDestinationName: String? { pasteDestination?.name }
     private var pasteTask: Task<Void, Never>?
     private var keepingOpenForPaste = false
     var openedDirectly = true
@@ -1090,18 +1107,26 @@ private struct ClipboardActionBar: View {
         HStack {
             Button { controller.hasPasteTarget ? controller.pasteSelection() : controller.copySelection() } label: {
                 if controller.hasPasteTarget {
-                    let name = controller.pasteDestinationName
-                    LauncherActionLabel(title: name == nil ? "粘贴到光标位置" : "粘贴到 %@",
-                                        shortcut: controller.shortcutPreferences.shortcut(.paste).label,
-                                        tableName: "Clipboard", titleArgument: name)
+                    let destination = controller.pasteDestination
+                    LauncherActionLabel(
+                        title: destination == nil ? "粘贴到光标位置" : "粘贴到 %@",
+                        shortcut: controller.shortcutPreferences.shortcut(.paste).label,
+                        tableName: "Clipboard",
+                        titleArgument: destination?.name,
+                        actionIcon: destination?.icon.map { .appImage($0, fallback: "paste") } ?? .mingCute("paste")
+                    )
                 } else {
-                    label("复制到剪贴板", shortcut: controller.shortcutPreferences.shortcut(.clipboardCopy).label)
+                    label("复制到剪贴板",
+                          shortcut: controller.shortcutPreferences.shortcut(.clipboardCopy).label,
+                          icon: .mingCute("copy"))
                 }
             }
             .buttonStyle(LauncherActionButtonStyle())
             if controller.canRevealSelectedInFinder {
                 Button { controller.revealSelectionInFinder(showUnavailableStatus: true) } label: {
-                    label("在访达中显示", shortcut: controller.shortcutPreferences.shortcut(.reveal).label)
+                    label("在访达中显示",
+                          shortcut: controller.shortcutPreferences.shortcut(.reveal).label,
+                          icon: .application(bundleID: "com.apple.finder", fallback: "folder"))
                 }
                 .buttonStyle(LauncherActionButtonStyle())
                 .accessibilityIdentifier("clipboard-reveal-button")
@@ -1120,8 +1145,8 @@ private struct ClipboardActionBar: View {
         .frame(height: LauncherLayout.actionBarHeight, alignment: .bottom)
     }
 
-    private func label(_ title: String, shortcut: String) -> some View {
-        LauncherActionLabel(title: title, shortcut: shortcut, tableName: "Clipboard")
+    private func label(_ title: String, shortcut: String, icon: LauncherActionIcon? = nil) -> some View {
+        LauncherActionLabel(title: title, shortcut: shortcut, tableName: "Clipboard", actionIcon: icon)
     }
 }
 
@@ -1161,15 +1186,21 @@ private struct ClipboardActionsMenu: View {
         VStack(spacing: 4) {
             ForEach(Array(controller.actionKinds.enumerated()), id: \.offset) { index, kind in
                 Button { controller.performSelectedAction(index) } label: {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        LauncherActionIconView(
+                            icon: kind.actionIcon(destinationIcon: controller.pasteDestination?.icon),
+                            size: 18
+                        )
                         Text(NSLocalizedString(kind.title, tableName: "Clipboard", comment: "Clipboard action"))
-                            .foregroundStyle(kind == .delete || kind == .clearAll ? ThemeColor.kTextNegative : ThemeColor.kText)
+                            .lineLimit(1)
                         Spacer(minLength: 8)
                         if let shortcut = kind.shortcut {
                             LauncherActionKeyCap(value: controller.shortcutPreferences.shortcut(shortcut).label)
+                                .fixedSize()
                         }
                     }
                     .font(.system(size: 13))
+                    .foregroundStyle(kind.isNegative ? ThemeColor.kTextNegative : ThemeColor.kText)
                     .padding(.horizontal, 10)
                     .frame(height: 36)
                     .contentShape(Rectangle())
