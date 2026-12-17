@@ -6,12 +6,14 @@ public enum LauncherArtworkRequest: Hashable, Sendable {
     case file(path: String, includeType: Bool = false)
     case application(bundleID: String)
     case browser(URL)
+    case systemSetting(SystemSettingID)
 
     fileprivate var cacheKey: NSString {
         switch self {
         case .file(let path, let includeType): "file:\(includeType):\(path)" as NSString
         case .application(let bundleID): "app:\(bundleID)" as NSString
         case .browser(let url): "browser:\(url.scheme ?? "")" as NSString
+        case .systemSetting(let id): "system-setting:\(id.rawValue)" as NSString
         }
     }
 }
@@ -42,7 +44,7 @@ private final class PresentationCache: @unchecked Sendable {
         guard let entry = entries.object(forKey: request.cacheKey) else { return nil }
         let ttl: Duration
         switch request {
-        case .application, .browser:
+        case .application, .browser, .systemSetting:
             ttl = .seconds(300)
         case .file(let path, _) where path.hasSuffix(".app"):
             ttl = .seconds(300)
@@ -78,6 +80,8 @@ private actor LauncherArtworkWorker {
                 path = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)?.path
             case .browser(let url):
                 path = NSWorkspace.shared.urlForApplication(toOpen: url)?.path
+            case .systemSetting(let id):
+                return LauncherRowPresentation(icon: SystemSettingArtwork.icon(for: id), fileType: nil)
             }
             return LauncherRowPresentation(icon: path.flatMap(Self.bitmap), fileType: type)
         }

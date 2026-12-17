@@ -436,7 +436,7 @@ struct ResultRow: View {
             LauncherFunctionIcon(kind: .systemAction(action))
         } else if result.target.kind == SystemSettingsLauncherDomain.resultKind,
                   let pane = SystemSettingCatalog.pane(rawValue: result.target.identifier) {
-            LauncherFunctionIcon(kind: .systemSetting(pane))
+            LauncherSystemArtwork.systemSetting(pane)
         } else if result.target.kind == SettingsPageCommands.resultKind {
             LauncherFunctionIcon(kind: .settingsPage)
         } else if result.target.kind == "search-command" {
@@ -635,14 +635,24 @@ struct TerminalOutputView: View {
 struct LauncherSystemArtwork: View {
     let request: LauncherArtworkRequest
     let fallback: LauncherFunctionIcon.Kind
+    @Environment(\.launcherCommandIconScale) private var commandScale
     @State private var loadedRequest: LauncherArtworkRequest?
     @State private var image: NSImage?
+
+    static func systemSetting(_ pane: SystemSettingPane) -> Self {
+        Self(request: .systemSetting(pane.id), fallback: .systemSetting(pane))
+    }
 
     var body: some View {
         let warm = ToolService.cachedLauncherPresentation(for: request)?.icon
         let icon = warm ?? (loadedRequest == request ? image : nil)
         Group {
-            if let icon {
+            if let icon, case .systemSetting = request {
+                // macOS artwork already includes the inset around the colored tile.
+                Image(nsImage: icon).renderingMode(.original).resizable().scaledToFit()
+                    .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+                    .scaleEffect(commandScale)
+            } else if let icon {
                 Image(nsImage: icon).resizable().scaledToFit()
             } else {
                 LauncherFunctionIcon(kind: fallback)

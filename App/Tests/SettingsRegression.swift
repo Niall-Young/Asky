@@ -2003,6 +2003,10 @@ enum SettingsRegression {
             precondition(count > 0)
             switch tab {
             case .systemSettings:
+                let keyword = app.commandKeyword(PanelCommand.systemSettings.id)
+                let fields = descendants(host).compactMap { $0 as? NSTextField }
+                precondition(fields.filter { $0.isEditable && $0.stringValue == keyword }.count == 1,
+                             "Expected one System Settings panel command")
                 precondition(count < SystemSettingCatalog.all.count)
                 for (id, alias) in [(last, "end"), (first, "start"), (last, "end")] {
                     app.settingsRouter.triggerHighlight("sys-setting-" + id)

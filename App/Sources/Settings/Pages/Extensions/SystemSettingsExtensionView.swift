@@ -62,7 +62,6 @@ struct SystemSettingsExtensionView: View {
                 if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Section(L10n.text("指令与快捷键")) {
                         PanelShortcutRow(app: app, panel: .systemSettings)
-                        LauncherSearchCommandRow(app: app, commandID: "systemSettings")
                     }
                     .disabled(!enabled)
                     .opacity(enabled ? 1 : 0.5)
@@ -121,7 +120,7 @@ struct SystemSettingCommandRow: View {
                     app.shortcutCoordinator.clearSystemSettingHotKey(pane.id)
                 },
             ], editing: aliasFocus.wrappedValue == pane.id) {
-                LauncherFunctionIcon(kind: .systemSetting(pane))
+                LauncherSystemArtwork.systemSetting(pane)
                     .accessibilityHidden(true)
                 Text(title).lineLimit(1).help(title)
             } controls: {

@@ -8,7 +8,7 @@ import ToolService
 enum LauncherCommandArtworkRegression {
     typealias Kind = LauncherFunctionIcon.Kind
 
-    static func main() throws {
+    static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let commands = AppModel.searchCommands.map { Kind.searchCommand($0.0) }
         let fallbacks = commands.filter { $0.assetName == nil }
@@ -45,6 +45,7 @@ enum LauncherCommandArtworkRegression {
         kinds.append(custom)
         kinds += fallbacks
         kinds += SystemSettingCatalog.all.map(Kind.systemSetting)
+        await verifySystemSettings()
 
         let sources: [(DataSourceID, Kind)] = [
             (.snippets, .snippets), (.quicklinks, .quickLinks), (.windowManagement, .windowManagement),
@@ -138,6 +139,48 @@ enum LauncherCommandArtworkRegression {
             }
         }
         print("Verified \(names.count) command icons, \(sources.count) data sources and custom window artwork at 1x and 2x in both appearances")
+    }
+
+    private static func verifySystemSettings() async {
+        var native = 0
+        for pane in SystemSettingCatalog.all {
+            let request = LauncherArtworkRequest.systemSetting(pane.id)
+            guard let loaded = await ToolService.loadLauncherPresentation(for: request),
+                  let cached = ToolService.cachedLauncherPresentation(for: request) else {
+                fatalError("Uncached system setting: \(pane.id)")
+            }
+            precondition(cached.icon === loaded.icon)
+            if loaded.icon != nil { native += 1 }
+            if pane.id == .wifi {
+                let path = "/System/Library/ExtensionKit/Extensions/Wi-Fi.appex"
+                if FileManager.default.fileExists(atPath: path) {
+                    let expected = ToolService.rasterizedIcon(NSWorkspace.shared.icon(forFile: path), pixelSize: 96)
+                    precondition(loaded.icon?.tiffRepresentation == expected.tiffRepresentation,
+                                 "Wi-Fi must use its own extension artwork")
+                }
+            }
+            if pane.id == .headphones { precondition(loaded.icon == nil) }
+            let view = LauncherSystemArtwork.systemSetting(pane)
+            precondition(view.request == request && view.fallback.symbol == Kind.systemSetting(pane).symbol)
+            for scheme in [ColorScheme.light, .dark] {
+                for scale in [1, 2] {
+                    let actual = pixels(view, scheme, scale)
+                    if let icon = loaded.icon {
+                        let expected = Image(nsImage: icon).renderingMode(.original).resizable().scaledToFit()
+                            .frame(width: 24, height: 24)
+                        precondition(actual == pixels(expected, scheme, scale), "Wrong native icon for \(pane.id)")
+                    } else {
+                        let tile = NSBitmapImageRep(data: actual)!
+                        let mid = 12 * scale
+                        precondition(tile.pixelsWide == 24 * scale && tile.pixelsHigh == 24 * scale)
+                        precondition(tile.colorAt(x: 0, y: mid)?.alphaComponent == 0)
+                        precondition(tile.colorAt(x: mid, y: mid)?.alphaComponent == 1,
+                                     "Missing fallback for \(pane.id)")
+                    }
+                }
+            }
+        }
+        print("Native System Settings artwork: \(native)/\(SystemSettingCatalog.all.count)")
     }
 
     // At 2× the 1.5 pt inset on either side of the 21 pt tile is exactly three pixels.

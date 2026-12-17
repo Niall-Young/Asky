@@ -128,7 +128,7 @@ brew install --cask niall-young/asky/asky
 | 搜索应用菜单 | 输入 `menu` 后按空格，按菜单路径分组浏览。继续输入关键词，路径会显示在命令名旁，右侧保留快捷键 |
 | 窗口分屏与场景（需启用窗口管理插件） | 输入 `wm` 后按空格（或使用全局快捷键直达）集中浏览分屏与多窗口场景；在「设置 › 窗口管理 › 多窗口场景」点击「从当前窗口创建」或「手动创建」新建场景 |
 | 系统动作（需启用插件） | 输入 `sa` 后按空格（或使用全局快捷键直达）浏览所有已启用系统动作、实时开关状态与顶部正在播放小组件；支持内联指定音量（如 `设置音量 50`），并在设置中配置每条动作的独立全局快捷键、确认开关、音量步长、推出范围与应用排除名单 |
-| 系统设置 | 在启动器直接搜索 macOS 系统设置项，或输入 `ss` 后按空格集中浏览；在「设置 › 启动器 › 系统设置」可为单个面板配置关键词、全局快捷键与显隐 |
+| 系统设置 | 在启动器直接搜索 macOS 系统设置项，或输入 `ss` 后按空格浏览。启动器和设置页优先显示 macOS 原生图标，缺失时使用 Asky 图标。在「设置 › 启动器 › 系统设置」可为单个面板配置关键词、全局快捷键与显隐 |
 | 快速预览 | 选中支持的文件或剪贴板项按 `⌃Space`，再按或按 `Esc` 关闭 |
 | 预览底栏 | 左侧「全屏」用 `⌃⌘F` 放大或还原窗口，右侧「更多」用 `⌘K` 打开。用上下键选择，回车执行，`Esc` 收起菜单。在「设置 › 快捷键 › 应用内快捷键 › 快速预览」修改快捷键 |
 | 预览中的更多操作 | `⌘S` 另存为，`⌘O` 用默认应用打开，`⇧⌘C` 复制全部文本，`⌥⌘U` 切换 HTML 源码和网页预览 |
@@ -335,7 +335,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Search App Menus | Type `menu` and press Space to browse commands grouped by menu path. Start typing to search. Each result shows its path beside the command and its shortcut on the right. |
 | Window Tiling & Scenes (Window Management enabled) | Type `wm` then Space (or press its global shortcut) to browse tiling actions and Window Rooms; open Settings › Window Management › Window Rooms and choose From Open Windows or Create Manually to add one. |
 | System Actions (plugin enabled) | Type `sa` then Space (or press its global shortcut) to browse enabled system actions, live toggle states, and the Now Playing widget; supports inline volume arguments (such as `Set Volume 50`) plus per-action global hotkeys, confirmation overrides, volume step, eject scope, and excluded apps in Settings. |
-| System Settings | Search macOS System Settings panes directly in the launcher, or type `ss` then Space to browse them; assign per-pane keywords, global hotkeys, and visibility in Settings › Launcher › System Settings. |
+| System Settings | Search for a macOS settings pane or type `ss` then Space to browse. The launcher and settings page show native macOS icons when available and Asky icons otherwise. Set keywords, global hotkeys, and visibility for each pane in Settings › Launcher › System Settings. |
 | Quick Preview | Press `⌃Space` on a supported file or clipboard item. Press it again or use `Esc` to close. |
 | Preview Bar | Use `⌃⌘F` to expand or restore the window with Fullscreen on the left. Press `⌘K` for More on the right. Use Up/Down to choose an action, Return to run it and `Esc` to dismiss the menu. Customize shortcuts in Settings › Shortcuts › In-App Shortcuts › Quick Preview. |
 | More Preview Actions | `⌘S` saves a copy, `⌘O` opens the file in the default app, `⇧⌘C` copies all text and `⌥⌘U` toggles between HTML source and the rendered page. |
