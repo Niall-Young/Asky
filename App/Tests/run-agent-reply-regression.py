@@ -33,6 +33,8 @@ elif "--image-gallery" in sys.argv:
     test_source = "ChatImageGalleryRegression.swift"
 elif "--link-card" in sys.argv:
     test_source = "ChatLinkCardRegression.swift"
+elif "--transcript-scroll" in sys.argv:
+    test_source = "TranscriptScrollRegression.swift"
 elif "--composer-model" in sys.argv:
     test_source = "ComposerModelRegression.swift"
 command += [str(root / "App/Tests" / test_source)]

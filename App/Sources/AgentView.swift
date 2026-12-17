@@ -1657,6 +1657,14 @@ private struct Transcript: View {
     }
 }
 
+/// Resolve the scrolling content's position in the overlay without updating the message tree on every tick.
+private struct TranscriptBoundsKey: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
 private struct CompatibleTranscriptScroll<Content: View>: View {
     let submittedMessageID: String?
     let isWaiting: Bool
@@ -1721,10 +1729,27 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
                                        onNearBottom: onNearBottom)
                 }
             }
+            .anchorPreference(key: TranscriptBoundsKey.self, value: .bounds) { $0 }
         }
         .coordinateSpace(name: "transcriptScroll")
         .environment(\.transcriptVisibleInsets, EdgeInsets(top: AgentLayout.headerHeight + 8, leading: 0, bottom: bottomInset + 8, trailing: 0))
-        .scrollIndicators(.hidden)
+        .scrollIndicators(.never)
+        .overlayPreferenceValue(TranscriptBoundsKey.self) { anchor in
+            GeometryReader { geometry in
+                if let anchor {
+                    let frame = geometry[anchor]
+                    let bottom = composerCompact.isCompact ? AgentLayout.compactComposerOuterHeight : bottomInset
+                    let covered = AgentLayout.headerHeight + bottom
+                    let height = geometry.size.height - covered
+                    if height > 0, frame.height > geometry.size.height + 1 {
+                        FadingScrollIndicator(offset: -frame.minY, viewport: height, total: frame.height - covered)
+                            .offset(y: AgentLayout.headerHeight)
+                    }
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
         .onDisappear { cancelAlignmentTasks(); viewport.followsLatestContent = false; viewport.cancelReadingAnchor(); scrollActivity.reset(); composerCompact.expand() }
         .onChange(of: replyNavigation) { _, request in
             guard let request else { return }
