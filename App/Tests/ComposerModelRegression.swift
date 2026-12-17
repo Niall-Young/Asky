@@ -261,6 +261,24 @@ enum ComposerModelRegression {
 
         // Verify Launcher scoped handoff carries @ capability tags into AgentModel.
         let launcherModel = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: true)
+        app.settings.enabledSources.insert(.chrome)
+        let chromeOptions = chat.availableCapabilityOptions.filter { $0.source == .chrome }
+        precondition(chromeOptions.count == 2)
+        let tabs = chromeOptions[0], bookmarks = chromeOptions[1]
+        precondition(tabs.id != bookmarks.id && tabs.matches(query: "tabs") && !tabs.matches(query: "bm"))
+        precondition(bookmarks.matches(query: "bm") && !bookmarks.matches(query: "tabs"))
+        let tabHint = AgentCapabilityCatalog.contextGuidance(for: [tabs.makeTag()], activeSources: [.chrome])
+        let markHint = AgentCapabilityCatalog.contextGuidance(for: [bookmarks.makeTag()], activeSources: [.chrome])
+        precondition(tabHint.contains("chrome_list_tabs") && !tabHint.contains("chrome_search_bookmarks"))
+        precondition(markHint.contains("chrome_search_bookmarks") && !markHint.contains("chrome_list_tabs"))
+        launcherModel.inputState.enterBookmarks("")
+        precondition(launcherModel.currentAICapabilityTag(includingSelection: false) == bookmarks.makeTag())
+        launcherModel.inputState.enterTabs("")
+        precondition(launcherModel.currentAICapabilityTag(includingSelection: false) == tabs.makeTag())
+        launcherModel.inputState.leaveCommand()
+        app.settings.enabledSources.remove(.chrome)
+        precondition(!chat.availableCapabilityOptions.contains { $0.source == .chrome })
+
         var receivedHandoff: AgentDraftHandoff?
         launcherModel.onAskAIHandoff = { receivedHandoff = $0 }
         launcherModel.setFilter(.quickLinks, query: "GitHub")

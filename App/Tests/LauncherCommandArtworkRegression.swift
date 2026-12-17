@@ -41,6 +41,26 @@ enum LauncherCommandArtworkRegression {
 
         for scheme in [ColorScheme.light, .dark] {
             for scale in [1, 2] {
+                for capability in ChromeCapability.allCases {
+                    for size in [16, 20] {
+                        let logo = CapabilityLogo(tag: capability.option.makeTag(), size: CGFloat(size))
+                            .environment(\.colorScheme, scheme)
+                            .environment(\.displayScale, CGFloat(scale))
+                        let renderer = ImageRenderer(content: logo)
+                        renderer.scale = CGFloat(scale)
+                        let pixels = NSBitmapImageRep(cgImage: renderer.cgImage!)
+                        let width = size * scale
+                        precondition(pixels.pixelsWide == width && pixels.pixelsHigh == width)
+                        let visible = (0..<width).filter {
+                            pixels.colorAt(x: $0, y: width / 2)!.alphaComponent > 0.5
+                        }
+                        precondition(visible.count >= width - 2, "Undersized Chrome capability icon")
+                        if capability == .bookmarks {
+                            let edge = pixels.colorAt(x: 2 * scale, y: width / 2)!.usingColorSpace(.sRGB)!
+                            precondition(edge.redComponent > edge.blueComponent, "Expected red bookmark artwork")
+                        }
+                    }
+                }
                 for kind in kinds {
                     let view = LauncherFunctionIcon(kind: kind)
                         .foregroundStyle(scheme == .light ? Color.black : Color.white)

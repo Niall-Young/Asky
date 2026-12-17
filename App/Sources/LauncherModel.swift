@@ -1048,15 +1048,15 @@ final class LauncherModel {
             )
         }
         if isBookmarkScope || isTabScope {
+            let capability: ChromeCapability = isBookmarkScope ? .bookmarks : .tabs
             if includingSelection, let r = selectedActionResult, [.bookmark, .chromeTab].contains(r.source) {
                 let url = r.subtitle.isEmpty ? r.target.identifier : r.subtitle
-                return AgentCapabilityCatalog.tag(
-                    for: .chrome,
+                return capability.option.makeTag(
                     contextTitle: String(r.title.prefix(32)),
                     contextPayload: "标题：\(r.title)\n网址：\(url)"
                 )
             }
-            return AgentCapabilityCatalog.tag(for: .chrome)
+            return capability.option.makeTag()
         }
         if isClipboardScope {
             return AgentCapabilityCatalog.tag(for: .clipboard)
@@ -1129,8 +1129,8 @@ final class LauncherModel {
             switch r.source {
             case .bookmark, .chromeTab:
                 let url = r.subtitle.isEmpty ? r.target.identifier : r.subtitle
-                return AgentCapabilityCatalog.tag(
-                    for: .chrome,
+                let capability: ChromeCapability = r.source == .bookmark ? .bookmarks : .tabs
+                return capability.option.makeTag(
                     contextTitle: String(r.title.prefix(32)),
                     contextPayload: "标题：\(r.title)\n网址：\(url)"
                 )

@@ -52,6 +52,34 @@ struct AgentCapabilityOption: Identifiable, Equatable, Sendable {
     }
 }
 
+/// Separate mentions share the Chrome permission and keep distinct IDs in saved messages.
+enum ChromeCapability: String, CaseIterable {
+    case tabs = "source:chrome:tabs"
+    case bookmarks = "source:chrome:bookmarks"
+
+    var option: AgentCapabilityOption {
+        switch self {
+        case .tabs:
+            AgentCapabilityOption(id: rawValue, source: .chrome,
+                title: NSLocalizedString("Chrome 标签页", comment: ""),
+                subtitle: NSLocalizedString("搜索开启的标签页", comment: ""),
+                aliases: ["chrome", "tab", "tabs", "标签", "浏览器", "网页"], pluginID: nil)
+        case .bookmarks:
+            AgentCapabilityOption(id: rawValue, source: .chrome,
+                title: NSLocalizedString("书签", comment: ""),
+                subtitle: NSLocalizedString("搜索书签", comment: ""),
+                aliases: ["bm", "bookmark", "bookmarks", "书签"], pluginID: nil)
+        }
+    }
+
+    var toolPrefixHint: String {
+        switch self {
+        case .tabs: "chrome_list_tabs, chrome_activate_tab, chrome_open_url"
+        case .bookmarks: "chrome_search_bookmarks, chrome_open_url"
+        }
+    }
+}
+
 enum AgentCapabilityCatalog {
     static func tag(
         for source: DataSourceID,
@@ -221,6 +249,10 @@ enum AgentCapabilityCatalog {
 
         var options: [AgentCapabilityOption] = []
         for source in mentionOrder where active.contains(source) {
+            if source == .chrome {
+                options += ChromeCapability.allCases.map(\.option)
+                continue
+            }
             let desc = descriptor(for: source)
             options.append(AgentCapabilityOption(
                 id: "source:\(source.rawValue)",
@@ -257,10 +289,10 @@ enum AgentCapabilityCatalog {
             if let pluginID = tag.pluginID {
                 lines.append("- @\(tag.title)（插件 ID: \(pluginID)，优先使用 plugin_\(pluginID)__* 工具，必要时先调用 \(PluginManager.guidanceReadToolName)）")
             } else {
-                let desc = descriptor(for: tag.source)
+                let tools = ChromeCapability(rawValue: tag.id)?.toolPrefixHint ?? descriptor(for: tag.source).toolPrefixHint
                 let enabled = activeSources.contains(tag.source)
                 if enabled {
-                    lines.append("- @\(tag.title)（优先调用工具：\(desc.toolPrefixHint)）")
+                    lines.append("- @\(tag.title)（优先调用工具：\(tools)）")
                 } else {
                     lines.append("- @\(tag.title)（注意：该数据源当前未在「设置 › 数据来源」或「设置 › 插件」中启用；若下方无附带条目内容且工具不可用，请提示用户前往「设置 › 数据来源」开启「\(tag.title)」）")
                 }
@@ -306,14 +338,14 @@ extension EnvironmentValues {
     @Entry var capabilityPluginIcons: [String: NSImage] = [:]
 }
 
-private struct CapabilityLogo: View {
-    let source: DataSourceID
-    let pluginID: String?
+struct CapabilityLogo: View {
+    let tag: MessageCapabilityTag
     let size: CGFloat
     @Environment(\.capabilityPluginIcons) private var pluginIcons
 
     private var command: LauncherFunctionIcon.Kind? {
-        switch source {
+        switch tag.source {
+        case .chrome: tag.id == ChromeCapability.bookmarks.rawValue ? .bookmark : .tabs
         case .snippets: .snippets
         case .askySettings: .calculator
         case .quicklinks: .quickLinks
@@ -329,13 +361,18 @@ private struct CapabilityLogo: View {
 
     var body: some View {
         Group {
-            if let pluginID, let image = pluginIcons[pluginID] {
+            if let pluginID = tag.pluginID, let image = pluginIcons[pluginID] {
                 Image(nsImage: image).renderingMode(.original).resizable().scaledToFit()
+            } else if tag.source == .chrome, tag.id != ChromeCapability.bookmarks.rawValue,
+                      let image = ToolService.dataSourceApplicationIcon(.chrome) {
+                // The native Chrome artwork has a 10% transparent inset on each side.
+                Image(nsImage: image).renderingMode(.original).resizable().scaledToFit()
+                    .scaleEffect(1.25)
             } else if let command {
                 LauncherFunctionIcon(kind: command)
                     .scaleEffect(size / LauncherIconTile.size)
             } else {
-                DataSourceIcon(source: source)
+                DataSourceIcon(source: tag.source)
             }
         }
         .frame(width: size, height: size)
@@ -359,7 +396,7 @@ struct ComposerCapabilityTagChip: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         HStack(spacing: 4) {
-            CapabilityLogo(source: tag.source, pluginID: tag.pluginID, size: 16)
+            CapabilityLogo(tag: tag, size: 16)
             Text(tag.badgeText)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(ThemeColor.kText)
@@ -415,7 +452,7 @@ struct SentCapabilityTagRow: View {
             ForEach(tags) { tag in
                 let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
                 HStack(spacing: 5) {
-                    CapabilityLogo(source: tag.source, pluginID: tag.pluginID, size: 16)
+                    CapabilityLogo(tag: tag, size: 16)
                     Text(tag.badgeText)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(ThemeColor.kTextSubtle.color(for: scheme))
@@ -455,7 +492,7 @@ struct ComposerCapabilityMentionMenu: View {
                             onSelect(option)
                         } label: {
                             HStack(spacing: Layout.iconSpacing) {
-                                CapabilityLogo(source: option.source, pluginID: option.pluginID, size: Layout.iconSlotWidth)
+                                CapabilityLogo(tag: option.makeTag(), size: Layout.iconSlotWidth)
                                 Text(option.title)
                                     .font(Layout.rowFont)
                                     .foregroundStyle(ThemeColor.kText)
