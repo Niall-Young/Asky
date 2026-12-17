@@ -69,7 +69,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
             ))
             actions.append(LauncherAction(
                 title: "复制路径",
-                icon: "route",
+                icon: MingCute.resolvedSymbol("directory", fallback: MingCute.resolvedSymbol("route", fallback: "folder")),
                 shortcut: model.actionPreferences.copyPathHotKey.label,
                 kind: .copyPath,
                 group: .copy,
@@ -77,7 +77,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
             ))
             actions.append(LauncherAction(
                 title: "复制文件名",
-                icon: "text",
+                icon: MingCute.resolvedSymbol("textbox", fallback: MingCute.resolvedSymbol("text", fallback: "doc.text")),
                 shortcut: model.actionPreferences.shortcut(.copyName).label,
                 kind: .copyFileName,
                 group: .copy,
@@ -87,7 +87,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
         if let bundleID {
             actions.append(LauncherAction(
                 title: "复制 Bundle ID",
-                icon: "doc.on.clipboard",
+                icon: MingCute.resolvedSymbol("tag", fallback: "doc.on.clipboard"),
                 shortcut: Self.copyBundleIDShortcut.label,
                 kind: .copyBundleID(bundleID),
                 group: .copy,
@@ -99,7 +99,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
         if result.actions.contains(.revealInFinder) {
             actions.append(LauncherAction(
                 title: "展示文件信息",
-                icon: "finder",
+                icon: "info.circle",
                 shortcut: model.actionPreferences.shortcut(.fileInfo).label,
                 kind: .showFileInfo,
                 group: .finder,
@@ -107,7 +107,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
             ))
             actions.append(LauncherAction(
                 title: "显示包内容",
-                icon: "folder",
+                icon: MingCute.resolvedSymbol("package", fallback: "folder"),
                 shortcut: Self.showPackageContentsShortcut.label,
                 kind: .showPackageContents,
                 group: .finder,
@@ -155,7 +155,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
             ))
             actions.append(LauncherAction(
                 title: "强制退出应用",
-                icon: "xmark",
+                icon: MingCute.resolvedSymbol("octagon.exclamationmark", fallback: "xmark"),
                 shortcut: Self.forceQuitShortcut.label,
                 kind: .forceQuitApplication(path),
                 group: .process,
@@ -173,7 +173,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
         if !isSelf {
             actions.append(LauncherAction(
                 title: "在搜索中隐藏",
-                icon: "eye.slash",
+                icon: MingCute.resolvedSymbol("forbid", fallback: "eye.slash"),
                 shortcut: Self.hideFromSearchShortcut.label,
                 kind: .hideApplicationFromSearch(path),
                 group: .process,
