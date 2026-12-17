@@ -17,6 +17,35 @@ final class SnippetForm {
     @ObservationIgnored weak var editor: NSTextView?
     var isPrompt: Bool { completion != nil }
     var focusIndex = 0
+    var focusOrder = ["content", "name", "keyword"]
+    private func locate(_ id: String) { focusIndex = focusOrder.firstIndex(of: id) ?? 0 }
+
+    func binding(_ field: PluginPage.Field) -> Binding<String> {
+        let id = field.id
+        return Binding(get: {
+            if self.isPrompt { return self.values[id] ?? "" }
+            switch id {
+            case "content": return self.draft.content
+            case "name": return self.draft.name
+            case "keyword": return self.draft.keyword
+            case "enabled": return String(self.draft.enabled)
+            default: return self.draft.attributes?[id] ?? field.defaultValue
+            }
+        }, set: { value in
+            self.error = nil
+            if self.isPrompt { self.values[id] = value; return }
+            switch id {
+            case "content": self.draft.content = value
+            case "name": self.draft.name = value
+            case "keyword": self.draft.keyword = value
+            case "enabled": self.draft.enabled = value == "true"
+            default:
+                var attributes = self.draft.attributes ?? [:]
+                attributes[id] = value
+                self.draft.attributes = attributes
+            }
+        })
+    }
 
     init(draft: Snippet, original: Snippet?, direct: Bool) {
         self.draft = draft
@@ -40,7 +69,7 @@ final class SnippetForm {
         case kVK_Tab:
             if modifiers == .option, !isPrompt { insert("\t"); return true }
             guard modifiers.isEmpty || modifiers == .shift else { return false }
-            let count = isPrompt ? arguments.count : 3
+            let count = isPrompt ? arguments.count : focusOrder.count
             focusIndex = (focusIndex + (modifiers == .shift ? -1 : 1) + count) % count
         case kVK_UpArrow, kVK_DownArrow:
             guard isPrompt, modifiers.isEmpty, arguments.indices.contains(focusIndex) else { return false }
@@ -56,7 +85,7 @@ final class SnippetForm {
 
     func insert(_ token: String) {
         guard let editor else { return }
-        focusIndex = 0
+        locate("content")
         editor.window?.makeFirstResponder(editor)
         editor.insertText(token, replacementRange: editor.selectedRange())
     }
@@ -76,12 +105,27 @@ final class SnippetForm {
         var snippet = draft
         snippet.name = snippet.name.trimmingCharacters(in: .whitespacesAndNewlines)
         snippet.keyword = snippet.normalizedKeyword
-        guard !snippet.name.isEmpty else { error = L10n.text("请输入片段名称", table: .snippets); focusIndex = 1; return }
-        guard !snippet.content.isEmpty else { error = L10n.text("请输入片段内容", table: .snippets); focusIndex = 0; return }
+        guard !snippet.name.isEmpty else { error = L10n.text("请输入片段名称", table: .snippets); locate("name"); return }
+        guard !snippet.content.isEmpty else { error = L10n.text("请输入片段内容", table: .snippets); locate("content"); return }
         if let problem = model.app.snippetKeywordProblem(snippet.keyword, excludingSnippetID: original?.id) {
             error = problem
-            focusIndex = 2
+            locate("keyword")
             return
+        }
+        for field in (model.app.systemPlugins.snippets?.interface?.form ?? []).flatMap(\.inputs)
+            where field.id.hasPrefix("extra.") && model.app.showsSnippetField(field.visibleWhen) {
+            let value = binding(field).wrappedValue
+            if (field.required == true && value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                || (field.type == "number" && !value.isEmpty && Double(value) == nil) {
+                error = field.label
+                locate(field.id)
+                return
+            }
+            if !value.isEmpty {
+                var attributes = snippet.attributes ?? [:]
+                attributes[field.id] = value
+                snippet.attributes = attributes
+            }
         }
         if let original, !model.app.snippets.contains(original) {
             error = L10n.text("片段已更改，请重新打开", table: .snippets)
@@ -101,8 +145,7 @@ final class SnippetForm {
 struct SnippetFormView: View {
     let model: LauncherModel
     @Bindable var form: SnippetForm
-    @Environment(\.colorScheme) private var scheme
-    @FocusState private var field: Int?
+    typealias Field = PluginPage.Field
     @State private var cachedLibrary: [Snippet] = []
     @State private var hasLoadedLibrary = false
     private var librarySnapshot: [Snippet] {
@@ -120,104 +163,58 @@ struct SnippetFormView: View {
             askAI: form.isPrompt ? nil : { model.askAIFromSnippetForm(form) },
             cancel: model.closeForm, submit: { form.submit(model) }
         ) {
-            if form.isPrompt { arguments } else { editor }
+            let fields = nodes
+            let order = fields.flatMap(\.inputs).filter { $0.type != "toggle" }.map(\.id)
+            PluginFields(nodes: fields, focused: Binding(get: {
+                order.indices.contains(form.focusIndex) ? order[form.focusIndex] : nil
+            }, set: { id in
+                if let id, let index = order.firstIndex(of: id) { form.focusIndex = index }
+            }), binding: form.binding, tokens: form.isPrompt ? [] : insertionTokens,
+                         attachEditor: { form.editor = $0 }, submit: { form.submit(model) })
+                .onChange(of: order, initial: true) { _, ids in
+                    if !ids.isEmpty { form.focusOrder = ids }
+                }
         }
         .onAppear {
             cachedLibrary = model.app.snippets
             hasLoadedLibrary = true
         }
-        .onChange(of: field) { _, next in if let next { form.focusIndex = next } }
-        .onChange(of: form.focusIndex, initial: true) { _, index in
-            if !form.isPrompt && index == 0 {
-                field = nil
-                if let editor = form.editor { editor.window?.makeFirstResponder(editor) }
-            } else { field = index }
-        }
     }
 
-    private var arguments: some View {
-        ScrollViewReader { proxy in
-            LauncherScrollView(headerHeight: LauncherLayout.secondaryHeaderHeight) {
-                VStack(alignment: .leading, spacing: 16) {
-                    ForEach(Array(form.arguments.enumerated()), id: \.element.name) { index, arg in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(arg.name).font(.system(size: 13, weight: .medium))
-                                .launcherSearchBlur(headerHeight: LauncherLayout.secondaryHeaderHeight)
-                            if arg.options.isEmpty {
-                                TextField("", text: Binding(get: { form.values[arg.name] ?? "" }, set: { form.values[arg.name] = $0 }))
-                                    .textFieldStyle(.plain).focused($field, equals: index)
-                                    .settingsInputSurface(scheme: scheme, focused: field == index)
-                                    .accessibilityLabel(arg.name)
-                                    .launcherSearchBlur(headerHeight: LauncherLayout.secondaryHeaderHeight)
-                            } else {
-                                ForEach(Array(arg.options.enumerated()), id: \.offset) { _, option in
-                                    choice(option, for: arg, at: index)
-                                        .launcherSearchBlur(headerHeight: LauncherLayout.secondaryHeaderHeight)
-                                }
-                            }
-                        }.id(index)
-                    }
-                }.padding(GlassWindowLayout.contentInset)
-            }
-            .onChange(of: form.focusIndex) { _, index in proxy.scrollTo(index, anchor: .center) }
-        }
-    }
+    private var layout: SystemPlugin.SnippetInterface? { model.app.systemPlugins.snippets?.interface }
 
-    private func choice(_ option: String, for arg: SnippetArgument, at index: Int) -> some View {
-        let selected = form.values[arg.name] == option
-        return HStack {
-            Text(option)
-            Spacer()
-            if form.values[arg.name] == option { Image(mingCute: "checkmark", size: 14) }
-        }
-        .padding(.horizontal, 10).frame(height: 32)
-        .background(selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
-                    in: RoundedRectangle(cornerRadius: 8))
-        .contentShape(Rectangle())
-        .onTapGesture { field = nil; form.focusIndex = index; form.values[arg.name] = option }
-        .simultaneousGesture(TapGesture(count: 2).onEnded {
-            form.values[arg.name] = option
-            form.submit(model)
-        })
-        .accessibilityAddTraits(.isButton)
-    }
-
-    private var editorFields: [SystemPlugin.SnippetInterface.Field] {
-        model.app.systemPlugins.snippets?.interface?.editor ?? [.name, .keyword, .enabled]
-    }
-
-    private var editor: some View {
-        LauncherEditorColumns {
-            HStack {
-                Text(L10n.text("片段内容", table: .snippets))
-                Spacer()
-                placeholderMenu
-            }
-            SnippetBodyEditor(form: form)
-                .padding(8)
-                .settingsInputChrome(scheme: scheme, focused: form.focusIndex == 0)
-            if model.app.systemPlugins.snippets?.interface?.preview != false, form.original != nil, !form.draft.content.isEmpty {
-                Text(L10n.text("展开预览", table: .snippets)).foregroundStyle(ThemeColor.kTextSubtle)
-                ScrollView {
-                    Text(preview).font(.system(size: 13)).foregroundStyle(ThemeColor.kTextSubtle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }.frame(height: 62)
-            }
-        } details: {
-            ForEach(editorFields, id: \.self) { item in
-                switch item {
-                case .name:
-                    LauncherEditorField(title: L10n.text("名称"), prompt: L10n.text("例如：邮件签名", table: .snippets),
-                                        text: $form.draft.name, focus: $field, index: 1)
-                case .keyword:
-                    LauncherEditorField(title: L10n.text("关键词"), prompt: L10n.text("可选，例如 ;sig 或 //date", table: .snippets),
-                                        text: $form.draft.keyword, focus: $field, index: 2)
-                case .enabled:
-                    Toggle(L10n.text("启用此片段", table: .snippets), isOn: $form.draft.enabled)
-                        .toggleStyle(.checkbox)
-                }
+    /// The same native form renderer accepts the old catalog, v4 trees and dynamic prompt fields.
+    var nodes: [Field] {
+        if form.isPrompt {
+            return form.arguments.map {
+                Field($0.name, $0.options.isEmpty ? "text" : (layout?.promptStyle == "select" ? "select" : "choices"),
+                      $0.name, options: $0.options)
             }
         }
+        func resolve(_ field: Field) -> Field {
+            var result = field
+            result.label = ["name","keyword"].contains(field.id) ? L10n.text(field.label) : L10n.text(field.label, table: .snippets)
+            result.prompt = field.prompt.map { L10n.text($0, table: .snippets) }
+            result.children = field.children?.filter { model.app.showsSnippetField($0.visibleWhen) }.map(resolve)
+            if field.type == "preview" {
+                let show = layout?.preview != false && form.original != nil && !form.draft.content.isEmpty
+                result.text = show ? preview : nil
+            }
+            return result
+        }
+        if let fields = layout?.form { return fields.filter { model.app.showsSnippetField($0.visibleWhen) }.map(resolve) }
+        let properties: [Field] = (layout?.editor ?? [.name, .keyword, .enabled]).map {
+            switch $0 {
+            case .name: Field("name", "text", "名称", prompt: "例如：邮件签名")
+            case .keyword: Field("keyword", "text", "关键词", prompt: "可选，例如 ;sig 或 //date")
+            case .enabled: Field("enabled", "toggle", "启用此片段")
+            }
+        }
+        return [resolve(Field("layout", "columns", "", children: [
+            Field("main", "group", "", children: [
+                Field("content", "editor", "片段内容"), Field("preview", "preview", "展开预览")
+            ]), Field("properties", "group", "", children: properties)
+        ]))]
     }
 
     private var preview: String {
@@ -226,32 +223,15 @@ struct SnippetFormView: View {
         return SnippetRenderer.render(form.draft, allSnippets: library, context: context).text
     }
 
-    private var placeholderMenu: some View {
-        let tokens = model.app.systemPlugins.snippets?.interface?.placeholders.map { (token: $0.token, label: $0.label) } ?? Self.tokens
-        var options = tokens.map { ($0.token, L10n.text($0.label, table: .snippets)) }
-        var keywords = Dictionary(uniqueKeysWithValues: tokens.map { ($0.token, $0.token) })
+    private var insertionTokens: [PluginFields.Token] {
+        let tokens = layout?.placeholders.map { (token: $0.token, label: $0.label) } ?? Self.tokens
+        var result = tokens.map { PluginFields.Token(text: $0.token, title: L10n.text($0.label, table: .snippets), keywords: $0.token) }
         for snippet in librarySnapshot where snippet.enabled && snippet.id != form.draft.id {
             let token = "{snippet:\(snippet.name)}"
-            options.append((token, snippet.name))
-            keywords[token] = "\(token) \(snippet.normalizedKeyword) \(L10n.text("文本片段"))"
+            result.append(.init(text: token, title: snippet.name,
+                keywords: "\(token) \(snippet.normalizedKeyword) \(L10n.text("文本片段"))"))
         }
-        return SettingsChoice(
-            actionTitle: L10n.text("插入占位符", table: .snippets),
-            options: options,
-            searchPlaceholder: L10n.text("搜索占位符或片段…", table: .snippets),
-            searchKeywords: keywords,
-            onSelect: form.insert,
-            onDismiss: restoreEditorFocus
-        )
-        .fixedSize()
-        .frame(height: 18)
-    }
-
-    private func restoreEditorFocus() {
-        guard model.snippetForm === form, let editor = form.editor, let window = editor.window,
-              window.isKeyWindow else { return }
-        if form.focusIndex == 0 { window.makeFirstResponder(editor) }
-        else { field = form.focusIndex }
+        return result
     }
 
     private static let tokens: [(token: String, label: String)] = [
@@ -276,52 +256,4 @@ struct SnippetFormView: View {
         ("{selection | percent-encode}", "选中文字 URL 编码"),
         ("{selection | json-stringify}", "选中文字 JSON 转义"),
     ]
-}
-
-private final class SnippetBodyTextView: NSTextView {
-    override func cursorUpdate(with event: NSEvent) {
-        guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
-        super.cursorUpdate(with: event)
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
-        super.mouseMoved(with: event)
-    }
-}
-
-private struct SnippetBodyEditor: NSViewRepresentable {
-    let form: SnippetForm
-
-    func makeNSView(context: Context) -> NSScrollView {
-        let scroll = SnippetBodyTextView.scrollableTextView()
-        let text = scroll.documentView as! SnippetBodyTextView
-        scroll.drawsBackground = false
-        text.drawsBackground = false
-        text.isRichText = false
-        text.allowsUndo = true
-        text.isAutomaticQuoteSubstitutionEnabled = false
-        text.isAutomaticDashSubstitutionEnabled = false
-        text.font = .systemFont(ofSize: 14)
-        text.string = form.draft.content
-        text.delegate = context.coordinator
-        text.setAccessibilityLabel(L10n.text("片段内容", table: .snippets))
-        form.editor = text
-        DispatchQueue.main.async { [weak text] in
-            if let text, form.focusIndex == 0 { text.window?.makeFirstResponder(text) }
-        }
-        return scroll
-    }
-
-    func updateNSView(_ nsView: NSScrollView, context: Context) {}
-    func makeCoordinator() -> Coordinator { Coordinator(form) }
-
-    @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
-        let form: SnippetForm
-        init(_ form: SnippetForm) { self.form = form }
-        func textDidBeginEditing(_ notification: Notification) { form.focusIndex = 0 }
-        func textDidChange(_ notification: Notification) {
-            if let text = notification.object as? NSTextView { form.draft.content = text.string }
-        }
-    }
 }

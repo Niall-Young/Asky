@@ -9,6 +9,8 @@ public struct Snippet: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var enabled: Bool
     public var createdAt: Date
     public var updatedAt: Date
+    /// Optional user fields declared by the installed layout. Older records have no extra fields.
+    public var attributes: [String: String]?
 
     public init(
         id: String = UUID().uuidString,
@@ -364,7 +366,8 @@ public enum SnippetSearch {
     public static func search(
         _ query: String,
         in snippets: [Snippet],
-        includeDisabled: Bool = false
+        includeDisabled: Bool = false,
+        searchFields: [String] = []
     ) -> [RankedMatch] {
         let pool = includeDisabled ? snippets : snippets.filter(\.enabled)
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -407,6 +410,9 @@ public enum SnippetSearch {
                 bestScore = max(bestScore, 520)
             }
 
+            if searchFields.contains(where: { snippet.attributes?[$0]?.localizedStandardContains(trimmed) == true }) {
+                bestScore = max(bestScore, 540)
+            }
             if bestScore == 0 {
                 if snippet.content.localizedStandardContains(trimmed) {
                     bestScore = 350

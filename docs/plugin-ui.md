@@ -20,6 +20,7 @@ PluginSDK/bin/asky-plugin.mjs dev /tmp/asky-demo
 
 - [常用符号](../examples/plugins/symbols)直接提供 JSON，支持搜索和复制。
 - [本地收藏](../examples/plugins/bookmarks/src/index.tsx)用 TSX 组合列表、详情、表单、操作和分类页面。支持筛选、编辑、删除确认、本地存储和配置。
+- [计数器](../examples/plugins/counter/src/index.tsx) 演示无界面命令、菜单栏、网格和跨命令存储。
 - [文本工具](../examples/plugins/text-tools)继续使用 v2 的原生进程，在需要本地可执行文件时参考它。
 
 ```sh
@@ -29,30 +30,82 @@ PluginSDK/bin/asky-plugin.mjs pack examples/plugins/bookmarks
 
 ## 开发约定
 
-清单以 [收藏插件](../examples/plugins/bookmarks/asky-plugin.json) 为准。保持插件 ID 和命令名稳定，使用 `apiVersion: 4`、`minimumHostAPI: 4`、`tools: []`。每条命令设置 `mode: "view"` 和 `tool: "ui"`。入口为根目录 JSON 或构建后的 `dist/plugin.js`。图标可以使用 `assets/icon.png`。
+清单以 [收藏插件](../examples/plugins/bookmarks/asky-plugin.json) 为准。保持插件 ID 和命令名稳定，使用 `apiVersion: 4`、`minimumHostAPI: 4`、`tools: []`。页面命令设置 `mode: "view"` 和 `tool: "ui"`。入口为根目录 JSON 或构建后的 `dist/plugin.js`。图标可以使用 `assets/icon.png`。
 
-配置字段支持 `text`、`boolean`、`enum`。设置页由清单生成，插件卡片的「配置」里可以更改关键词、快捷键和命令启停状态。设置搜索可按字段标签及命令名定位。必填配置缺失时命令不会出现。根搜索与设置索引只读取清单。
+配置字段支持 `text`、`boolean`、`enum`。`group` 指定分组标题，`visibleWhen` 引用一个始终可见的布尔配置键。设置页由清单生成，插件卡片的「配置」里可以更改关键词、快捷键和命令启停状态。设置搜索可按字段标签及命令名定位。可见的必填配置缺失时命令不会出现。根搜索与设置索引读取清单及主动声明的本地索引，全程不运行脚本。
 
-复杂页面在 `src/index.tsx` 中默认导出同步函数，导入 `h` 和所需组件。函数接收 `command`、`query`、`selection`、`locale` 和 `settings`。首版使用自己的 TSX 工厂，支持的属性见 [SDK 类型](../PluginSDK/src/index.ts)。
+复杂页面在 `src/index.tsx` 中默认导出同步函数，导入 `h` 和所需组件。函数接收 `command`、`query`、`selection`、`locale`、`settings`、`recordID`、`values` 和 `background`。首版使用自己的 TSX 工厂，支持的属性见 [SDK 类型](../PluginSDK/src/index.ts)。
 
 | 接口 | 行为 |
 |---|---|
-| List、Item | 按插件提供的顺序显示，行 ID 必须唯一。可提供分组、右侧副标题和详情。TSX 插件自行筛选，静态列表按标题和副标题筛选 |
-| Detail | 显示文本与行内 Markdown，外部链接需声明打开操作 |
-| Form、Field | 支持 text、number、editor、toggle、select。字段值按 ID 返回字符串，开关返回 true 或 false 的字符串。首个操作用于保存 |
-| Action、ActionPanel | 当前行操作优先于页面操作。第一个是主操作，其余进入动作栏。confirm 指定确认内容。局部快捷键支持 cmd+n、cmd+e、cmd+d，宿主保留键优先 |
+| List、Grid、Item | 按插件提供的顺序显示，行 ID 必须唯一。列表可提供分组、右侧副标题和详情。网格支持 1 到 8 列。TSX 插件自行筛选，静态列表按标题和副标题筛选 |
+| Detail | 显示文本与行内 Markdown，外部链接需声明打开操作。Detail 和 Item 可通过 metadata 声明信息行，每行有 label、value 和可选的 keycap |
+| Form、Field | 支持 text、number、editor、toggle、select、choices、tags、password、date、file、folder。tags 用换行分隔，date 使用 yyyy-MM-dd。文件和目录选择器仅返回用户选择的路径。字段值按 ID 返回字符串，开关返回 true 或 false 的字符串。首个操作用于保存 |
+| Action、ActionPanel | 当前行操作优先于页面操作。第一个是主操作，其余进入动作栏。confirm 指定确认内容。局部快捷键用 + 组合，必须包含 cmd 或 ctrl，可加 shift、alt。支持字母、数字、enter、space 等。宿主保留键优先。ActionPanel 的 title 可将右键菜单分为子菜单 |
 | Navigation | push 和 pop 切换页面，保留上一页查询、选择位置和 useState。Esc 返回 |
-| Storage | get 读取插件自己的 JSON 数据。set 仅在同步操作回调中可用。每个插件最多 256 KiB，卸载时清除 |
+| Storage | get 读取插件自己的 JSON 数据。set 允许在同步操作回调、无界面执行和已授权刷新中调用。每个插件最多 256 KiB，卸载时清除 |
 | showToast、validationError | 显示操作结果或表单错误 |
 
 宿主限制为 64 个命令、500 行结果、每组 32 个操作、64 个表单字段、16 层子页面、1 MiB 页面和 2 MiB 入口。单次脚本执行超时为 2 秒。
+
+## 受控表单和事件
+
+用 `Columns` 在根部放置两个 `Group`。每个节点都有独立、稳定的 ID。深度最多 6 层，节点总数最多 64 个。`Preview`、`Description`、`Divider` 是只读节点。`editor` 的 `tokens` 会生成可搜索的插入菜单。
+
+```tsx
+import { h, Columns, Group, Form, Field, Preview, Action, Storage, useState, validationError } from "@asky/sdk";
+export default function Editor() {
+  const [text, setText] = useState(Storage.get<string>("body", ""));
+  return <Form title="编辑">
+    <Columns id="columns">
+      <Group id="left">
+        <Field id="body" type="editor" label="正文" autoFocus value={text} onChange={setText} />
+      </Group>
+      <Group id="right"><Preview id="preview" label="预览" text={text} /></Group>
+    </Columns>
+    <Action title="保存" onAction={values => {
+      if (!values.body.trim()) return validationError("请填写正文", "body");
+      Storage.set("body", values.body);
+    }} />
+  </Form>;
+}
+```
+
+`initial` 只初始化一次。`value` 由脚本控制，`onChange` 接收字段新值和当前表单快照。连续编辑时合并等待中的同字段事件，提交等待最新结果。`focusField(id)` 请求焦点。`validationError(message, id)` 可以定位错误字段。
+
+## 首页搜索与快捷键
+
+在脚本页面命令中声明 `"indexKey": "items"`，用 `Storage.set("items", records)` 保存数组。每条记录提供唯一的 `id` 和 `title` 或 `name`。ID 使用 1 至 96 个 ASCII 字母、数字、下划线或短横线。每个插件最多生成 500 条索引记录，标题最长 200 个字符。避免索引密码等敏感数据。
+
+记录可以单独搜索、配置关键词和快捷键、复制命令链接。通过记录打开时 `command` 保持原命令名，`recordID` 指向目标。停用父命令时一起隐藏。记录删除后相应的链接失效。
+
+## 无界面与菜单栏命令
+
+- `no-view` 由用户执行，可写入本插件存储并以 `showToast` 返回结果。执行时仍需返回合法页面，宿主不会自动执行页面中的操作。
+- `menu-bar` 可以像页面命令一样打开。用户在插件配置中启用菜单栏显示后，Asky 取页面的 `title` 作为按钮文字，点击打开插件。
+- 两者可在清单中声明 `interval`，范围为 60 到 86400 秒。定时刷新需用户开启。后台调用的 `background` 为 true。关闭插件、关闭选项或卸载后停止。前台正在编辑同一插件时跳过刷新。过期状态不能覆盖更新的数据。
 
 ## 能力和边界
 
 - 支持用户触发的 copy、open 操作。open 只接受不含账号密码的 HTTP 或 HTTPS 链接。
 - 粘贴需要声明 `capabilities: ["paste"]`，并通过 paste 操作触发。剪贴板读取需声明 `clipboard.read`，通过同名 Action 获得用户确认后在回调的 `values.clipboard` 中读取。
 - 新能力或静态包切换到脚本包会要求重新启用。脚本运行在独立的沙箱 XPC 服务中。SDK 不提供网络、任意文件、Shell、模型密钥、其他插件数据或直接调用系统功能的接口。
-- 文本片段仍为 v3 纯规则包。其可选的 `interface` 负责选择既有的原生绑定，避免向第三方脚本开放片段库。无需更改旧包或迁移数据库。
+- `selection.read`、`application.read` 和 `clipboard.history` 各自需要清单声明及同名 Action。用户逐次确认后，回调通过 `values.selection`、`values.application` 或 `values.clipboard` 取得选中文字、粘贴目标应用名或一条历史文本。历史记录的 `offset` 为 1 至 20。`paste` 可用 `cursor` 指定粘贴后光标在文本中的字符位置，以 Swift 字符计数。
+- 文件和文件夹控件会将用户明确选取的路径传给插件，脚本没有直接访问该路径的文件系统接口。不要在日志或索引中保存密码和选中内容。
+
+## 文本片段绑定
+
+官方 `asky-snippets` 的 API v4 清单使用 `binding: "snippets"`、`entry: "rules.json"`、`tools: []`。只接受匹配的官方仓库或用户明确选取的本地目录。拒绝脚本入口、工具、额外能力以及脚本命令。原有 v3 规则包可继续运行。
+
+`interface.form` 与 TSX 表单使用相同的原生节点。保留 `content`、`name`、`keyword`、`enabled` 四个原生绑定，其余字段使用 `extra.` 前缀。例如在属性组中加入下面的字段。
+
+```json
+{"id":"extra.team","type":"text","label":"团队"}
+```
+
+将 `extra.team` 添加到 `interface.searchFields`，在 `interface.metadata` 追加 `{"source":"extra.team","label":"团队"}`，即可参与搜索和详情展示。`subtitle` 指向行副标题的数据源。`settingsFields` 声明附加设置，`visibleWhen` 可按开关控制预览和扩展字段。`promptStyle` 可用 choices 或 select。`shortcuts` 按操作名指定局部组合键。
+
+额外字段与片段一起保存和备份。切换布局或回退到旧规则后数据保留。原生服务继续处理模板展开、逐条热键、询问 AI、权限、监听和粘贴。此绑定不会把片段库传给 JavaScript。
 
 ## 给插件作者与编程助手
 
@@ -64,4 +117,4 @@ App/Tests/run-plugin-runtime-regression.sh
 python3 App/Tests/run-launcher-window-regression.py --plugin-ui
 ```
 
-后两项使用已构建的 Debug 产品。通过 ASKY_DERIVED_DATA 指向独立测试构建。测试在临时目录安装插件，使用后台进程和离屏渲染。
+运行最后一项前可将 `ASKY_SNIPPET_PACKAGE` 指向包含清单和规则的文本片段 2.0.0 包目录，额外测试 v3 升级、字段保存、搜索和回退。后两项使用已构建的 Debug 产品。通过 ASKY_DERIVED_DATA 指向独立测试构建。测试在临时目录安装插件，使用后台进程和离屏渲染。

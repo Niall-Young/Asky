@@ -70,13 +70,25 @@ extension LauncherModel {
               !AppModel.searchCommands.contains(where: { app.isSearchCommandEnabled($0.0) && app.commandKeyword($0.0).caseInsensitiveCompare(token) == .orderedSame }),
               !app.preferences.quicklinks.contains(where: { $0.normalizedKeyword?.caseInsensitiveCompare(token) == .orderedSame }),
               !app.preferences.aliases.contains(where: { $0.alias.caseInsensitiveCompare(token) == .orderedSame && app.preferences.isAliasEnabled($0) }) else { return false }
-        let matches = pluginCommands.filter { $0.command.keyword?.caseInsensitiveCompare(token) == .orderedSame }
+        let matches = pluginCommands.filter { $0.command.mode != .noView && $0.command.keyword?.caseInsensitiveCompare(token) == .orderedSame }
         guard matches.count == 1, let entry = matches.first else { return false }
         enterPlugin(entry, text: String(value[value.index(after: separator)...]))
         return true
     }
 
     func enterPlugin(_ entry: PluginLauncherCommand, text: String) {
+        if entry.command.mode == .noView {
+            guard headlessPlugin == nil else { return }
+            let session = PluginUISession(entry, model: self)
+            headlessPlugin = session
+            Task {
+                defer { headlessPlugin = nil }
+                do {
+                    if let message = try await session.runHeadless() { WindowRoomHUD.shared.show(message, kind: .success) }
+                } catch { WindowRoomHUD.shared.show(error.localizedDescription, kind: .warning) }
+            }
+            return
+        }
         pluginUI?.close()
         pluginUI = nil
         pluginScope = entry
@@ -89,7 +101,7 @@ extension LauncherModel {
         batches = []
         remainingSearchProviders = 0
         isSearching = false
-        if entry.command.mode == .view {
+        if [.view,.menuBar].contains(entry.command.mode) {
             if pluginUI == nil {
                 direct = []
                 publish()

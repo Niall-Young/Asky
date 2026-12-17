@@ -42,14 +42,15 @@ enum SnippetOperation: String, CaseIterable {
         }
     }
 
-    var action: LauncherAction {
+    var action: LauncherAction { action(chord: nil) }
+    func action(chord: String?) -> LauncherAction {
         let (title, icon): (String, String) = switch self {
         case .copy: ("仅复制展开文本", "copy")
         case .edit: ("编辑片段", "edit-3")
         case .create: ("新建片段", "plus")
         case .delete: ("删除片段", "trash")
         }
-        return LauncherAction(title: title, icon: icon, shortcut: shortcut.label,
+        return LauncherAction(title: title, icon: icon, shortcut: chord.map(PluginShortcut.label) ?? shortcut.label,
                               kind: .snippet(self), table: self == .copy ? .launcher : .snippets)
     }
 }
@@ -57,7 +58,7 @@ enum SnippetOperation: String, CaseIterable {
 struct SnippetsLauncherDomain: LauncherDomainHandler {
     func rootSearchResults(for trimmedQuery: String, pinyinQuery: [UInt8]?, in model: LauncherModel) -> [SearchResult] {
         guard model.app.systemPlugins.active(.snippets), let rules = model.app.systemPlugins.snippets, !trimmedQuery.isEmpty else { return [] }
-        return SnippetSearch.search(trimmedQuery, in: model.app.snippets)
+        return SnippetSearch.search(trimmedQuery, in: model.app.snippets, searchFields: rules.interface?.searchFields ?? [])
             .prefix(rules.resultLimit).map(LauncherModel.snippetSearchResult)
     }
 
@@ -86,7 +87,7 @@ struct SnippetsLauncherDomain: LauncherDomainHandler {
 
     func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {
         guard model.selectedSnippet != nil else { return nil }
-        return model.snippetOperations.map(\.action)
+        return model.snippetOperations.map { $0.action(chord: model.app.systemPlugins.snippets?.interface?.shortcuts?[$0.rawValue]) }
     }
 
     func performLauncherAction(_ action: LauncherAction, for result: SearchResult?, in model: LauncherModel) -> Bool {
@@ -97,6 +98,12 @@ struct SnippetsLauncherDomain: LauncherDomainHandler {
 }
 
 extension AppModel {
+    func showsSnippetField(_ condition: String?) -> Bool {
+        guard let condition else { return true }
+        let field = systemPlugins.snippets?.interface?.settingsFields?.first { $0.id == condition }
+        return (preferences.snippetLayoutSettings[condition] ?? field?.defaultValue) == "true"
+    }
+
     func snippetContext(_ snippet: Snippet, library: [Snippet], target: ClipboardPasteTarget = .unavailable) -> SnippetRenderContext {
         var context = SnippetRenderContext(formats: systemPlugins.snippets?.formats ?? [:])
         // Resolve dependencies through the renderer so unrelated snippets cannot trigger AX or history reads.
@@ -148,7 +155,7 @@ extension LauncherModel {
         isSearching = false
         remainingSearchProviders = 0
         guard app.systemPlugins.active(.snippets) else { setFilter(.all, query: ""); return }
-        let matches = SnippetSearch.search(inputText, in: app.snippets)
+        let matches = SnippetSearch.search(inputText, in: app.snippets, searchFields: app.systemPlugins.snippets?.interface?.searchFields ?? [])
         snippetRows = matches.map(\.snippet)
         direct = matches.map(Self.snippetSearchResult)
         publish()

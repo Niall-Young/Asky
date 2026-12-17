@@ -31,22 +31,31 @@ extension LauncherModel {
         }
         if let pluginUI, !isActionsMenuPresented {
             let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
-            if flags == .command, !LocalShortcutAction.allCases.contains(where: { $0.overlaps(.execute) && matches($0) }),
-               let key = event.charactersIgnoringModifiers?.lowercased(),
-               ["n","e","d"].contains(key),
-               let index = pluginUI.actions.firstIndex(where: { $0.shortcut == "cmd+" + key }) {
+            if pluginUI.page?.type == "grid", flags.isEmpty,
+               let delta = [123:-1, 124:1, 125:pluginUI.page?.columns ?? 4, 126:-(pluginUI.page?.columns ?? 4)][Int(event.keyCode)] {
+                selection = max(0, min(pluginUI.rows.count - 1, selection + delta))
+                return true
+            }
+            if !LocalShortcutAction.allCases.contains(where: { $0.overlaps(.execute) && matches($0) }),
+               let index = pluginUI.actions.firstIndex(where: { PluginShortcut.matches(event, $0.shortcut) }) {
                 if !event.isARepeat { pluginUI.invoke(index) }
                 return true
             }
             if pluginUI.page?.type == "form" {
-                if flags == .command && event.keyCode == 36 {
+                if pluginUI.handleFieldKey(event, flags: flags) { return true }
+                if flags == .command && [36, 76].contains(event.keyCode) {
                     if !event.isARepeat { pluginUI.invoke(0) }
                     return true
                 }
                 return false
             }
         }
-        if let operation = snippetOperations.first(where: { $0.shortcut.matches(event) }),
+        if let operation = snippetOperations.first(where: { operation in
+            if let key = app.systemPlugins.snippets?.interface?.shortcuts?[operation.rawValue] {
+                return !LocalShortcutAction.allCases.contains(where: { $0.overlaps(.execute) && matches($0) }) && PluginShortcut.matches(event, key)
+            }
+            return operation.shortcut.matches(event)
+        }),
            selectedActionResult?.target.kind == "snippet" || filter == .snippets {
             if !event.isARepeat { performSnippetOperation(operation) }
             return true

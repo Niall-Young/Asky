@@ -12,6 +12,54 @@ final class PluginUISession {
     private(set) var busy = false
     var values: [String: String] = [:]
     var validation: String?
+    var focusedField: String?
+    private var transient: [String:String] = [:]
+    private var pendingFields = Set<String>()
+    private var pendingSubmit: Int?
+    private var pendingBack = false
+    private var changing = false
+    private var drafts: [Int: [String: String]] = [:]
+
+    func change(_ field: PluginPage.Field, to value: String) {
+        guard values[field.id] != value else { return }
+        values[field.id] = value
+        validation = nil
+        if field.onChange != nil {
+            pendingFields.insert(field.id)
+            flushChanges()
+        }
+    }
+
+    private func flushChanges() {
+        guard !busy, !pendingFields.isEmpty else { return }
+        let fields = pendingFields.sorted()
+        pendingFields.removeAll()
+        send("change", value: String(decoding: JSONValue.array(fields.map(JSONValue.string)).canonicalData(), as: UTF8.self))
+    }
+
+    /// A headless command can update its own state and return a message. Never execute a page action implicitly.
+    func runHeadless(background: Bool = false) async throws -> String? {
+        guard let manager = model?.app.tools.plugins,
+              command.command.mode == .noView || (background && command.command.mode == .menuBar) else { return nil }
+        defer { close() }
+        let source = try await manager.uiSource(command)
+        if background {
+            guard command.command.supportsBackground,
+                  source.plugin.configuration["$background." + command.command.name]?.boolValue == true else { return nil }
+        }
+        let keys = Set((source.plugin.manifest.configuration ?? []).map(\.key))
+        let event: JSONValue = [
+            "type":.string(background ? "refresh" : "run"), "command":.string(command.command.name), "state":source.state,
+            "settings":.object(source.plugin.configuration.filter { keys.contains($0.key) }),
+            "query":"", "selection":0, "values":[:], "locale":.string(Locale.preferredLanguages.first ?? "en")
+        ]
+        let result = try await render(source.data, input: event.canonicalData())
+        try Task.checkCancellation()
+        try await manager.validateSession(source.plugin, saving: result.state, expectedState: source.state)
+        return command.command.mode == .menuBar ? result.title : result.toast
+    }
+
+    private var lastState: JSONValue?
     private var source: PluginUISource?
     private var connection: NSXPCConnection?
     private var reply: CheckedContinuation<Data?, Never>?
@@ -75,26 +123,40 @@ final class PluginUISession {
         guard let model else { return }
         if busy {
             if type == "search" { pendingSearch = true }
+            if type == "back" && changing { pendingBack = true }
             return
         }
         busy = true
         model.closeActionsMenu()
-        model.isSearching = true
+        changing = type == "change"
+        model.isSearching = !changing
         let query = model.pluginText, selected = model.selection
-        let submitting = type == "action"
-        let fields = submitting ? values : [:]
-        values.removeValue(forKey: "clipboard")
+        let submitting = type == "action" || changing
+        let fields = submitting ? values.merging(transient, uniquingKeysWith: { _, next in next }) : [:]
+        if type == "action" {
+            transient.removeAll()
+        }
         Task {
             defer {
                 busy = false
-                if pendingSearch {
+                changing = false
+                if pendingBack {
+                    pendingBack = false
+                    pendingFields.removeAll()
+                    pendingSubmit = nil
+                    send("back")
+                } else if !pendingFields.isEmpty { flushChanges() }
+                else if let index = pendingSubmit {
+                    pendingSubmit = nil
+                    invoke(index)
+                } else if pendingSearch {
                     pendingSearch = false
                     send("search")
                 }
             }
             let manager = model.app.tools.plugins
             do {
-                if source == nil { source = try await manager.uiSource(command) }
+                if source == nil { source = try await manager.uiSource(command); lastState = source?.state }
                 guard let source, model.pluginUI === self else { return }
                 let result: PluginPage
                 let isStatic = source.plugin.manifest.entry.hasSuffix(".json")
@@ -104,7 +166,8 @@ final class PluginUISession {
                 } else {
                     let allowedKeys = Set((source.plugin.manifest.configuration ?? []).map(\.key))
                     let event: JSONValue = [
-                        "command": .string(command.command.name), "settings": .object(source.plugin.configuration.filter { allowedKeys.contains($0.key) }),
+                        "command": .string(command.command.entryName),
+                        "recordID": command.command.indexedID.map(JSONValue.string) ?? .null, "settings": .object(source.plugin.configuration.filter { allowedKeys.contains($0.key) }),
                         "state": started ? .null : source.state, "type": .string(type),
                         "value": .string(value), "query": .string(query), "selection": .number(Double(selected)),
                         "locale": .string(Locale.preferredLanguages.first ?? "en"),
@@ -113,16 +176,25 @@ final class PluginUISession {
                     result = try await render(source.data, input: event.canonicalData())
                 }
                 guard model.pluginUI === self else { return }
-                try await manager.validateSession(source.plugin, saving: type == "action" ? result.state : nil)
+                let write = type == "action" ? result.state : nil
+                try await manager.validateSession(source.plugin, saving: write, expectedState: lastState)
+                if let write { lastState = write }
                 guard model.pluginUI === self, !pendingSearch else { return }
                 let newForm = page?.depth != result.depth || page?.type != result.type
+                let depth = result.depth ?? 0
+                if page?.type == "form", depth > (page?.depth ?? 0) { drafts[page?.depth ?? 0] = values }
+                if newForm { values = drafts[depth] ?? [:] }
+                drafts = drafts.filter { $0.key < depth }
                 page = result
                 generation = UUID()
-                if newForm || result.type != "form" {
-                    values = Dictionary(uniqueKeysWithValues: (result.fields ?? []).map {
-                        ($0.id, $0.initial ?? $0.options?.first ?? ($0.type == "toggle" ? "false" : ""))
-                    })
-                }
+                let inputs = result.inputs
+                let existing = values
+                values = Dictionary(uniqueKeysWithValues: inputs.map { field in
+                    let value = pendingFields.contains(field.id) ? existing[field.id] : field.value ?? existing[field.id]
+                    return (field.id, value ?? field.defaultValue)
+                })
+                if newForm { focusedField = inputs.first(where: { $0.autoFocus == true })?.id ?? inputs.first?.id }
+                if let focus = result.focus, values[focus] != nil { focusedField = focus }
                 validation = result.error
                 rows = (result.items ?? []).filter { row in
                     !isStatic || query.isEmpty || [row.title, row.subtitle ?? ""].contains { $0.localizedStandardContains(query) }
@@ -145,6 +217,9 @@ final class PluginUISession {
                 source = nil
                 rows = []
                 page = nil
+                pendingFields.removeAll()
+                pendingBack = false
+                pendingSubmit = nil
                 model.isSearching = false
                 model.direct = []
                 model.status = error.localizedDescription
@@ -154,7 +229,7 @@ final class PluginUISession {
     }
 
     var actions: [PluginPage.Action] {
-        guard let model, !busy else { return [] }
+        guard let model, !busy || changing else { return [] }
         let row = rows.indices.contains(model.selection) ? rows[model.selection].actions : nil
         return (row ?? []) + (page?.actions ?? [])
     }
@@ -168,17 +243,36 @@ final class PluginUISession {
         default: action.confirm == nil ? "tool" : "trash"
         }
         return LauncherAction(title: action.title, icon: icon,
-                              shortcut: index == 0 ? "↵" : action.shortcut?.replacingOccurrences(of: "cmd+", with: "⌘").uppercased(),
-                              kind: .pluginUI(generation, index))
+                              shortcut: index == 0 ? "↵" : action.shortcut.map(PluginShortcut.label),
+                              kind: .pluginUI(generation, index), searchKeywords: action.section.map { [$0] } ?? [])
+    }
+
+    func handleFieldKey(_ event: NSEvent, flags: NSEvent.ModifierFlags) -> Bool {
+        guard let inputs = page?.inputs, !inputs.isEmpty else { return false }
+        let index = inputs.firstIndex { $0.id == focusedField } ?? 0
+        if event.keyCode == 48, flags == [] || flags == .shift {
+            focusedField = inputs[(index + (flags == .shift ? -1 : 1) + inputs.count) % inputs.count].id
+            return true
+        }
+        let field = inputs[index]
+        if field.type == "choices", flags.isEmpty, [125,126].contains(event.keyCode),
+           let options = field.options, !options.isEmpty {
+            let position = options.firstIndex(of: values[field.id] ?? "") ?? 0
+            change(field, to: options[min(options.count - 1, max(0, position + (event.keyCode == 125 ? 1 : -1)))])
+            return true
+        }
+        return false
     }
 
     func invoke(_ index: Int) {
+        if changing { pendingSubmit = index; return }
         guard let model, let source, actions.indices.contains(index) else { return }
         let action = actions[index], revision = generation, selected = model.selection
         if page?.type == "form" {
-            for field in page?.fields ?? [] {
+            for field in page?.inputs ?? [] {
                 let text = values[field.id, default: ""].trimmingCharacters(in: .whitespacesAndNewlines)
                 if (field.required == true && text.isEmpty) || (field.type == "number" && !text.isEmpty && Double(text) == nil) {
+                    focusedField = field.id
                     validation = field.label
                     return
                 }
@@ -186,13 +280,15 @@ final class PluginUISession {
         }
         model.closeActionsMenu()
         Task {
-            if action.type == "clipboard.read" || action.type == "paste" {
+            let reads = ["selection.read":"读取选中文本", "clipboard.read":"读取剪贴板",
+                         "clipboard.history":"读取剪贴板历史", "application.read":"读取应用名称"]
+            if reads[action.type] != nil || action.type == "paste" {
                 guard source.plugin.manifest.capabilities?.contains(action.type) == true else {
                     model.status = L10n.text("操作未完成", table: .plugins)
                     return
                 }
             }
-            if let message = action.type == "clipboard.read" ? L10n.text("读取剪贴板") : action.confirm {
+            if let message = reads[action.type].map({ L10n.text($0) }) ?? action.confirm {
                 let alert = AppDialog.make()
                 alert.messageText = source.plugin.manifest.name
                 alert.informativeText = message
@@ -209,9 +305,25 @@ final class PluginUISession {
             case "open":
                 if let url = URL(string: action.value), ToolService.openLauncherURL(url) { model.onHide() }
             case "paste" where source.plugin.manifest.capabilities?.contains("paste") == true:
-                model.deliver(SnippetRenderResult(text: action.value), to: model.snippetPasteTarget, copy: false)
+                let trailing = action.cursor.map { action.value.dropFirst($0) }
+                let rendered = SnippetRenderResult(text: action.value, cursorStepsFromEnd: trailing?.count,
+                    cursorUTF16Offset: action.cursor.map { action.value.prefix($0).utf16.count },
+                    trailingUTF16Count: trailing?.utf16.count)
+                model.deliver(rendered, to: model.snippetPasteTarget, copy: false)
+            case "selection.read" where source.plugin.manifest.capabilities?.contains("selection.read") == true:
+                transient["selection"] = model.snippetPasteTarget.selectedText()
+                send("action", value: action.value)
             case "clipboard.read" where source.plugin.manifest.capabilities?.contains("clipboard.read") == true:
-                values["clipboard"] = NSPasteboard.general.string(forType: .string) ?? ""
+                transient["clipboard"] = NSPasteboard.general.string(forType: .string) ?? ""
+                send("action", value: action.value)
+            case "clipboard.history":
+                guard let offset = action.offset, (1...20).contains(offset) else { return }
+                let store = model.app.clipboardStore
+                let skip = store.textClip(at: 0) == ClipboardAccess.currentPlainText() ? 1 : 0
+                transient["clipboard"] = store.textClip(at: offset - 1 + skip) ?? ""
+                send("action", value: action.value)
+            case "application.read":
+                transient["application"] = model.snippetPasteTarget.destinationName ?? ""
                 send("action", value: action.value)
             case "callback": send("action", value: action.value)
             default: model.status = L10n.text("操作未完成", table: .plugins)

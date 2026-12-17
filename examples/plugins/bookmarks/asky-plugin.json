@@ -12,7 +12,8 @@
       "title": "本地收藏",
       "mode": "view",
       "tool": "ui",
-      "keyword": "fav"
+      "keyword": "fav",
+      "indexKey": "items"
     }
   ],
   "configuration": [

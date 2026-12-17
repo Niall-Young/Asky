@@ -185,9 +185,15 @@ final class AppModel {
             guard oldValue != systemPlugins else { return }
             if oldValue.uiPlugins != systemPlugins.uiPlugins {
                 let removed = Set(oldValue.uiPlugins.map(\.id)).subtracting(systemPlugins.uiPlugins.map(\.id))
-                if !removed.isEmpty {
-                    preferences.pluginHotKeys = preferences.pluginHotKeys.filter { !removed.contains(String($0.key.prefix { $0 != "/" })) }
+                let live = Set(systemPlugins.uiPlugins.flatMap { plugin in
+                    (plugin.manifest.commands ?? []).map { plugin.id + "/" + $0.name }
+                })
+                let updated = preferences.pluginHotKeys.filter { entry in
+                    let parts = entry.key.split(separator: "/", maxSplits: 1)
+                    guard let id = parts.first, !removed.contains(String(id)) else { return false }
+                    return parts.last?.contains(".") != true || live.contains(entry.key)
                 }
+                if updated != preferences.pluginHotKeys { preferences.pluginHotKeys = updated }
                 onPluginHotKeysChange?()
             }
             if oldValue.active(.windows) != systemPlugins.active(.windows) {
@@ -835,7 +841,7 @@ final class AppModel {
     func isCommandAvailable(_ id: String) -> Bool {
         if let plugin = SystemPlugin.owner(of: id) { return systemPlugins.active(plugin) }
         return switch id {
-        case "snippets", "snippet-create", "snippet-manage": systemPlugins.active(.snippets)
+        case "snippets", "snippet-create", "snippet-manage": systemPlugins.active(.snippets) && (systemPlugins.snippets?.interface?.commands.contains(id) ?? true)
         case "windowManagement": systemPlugins.active(.windows)
         case "systemActions": systemPlugins.active(.systemActions)
         case "systemSettings": preferences.systemSettingsEnabled

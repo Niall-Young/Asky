@@ -35,16 +35,22 @@ if (!["check","build","dev","pack"].includes(cmd)) throw Error("asky-plugin crea
 process.chdir(root);
 
 function validate(m) {
-  if (!valid(m.id) || ["asky-snippets","asky-window-management","asky-system-actions","asky-chrome","asky-color-picker"].includes(m.id) ||
+  if (m.binding === "snippets" && m.id === "asky-snippets" && m.entry === "rules.json" &&
+      m.apiVersion === 4 && m.name && m.version && m.minimumHostAPI <= 4 &&
+      m.tools?.length === 0 && !m.commands && !m.configuration && !m.capabilities && !m.instructions) return;
+  if (m.binding != null || !valid(m.id) || ["asky-snippets","asky-window-management","asky-system-actions","asky-chrome","asky-color-picker"].includes(m.id) ||
       !m.name || !m.version || m.apiVersion !== 4 || m.minimumHostAPI > 4 ||
       !Array.isArray(m.tools) || m.tools.length || !m.commands?.length || m.commands.length > 64 ||
       new Set(m.commands.map(c => c.name)).size !== m.commands.length ||
-      m.commands.some(c => !valid(c.name) || !c.title || c.mode !== "view" || c.tool !== "ui" || c.keyword && !valid(c.keyword)) ||
-      m.capabilities?.some(c => !["clipboard.read","paste"].includes(c)) ||
+      m.commands.some(c => !valid(c.name) || (c.indexKey != null && (c.mode !== "view" || !valid(c.indexKey) || !m.entry.endsWith(".js"))) || !c.title || !["view","no-view","menu-bar"].includes(c.mode) ||
+        c.mode !== "view" && !m.entry.endsWith(".js") ||
+        c.interval != null && (c.mode === "view" || !Number.isInteger(c.interval) || c.interval < 60 || c.interval > 86400) || c.tool !== "ui" || c.keyword && !valid(c.keyword)) ||
+      m.capabilities?.some(c => !["clipboard.read","paste","selection.read","clipboard.history","application.read"].includes(c)) ||
       !(m.entry === "dist/plugin.js" || /^[a-z0-9_-]+\.json$/.test(m.entry))) throw Error("Invalid UI manifest");
   if (new Set((m.configuration ?? []).map(f => f.key)).size !== (m.configuration ?? []).length ||
       (m.configuration ?? []).length > 64 || m.instructions != null) throw Error("Invalid configuration");
   for (const f of m.configuration ?? []) {
+    if (f.visibleWhen && !m.configuration.some(g => g.key === f.visibleWhen && g.type === "boolean" && !g.visibleWhen)) throw Error("Invalid conditional field");
     if (!valid(f.key) || !f.label || !["enum","boolean","text"].includes(f.type) ||
         f.type === "enum" && !f.options?.length) throw Error("Invalid field " + f.key);
   }
@@ -74,11 +80,25 @@ async function compile() {
       target: "safari17", platform: "neutral", format: "iife"
     });
     bytes = result.outputFiles[0].contents;
+  } else if (m.binding === "snippets") {
+    bytes = fs.readFileSync(m.entry);
+    const { interface: ui, formats, resultLimit } = JSON.parse(bytes);
+    if (!ui?.form?.length || ui.version !== 4 || bytes.length > 131072 || !formats ||
+        !(resultLimit >= 1 && resultLimit <= 40)) throw Error("Invalid bound catalog");
+    const ids = new Set();
+    function visit(field, depth) {
+      if (!field.id || ids.has(field.id) || depth > 6 || typeof field.label !== "string")
+        throw Error("Invalid field");
+      ids.add(field.id);
+      field.children?.forEach(child => visit(child, depth + 1));
+    }
+    ui.form.forEach(node => visit(node, 0));
+    if (ids.size > 64 || ["name","content","keyword","enabled"].some(id => !ids.has(id))) throw Error("Missing record field");
   } else {
     bytes = fs.readFileSync(m.entry);
     const page = JSON.parse(bytes);
     const items = page.items ?? [];
-    if (!["detail","list"].includes(page.type) || items.length > 500 ||
+    if (!["detail","list","grid"].includes(page.type) || items.length > 500 ||
         new Set(items.map(row => row.id)).size !== items.length || items.some(i => !i.id || !i.title) ||
         page.state != null || page.depth) throw Error("Invalid static page");
     for (const row of [page, ...items]) {

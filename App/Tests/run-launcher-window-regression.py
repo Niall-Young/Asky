@@ -80,7 +80,7 @@ executable = bundle / "MacOS/LauncherWindowRegression"
 executable.unlink(missing_ok=True)
 shutil.copy2(binary, executable)
 shutil.copy2(products / "Asky.app/Contents/Resources/Assets.car", bundle / "Resources/Assets.car")
-if "--forms" in sys.argv or "--empty-search" in sys.argv or "--plugins" in sys.argv or "--snippets" in sys.argv or "--quick-actions" in sys.argv:
+if "--plugin-ui" in sys.argv or "--forms" in sys.argv or "--empty-search" in sys.argv or "--plugins" in sys.argv or "--snippets" in sys.argv or "--quick-actions" in sys.argv:
     for language in ("en", "zh-Hans"):
         source = root / "App/Resources" / (language + ".lproj")
         shutil.copytree(source, bundle / "Resources" / source.name, dirs_exist_ok=True)
@@ -88,7 +88,7 @@ with (bundle / "Info.plist").open("wb") as output:
     plistlib.dump({"CFBundleExecutable": "LauncherWindowRegression", "CFBundleIdentifier": "app.asky.plugin-launcher-regression" if "--plugins" in sys.argv else "app.asky.launcher-window-regression",
                   "CFBundleName": "LauncherWindowRegression", "CFBundlePackageType": "APPL", "LSUIElement": True, "KHSourceRoot": str(root)}, output)
 if "--plugin-ui" in sys.argv:
-    for example in ("symbols", "bookmarks"):
+    for example in ("symbols", "bookmarks", "counter"):
         subprocess.run([root / "PluginSDK/bin/asky-plugin.mjs", "build", root / "examples/plugins" / example], check=True)
     shutil.copytree(products / "Asky.app/Contents/XPCServices", bundle / "XPCServices", dirs_exist_ok=True)
     subprocess.run(["codesign", "--force", "-s", "-", str(bundle.parent)], check=True)

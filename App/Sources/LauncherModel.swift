@@ -45,6 +45,7 @@ final class LauncherModel {
     var pluginCommands: [PluginLauncherCommand] = []
     var preparedPluginCommands: [(entry: PluginLauncherCommand, candidate: FuzzyMatch.PreparedCandidate)] = []
     var pluginUI: PluginUISession?
+    var headlessPlugin: PluginUISession?
     var pluginScope: PluginLauncherCommand? {
         didSet {
             if oldValue != pluginScope {
@@ -305,6 +306,7 @@ final class LauncherModel {
                 self.pluginScope = nil
                 self.pluginText = ""
             }
+            if self.pluginUI != nil { return }
             if self.pluginRunID == nil, !self.enterPluginCommand(self.query) { self.update() }
         }
         if searchProviders == nil {

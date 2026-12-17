@@ -62,3 +62,52 @@ test("bookmarks create, validation, navigation, persistence, categories and dele
   assert.ok(nested.items[0].actions[3].confirm);
   assert.equal(act(nested.items[0].actions[3]).items.length,0);
 });
+
+test("controlled changes, nested preview, invalid field focus and save", t => {
+  const root = fixture(t, "bookmarks");
+  cpSync(new URL("../../examples/plugins/bookmarks/", import.meta.url), root,
+    { recursive:true, filter: p => !p.endsWith("/build") });
+  run("build", root);
+  const send = load(root);
+  const act = (page, values) => send({ type:"action", value:page.actions[0].value, values });
+  const form = act(send(), {});
+  assert.equal(form.fields[0].type, "columns");
+  const values = { name:"Asky", url:"bad", category:"Tools" };
+  const change = () => send({type:"change", value:JSON.stringify(["name", "url"]), values});
+  const updated = change();
+  assert.equal(updated.fields[0].children[1].children[0].text, "Asky\nbad");
+  assert.equal(updated.state, undefined);
+  assert.equal(act(updated, values).focus, "url");
+  values.url = "https://example.org";
+  const result = act(change(), values);
+  assert.equal(result.items[0].metadata[0].value, "Tools");
+  assert.equal(result.state.items[0].url, values.url);
+  const indexed = load(root, result.state);
+  assert.equal(indexed({recordID:result.state.items[0].id}).items.length, 1);
+  assert.equal(indexed({recordID:"absent"}).items.length, 0);
+});
+
+test("headless command runs only on explicit run, local writes during render stay blocked", t => {
+  const root = fixture(t, "counter");
+  run("create", root);
+  const file = join(root, "asky-plugin.json");
+  const m = JSON.parse(read(file));
+  m.commands[0].mode = "no-view";
+  writeFileSync(file, JSON.stringify(m));
+  writeFileSync(join(root, "src/index.tsx"), `import {h, Storage, Detail, showToast} from "@asky/sdk";
+export default function count() {
+  const next = Storage.get<number>("count", 0) + 1;
+  Storage.set("count", next);
+  showToast(String(next));
+  return <Detail title="Count" text={String(next)} />;
+}`);
+  run("build", root);
+  assert.throws(() => load(root)(), /in an action/);
+  const page = load(root, {count:5})({type:"run"});
+  assert.equal(page.toast, "6");
+  assert.equal(page.state.count, 6);
+  m.id = "asky-snippets";
+  m.binding = "snippets";
+  writeFileSync(file, JSON.stringify(m));
+  assert.throws(() => run("check", root));
+});

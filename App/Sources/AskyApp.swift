@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var clipboard: ClipboardMonitor!
     private var clipboardHotKey: HotKey?
     private var quickActionHotKeys: [String: HotKey] = [:]
+    private let pluginBackground = PluginBackground()
     private var pluginHotKeys: [String: HotKey] = [:]
     private var snippetHotKeys: [String: HotKey] = [:]
     private var snippetExpander: SnippetExpansionService?
@@ -263,9 +264,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         clipboard.start()
         model.onPluginHotKeysChange = { [weak self] in self?.syncPluginHotKeys() }
         syncPluginHotKeys()
+        syncPluginBackground()
         model.onSystemPluginsChange = { [weak self] in
             guard let self else { return }
             launcherModel.rebuildProviders()
+            syncPluginBackground()
             if !model.systemPlugins.active(.windows) {
                 activeWindowRoomRestoreTask?.cancel()
                 activeWindowRoomRestoreTask = nil
@@ -277,7 +280,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 || (launcherModel.filter == .windowManagement && !model.systemPlugins.active(.windows))
                 || (launcherModel.filter == .systemActions && !model.systemPlugins.active(.systemActions)) {
                 launcherModel.setFilter(.all, query: "")
-            } else if launcher.isVisible {
+            } else if launcher.isVisible, launcherModel.pluginUI == nil {
                 launcherModel.update()
             }
         }
@@ -663,6 +666,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    private func syncPluginBackground() {
+        pluginBackground.sync(model: launcherModel, plugins: model.systemPlugins.uiPlugins) { [weak self] entry in
+            guard let self, self.launcherModel.activeForm == nil, !self.launcherModel.isConfirmingPluginCommand else { return }
+            self.launcher.show()
+            self.launcherModel.setFilter(.all, query: "")
+            self.launcherModel.enterPlugin(entry, text: "")
+        }
+    }
+
     private func syncPluginHotKeys() {
         for key in pluginHotKeys.values { key.unregister() }
         pluginHotKeys.removeAll()
@@ -681,8 +693,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     guard let self, !self.hotKeysPausedForRecording, self.launcherModel.activeForm == nil,
                           !self.launcherModel.isConfirmingPluginCommand,
                           self.model.systemPlugins.uiPlugins.contains(where: { $0.availableCommands.contains(entry) }) else { return }
-                    self.launcher.show()
-                    self.launcherModel.setFilter(.all, query: "")
+                    if entry.command.mode != .noView {
+                        self.launcher.show()
+                        self.launcherModel.setFilter(.all, query: "")
+                    }
                     self.launcherModel.enterPlugin(entry, text: "")
                 }
             } catch {

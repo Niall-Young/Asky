@@ -24,15 +24,18 @@ extension PluginPage.Item: PluginListRow {
 struct PluginList<Row: PluginListRow, Menu: View>: View {
     let model: LauncherModel
     let rows: [Row]
+    var columns = 1
+    var subtitle: ((Row) -> String?)? = nil
     @ViewBuilder let menu: (Row) -> Menu
     @State private var hoveredID: String?
 
     var body: some View {
         ScrollViewReader { proxy in
             LauncherScrollView(footerHeight: LauncherLayout.actionBarHeight, origin: "plugin-list-origin") {
-                LazyVStack(spacing: LauncherLayout.rowSpacing) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns),
+                          spacing: LauncherLayout.rowSpacing) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
-                        if let group = item.listGroup, index == 0 || rows[index - 1].listGroup != group {
+                        if columns == 1, let group = item.listGroup, index == 0 || rows[index - 1].listGroup != group {
                             Text(group).foregroundStyle(ThemeColor.kTextSubtle).frame(maxWidth: .infinity, alignment: .leading)
                         }
                         row(item, at: index).launcherSearchBlur().id(item.id)
@@ -54,7 +57,7 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
         let selected = model.selection == index
         return HStack {
             Text(item.listTitle)
-            if let subtitle = item.listSubtitle {
+            if let subtitle = subtitle?(item) ?? item.listSubtitle {
                 Spacer()
                 Text(subtitle).foregroundStyle(ThemeColor.kTextSubtle)
             }
@@ -63,7 +66,7 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
-            .frame(height: LauncherLayout.rowHeight)
+            .frame(height: columns > 1 ? 70 : LauncherLayout.rowHeight)
             .background(hoveredID == item.id ? AnyShapeStyle(ThemeColor.kInteractionHover) :
                             selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
                         in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))

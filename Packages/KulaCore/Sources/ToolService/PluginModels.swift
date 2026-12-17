@@ -22,6 +22,8 @@ public struct PluginConfigurationField: Codable, Sendable, Hashable, Identifiabl
     public var key: String
     public var label: String
     public var type: String
+    public var group: String?
+    public var visibleWhen: String?
     public var required: Bool?
     public var defaultValue: JSONValue?
     public var options: [String]?
@@ -36,7 +38,7 @@ public struct PluginTool: Codable, Sendable, Hashable {
     public var timeoutSeconds: Int?
 }
 public struct PluginCommand: Codable, Sendable, Hashable {
-    public enum Mode: String, Codable, Sendable { case action, search, view }
+    public enum Mode: String, Codable, Sendable { case action, search, view, noView = "no-view", menuBar = "menu-bar" }
     public var name: String
     public var title: String
     public var subtitle: String?
@@ -45,6 +47,14 @@ public struct PluginCommand: Codable, Sendable, Hashable {
     public var mode: Mode
     /// The string property receiving launcher input; nil means no arguments.
     public var queryArgument: String?
+    /// Only the launcher projection appends a dot. Declared v4 command names cannot contain one.
+    public var indexKey: String?
+    public var interval: Int?
+    public var indexedID: String? {
+        guard indexKey != nil, let dot = name.firstIndex(of: ".") else { return nil }
+        return String(name[name.index(after: dot)...])
+    }
+    public var entryName: String { indexedID == nil ? name : String(name.prefix { $0 != "." }) }
 }
 
 public struct PluginLauncherCommand: Sendable, Hashable, Identifiable {
@@ -61,6 +71,10 @@ public struct PluginManifest: Codable, Sendable, Hashable {
     public var version: String
     public var apiVersion: Int
     public var capabilities: [String]?
+    public var binding: String?
+    public var isBoundCatalog: Bool {
+        apiVersion == 3 || (apiVersion == 4 && id == SystemPlugin.snippets.id && binding == "snippets")
+    }
     public var minimumHostAPI: Int?
     public var entry: String
     /// Retained to reject legacy instruction fields on rules-only v3 packages.
@@ -72,11 +86,11 @@ public struct PluginManifest: Codable, Sendable, Hashable {
     public var commands: [PluginCommand]?
 
     public func validate(at root: URL) throws {
-        if apiVersion == 4 {
+        if apiVersion == 4 && !isBoundCatalog {
             try validateUI(at: root)
             return
         }
-        if apiVersion == 3 {
+        if isBoundCatalog {
             guard let plugin = SystemPlugin.allCases.first(where: { $0.id == id }) else { throw SystemPlugin.invalid }
             _ = try plugin.load(self, in: root)
             return
@@ -107,7 +121,7 @@ public struct PluginManifest: Codable, Sendable, Hashable {
             throw ToolError(.invalidArguments, CoreLocalization.text("插件命令定义无效"))
         }
         for command in commands {
-            guard command.mode != .view, valid(command.name), !command.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            guard [.action, .search].contains(command.mode), command.indexKey == nil, command.interval == nil, valid(command.name), !command.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   command.keyword.map({ valid($0) }) ?? true,
                   let tool = tools.first(where: { $0.name == command.tool }),
                   command.mode != .search || tool.effect == .read,
@@ -164,7 +178,7 @@ public struct InstalledPlugin: Codable, Sendable, Hashable, Identifiable {
     }
     public var needsConfiguration: Bool {
         (manifest.configuration ?? []).contains { field in
-            field.required == true && (configuration[field.key] == nil || configuration[field.key]?.stringValue == "")
+            field.required == true && (field.visibleWhen.map { configuration[$0]?.boolValue == true } ?? true) && (configuration[field.key] == nil || configuration[field.key]?.stringValue == "")
         }
     }
 }

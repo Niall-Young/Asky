@@ -1,6 +1,7 @@
 import Contracts
 import SwiftUI
 import Theme
+import ToolService
 
 struct SnippetBrowser: View {
     let model: LauncherModel
@@ -14,7 +15,7 @@ struct SnippetBrowser: View {
                 Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
                     .padding(.top, 12).padding(.bottom, LauncherLayout.actionBarHeight + 12)
                 if let snippet = model.selectedSnippet {
-                    detail(snippet).id(snippet.id).padding(.bottom, LauncherLayout.actionBarHeight)
+                    PluginDetail(text: snippet.content, metadata: metadata(snippet)).id(snippet.id)
                 }
             }
         }
@@ -22,7 +23,9 @@ struct SnippetBrowser: View {
     }
 
     private var list: some View {
-        PluginList(model: model, rows: model.snippetRows) { snippet in
+        PluginList(model: model, rows: model.snippetRows, columns: layout?.gridColumns ?? 1, subtitle: { item in
+            layout?.subtitle.flatMap { value($0, item) }
+        }) { snippet in
             ForEach(model.snippetOperations, id: \.self) { operation in
                 let action = operation.action
                 Button(role: action.isNegative ? .destructive : nil) {
@@ -34,27 +37,29 @@ struct SnippetBrowser: View {
         }
     }
 
-    private func detail(_ snippet: Snippet) -> some View {
-        VStack(spacing: 20) {
-            LauncherScrollView(topInset: GlassWindowLayout.contentInset, continuousText: true) {
-                Text(snippet.content).textStyle(.resultPrimary).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .padding(.horizontal, GlassWindowLayout.contentInset)
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            Rectangle().fill(ThemeColor.kBorder).frame(height: 1).padding(.horizontal, GlassWindowLayout.contentInset)
-            PreviewInformation(
-                .init(L10n.text("名称")) { Text(snippet.name) },
-                snippet.hasKeyword ? .init(L10n.text("关键词")) { Text(snippet.normalizedKeyword) } : nil,
-                model.app.preferences.snippetHotKeys[snippet.id].map { shortcut in
-                    .init(L10n.text("快捷键")) { LauncherActionKeyCap(value: shortcut.label) }
-                },
-                .init(L10n.text("字符数", table: .snippets)) { Text(String(snippet.content.count)) },
-                .init(L10n.text("修改时间", table: .snippets)) {
-                    Text(snippet.updatedAt, format: .dateTime.year().month().day().hour().minute())
-                }
-            )
-            .lineLimit(1)
+    private var layout: SystemPlugin.SnippetInterface? { model.app.systemPlugins.snippets?.interface }
+
+    private func value(_ source: String, _ snippet: Snippet) -> String? {
+        switch source {
+        case "name": snippet.name
+        case "keyword": snippet.hasKeyword ? snippet.normalizedKeyword : nil
+        case "shortcut": model.app.preferences.snippetHotKeys[snippet.id]?.label
+        case "length": String(snippet.content.count)
+        case "updated": snippet.updatedAt.formatted(.dateTime.year().month().day().hour().minute())
+        default: snippet.attributes?[source]
         }
-        .padding(.vertical, GlassWindowLayout.contentInset).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    func metadata(_ snippet: Snippet) -> [PluginPage.Metadata] {
+        let defaults: [PluginPage.Metadata] = [
+            .init(label: "名称", source: "name"), .init(label: "关键词", source: "keyword"),
+            .init(label: "快捷键", source: "shortcut", keycap: true), .init(label: "字符数", source: "length"),
+            .init(label: "修改时间", source: "updated")
+        ]
+        return (layout?.metadata ?? defaults).compactMap { entry in
+            guard model.app.showsSnippetField(entry.visibleWhen), let source = entry.source, let text = value(source, snippet), !text.isEmpty else { return nil }
+            let label = !["name","keyword","shortcut"].contains(source) ? L10n.text(entry.label, table: .snippets) : L10n.text(entry.label)
+            return .init(label: label, value: text, keycap: entry.keycap ?? false)
+        }
     }
 }

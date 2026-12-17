@@ -70,4 +70,101 @@ import Testing
         manifest.id = SystemPlugin.snippets.id
         #expect(throws: Error.self) { try manifest.validate(at: directory) }
     }
+
+    @Test func indexedItemsAreLocalAndRevocable() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manager = PluginManager(store: try LocalStore(root: root))
+        let source = root.appending(path: "source")
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try Data("function askyRender() {}".utf8).write(to: source.appending(path: "app.js"))
+        try Data(#"""
+        {"name":"Indexed","id":"indexed","apiVersion":4,"entry":"app.js","tools":[],"version":"1",
+         "commands":[{"name":"list","title":"List","tool":"ui","mode":"view","indexKey":"rows"}]}
+        """#.utf8).write(to: source.appending(path: "asky-plugin.json"))
+        try await manager.install(localDirectory: source.path)
+        await manager.setEnabled("indexed", true)
+        let parent = try #require(await manager.launcherCommands().first)
+        let sourceInfo = try await manager.uiSource(parent)
+        let state: JSONValue = ["rows":[["id":"a","title":"First"],["id":"a","title":"Again"],["id":"../","title":"Bad"]]]
+        try await manager.validateSession(sourceInfo.plugin, saving: state, expectedState: [:])
+        let commands = await manager.launcherCommands()
+        #expect(commands.map(\.id) == ["indexed/list","indexed/list.a"])
+        #expect(commands.last?.command.entryName == "list")
+        let entry = try #require(commands.last)
+        #expect(try await manager.uiSource(entry).state == state)
+        await #expect(throws: Error.self) {
+            try await manager.validateSession(sourceInfo.plugin, saving: [:], expectedState: [:])
+        }
+        try await manager.configure("indexed", values: ["$disabled.list":true])
+        #expect(await manager.launcherCommands().isEmpty)
+        await #expect(throws: Error.self) { try await manager.uiSource(entry) }
+        try await manager.configure("indexed", values: [:])
+        try await manager.validateSession(sourceInfo.plugin, saving: [:], expectedState: state)
+        #expect(await manager.launcherCommands().count == 1)
+        await #expect(throws: Error.self) { try await manager.uiSource(entry) }
+    }
+
+    @Test func nestedFormsAndShortcutLimits() throws {
+        let form = try PluginPage.decode(Data(#"""
+        {"type":"form","fields":[{"id":"layout","label":"","type":"columns","children":[
+          {"id":"name","type":"text","label":"Name","autoFocus":true,"onChange":"name"},
+          {"id":"details","type":"group","label":"Details","children":[
+            {"id":"preview","type":"preview","label":"Preview","text":"Hello"},
+            {"id":"tag","label":"Category","type":"select","options":["A","B"]}
+          ]}
+        ]}],"actions":[{"type":"callback","title":"Run","value":"0","shortcut":"cmd+shift+enter"}]}
+        """#.utf8))
+        #expect(form.inputs.map(\.id) == ["name", "tag"])
+        #expect(form.inputs.last?.defaultValue == "A")
+        #expect(PluginPage.validShortcut("ctrl+x"))
+        #expect(PluginPage.validShortcut("cmd+enter"))
+        for key in ["c","shift+c","cmd+cmd+n","cmd+","cmd+shell","cmd++z"] {
+            #expect(!PluginPage.validShortcut(key))
+        }
+        for invalid in [
+            #"{"type":"form","fields":[{"id":"g","type":"group","label":"","children":[{"id":"g","label":"x","type":"text"}]}]}"#,
+            #"{"type":"form","fields":[{"id":"x","type":"columns","label":"","children":[]}]}"#,
+            #"{"type":"grid","columns":0}"#,
+            #"{"type":"list","actions":[{"type":"clipboard.history","title":"Read","offset":21,"value":"0"}]}"#,
+            #"{"type":"form","fields":[{"id":"x","type":"select","label":"","options":["x","x"]}]}"#,
+            #"{"type":"list","actions":[{"type":"paste","title":"Paste","cursor":3,"value":"🌏"}]}"#
+        ] { #expect(throws: Error.self) { try PluginPage.decode(Data(invalid.utf8)) } }
+    }
+
+    @Test func boundCatalogCannotExecuteCodeOrBorrowAnIdentity() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var manifest = try JSONDecoder().decode(PluginManifest.self, from: Data(#"""
+        {"id":"asky-snippets","name":"Snippets","version":"2","tools":[],"binding":"snippets",
+         "apiVersion":4,"entry":"rules.json","minimumHostAPI":4}
+        """#.utf8))
+        let rules = #"""
+        {"formats":{"date":"yyyy","time":"HH","datetime":"yyyy HH"},"resultLimit":4,"interface":{
+          "version":4,"commands":["snippets","snippet-create","snippet-manage"],"actions":["edit","create"],
+          "settings":["enabled","commands","collection"],"preview":true,"placeholders":[],
+          "form":[{"id":"content","label":"Body","type":"editor"},{"id":"name","label":"Name","type":"text"},
+            {"id":"keyword","label":"Keyword","type":"text"},{"id":"enabled","label":"Enabled","type":"toggle"},
+            {"id":"extra.team","label":"Team","type":"text"}],"searchFields":["extra.team"]}}
+        """#
+        let file = directory.appending(path: "rules.json")
+        try Data(rules.utf8).write(to: file)
+        try manifest.validate(at: directory)
+        try SystemPlugin.checkSource(SystemPlugin.snippets.repository, manifest: manifest)
+        #expect(throws: Error.self) { try SystemPlugin.checkSource("https://github.com/other/example", manifest: manifest) }
+        manifest.capabilities = ["selection.read"]
+        #expect(throws: Error.self) { try manifest.validate(at: directory) }
+        manifest.capabilities = nil
+        manifest.entry = "dist/plugin.js"
+        #expect(throws: Error.self) { try manifest.validate(at: directory) }
+        manifest.entry = "rules.json"
+        try Data(rules.replacingOccurrences(of: "extra.team", with: "name").utf8).write(to: file)
+        #expect(throws: Error.self) { try manifest.validate(at: directory) }
+        var item = Snippet(name: "Signature", content: "Regards")
+        item.attributes = ["extra.team":"Design"]
+        let decoded = try JSONDecoder().decode(Snippet.self, from: JSONEncoder().encode(item))
+        #expect(SnippetSearch.search("Design", in: [decoded], searchFields: ["extra.team"]).first?.snippet == item)
+        #expect(SnippetSearch.search("Design", in: [decoded]).isEmpty)
+    }
 }

@@ -1264,3 +1264,7 @@
 "拾取屏幕颜色并复制 HEX 色值" = "Prélever une couleur à l’écran et copier son code HEX";
 "搜索 Chrome 书签和已打开的标签页" = "Rechercher dans les favoris et les onglets ouverts de Chrome";
 "读取剪贴板" = "Autoriser ce module à lire le presse-papiers ?";
+"读取选中文本" = "Autoriser cette extension à lire le texte sélectionné ?";
+"定时刷新" = "Actualiser périodiquement";
+"读取剪贴板历史" = "Autoriser cette extension à lire une entrée précédente du presse-papiers ?";
+"读取应用名称" = "Autoriser cette extension à lire le nom de l’application de destination ?";

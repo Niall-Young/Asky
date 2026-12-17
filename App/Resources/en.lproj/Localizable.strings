@@ -1264,3 +1264,7 @@
 "拾取屏幕颜色并复制 HEX 色值" = "Pick a screen color and copy its HEX value";
 "搜索 Chrome 书签和已打开的标签页" = "Search Chrome bookmarks and open tabs";
 "读取剪贴板" = "Allow this plugin to read the clipboard?";
+"读取选中文本" = "Allow this plugin to read the selected text?";
+"定时刷新" = "Refresh periodically";
+"读取剪贴板历史" = "Allow this plugin to read one previous clipboard entry?";
+"读取应用名称" = "Allow this plugin to read the paste target app name?";

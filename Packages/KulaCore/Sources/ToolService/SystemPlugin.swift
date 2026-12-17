@@ -22,13 +22,13 @@ public enum SystemPlugin: String, CaseIterable, Sendable {
 
     static func checkSource(_ source: String, manifest: PluginManifest) throws {
         if source.hasPrefix("/") {
-            if manifest.apiVersion == 3 {
+            if manifest.isBoundCatalog {
                 guard matching(id: manifest.id) != nil else { throw invalid }
             }
             return
         }
         let expected = official(source)
-        guard manifest.apiVersion == 3 ? expected?.id == manifest.id : expected == nil else {
+        guard manifest.isBoundCatalog ? expected?.id == manifest.id : expected == nil else {
             throw invalid
         }
     }
@@ -38,7 +38,9 @@ public enum SystemPlugin: String, CaseIterable, Sendable {
     }
 
     func load(_ manifest: PluginManifest, in directory: URL) throws -> Rules {
-        guard manifest.apiVersion == 3, manifest.id == id, !manifest.name.isEmpty,
+        guard manifest.isBoundCatalog, manifest.id == id,
+              manifest.apiVersion == 3 || (manifest.entry == "rules.json" && manifest.capabilities == nil &&
+                  (manifest.minimumHostAPI ?? 4) <= 4), !manifest.name.isEmpty,
               !manifest.version.isEmpty, manifest.tools.isEmpty, manifest.commands == nil,
               manifest.configuration == nil, manifest.instructions == nil else { throw Self.invalid }
         let file = try PluginManifest.resource(manifest.entry, at: directory)
@@ -59,7 +61,8 @@ public enum SystemPlugin: String, CaseIterable, Sendable {
             return .commands(rules)
         case .snippets:
             let rules = try decoder.decode(SnippetRules.self, from: data)
-            guard rules.interface?.isValid != false, (1...40).contains(rules.resultLimit),
+            guard rules.interface?.isValid != false,
+                  manifest.apiVersion == 3 || rules.interface?.form != nil, (1...40).contains(rules.resultLimit),
                   Set(rules.formats.keys) == ["date", "time", "datetime"],
                   rules.formats.values.allSatisfy({ (1...80).contains($0.count) }) else { throw Self.invalid }
             return .snippets(rules)
@@ -108,6 +111,47 @@ public enum SystemPlugin: String, CaseIterable, Sendable {
 
     /// Static bindings retain v3's no-code guarantee. A catalog cannot add system operations.
     public struct SnippetInterface: Decodable, Equatable, Sendable {
+        public let form: [PluginPage.Field]?
+        public let metadata: [PluginPage.Metadata]?
+        public let settingsFields: [PluginPage.Field]?
+        public let searchFields: [String]?
+        public let promptStyle: String?
+        public let subtitle: String?
+        public let gridColumns: Int?
+        public let shortcuts: [String: String]?
+
+        private var validBindings: Bool {
+            let nodes = form ?? []
+            let preferences = settingsFields ?? []
+            guard PluginPage.validFields(nodes), PluginPage.validFields(preferences),
+                  preferences.allSatisfy({ ["toggle","select","text"].contains($0.type) }),
+                  (1...8).contains(gridColumns ?? 1), (metadata?.count ?? 0) <= 12,
+                  metadata?.allSatisfy({ $0.source != nil }) != false,
+                  shortcuts?.allSatisfy({ actions.contains($0.key) && PluginPage.validShortcut($0.value) }) != false
+            else { return false }
+            guard form != nil else { return true }
+            let fields = nodes.flatMap(\.inputs)
+            let keys = Set(preferences.filter { $0.type == "toggle" }.map(\.id))
+            func valid(_ node: PluginPage.Field) -> Bool {
+                if node.type == "columns", node.children?.allSatisfy({ $0.visibleWhen == nil }) != true { return false }
+                if let condition = node.visibleWhen {
+                    guard keys.contains(condition),
+                          node.id.hasPrefix("extra.") || ["preview","description","divider"].contains(node.type) else { return false }
+                }
+                return node.children?.allSatisfy(valid) ?? true
+            }
+            guard nodes.allSatisfy(valid),
+                  preferences.allSatisfy({ field in
+                      guard let key = field.visibleWhen else { return true }
+                      return preferences.contains { $0.id == key && $0.type == "toggle" && $0.visibleWhen == nil }
+                  }),
+                  metadata?.allSatisfy({ $0.visibleWhen.map(keys.contains) ?? true }) != false,
+                  promptStyle == nil || ["choices", "select"].contains(promptStyle ?? ""),
+                  fields.allSatisfy({ $0.type != "password" && $0.onChange == nil && $0.value == nil }) else { return false }
+            let required = ["content": "editor", "name": "text", "keyword": "text", "enabled": "toggle"]
+            return required.allSatisfy { key, type in fields.contains { $0.id == key && $0.type == type } }
+                && fields.allSatisfy { required[$0.id] != nil || $0.id.hasPrefix("extra.") }
+        }
         public struct Placeholder: Decodable, Equatable, Sendable {
             public let token, label: String
         }
@@ -115,16 +159,16 @@ public enum SystemPlugin: String, CaseIterable, Sendable {
         public enum Field: String, Decodable, Sendable { case name, keyword, enabled }
         public let version: Int
         public let commands, actions: [String]
-        public let editor: [Field]
+        public let editor: [Field]?
         public let settings: [Section]
         public let preview: Bool
         public let placeholders: [Placeholder]
 
         var isValid: Bool {
-            version == 4 && commands.count == 3 && Set(commands) == ["snippets","snippet-create","snippet-manage"]
-                && actions.count == 4 && Set(actions) == ["copy","edit","create","delete"]
-                && editor.count == 3 && Set(editor).count == 3
-                && settings.count == 4 && Set(settings).count == 4
+            version == 4 && validBindings && !commands.isEmpty && Set(commands).count == commands.count && Set(commands).isSubset(of: ["snippets","snippet-create","snippet-manage"])
+                && Set(actions).count == actions.count && Set(actions).isSubset(of: ["copy","edit","create","delete"])
+                && (form != nil || (editor?.count == 3 && Set(editor ?? []).count == 3))
+                && Set(settings).count == settings.count && settings.contains(.enabled)
                 && placeholders.count <= 100 && Set(placeholders.map(\.token)).count == placeholders.count
                 && placeholders.allSatisfy { !$0.label.isEmpty && $0.token.hasPrefix("{") && $0.token.hasSuffix("}") }
         }
@@ -151,7 +195,7 @@ public enum SystemPlugin: String, CaseIterable, Sendable {
 
 public extension InstalledPlugin {
     var systemPlugin: SystemPlugin? {
-        guard manifest.apiVersion == 3 else { return nil }
+        guard manifest.isBoundCatalog else { return nil }
         if isLocal {
             return SystemPlugin.matching(id: id)
         }
@@ -167,7 +211,7 @@ public struct SystemPluginState: Equatable, Sendable {
     private var enabled: Set<SystemPlugin> = []
 
     init(_ records: [InstalledPlugin], root: URL) {
-        uiPlugins = records.filter { $0.manifest.apiVersion == 4 }
+        uiPlugins = records.filter { $0.manifest.apiVersion == 4 && !$0.manifest.isBoundCatalog }
         for record in records {
             guard let plugin = record.systemPlugin,
                   let loaded = try? plugin.load(record.manifest, in: root.appending(path: record.id)) else { continue }

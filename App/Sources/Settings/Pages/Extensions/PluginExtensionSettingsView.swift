@@ -466,7 +466,7 @@ struct PluginExtensionSettingsView: View {
     }
     private func pluginMenu(_ plugin: InstalledPlugin, availableUpdate: PluginRelease?) -> some View {
         var items: [SettingsMoreMenuItem] = []
-        if plugin.manifest.apiVersion == 4 || !(plugin.manifest.configuration ?? []).isEmpty {
+        if (plugin.manifest.apiVersion == 4 && !plugin.manifest.isBoundCatalog) || !(plugin.manifest.configuration ?? []).isEmpty {
             items.append(.action(label("配置"), icon: "gearshape") { editing = plugin })
         }
         let updateTitle = availableUpdate.map { String(format: pluginLabel("更新到 v%@"), $0.version) } ?? label("更新")
@@ -623,7 +623,12 @@ struct PluginConfigurationEditor: View {
         _values = State(initialValue: plugin.configuration)
     }
     private var commands: [PluginCommand] { plugin.manifest.apiVersion == 4 ? (plugin.manifest.commands ?? []) : [] }
-    private var fields: [PluginConfigurationField] { plugin.manifest.configuration ?? [] }
+    private var fields: [PluginConfigurationField] {
+        (plugin.manifest.configuration ?? []).filter { field in
+            guard let key = field.visibleWhen else { return true }
+            return values[key]?.boolValue == true
+        }
+    }
     var body: some View {
         SettingsDialogScaffold(
             title: plugin.manifest.name,
@@ -635,7 +640,7 @@ struct PluginConfigurationEditor: View {
         ) {
             VStack(alignment: .leading, spacing: 8) {
                 SettingsDialogCard {
-                    if fields.count + commands.count > 5 {
+                    if fields.count + commands.count + commands.filter(\.supportsBackground).count > 5 {
                         ScrollViewReader { proxy in
                             SettingsScrollView { fieldRows }
                                 .frame(height: 280)
@@ -661,11 +666,21 @@ struct PluginConfigurationEditor: View {
                 ForEach(commands, id: \.name) { command in
                     commandRow(command, app: app).settingsCardRow()
                         .id("plugin-field/" + plugin.id + "/cmd-" + command.name)
+                    if command.supportsBackground {
+                        let key = "$background." + command.name
+                        SettingsCardDivider()
+                        Toggle(command.mode == .menuBar ? L10n.text("显示菜单栏图标") : L10n.text("定时刷新"),
+                               isOn: Binding(get: { values[key]?.boolValue == true }, set: { values[key] = .bool($0) }))
+                            .toggleStyle(.settingsSwitch(showsLabel: true)).settingsCardRow()
+                    }
                     if command != commands.last || !fields.isEmpty { SettingsCardDivider() }
                 }
             }
             ForEach(Array(fields.enumerated()), id: \.element.id) { index, field in
                 if index > 0 { SettingsCardDivider() }
+                if let group = field.group, index == 0 || fields[index - 1].group != group {
+                    Text(group).font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+                }
                 fieldRow(field).settingsCardRow()
                     .id("plugin-field/" + plugin.id + "/" + field.key)
             }

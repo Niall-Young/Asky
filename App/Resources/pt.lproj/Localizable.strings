@@ -1264,3 +1264,7 @@
 "拾取屏幕颜色并复制 HEX 色值" = "Selecione uma cor na tela e copie o valor HEX";
 "搜索 Chrome 书签和已打开的标签页" = "Pesquise favoritos e abas abertas do Chrome";
 "读取剪贴板" = "Permitir que este plugin leia a área de transferência?";
+"读取选中文本" = "Permitir que este plugin leia o texto selecionado?";
+"定时刷新" = "Atualizar periodicamente";
+"读取剪贴板历史" = "Permitir que este plugin leia uma entrada anterior da área de transferência?";
+"读取应用名称" = "Permitir que este plugin leia o nome do app de destino?";

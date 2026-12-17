@@ -1264,3 +1264,7 @@
 "拾取屏幕颜色并复制 HEX 色值" = "Selecciona un color en pantalla y copia su valor HEX";
 "搜索 Chrome 书签和已打开的标签页" = "Busca marcadores y pestañas abiertas de Chrome";
 "读取剪贴板" = "¿Permitir que este complemento lea el portapapeles?";
+"读取选中文本" = "¿Permitir que este complemento lea el texto seleccionado?";
+"定时刷新" = "Actualizar periódicamente";
+"读取剪贴板历史" = "¿Permitir que este complemento lea una entrada anterior del portapapeles?";
+"读取应用名称" = "¿Permitir que este complemento lea el nombre de la aplicación de destino?";

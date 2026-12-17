@@ -400,7 +400,7 @@ python3 App/Tests/run-settings-regression.py --plugin-tabs --offscreen --command
 
 第二条命令通过离屏插件页安装屏幕取色和 Google Chrome。去掉 `--live` 可用本地测试包运行。
 
-文本片段可在规则中加入版本为 4 的可选 `interface`，定义命令与操作顺序、编辑字段、展开预览、占位符和设置分组。仍使用 v3 的纯数据校验，旧规则使用原有布局。
+旧版文本片段规则仍可使用。2.0.0 起可通过 [API v4 文本片段绑定](plugin-ui.md#文本片段绑定) 声明双栏表单、扩展字段、索引、预览、快捷键和附加设置。该入口只接受经过校验的 JSON。
 
 ### 插件快捷键接入规范
 

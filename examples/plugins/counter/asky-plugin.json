@@ -1,0 +1,13 @@
+{
+  "id": "counter",
+  "name": "计数器",
+  "version": "1.0.0",
+  "apiVersion": 4,
+  "minimumHostAPI": 4,
+  "entry": "dist/plugin.js",
+  "tools": [],
+  "commands": [
+    { "name": "increment", "title": "计数加一", "mode": "no-view", "tool": "ui" },
+    { "name": "count", "title": "查看计数", "mode": "menu-bar", "tool": "ui", "interval": 60 }
+  ]
+}

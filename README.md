@@ -90,7 +90,9 @@ Chrome 搜索和 AI、MCP 的 Chrome 工具还需要开启「设置 › 数据�
 使用 [API v4](docs/plugin-ui.md) 编写本地工具时，Asky 统一渲染原生界面、设置和快捷键。简单工具只需提供 JSON，交互式工具可以用 TypeScript 和 TSX 组合组件。开发工具需要 Node.js，用户运行插件时无需安装。原生可执行插件继续使用 [API v2](docs/plugins.md)。
 
 - [常用符号](examples/plugins/symbols/symbols.json) 用静态列表实现搜索和复制。
-- [本地收藏](examples/plugins/bookmarks/src/index.tsx) 在沙箱中运行脚本，支持分栏预览、表单编辑和本地保存。
+- [本地收藏](examples/plugins/bookmarks/src/index.tsx) 演示双栏表单和实时预览。保存后可从启动器首页搜索单条收藏、设置快捷键或复制命令链接。
+- [计数器](examples/plugins/counter/src/index.tsx) 演示无界面命令和菜单栏按钮。菜单栏和定时刷新默认关闭。
+- [文本片段绑定](docs/plugin-ui.md#文本片段绑定) 用纯 JSON 定义分类、搜索、预览和编辑字段。已有 v3 片段包可继续使用。
 
 - [examples/plugins/text-tools](examples/plugins/text-tools/asky-plugin.json)：纯启动器功能插件示例（URL / Base64 / UUID，含构建脚本）
 - [examples/plugins/native-echo](examples/plugins/native-echo/asky-plugin.json)：最小 Swift 单文件插件示例
@@ -314,7 +316,9 @@ Both are only available to Asky's own AI, never to the launcher or external MCP 
 With [API v4](docs/plugin-ui.md), Asky renders native views, settings and shortcuts for local tools. Supply JSON for simple tools or compose components in TypeScript and TSX for interactive tools. Only the developer tools require Node.js. Native executable plugins continue to use [API v2](docs/plugins.md).
 
 - [Symbols](examples/plugins/symbols/symbols.json) uses a static list for search and copy.
-- [Local Bookmarks](examples/plugins/bookmarks/src/index.tsx) runs in a sandbox and supports split previews, editing forms and local storage.
+- [Local Bookmarks](examples/plugins/bookmarks/src/index.tsx) demonstrates a two-column form and live preview. Search saved entries in the launcher, assign shortcuts or copy individual command links.
+- [Counter](examples/plugins/counter/src/index.tsx) demonstrates headless commands and a menu bar button. Menu bar display and scheduled refresh are off by default.
+- The [Snippets binding](docs/plugin-ui.md#文本片段绑定) uses JSON for categories, search, previews and editing fields. Existing v3 Snippets packages continue to work.
 
 - [examples/plugins/text-tools](examples/plugins/text-tools/asky-plugin.json): Launcher-only function plugin (URL / Base64 / UUID, with build script)
 - [examples/plugins/native-echo](examples/plugins/native-echo/asky-plugin.json): Minimal single-file Swift plugin

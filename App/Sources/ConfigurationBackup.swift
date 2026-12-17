@@ -272,7 +272,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
              "windowCommandAliases", "windowRooms", "windowManagementHotKey"]
         case .quicklinks: ["quicklinks", "quicklinkHotKeys"]
         case .terminal: ["terminalHotKey"]
-        case .snippets: ["snippetHotKeys", "snippetAutoExpandEnabled", "snippetsHotKey", "snippetCreateHotKey", "snippetManageHotKey"]
+        case .snippets: ["snippetLayoutSettings", "snippetHotKeys", "snippetAutoExpandEnabled", "snippetsHotKey", "snippetCreateHotKey", "snippetManageHotKey"]
         case .clipboard: []
         case .search: ["folderBackspaceBehavior", "showFilesInRootSearch"]
         case .calculator: ["defaultCurrencyCode", "defaultTimeZoneIdentifier", "useNumberGroupingSeparator", "calculationHotKeys"]
@@ -857,6 +857,12 @@ enum ConfigurationBackupCodec {
             }
             try validateShortString(snippet.name, field: "snippets.name", allowEmpty: false)
             try validateContentString(snippet.content, field: "snippets.content")
+            for (key, value) in snippet.attributes ?? [:] {
+                guard key.hasPrefix("extra."), key.count <= 128 else {
+                    throw ConfigurationBackupError.invalidValue("snippets.attributes")
+                }
+                try validateContentString(value, field: "snippets.attributes")
+            }
             let normalizedKeyword = snippet.normalizedKeyword
             if !normalizedKeyword.isEmpty {
                 guard !normalizedKeyword.contains(where: \.isWhitespace),

@@ -59,16 +59,16 @@ public actor PluginManager {
             try? FileManager.default.removeItem(at: root.appending(path: retiredID + ".previous"))
         }
         records = installed
-        initialSystemPlugins = SystemPluginState(records, root: root)
+        initialSystemPlugins = SystemPluginState(records.map { Self.project($0, store: store) }, root: root)
         (systemPluginChanges, changes) = AsyncStream.makeStream(of: SystemPluginState.self, bufferingPolicy: .bufferingNewest(1))
     }
     deinit { changes.finish() }
     public func systemPlugins() -> SystemPluginState {
-        SystemPluginState(records, root: root)
+        SystemPluginState(records.map(projected), root: root)
     }
     /// Keep old commandless records and their files intact, outside the active catalog.
     public func installed() -> [InstalledPlugin] {
-        records.filter { $0.systemPlugin != nil || $0.manifest.commands?.isEmpty == false }
+        records.filter { $0.systemPlugin != nil || $0.manifest.commands?.isEmpty == false }.map(projected)
     }
     /// Read presentation resources through the same confined path rules as plugin code.
     public func iconData(for id: String) -> Data? {
@@ -79,9 +79,41 @@ public actor PluginManager {
               let data = try? Data(contentsOf: file), data.count <= 2 * 1024 * 1024 else { return nil }
         return data
     }
+    /// Project explicitly declared collections from local data. Search never evaluates plugin code.
+    private static func project(_ plugin: InstalledPlugin, store: LocalStore) -> InstalledPlugin {
+        guard plugin.manifest.apiVersion == 4, let commands = plugin.manifest.commands,
+              commands.contains(where: { $0.indexKey != nil }),
+              let state = store.codableSetting("plugin.ui.\(plugin.id)", as: JSONValue.self) else { return plugin }
+        var result = plugin
+        var indexed: [PluginCommand] = []
+        var seen = Set<String>()
+        for command in commands {
+            guard let key = command.indexKey, let items = state[key]?.arrayValue else { continue }
+            for item in items {
+                guard indexed.count < 500 else { break }
+                guard let id = item["id"]?.stringValue, !id.isEmpty, id.utf8.count <= 96,
+                      id.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) ||
+                          (97...122).contains($0) || $0 == 45 || $0 == 95 }),
+                      let title = item["title"]?.stringValue ?? item["name"]?.stringValue,
+                      !title.isEmpty, title.count <= 200, seen.insert(command.name + "." + id).inserted else { continue }
+                var row = command
+                row.name += "." + id
+                row.title = title
+                row.keyword = nil
+                row.subtitle = plugin.manifest.name
+                indexed.append(row)
+            }
+        }
+        result.manifest.commands = commands + indexed
+        return result
+    }
+
+    func projected(_ plugin: InstalledPlugin) -> InstalledPlugin { Self.project(plugin, store: store) }
+    func publishCatalog() { changes.yield(systemPlugins()) }
+
     private func save() {
         store.setCodableSetting("plugins.installed", records)
-        changes.yield(systemPlugins())
+        publishCatalog()
     }
     public static func repositoryURL(_ input: String) throws -> String {
         guard let u = URLComponents(string: input.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -456,7 +488,7 @@ public actor PluginManager {
         guard let index = records.firstIndex(where: { $0.id == id }) else { throw ToolError(.targetNotFound, CoreLocalization.text("插件未安装")) }
         if records[index].manifest.apiVersion == 4 {
             var keywords = Set<String>()
-            for command in records[index].manifest.commands ?? [] {
+            for command in projected(records[index]).manifest.commands ?? [] {
                 let value = values["$keyword." + command.name]?.stringValue ?? command.keyword ?? ""
                 if value.isEmpty { continue }
                 guard value.count <= 64, !value.contains(where: \.isWhitespace),
@@ -476,7 +508,7 @@ public actor PluginManager {
         records[index].configuration = values; save()
     }
     public func launcherCommands() -> [PluginLauncherCommand] {
-        records.flatMap(\.availableCommands)
+        records.map(projected).flatMap(\.availableCommands)
     }
     private func definition(_ t: PluginTool, plugin: String) -> ToolDefinition {
         ToolDefinition(name: "plugin_\(plugin)__\(t.name)", summary: t.description, inputSchema: t.inputSchema,

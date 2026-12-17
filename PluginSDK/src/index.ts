@@ -1,26 +1,29 @@
 export type Values = Record<string, string>;
 export type Context = {
-  command: string; query: string; settings: Record<string, string | boolean>;
-  locale: string; selection: number;
+  command: string; background: boolean; recordID?: string; query: string; settings: Record<string, string | boolean>;
+  locale: string; selection: number; values: Values;
 };
 type ActionProps = {
-  title: string; shortcut?: "cmd+n" | "cmd+e" | "cmd+d"; confirm?: string;
-  type?: "copy" | "open" | "paste" | "clipboard.read"; value?: string;
+  title: string; shortcut?: string; cursor?: number; confirm?: string;
+  type?: "copy" | "open" | "paste" | "clipboard.read" | "selection.read" | "clipboard.history" | "application.read"; offset?: number; value?: string;
   onAction?: (values: Values) => void;
 };
-type ItemProps = { id: string; title: string; subtitle?: string; section?: string; detail?: string };
+export type Metadata = { label: string; value: string; keycap?: boolean };
+type ItemProps = { metadata?: Metadata[]; id: string; title: string; subtitle?: string; section?: string; detail?: string };
 type FieldProps = {
-  id: string; label: string; type: "text" | "editor" | "toggle" | "number" | "select";
+  id: string; label: string; type: "text" | "editor" | "toggle" | "number" | "select" | "password" | "choices" | "date" | "tags" | "file" | "folder";
+  prompt?: string; autoFocus?: boolean; value?: string; onChange?: (value: string, values: Values) => void;
   options?: string[]; tokens?: string[]; required?: boolean; initial?: string;
 };
 type Node = { kind: string; [name: string]: unknown };
 type Page = (ctx: Context) => Node;
-type Frame = { page: Page; state: unknown[]; query: string; selection: number };
+type Frame = { page: Page; state: unknown[]; query: string; selection: number; values: Values };
 const stack: Frame[] = [];
 let inAction = false;
 let cursor = 0, storage: Record<string,unknown> = {}, changed = false;
 let callbacks: Array<(values: Values) => void> = [];
-let toast: string | undefined, error: string | undefined;
+let toast: string | undefined, error: string | undefined, focus: string | undefined;
+const changes = new Map<string, NonNullable<FieldProps["onChange"]>>();
 const current = () => stack[stack.length - 1];
 
 export function h<P>(component: (props: P, children: Node[]) => Node, props: P, ...children: Node[][]): Node {
@@ -30,18 +33,42 @@ export function Action({ onAction, ...props }: ActionProps): Node {
   const value = onAction ? String(callbacks.push(onAction) - 1) : props.value;
   return { kind: "action", type: "callback", ...props, value };
 }
-export function ActionPanel(_: object, children: Node[]): Node { return { kind: "panel", actions: children }; }
+export function ActionPanel({ title }: { title?: string }, children: Node[]): Node {
+  return { kind: "panel", actions: actions(children).map(action => ({ ...action, section: action.section ?? title })) };
+}
 function actions(children: Node[]) {
   return children.flatMap(c => c.kind === "panel" ? c.actions as Node[] : c.kind === "action" ? [c] : []);
 }
 export function Item(props: ItemProps, children: Node[]): Node {
   return { kind: "item", ...props, actions: actions(children) };
 }
-export function Field(props: FieldProps): Node { return { kind: "field", ...props }; }
-export function List(props: { placeholder?: string; empty?: string }, children: Node[]): Node {
+export function Field({onChange, ...props}: FieldProps): Node {
+  if (onChange) changes.set(props.id, onChange);
+  return { kind: "field", ...props, onChange: onChange ? props.id : undefined };
+}
+type Container = { id: string; label?: string };
+export function Group({ id, label = "" }: Container, children: Node[]): Node {
+  return { kind: "field", type: "group", id, label, children };
+}
+export function Columns({ id }: Container, children: Node[]): Node {
+  return { kind: "field", type: "columns", id, label: "", children };
+}
+export function Preview({ id, label = "", text }: Container & { text: string }): Node {
+  return { kind: "field", type: "preview", id, label, text };
+}
+export function Description({ id, text }: { id: string, text: string }): Node {
+  return { kind: "field", type: "description", id, label: "", text };
+}
+export function Divider({ id }: { id: string }): Node {
+  return { kind: "field", type: "divider", id, label: "" };
+}
+export function Grid(props: { title?: string; columns?: number; placeholder?: string; empty?: string }, children: Node[]): Node {
+  return { ...List(props, children), type: "grid" };
+}
+export function List(props: { title?: string; placeholder?: string; empty?: string }, children: Node[]): Node {
   return { kind: "page", type: "list", ...props, items: children.filter(c => c.kind === "item"), actions: actions(children) };
 }
-export function Detail(props: { title: string; text: string }, children: Node[]): Node {
+export function Detail(props: { title: string; text: string; metadata?: Metadata[] }, children: Node[]): Node {
   return { kind: "page", type: "detail", ...props, actions: actions(children) };
 }
 export function Form(props: { title: string }, children: Node[]): Node {
@@ -55,7 +82,7 @@ export function useState<T>(initial: T): [T, (value: T) => void] {
 export const Navigation = {
   push(page: Page) {
     if (stack.length >= 17) throw Error("Navigation too deep");
-    stack.push({ page, state: [], query: "", selection: 0 });
+    stack.push({ page, state: [], query: "", selection: 0, values: {} });
   },
   pop() { if (stack.length > 1) stack.pop(); }
 };
@@ -70,13 +97,19 @@ export const Storage = {
   }
 };
 export function showToast(message: string) { toast = message; }
-export function validationError(message: string) { error = message; }
+export function validationError(message: string, field?: string) { error = message; focus = field; }
+export function focusField(id: string) { focus = id; }
 
 export function runtime(root: Page) {
   return (input: string) => {
     const event = JSON.parse(input);
     if (!stack.length) { Navigation.push(root); storage = event.state ?? {}; }
-    toast = error = undefined;
+    toast = error = focus = undefined;
+    if (event.type === "change" || event.type === "action") current().values = event.values ?? {};
+    if (event.type === "change") {
+      const values = current().values;
+      for (const id of JSON.parse(event.value)) changes.get(id)?.(values[id], values);
+    }
     current().query = event.query;
     current().selection = event.selection;
     if (event.type === "back") Navigation.pop();
@@ -88,10 +121,13 @@ export function runtime(root: Page) {
     const frame = current();
     cursor = 0;
     callbacks = [];
-    const page = frame.page({ command: event.command, query: frame.query, selection: frame.selection,
-                              settings: event.settings, locale: event.locale });
+    changes.clear();
+    inAction = event.type === "run" || event.type === "refresh";
+    const page = frame.page({ command: event.command, background: event.type === "refresh", recordID: event.recordID ?? undefined, query: frame.query, selection: frame.selection,
+                              settings: event.settings, locale: event.locale, values: frame.values });
+    inAction = false;
     const result = JSON.stringify({ ...page, depth: stack.length - 1, query: frame.query,
-      selection: frame.selection, toast, error, state: changed ? storage : undefined });
+      selection: frame.selection, toast, error, focus, state: changed ? storage : undefined });
     changed = false;
     return result;
   };

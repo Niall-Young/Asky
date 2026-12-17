@@ -15,6 +15,8 @@ struct PreviewInformation: View {
 
     private let rows: [Row]
 
+    init(rows: [Row]) { self.rows = rows }
+
     init(_ rows: Row?...) {
         self.rows = rows.compactMap { $0 }
     }

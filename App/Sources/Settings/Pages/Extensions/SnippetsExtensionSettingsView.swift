@@ -23,7 +23,7 @@ struct SnippetsExtensionSettingsView: View {
     }
 
     private var filteredSnippets: [Snippet] {
-        SnippetSearch.search(query, in: app.snippets, includeDisabled: true).map(\.snippet)
+        SnippetSearch.search(query, in: app.snippets, includeDisabled: true, searchFields: app.systemPlugins.snippets?.interface?.searchFields ?? []).map(\.snippet)
     }
 
     var body: some View {
@@ -60,7 +60,6 @@ struct SnippetsExtensionSettingsView: View {
         }
     }
 
-    @ViewBuilder
     private var sections: [SystemPlugin.SnippetInterface.Section] {
         app.systemPlugins.snippets?.interface?.settings ?? [.enabled, .commands, .expansion, .collection]
     }
@@ -75,6 +74,14 @@ struct SnippetsExtensionSettingsView: View {
         case .enabled:
             Section {
                 Toggle(L10n.text("启用文本片段"), isOn: app.pluginBinding(.snippets))
+                ForEach(app.systemPlugins.snippets?.interface?.settingsFields ?? []) { field in
+                    if app.showsSnippetField(field.visibleWhen) {
+                        let value = Binding(get: { app.preferences.snippetLayoutSettings[field.id] ?? field.defaultValue },
+                                            set: { app.preferences.snippetLayoutSettings[field.id] = $0 })
+                        PluginPreferenceRow(field: field, value: value)
+                            .settingsHighlightTarget("snippet-preference-" + field.id, router: app.settingsRouter)
+                    }
+                }
             }
         case .commands:
             if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -230,13 +237,18 @@ struct SnippetsExtensionDescriptor: SettingsExtensionDescriptor {
                 destination: .extensionModule(.snippets, highlightID: "snippets-auto-expand")
             ),
         ]
+        for field in app.systemPlugins.snippets?.interface?.settingsFields ?? [] where app.showsSnippetField(field.visibleWhen) {
+            let id = "snippet-preference-" + field.id
+            items.append(SettingsSearchItem(id: id, title: L10n.text(field.label, table: .snippets), breadcrumb: crumb,
+                iconAsset: iconAsset, keywords: [field.label], destination: .extensionModule(.snippets, highlightID: id)))
+        }
         for snippet in app.snippets {
             items.append(SettingsSearchItem(
                 id: "snippet-\(snippet.id)",
                 title: snippet.name,
                 breadcrumb: crumb,
                 iconAsset: iconAsset,
-                keywords: [snippet.normalizedKeyword, snippet.previewLine, "snippet", "文本片段"].filter { !$0.isEmpty },
+                keywords: [snippet.normalizedKeyword, snippet.previewLine, "snippet", "文本片段"].filter { !$0.isEmpty } + (app.systemPlugins.snippets?.interface?.searchFields ?? []).compactMap { snippet.attributes?[$0] },
                 destination: .extensionModule(.snippets, highlightID: "snippet-\(snippet.id)")
             ))
         }
