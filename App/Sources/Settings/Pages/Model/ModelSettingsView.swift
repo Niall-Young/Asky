@@ -287,6 +287,7 @@ private struct ModelProfileRow: View {
                     .accessibilityLabel(NSLocalizedString("删除", comment: ""))
                     .accessibilityIdentifier("model-profile-delete-\(profile.id)")
             }
+            .settingsTrailingIcon()
         }
     }
 

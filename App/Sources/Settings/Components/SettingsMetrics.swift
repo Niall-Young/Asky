@@ -23,6 +23,8 @@ enum SettingsMetrics {
     static let rowVerticalPadding: CGFloat = 11
     static let rowMinHeight: CGFloat = 34
     static let rowSpacing: CGFloat = 12
+    static let rowActionSize: CGFloat = 28
+    static let rowActionGlyphSize: CGFloat = 15
     static let subtitleSpacing: CGFloat = 3
 
     // MARK: Controls
@@ -166,7 +168,7 @@ struct SettingsStatusBadge: View {
     }
 }
 
-// MARK: - Unified Modal Dialog Form Card
+// MARK: - Settings cards
 
 /// Shared card container for centered Settings modal dialogs (Model, Alias, Plugin config).
 struct SettingsDialogCard<Content: View>: View {
@@ -176,29 +178,44 @@ struct SettingsDialogCard<Content: View>: View {
         VStack(spacing: 0) {
             content()
         }
-        .settingsCardSurface(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous)
+        .settingsCardSurface()
+        .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
     }
 }
 
-struct SettingsDialogCardRow<Content: View>: View {
+/// The same content bounds apply to form sections, dialog fields and scrollable rows.
+struct SettingsCardRow<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        content()
-            .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+        content().settingsCardRow()
+    }
+}
+
+extension View {
+    func settingsCardRow() -> some View {
+        frame(maxWidth: .infinity, minHeight: SettingsMetrics.rowMinHeight, alignment: .leading)
             .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
             .padding(.vertical, SettingsMetrics.rowVerticalPadding)
     }
 }
 
-struct SettingsDialogCardDivider: View {
+struct SettingsCardDivider: View {
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Rectangle()
             .fill(SettingsPalette.separator(scheme))
-            .frame(height: 1)
+            .frame(height: 1 / displayScale)
             .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
+    }
+}
+
+extension View {
+    /// Align the trailing glyph with the card inset while keeping its full hover and hit area.
+    func settingsTrailingIcon() -> some View {
+        padding(.trailing, -(SettingsMetrics.rowActionSize - SettingsMetrics.rowActionGlyphSize) / 2)
     }
 }
 

@@ -294,7 +294,7 @@ struct CommandsAndAliasesSettingsView: View {
                 }
                 ForEach(items) { item in
                     HStack(spacing: SettingsMetrics.rowSpacing) {
-                        QuicklinkRowIcon(quicklink: item, size: 28)
+                        QuicklinkRowIcon(quicklink: item)
                         VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
                             Text(item.name)
                                 .font(.system(size: SettingsMetrics.rowTitleSize))
@@ -311,6 +311,7 @@ struct CommandsAndAliasesSettingsView: View {
                             AliasChip(text: keyword)
                         }
                         quicklinkMenu(item)
+                            .settingsTrailingIcon()
                     }
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) { quicklinkEditor = QuicklinkDraft(item) }
@@ -356,12 +357,13 @@ struct CommandsAndAliasesSettingsView: View {
                 }
                 ForEach(items) { item in
                     HStack(spacing: SettingsMetrics.rowSpacing) {
-                        AliasTargetIcon(kind: item.kind, target: item.target, size: 30)
+                        AliasTargetIcon(kind: item.kind, target: item.target)
                         Text(AliasDraft.displayName(kind: item.kind, target: item.target))
                             .lineLimit(1)
                         Spacer(minLength: 12)
                         AliasChip(text: item.alias)
                         aliasMenu(item)
+                            .settingsTrailingIcon()
                     }
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) { editor = AliasDraft(item) }
@@ -419,11 +421,13 @@ private struct AliasDraft: Identifiable {
 private struct AliasTargetIcon: View {
     let kind: String
     let target: String
-    let size: CGFloat
+    // System application icons include a transparent border around the visible 24 pt tile.
+    var size: CGFloat = 30
     var body: some View {
         Image(nsImage: ToolService.launcherIcon(filePath: kind == "app" ? target : "/System/Applications/Shortcuts.app"))
             .resizable().scaledToFit()
             .frame(width: size, height: size)
+            .frame(width: min(size, LauncherLayout.rowIconSize), height: min(size, LauncherLayout.rowIconSize))
             .accessibilityHidden(true)
     }
 }
@@ -465,11 +469,11 @@ private struct AliasEditor: View {
         ) {
             VStack(alignment: .leading, spacing: 8) {
                 SettingsDialogCard {
-                    SettingsDialogCardRow {
+                    SettingsCardRow {
                         if draft.kind == "app" { appPicker } else { shortcutPicker }
                     }
-                    SettingsDialogCardDivider()
-                    SettingsDialogCardRow {
+                    SettingsCardDivider()
+                    SettingsCardRow {
                         SettingsTextField(loc("别名"), text: $draft.alias,
                                           prompt: Text(verbatim: cmdLoc("不能包含空格，不区分大小写。")))
                             .onSubmit(save)
@@ -607,13 +611,11 @@ private struct QuicklinkDraft: Identifiable {
 
 private struct QuicklinkRowIcon: View {
     let quicklink: Quicklink
-    let size: CGFloat
 
     var body: some View {
         Group {
             if let appPath = quicklink.normalizedApplicationPath {
-                Image(nsImage: ToolService.launcherIcon(filePath: appPath))
-                    .resizable().scaledToFit()
+                AliasTargetIcon(kind: "app", target: appPath)
             } else if quicklink.targetKind == .localPath,
                       let resolved = try? quicklink.resolve().get() {
                 Image(nsImage: ToolService.launcherIcon(filePath: resolved.displayTarget))
@@ -622,7 +624,7 @@ private struct QuicklinkRowIcon: View {
                 LauncherFunctionIcon(kind: quicklink.targetKind == .localPath ? .files : .quickLinks)
             }
         }
-        .frame(width: size, height: size)
+        .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
         .accessibilityHidden(true)
     }
 }
@@ -715,15 +717,15 @@ private struct QuicklinkEditor: View {
         ) {
             VStack(alignment: .leading, spacing: 10) {
                 SettingsDialogCard {
-                    SettingsDialogCardRow {
+                    SettingsCardRow {
                         quicklinkField(
                             loc("名称"),
                             text: $draft.name,
                             prompt: cmdLoc("例如：Linear 搜索、项目目录")
                         )
                     }
-                    SettingsDialogCardDivider()
-                    SettingsDialogCardRow {
+                    SettingsCardDivider()
+                    SettingsCardRow {
                         VStack(alignment: .leading, spacing: 8) {
                             quicklinkField(
                                 cmdLoc("链接或路径"),
@@ -740,16 +742,16 @@ private struct QuicklinkEditor: View {
                             }
                         }
                     }
-                    SettingsDialogCardDivider()
-                    SettingsDialogCardRow {
+                    SettingsCardDivider()
+                    SettingsCardRow {
                         quicklinkField(
                             cmdLoc("关键词（可选）"),
                             text: $draft.keyword,
                             prompt: cmdLoc("不能包含空格，不区分大小写。")
                         )
                     }
-                    SettingsDialogCardDivider()
-                    SettingsDialogCardRow {
+                    SettingsCardDivider()
+                    SettingsCardRow {
                         LabeledContent(cmdLoc("打开方式")) {
                             SettingsFilePicker(
                                 value: applicationDisplayName,

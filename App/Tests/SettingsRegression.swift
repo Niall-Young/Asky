@@ -29,11 +29,16 @@ enum SettingsRegression {
         let keywordFocus = CommandLine.arguments.contains("--keyword-focus")
         let dialogSurfaces = CommandLine.arguments.contains("--dialog-surfaces")
         let buttonStates = CommandLine.arguments.contains("--button-states")
-        let offscreen = keywordFocus || dialogSurfaces || buttonStates
+        let cardInsets = CommandLine.arguments.contains("--card-insets")
+        let offscreen = keywordFocus || dialogSurfaces || buttonStates || cardInsets
             || CommandLine.arguments.contains("--architecture") || CommandLine.arguments.contains("--toast")
         application.setActivationPolicy(offscreen ? .prohibited : (preview ? .regular : .accessory))
         Task { @MainActor in
             do {
+                if cardInsets {
+                    try await assertCardInsets()
+                    exit(0)
+                }
                 if dialogSurfaces {
                     try await assertDialogSurfaces()
                     exit(0)
@@ -1878,6 +1883,72 @@ enum SettingsRegression {
         precondition(window.isKeyWindow)
         check()
         try capture("restored")
+    }
+
+    private static func assertCardInsets() async throws {
+        guard #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility else { return }
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-card-insets-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        app.settingsRouter.selectedTab = .apps
+        let figma = "/Applications/Figma.app"
+        let path = FileManager.default.fileExists(atPath: figma) ? figma : "/System/Applications/Calculator.app"
+        app.preferences.aliases = [LauncherAlias(alias: "fig", kind: "app", target: path)]
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+
+        let inset = SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding
+        // A non-overlay scrollbar must not move the right edge of rows on longer pages.
+        for count in [1, 12] {
+            let size = NSSize(width: SettingsMetrics.detailMinimumWidth, height: 300)
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+                                  backing: .buffered, defer: false)
+            let host = NSHostingView(rootView: SettingsForm {
+                Section {
+                    ForEach(0..<count, id: \.self) { index in
+                        Color.clear.frame(height: SettingsMetrics.controlHeight)
+                            .background(ChatFormControlMarker(id: "row-\(index)"))
+                    }
+                }
+            }.frame(width: size.width, height: size.height))
+            window.contentView = host
+            try await Task.sleep(for: .milliseconds(100))
+            host.layoutSubtreeIfNeeded()
+            guard let row = descendants(host).first(where: { $0.identifier?.rawValue == "row-0" }) else {
+                fatalError("Missing first settings row")
+            }
+            let frame = row.convert(row.bounds, to: host)
+            precondition(!window.isVisible && frame.minX == inset && frame.maxX == size.width - inset,
+                         "Unexpected content bounds for \(count) rows: \(frame)")
+        }
+
+        for scheme in [ColorScheme.light, .dark] {
+            for width in [SettingsMetrics.detailMinimumWidth, SettingsMetrics.windowInitialSize.width - SettingsMetrics.sidebarWidth] {
+                let size = NSSize(width: width, height: 440)
+                let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+                                      backing: .buffered, defer: false)
+                window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+                let host = NSHostingView(rootView: CommandsAndAliasesSettingsView(app: app)
+                    .frame(width: width, height: size.height)
+                    .background(SolidWindowPalette.settingsWindowBackground(scheme))
+                    .environment(\.colorScheme, scheme))
+                window.contentView = host
+                try await Task.sleep(for: .milliseconds(120))
+                host.layoutSubtreeIfNeeded()
+                precondition(!window.isVisible)
+                let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])!.write(
+                    to: URL(filePath: "build/settings-insets-\(scheme)-\(Int(width)).png"))
+                guard let anchor = descendants(host).compactMap({ $0 as? SettingsMoreMenuAnchorView }).first else {
+                    fatalError("Missing app alias action")
+                }
+                let rect = anchor.convert(anchor.bounds, to: host)
+                precondition(rect.size == NSSize(width: 28, height: 28))
+                precondition(abs(width - rect.midX - SettingsMetrics.rowActionGlyphSize / 2 - inset) <= 0.5,
+                             "Trailing alias action is out of alignment: \(rect)")
+            }
+        }
+        print("Offscreen Settings card insets and alias hit area passed")
     }
 
     private static func assertKeywordFocus() async throws {

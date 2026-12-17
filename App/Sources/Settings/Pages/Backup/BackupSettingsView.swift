@@ -36,7 +36,6 @@ struct BackupSettingsView: View {
                         }
                         BackupSelectAll(selection: $exportSections, available: BackupSection.all)
                     }
-                    .padding(.vertical, 3)
                 }
 
                 Section(L10n.text("导入")) {
@@ -195,7 +194,6 @@ struct ConfigurationImportConfirmDialog: View {
     @Binding var selection: Set<BackupSection>
     let onConfirm: () -> Void
     let close: () -> Void
-    @Environment(\.colorScheme) private var scheme
 
     private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -236,13 +234,8 @@ struct ConfigurationImportConfirmDialog: View {
                             .lineLimit(1)
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    SolidWindowPalette.cardBackground(scheme),
-                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                )
+                .settingsCardRow()
+                .settingsCardSurface()
 
                 LabeledContent(NSLocalizedString("恢复方式", comment: "")) {
                     SettingsChoice(selection: $mode, options: [
@@ -253,25 +246,16 @@ struct ConfigurationImportConfirmDialog: View {
                 .labeledContentStyle(SettingsLabelStyle())
 
                 BackupSelectAll(selection: $selection, available: preview.backup.availableSections)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(preview.summaryItems.enumerated()), id: \.element.id) { index, item in
-                            if index > 0 {
-                                Rectangle()
-                                    .fill(SettingsPalette.separator(scheme))
-                                    .frame(height: 1)
-                                    .padding(.horizontal, 12)
+                SettingsDialogCard {
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(Array(preview.summaryItems.enumerated()), id: \.element.id) { index, item in
+                                if index > 0 { SettingsCardDivider() }
+                                BackupToggle(section: item.id, selection: $selection, detail: item.detail)
+                                    .settingsCardRow()
                             }
-                            BackupToggle(section: item.id, selection: $selection, detail: item.detail)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
-                    .background(
-                        SolidWindowPalette.cardBackground(scheme),
-                        in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    )
                 }
                 .frame(maxHeight: 196)
 

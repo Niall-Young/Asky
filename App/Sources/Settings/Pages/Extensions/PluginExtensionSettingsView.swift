@@ -316,6 +316,7 @@ struct PluginExtensionSettingsView: View {
             .accessibilityIdentifier("plugin-enabled-" + category.rawValue + "-" + plugin.id)
             .help(label("启用")).disabled(busy)
             pluginMenu(plugin, availableUpdate: availableUpdate)
+                .settingsTrailingIcon()
         }
     }
     private func requestInstall(_ url: String) {
@@ -398,9 +399,8 @@ struct PluginExtensionSettingsView: View {
                     .onSubmit {
                         if !busy && canSubmitAddDialog { installFromDialog() }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16).padding(.vertical, 12)
-                    .settingsCardSurface(cornerRadius: 12, style: .continuous)
+                    .settingsCardRow()
+                    .settingsCardSurface()
                     .accessibilityIdentifier("plugin-repository")
                 } else {
                     LabeledContent(pluginLabel("插件目录")) {
@@ -414,9 +414,8 @@ struct PluginExtensionSettingsView: View {
                         )
                     }
                     .labeledContentStyle(SettingsLabelStyle())
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16).padding(.vertical, 12)
-                    .settingsCardSurface(cornerRadius: 12, style: .continuous)
+                    .settingsCardRow()
+                    .settingsCardSurface()
                 }
                 if !repositoryError.isEmpty {
                     Text(repositoryError).font(.system(size: 14))
@@ -604,7 +603,6 @@ struct PluginConfigurationEditor: View {
     let close: () -> Void
     @State private var values: [String: JSONValue]
     @State private var error = ""
-    @Environment(\.colorScheme) private var scheme
     init(plugin: InstalledPlugin, manager: PluginManager, saved: @escaping () -> Void, close: @escaping () -> Void) {
         self.plugin = plugin; self.manager = manager; self.saved = saved; self.close = close
         _values = State(initialValue: plugin.configuration)
@@ -620,11 +618,13 @@ struct PluginConfigurationEditor: View {
             close: close
         ) {
             VStack(alignment: .leading, spacing: 8) {
-                if fields.count > 5 {
-                    ScrollView { fieldsCard }
-                        .frame(height: 280)
-                } else {
-                    fieldsCard
+                SettingsDialogCard {
+                    if fields.count > 5 {
+                        ScrollView { fieldRows }
+                            .frame(height: 280)
+                    } else {
+                        fieldRows
+                    }
                 }
                 if !error.isEmpty {
                     Text(error).foregroundStyle(ThemeColor.kTextNegative)
@@ -634,19 +634,13 @@ struct PluginConfigurationEditor: View {
         }
         .accessibilityIdentifier("plugin-configuration-dialog")
     }
-    private var fieldsCard: some View {
+    private var fieldRows: some View {
         VStack(spacing: 0) {
             ForEach(Array(fields.enumerated()), id: \.element.id) { index, field in
-                if index > 0 {
-                    Rectangle().fill(SettingsPalette.separator(scheme))
-                        .frame(height: 1).padding(.horizontal, 16)
-                }
-                fieldRow(field)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16).padding(.vertical, 12)
+                if index > 0 { SettingsCardDivider() }
+                fieldRow(field).settingsCardRow()
             }
         }
-        .settingsCardSurface(cornerRadius: 12, style: .continuous)
     }
     @ViewBuilder
     private func fieldRow(_ field: PluginConfigurationField) -> some View {

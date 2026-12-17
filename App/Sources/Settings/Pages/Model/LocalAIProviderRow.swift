@@ -60,6 +60,7 @@ struct LocalAIProviderRow: View {
                     pendingAction = .refresh
                     refresh += 1
                 }
+                .settingsTrailingIcon()
                 .accessibilityLabel(NSLocalizedString(busy ? "检查中…" : "刷新", comment: ""))
             }
         }

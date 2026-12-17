@@ -221,6 +221,7 @@ struct PanelShortcutRow: View {
                             coordinator.clearPanelHotKey(panel)
                         }
                     ])
+                    .settingsTrailingIcon()
                     .accessibilityLabel(L10n.text("更多操作") + " " + panel.localizedTitle)
                     .help(L10n.text("更多操作"))
                 } else {

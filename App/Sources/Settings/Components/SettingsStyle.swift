@@ -25,6 +25,30 @@ enum SettingsPalette {
     }
 }
 
+/// Shared page margins for section lists and standalone document editors.
+struct SettingsPageScrollView<Content: View>: View {
+    @Environment(\.settingsScrollTopInset) private var topInset
+    var topPadding: CGFloat? = nil
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        let margin = SettingsMetrics.contentHorizontalPadding
+        GeometryReader { pane in
+            ScrollView {
+                VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+                    content()
+                }
+                // Reserve space for a non-overlay scrollbar inside the trailing page margin.
+                .frame(width: max(0, pane.size.width - 2 * margin), alignment: .leading)
+                .padding(.leading, margin)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, topPadding ?? (topInset + SettingsMetrics.contentTopSpacing))
+                .padding(.bottom, SettingsMetrics.contentBottomSpacing)
+            }
+        }
+    }
+}
+
 /// Shared template for every settings page: optional hero header, section headings and quiet inset cards.
 struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: View {
     @ViewBuilder var hero: Hero
@@ -38,9 +62,6 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
     private let hasInterlude: Bool
     private let slideIndex: Int?
     private let slidesContent: Bool
-    @Environment(\.displayScale) private var displayScale
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
     /// Set by `SettingsPageScaffold` so content starts below a header it scrolls beneath.
     @Environment(\.settingsScrollTopInset) private var topInset
 
@@ -123,24 +144,16 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
                     .padding(.top, topInset + SettingsMetrics.contentTopSpacing)
                     .padding(.bottom, 8)
                 SettingsSegmentedSlideDeck(index: slideIndex) {
-                    ScrollView {
+                    SettingsPageScrollView(topPadding: 8) {
                         sectionsStack
-                            .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
-                            .padding(.top, 8)
-                            .padding(.bottom, SettingsMetrics.contentBottomSpacing)
                     }
                 }
                 .clipped()
             }
         } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
-                    if hasHero { hero }
-                    sectionsStack
-                }
-                .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
-                .padding(.top, topInset + SettingsMetrics.contentTopSpacing)
-                .padding(.bottom, SettingsMetrics.contentBottomSpacing)
+            SettingsPageScrollView {
+                if hasHero { hero }
+                sectionsStack
             }
         }
     }
@@ -172,26 +185,13 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
                 VStack(spacing: 0) {
                     ForEach(subviews: section.content) { row in
                         if row.id != section.content.first?.id {
-                            Rectangle().fill(SettingsPalette.separator(scheme))
-                                .frame(height: 1 / displayScale)
-                                .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
+                            SettingsCardDivider()
                         }
-                        row
-                            .frame(maxWidth: .infinity, minHeight: SettingsMetrics.rowMinHeight, alignment: .leading)
-                            .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
-                            .padding(.vertical, SettingsMetrics.rowVerticalPadding)
+                        SettingsCardRow { row }
                     }
                 }
-                .background(SolidWindowPalette.cardBackground(scheme),
-                            in: RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
+                .settingsCardSurface()
                 .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
-                .overlay {
-                    if contrast == .increased {
-                        RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous)
-                            .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
-                            .allowsHitTesting(false)
-                    }
-                }
                 if !section.footer.isEmpty {
                     section.footer
                         .font(.system(size: SettingsMetrics.rowSubtitleSize))
@@ -521,7 +521,7 @@ private struct SettingsCardSurface: ViewModifier {
 }
 
 extension View {
-    func settingsCardSurface(cornerRadius: CGFloat = 12, style: RoundedCornerStyle = .continuous) -> some View {
+    func settingsCardSurface(cornerRadius: CGFloat = SettingsMetrics.cardCornerRadius, style: RoundedCornerStyle = .continuous) -> some View {
         modifier(SettingsCardSurface(cornerRadius: cornerRadius, style: style))
     }
 }
@@ -684,19 +684,19 @@ struct SettingsIconButton: View {
         Button(action: action) {
             Group {
                 if isLoading {
-                    SettingsActivityIndicator(refresh: systemImage == "arrow.clockwise", size: 15)
+                    SettingsActivityIndicator(refresh: systemImage == "arrow.clockwise", size: SettingsMetrics.rowActionGlyphSize)
                 } else {
-                    Image(mingCute: systemImage, size: 15)
+                    Image(mingCute: systemImage, size: SettingsMetrics.rowActionGlyphSize)
                 }
             }
-            .frame(width: 28, height: 28)
+            .frame(width: SettingsMetrics.rowActionSize, height: SettingsMetrics.rowActionSize)
             .contentShape(Rectangle())
             .foregroundStyle(ThemeColor.kIconSubtle)
         }
         .disabled(isLoading)
         .buttonStyle(.pressless)
         .fixedSize()
-        .frame(width: 28, height: 28)
+        .frame(width: SettingsMetrics.rowActionSize, height: SettingsMetrics.rowActionSize)
         .contentShape(Capsule())
         .settingsRowHoverFill(hovered && enabled && !isLoading)
         .onHover { hovered = $0 }
@@ -828,6 +828,7 @@ struct SettingsFilePicker<Leading: View>: View {
             }
             if !moreMenuItems.isEmpty {
                 SettingsMoreMenu(items: moreMenuItems)
+                    .settingsTrailingIcon()
                     .help(NSLocalizedString("更多操作", comment: ""))
                     .accessibilityLabel(NSLocalizedString("更多操作", comment: ""))
             }
@@ -1452,6 +1453,7 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
 
     /// Shortest editor height; taller content expands the editor instead of scrolling inside it.
     var minHeight: CGFloat = 120
+    var textInsets = NSSize(width: 12, height: 10)
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = SettingsPassthroughScrollView()
@@ -1476,8 +1478,10 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
         editor.isAutomaticSpellingCorrectionEnabled = false
         editor.isAutomaticLinkDetectionEnabled = false
         editor.isAutomaticDataDetectionEnabled = false
-        editor.textContainerInset = NSSize(width: 8, height: 10)
-        editor.textContainer?.lineFragmentPadding = 4
+        // TextKit adds line fragment padding inside the container inset.
+        let linePadding: CGFloat = 4
+        editor.textContainerInset = NSSize(width: textInsets.width - linePadding, height: textInsets.height)
+        editor.textContainer?.lineFragmentPadding = linePadding
         editor.isVerticallyResizable = true
         editor.isHorizontallyResizable = false
         editor.autoresizingMask = [.width]

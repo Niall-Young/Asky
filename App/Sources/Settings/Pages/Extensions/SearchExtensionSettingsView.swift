@@ -361,6 +361,7 @@ private struct SearchIgnorePatternsSubpage: View {
                                     pendingRemoval = item
                                     confirmingRemoval = true
                                 }
+                                .settingsTrailingIcon()
                                 .help(NSLocalizedString("删除", comment: ""))
                                 .accessibilityLabel(NSLocalizedString("删除", comment: "") + " " + item)
                             }

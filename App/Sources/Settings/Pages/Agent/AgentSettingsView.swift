@@ -632,7 +632,6 @@ private struct SettingsMarkdownDocumentCard: View {
                     .foregroundStyle(ThemeColor.kText)
                     .fileNameLineLimit(1)
                     .help(fileName)
-                    .padding(.horizontal, 4)
             }
 
             SettingsMultilineTextEditor(
@@ -641,25 +640,17 @@ private struct SettingsMarkdownDocumentCard: View {
                 placeholder: placeholder,
                 accessibilityLabel: accessibilityLabel,
                 accessibilityIdentifier: accessibilityIdentifier,
-                minHeight: minEditorHeight
+                minHeight: minEditorHeight,
+                textInsets: NSSize(width: SettingsMetrics.rowHorizontalPadding, height: SettingsMetrics.rowVerticalPadding)
             )
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                SolidWindowPalette.cardBackground(scheme),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .settingsCardSurface()
+            .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
             .overlay {
                 if editorFocused {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous)
                         .strokeBorder(SettingsPalette.focusBorder(scheme, contrast: contrast), lineWidth: 1)
-                        .allowsHitTesting(false)
-                } else if contrast == .increased {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
                         .allowsHitTesting(false)
                 }
             }
@@ -669,7 +660,6 @@ private struct SettingsMarkdownDocumentCard: View {
                     .font(.system(size: 14))
                     .foregroundStyle(ThemeColor.kTextSubtlest)
                     .lineSpacing(2)
-                    .padding(.horizontal, 4)
             }
 
             if onRevealInFinder != nil || (trailingDestructiveTitle != nil && onTrailingDestructive != nil) {
@@ -682,7 +672,6 @@ private struct SettingsMarkdownDocumentCard: View {
                         SettingsButton(title, role: .destructive, action: onTrailingDestructive)
                     }
                 }
-                .padding(.horizontal, 4)
                 .padding(.top, 12)
             }
         }
@@ -721,34 +710,29 @@ private struct SoulEditorSubpage: View {
                 }
             )
         } content: {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    SettingsMarkdownDocumentCard(
-                        draft: $draft,
-                        placeholder: NSLocalizedString("编写 Asky 的性格与长期原则…", comment: ""),
-                        accessibilityLabel: NSLocalizedString("灵魂设定（SOUL.md）", comment: ""),
-                        accessibilityIdentifier: "soulMarkdownEditor",
-                        minEditorHeight: 280,
-                        onRevealInFinder: {
-                            flushSaveIfNeeded()
-                            try? app.memory.ensureSoulExists(
-                                style: app.settings.agentPromptStyle.rawValue,
-                                customInstructions: app.settings.agentCustomInstructions
-                            )
-                            ToolService.revealInFinder(app.memory.soulURL)
-                        },
-                        trailingDestructiveTitle: NSLocalizedString("恢复默认人设模板", comment: ""),
-                        onTrailingDestructive: {
-                            confirmingReset = true
-                        },
-                        onFocusLost: {
-                            flushSaveIfNeeded()
-                        }
-                    )
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 20)
-                .padding(.top, SettingsPageLayout.headerHeight - 2)
+            SettingsPageScrollView {
+                SettingsMarkdownDocumentCard(
+                    draft: $draft,
+                    placeholder: NSLocalizedString("编写 Asky 的性格与长期原则…", comment: ""),
+                    accessibilityLabel: NSLocalizedString("灵魂设定（SOUL.md）", comment: ""),
+                    accessibilityIdentifier: "soulMarkdownEditor",
+                    minEditorHeight: 280,
+                    onRevealInFinder: {
+                        flushSaveIfNeeded()
+                        try? app.memory.ensureSoulExists(
+                            style: app.settings.agentPromptStyle.rawValue,
+                            customInstructions: app.settings.agentCustomInstructions
+                        )
+                        ToolService.revealInFinder(app.memory.soulURL)
+                    },
+                    trailingDestructiveTitle: NSLocalizedString("恢复默认人设模板", comment: ""),
+                    onTrailingDestructive: {
+                        confirmingReset = true
+                    },
+                    onFocusLost: {
+                        flushSaveIfNeeded()
+                    }
+                )
             }
         }
         .task(id: draft) {
@@ -831,27 +815,22 @@ private struct MemoryManagerSubpage: View {
                 }
             )
         } content: {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    SettingsMarkdownDocumentCard(
-                        draft: $indexDraft,
-                        placeholder: NSLocalizedString("记忆索引内容…", comment: ""),
-                        accessibilityLabel: NSLocalizedString("记忆索引（MEMORY.md）", comment: ""),
-                        accessibilityIdentifier: "memoryIndexEditor",
-                        minEditorHeight: 260,
-                        onRevealInFinder: {
-                            flushSaveIfNeeded()
-                            try? app.memory.ensureExists()
-                            ToolService.revealInFinder(app.memory.indexURL)
-                        },
-                        onFocusLost: {
-                            flushSaveIfNeeded()
-                        }
-                    )
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 20)
-                .padding(.top, SettingsPageLayout.headerHeight - 2)
+            SettingsPageScrollView {
+                SettingsMarkdownDocumentCard(
+                    draft: $indexDraft,
+                    placeholder: NSLocalizedString("记忆索引内容…", comment: ""),
+                    accessibilityLabel: NSLocalizedString("记忆索引（MEMORY.md）", comment: ""),
+                    accessibilityIdentifier: "memoryIndexEditor",
+                    minEditorHeight: 260,
+                    onRevealInFinder: {
+                        flushSaveIfNeeded()
+                        try? app.memory.ensureExists()
+                        ToolService.revealInFinder(app.memory.indexURL)
+                    },
+                    onFocusLost: {
+                        flushSaveIfNeeded()
+                    }
+                )
             }
         }
         .task(id: indexDraft) {
@@ -888,8 +867,6 @@ private struct MemoryTopicsSubpage: View {
     let onBack: () -> Void
 
     @State private var topics: [LoadedMemoryTopic]
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
 
     init(app: AppModel, initialTopics: [LoadedMemoryTopic], onBack: @escaping () -> Void) {
         self.app = app
@@ -908,47 +885,31 @@ private struct MemoryTopicsSubpage: View {
                 onBack: onBack
             )
         } content: {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    if topics.isEmpty {
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text(NSLocalizedString("暂无主题记忆", comment: ""))
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundStyle(ThemeColor.kText)
-                            SettingsButton(NSLocalizedString("在访达中打开目录", comment: "")) {
-                                try? app.memory.ensureExists()
-                                ToolService.revealInFinder(app.memory.root)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(16)
-                        .background(
-                            SolidWindowPalette.cardBackground(scheme),
-                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        )
-                        .overlay {
-                            if contrast == .increased {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
-                                    .allowsHitTesting(false)
-                            }
-                        }
-                    } else {
-                        ForEach(topics) { topic in
-                            MemoryTopicDocumentCard(
-                                app: app,
-                                file: topic.file,
-                                showFileName: topics.count > 1,
-                                initialContent: topic.content,
-                                minEditorHeight: topics.count == 1 ? 260 : 180,
-                                onMetadataChanged: { reloadTopics() }
-                            )
+            SettingsPageScrollView {
+                if topics.isEmpty {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text(NSLocalizedString("暂无主题记忆", comment: ""))
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(ThemeColor.kText)
+                        SettingsButton(NSLocalizedString("在访达中打开目录", comment: "")) {
+                            try? app.memory.ensureExists()
+                            ToolService.revealInFinder(app.memory.root)
                         }
                     }
+                    .settingsCardRow()
+                    .settingsCardSurface()
+                } else {
+                    ForEach(topics) { topic in
+                        MemoryTopicDocumentCard(
+                            app: app,
+                            file: topic.file,
+                            showFileName: topics.count > 1,
+                            initialContent: topic.content,
+                            minEditorHeight: topics.count == 1 ? 260 : 180,
+                            onMetadataChanged: { reloadTopics() }
+                        )
+                    }
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 20)
-                .padding(.top, SettingsPageLayout.headerHeight - 2)
             }
         }
     }

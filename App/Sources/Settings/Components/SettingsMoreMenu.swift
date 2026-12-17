@@ -9,7 +9,7 @@ enum SettingsMoreMenuItem {
 }
 
 enum SettingsMoreMenuLayout {
-    static let triggerSize: CGFloat = 28
+    static let triggerSize = SettingsMetrics.rowActionSize
     static let minMenuWidth: CGFloat = 120
     static let dividerRowHeight: CGFloat = 9
     static let dividerHeight: CGFloat = 0.5
@@ -160,7 +160,8 @@ private struct SettingsMoreMenuAnchorReader: NSViewRepresentable {
 /// matching `SettingsChoice`.
 struct SettingsMoreMenu: View {
     let items: [SettingsMoreMenuItem]
-    var triggerIcon = Image(nsImage: MingCute.image("ellipsis.vertical", size: 15, canvas: 28))
+    var triggerIcon = Image(nsImage: MingCute.image("ellipsis.vertical", size: SettingsMetrics.rowActionGlyphSize,
+                                                      canvas: SettingsMoreMenuLayout.triggerSize))
     var triggerIdentifier = "settings-more-menu-trigger"
     var menuRows: MenuRowMetrics = .settings
     @State private var hovered = false

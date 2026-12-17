@@ -157,7 +157,6 @@ private struct LauncherWindowModeSetting: View {
                 }
             }
         }
-        .padding(.vertical, 2)
     }
 }
 

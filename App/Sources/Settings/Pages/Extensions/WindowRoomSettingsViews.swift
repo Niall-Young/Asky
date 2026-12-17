@@ -202,6 +202,7 @@ private struct WindowRoomSettingsRow: View {
                     .divider,
                     .action(NSLocalizedString("删除场景", comment: ""), destructive: true, onDelete),
                 ])
+                .settingsTrailingIcon()
                 .accessibilityLabel(L10n.text("更多操作") + " " + room.name)
                 .help(L10n.text("更多操作"))
             }
@@ -254,7 +255,7 @@ struct WindowRoomCaptureDialog: View {
             VStack(alignment: .leading, spacing: 12) {
                 if needsAccessibility {
                     SettingsDialogCard {
-                        SettingsDialogCardRow {
+                        SettingsCardRow {
                             HStack(spacing: SettingsMetrics.rowSpacing) {
                                 Text(NSLocalizedString("需要辅助功能权限", comment: ""))
                                 Spacer(minLength: 12)
@@ -266,19 +267,19 @@ struct WindowRoomCaptureDialog: View {
                     }
                 } else {
                     SettingsDialogCard {
-                        SettingsDialogCardRow {
+                        SettingsCardRow {
                             SettingsTextField(
                                 NSLocalizedString("场景名称", comment: ""),
                                 text: $name,
                                 prompt: Text(NSLocalizedString("例如：Coding、写作", comment: ""))
                             )
                         }
-                        SettingsDialogCardDivider()
-                        SettingsDialogCardRow {
+                        SettingsCardDivider()
+                        SettingsCardRow {
                             Toggle(NSLocalizedString("恢复时自动启动未运行的应用", comment: ""), isOn: $autoLaunchMissingApps)
                         }
-                        SettingsDialogCardDivider()
-                        SettingsDialogCardRow {
+                        SettingsCardDivider()
+                        SettingsCardRow {
                             Toggle(NSLocalizedString("隐藏场景外的其他应用窗口", comment: ""), isOn: $hideOtherWindows)
                         }
                     }
@@ -295,7 +296,7 @@ struct WindowRoomCaptureDialog: View {
 
                     SettingsDialogCard {
                         if candidates.isEmpty {
-                            SettingsDialogCardRow {
+                            SettingsCardRow {
                                 Text(captureError ?? NSLocalizedString("暂无可见窗口", comment: ""))
                                     .font(.system(size: SettingsMetrics.rowSubtitleSize))
                                     .foregroundStyle(ThemeColor.kTextSubtle)
@@ -305,7 +306,7 @@ struct WindowRoomCaptureDialog: View {
                                 VStack(spacing: 0) {
                                     ForEach(Array(candidates.enumerated()), id: \.element.id) { index, candidate in
                                         if index > 0 {
-                                            SettingsDialogCardDivider()
+                                            SettingsCardDivider()
                                         }
                                         captureCandidateRow(candidate)
                                     }
@@ -379,8 +380,7 @@ struct WindowRoomCaptureDialog: View {
 
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
-            .padding(.vertical, 9)
+            .settingsCardRow()
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressless)
@@ -484,15 +484,15 @@ struct WindowRoomEditorDialog: View {
         ) {
             VStack(alignment: .leading, spacing: 10) {
                 SettingsDialogCard {
-                    SettingsDialogCardRow {
+                    SettingsCardRow {
                         SettingsTextField(
                             NSLocalizedString("场景名称", comment: ""),
                             text: $name,
                             prompt: Text(NSLocalizedString("例如：Coding、写作", comment: ""))
                         )
                     }
-                    SettingsDialogCardDivider()
-                    SettingsDialogCardRow {
+                    SettingsCardDivider()
+                    SettingsCardRow {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(NSLocalizedString("图标", comment: ""))
                                 .font(.system(size: 13))
@@ -524,8 +524,8 @@ struct WindowRoomEditorDialog: View {
                             }
                         }
                     }
-                    SettingsDialogCardDivider()
-                    SettingsDialogCardRow {
+                    SettingsCardDivider()
+                    SettingsCardRow {
                         HStack(spacing: SettingsMetrics.rowSpacing) {
                             Text(NSLocalizedString("全局快捷键", comment: ""))
                             Spacer(minLength: 12)
@@ -553,12 +553,12 @@ struct WindowRoomEditorDialog: View {
                             .accessibilityLabel(L10n.text("清除快捷键", table: .windowManagement))
                         }
                     }
-                    SettingsDialogCardDivider()
-                    SettingsDialogCardRow {
+                    SettingsCardDivider()
+                    SettingsCardRow {
                         Toggle(NSLocalizedString("恢复时自动启动未运行的应用", comment: ""), isOn: $autoLaunchMissingApps)
                     }
-                    SettingsDialogCardDivider()
-                    SettingsDialogCardRow {
+                    SettingsCardDivider()
+                    SettingsCardRow {
                         Toggle(NSLocalizedString("隐藏场景外的其他应用窗口", comment: ""), isOn: $hideOtherWindows)
                     }
                 }
@@ -578,7 +578,7 @@ struct WindowRoomEditorDialog: View {
 
                 SettingsDialogCard {
                     if items.isEmpty {
-                        SettingsDialogCardRow {
+                        SettingsCardRow {
                             Text(NSLocalizedString("暂无窗口", comment: ""))
                                 .font(.system(size: SettingsMetrics.rowSubtitleSize))
                                 .foregroundStyle(ThemeColor.kTextSubtle)
@@ -588,7 +588,7 @@ struct WindowRoomEditorDialog: View {
                             VStack(spacing: 0) {
                                 ForEach(Array(items.enumerated()), id: \.element.id) { index, _ in
                                     if index > 0 {
-                                        SettingsDialogCardDivider()
+                                        SettingsCardDivider()
                                     }
                                     itemEditorRow(index: index)
                                 }
@@ -649,6 +649,7 @@ struct WindowRoomEditorDialog: View {
                 SettingsIconButton(systemImage: "trash") {
                     removeItem(at: index)
                 }
+                .settingsTrailingIcon()
                 .help(NSLocalizedString("移除条目", comment: ""))
                 .accessibilityLabel(NSLocalizedString("移除条目", comment: ""))
             }
@@ -675,8 +676,7 @@ struct WindowRoomEditorDialog: View {
                 .padding(.leading, 30)
             }
         }
-        .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
-        .padding(.vertical, 10)
+        .settingsCardRow()
     }
 
     private func percentField(label: String, value: Double, onChange: @escaping (Double) -> Void) -> some View {

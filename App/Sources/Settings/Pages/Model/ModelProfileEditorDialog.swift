@@ -36,7 +36,7 @@ struct ModelProfileEditorDialog: View {
         ) {
             VStack(alignment: .leading, spacing: 8) {
                 SettingsDialogCard {
-                    SettingsDialogCardRow {
+                    SettingsCardRow {
                         LabeledContent(NSLocalizedString("供应商", comment: "")) {
                             SettingsChoice(selection: Binding(get: { draft.provider }, set: { value in
                                 draft.select(value)
@@ -47,15 +47,15 @@ struct ModelProfileEditorDialog: View {
                             ])
                         }
                     }
-                    SettingsDialogCardDivider()
+                    SettingsCardDivider()
                     if let preset = ModelProviderPreset.find(draft.provider) {
-                        SettingsDialogCardRow {
+                        SettingsCardRow {
                             LabeledContent(NSLocalizedString("模型", comment: "")) {
                                 SettingsChoice(selection: $draft.model, options: preset.models.map { ($0, $0) })
                             }
                         }
-                        SettingsDialogCardDivider()
-                        SettingsDialogCardRow {
+                        SettingsCardDivider()
+                        SettingsCardRow {
                             LabeledContent(NSLocalizedString("API 地址", comment: "")) {
                                 Text(preset.baseURL)
                                     .font(.system(size: 13.5, design: .monospaced))
@@ -64,17 +64,17 @@ struct ModelProfileEditorDialog: View {
                             }
                         }
                     } else {
-                        SettingsDialogCardRow {
+                        SettingsCardRow {
                             SettingsTextField(NSLocalizedString("API 地址", comment: ""), text: $draft.baseURL, prompt: Text("https://api.example.com/v1"))
                         }
-                        SettingsDialogCardDivider()
-                        SettingsDialogCardRow {
+                        SettingsCardDivider()
+                        SettingsCardRow {
                             SettingsTextField(NSLocalizedString("模型名", comment: ""), text: $draft.model)
                         }
                     }
                     if let resolvedEffort = effectiveReasoningEffort {
-                        SettingsDialogCardDivider()
-                        SettingsDialogCardRow {
+                        SettingsCardDivider()
+                        SettingsCardRow {
                             LabeledContent(NSLocalizedString("思考强度", comment: "")) {
                                 SettingsChoice(
                                     selection: Binding(
@@ -86,8 +86,8 @@ struct ModelProfileEditorDialog: View {
                             }
                         }
                     }
-                    SettingsDialogCardDivider()
-                    SettingsDialogCardRow {
+                    SettingsCardDivider()
+                    SettingsCardRow {
                         SettingsSecureField(
                             NSLocalizedString("API Key", comment: ""),
                             text: $key,
