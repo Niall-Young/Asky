@@ -4,7 +4,7 @@ import SwiftUI
 import Theme
 
 enum SettingsMoreMenuItem {
-    case action(String, disabled: Bool = false, destructive: Bool = false, () -> Void)
+    case action(String, icon: String? = nil, disabled: Bool = false, destructive: Bool = false, () -> Void)
     case divider
 }
 
@@ -24,6 +24,7 @@ struct SettingsMoreMenuEntry: Identifiable {
 
     let id: Int
     let kind: Kind
+    var icon: String?
 
     var isSelectable: Bool {
         if case .action(_, let disabled, _, _) = kind {
@@ -59,6 +60,7 @@ struct SettingsMoreMenuPlacement: Equatable {
 
         let idealWidth = SettingsChoiceLayout.menuPadding * 2
             + SettingsChoiceLayout.rowHorizontalPadding * 2
+            + (entries.contains { $0.icon != nil } ? SettingsChoiceLayout.iconSize + SettingsChoiceLayout.iconSpacing : 0)
             + widestTitle
             + 8
 
@@ -166,7 +168,7 @@ struct SettingsMoreMenu: View {
 
     private var actionTitles: [String] {
         items.compactMap { item in
-            if case .action(let title, _, _, _) = item { return title }
+            if case .action(let title, _, _, _, _) = item { return title }
             return nil
         }
     }
@@ -291,6 +293,7 @@ final class SettingsMoreMenuOverlayModel {
 private struct SettingsMoreMenuRowView: View {
     let id: Int
     let title: String
+    let icon: String?
     let disabled: Bool
     let destructive: Bool
     let isKeyboardHighlighted: Bool
@@ -309,6 +312,12 @@ private struct SettingsMoreMenuRowView: View {
             onInvoke(id)
         } label: {
             HStack(spacing: 0) {
+                if let icon {
+                    Image(mingCute: icon, size: SettingsChoiceLayout.iconSize)
+                        .padding(.trailing, SettingsChoiceLayout.iconSpacing)
+                        .foregroundStyle(ThemeColor.kIcon)
+                        .accessibilityHidden(true)
+                }
                 Text(title)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(foregroundStyle)
@@ -431,6 +440,7 @@ private struct SettingsMoreMenuOverlayView: View {
                     SettingsMoreMenuRowView(
                         id: entry.id,
                         title: title,
+                        icon: entry.icon,
                         disabled: disabled,
                         destructive: destructive,
                         isKeyboardHighlighted: model.keyboardNavigationActive && model.highlightedID == entry.id,
@@ -506,10 +516,11 @@ final class SettingsMoreMenuPresenter {
             switch item {
             case .divider:
                 return SettingsMoreMenuEntry(id: index, kind: .divider)
-            case .action(let title, let disabled, let destructive, let handler):
+            case .action(let title, let icon, let disabled, let destructive, let handler):
                 return SettingsMoreMenuEntry(
                     id: index,
-                    kind: .action(title: title, disabled: disabled, destructive: destructive, handler: handler)
+                    kind: .action(title: title, disabled: disabled, destructive: destructive, handler: handler),
+                    icon: icon
                 )
             }
         }

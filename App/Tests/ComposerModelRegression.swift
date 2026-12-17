@@ -192,6 +192,7 @@ enum ComposerModelRegression {
         let actions = SettingsMoreMenuPresenter.shared
         guard let overlay = actions.activeOverlay else { fatalError("Missing add menu") }
         precondition(overlay.model.entries.compactMap(\.title) == add.itemTitles)
+        precondition(overlay.model.entries.compactMap(\.icon) == ["eject", "square.grid.2x2"])
         precondition(chat.draft == "🔎Ask后文")
         overlay.model.onInvoke(1)
         try await settle()
@@ -207,20 +208,40 @@ enum ComposerModelRegression {
         editor.keyDown(with: enter)
         try await settle()
         precondition(chat.capabilityTags.map(\.source) == [.askySettings])
-        precondition(editor.string == "🔎Ask后文" && chat.draft == editor.string)
-
-        // Verify @ capability mention detection ignores email addresses and strips matched tokens cleanly.
-        precondition(ComposerMentionMatch.detect(in: "发邮件给 niall@asky.work") == nil)
-        let match = ComposerMentionMatch.detect(in: "帮我查一下 @sn")
-        precondition(match?.query == "sn")
-        if let option = model.availableCapabilityOptions.first(where: { $0.source == .askySettings }) {
-            model.draft = "查看快捷键 @set"
-            model.acceptCapabilityMention(option, match: ComposerMentionMatch.detect(in: model.draft))
-            precondition(model.draft == "查看快捷键 ")
-            precondition(model.capabilityTags.map(\.source) == [.askySettings])
-            model.removeCapabilityTag(option.id)
-            precondition(model.capabilityTags.isEmpty)
+        precondition(chat.draft == "🔎Ask后文" && editor.string == "🔎Ask\u{fffc}后文")
+        precondition(editor.selectedRange() == NSRange(location: 6, length: 0))
+        guard let tag = find(ComposerCapabilityTagView.self, in: editor) else { fatalError("Missing inline tag") }
+        let original = tag.frame
+        precondition(original.height == ComposerCapabilityTagChip.height && !tag.rootView.hovering)
+        precondition(abs(original.midY - editor.visibleRect.midY) < 1)
+        let point = tag.convert(NSPoint(x: tag.bounds.midX, y: tag.bounds.midY), to: nil)
+        func crossing(_ type: NSEvent.EventType) -> NSEvent {
+            NSEvent.enterExitEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)!
         }
+        tag.mouseEntered(with: crossing(.mouseEntered))
+        try await settle()
+        precondition(tag.rootView.hovering && tag.frame == original)
+        tag.mouseExited(with: crossing(.mouseExited))
+        try await settle()
+        precondition(!tag.rootView.hovering && tag.frame == original)
+        precondition(abs(scroll.convert(scroll.bounds, to: chatHost).minX - button.maxX) < 1)
+        editor.deleteBackward(nil)
+        try await settle()
+        precondition(chat.capabilityTags.isEmpty && tag.superview == nil && chat.draft == "🔎Ask后文")
+
+        editor.undoManager?.undo()
+        try await settle()
+        guard let restored = find(ComposerCapabilityTagView.self, in: editor) else { fatalError("Missing restored tag") }
+        precondition(chat.capabilityTags.map(\.source) == [.askySettings] && chat.draft == "🔎Ask后文")
+        restored.rootView.onRemove()
+        try await settle()
+        precondition(chat.capabilityTags.isEmpty && editor.string == "🔎Ask后文")
+
+        // A typed @ still ignores email addresses.
+        precondition(ComposerMentionMatch.detect(in: "发邮件给 niall@asky.work") == nil)
+        precondition(ComposerMentionMatch.detect(in: "帮我查一下 @sn")?.query == "sn")
 
         // Verify Launcher scoped handoff carries @ capability tags into AgentModel.
         let launcherModel = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: true)

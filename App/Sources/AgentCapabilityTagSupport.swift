@@ -298,79 +298,109 @@ struct ComposerMentionMatch: Equatable, Sendable {
         }
         return ComposerMentionMatch(query: String(query), replacementRange: atIndex..<end)
     }
-
-    func replacingWithEmpty(in text: String) -> String {
-        var copy = text
-        copy.replaceSubrange(replacementRange, with: "")
-        return copy
-    }
 }
 
 // MARK: - Composer & Sent Message Capability Tag Views
 
-struct ComposerCapabilityTagBar: View {
-    let tags: [MessageCapabilityTag]
-    let onRemove: (String) -> Void
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+extension EnvironmentValues {
+    @Entry var capabilityPluginIcons: [String: NSImage] = [:]
+}
 
-    nonisolated static let height: CGFloat = 28
+private struct CapabilityLogo: View {
+    let source: DataSourceID
+    let pluginID: String?
+    let size: CGFloat
+    @Environment(\.capabilityPluginIcons) private var pluginIcons
+
+    private var command: LauncherFunctionIcon.Kind? {
+        switch source {
+        case .snippets: .snippets
+        case .askySettings: .calculator
+        case .quicklinks: .quickLinks
+        case .windowManagement: .windowManagement
+        case .systemActions: .systemActions
+        case .clipboard: .clipboard
+        case .memory: .ai
+        case .web: .link
+        case .plugins: .plugin
+        default: nil
+        }
+    }
 
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 6) {
-                ForEach(tags) { tag in
-                    ComposerCapabilityTagChip(tag: tag) {
-                        onRemove(tag.id)
-                    }
-                }
+        Group {
+            if let pluginID, let image = pluginIcons[pluginID] {
+                Image(nsImage: image).renderingMode(.original).resizable().scaledToFit()
+            } else if let command {
+                LauncherFunctionIcon(kind: command)
+                    .scaleEffect(size / LauncherIconTile.size)
+            } else {
+                DataSourceIcon(source: source)
             }
         }
-        .scrollIndicators(.hidden)
-        .frame(height: Self.height)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 
-private struct ComposerCapabilityTagChip: View {
+struct ComposerCapabilityTagChip: View {
     let tag: MessageCapabilityTag
     let onRemove: () -> Void
-    @State private var hoveringRemove = false
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    var hovering = false
+    var pluginIcons: [String: NSImage] = [:]
+
+    static let height: CGFloat = 22
+    static func width(for tag: MessageCapabilityTag) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: 13, weight: .medium)
+        let textWidth = ceil((tag.badgeText as NSString).size(withAttributes: [.font: font]).width)
+        return min(196, max(62, textWidth + 34))
+    }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-        HStack(spacing: 6) {
-            DataSourceIcon(source: tag.source)
-                .frame(width: 14, height: 14)
-            Text("@" + tag.badgeText)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(ThemeColor.kText.color(for: scheme))
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        HStack(spacing: 4) {
+            CapabilityLogo(source: tag.source, pluginID: tag.pluginID, size: 16)
+            Text(tag.badgeText)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(ThemeColor.kText)
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .mask {
+                    if hovering {
+                        HStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                                .frame(width: 12)
+                            Color.clear.frame(width: 14)
+                        }
+                    } else {
+                        Color.black
+                    }
+                }
+        }
+        .padding(.leading, 5)
+        .padding(.trailing, 7)
+        .frame(width: Self.width(for: tag), height: Self.height)
+        .background(shape.fill(ThemeColor.kBackgroundNeutral))
+        .overlay(alignment: .trailing) {
             Button(action: onRemove) {
-                Image(mingCute: "xmark", size: 9.5)
-                    .foregroundStyle(ThemeColor.kTextSubtle.color(for: scheme))
-                    .frame(width: 16, height: 16)
-                    .background(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(hoveringRemove ? ThemeColor("borderIntense").color(for: scheme) : Color.clear)
-                    )
+                Image(mingCute: "xmark", size: 10)
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .frame(width: 20, height: Self.height)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.pressless)
-            .onHover { hoveringRemove = $0 }
+            .opacity(hovering ? 1 : 0)
+            .allowsHitTesting(hovering)
             .accessibilityLabel(NSLocalizedString("移除能力标签", comment: ""))
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 5)
-        .frame(height: ComposerCapabilityTagBar.height)
-        .background(
-            shape.fill(SolidWindowPalette.composerSurfaceFill(scheme, reduceTransparency: reduceTransparency))
-        )
-        .overlay(
-            shape.strokeBorder(SolidWindowPalette.composerSurfaceBorder(scheme), lineWidth: 0.5)
-        )
+        .contentShape(shape)
+        .environment(\.capabilityPluginIcons, pluginIcons)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(tag.badgeText)
+        .accessibilityAction(named: Text(NSLocalizedString("移除能力标签", comment: "")), onRemove)
+        .actionArrowCursor()
     }
 }
 
@@ -385,9 +415,8 @@ struct SentCapabilityTagRow: View {
             ForEach(tags) { tag in
                 let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
                 HStack(spacing: 5) {
-                    DataSourceIcon(source: tag.source)
-                        .frame(width: 13, height: 13)
-                    Text("@" + tag.badgeText)
+                    CapabilityLogo(source: tag.source, pluginID: tag.pluginID, size: 16)
+                    Text(tag.badgeText)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(ThemeColor.kTextSubtle.color(for: scheme))
                         .lineLimit(1)
@@ -402,7 +431,7 @@ struct SentCapabilityTagRow: View {
     }
 }
 
-/// Floating `@` capability menu anchored above the chat composer.
+/// Floating `@` capability menu anchored to the chat composer.
 struct ComposerCapabilityMentionMenu: View {
     let options: [AgentCapabilityOption]
     @Binding var selectedIndex: Int
@@ -426,9 +455,7 @@ struct ComposerCapabilityMentionMenu: View {
                             onSelect(option)
                         } label: {
                             HStack(spacing: Layout.iconSpacing) {
-                                DataSourceIcon(source: option.source, useApplicationIcon: false)
-                                    .frame(width: Layout.iconSize, height: Layout.iconSize)
-                                    .foregroundStyle(ThemeColor.kIconSubtle)
+                                CapabilityLogo(source: option.source, pluginID: option.pluginID, size: 20)
                                 Text(option.title)
                                     .font(.system(size: 13, weight: .medium))
                                     .foregroundStyle(ThemeColor.kText)

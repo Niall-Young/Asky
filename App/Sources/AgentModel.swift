@@ -278,6 +278,7 @@ final class AgentModel {
     var pastedTexts: [MessagePastedText] = []
     var capabilityTags: [MessageCapabilityTag] = []
     private(set) var installedAIPlugins: [InstalledPlugin] = []
+    private(set) var capabilityPluginIcons: [String: NSImage] = [:]
     var pendingTextInsertions: [ComposerPlainTextInsertion] = []
     private(set) var composerResetRevision = 0
     private(set) var quoteFocusRevision = 0
@@ -459,6 +460,15 @@ final class AgentModel {
             guard let self else { return }
             let list = await self.app.tools.plugins.installed()
             self.installedAIPlugins = list
+            var icons: [String: NSImage] = [:]
+            for plugin in list where plugin.enabled && plugin.manifest.apiVersion != 3 {
+                if let data = await self.app.tools.plugins.iconData(for: plugin.id), let image = NSImage(data: data) {
+                    icons[plugin.id] = image
+                } else {
+                    icons[plugin.id] = ToolService.pluginApplicationIcon(repository: plugin.repository)
+                }
+            }
+            self.capabilityPluginIcons = icons
         }
     }
 
@@ -479,16 +489,6 @@ final class AgentModel {
             capabilityTags.append(tag)
         }
         quoteFocusRevision += 1
-    }
-
-    func removeCapabilityTag(_ id: String) {
-        capabilityTags.removeAll { $0.id == id }
-    }
-
-    func acceptCapabilityMention(_ option: AgentCapabilityOption, match: ComposerMentionMatch?) {
-        let updatedText = match?.replacingWithEmpty(in: draft) ?? draft
-        addCapabilityTag(option.makeTag())
-        prefillDraft(updatedText)
     }
 
     var attachments: [AttachmentRef] = []
@@ -696,6 +696,7 @@ final class AgentModel {
         draft = ""
         quotes = []
         pastedTexts = []
+        capabilityTags = []
         pendingTextInsertions = []
         for attachment in attachments { removeAttachment(attachment) }
         attachmentThumbnails = [:]

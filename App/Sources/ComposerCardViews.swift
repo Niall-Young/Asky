@@ -783,16 +783,10 @@ enum ComposerCardMetrics {
         itemCount > 0 ? mediaCardHeight : 0
     }
 
-    static func capabilityTagBarHeight(count: Int) -> CGFloat {
-        count > 0 ? ComposerCapabilityTagBar.height : 0
-    }
-
-    static func extraComposerHeight(quoteCount: Int, mediaCount: Int, capabilityTagCount: Int = 0) -> CGFloat {
+    static func extraComposerHeight(quoteCount: Int, mediaCount: Int) -> CGFloat {
         var extra: CGFloat = 0
-        let tagHeight = capabilityTagBarHeight(count: capabilityTagCount)
         let quoteHeight = quoteBannerHeight(count: quoteCount)
         let mediaHeight = mediaTrayHeight(itemCount: mediaCount)
-        if tagHeight > 0 { extra += tagHeight + sectionSpacing }
         if quoteHeight > 0 { extra += quoteHeight + sectionSpacing }
         if mediaHeight > 0 { extra += mediaHeight + sectionSpacing }
         return extra

@@ -130,6 +130,53 @@ private final class ComposerLayoutManager: NSLayoutManager {
     }
 }
 
+/// TextKit reserves a single, atomic glyph. The hosted chip supplies its interactive content.
+private final class ComposerCapabilityCell: NSTextAttachmentCell {
+    let capability: MessageCapabilityTag
+    let width: CGFloat
+
+    init(_ tag: MessageCapabilityTag) {
+        self.capability = tag
+        width = ComposerCapabilityTagChip.width(for: tag)
+        super.init(textCell: "")
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError() }
+
+    override func cellSize() -> NSSize { NSSize(width: width + 6, height: 20) }
+    override func cellBaselineOffset() -> NSPoint { NSPoint(x: 0, y: -5) }
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView?) {}
+}
+
+/// Track the entire glyph, including the area revealed for the remove button.
+final class ComposerCapabilityTagView: NSHostingView<ComposerCapabilityTagChip> {
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        rootView.hovering = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        rootView.hovering = false
+    }
+}
+
+/// The editor owns visual positions. The model only receives plain text and the selected tools.
+@MainActor
+final class ComposerCapabilityEditor {
+    fileprivate weak var editor: ComposerTextView?
+
+    var text: String? { editor?.string }
+
+    func accept(_ tag: MessageCapabilityTag, match: ComposerMentionMatch) {
+        guard let editor else { return }
+        let range = NSRange(match.replacementRange, in: editor.string)
+        let alreadyPresent = editor.capabilities.contains { $0.cell.capability.id == tag.id }
+        editor.replaceCapability(in: range, with: alreadyPresent ? nil : tag)
+    }
+}
+
 private final class ComposerTextView: NSTextView {
     var pasteAttachment: () -> Bool = { false }
     var pasteLongText: (String) -> Bool = { _ in false }
@@ -363,8 +410,83 @@ private final class ComposerTextView: NSTextView {
         clampInsertionIndicators(in: self)
     }
 
+    private var chipViews: [ObjectIdentifier: ComposerCapabilityTagView] = [:]
+    var pluginIcons: [String: NSImage] = [:] {
+        didSet {
+            guard oldValue != pluginIcons else { return }
+            for view in chipViews.values { view.rootView.pluginIcons = pluginIcons }
+        }
+    }
+
+    var capabilities: [(cell: ComposerCapabilityCell, range: NSRange)] {
+        guard let storage = textStorage, storage.containsAttachments else { return [] }
+        var result: [(ComposerCapabilityCell, NSRange)] = []
+        storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+            if let cell = (value as? NSTextAttachment)?.attachmentCell as? ComposerCapabilityCell {
+                result.append((cell, range))
+            }
+        }
+        return result
+    }
+
+    private func token(_ tag: MessageCapabilityTag) -> NSAttributedString {
+        let attachment = NSTextAttachment()
+        attachment.attachmentCell = ComposerCapabilityCell(tag)
+        let token = NSMutableAttributedString(attachment: attachment)
+        token.addAttributes(baseAttributes(), range: NSRange(location: 0, length: token.length))
+        return token
+    }
+
+    func replaceCapability(in range: NSRange, with tag: MessageCapabilityTag?) {
+        let replacement = tag.map(token) ?? NSAttributedString(string: "")
+        guard shouldChangeText(in: range, replacementString: replacement.string) else { return }
+        textStorage?.replaceCharacters(in: range, with: replacement)
+        setSelectedRange(NSRange(location: range.location + replacement.length, length: 0))
+        didChangeText()
+        scrollRangeToVisible(selectedRange())
+        window?.makeFirstResponder(self)
+    }
+
+    private func layoutCapabilityChips() {
+        guard let layoutManager, let textContainer else { return }
+        let entries = capabilities
+        guard !entries.isEmpty || !chipViews.isEmpty else { return }
+        let ids = Set(entries.map { ObjectIdentifier($0.cell) })
+        for (id, view) in chipViews where !ids.contains(id) {
+            view.removeFromSuperview()
+            chipViews[id] = nil
+        }
+        layoutManager.ensureLayout(for: textContainer)
+        for (cell, range) in entries {
+            let id = ObjectIdentifier(cell)
+            let view: ComposerCapabilityTagView
+            if let existing = chipViews[id] {
+                view = existing
+            } else {
+                let chip = ComposerCapabilityTagChip(tag: cell.capability) { [weak self, weak cell] in
+                    guard let self, let entry = self.capabilities.first(where: { $0.cell === cell }) else { return }
+                    self.replaceCapability(in: entry.range, with: nil)
+                }
+                view = ComposerCapabilityTagView(rootView: chip)
+                view.rootView.pluginIcons = pluginIcons
+                view.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeAlways],
+                                                   owner: view, userInfo: nil))
+                view.setAccessibilityIdentifier("composer-capability-tag")
+                addSubview(view)
+                chipViews[id] = view
+            }
+            let glyph = layoutManager.glyphIndexForCharacter(at: range.location)
+            let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            let point = layoutManager.location(forGlyphAt: glyph)
+            view.frame = NSRect(x: round(textContainerOrigin.x + line.minX + point.x + 2),
+                                y: round(textContainerOrigin.y + line.minY),
+                                width: cell.width, height: ComposerCapabilityTagChip.height)
+        }
+    }
+
     override func layout() {
         super.layout()
+        layoutCapabilityChips()
         clampInsertionIndicators(in: self)
     }
 
@@ -372,11 +494,14 @@ private final class ComposerTextView: NSTextView {
         super.drawInsertionPoint(in: clampedCaretRect(rect), color: color, turnedOn: flag)
     }
 
-    func resetDraft() {
+    func resetDraft(tags: [MessageCapabilityTag]) {
         guard let storage = textStorage else { return }
         undoManager?.removeAllActions()
-        storage.setAttributedString(NSAttributedString(string: "", attributes: baseAttributes()))
-        setSelectedRange(NSRange(location: 0, length: 0))
+        let initial = NSMutableAttributedString()
+        for tag in tags { initial.append(token(tag)) }
+        storage.setAttributedString(initial)
+        setSelectedRange(NSRange(location: initial.length, length: 0))
+        needsLayout = true
         updateTypingAttributes()
         pinScrollToTop()
         needsDisplay = true
@@ -540,6 +665,7 @@ private final class ComposerTextView: NSTextView {
 
     override func didChangeText() {
         super.didChangeText()
+        if !chipViews.isEmpty || textStorage?.containsAttachments == true { needsLayout = true }
         if !hasMarkedText() {
             normalizeTextAttributesIfNeeded()
             updateTypingAttributes()
@@ -945,6 +1071,10 @@ struct ComposerTextEditor: NSViewRepresentable {
     var expandedWidth: CGFloat?
     var resetRevision: Int
     var focusRevision: Int = 0
+    var capabilityEditor: ComposerCapabilityEditor?
+    var capabilityTags: [MessageCapabilityTag] = []
+    var pluginIcons: [String: NSImage] = [:]
+    var onCapabilityTagsChanged: ([MessageCapabilityTag]) -> Void = { _ in }
     var pendingTextInsertions: [ComposerPlainTextInsertion] = []
     var consumeTextInsertions: ([UUID]) -> Void = { _ in }
     var onTextChanged: (String) -> Void
@@ -1008,6 +1138,8 @@ struct ComposerTextEditor: NSViewRepresentable {
         scroll.hasHorizontalScroller = false
         scroll.documentView = editor
         context.coordinator.editor = editor
+        capabilityEditor?.editor = editor
+        if resetRevision == 0, !capabilityTags.isEmpty { editor.resetDraft(tags: capabilityTags) }
         DispatchQueue.main.async { [weak editor] in
             guard let editor, let window = editor.window, !(window is AgentWindow) else { return }
             window.makeFirstResponder(editor)
@@ -1042,9 +1174,10 @@ struct ComposerTextEditor: NSViewRepresentable {
             editor.selectedTextAttributes = [.backgroundColor: NSColor(selectionColor).withAlphaComponent(0.45)]
         }
 
+        editor.pluginIcons = pluginIcons
         if context.coordinator.lastResetRevision != resetRevision {
             context.coordinator.lastResetRevision = resetRevision
-            editor.resetDraft()
+            editor.resetDraft(tags: capabilityTags)
         }
 
         if !pendingTextInsertions.isEmpty {
@@ -1129,7 +1262,16 @@ struct ComposerTextEditor: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard let editor else { return }
             syncMarkedTextState(editor.hasMarkedText())
-            parent.onTextChanged(editor.string)
+            let entries = editor.capabilities
+            let tags = entries.map { $0.cell.capability }
+            if tags != parent.capabilityTags { parent.onCapabilityTagsChanged(tags) }
+            if entries.isEmpty {
+                parent.onTextChanged(editor.string)
+            } else {
+                let plain = NSMutableString(string: editor.string)
+                for entry in entries.reversed() { plain.deleteCharacters(in: entry.range) }
+                parent.onTextChanged(plain as String)
+            }
             updateHeight()
         }
 

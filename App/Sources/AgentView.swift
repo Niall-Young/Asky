@@ -685,6 +685,7 @@ struct AgentView: View {
             }
         ))
         .environment(\.formPickerOverlay, formPickerOverlay)
+        .environment(\.capabilityPluginIcons, model.capabilityPluginIcons)
         .onChange(of: showingAvatarPicker) { _, shown in
             if shown {
                 showingReasoningMenu = false
@@ -4633,6 +4634,7 @@ private struct Composer: View {
     @State private var quoteDismissTask: Task<Void, Never>?
     @State private var mentionSelectionIndex = 0
     @State private var dismissedMentionQuery: String?
+    @State private var capabilityEditor = ComposerCapabilityEditor()
     @State private var editorSelection = NSRange(location: 0, length: 0)
     @State private var explicitMentionStart: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -4642,15 +4644,19 @@ private struct Composer: View {
     private var hasLiveQuotes: Bool { !model.quotes.isEmpty }
     private var hasCapabilityTags: Bool { !model.capabilityTags.isEmpty }
     private var hasMediaCards: Bool { !model.attachments.isEmpty || !model.pastedTexts.isEmpty }
-    private var hasCards: Bool { hasLiveQuotes || hasMediaCards || hasCapabilityTags }
+    private var hasCards: Bool { hasLiveQuotes || hasMediaCards }
     private var activeQuoteList: [MessageQuote] { hasLiveQuotes ? model.quotes : cachedQuotes }
     private var isCompact: Bool { compactState.isCompact && !hasCards }
     private var showsCardsSlot: Bool { !isCompact && (hasCards || !cachedQuotes.isEmpty) }
     private var isExpandedLayout: Bool { !isCompact && (isMultiline || showsCardsSlot) }
 
+    private var editorText: String {
+        hasCapabilityTags ? capabilityEditor.text ?? model.draft : model.draft
+    }
+
     private var mentionMatch: ComposerMentionMatch? {
         guard !hasMarkedText else { return nil }
-        return ComposerMentionMatch.detect(in: model.draft, selection: editorSelection, explicitStart: explicitMentionStart)
+        return ComposerMentionMatch.detect(in: editorText, selection: editorSelection, explicitStart: explicitMentionStart)
     }
 
     private var filteredMentionOptions: [AgentCapabilityOption] {
@@ -4670,7 +4676,7 @@ private struct Composer: View {
     }
 
     private var expandedEditorHeight: CGFloat {
-        let contentHeight = (model.draft.isEmpty && !hasMarkedText) ? AgentLayout.multilineComposerMinEditorHeight : editorHeight
+        let contentHeight = (model.draft.isEmpty && !hasCapabilityTags && !hasMarkedText) ? AgentLayout.multilineComposerMinEditorHeight : editorHeight
         return max(AgentLayout.multilineComposerMinEditorHeight, contentHeight)
     }
 
@@ -4686,8 +4692,7 @@ private struct Composer: View {
         guard showsCardsSlot else { return 0 }
         return ComposerCardMetrics.extraComposerHeight(
             quoteCount: model.quotes.count,
-            mediaCount: model.attachments.count + model.pastedTexts.count,
-            capabilityTagCount: model.capabilityTags.count
+            mediaCount: model.attachments.count + model.pastedTexts.count
         )
     }
 
@@ -4746,7 +4751,7 @@ private struct Composer: View {
                 if dismissedMentionQuery != match?.query { dismissedMentionQuery = nil }
                 mentionSelectionIndex = 0
             }
-            .onChange(of: model.draft) { _, draft in
+            .onChange(of: editorText) { _, draft in
                 if let start = explicitMentionStart,
                    Range(NSRange(location: start, length: 1), in: draft).map({ draft[$0] }) != "@" {
                     explicitMentionStart = nil
@@ -4774,7 +4779,7 @@ private struct Composer: View {
                 if composing { compactState.expand() }
                 updateMultilineState()
             }
-            .onChange(of: model.draft.isEmpty) { _, isEmpty in
+            .onChange(of: model.draft.isEmpty && !hasCapabilityTags) { _, isEmpty in
                 if isEmpty && !hasMarkedText {
                     singleLineTextWidth = 0
                     hasNewline = false
@@ -4849,17 +4854,6 @@ private struct Composer: View {
                 let liveQuoteBannerHeight = ComposerCardMetrics.quoteBannerHeight(count: model.quotes.count)
                 let renderedQuoteBannerHeight = ComposerCardMetrics.quoteBannerHeight(count: activeQuoteList.count)
                 VStack(alignment: .leading, spacing: 0) {
-                    if hasCapabilityTags {
-                        ComposerCapabilityTagBar(
-                            tags: model.capabilityTags,
-                            onRemove: { id in
-                                withAnimation(ComposerCardMotion.heightAnimation(reduceMotion: reduceMotion)) {
-                                    model.removeCapabilityTag(id)
-                                }
-                            }
-                        )
-                        .padding(.bottom, (!activeQuoteList.isEmpty || hasMediaCards) ? ComposerCardMetrics.sectionSpacing : 0)
-                    }
                     if !activeQuoteList.isEmpty {
                         ComposerQuoteBanner(
                             quotes: activeQuoteList,
@@ -4914,6 +4908,10 @@ private struct Composer: View {
                 expandedWidth: composerWidth - 2 * AgentLayout.multilineComposerHorizontalPadding,
                 resetRevision: model.composerResetRevision,
                 focusRevision: model.quoteFocusRevision,
+                capabilityEditor: capabilityEditor,
+                capabilityTags: model.capabilityTags,
+                pluginIcons: model.capabilityPluginIcons,
+                onCapabilityTagsChanged: { model.capabilityTags = $0 },
                 pendingTextInsertions: model.pendingTextInsertions,
                 consumeTextInsertions: { model.consumeTextInsertions($0) },
                 onTextChanged: { model.syncDraftText($0) },
@@ -4946,8 +4944,8 @@ private struct Composer: View {
 
             HStack(spacing: 6) {
                 SettingsMoreMenu(items: [
-                    .action(NSLocalizedString("上传文件", comment: ""), triggerFileImport),
-                    .action(NSLocalizedString("选择功能", comment: ""), insertCapabilityMention)
+                    .action(NSLocalizedString("上传文件", comment: ""), icon: "eject", triggerFileImport),
+                    .action(NSLocalizedString("选择功能", comment: ""), icon: "square.grid.2x2", insertCapabilityMention)
                 ], triggerIcon: Image(nsImage: MingCute.image("plus", size: 14, canvas: AgentLayout.composerButtonSize)),
                    triggerIdentifier: "composer-add-menu")
                 .accessibilityLabel(NSLocalizedString("添加", comment: ""))
@@ -4987,7 +4985,7 @@ private struct Composer: View {
         let next: Bool
         if hasCards || hasNewline {
             next = true
-        } else if model.draft.isEmpty && !hasMarkedText {
+        } else if model.draft.isEmpty && !hasCapabilityTags && !hasMarkedText {
             next = false
         } else if isMultiline {
             next = singleLineTextWidth > max(60, singleLineAvailableWidth - 20)
@@ -5037,9 +5035,7 @@ private struct Composer: View {
         explicitMentionStart = nil
         dismissedMentionQuery = nil
         mentionSelectionIndex = 0
-        withAnimation(ComposerCardMotion.heightAnimation(reduceMotion: reduceMotion)) {
-            model.acceptCapabilityMention(option, match: match)
-        }
+        capabilityEditor.accept(option.makeTag(), match: match)
         editorFocused = true
     }
 
