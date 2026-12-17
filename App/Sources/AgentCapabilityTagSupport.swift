@@ -510,6 +510,7 @@ struct SentCapabilityBadge: Hashable {
     @MainActor
     func fragment(scheme: ColorScheme, contrast: ColorSchemeContrast, paragraph: NSParagraphStyle) -> NSAttributedString {
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        let outerSpacing: CGFloat = 3
         let badge = HStack(spacing: 4) {
             CapabilityLogo(tag: tag, size: 16)
             Text(verbatim: tag.badgeText)
@@ -520,14 +521,15 @@ struct SentCapabilityBadge: Hashable {
         }
         .padding(.leading, 4)
         .padding(.trailing, 6)
-        .frame(maxWidth: 196, minHeight: 22, maxHeight: 22)
-        .fixedSize(horizontal: true, vertical: false)
+        .frame(height: 22)
         .background(shape.fill(SolidWindowPalette.chatBubble(scheme)))
         .overlay(shape.strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1))
-        .padding(.horizontal, 3)
+        .padding(.horizontal, outerSpacing)
         .environment(\.colorScheme, scheme)
         .environment(\.capabilityPluginIcons, tag.pluginID.flatMap { id in icon.map { [id: $0] } } ?? [:])
         let renderer = ImageRenderer(content: badge)
+        // Let the badge hug the truncated text instead of centering it in the full 196 pt.
+        renderer.proposedSize = ProposedViewSize(width: 196 + 2 * outerSpacing, height: nil)
         renderer.scale = 2
         let label = "@" + tag.badgeText
         guard let image = renderer.nsImage else { return NSAttributedString(string: label) }
