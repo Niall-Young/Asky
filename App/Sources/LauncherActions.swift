@@ -109,13 +109,16 @@ enum LauncherActionAppIconCache {
 struct LauncherActionIconView: View {
     let icon: LauncherActionIcon
     var size: CGFloat = 16
+    var appLogoSize: CGFloat?
 
     var body: some View {
         if let nsImage = icon.resolvedAppImage() {
+            let logoSize = appLogoSize ?? size
             Image(nsImage: nsImage)
                 .resizable()
                 .interpolation(.high)
                 .scaledToFit()
+                .frame(width: logoSize, height: logoSize)
                 .frame(width: size, height: size)
                 .accessibilityHidden(true)
         } else {
@@ -297,7 +300,8 @@ struct LauncherActionLabel: View {
     var body: some View {
         HStack(spacing: 7) {
             if let actionIcon {
-                LauncherActionIconView(icon: actionIcon, size: 16)
+                // Compensate for macOS app icon margins without moving the label or shortcut.
+                LauncherActionIconView(icon: actionIcon, size: 16, appLogoSize: 22)
             }
             Text(localizedTitle).lineLimit(1)
             if let shortcut { LauncherActionKeyCap(value: shortcut) }

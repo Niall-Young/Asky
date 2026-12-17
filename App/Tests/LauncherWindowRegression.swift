@@ -803,6 +803,30 @@ enum LauncherWindowRegression {
                     && user.handler(for: .delete) == nil, "Bubble actions must respect message ownership and disabled state")
     }
 
+    private static func checkFooterLogo(scheme: ColorScheme, scale: Int) throws {
+        let solid = NSImage(size: NSSize(width: 64, height: 64), flipped: false) { bounds in
+            NSColor.red.setFill()
+            bounds.fill()
+            return true
+        }
+        func render(_ icon: LauncherActionIcon) throws -> NSBitmapImageRep {
+            let renderer = ImageRenderer(content: LauncherActionLabel(title: "打开链接", shortcut: "↵", actionIcon: icon)
+                .environment(\.colorScheme, scheme)
+                .environment(\.displayScale, CGFloat(scale)))
+            renderer.scale = CGFloat(scale)
+            guard let image = renderer.cgImage else { throw CocoaError(.fileReadUnknown) }
+            return NSBitmapImageRep(cgImage: image)
+        }
+        let logo = try render(.appImage(solid, fallback: "link"))
+        let glyph = try render(.mingCute("link"))
+        try require(logo.pixelsWide == glyph.pixelsWide && logo.pixelsHigh == 32 * scale,
+                    "Footer logos must preserve the glyph slot and button height")
+        let ink = (0..<(32 * scale)).filter { x in
+            (logo.colorAt(x: x, y: 16 * scale)?.alphaComponent ?? 0) > 0.5
+        }
+        try require(ink == Array((7 * scale)..<(29 * scale)), "Expected a centered 22 pt footer logo at \(scale)x")
+    }
+
     private static func checkSecondaryActions() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-secondary-actions-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -867,6 +891,7 @@ enum LauncherWindowRegression {
                     "Configured actions must share the edit-3 icon")
         let scheme: ColorScheme = NSApp.appearance?.name == .darkAqua ? .dark : .light
         for scale in [1, 2] {
+            try checkFooterLogo(scheme: scheme, scale: scale)
             let renderer = ImageRenderer(content: LauncherActionsMenu(model: model)
                 .environment(\.colorScheme, scheme)
                 .environment(\.displayScale, CGFloat(scale)))
