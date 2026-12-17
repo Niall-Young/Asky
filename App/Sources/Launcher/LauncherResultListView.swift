@@ -145,7 +145,6 @@ struct LauncherResultListView: View {
                     .padding(.top, showsRecent ? 0 : LauncherLayout.listTopPadding)
                     .padding(.bottom, bottomPadding)
                 }
-                .scrollIndicators(.hidden)
                 .onChange(of: model.query) { _, _ in
                     proxy.scrollTo("launcher-results-origin", anchor: .top)
                 }
@@ -251,7 +250,6 @@ struct LauncherResultListView: View {
                 .padding(.top, topPadding)
                 .padding(.horizontal, LauncherLayout.listHorizontalPadding)
             }
-            .scrollIndicators(.hidden)
             .overlay(alignment: .bottom) {
                 VStack(spacing: 0) {
                     if let preview = model.selectedSnippetPreview {

@@ -1243,7 +1243,6 @@ private struct ClipboardListView: View {
                     .padding(.top, LauncherLayout.listTopPadding)
                     .padding(.bottom, LauncherLayout.listBottomPadding + LauncherLayout.actionBarHeight)
                 }
-                .scrollIndicators(.hidden)
                 .onChange(of: controller.selection) { _, selection in
                     if selection == 0 { proxy.scrollTo("clipboard-list-origin", anchor: .top) }
                     else if let item = controller.selectedItem { proxy.scrollTo(item.id, anchor: .center) }
@@ -1446,7 +1445,7 @@ struct ClipboardListDetail: View {
             Rectangle().fill(ThemeColor.kBorder).frame(height: 1).padding(.horizontal, GlassWindowLayout.contentInset)
             ClipboardInformation(item: item)
         }
-        // Inset the content, not the scroll viewport, so the native scroller stays at the pane edge.
+        // Inset the content so the scroll indicator stays at the pane edge.
         .padding(.vertical, GlassWindowLayout.contentInset).frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: imageLoadKey) {
             guard item.kind == .image else { return }

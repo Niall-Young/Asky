@@ -1997,7 +1997,9 @@ enum LauncherWindowRegression {
         store.setCodableSetting("plugins.installed", [plugin])
         let app = try AppModel(root: root)
         let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
-        model.query = "orca"
+        // Finish plugin discovery before installing fixed rows without starting a new search.
+        await model.pluginCatalogTask?.value
+        model.inputState.replaceRawQuery("orca", keywords: app.keywords)
         model.results = (0..<24).map { index in
             let title = "orca-\(index)-project.png"
             return SearchResult(source: .file, target: TargetRef(kind: "file", identifier: root.appending(path: title).path),
@@ -2023,7 +2025,8 @@ enum LauncherWindowRegression {
         try require(abs(listRect.maxY - fieldRect.midY - LauncherLayout.inputHeight / 2) <= 1,
                     "expanding the results must preserve input position")
 
-        func capture(_ state: String) async throws {
+        @discardableResult
+        func capture(_ state: String) async throws -> NSBitmapImageRep {
             try await Task.sleep(for: .milliseconds(120))
             view.layoutSubtreeIfNeeded()
             try require(!panel.isVisible && !NSApp.isActive, "search edge regression must stay offscreen")
@@ -2033,11 +2036,29 @@ enum LauncherWindowRegression {
             view.cacheDisplay(in: view.bounds, to: bitmap)
             try bitmap.representation(using: .png, properties: [:])?.write(to:
                 URL(filePath: "build/launcher-edge-\(appearance.rawValue)-\(state).png"))
+            return bitmap
         }
-        try await capture("top")
+        // Compare the indicator with the empty margin beside it in either appearance.
+        func indicatorContrast(_ image: NSBitmapImageRep, y: CGFloat) throws -> CGFloat {
+            let scale = CGFloat(image.pixelsWide) / view.bounds.width
+            func brightness(_ inset: CGFloat) throws -> CGFloat {
+                guard let color = image.colorAt(x: image.pixelsWide - Int(inset * scale), y: Int(y * scale))?
+                    .usingColorSpace(.sRGB) else { throw CocoaError(.coderValueNotFound) }
+                return color.brightnessComponent
+            }
+            return try abs(brightness(4) - brightness(7))
+        }
+        let top = try await capture("top")
+        try require(try indicatorContrast(top, y: 120) < 0.02, "the indicator must be hidden at rest")
         scroll.contentView.scroll(to: NSPoint(x: 0, y: LauncherLayout.rowHeight * 1.5))
         scroll.reflectScrolledClipView(scroll.contentView)
-        try await capture("scrolled")
+        let scrolled = try await capture("scrolled")
+        try require((0.03...0.20).contains(try indicatorContrast(scrolled, y: 120)),
+                    "scrolling should show a subtle indicator")
+        try require(try indicatorContrast(scrolled, y: 360) < 0.02, "there should be no track")
+        try await Task.sleep(for: .milliseconds(600))
+        let idle = try await capture("idle")
+        try require(try indicatorContrast(idle, y: 120) < 0.02, "the indicator must fade out after scrolling")
         try require(scroll.contentView.bounds.minY > 0 && field.convert(field.bounds, to: nil) == fieldRect,
                     "only the results should move")
         guard let parent = view.superview else { throw CocoaError(.coderValueNotFound) }
@@ -2047,6 +2068,9 @@ enum LauncherWindowRegression {
         try await Task.sleep(for: .milliseconds(150))
         guard let document = scroll.documentView else { throw CocoaError(.coderValueNotFound) }
         try require(abs(document.bounds.maxY - scroll.contentView.bounds.maxY) <= 1, "last row must clear the footer")
+        let bottom = try await capture("bottom")
+        try require(try indicatorContrast(bottom, y: 120) < 0.02 && indicatorContrast(bottom, y: 360) > 0.03,
+                    "the indicator must follow keyboard scrolling to the bottom")
         model.selection = 0
         try await Task.sleep(for: .milliseconds(150))
         try require(abs(scroll.contentView.bounds.minY) <= 1, "first selection must restore the top inset")

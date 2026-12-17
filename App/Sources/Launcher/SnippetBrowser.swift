@@ -34,7 +34,6 @@ struct SnippetBrowser: View {
                 .padding(.top, LauncherLayout.listTopPadding)
                 .padding(.bottom, LauncherLayout.listBottomPadding + LauncherLayout.actionBarHeight)
             }
-            .scrollIndicators(.hidden)
             .onChange(of: model.selection, initial: true) { _, index in
                 if index == 0 { proxy.scrollTo("snippet-origin", anchor: .top) }
                 else if let snippet = model.selectedSnippet { proxy.scrollTo(snippet.id, anchor: .center) }
