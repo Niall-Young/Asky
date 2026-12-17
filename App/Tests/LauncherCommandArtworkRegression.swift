@@ -20,8 +20,7 @@ enum LauncherCommandArtworkRegression {
             guard let name = kind.assetName, let image = NSImage(named: name) else {
                 fatalError("Missing launcher artwork for \(kind.assetName ?? kind.symbol)")
             }
-            let size: CGFloat = name == "PluginSnippets" ? 512 : 20
-            precondition(!image.isTemplate && image.size == NSSize(width: size, height: size), name)
+            precondition(!image.isTemplate && image.size == NSSize(width: 20, height: 20), name)
             precondition(MingCute.hasSymbol(kind.symbol), "Missing fallback for \(name)")
             names.insert(name)
         }
@@ -32,7 +31,7 @@ enum LauncherCommandArtworkRegression {
         precondition(Kind.searchCommand("clipboard").assetName == "Launcher-clipboard")
         precondition(Kind.searchCommand("snippets").assetName == "Launcher-snippets")
         precondition(Kind.searchCommand("snippet-create").assetName == "Launcher-snippet-create")
-        precondition(Kind.searchCommand("snippet-manage").assetName == "PluginSnippets")
+        precondition(Kind.searchCommand("snippet-manage").assetName == "Launcher-snippet-manage")
         for panel in PanelCommand.calculations {
             precondition(Kind.searchCommand(panel.id).assetName == "Launcher-\(panel.id)")
         }

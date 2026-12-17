@@ -22,8 +22,8 @@ struct LauncherFunctionIcon: View {
         let symbol: String
         let background: Color
 
-        private init(_ key: String?, _ symbol: String, _ background: Color, artwork: String? = nil) {
-            self.assetName = artwork ?? key.map { "Launcher-" + $0 }
+        private init(_ key: String?, _ symbol: String, _ background: Color) {
+            self.assetName = key.map { "Launcher-" + $0 }
             self.symbol = symbol
             self.background = background
         }
@@ -39,7 +39,7 @@ struct LauncherFunctionIcon: View {
         static let shortcuts = Kind("shortcuts", "command", ToolIconPalette.pink)
         static let ai = Kind("ai", "sparkles", ToolIconPalette.purple)
         static let snippets = Kind("snippets", "text.document", ToolIconPalette.teal)
-        static let snippetManage = Kind(nil, "text.document", ToolIconPalette.teal, artwork: "PluginSnippets")
+        static let snippetManage = Kind("snippet-manage", "text.document", ToolIconPalette.teal)
         static let snippetCreate = Kind("snippet-create", "text.document", ToolIconPalette.teal)
         static let windowManagement = Kind("windowManagement", "layout_4_line", ToolIconPalette.indigo)
         static let systemActions = Kind("systemActions", "tool", ToolIconPalette.orange)
@@ -123,8 +123,6 @@ struct LauncherFunctionIcon: View {
         Group {
             if let name = kind.assetName, let image = NSImage(named: name) {
                 Image(nsImage: image).renderingMode(.original).resizable().scaledToFit()
-                    // The plugin artwork includes transparent margins around its tile.
-                    .scaleEffect(name == "PluginSnippets" ? 1.2 : 1)
             } else {
                 ZStack {
                     LauncherIconClip(radius: LauncherIconTile.toolCornerRadius)
