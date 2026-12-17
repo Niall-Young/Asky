@@ -2609,20 +2609,40 @@ enum SettingsRegression {
         }
     }
 
+    /// Exercise the real history actions without ordering a sheet on screen.
+    @MainActor
+    private final class OffscreenAlerts: AppDialogPresenting {
+        var alert: NSAlert?
+        var response: NSApplication.ModalResponse = .alertSecondButtonReturn
+
+        func present(_ alert: NSAlert, for owner: NSWindow?) async -> NSApplication.ModalResponse {
+            self.alert = alert
+            return response
+        }
+
+        func dismiss(_ alert: NSAlert) {}
+    }
+
+    private static func checkDestructiveAlert(_ confirm: NSButton, _ cancel: NSButton) {
+        precondition(confirm.hasDestructiveAction && !cancel.hasDestructiveAction)
+        precondition(cancel.keyEquivalent == "\u{1b}")
+        precondition(confirm.tag == NSApplication.ModalResponse.alertFirstButtonReturn.rawValue)
+        precondition(cancel.tag == NSApplication.ModalResponse.alertSecondButtonReturn.rawValue)
+    }
+
     /// Render the actual editor and confirmation without ordering a window on screen.
     private static func assertDialogSurfaces() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-dialogs-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let model = try AppModel(root: root)
         let window = SettingsEditingWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
-        let surface = AppDialogCard.Surface(parent: window)
-        precondition(surface == .settings && AppDialogCard.Surface(parent: window, standalone: true) == .settings)
-        precondition(AppDialogCard.Surface(parent: nil) == .glass && AppDialogCard.Surface(parent: nil, standalone: true) == .window)
         let editor = ModelProfileEditorDialog(app: model, initialProfileID: nil, onSaved: { _ in }, close: {})
-        let alert = AppDialogCard(title: "删除配置？", message: "删除后无法恢复", buttons: [
-            AppDialogButtonSpec(id: 0, title: "删除", role: .destructive, keyEquivalent: "\r", accessibilityID: "delete", action: {}),
-            AppDialogButtonSpec(id: 1, title: "取消", role: .neutral, keyEquivalent: "\u{1b}", accessibilityID: "cancel", action: {})
-        ], surface: surface)
+        let alerts = OffscreenAlerts()
+        let previous = AppDialog.presenter
+        AppDialog.presenter = alerts
+        defer { AppDialog.presenter = previous }
+        let conversations = ConversationStore(model.store)
+        _ = try conversations.create(title: "待清空对话")
 
         for scheme in [ColorScheme.light, .dark] {
             window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
@@ -2637,42 +2657,76 @@ enum SettingsRegression {
                     .map { NSColor($0).usingColorSpace(.sRGB)!.redComponent }
                 precondition(zip(levels, levels.dropFirst()).allSatisfy { $0 < $1 })
             }
-            for (name, content) in [("editor", AnyView(editor)), ("confirmation", AnyView(alert))] {
-                let host = NSHostingView(rootView: content.environment(\.colorScheme, scheme))
-                window.setContentSize(host.fittingSize)
-                window.contentView = host
-                try await Task.sleep(for: .milliseconds(100))
-                host.layoutSubtreeIfNeeded()
-                precondition(!window.isVisible)
-                func actions(in view: NSView) -> [LegacyCompatibleButton] {
-                    if let button = view as? LegacyCompatibleButton, button.legacyRole != .closeCircle {
-                        return [button]
-                    }
-                    return view.subviews.flatMap { actions(in: $0) }
+            let host = NSHostingView(rootView: editor.environment(\.colorScheme, scheme))
+            window.setContentSize(host.fittingSize)
+            window.contentView = host
+            try await Task.sleep(for: .milliseconds(100))
+            host.layoutSubtreeIfNeeded()
+            precondition(!window.isVisible)
+            func actions(in view: NSView) -> [LegacyCompatibleButton] {
+                if let button = view as? LegacyCompatibleButton, button.legacyRole != .closeCircle {
+                    return [button]
                 }
-                let buttons = actions(in: host)
-                precondition(buttons.count == 2 && buttons.allSatisfy { $0.bounds.height == 32 })
-                precondition(buttons.contains { $0.keyEquivalent == "\u{1b}" && $0.legacyRole == .neutral })
-                precondition(buttons.contains {
-                    $0.keyEquivalent == "\r" && $0.legacyRole == (name == "editor" ? .prominent : .destructive)
-                })
-                let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
-                host.cacheDisplay(in: host.bounds, to: bitmap)
-                try bitmap.representation(using: .png, properties: [:])!.write(
-                    to: URL(filePath: "build/settings-\(name)-\(scheme).png"))
-                // The 20pt padding contains only the dialog background.
-                let x = Int(10 * CGFloat(bitmap.pixelsWide) / host.bounds.width)
-                // colorAt reports calibrated RGB even for Display P3. Compare in the bitmap's own space.
-                let expected = fill.usingColorSpace(bitmap.colorSpace)!
-                let pixel = bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2)!
-                precondition(pixel.alphaComponent == 1 &&
-                             abs(pixel.redComponent - expected.redComponent) < 0.01 &&
-                             abs(pixel.greenComponent - expected.greenComponent) < 0.01 &&
-                             abs(pixel.blueComponent - expected.blueComponent) < 0.01,
-                             "Unexpected \(scheme) \(name) background: \(pixel)")
+                return view.subviews.flatMap { actions(in: $0) }
             }
+            let buttons = actions(in: host)
+            precondition(buttons.count == 2 && buttons.allSatisfy { $0.bounds.height == 32 })
+            precondition(buttons.contains { $0.keyEquivalent == "\u{1b}" && $0.legacyRole == .neutral })
+            precondition(buttons.contains {
+                $0.keyEquivalent == "\r" && $0.legacyRole == .prominent
+            })
+            let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            try bitmap.representation(using: .png, properties: [:])!.write(
+                to: URL(filePath: "build/settings-editor-\(scheme).png"))
+            // The 20pt padding contains only the dialog background.
+            let x = Int(10 * CGFloat(bitmap.pixelsWide) / host.bounds.width)
+            // colorAt reports calibrated RGB even for Display P3. Compare in the bitmap's own space.
+            let expected = fill.usingColorSpace(bitmap.colorSpace)!
+            let pixel = bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2)!
+            precondition(pixel.alphaComponent == 1 &&
+                         abs(pixel.redComponent - expected.redComponent) < 0.01 &&
+                         abs(pixel.greenComponent - expected.greenComponent) < 0.01 &&
+                         abs(pixel.blueComponent - expected.blueComponent) < 0.01,
+                         "Unexpected \(scheme) editor background: \(pixel)")
+
+            alerts.response = scheme == .light ? .alertSecondButtonReturn : .alertFirstButtonReturn
+            let outcome = await model.clearConversationHistory()
+            precondition(outcome == (scheme == .light ? .cancelled : .cleared))
+            precondition(conversations.list(limit: 10).isEmpty == (scheme == .dark))
+            guard let alert = alerts.alert else { fatalError("Missing history confirmation") }
+            alert.window.appearance = window.appearance
+            alert.layout()
+            precondition(!alert.window.isVisible && alert.buttons.count == 2)
+            checkDestructiveAlert(alert.buttons[0], alert.buttons[1])
+            let view = alert.window.contentView!
+            view.layoutSubtreeIfNeeded()
+            let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+            view.cacheDisplay(in: view.bounds, to: image)
+            try image.representation(using: .png, properties: [:])!.write(
+                to: URL(filePath: "build/settings-confirmation-\(scheme).png"))
         }
-        print("Offscreen settings and chat buttons, editor and confirmation backgrounds passed in light and dark")
+        print("Offscreen settings and chat buttons, editor and native history alerts passed in light and dark")
+    }
+
+    private static func waitForDestructiveSheet(in window: NSWindow) async throws -> (confirm: NSButton, cancel: NSButton) {
+        func buttons(in view: NSView) -> [NSButton] {
+            if let button = view as? NSButton { return [button] }
+            return view.subviews.flatMap { buttons(in: $0) }
+        }
+        for _ in 0..<50 {
+            if let sheet = window.attachedSheet, let content = sheet.contentView {
+                let actions = buttons(in: content)
+                if let confirm = actions.first(where: { $0.hasDestructiveAction }),
+                   let cancel = actions.first(where: { $0.keyEquivalent == "\u{1b}" }) {
+                    precondition(AppDialogPresenter.shared.activeOverlay(in: window) == nil)
+                    checkDestructiveAlert(confirm, cancel)
+                    return (confirm, cancel)
+                }
+            }
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        fatalError("Missing native Settings confirmation sheet")
     }
 
     private static func assertClearHistoryDialog(_ model: AppModel) async throws {
@@ -2689,20 +2743,6 @@ enum SettingsRegression {
         NSApp.activate(ignoringOtherApps: true)
         try await Task.sleep(for: .milliseconds(350))
 
-        func waitForOverlay() async throws -> AppDialogOverlay {
-            for _ in 0..<50 {
-                if let overlay = AppDialogPresenter.shared.activeOverlay(in: window),
-                   overlay.button(at: 0) != nil,
-                   overlay.button(at: 1) != nil {
-                    precondition(overlay.buttonCount == 2,
-                                 "Confirmation dialog must not render a top-right close button (found \(overlay.buttonCount) buttons)")
-                    return overlay
-                }
-                try await Task.sleep(for: .milliseconds(30))
-            }
-            fatalError("Clear conversation history must present an in-window solid dialog")
-        }
-
         func capture(_ name: String) throws {
             let path = "build/settings-clear-history-\(name).png"
             let capture = Process()
@@ -2715,40 +2755,32 @@ enum SettingsRegression {
 
         // Open dialog, verify geometry & appearance in both light and dark modes, then cancel.
         let cancelTask = Task { await model.clearConversationHistory() }
-        let overlay = try await waitForOverlay()
+        let sheet = try await waitForDestructiveSheet(in: window)
         for (name, appearance) in [("light", "light"), ("dark", "dark")] {
             model.preferences.appearance = appearance
             window.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
             try await Task.sleep(for: .milliseconds(450))
-            let surface = window.contentView!
-            let confirmBtn = overlay.button(at: 0)!
-            let cancelBtn = overlay.button(at: 1)!
-            let confirmFrame = confirmBtn.convert(confirmBtn.bounds, to: surface)
-            let cancelFrame = cancelBtn.convert(cancelBtn.bounds, to: surface)
-            let pairMidX = (cancelFrame.minX + confirmFrame.maxX) / 2
-            precondition(abs(pairMidX - surface.bounds.midX) < 3,
-                         "Clear history dialog must stay horizontally centered (pairMidX=\(pairMidX), midX=\(surface.bounds.midX))")
-            precondition(abs(confirmFrame.width - cancelFrame.width) < 1.5,
-                         "Cancel and Clear buttons must share equal width")
+            let confirmFrame = sheet.confirm.convert(sheet.confirm.bounds, to: nil)
+            let cancelFrame = sheet.cancel.convert(sheet.cancel.bounds, to: nil)
             precondition(cancelFrame.maxX < confirmFrame.minX,
-                         "Cancel button must sit to the left of destructive Clear button")
+                         "Cancel must sit to the left of Clear for short button labels")
             try capture(name)
         }
-        overlay.button(at: 1)!.performClick(nil)
+        sheet.cancel.performClick(nil)
         let cancelOutcome = await cancelTask.value
         precondition(cancelOutcome == .cancelled, "Cancel must report .cancelled outcome")
         precondition(!conversations.list(limit: 10).isEmpty, "Cancel must preserve conversation history")
 
         // Re-open and confirm clears conversation history.
         let confirmTask = Task { await model.clearConversationHistory() }
-        let secondOverlay = try await waitForOverlay()
+        let secondSheet = try await waitForDestructiveSheet(in: window)
         try await Task.sleep(for: .milliseconds(250))
-        secondOverlay.button(at: 0)!.performClick(nil)
+        secondSheet.confirm.performClick(nil)
         let confirmOutcome = await confirmTask.value
         precondition(confirmOutcome == .cleared, "Confirming must report .cleared outcome")
         precondition(conversations.list(limit: 10).isEmpty, "Confirming must clear conversation history")
         window.close()
-        print("Settings clear-history solid dialog regression passed in light and dark")
+        print("Settings clear-history system alert regression passed in light and dark")
     }
 
     private static func assertModelProfileDeleteDialog(_ model: AppModel) async throws {
@@ -2811,18 +2843,6 @@ enum SettingsRegression {
             return walk(root)
         }
 
-        func waitForOverlay() async throws -> AppDialogOverlay {
-            for _ in 0..<50 {
-                if let overlay = AppDialogPresenter.shared.activeOverlay(in: window),
-                   overlay.button(at: 0) != nil,
-                   overlay.button(at: 1) != nil {
-                    return overlay
-                }
-                try await Task.sleep(for: .milliseconds(30))
-            }
-            fatalError("Deleting a model profile must present a confirmation dialog")
-        }
-
         guard let content = window.contentView else { fatalError("Missing settings window contentView") }
         content.layoutSubtreeIfNeeded()
         let targetDeleteID = "model-profile-delete-\(second.id)"
@@ -2840,8 +2860,8 @@ enum SettingsRegression {
 
         // 1. Clicking Cancel keeps both profiles.
         _ = deleteButton.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
-        let cancelOverlay = try await waitForOverlay()
-        cancelOverlay.button(at: 1)!.performClick(nil)
+        let cancelSheet = try await waitForDestructiveSheet(in: window)
+        cancelSheet.cancel.performClick(nil)
         try await Task.sleep(for: .milliseconds(250))
         precondition(model.modelProfileCatalog.profiles.count == 2,
                      "Cancelling delete confirmation must keep both model profiles")
@@ -2851,8 +2871,8 @@ enum SettingsRegression {
             fatalError("Missing delete button after cancel")
         }
         _ = refreshedButton.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
-        let confirmOverlay = try await waitForOverlay()
-        confirmOverlay.button(at: 0)!.performClick(nil)
+        let confirmSheet = try await waitForDestructiveSheet(in: window)
+        confirmSheet.confirm.performClick(nil)
         for _ in 0..<50 where model.modelProfileCatalog.profiles.count != 1 {
             try await Task.sleep(for: .milliseconds(30))
         }

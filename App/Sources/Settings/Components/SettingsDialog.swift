@@ -192,7 +192,7 @@ private struct SettingsDialogActionButton: View {
         AppDialogActionButton(
             title,
             role: prominent ? .prominent : .neutral,
-            surface: .settings,
+            solid: true,
             keyEquivalent: keyEquivalent,
             sizing: .deterministic(
                 glassPadding: 36,
@@ -223,7 +223,7 @@ private struct SettingsDialogSurface: ViewModifier {
     }
 }
 
-/// Share the same opaque surface across settings forms and confirmation cards.
+/// Opaque surface for settings editors and the avatar picker.
 struct SettingsDialogBackground: ViewModifier {
     let cornerRadius: CGFloat
     @Environment(\.colorScheme) private var scheme

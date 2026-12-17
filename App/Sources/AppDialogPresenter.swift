@@ -42,12 +42,7 @@ struct AppDialogButtonSpec: Identifiable {
 /// Card shared by in-window confirmation dialogs and global `AppDialog` alerts.
 struct AppDialogCard: View {
     enum Surface {
-        case glass, settings, window
-
-        @MainActor
-        init(parent: NSWindow?, standalone: Bool = false) {
-            self = parent is SettingsEditingWindow ? .settings : (standalone ? .window : .glass)
-        }
+        case glass, window
     }
 
     let title: String
@@ -102,8 +97,6 @@ struct AppDialogCard: View {
 
         Group {
             switch surface {
-            case .settings:
-                cardContent.modifier(SettingsDialogBackground(cornerRadius: AppDialogLayout.cornerRadius))
             case .glass:
                 cardContent
                     .nativeGlassBackground(in: RoundedRectangle(cornerRadius: AppDialogLayout.cornerRadius, style: .continuous))
@@ -152,7 +145,6 @@ struct AppDialogCard: View {
         AppDialogActionButton(
             spec.title,
             role: spec.role,
-            surface: surface,
             keyEquivalent: spec.keyEquivalent,
             accessibilityID: spec.accessibilityID,
             sizing: .flexible(minWidth: 88, height: AppDialogLayout.cardButtonHeight),
@@ -169,7 +161,7 @@ struct AppDialogActionButton: View {
         case deterministic(glassPadding: CGFloat, legacyPadding: CGFloat, minWidth: CGFloat, glassHeight: CGFloat, legacyHeight: CGFloat)
     }
 
-    let surface: AppDialogCard.Surface
+    let solid: Bool
     let title: String
     let role: AppDialogButtonSpec.Role
     let keyEquivalent: String
@@ -183,13 +175,13 @@ struct AppDialogActionButton: View {
     init(
         _ title: String,
         role: AppDialogButtonSpec.Role,
-        surface: AppDialogCard.Surface,
+        solid: Bool = false,
         keyEquivalent: String = "",
         accessibilityID: String? = nil,
         sizing: Sizing = .flexible(),
         action: @escaping () -> Void
     ) {
-        self.surface = surface
+        self.solid = solid
         self.title = title
         self.role = role
         self.keyEquivalent = keyEquivalent
@@ -199,7 +191,7 @@ struct AppDialogActionButton: View {
     }
 
     var body: some View {
-        if #available(macOS 26, *), surface != .settings, !SurfaceCompatibility.useLegacyMaterial,
+        if #available(macOS 26, *), !solid, !SurfaceCompatibility.useLegacyMaterial,
            !reduceTransparency, contrast != .increased {
             AppDialogNativeGlassActionButton(
                 title: title,
@@ -516,17 +508,14 @@ final class AppDialogOverlayModel {
     let message: String
     let width: CGFloat
     let buttons: [AppDialogButtonSpec]
-    let surface: AppDialogCard.Surface
     var isPresented: Bool = false
 
     init(
         title: String,
         message: String,
         width: CGFloat,
-        buttons: [AppDialogButtonSpec],
-        surface: AppDialogCard.Surface
+        buttons: [AppDialogButtonSpec]
     ) {
-        self.surface = surface
         self.title = title
         self.message = message
         self.width = width
@@ -572,8 +561,7 @@ struct AppDialogOverlayView: View {
                     title: model.title,
                     message: model.message,
                     width: model.width,
-                    buttons: model.buttons,
-                    surface: model.surface
+                    buttons: model.buttons
                 )
                 .background(AppDialogViewReader(box: cardBox).allowsHitTesting(false))
                 .transition(cardTransition)
@@ -601,6 +589,7 @@ final class AppDialogPresenter: AppDialogPresenting {
         weak var ownerWindow: NSWindow?
         var overlay: AppDialogOverlay?
         var overlayModel: AppDialogOverlayModel?
+        var sheet: NSWindow?
         var panel: AppDialogPanel?
         var monitor: Any?
         var closeObserver: NSObjectProtocol?
@@ -643,7 +632,6 @@ final class AppDialogPresenter: AppDialogPresenting {
         }
         let cancelResponse = Self.response(forIndex: cancelIndex)
 
-        let preferredWidth = preferredCardWidth(title: title, message: message, buttonTitles: rawButtons.map(\.title))
         let parent = resolveParentWindow(owner: owner)
 
         return await withCheckedContinuation { continuation in
@@ -655,6 +643,20 @@ final class AppDialogPresenter: AppDialogPresenting {
                 self?.complete(session: session, response: result, animated: animated)
             }
 
+            // Settings is a regular document window. Let AppKit manage its alerts,
+            // including layout, destructive buttons, keyboard handling and focus.
+            if let parent = parent as? SettingsEditingWindow {
+                alert.icon = NSApp.applicationIconImage
+                session.sheet = alert.window
+                observeParentClose(parent, session: session)
+                alert.beginSheetModal(for: parent) { response in
+                    session.sheet = nil
+                    finish(response, false)
+                }
+                return
+            }
+
+            let preferredWidth = preferredCardWidth(title: title, message: message, buttonTitles: rawButtons.map(\.title))
             let buttonSpecs = makeButtonSpecs(from: rawButtons) { index in
                 finish(Self.response(forIndex: index), true)
             }
@@ -689,6 +691,20 @@ final class AppDialogPresenter: AppDialogPresenting {
         complete(session: session, response: .abort, animated: false)
     }
 
+    private func observeParentClose(_ parent: NSWindow, session: Session) {
+        let alertID = session.alertID
+        session.closeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: parent,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let active = self.sessions[alertID] else { return }
+                self.complete(session: active, response: active.cancelResponse, animated: false)
+            }
+        }
+    }
+
     private func presentInWindow(
         session: Session,
         parent: NSWindow,
@@ -705,8 +721,7 @@ final class AppDialogPresenter: AppDialogPresenting {
             title: title,
             message: message,
             width: width,
-            buttons: buttons,
-            surface: .init(parent: parent)
+            buttons: buttons
         )
         let overlay = AppDialogOverlay(model: model, cardBox: cardBox)
         overlay.frame = container.bounds
@@ -717,18 +732,8 @@ final class AppDialogPresenter: AppDialogPresenting {
         session.overlay = overlay
         session.overlayModel = model
 
+        observeParentClose(parent, session: session)
         let alertID = session.alertID
-        session.closeObserver = NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification,
-            object: parent,
-            queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, let active = self.sessions[alertID] else { return }
-                self.complete(session: active, response: active.cancelResponse, animated: false)
-            }
-        }
-
         session.monitor = NSEvent.addLocalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]
         ) { [weak self, weak parent, weak overlay] event in
@@ -805,7 +810,7 @@ final class AppDialogPresenter: AppDialogPresenting {
             message: message,
             width: width,
             buttons: buttons,
-            surface: .init(parent: parent, standalone: true)
+            surface: .window
         )
         let size = SurfacePanel.fittingSize(of: card, maxWidth: width)
         let panel = AppDialogPanel(contentRect: NSRect(origin: .zero, size: size))
@@ -814,9 +819,7 @@ final class AppDialogPresenter: AppDialogPresenting {
         }
         let host = NSHostingView(rootView: card)
         host.frame = NSRect(origin: .zero, size: size)
-        panel.contentView = card.surface == .settings
-            ? WindowSurface.solidContentView(host, cornerRadius: AppDialogLayout.cornerRadius)
-            : WindowSurface.glassContentView(host, cornerRadius: AppDialogLayout.cornerRadius)
+        panel.contentView = WindowSurface.glassContentView(host, cornerRadius: AppDialogLayout.cornerRadius)
         if let surface = panel.contentView {
             WindowSurface.updateCorners(of: surface, radius: AppDialogLayout.cornerRadius, circular: false)
         }
@@ -866,6 +869,10 @@ final class AppDialogPresenter: AppDialogPresenting {
         guard !session.finished else { return }
         session.finished = true
 
+        if let sheet = session.sheet {
+            session.ownerWindow?.endSheet(sheet, returnCode: response)
+            session.sheet = nil
+        }
         if let monitor = session.monitor {
             NSEvent.removeMonitor(monitor)
             session.monitor = nil
@@ -936,8 +943,7 @@ final class AppDialogPresenter: AppDialogPresenting {
     ) -> Bool {
         let minWidth = width + 32
         guard container.bounds.width >= minWidth else { return false }
-        let probe = AppDialogCard(title: title, message: message, width: width, buttons: buttons,
-                                  surface: .init(parent: container.window))
+        let probe = AppDialogCard(title: title, message: message, width: width, buttons: buttons)
         let size = SurfacePanel.fittingSize(of: probe, maxWidth: width)
         return container.bounds.height >= size.height + 32
     }
