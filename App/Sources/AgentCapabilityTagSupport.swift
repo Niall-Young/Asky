@@ -359,6 +359,7 @@ struct CapabilityLogo: View {
     @Environment(\.capabilityPluginIcons) private var pluginIcons
 
     private var command: LauncherFunctionIcon.Kind? {
+        if tag.source == .snippets { return .snippetAsk }
         if tag.source == .chrome {
             return tag.id == ChromeCapability.bookmarks.rawValue ? .bookmark : nil
         }

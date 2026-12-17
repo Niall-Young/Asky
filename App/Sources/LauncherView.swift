@@ -182,7 +182,7 @@ struct LauncherView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
                 if model.showsFileTypeFilter {
-                    LauncherTypeButton(type: model.fileType, isPresented: model.typeMenu.isPresented,
+                    LauncherTypeButton(type: model.fileType.typeLabel, isPresented: model.typeMenu.isPresented,
                         shortcut: model.actionPreferences.shortcut(.typeFilter).label, toggle: model.toggleTypeMenu)
                 }
             }

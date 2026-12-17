@@ -34,46 +34,21 @@ enum LauncherTypeLabel: String {
         case .pdf: Image(mingCute: "doc.text")
         }
     }
-}
 
-protocol LauncherTypeOption: Hashable {
-    var typeLabel: LauncherTypeLabel { get }
-    var typeArtwork: LauncherFunctionIcon.Kind? { get }
-}
-
-extension LauncherTypeOption {
-    var typeArtwork: LauncherFunctionIcon.Kind? { nil }
-
-    @MainActor var label: some View {
+    var label: some View {
         HStack(spacing: 8) {
-            Group {
-                if let typeArtwork {
-                    LauncherFunctionIcon(kind: typeArtwork)
-                        .scaleEffect(16 / LauncherIconTile.size)
-                } else {
-                    typeLabel.icon
-                }
-            }
-            .frame(width: 16, height: 16)
-            .accessibilityHidden(true)
-            Text(typeLabel.title).lineLimit(1)
+            icon.frame(width: 16, height: 16).accessibilityHidden(true)
+            Text(title).lineLimit(1)
         }
         .font(.system(size: 14, weight: .medium))
     }
 }
 
-extension ClipboardAccess.SearchScope: LauncherTypeOption {
-    var typeArtwork: LauncherFunctionIcon.Kind? {
-        switch self {
-        case .all: .clipboard
-        case .text: .clipboardText
-        case .image: .clipboardImage
-        case .file: .clipboardFile
-        case .video: .clipboardVideo
-        case .link, .email: nil
-        }
-    }
+protocol LauncherTypeOption: Hashable {
+    var typeLabel: LauncherTypeLabel { get }
+}
 
+extension ClipboardAccess.SearchScope: LauncherTypeOption {
     var typeLabel: LauncherTypeLabel {
         switch self {
         case .all: .all
@@ -170,8 +145,8 @@ struct LauncherTypeAnchorKey: PreferenceKey {
     }
 }
 
-struct LauncherTypeButton<Option: LauncherTypeOption>: View {
-    let type: Option
+struct LauncherTypeButton: View {
+    let type: LauncherTypeLabel
     let isPresented: Bool
     let shortcut: String
     let toggle: () -> Void
@@ -198,7 +173,7 @@ struct LauncherTypeButton<Option: LauncherTypeOption>: View {
                    value: isPresented)
         .allowsHitTesting(!isPresented)
         .accessibilityIdentifier("launcher-type-filter")
-        .accessibilityLabel(type.typeLabel.title)
+        .accessibilityLabel(type.title)
         .help(L10n.text("筛选类型") + "  " + shortcut)
     }
 }
@@ -268,7 +243,7 @@ struct LauncherTypeMenuOverlay<Option: LauncherTypeOption>: View {
 
     private func row(_ option: Option) -> some View {
         Button { menu.choose(option, apply: apply) } label: {
-            option.label
+            option.typeLabel.label
                 .padding(.horizontal, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: 36)

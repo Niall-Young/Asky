@@ -15,20 +15,6 @@ enum LauncherCommandArtworkRegression {
         kinds += [.quickAction(nil), .plugin, .quit, .timeZone, .windowRoom(), .windowRoomCapture, .snippetAsk]
         kinds += SystemActionCatalog.all.map(Kind.systemAction)
         kinds += WindowTilingCatalog.all.map(Kind.windowTiling)
-        for scope in ClipboardAccess.SearchScope.allCases {
-            switch scope {
-            case .all:
-                precondition(scope.typeArtwork?.assetName == "Launcher-clipboard")
-            case .text, .image, .file, .video:
-                guard let kind = scope.typeArtwork, kind.assetName == "Launcher-clipboard-\(scope.rawValue)" else {
-                    fatalError("Incorrect clipboard artwork for \(scope)")
-                }
-                kinds.append(kind)
-            case .link, .email:
-                precondition(scope.typeArtwork == nil)
-            }
-        }
-        precondition(LauncherFileType.allCases.allSatisfy { $0.typeArtwork == nil })
 
         var names = Set<String>()
         for kind in kinds {
@@ -65,6 +51,25 @@ enum LauncherCommandArtworkRegression {
             + ChromeCapability.allCases.map { $0.option.makeTag() }
         for scheme in [ColorScheme.light, .dark] {
             for scale in [1, 2] {
+                for scope in ClipboardAccess.SearchScope.allCases {
+                    let icon = scope.typeLabel.label.fixedSize()
+                        .frame(width: 16, height: 16, alignment: .leading).clipped()
+                    let renderer = ImageRenderer(content: icon
+                        .environment(\.colorScheme, scheme)
+                        .environment(\.displayScale, CGFloat(scale)))
+                    renderer.scale = CGFloat(scale)
+                    let bitmap = NSBitmapImageRep(cgImage: renderer.cgImage!)
+                    var visible = false
+                    for y in 0..<bitmap.pixelsHigh {
+                        for x in 0..<bitmap.pixelsWide {
+                            let color = bitmap.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+                            guard color.alphaComponent > 0.5 else { continue }
+                            visible = true
+                            precondition(color.saturationComponent < 0.05, "Colored clipboard filter: \(scope)")
+                        }
+                    }
+                    precondition(visible, "Missing clipboard filter: \(scope)")
+                }
                 for (source, kind) in sources {
                     let settings = DataAndMCPSettingsView.sourceIcon(source).frame(width: 24, height: 24)
                     let expected = LauncherFunctionIcon(kind: kind)
@@ -75,7 +80,15 @@ enum LauncherCommandArtworkRegression {
                 }
                 for tag in tags {
                     for size in [16, Int(AgentMenuLayout.iconSlotWidth)] {
-                        let logo = CapabilityLogo(tag: tag, size: CGFloat(size))
+                        let capability = CapabilityLogo(tag: tag, size: CGFloat(size))
+                        if tag.source == .snippets {
+                            let expected = LauncherFunctionIcon(kind: .snippetAsk)
+                                .scaleEffect(CGFloat(size) / LauncherIconTile.size)
+                                .frame(width: CGFloat(size), height: CGFloat(size)).clipped()
+                            precondition(pixels(capability, scheme, scale) == pixels(expected, scheme, scale),
+                                         "Snippet mentions must use the Ask icon")
+                        }
+                        let logo = capability
                             .padding(2) // Include overflow outside the slot in the measurement.
                             .environment(\.colorScheme, scheme)
                             .environment(\.displayScale, CGFloat(scale))
