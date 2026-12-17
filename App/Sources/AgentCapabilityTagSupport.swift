@@ -407,19 +407,20 @@ struct ComposerCapabilityTagChip: View {
     var pluginIcons: [String: NSImage] = [:]
 
     static let height: CGFloat = 22
+    private static let labelFont = NSFont.systemFont(ofSize: 12, weight: .medium)
+
     static func width(for tag: MessageCapabilityTag) -> CGFloat {
-        let font = NSFont.systemFont(ofSize: 13, weight: .medium)
-        let textWidth = ceil((tag.badgeText as NSString).size(withAttributes: [.font: font]).width)
-        return min(196, max(62, textWidth + 34))
+        let textWidth = ceil((tag.badgeText as NSString).size(withAttributes: [.font: labelFont]).width)
+        return min(196, max(58, textWidth + 34))
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         HStack(spacing: 4) {
             CapabilityLogo(tag: tag, size: 16)
             Text(tag.badgeText)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(ThemeColor.kText)
+                .font(Font(Self.labelFont))
+                .foregroundStyle(ThemeColor.kTextSubtle)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
