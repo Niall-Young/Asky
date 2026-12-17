@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Contracts
+import LocalStore
 
 @MainActor @Observable
 private final class PanelState {
@@ -226,6 +227,9 @@ enum ComposerModelRegression {
         precondition(chat.capabilityTags.map(\.source) == [.askySettings])
         precondition(chat.draft == "🔎Ask后文" && editor.string == "🔎Ask\u{fffc}后文")
         precondition(editor.selectedRange() == NSRange(location: 6, length: 0))
+        precondition(chat.capabilityTags.first?.utf16Offset == 5)
+        let edited = ChatItem(id: "edited", kind: .user, text: chat.draft, capabilityTags: chat.capabilityTags)
+        precondition(edited.copyableText == "🔎Ask@" + chat.capabilityTags[0].badgeText + "后文")
         guard let tag = find(ComposerCapabilityTagView.self, in: editor) else { fatalError("Missing inline tag") }
         let original = tag.frame
         precondition(original.height == ComposerCapabilityTagChip.height && !tag.rootView.hovering)
@@ -251,6 +255,7 @@ enum ComposerModelRegression {
         try await settle()
         guard let restored = find(ComposerCapabilityTagView.self, in: editor) else { fatalError("Missing restored tag") }
         precondition(chat.capabilityTags.map(\.source) == [.askySettings] && chat.draft == "🔎Ask后文")
+        precondition(chat.capabilityTags.first?.utf16Offset == 5)
         restored.rootView.onRemove()
         try await settle()
         precondition(chat.capabilityTags.isEmpty && editor.string == "🔎Ask后文")
@@ -303,6 +308,35 @@ enum ComposerModelRegression {
         precondition(receivedHandoff?.capabilityTags.first?.source == .snippets)
         precondition(receivedHandoff?.capabilityTags.first?.contextTitle == "工作邮箱")
         precondition(receivedHandoff?.capabilityTags.first?.contextPayload?.contains("niall@asky.work") == true)
+
+        // Reopen a real conversation. The native selectable paragraph must contain both
+        // badges, in order, even after Markdown removes formatting before the first one.
+        let store = ConversationStore(app.store)
+        let cid = try store.create(title: "Inline mentions")
+        var first = tabs.makeTag()
+        var second = bookmarks.makeTag()
+        let prefix = "🔎**查看**"
+        first.utf16Offset = prefix.utf16.count
+        second.utf16Offset = prefix.utf16.count + 1
+        let message = prefix + "和的内容"
+        _ = try store.append(conversationID: cid, role: "user", text: message,
+                             presentation: MessagePresentation(capabilityTags: [first, second]))
+        chat.open(cid)
+        try await settle()
+        precondition(chat.items.first?.text == message)
+        precondition(chat.items.first?.copyableText == prefix + "@" + first.title + "和@" + second.title + "的内容")
+        guard let paragraph = find(ChatSelectableTextView.self, in: chatHost) else {
+            fatalError("Missing user paragraph")
+        }
+        precondition(paragraph.string == "🔎查看\u{fffc}和\u{fffc}的内容", paragraph.string)
+        paragraph.setSelectedRange(NSRange(location: 0, length: paragraph.string.utf16.count))
+        precondition(paragraph.localSelectedContent == "🔎查看@" + first.title + "和@" + second.title + "的内容")
+        let legacy = ChatItem(id: "legacy", kind: .user, text: "查看", capabilityTags: [tabs.makeTag()])
+        precondition(legacy.copyableText == "@" + first.title + "查看")
+        first.utf16Offset = 0
+        second.utf16Offset = 0
+        let adjacent = ChatItem(id: "pair", kind: .user, text: "\n查看", capabilityTags: [first, second])
+        precondition(adjacent.copyableText == "@" + first.title + "@" + second.title + "\n查看")
 
         print("Offscreen composer model checks passed, compact size \(size)")
     }

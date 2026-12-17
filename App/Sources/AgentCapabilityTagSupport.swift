@@ -350,6 +350,7 @@ struct ComposerMentionMatch: Equatable, Sendable {
 // MARK: - Composer & Sent Message Capability Tag Views
 
 extension EnvironmentValues {
+    @Entry var sentCapabilities: [String: SentCapabilityBadge] = [:]
     @Entry var capabilityPluginIcons: [String: NSImage] = [:]
 }
 
@@ -462,30 +463,81 @@ struct ComposerCapabilityTagChip: View {
     }
 }
 
-/// Flat non-interactive capability badges rendered above a sent user message (obeys E15: no shadow or hover lift).
-struct SentCapabilityTagRow: View {
-    let tags: [MessageCapabilityTag]
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
+/// Keep positions in the Markdown source until each paragraph has been parsed. Only the
+/// display string gets markers, so neither prompts nor stored text contain placeholders.
+struct SentCapabilityText {
+    let markdown: String
+    let badges: [String: SentCapabilityBadge]
 
-    var body: some View {
-        HStack(spacing: 6) {
-            ForEach(tags) { tag in
-                let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-                HStack(spacing: 5) {
-                    CapabilityLogo(tag: tag, size: 16)
-                    Text(tag.badgeText)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(ThemeColor.kTextSubtle.color(for: scheme))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                .padding(.horizontal, 8)
-                .frame(height: 24)
-                .background(shape.fill(SolidWindowPalette.chatBubble(scheme)))
-                .overlay(shape.strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1))
+    init(text: String, tags: [MessageCapabilityTag], pluginIcons: [String: NSImage]) {
+        var badges: [String: SentCapabilityBadge] = [:]
+        var next = 0xE000
+        markdown = Self.inserting(tags, into: text) { tag in
+            while let scalar = UnicodeScalar(next), next <= 0xF8FF {
+                next += 1
+                let marker = String(scalar)
+                guard !text.contains(marker) else { continue }
+                // The render cache only needs the public label and icon, never a snippet's payload.
+                var displayTag = tag
+                displayTag.contextPayload = nil
+                displayTag.utf16Offset = nil
+                badges[marker] = SentCapabilityBadge(tag: displayTag, icon: tag.pluginID.flatMap { pluginIcons[$0] })
+                return marker
             }
+            return "@" + tag.badgeText
         }
+        self.badges = badges
+    }
+
+    static func inserting(_ tags: [MessageCapabilityTag], into text: String,
+                          label: (MessageCapabilityTag) -> String) -> String {
+        guard !tags.isEmpty else { return text }
+        let output = NSMutableString(string: text)
+        for tag in tags.reversed() {
+            let offset = tag.utf16Offset ?? 0
+            let valid = (0...text.utf16.count).contains(offset)
+                && Range(NSRange(location: offset, length: 0), in: text) != nil
+            output.insert(label(tag), at: valid ? offset : 0)
+        }
+        return (output as String).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+struct SentCapabilityBadge: Hashable {
+    let tag: MessageCapabilityTag
+    let icon: NSImage?
+
+    @MainActor
+    func fragment(scheme: ColorScheme, contrast: ColorSchemeContrast, paragraph: NSParagraphStyle) -> NSAttributedString {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        let badge = HStack(spacing: 4) {
+            CapabilityLogo(tag: tag, size: 16)
+            Text(verbatim: tag.badgeText)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(ThemeColor.kTextSubtle.color(for: scheme))
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .padding(.horizontal, 6)
+        .frame(maxWidth: 196, minHeight: 22, maxHeight: 22)
+        .fixedSize(horizontal: true, vertical: false)
+        .background(shape.fill(SolidWindowPalette.chatBubble(scheme)))
+        .overlay(shape.strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1))
+        .padding(.horizontal, 3)
+        .environment(\.colorScheme, scheme)
+        .environment(\.capabilityPluginIcons, tag.pluginID.flatMap { id in icon.map { [id: $0] } } ?? [:])
+        let renderer = ImageRenderer(content: badge)
+        renderer.scale = 2
+        let label = "@" + tag.badgeText
+        guard let image = renderer.nsImage else { return NSAttributedString(string: label) }
+        image.accessibilityDescription = label
+        let attachment = NSTextAttachment()
+        attachment.image = image
+        attachment.bounds = NSRect(origin: NSPoint(x: 0, y: -6), size: image.size)
+        let fragment = NSMutableAttributedString(attachment: attachment)
+        fragment.addAttributes([.chatSelectionText: label, .paragraphStyle: paragraph],
+                               range: NSRange(location: 0, length: fragment.length))
+        return fragment
     }
 }
 

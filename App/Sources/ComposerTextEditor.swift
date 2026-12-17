@@ -162,7 +162,7 @@ final class ComposerCapabilityTagView: NSHostingView<ComposerCapabilityTagChip> 
     }
 }
 
-/// The editor owns visual positions. The model only receives plain text and the selected tools.
+/// The editor owns the attachment glyphs. The model receives positions relative to plain text.
 @MainActor
 final class ComposerCapabilityEditor {
     fileprivate weak var editor: ComposerTextView?
@@ -1263,7 +1263,13 @@ struct ComposerTextEditor: NSViewRepresentable {
             guard let editor else { return }
             syncMarkedTextState(editor.hasMarkedText())
             let entries = editor.capabilities
-            let tags = entries.map { $0.cell.capability }
+            var removedLength = 0
+            let tags = entries.map { entry in
+                var tag = entry.cell.capability
+                tag.utf16Offset = entry.range.location - removedLength
+                removedLength += entry.range.length
+                return tag
+            }
             if tags != parent.capabilityTags { parent.onCapabilityTagsChanged(tags) }
             if entries.isEmpty {
                 parent.onTextChanged(editor.string)

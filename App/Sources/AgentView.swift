@@ -430,7 +430,7 @@ enum ChatTranscriptBubbleLayout {
                 switch item.kind {
                 case .user:
                     let hasLegacyAboveCards = (item.segments ?? []).isEmpty
-                        && (!item.attachments.isEmpty || !item.quotes.isEmpty || !item.capabilityTags.isEmpty)
+                        && (!item.attachments.isEmpty || !item.quotes.isEmpty)
                     entry = Entry(
                         groupIndex: groupIndex,
                         itemIndex: itemIndex,
@@ -4103,6 +4103,7 @@ private struct ChatBubble: View {
             }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
             return textOnly
         }
+        if !item.capabilityTags.isEmpty { return item.text }
         return item.text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -4111,9 +4112,8 @@ private struct ChatBubble: View {
         case .user:
             let bodyText = userPlainBodyText
             let hasQuotes = !item.quotes.isEmpty
-            let hasCapabilityTags = !item.capabilityTags.isEmpty
             let hasArtifacts = !item.attachments.isEmpty || !item.pastedTexts.isEmpty
-            let showsTextBubble = !bodyText.isEmpty || (!hasQuotes && !hasArtifacts && !hasCapabilityTags)
+            let showsTextBubble = !bodyText.isEmpty || !item.capabilityTags.isEmpty || (!hasQuotes && !hasArtifacts)
             let link = ChatLinkCardCandidate.firstLink(in: bodyText.isEmpty ? item.text : bodyText,
                                                        skippingCitations: false)
             let connectsLinkCard = showsTextBubble && link != nil
@@ -4124,9 +4124,6 @@ private struct ChatBubble: View {
                                                   connectsBelow: grouping.connectsBelow)
             let bubbleShape = textGrouping.shape(for: .trailing)
             VStack(alignment: .trailing, spacing: 8) {
-                if hasCapabilityTags {
-                    SentCapabilityTagRow(tags: item.capabilityTags)
-                }
                 if hasArtifacts {
                     SentAttachmentDeck(
                         attachments: item.attachments,
@@ -4605,7 +4602,10 @@ private struct ChatBubble: View {
     }
 
     private func bubble(text: String) -> some View {
-        ChatMarkdownView(text: text).equatable()
+        let inline = SentCapabilityText(text: text, tags: item.capabilityTags,
+                                        pluginIcons: item.capabilityTags.isEmpty ? [:] : model.capabilityPluginIcons)
+        return ChatMarkdownView(text: inline.markdown).equatable()
+            .environment(\.sentCapabilities, inline.badges)
             .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
             .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
             .environment(\.chatMarkdownInBubble, true)

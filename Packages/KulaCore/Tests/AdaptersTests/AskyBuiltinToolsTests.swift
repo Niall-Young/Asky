@@ -222,13 +222,16 @@ import Adapters
         let store = try LocalStore(root: root)
         let conversations = ConversationStore(store)
         let cid = try conversations.create(title: "联动测试")
-        let tag = MessageCapabilityTag(
+        var tag = MessageCapabilityTag(
             id: "source:snippets",
             source: .snippets,
             title: "文本片段",
             contextTitle: "工作邮箱",
             contextPayload: "niall@asky.work"
         )
+        let legacy = try JSONEncoder().encode(tag)
+        #expect(try JSONDecoder().decode(MessageCapabilityTag.self, from: legacy).utf16Offset == nil)
+        tag.utf16Offset = 2
         let saved = try conversations.append(
             conversationID: cid,
             role: "user",
@@ -237,6 +240,7 @@ import Adapters
         )
         #expect(saved.presentation?.capabilityTags == [tag])
         let reloaded = conversations.messages(conversationID: cid, limit: 10)
+        #expect(reloaded.first?.presentation?.capabilityTags == [tag])
         #expect(reloaded.first?.presentation?.capabilityTags?.first?.badgeText == "文本片段 · 工作邮箱")
     }
 }

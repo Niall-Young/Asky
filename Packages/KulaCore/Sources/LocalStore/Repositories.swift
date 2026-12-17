@@ -280,6 +280,8 @@ public struct MessageCapabilityTag: Sendable, Hashable, Codable, Identifiable {
     public var pluginID: String?
     public var contextTitle: String?
     public var contextPayload: String?
+    /// Insertion point in the plain message, excluding all mention glyphs. Older messages have no position.
+    public var utf16Offset: Int?
 
     public init(
         id: String,

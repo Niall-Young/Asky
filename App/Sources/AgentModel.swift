@@ -63,11 +63,12 @@ struct ChatItem: Identifiable, Hashable {
     }
 
     var copyableText: String {
-        MessagePresentation.copyableText(
+        let plain = MessagePresentation.copyableText(
             fallback: text, segments: segments,
             quotes: quotes, attachments: attachments,
             pastedTexts: pastedTexts
         )
+        return SentCapabilityText.inserting(capabilityTags, into: plain) { "@" + $0.badgeText }
     }
 
     var presentation: MessagePresentation {
@@ -1124,9 +1125,9 @@ final class AgentModel {
         let submittedAttachments = fromComposer ? attachments : []
         let submittedQuotes = fromComposer ? quotes : []
         let submittedPastedTexts = fromComposer ? pastedTexts : []
-        let submittedCapabilityTags = fromComposer ? capabilityTags : []
         let submittedSegments: [MessageSegment]? = nil
         let input = submittedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let submittedCapabilityTags = fromComposer ? capabilityTags : []
         guard (!input.isEmpty || !submittedAttachments.isEmpty || !submittedQuotes.isEmpty || !submittedPastedTexts.isEmpty),
               !app.isCleaningConversationHistory else { return false }
         if formSubmission != nil, isRunning { return false }
@@ -1139,6 +1140,9 @@ final class AgentModel {
             fallbackPrompt = NSLocalizedString("请结合引用内容回答", comment: "")
         }
         let text = input.isEmpty ? fallbackPrompt : input
+        // Spaces and line breaks next to a leading or trailing mention are part of the
+        // message. Keep its original coordinates in history while sending the trimmed prompt.
+        let storedText = submittedCapabilityTags.isEmpty || input.isEmpty ? text : submittedText
         guard let agent = app.agent else {
             appendTrimmed(ChatItem(id: UUID().uuidString, kind: .error, text: NSLocalizedString("AI 服务当前不可用，请稍后重试或重启 Asky", comment: "")))
             return false
@@ -1160,7 +1164,7 @@ final class AgentModel {
                         segments: submittedSegments,
                         capabilityTags: submittedCapabilityTags.isEmpty ? nil : submittedCapabilityTags
                     )
-                message = try store.append(conversationID: activeCID, role: "user", text: text,
+                message = try store.append(conversationID: activeCID, role: "user", text: storedText,
                                            attachments: submittedAttachments, presentation: presentation)
                 appendTrimmed(Self.item(message))
             } catch {
@@ -1214,7 +1218,7 @@ final class AgentModel {
                         segments: submittedSegments,
                         capabilityTags: submittedCapabilityTags.isEmpty ? nil : submittedCapabilityTags
                     )
-                message = try store.append(conversationID: cid, role: "user", text: text, attachments: submittedAttachments,
+                message = try store.append(conversationID: cid, role: "user", text: storedText, attachments: submittedAttachments,
                     presentation: presentation)
             }
             appendTrimmed(Self.item(message))

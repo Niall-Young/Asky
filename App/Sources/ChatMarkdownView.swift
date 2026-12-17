@@ -1288,6 +1288,8 @@ private final class ChatInlineTextMeasurer {
         let foreground: NSColor
         let background: NSColor
         let linkColor: NSColor
+        var badges: [String: SentCapabilityBadge] = [:]
+        var contrast: ColorSchemeContrast = .standard
 
         init(content: AttributedString, monospaced: Bool, monospacedDigits: Bool,
              weight: NSFont.Weight, bullet: ChatListBullet?, syntaxLanguage: SyntaxLanguage?,
@@ -1427,6 +1429,8 @@ private struct ChatInlineNativeText: NSViewRepresentable {
     var nonInteractive = false
     let colorScheme: ColorScheme
     let baselineBox: ChatInlineBaselineBox
+    @Environment(\.sentCapabilities) private var badges
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.chatSelectionColor) private var selectionColor
     @Environment(\.chatQuoteAction) private var quoteAction
     @Environment(\.chatCopyFeedbackAction) private var copyFeedbackAction
@@ -1580,12 +1584,16 @@ private final class ChatSourceTextViewPool {
             .foregroundColor: linkColor,
             .underlineStyle: NSUnderlineStyle.single.rawValue
         ]
-        let renderKey = ChatInlineTextMeasurer.RenderKey(
+        var renderKey = ChatInlineTextMeasurer.RenderKey(
             content: content, monospaced: monospaced, monospacedDigits: monospacedDigits,
             weight: weight, bullet: bullet, syntaxLanguage: syntaxLanguage,
             fontSize: fontSize, isDark: colorScheme == .dark, images: images, sourceName: sourceName,
             foreground: foreground, background: background, linkColor: linkColor
         )
+        if !badges.isEmpty {
+            renderKey.badges = badges
+            renderKey.contrast = contrast
+        }
         guard context.coordinator.lastRenderKey != renderKey else { return }
         context.coordinator.lastRenderKey = renderKey
 
@@ -1735,6 +1743,11 @@ private final class ChatSourceTextViewPool {
                     fragment.addAttributes([.link: first, .chatSources: sources, .cursor: NSCursor.arrow], range: NSRange(location: 0, length: fragment.length))
                     result.append(fragment)
                 }
+            }
+            for (marker, badge) in badges {
+                let range = (result.string as NSString).range(of: marker)
+                guard range.location != NSNotFound else { continue }
+                result.replaceCharacters(in: range, with: badge.fragment(scheme: colorScheme, contrast: contrast, paragraph: paragraph))
             }
             return (result, hasSources)
         }
