@@ -153,7 +153,6 @@
 "暂无快速链接" = "No Quicklinks yet";
 "暂无记录" = "No history yet";
 "AI 扩展" = "AI Extension";
-"询问 %@" = "Ask %@";
 "询问文本片段" = "Ask Snippets";
 "询问书签与标签页" = "Ask Bookmarks & Tabs";
 "询问设置与计算换算" = "Ask Settings & Calculator";
@@ -170,7 +169,6 @@
 "询问个人记忆" = "Ask Memory";
 "询问联网搜索" = "Ask Web Search";
 "询问信息" = "Ask Messages";
-"询问插件" = "Ask Plugins";
 "询问终端" = "Ask Terminal";
 
 "搜索操作…" = "Search for actions…";

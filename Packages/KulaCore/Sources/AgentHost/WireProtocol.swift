@@ -13,9 +13,9 @@ public enum WireProtocol {
 public enum HostMessage: Sendable, Equatable {
     case hello(protocolVersion: Int)
     /// Credential is passed in-process via stdin once; never via argv, env or disk.
-    case configure(baseURL: String, model: String, apiKey: String, reasoningEffort: ReasoningEffort? = nil, localProvider: LocalAIProvider? = nil, tools: [ToolDefinition], maxToolRounds: Int, pluginGuidance: [String] = [], promptConfig: AgentPromptConfiguration = .default)
+    case configure(baseURL: String, model: String, apiKey: String, reasoningEffort: ReasoningEffort? = nil, localProvider: LocalAIProvider? = nil, tools: [ToolDefinition], maxToolRounds: Int, capabilityGuidance: [String] = [], promptConfig: AgentPromptConfiguration = .default)
     case reasoningEffort(ReasoningEffort?)
-    case resources(tools: [ToolDefinition], pluginGuidance: [String], promptConfig: AgentPromptConfiguration = .default)
+    case resources(tools: [ToolDefinition], capabilityGuidance: [String], promptConfig: AgentPromptConfiguration = .default)
     case prompt(AgentRequest, sessionFile: String?)
     case cancel(taskID: String)
     case toolResult(callID: String, ExecutionResult)
@@ -28,7 +28,7 @@ public enum HostMessage: Sendable, Equatable {
             o = ["type": "hello", "protocol": .number(Double(v))]
         case .configure(let url, let model, let key, let reasoningEffort, let localProvider, let tools, let rounds, let guidance, let promptConfig):
             o = ["type": "configure", "baseURL": .string(url), "model": .string(model), "apiKey": .string(key),
-                 "tools": try Self.json(tools), "maxToolRounds": .number(Double(rounds)), "pluginGuidance": try Self.json(guidance),
+                 "tools": try Self.json(tools), "maxToolRounds": .number(Double(rounds)), "capabilityGuidance": try Self.json(guidance),
                  "promptStyle": .string(promptConfig.style.rawValue)]
             if let localProvider { o["localProvider"] = .string(localProvider.rawValue) }
             if let reasoningEffort { o["reasoningEffort"] = .string(reasoningEffort.rawValue) }
@@ -38,7 +38,7 @@ public enum HostMessage: Sendable, Equatable {
             o = ["type": "reasoningEffort"]
             if let effort { o["reasoningEffort"] = .string(effort.rawValue) }
         case .resources(let tools, let guidance, let promptConfig):
-            o = ["type": "resources", "tools": try Self.json(tools), "pluginGuidance": try Self.json(guidance),
+            o = ["type": "resources", "tools": try Self.json(tools), "capabilityGuidance": try Self.json(guidance),
                  "promptStyle": .string(promptConfig.style.rawValue)]
             if let custom = promptConfig.normalizedCustomInstructions { o["customInstructions"] = .string(custom) }
             if let soul = promptConfig.normalizedSoulContent { o["soulContent"] = .string(soul) }

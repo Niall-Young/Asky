@@ -19,7 +19,9 @@ import LocalStore
         var value = try manifest()
         try value.validate(at: root)
         value.commands = nil
-        try value.validate(at: root)
+        #expect(throws: Error.self) { try value.validate(at: root) }
+        value.commands = []
+        #expect(throws: Error.self) { try value.validate(at: root) }
         value = try manifest()
         value.tools[0].effect = .write
         value.tools[0].confirmation = .always

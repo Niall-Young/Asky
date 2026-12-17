@@ -9,6 +9,7 @@ private func writeNativePlugin(at directory: URL, id: String = "rel_echo", versi
     let manifest = """
     {"id":"\(id)","name":"Release Echo","version":"\(version)","apiVersion":2,"entry":"bin/run.sh",
     "configuration":[{"key":"mode","label":"Mode","type":"text","defaultValue":"default"}],
+    "commands":[{"name":"say","title":"Say","tool":"say","mode":"action"}],
     "tools":[{"name":"say","description":"Say","effect":"read","confirmation":"never","timeoutSeconds":10,
     "inputSchema":{"type":"object","properties":{},"additionalProperties":false}}]}
     """
@@ -208,7 +209,7 @@ private actor RecordedGitCalls {
 
         await service.plugins.setEnabled("rel_echo", true)
         try await service.plugins.configure("rel_echo", values: ["mode": .string("custom")])
-        let out1 = await service.submit(ActionRequest(tool: "plugin_rel_echo__say", arguments: [:], origin: .agent(sessionID: "s"), intent: .explicitRequest))
+        let out1 = await service.submit(ActionRequest(tool: "plugin_rel_echo__say", arguments: [:], origin: .launcher, intent: .explicitRequest))
         #expect(out1.status == .completed)
         #expect(out1.output?["text"] == .string("from-v1"))
 
@@ -238,7 +239,7 @@ private actor RecordedGitCalls {
         #expect(installedV2.enabled == true)
         #expect(installedV2.configuration["mode"] == .string("custom"))
 
-        let out2 = await service.submit(ActionRequest(tool: "plugin_rel_echo__say", arguments: [:], origin: .agent(sessionID: "s"), intent: .explicitRequest))
+        let out2 = await service.submit(ActionRequest(tool: "plugin_rel_echo__say", arguments: [:], origin: .launcher, intent: .explicitRequest))
         #expect(out2.status == .completed)
         #expect(out2.output?["text"] == .string("from-v2"))
 
@@ -257,7 +258,7 @@ private actor RecordedGitCalls {
         #expect(rolled.releasePageURL == v1Page)
         #expect(rolled.manifest.version == "1.0.0")
         #expect(rolled.previousReleaseTag == "v1.1.0")
-        let out3 = await service.submit(ActionRequest(tool: "plugin_rel_echo__say", arguments: [:], origin: .agent(sessionID: "s"), intent: .explicitRequest))
+        let out3 = await service.submit(ActionRequest(tool: "plugin_rel_echo__say", arguments: [:], origin: .launcher, intent: .explicitRequest))
         #expect(out3.status == .completed)
         #expect(out3.output?["text"] == .string("from-v1"))
         #expect(try await service.plugins.checkForUpdate("rel_echo") == v2Release)

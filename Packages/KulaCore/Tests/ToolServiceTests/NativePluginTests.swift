@@ -29,7 +29,7 @@ import LocalStore
         }
         try await service.plugins.install(repository: "https://github.com/example/native")
         await service.plugins.setEnabled("native_echo", true)
-        let result = await service.submit(ActionRequest(tool: "plugin_native_echo__echo", arguments: ["text": "中文 `literal` $(literal)"], origin: .agent(sessionID: "s"), intent: .explicitRequest))
+        let result = await service.submit(ActionRequest(tool: "plugin_native_echo__echo", arguments: ["text": "中文 `literal` $(literal)"], origin: .launcher, intent: .explicitRequest))
         #expect(result.status == .completed)
         #expect(result.output?["text"] == "中文 `literal` $(literal)")
         let invalid = await service.submit(ActionRequest(tool: "plugin_native_echo__echo", arguments: ["text": 1], origin: .launcher, intent: .explicitRequest))

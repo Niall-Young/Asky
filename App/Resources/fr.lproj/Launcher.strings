@@ -153,7 +153,6 @@
 "暂无快速链接" = "Aucun lien rapide";
 "暂无记录" = "Aucun historique";
 "AI 扩展" = "Extension IA";
-"询问 %@" = "Demander à %@";
 "询问文本片段" = "Demander aux Extraits";
 "询问书签与标签页" = "Demander aux Favoris et onglets";
 "询问设置与计算换算" = "Demander aux Réglages et calculatrice";
@@ -170,7 +169,6 @@
 "询问个人记忆" = "Demander à la Mémoire";
 "询问联网搜索" = "Demander à la Recherche web";
 "询问信息" = "Demander à Messages";
-"询问插件" = "Demander aux Extensions";
 "询问终端" = "Demander au Terminal";
 
 "搜索操作…" = "Rechercher des actions…";

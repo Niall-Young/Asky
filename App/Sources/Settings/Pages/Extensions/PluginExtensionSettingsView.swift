@@ -5,31 +5,9 @@ import Contracts
 import ToolService
 import Theme
 
-enum PluginSettingsCategory: String, CaseIterable, Identifiable {
-    case function, ai
-    var id: String { rawValue }
-    var title: String {
-        NSLocalizedString(self == .ai ? "AI 插件" : "功能插件", tableName: "Plugins", comment: "")
-    }
-    var emptyTitle: String {
-        NSLocalizedString(self == .ai ? "尚未安装 AI 插件" : "尚未安装功能插件", tableName: "Plugins", comment: "")
-    }
-    var addTitle: String {
-        NSLocalizedString(self == .ai ? "添加 AI 插件" : "添加功能插件", tableName: "Plugins", comment: "")
-    }
-    func includes(_ manifest: PluginManifest) -> Bool {
-        if manifest.apiVersion == 3 {
-            return self == .function && SystemPlugin.matching(id: manifest.id) != nil
-        }
-        let hasCommands = !(manifest.commands ?? []).isEmpty
-        switch self {
-        case .ai:
-            return manifest.tools.contains { $0.agentVisible != false } || manifest.instructions != nil || !hasCommands
-        case .function:
-            return hasCommands
-        }
-    }
+enum PluginSettingsSearch {
     @MainActor static func matches(_ plugin: InstalledPlugin, query: String) -> Bool {
+        guard plugin.systemPlugin != nil || plugin.manifest.commands?.isEmpty == false else { return false }
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return true }
         if let module = plugin.systemPlugin?.module,
@@ -37,8 +15,9 @@ enum PluginSettingsCategory: String, CaseIterable, Identifiable {
                $0.localizedStandardContains(term) || PinyinMatcher.matches(term, in: $0)
            }) { return true }
         let m = plugin.manifest
+        let commandTools = Set((m.commands ?? []).map(\.tool))
         let fields = [m.name, m.id, plugin.repository]
-            + m.tools.flatMap { [$0.name, $0.description] }
+            + m.tools.filter { commandTools.contains($0.name) }.flatMap { [$0.name, $0.description] }
             + (m.commands ?? []).flatMap { [$0.name, $0.title, $0.keyword ?? "", $0.subtitle ?? ""] }
         return fields.contains { $0.localizedStandardContains(term) || PinyinMatcher.matches(term, in: $0) }
     }
@@ -63,10 +42,6 @@ struct PluginExtensionSettingsView: View {
             }
         }
     }
-    private var selectedCategory: PluginSettingsCategory {
-        get { app.settingsRouter.pluginCategory }
-        nonmutating set { app.settingsRouter.pluginCategory = newValue }
-    }
     @State private var query = ""
     @FocusState private var searchFocused: Bool
     @State private var plugins: [InstalledPlugin] = []
@@ -89,10 +64,6 @@ struct PluginExtensionSettingsView: View {
     private func label(_ key: String) -> String { NSLocalizedString(key, comment: "") }
     private func pluginLabel(_ key: String) -> String { NSLocalizedString(key, tableName: "Plugins", comment: "") }
     private var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    private var selectedCategoryIndex: Int? {
-        isSearching ? nil : PluginSettingsCategory.allCases.firstIndex(of: selectedCategory)
-    }
-    private var categories: [PluginSettingsCategory] { isSearching ? PluginSettingsCategory.allCases : [selectedCategory] }
     private var trimmedRepository: String { repository.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var trimmedLocalDirectory: String { localDirectory.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var canSubmitAddDialog: Bool {
@@ -108,7 +79,7 @@ struct PluginExtensionSettingsView: View {
         let installed: InstalledPlugin?
         var id: String { repository }
     }
-    private func entries(in category: PluginSettingsCategory) -> [PluginEntry] {
+    private func entries() -> [PluginEntry] {
         var result: [PluginEntry] = []
         var matchedIDs = Set<String>()
         for source in PluginManager.officialRepositories {
@@ -117,15 +88,15 @@ struct PluginExtensionSettingsView: View {
                 $0.repository == source || (systemPlugin != nil && $0.systemPlugin == systemPlugin)
             }) {
                 matchedIDs.insert(plugin.id)
-                if category.includes(plugin.manifest) && (matchesOfficial(source) || PluginSettingsCategory.matches(plugin, query: query)) {
+                if matchesOfficial(source) || PluginSettingsSearch.matches(plugin, query: query) {
                     result.append(PluginEntry(repository: plugin.repository, installed: plugin))
                 }
-            } else if category == (systemPlugin == nil ? .ai : .function) && matchesOfficial(source) {
+            } else if matchesOfficial(source) {
                 result.append(PluginEntry(repository: source, installed: nil))
             }
         }
         for plugin in plugins where !matchedIDs.contains(plugin.id)
-            && category.includes(plugin.manifest) && PluginSettingsCategory.matches(plugin, query: query) {
+            && PluginSettingsSearch.matches(plugin, query: query) {
             result.append(PluginEntry(repository: plugin.repository, installed: plugin))
         }
         return result
@@ -142,68 +113,54 @@ struct PluginExtensionSettingsView: View {
     private func officialDescription(_ source: String) -> String {
         SystemPlugin.official(source)?.module.subtitle ?? ""
     }
-    private func hasGitHubPlugins(in category: PluginSettingsCategory) -> Bool {
-        plugins.contains { !$0.isLocal && category.includes($0.manifest) }
-    }
     var body: some View {
         SettingsPageScaffold {
             SettingsPageHeader(title: SettingsExtensionID.plugins.title)
         } content: {
-            SettingsForm(slideIndex: selectedCategoryIndex) {
+            SettingsForm {
                 SettingsToolbarBar(
                     query: $query,
                     focus: $searchFocused,
                     placeholder: "搜索插件或命令",
                     searchIdentifier: "plugin-search"
-                ) {
-                    SettingsSegmentedControl(selection: Bindable(app.settingsRouter).pluginCategory,
-                                             options: PluginSettingsCategory.allCases.map { ($0, $0.title) },
-                                             identifier: "plugin-tabs", accessibilityLabel: label("插件"))
-                        .fixedSize(horizontal: true, vertical: false)
-                }
+                ) { EmptyView() }
             } content: {
-                ForEach(categories) { category in
-                    let entries = entries(in: category)
-                    if !entries.isEmpty || !isSearching {
-                        Section {
-                            if entries.isEmpty { Text(category.emptyTitle).foregroundStyle(ThemeColor.kTextSubtle) }
-                            ForEach(entries) { entry in
-                                pluginRow(entry, category: category)
-                                    .contextMenu {
-                                        if let plugin = entry.installed, let commands = plugin.manifest.commands, !commands.isEmpty {
-                                            Menu(L10n.text("复制深层链接")) {
-                                                ForEach(commands, id: \.name) { command in
-                                                    if let url = AskyCommandLink(.plugin, plugin.id + "/" + command.name).url {
-                                                        Button(command.title) { app.copyCommandLink(url) }
-                                                    }
+                let entries = entries()
+                if !entries.isEmpty || !isSearching {
+                    Section {
+                        ForEach(entries) { entry in
+                            pluginRow(entry)
+                                .contextMenu {
+                                    if let plugin = entry.installed, let commands = plugin.manifest.commands, !commands.isEmpty {
+                                        Menu(L10n.text("复制深层链接")) {
+                                            ForEach(commands, id: \.name) { command in
+                                                if let url = AskyCommandLink(.plugin, plugin.id + "/" + command.name).url {
+                                                    Button(command.title) { app.copyCommandLink(url) }
                                                 }
                                             }
                                         }
                                     }
-                            }
-                            if !isSearching {
-                                HStack(spacing: 8) {
-                                    Spacer()
-                                    if hasGitHubPlugins(in: category) {
-                                        SettingsButton(label("检查更新"), isLoading: checkingUpdates) {
-                                            startUpdateCheck(manual: true)
-                                        }
-                                        .accessibilityLabel(label("检查更新"))
-                                        .accessibilityIdentifier("plugin-check-updates")
-                                        .disabled(busy || checkingUpdates)
-                                    }
-                                    SettingsButton(category.addTitle, systemImage: "plus") { openAddDialog() }
-                                        .accessibilityLabel(category.addTitle)
-                                        .accessibilityIdentifier("plugin-add")
-                                        .disabled(busy)
                                 }
+                        }
+                        if !isSearching {
+                            HStack(spacing: 8) {
+                                Spacer()
+                                if plugins.contains(where: { !$0.isLocal }) {
+                                    SettingsButton(label("检查更新"), isLoading: checkingUpdates) {
+                                        startUpdateCheck(manual: true)
+                                    }
+                                    .accessibilityLabel(label("检查更新"))
+                                    .accessibilityIdentifier("plugin-check-updates")
+                                    .disabled(busy || checkingUpdates)
+                                }
+                                SettingsButton(pluginLabel("添加功能插件"), systemImage: "plus") { openAddDialog() }
+                                    .accessibilityLabel(pluginLabel("添加功能插件"))
+                                    .accessibilityIdentifier("plugin-add")
+                                    .disabled(busy)
                             }
-                        } header: {
-                            if isSearching { Text(category.title) }
                         }
                     }
-                }
-                if isSearching && categories.allSatisfy({ entries(in: $0).isEmpty }) {
+                } else {
                     Section {
                         Text(NSLocalizedString("未找到匹配的插件", tableName: "Plugins", comment: ""))
                             .foregroundStyle(ThemeColor.kTextSubtle)
@@ -251,7 +208,7 @@ struct PluginExtensionSettingsView: View {
             }
         }
     }
-    private func pluginRow(_ entry: PluginEntry, category: PluginSettingsCategory) -> some View {
+    private func pluginRow(_ entry: PluginEntry) -> some View {
         let source = entry.repository
         let installed = entry.installed
         let update = installed.flatMap { availableUpdates[$0.id] }
@@ -272,7 +229,7 @@ struct PluginExtensionSettingsView: View {
             }
             Spacer(minLength: 12)
             if let installed {
-                installedActions(installed, category: category, availableUpdate: update)
+                installedActions(installed, availableUpdate: update)
             } else {
                 SettingsButton(label("安装"), systemImage: "arrow.down.to.line",
                                isLoading: operationInProgress == .install(source)) { requestInstall(source) }
@@ -281,11 +238,11 @@ struct PluginExtensionSettingsView: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(installed.map { "plugin-installed-" + category.rawValue + "-" + $0.id }
+        .accessibilityIdentifier(installed.map { "plugin-installed-" + $0.id }
             ?? "plugin-official-" + String(source.split(separator: "/").last ?? ""))
         .settingsHighlightTarget(installed.map { "plugin-" + $0.id } ?? "catalog-" + catalogID, router: app.settingsRouter)
     }
-    private func installedActions(_ plugin: InstalledPlugin, category: PluginSettingsCategory,
+    private func installedActions(_ plugin: InstalledPlugin,
                                   availableUpdate: PluginRelease?) -> some View {
         HStack(spacing: 6) {
             if let release = availableUpdate {
@@ -293,7 +250,7 @@ struct PluginExtensionSettingsView: View {
                     updatePlugin(plugin, targetRelease: release)
                 }
                 .accessibilityLabel(String(format: pluginLabel("更新到 v%@"), release.version))
-                .accessibilityIdentifier("plugin-update-" + category.rawValue + "-" + plugin.id)
+                .accessibilityIdentifier("plugin-update-" + plugin.id)
                 .disabled(busy)
             }
             if let system = plugin.systemPlugin, app.systemPlugins.installed(system) {
@@ -309,7 +266,7 @@ struct PluginExtensionSettingsView: View {
             .labelsHidden().toggleStyle(.settingsSwitch(showsLabel: false)).controlSize(.small).fixedSize()
             .accessibilityLabel(label("启用"))
             .accessibilityValue(Text(plugin.enabled ? label("已启用") : label("已停用")))
-            .accessibilityIdentifier("plugin-enabled-" + category.rawValue + "-" + plugin.id)
+            .accessibilityIdentifier("plugin-enabled-" + plugin.id)
             .help(label("启用")).disabled(busy)
             pluginMenu(plugin, availableUpdate: availableUpdate)
                 .settingsTrailingIcon()
@@ -366,7 +323,7 @@ struct PluginExtensionSettingsView: View {
     }
     private var addDialog: some View {
         SettingsDialogScaffold(
-            title: selectedCategory.addTitle,
+            title: pluginLabel("添加功能插件"),
             width: 480,
             primaryTitle: label("安装"),
             primaryDisabled: busy || !canSubmitAddDialog,
@@ -576,7 +533,6 @@ struct PluginExtensionSettingsView: View {
                 }
                 if let source = selectInstalledRepository, let plugin = plugins.first(where: { $0.repository == source }) {
                     availableUpdates.removeValue(forKey: plugin.id)
-                    selectedCategory = PluginSettingsCategory.function.includes(plugin.manifest) ? .function : .ai
                     query = ""
                 }
                 if let refreshUpdateID {
@@ -670,7 +626,7 @@ struct PluginConfigurationEditor: View {
 struct PluginExtensionDescriptor: SettingsExtensionDescriptor {
     let id = SettingsExtensionID.plugins
     let titleKey = "插件"
-    let subtitleKey = "AI 插件与功能插件的安装、更新与配置"
+    let subtitleKey = "功能插件的安装、更新与配置"
     let iconAsset = "Settings-plugins"
     let isBuiltIn = false
 }

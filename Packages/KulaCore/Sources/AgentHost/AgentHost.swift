@@ -164,7 +164,7 @@ public actor AgentHost {
             let p = try await ensureRunning()
             guard tasks[request.taskID] != nil else { return }
             let resources = HostMessage.resources(tools: await toolsProvider(),
-                                                  pluginGuidance: await guidanceProvider(),
+                                                  capabilityGuidance: await guidanceProvider(),
                                                   promptConfig: await promptConfigProvider())
             guard tasks[request.taskID] != nil else { return }
             state = .busy
@@ -210,7 +210,7 @@ public actor AgentHost {
             try p.write(HostMessage.configure(baseURL: cfg.baseURL, model: cfg.model, apiKey: cfg.apiKey,
                                               reasoningEffort: cfg.reasoningEffort, localProvider: cfg.localProvider,
                                               tools: tools, maxToolRounds: config.maxToolRounds,
-                                              pluginGuidance: await guidanceProvider(),
+                                              capabilityGuidance: await guidanceProvider(),
                                               promptConfig: await promptConfigProvider()).encoded())
         } catch {
             await stopProcess()

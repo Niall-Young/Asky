@@ -6,9 +6,6 @@ import ToolService
 
 @main @MainActor
 private enum PluginSettingsRegression {
-    private static let functionIndex = 0
-    private static let aiIndex = 1
-
     static func require(_ value: Bool, _ message: String) throws {
         if !value { throw NSError(domain: "PluginSettings", code: 1, userInfo: [NSLocalizedDescriptionKey: message]) }
     }
@@ -68,26 +65,32 @@ private enum PluginSettingsRegression {
                         repository: String? = nil) throws -> InstalledPlugin {
         let tool: JSONValue = ["name": "run", "description": .string("\(name) actions"), "effect": "read", "confirmation": "never", "agentVisible": .bool(agentVisible), "inputSchema": ["type": "object", "properties": [:]]]
         var manifest: [String: JSONValue] = ["id": .string(id), "name": .string(name), "version": "1.0.0", "apiVersion": 1, "entry": "index.mjs", "tools": .array([tool])]
-        if id == "agent_sample" {
-            manifest["configuration"] = [["key": "endpoint", "label": "Endpoint", "type": "string"]]
+        if id == "text_tools" {
+            manifest["configuration"] = [["key": "endpoint", "label": "Endpoint", "type": "text"]]
         }
         if functional { manifest["commands"] = [["name": "format", "title": "Format Text", "keyword": "fmt", "tool": "run", "mode": "action"]] }
         let record: JSONValue = ["manifest": .object(manifest), "repository": .string(repository ?? "https://github.com/example/" + id), "commit": "fixture", "enabled": .bool(id != "hybrid"), "configuration": [:]]
         return try JSONDecoder().decode(InstalledPlugin.self, from: record.canonicalData())
     }
     static func main() {
-        NSApplication.shared.setActivationPolicy(.accessory)
+        let offscreen = CommandLine.arguments.contains("--offscreen")
+        NSApplication.shared.setActivationPolicy(offscreen ? .prohibited : .accessory)
         let monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .leftMouseDown, .leftMouseUp, .mouseMoved]) { _ in nil }
         defer { if let monitor { NSEvent.removeMonitor(monitor) } }
         Task { @MainActor in
             do {
+                if offscreen {
+                    try await checkCatalogOffscreen()
+                    print("Offscreen plugin catalog, search routing and AI capability checks passed")
+                    exit(0)
+                }
                 if CommandLine.arguments.contains("--system-plugins-live") {
                     try await checkSystemPlugins()
                     print("Official system plugin GitHub install, activation, restart and uninstall passed")
                     exit(0)
                 }
                 try await check()
-                print("Plugin settings tabs, mixed capabilities, shared enablement, global search, empty state and native snapshots passed")
+                print("Plugin catalog, enablement, search, empty state and native snapshots passed")
                 exit(0)
             } catch {
                 fputs("Plugin settings regression failed: \(error)\n", stderr)
@@ -125,13 +128,6 @@ private enum PluginSettingsRegression {
             }
             try await snapshot("hub")
             app.settingsRouter.navigate(to: .extensionModule(.plugins))
-            app.settingsRouter.pluginCategory = .ai
-            try await snapshot("ai")
-            guard let tabs = descendants(window.contentView!).compactMap({ $0 as? SettingsSolidSegmentedControlView })
-                .first(where: { $0.accessibilityIdentifier() == "plugin-tabs" }) else {
-                throw NSError(domain: "PluginSettings", code: 3, userInfo: [NSLocalizedDescriptionKey: "Missing plugin tabs"])
-            }
-            tabs.selectSegment(functionIndex)
             try await snapshot("function")
         }
         try await captureCatalog("new")
@@ -175,6 +171,57 @@ private enum PluginSettingsRegression {
         try require(app.snippets.first?.keyword == ";sig", "uninstall deleted user data")
     }
 
+    static func checkCatalogOffscreen() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-catalog-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStore(root: root)
+        let legacy = try fixture("agent_sample", name: "Agent Sample", functional: false, agentVisible: true)
+        var hybrid = try fixture("hybrid", name: "Hybrid", functional: true, agentVisible: true, repository: root.path)
+        hybrid.enabled = true
+        store.setCodableSetting("plugins.installed", [legacy, hybrid])
+        let app = try AppModel(root: root)
+        let plugins = await app.tools.plugins.installed()
+        try require(plugins == [hybrid], "Only launcher plugins belong in the catalog")
+        let hits = SettingsSearchIndex.search("fmt", app: app, plugins: plugins)
+        let destination = SettingsDestination.tab(.extensions, highlightID: "plugin-hybrid")
+        try require(hits.filter { $0.destination == destination }.count == 1, "Command must lead to one plugin row")
+        app.settingsRouter.navigate(to: destination)
+        try require(app.settingsRouter.highlightTargetID == "plugin-hybrid", "Missing highlight")
+        let launcher = LauncherModel(app: app, searchProviders: [])
+        try require(!AICapabilitiesLauncherDomain.entries(in: launcher).contains { $0.source == .plugins },
+                    "Launcher must not offer plugin mentions")
+        launcher.pluginScope = await app.tools.plugins.launcherCommands().first
+        try require(launcher.pluginScope != nil && launcher.currentAICapabilityTag(includingSelection: true) == nil,
+                    "A plugin command must not attach an AI tag")
+        let options = AgentCapabilityCatalog.availableOptions(enabledSources: [.chrome, .plugins],
+            webSearchEnabled: false, advisorReadsMessages: false, systemPlugins: app.systemPlugins)
+        try require(options.map(\.id) == ChromeCapability.allCases.map(\.rawValue), "Unexpected composer capabilities")
+        let window = SettingsWindow.make(app: app)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let content = window.contentView!
+        for appearance in ["light", "dark"] {
+            app.preferences.appearance = appearance
+            window.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
+            content.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(450))
+            content.layoutSubtreeIfNeeded()
+            let views = descendants(content)
+            try require(!window.isVisible && !window.isKeyWindow, "Window must remain offscreen")
+            try require(views.compactMap { $0 as? NSTextField }.contains {
+                ($0.placeholderString ?? $0.placeholderAttributedString?.string) == L10n.text("搜索插件或命令")
+            }, "Missing catalog search")
+            try require(!views.contains { $0.accessibilityIdentifier() == "plugin-tabs" }, "Unexpected plugin tabs")
+            guard let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds) else {
+                throw NSError(domain: "PluginSettings", code: 8)
+            }
+            content.cacheDisplay(in: content.bounds, to: bitmap)
+            if let png = bitmap.representation(using: .png, properties: [:]) {
+                try png.write(to: URL(filePath: "build/plugin-catalog-\(appearance).png"))
+            }
+        }
+    }
+
     static func check() async throws {
         AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()),
                                      "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
@@ -185,10 +232,8 @@ private enum PluginSettingsRegression {
         let ai = try fixture("agent_sample", name: "Agent Sample", functional: false, agentVisible: true)
         let function = try fixture("text_tools", name: "Text Tools", functional: true, agentVisible: false)
         let hybrid = try fixture("hybrid", name: "Hybrid", functional: true, agentVisible: true)
-        try require(PluginSettingsCategory.ai.includes(ai.manifest) && !PluginSettingsCategory.function.includes(ai.manifest), "legacy Agent plugin must remain in AI category")
-        try require(!PluginSettingsCategory.ai.includes(function.manifest) && PluginSettingsCategory.function.includes(function.manifest), "hidden tools with commands must be functional only")
-        try require(PluginSettingsCategory.allCases.allSatisfy { $0.includes(hybrid.manifest) }, "mixed plugin must belong to both categories")
-        try require(PluginSettingsCategory.matches(function, query: "FMT") && PluginSettingsCategory.matches(function, query: "Format Text"), "commands and keywords must be searchable")
+        try require(!PluginSettingsSearch.matches(ai, query: "agent_sample"), "Commandless plugins must stay hidden")
+        try require(PluginSettingsSearch.matches(function, query: "FMT") && PluginSettingsSearch.matches(function, query: "Format Text"), "commands and keywords must be searchable")
         store.setCodableSetting("plugins.installed", [ai, function, hybrid])
         let app = try AppModel(root: root)
         app.settingsTab = SettingsPage.plugins.rawValue
@@ -198,38 +243,25 @@ private enum PluginSettingsRegression {
         defer { window.close() }
         try await until { switches(window).count == 2 }
         guard let search = descendants(window.contentView!).compactMap({ $0 as? NSTextField }).first(where: { $0.placeholderString == NSLocalizedString("搜索插件或命令", comment: "") }) else {
-            throw NSError(domain: "PluginSettings", code: 3, userInfo: [NSLocalizedDescriptionKey: "Missing shared search or tabs"])
+            throw NSError(domain: "PluginSettings", code: 3, userInfo: [NSLocalizedDescriptionKey: "Missing shared search"])
         }
-        guard let tabs = descendants(window.contentView!).compactMap({ $0 as? SettingsSolidSegmentedControlView })
-            .first(where: { $0.accessibilityIdentifier() == "plugin-tabs" }) else {
-            throw NSError(domain: "PluginSettings", code: 3, userInfo: [NSLocalizedDescriptionKey: "Missing plugin tabs"])
-        }
-        try require(tabs.segmentCount == 2, "plugin page must expose exactly two category tabs")
-        try require(tabs.selectedIndex == aiIndex, "AI plugins must remain selected by default on the right")
-        func select(_ index: Int) {
-            tabs.selectSegment(index)
-        }
+        try require(!descendants(window.contentView!).contains { $0.accessibilityIdentifier() == "plugin-tabs" },
+                    "The plugin catalog must not show category tabs")
         func capture(_ suffix: String, in target: NSWindow? = nil) throws {
             let view = (target ?? window).contentView!
             view.layoutSubtreeIfNeeded()
             let language = Bundle.main.preferredLocalizations.first ?? "unknown"
             let capture = Process()
             capture.executableURL = URL(filePath: "/usr/sbin/screencapture")
-            capture.arguments = ["-x", "-l", String((target ?? window).windowNumber), "build/plugin-tabs-\(language)-\(suffix).png"]
+            capture.arguments = ["-x", "-l", String((target ?? window).windowNumber), "build/plugin-catalog-\(language)-\(suffix).png"]
             try capture.run()
             capture.waitUntilExit()
             try require(capture.terminationStatus == 0, "failed to capture native plugin controls")
         }
         for appearance in ["light", "dark"] {
             app.preferences.appearance = appearance
-            select(aiIndex)
             try await until { switches(window).count == 2 }
-            try require(switches(window).filter { $0.state == .on }.count == 1 && switches(window).filter { $0.state == .off }.count == 1, "AI tab must show enabled Agent plugin and disabled hybrid only")
-            try await Task.sleep(for: .milliseconds(250))
-            try capture("ai-" + appearance)
-            select(functionIndex)
-            try await until { switches(window).count == 2 }
-            try require(switches(window).filter { $0.state == .on }.count == 1 && switches(window).filter { $0.state == .off }.count == 1, "functional tab must show enabled text tools and disabled hybrid only")
+            try require(switches(window).filter { $0.state == .on }.count == 1 && switches(window).filter { $0.state == .off }.count == 1, "catalog must show enabled text tools and disabled hybrid only")
             try await Task.sleep(for: .milliseconds(250))
             try capture("function-" + appearance)
         }
@@ -240,15 +272,14 @@ private enum PluginSettingsRegression {
             try await Task.sleep(for: .milliseconds(30))
         }
         try require(await app.tools.plugins.installed().first(where: { $0.id == "hybrid" })?.enabled == true, "switch must persist enablement")
-        select(aiIndex)
         try await until { switches(window).count == 2 && switches(window).allSatisfy { $0.state == .on } }
         window.makeFirstResponder(search)
         guard let editor = search.currentEditor() else { fatalError("missing search editor") }
         editor.selectAll(nil)
         editor.insertText("Hybrid")
         try await Task.sleep(for: .milliseconds(150))
-        try await until { switches(window).count == 2 }
-        try require(switches(window).allSatisfy { $0.state == .on }, "hybrid must share the enabled state across search groups")
+        try await until { switches(window).count == 1 }
+        try require(switches(window).first?.state == .on, "Search must show the enabled hybrid once")
         try capture("global-search")
         editor.selectAll(nil)
         editor.insertText("no-plugin-matches-84729")
@@ -258,18 +289,16 @@ private enum PluginSettingsRegression {
         editor.selectAll(nil)
         editor.insertText("fmt")
         try await Task.sleep(for: .milliseconds(150))
-        try await until { switches(window).count == 3 }
+        try await until { switches(window).count == 2 }
         editor.selectAll(nil)
         editor.insertText("")
         try await Task.sleep(for: .milliseconds(150))
         try await until { switches(window).count == 2 }
-        try require(tabs.selectedIndex == aiIndex && switches(window).count == 2,
-                    "clearing search must restore the selected tab")
         let buttons = controls(window)
-        try require(buttons.filter { $0.title == NSLocalizedString("安装", comment: "") }.count == 2,
-                    "AI catalog must offer one install button per uninstalled official plugin")
-        guard let add = buttons.first(where: { $0.title == PluginSettingsCategory.ai.addTitle }) else {
-            throw NSError(domain: "PluginSettings", code: 4, userInfo: [NSLocalizedDescriptionKey: "Missing add AI plugin button"])
+        try require(buttons.filter { $0.title == NSLocalizedString("安装", comment: "") }.count == SystemPlugin.allCases.count,
+                    "Catalog must offer one install button per uninstalled official plugin")
+        guard let add = buttons.first(where: { $0.title == L10n.text("添加功能插件", table: .plugins) }) else {
+            throw NSError(domain: "PluginSettings", code: 4, userInfo: [NSLocalizedDescriptionKey: "Missing add plugin button"])
         }
         add.performClick()
         // SwiftUI renders a styled prompt as an attributed placeholder, not `placeholderString`.
@@ -365,7 +394,7 @@ private enum PluginSettingsRegression {
             try await Task.sleep(for: .milliseconds(400))
             let shot = Process()
             shot.executableURL = URL(filePath: "/usr/sbin/screencapture")
-            shot.arguments = ["-x", "-l", String(window.windowNumber), "build/plugin-tabs-\(language)-add-dialog-\(appearance).png"]
+            shot.arguments = ["-x", "-l", String(window.windowNumber), "build/plugin-catalog-\(language)-add-dialog-\(appearance).png"]
             try shot.run()
             shot.waitUntilExit()
             try require(shot.terminationStatus == 0, "native add-dialog capture must succeed")
@@ -387,7 +416,7 @@ private enum PluginSettingsRegression {
         let configurationWindow = NSWindow(contentRect: NSRect(origin: .zero, size: SettingsWindow.initialSize),
                                            styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
         configurationWindow.isReleasedWhenClosed = false
-        configurationWindow.contentView = NSHostingView(rootView: ConfigurationPreview(plugin: ai, manager: app.tools.plugins))
+        configurationWindow.contentView = NSHostingView(rootView: ConfigurationPreview(plugin: function, manager: app.tools.plugins))
         configurationWindow.makeKeyAndOrderFront(nil)
         try await until { configurationWindow.contentView?.subviews.contains(where: { $0 is SettingsDialogOverlay }) == true }
         let configurationOverlay = configurationWindow.contentView!.subviews.compactMap { $0 as? SettingsDialogOverlay }.first!
@@ -424,8 +453,6 @@ private enum PluginSettingsRegression {
         }?.performClick(nil)
         try await until { window.contentView?.subviews.contains(where: { $0 is SettingsDialogOverlay }) == false }
         window.close()
-        let official = try fixture("third_party_ai", name: "Third Party", functional: false, agentVisible: true,
-                                   repository: "https://github.com/example/asky-plugin-demo")
         let snippets = SystemPlugin.snippets
         var installed = try fixture(snippets.id, name: "Snippets", functional: false, agentVisible: false,
                                     repository: snippets.repository)
@@ -436,19 +463,13 @@ private enum PluginSettingsRegression {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let rules: JSONValue = ["resultLimit": 10, "formats": ["date": "yyyy-MM-dd", "time": "HH:mm", "datetime": "yyyy-MM-dd HH:mm"]]
         try rules.canonicalData().write(to: directory.appending(path: installed.manifest.entry))
-        store.setCodableSetting("plugins.installed", [ai, official, installed])
+        store.setCodableSetting("plugins.installed", [ai, installed])
         let merged = try AppModel(root: root)
         merged.settingsTab = SettingsPage.plugins.rawValue
         let mergedWindow = SettingsWindow.make(app: merged)
         mergedWindow.isReleasedWhenClosed = false
         mergedWindow.makeKeyAndOrderFront(nil)
-        try await until { switches(mergedWindow).count == 2 }
-        let mergedButtons = controls(mergedWindow)
-        try require(mergedButtons.filter { $0.title == NSLocalizedString("安装", comment: "") }.isEmpty,
-                    "the AI tab has no official catalog entries; AI capabilities come from skills and CLIs")
-        try capture("official-installed", in: mergedWindow)
-        merged.settingsRouter.pluginCategory = .function
-        try await until { switches(mergedWindow).map(\.id) == ["plugin-enabled-function-" + snippets.id] }
+        try await until { switches(mergedWindow).map(\.id) == ["plugin-enabled-" + snippets.id] }
         let configure = NSLocalizedString("配置", comment: "")
         for appearance in ["light", "dark"] {
             merged.preferences.appearance = appearance
@@ -471,21 +492,17 @@ private enum PluginSettingsRegression {
         emptyWindow.isReleasedWhenClosed = false
         emptyWindow.makeKeyAndOrderFront(nil)
         defer { emptyWindow.close() }
-        try await until { switches(emptyWindow).count == 1 }
-        guard let emptyTabs = descendants(emptyWindow.contentView!).compactMap({ $0 as? SettingsSolidSegmentedControlView })
-            .first(where: { $0.accessibilityIdentifier() == "plugin-tabs" }) else {
-            throw NSError(domain: "PluginSettings", code: 3, userInfo: [NSLocalizedDescriptionKey: "Missing plugin tabs"])
-        }
-        emptyTabs.selectSegment(functionIndex)
-        try await until { switches(emptyWindow).isEmpty }
+        try await until { controls(emptyWindow).contains { $0.id == "plugin-add" } }
+        try require(switches(emptyWindow).isEmpty, "Commandless records must not have a switch")
         try require(controls(emptyWindow).filter {
             $0.title == NSLocalizedString("安装", comment: "")
-        }.count == 3, "function tab must offer three official system plugins")
+        }.count == 3, "catalog must offer three official system plugins")
         try capture("function-catalog", in: emptyWindow)
-        try require(controls(emptyWindow).filter { $0.title == PluginSettingsCategory.function.addTitle }.count == 1,
-                    "empty functional tab must retain the single add function plugin button")
+        try require(controls(emptyWindow).filter { $0.title == L10n.text("添加功能插件", table: .plugins) }.count == 1,
+                    "empty catalog must retain the single add function plugin button")
 
         // Verify Liquid Glass SettingsMoreMenu on both Plugins and Aliases pages.
+        store.setCodableSetting("plugins.installed", [function])
         let menuApp = try AppModel(root: root)
         menuApp.preferences.aliases = [
             LauncherAlias(alias: "ig", kind: "app", target: "/System/Applications/Notes.app")

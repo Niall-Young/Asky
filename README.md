@@ -60,11 +60,11 @@ Asky 主应用内置轻量插件宿主，可在 **设置 › 插件** 按需安�
 
 #### 官方插件
 
-| 插件 | 分类 | 说明 | 仓库 |
-| --- | --- | --- | --- |
-| **文本片段** | 功能插件 | 在启动器里双栏浏览和编辑模板，搜索并插入占位符或已有片段。支持关键词展开、选中文字、剪贴板历史和动态参数 | [asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
-| **窗口管理** | 功能插件 | 37 项窗口分屏操作、快捷键预设与多窗口场景（Rooms）一键归位 | [asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
-| **系统动作** | 功能插件 | 50 项 macOS 快捷系统动作（电源会话、应用与桌面管理、媒体与音量控制、蓝牙与外设开关、系统清理）及正在播放小组件、每项独立快捷键与二级参数配置 | [asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
+| 插件 | 说明 | 仓库 |
+| --- | --- | --- |
+| **文本片段** | 在启动器里双栏浏览和编辑模板，搜索并插入占位符或已有片段。支持关键词展开、选中文字、剪贴板历史和动态参数 | [asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
+| **窗口管理** | 37 项窗口分屏操作、快捷键预设与多窗口场景（Rooms）一键归位 | [asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
+| **系统动作** | 50 项 macOS 快捷系统动作（电源会话、应用与桌面管理、媒体与音量控制、蓝牙与外设开关、系统清理）及正在播放小组件、每项独立快捷键与二级参数配置 | [asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
 
 #### AI 能力：技能与命令行工具
 
@@ -77,7 +77,7 @@ Asky 主应用内置轻量插件宿主，可在 **设置 › 插件** 按需安�
 
 #### 开发自定义插件
 
-想要为 Asky 编写启动器命令或 AI Agent 工具插件，请参阅 **[插件开发与使用指南](docs/plugins.md)**。推荐采用零 Node 依赖的 **API v2 原生可执行插件**，仓库内置了完整示例供参考：
+想要为 Asky 编写启动器命令插件，请参阅 **[插件开发与使用指南](docs/plugins.md)**。推荐采用零 Node 依赖的 **API v2 原生可执行插件**，仓库内置了完整示例供参考：
 
 - [examples/plugins/text-tools](examples/plugins/text-tools/asky-plugin.json)：纯启动器功能插件示例（URL / Base64 / UUID，含构建脚本）
 - [examples/plugins/native-echo](examples/plugins/native-echo/asky-plugin.json)：最小 Swift 单文件插件示例
@@ -120,7 +120,7 @@ brew install --cask niall-young/asky/asky
 | 剪贴板历史 | `⌃⇧C` 或输入 `cb` 后按空格（与快速搜索、窗口搜索、应用菜单搜索共用同一启动器面板原地切换）；`Return` 粘贴，`⌥Return` 粘贴并保持开启，`⌘Return` 仅复制 |
 | 文本片段（需启用插件） | 输入「片段」或 `snippet` 查看搜索、询问文本片段（`@snippets`）、新建与管理指令。`sn` 后按空格搜索，`snc` 回车新建，`snm` 回车管理。片段列表中用 `⌘N` 新建、`⌘E` 编辑、`⌘↵` 保存、`⌘K` 查看更多操作 |
 | AI 对话 | `⌃⇧A` 打开对话；在启动器主搜索输入功能名（如 `snippet`、`书签`、`设置`）、输入 `@` 浏览全部 AI 扩展，或直接输入 `@snippets 问题` 即可携带 `@标签` 进入对话；在文本片段（含搜索与新建/编辑）、书签、剪贴板、快速链接、窗口管理、系统动作与计算换算等二级页面按 `⇧⌘↵`（或 `⌘K` 选择「询问 AI」）可自动携带对应 `@标签` 与当前条目上下文跳入对话 |
-| 聊天输入框 | 点 `+` 可上传文件。点「选择功能」可在光标处插入 `@`，也可以直接输入 `@`。「Chrome 标签页」和「书签」可以分别选择，也可以同时添加。选中功能或 AI 插件后，`@` 和搜索词会变成行内标签。发送前，悬停后点 `×` 可移除标签。发送后，标签保留在正文原位 |
+| 聊天输入框 | 点 `+` 可上传文件。点「选择功能」可在光标处插入 `@`，也可以直接输入 `@`。「Chrome 标签页」和「书签」可以分别选择，也可以同时添加。选中功能后，`@` 和搜索词会变成行内标签。发送前，悬停后点 `×` 可移除标签。发送后，标签保留在正文原位 |
 | 快速操作 | 跨应用需要辅助功能权限。选中文字后按操作全局快捷键，或在启动器中搜索操作名称与别名（微信等在打开启动器时会清除选区的应用请直接用全局快捷键）。Asky 仅在执行时读取选区，预览气泡会保留原应用输入框焦点；若应用无法直接提供或写回选区，会暂存剪贴板并借助复制/粘贴完成读取与核对置入，随后恢复剪贴板。macOS 26 及以上可用已安装的 Apple 翻译语言包在本机翻译，其余 AI 操作将选区和提示词发送给指定模型 |
 | 编辑快速操作 | 在「设置 › 智能 › 快速操作」中添加或编辑操作，启动器会打开编辑器。按 `⌘↵` 保存，按 `Esc` 取消 |
 | 快速操作预览 | `Return` 置入，`⌘C` 复制，`⌘R` 重试，`⌘D` 切换语法修正和改写的改动对比。这四项可在「设置 › 快捷键 › 应用内快捷键」修改。用 `Tab` 或左右键选择按钮，空格或回车执行，上下键滚动，`Esc` 取消或关闭 |
@@ -267,11 +267,11 @@ Asky ships with a lightweight plugin host so you can install, update, or roll ba
 
 #### Official Plugins
 
-| Plugin | Category | Description | Repository |
-| --- | --- | --- | --- |
-| **Snippets** | Function | Browse and edit templates in the launcher. Search for placeholders or existing snippets to insert. Supports keyword expansion, selected text, clipboard history and prompted fields | [asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
-| **Window Management** | Function | 37 window tiling actions, shortcut presets, and multi-window Rooms layouts | [asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
-| **System Actions** | Function | 50 macOS system actions (power & session, app & desktop management, media & volume controls, Bluetooth & device toggles, cleanup) with a Now Playing widget, per-action hotkeys, and per-action settings | [asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
+| Plugin | Description | Repository |
+| --- | --- | --- |
+| **Snippets** | Browse and edit templates in the launcher. Search for placeholders or existing snippets to insert. Supports keyword expansion, selected text, clipboard history and prompted fields | [asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
+| **Window Management** | 37 window tiling actions, shortcut presets, and multi-window Rooms layouts | [asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
+| **System Actions** | 50 macOS system actions (power & session, app & desktop management, media & volume controls, Bluetooth & device toggles, cleanup) with a Now Playing widget, per-action hotkeys, and per-action settings | [asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
 
 #### AI Capabilities: Skills and Command-Line Tools
 
@@ -284,7 +284,7 @@ Both are only available to Asky's own AI, never to the launcher or external MCP 
 
 #### Building Custom Plugins
 
-See the **[Plugin Development & Usage Guide](docs/plugins.md)** to build custom launcher commands or AI Agent tools. Native executable plugins (**API v2**, zero Node.js dependency) are recommended, with runnable examples included in this repository:
+See the **[Plugin Development & Usage Guide](docs/plugins.md)** to build custom launcher commands. Native executable plugins (**API v2**, zero Node.js dependency) are recommended, with runnable examples included in this repository:
 
 - [examples/plugins/text-tools](examples/plugins/text-tools/asky-plugin.json): Launcher-only function plugin (URL / Base64 / UUID, with build script)
 - [examples/plugins/native-echo](examples/plugins/native-echo/asky-plugin.json): Minimal single-file Swift plugin
@@ -327,7 +327,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Clipboard History | `⌃⇧C` or type `cb` then Space (switches in-place within the same launcher panel as Quick Search, Window Search, and Menu Search); `Return` paste, `⌥Return` paste & stay open, `⌘Return` copy |
 | Snippets (plugin enabled) | Type `snippet` to see Search Snippets, Ask Snippets (`@snippets`), Create Snippet, and Manage Snippets. Use `sn` then Space to search, `snc` then Return to create, or `snm` then Return to manage snippets. In the list, use `⌘N` to create, `⌘E` to edit, `⌘↵` to save and `⌘K` for more actions |
 | AI Conversation | `⌃⇧A` opens chat; search a module name (such as `snippet`, `bookmark`, or `settings`), type `@` to browse all AI Extensions, or enter `@snippets prompt` directly in Quick Search to open chat with that `@` tag attached; press `⇧⌘↵` (or choose **Ask AI** from `⌘K`) inside secondary launcher pages — including Snippets search and Create/Edit, Bookmarks, Clipboard History, Quicklinks, Window Management, System Actions, and Calculator — to jump into chat carrying the matching `@` tag and selected item context |
-| Chat composer | Click `+` to upload files or use **Choose a Feature** to insert `@` at the cursor. You can also type `@` directly. Select **Chrome Tabs** and **Bookmarks** individually or add both to the same message. Picking a feature or AI plugin replaces the mention with an inline tag. Before sending, hover over the tag and click `×` to remove it. Sent messages keep each tag where you inserted it. |
+| Chat composer | Click `+` to upload files or use **Choose a Feature** to insert `@` at the cursor. You can also type `@` directly. Select **Chrome Tabs** and **Bookmarks** individually or add both to the same message. Picking a feature replaces the mention with an inline tag. Before sending, hover over the tag and click `×` to remove it. Sent messages keep each tag where you inserted it. |
 | Quick Actions | Cross-app use requires Accessibility access. Select text and press the action’s global shortcut, or search by action name or alias in the launcher (use a global shortcut directly in apps like WeChat that clear selection when the launcher opens). Asky reads text only when the action runs, and the preview bubble keeps the original editor focused. When direct Accessibility read or writeback is unavailable, Asky snapshots the clipboard, reads or verifies and pastes the replacement via Copy/Paste, and restores the clipboard. On macOS 26 or later, installed Apple Translate languages support on-device translation; AI actions send the selection and prompt to the chosen model. |
 | Edit a Quick Action | Add or edit an action in Settings › Intelligence › Quick Actions to open the launcher editor. Press `⌘↵` to save or `Esc` to cancel. |
 | Quick Action Preview | `Return` inserts, `⌘C` copies, `⌘R` retries and `⌘D` toggles changes for Fix Grammar and Rewrite. Customize these four shortcuts in Settings › Shortcuts › In-App Shortcuts. Use `Tab` or Left/Right to select a button, Space or Return to activate it, Up/Down to scroll and `Esc` to cancel or close. |

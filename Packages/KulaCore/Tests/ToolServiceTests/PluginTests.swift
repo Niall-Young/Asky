@@ -8,7 +8,8 @@ private func fixture(_ version: String = "1", dependency: Bool = false) -> Strin
     """
     {"id":"example","name":"Example","version":"\(version)","apiVersion":1,"entry":"index.mjs","instructions":"SKILL.md",
     "configuration":[{"key":"choice","label":"Choice","type":"enum","options":["one","two"],"required":true,"defaultValue":"one"}],
-    "tools":[{"name":"run","description":"Run","effect":"write","confirmation":"explicitDirectOtherwiseConfirm","timeoutSeconds":20,
+    "commands":[{"name":"run","title":"Run","tool":"run","mode":"action","queryArgument":"text"}],
+    "tools":[{"name":"run","agentVisible":true,"description":"Run","effect":"write","confirmation":"explicitDirectOtherwiseConfirm","timeoutSeconds":20,
     "inputSchema":{"type":"object","required":["text"],"additionalProperties":false,"properties":{"text":{"type":"string","minLength":1}}}}]}
     """
 }
@@ -36,6 +37,8 @@ private func prepareHangingFixture(_ url: URL) throws {
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     try """
     {"id":"example","name":"Example","version":"1","apiVersion":1,"entry":"index.mjs","instructions":"SKILL.md",
+    "commands":[{"name":"hang","title":"Hang","tool":"hang","mode":"action","queryArgument":"text"},
+    {"name":"quick","title":"Quick","tool":"quick","mode":"action","queryArgument":"text"}],
     "tools":[{"name":"hang","description":"Hang","effect":"write","confirmation":"explicitDirectOtherwiseConfirm","timeoutSeconds":2,
     "inputSchema":{"type":"object","required":["text"],"additionalProperties":false,"properties":{"text":{"type":"string","minLength":1}}}},
     {"name":"quick","description":"Quick","effect":"write","confirmation":"explicitDirectOtherwiseConfirm","timeoutSeconds":20,
@@ -90,13 +93,11 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         await manager.setInstallationCommand(installer())
         try await manager.install(repository: "https://github.com/example/plugin")
         #expect(await manager.installed().first?.enabled == false)
-        #expect(await manager.definitions().isEmpty)
-        #expect(await manager.guidance().isEmpty)
-        #expect(await manager.adapter(named: "plugin_example__run") == nil)
+        #expect(await manager.launcherCommands().isEmpty)
+        #expect(await manager.adapter(named: "plugin_example__run", origin: .launcher) == nil)
         #expect(await PluginManager(store: store).installed().first?.enabled == false)
         await manager.setEnabled("example", true)
-        #expect(await manager.definitions().count == 1)
-        #expect(await manager.guidance().first?.contains("example") == true)
+        #expect(await manager.launcherCommands().count == 1)
         await manager.setInstallationCommand(installer(version: "2"))
         try await manager.install(repository: "https://github.com/example/plugin")
         #expect(await manager.installed().first?.commit == "commit-2")
@@ -109,8 +110,8 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         await manager.setInstallationCommand(installer())
         await #expect(throws: Error.self) { try await manager.install(repository: "https://github.com/other/plugin") }
         await manager.setEnabled("example", false)
-        #expect(await manager.definitions().isEmpty)
-        #expect(await manager.adapter(named: "plugin_example__run") == nil)
+        #expect(await manager.launcherCommands().isEmpty)
+        #expect(await manager.adapter(named: "plugin_example__run", origin: .launcher) == nil)
         await #expect(throws: Error.self) { try await manager.configure("example", values: ["choice": "invalid"]) }
         store.setCodableSetting("plugins.state.example", ["kept": true] as JSONValue)
         try await manager.uninstall("example")
@@ -141,7 +142,7 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         try await service.plugins.install(repository: "https://github.com/example/plugin")
         await service.plugins.setEnabled("example", true)
         let text = "line one\n\"quotes\" `literal` $(literal) 中文"
-        let request = ActionRequest(requestID: "stable-request", tool: "plugin_example__run", arguments: ["text": .string(text)], origin: .agent(sessionID: "s"), intent: .explicitRequest)
+        let request = ActionRequest(requestID: "stable-request", tool: "plugin_example__run", arguments: ["text": .string(text)], origin: .launcher, intent: .explicitRequest)
         let result = await service.submit(request)
         #expect(result.status == .completed)
         #expect(result.output?["text"] == .string(text))
@@ -304,13 +305,13 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         await service.plugins.setEnabled("example", true)
 
         let hanging = ActionRequest(requestID: "hang", tool: "plugin_example__hang", arguments: ["text": .string("x")],
-                                    origin: .agent(sessionID: "s"), intent: .explicitRequest)
+                                    origin: .launcher, intent: .explicitRequest)
         let first = try await withTimeout(.seconds(25)) { await service.submit(hanging) }
         // Unknown outcome stays unverified rather than being reported as done.
         #expect(first.status == .pendingVerification)
 
         let quick = ActionRequest(requestID: "quick", tool: "plugin_example__quick", arguments: ["text": .string("ok")],
-                                  origin: .agent(sessionID: "s"), intent: .explicitRequest)
+                                  origin: .launcher, intent: .explicitRequest)
         let second = try await withTimeout(.seconds(25)) { await service.submit(quick) }
         #expect(second.status == .completed)
         #expect(second.output?["text"] == .string("ok"))
@@ -329,7 +330,7 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         try await Task.sleep(for: .milliseconds(150))
         #expect(await manager.installed().first?.commit == "commit-1")
         await manager.setEnabled("example", false)
-        #expect(await manager.definitions().isEmpty)
+        #expect(await manager.launcherCommands().isEmpty)
         await manager.release("example", requestID: "lease")
         try await update.value
         #expect(await manager.installed().first?.commit == "commit-2")
@@ -361,6 +362,7 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let manifest = """
             {"id":"local_echo","name":"Local Echo","version":"\(version)","apiVersion":2,"entry":"run.sh",
+            "commands":[{"name":"say","title":"Say","tool":"say","mode":"action"}],
             "tools":[{"name":"say","description":"Say","effect":"read","confirmation":"never","timeoutSeconds":10,
             "inputSchema":{"type":"object","properties":{},"additionalProperties":false}}]}
             """
@@ -391,7 +393,7 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         #expect(!FileManager.default.fileExists(atPath: storeRoot.appending(path: "plugins/local_echo/.git").path))
 
         await service.plugins.setEnabled("local_echo", true)
-        let r1 = await service.submit(ActionRequest(tool: "plugin_local_echo__say", arguments: [:], origin: .agent(sessionID: "s"), intent: .explicitRequest))
+        let r1 = await service.submit(ActionRequest(tool: "plugin_local_echo__say", arguments: [:], origin: .launcher, intent: .explicitRequest))
         #expect(r1.status == .completed)
         #expect(r1.output?["text"] == .string("v1"))
 
@@ -402,7 +404,7 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         #expect(updated.manifest.version == "2.0.0")
         #expect(updated.enabled == true)
         #expect(updated.previousCommit == first.commit)
-        let r2 = await service.submit(ActionRequest(tool: "plugin_local_echo__say", arguments: [:], origin: .agent(sessionID: "s"), intent: .explicitRequest))
+        let r2 = await service.submit(ActionRequest(tool: "plugin_local_echo__say", arguments: [:], origin: .launcher, intent: .explicitRequest))
         #expect(r2.status == .completed)
         #expect(r2.output?["text"] == .string("v2"))
 
@@ -410,7 +412,7 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         try await service.plugins.rollback("local_echo")
         let rolled = try #require(await service.plugins.installed().first)
         #expect(rolled.manifest.version == "1.0.0")
-        let r3 = await service.submit(ActionRequest(tool: "plugin_local_echo__say", arguments: [:], origin: .agent(sessionID: "s"), intent: .explicitRequest))
+        let r3 = await service.submit(ActionRequest(tool: "plugin_local_echo__say", arguments: [:], origin: .launcher, intent: .explicitRequest))
         #expect(r3.status == .completed)
         #expect(r3.output?["text"] == .string("v1"))
 
@@ -428,100 +430,34 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         #expect(FileManager.default.fileExists(atPath: sourceDir.appending(path: "asky-plugin.json").path))
     }
 
-    @Test func adaptiveGuidanceSwitchesBetweenInlineAndOnDemandDirectory() async throws {
-        let temp = FileManager.default.temporaryDirectory.appending(path: "asky-adaptive-guidance-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: temp) }
-        let storeRoot = temp.appending(path: "store")
-        let alphaDir = temp.appending(path: "alpha")
-        let betaDir = temp.appending(path: "beta")
+    @Test func legacyPluginsCannotPublishOrInvokeAgentTools() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStore(root: root)
+        var legacy = try JSONDecoder().decode(PluginManifest.self, from: Data(fixture().utf8))
+        legacy.commands = nil
+        let record = InstalledPlugin(manifest: legacy, repository: "https://github.com/example/legacy",
+                                     commit: "legacy", enabled: true, configuration: ["choice": "one"])
+        store.setCodableSetting("plugins.installed", [record])
+        let service = ToolService(store: store, policy: { PolicySnapshot(enabledSources: [.plugins]) },
+                                  presenter: { _ in Issue.record("Unexpected plugin approval"); return .rejected })
+        #expect(await service.plugins.installed().isEmpty)
+        #expect(await service.plugins.checkForUpdates().checkedCount == 0)
+        #expect(await service.plugins.launcherCommands().isEmpty)
+        #expect(await service.plugins.adapter(named: "plugin_example__run", origin: .launcher) == nil)
+        #expect(store.codableSetting("plugins.installed", as: [InstalledPlugin].self) == [record])
 
-        func writePlugin(at dir: URL, id: String, name: String, tool: String, skill: String) throws {
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let manifest = """
-            {"id":"\(id)","name":"\(name)","version":"1.0.0","apiVersion":2,"entry":"run.sh","instructions":"SKILL.md",
-            "tools":[{"name":"\(tool)","description":"Execute \(name) work","effect":"read","confirmation":"never","timeoutSeconds":10,
-            "inputSchema":{"type":"object","properties":{},"additionalProperties":false}}]}
-            """
-            try manifest.write(to: dir.appending(path: "asky-plugin.json"), atomically: true, encoding: .utf8)
-            try skill.write(to: dir.appending(path: "SKILL.md"), atomically: true, encoding: .utf8)
-            let script = dir.appending(path: "run.sh")
-            try "#!/bin/sh\nread -r _line\nprintf '%s\\n' '{\"type\":\"result\",\"value\":{\"ok\":true}}'\n"
-                .write(to: script, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        await service.plugins.setInstallationCommand(installer(version: "2"))
+        try await service.plugins.install(repository: record.repository)
+        #expect(await service.plugins.launcherCommands().count == 1)
+        #expect(await service.plugins.adapter(named: "plugin_example__run", origin: .launcher) != nil)
+        for origin in [CallerOrigin.agent(sessionID: "s"), .mcp(instanceID: "m")] {
+            #expect(await service.definitions(for: origin).isEmpty)
+            for name in ["plugin_example__run", "plugin_guidance_read"] {
+                let result = await service.submit(ActionRequest(tool: name, arguments: [:], origin: origin, intent: .explicitRequest))
+                #expect(result.error?.code == .unknownTool)
+            }
         }
-
-        let alphaSkill = "# Alpha\n\n通过 Alpha CLI 查询文档与待办事项。\n\n详细步骤 A1 / A2 / A3。"
-        let betaSkill = "---\ntitle: Beta\n---\n# Beta\n\n在独立工作区派发任务并跟踪状态。\n\n" + String(repeating: "详细规范章节内容。", count: 30)
-        try writePlugin(at: alphaDir, id: "alpha", name: "Alpha", tool: "query", skill: alphaSkill)
-        try writePlugin(at: betaDir, id: "beta", name: "Beta", tool: "dispatch", skill: betaSkill)
-
-        let store = try LocalStore(root: storeRoot)
-        let service = ToolService(
-            store: store,
-            policy: { PolicySnapshot(enabledSources: [.plugins]) },
-            presenter: { _ in .rejected },
-            pluginRuntime: .init(inlineGuidanceBudgetBytes: 256)
-        )
-        try await service.plugins.install(localDirectory: alphaDir.path)
-        try await service.plugins.install(localDirectory: betaDir.path)
-
-        // Single small plugin stays below the 256-byte inline budget: full SKILL.md is inlined, no extra lookup tool.
-        await service.plugins.setEnabled("alpha", true)
-        let inlineGuidance = await service.plugins.guidance()
-        #expect(inlineGuidance == ["插件 alpha：\n" + alphaSkill])
-        let inlineDefs = await service.definitions(for: .agent(sessionID: "s"))
-        #expect(inlineDefs.map(\.name) == ["plugin_alpha__query"])
-
-        // Enabling the second larger plugin exceeds the budget: switches to directory + on-demand reader tool.
-        await service.plugins.setEnabled("beta", true)
-        let directoryGuidance = await service.plugins.guidance()
-        #expect(directoryGuidance.count == 1)
-        let directoryText = try #require(directoryGuidance.first)
-        #expect(directoryText.contains(PluginManager.guidanceReadToolName))
-        #expect(directoryText.contains("- alpha（Alpha）：通过 Alpha CLI 查询文档与待办事项。"))
-        #expect(directoryText.contains("- beta（Beta）：在独立工作区派发任务并跟踪状态。"))
-        #expect(!directoryText.contains("详细步骤 A1 / A2 / A3。"))
-
-        let agentDefs = await service.definitions(for: .agent(sessionID: "s"))
-        #expect(agentDefs.map(\.name).contains(PluginManager.guidanceReadToolName))
-        #expect(await service.definitions(for: .launcher).map(\.name).contains(PluginManager.guidanceReadToolName) == false)
-        #expect(await service.definitions(for: .mcp(instanceID: "m")).isEmpty)
-
-        // Agent can read full SKILL.md on demand (both exact ID and `plugin_` prefixed ID), while Launcher/MCP cannot.
-        let readAlpha = await service.submit(ActionRequest(
-            tool: PluginManager.guidanceReadToolName,
-            arguments: ["plugin": "alpha"],
-            origin: .agent(sessionID: "s"),
-            intent: .aiSuggested
-        ))
-        #expect(readAlpha.status == .completed)
-        #expect(readAlpha.output?["plugin"] == "alpha")
-        #expect(readAlpha.output?["guidance"] == .string(alphaSkill))
-
-        let readPrefixed = await service.submit(ActionRequest(
-            tool: PluginManager.guidanceReadToolName,
-            arguments: ["plugin": "plugin_beta"],
-            origin: .agent(sessionID: "s"),
-            intent: .aiSuggested
-        ))
-        #expect(readPrefixed.status == .completed)
-        #expect(readPrefixed.output?["guidance"] == .string(betaSkill))
-
-        let missing = await service.submit(ActionRequest(
-            tool: PluginManager.guidanceReadToolName,
-            arguments: ["plugin": "unknown"],
-            origin: .agent(sessionID: "s"),
-            intent: .aiSuggested
-        ))
-        #expect(missing.status == .failed && missing.error?.code == .targetNotFound)
-
-        let launcherBlocked = await service.submit(ActionRequest(
-            tool: PluginManager.guidanceReadToolName,
-            arguments: ["plugin": "alpha"],
-            origin: .launcher,
-            intent: .explicitRequest
-        ))
-        #expect(launcherBlocked.status == .failed && launcherBlocked.error?.code == .unknownTool)
     }
 
     @Test func pluginStateEnforcesSizeCapWithoutBumpingSettingsRevision() async throws {
@@ -533,6 +469,7 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
 
         let manifest = """
         {"id":"stateful","name":"Stateful","version":"1.0.0","apiVersion":2,"entry":"run.sh",
+        "commands":[{"name":"save","title":"Save","tool":"save","mode":"action","queryArgument":"blob"}],
         "tools":[{"name":"save","description":"Save","effect":"read","confirmation":"never","timeoutSeconds":10,
         "inputSchema":{"type":"object","required":["blob"],"properties":{"blob":{"type":"string"}},"additionalProperties":false}}]}
         """
@@ -570,7 +507,7 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         let ok = await service.submit(ActionRequest(
             tool: "plugin_stateful__save",
             arguments: ["blob": "small-checkpoint"],
-            origin: .agent(sessionID: "s"),
+            origin: .launcher,
             intent: .explicitRequest
         ))
         #expect(ok.status == .completed)
@@ -580,7 +517,7 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         let oversized = await service.submit(ActionRequest(
             tool: "plugin_stateful__save",
             arguments: ["blob": .string(String(repeating: "x", count: 2048))],
-            origin: .agent(sessionID: "s"),
+            origin: .launcher,
             intent: .explicitRequest
         ))
         #expect(oversized.status == .failed && oversized.error?.code == .invalidArguments)

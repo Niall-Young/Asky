@@ -23,14 +23,12 @@ struct AgentCapabilityOption: Identifiable, Equatable, Sendable {
     var title: String
     var subtitle: String
     var aliases: [String]
-    var pluginID: String?
 
     func makeTag(contextTitle: String? = nil, contextPayload: String? = nil) -> MessageCapabilityTag {
         MessageCapabilityTag(
             id: id,
             source: source,
             title: title,
-            pluginID: pluginID,
             contextTitle: contextTitle,
             contextPayload: contextPayload
         )
@@ -63,12 +61,12 @@ enum ChromeCapability: String, CaseIterable {
             AgentCapabilityOption(id: rawValue, source: .chrome,
                 title: NSLocalizedString("Chrome 标签页", comment: ""),
                 subtitle: NSLocalizedString("搜索开启的标签页", comment: ""),
-                aliases: ["chrome", "tab", "tabs", "标签", "浏览器", "网页"], pluginID: nil)
+                aliases: ["chrome", "tab", "tabs", "标签", "浏览器", "网页"])
         case .bookmarks:
             AgentCapabilityOption(id: rawValue, source: .chrome,
                 title: NSLocalizedString("书签", comment: ""),
                 subtitle: NSLocalizedString("搜索书签", comment: ""),
-                aliases: ["bm", "bookmark", "bookmarks", "书签"], pluginID: nil)
+                aliases: ["bm", "bookmark", "bookmarks", "书签"])
         }
     }
 
@@ -226,12 +224,8 @@ enum AgentCapabilityCatalog {
                 "messages_search, messages_prepare_draft"
             )
         case .plugins:
-            return (
-                NSLocalizedString("插件", comment: ""),
-                NSLocalizedString("调用已启用的 AI 扩展插件", comment: ""),
-                ["plugin", "plugins", "插件"],
-                "plugin_*"
-            )
+            // Historical messages can still contain plugin badges.
+            return (NSLocalizedString("插件", comment: ""), "", [], "")
         case .terminal:
             return (
                 NSLocalizedString("终端", comment: ""),
@@ -252,8 +246,7 @@ enum AgentCapabilityCatalog {
         enabledSources: Set<DataSourceID>,
         webSearchEnabled: Bool,
         advisorReadsMessages: Bool,
-        systemPlugins: SystemPluginState,
-        aiPlugins: [InstalledPlugin]
+        systemPlugins: SystemPluginState
     ) -> [AgentCapabilityOption] {
         var active = enabledSources
         if webSearchEnabled { active.insert(.web) }
@@ -274,20 +267,7 @@ enum AgentCapabilityCatalog {
                 source: source,
                 title: desc.title,
                 subtitle: desc.subtitle,
-                aliases: desc.aliases + [source.rawValue],
-                pluginID: nil
-            ))
-        }
-        for plugin in aiPlugins where plugin.enabled && plugin.manifest.apiVersion != 3 {
-            let firstVisibleTool = plugin.manifest.tools.first { $0.agentVisible != false }
-            guard let firstVisibleTool else { continue }
-            options.append(AgentCapabilityOption(
-                id: "plugin:\(plugin.id)",
-                source: .plugins,
-                title: plugin.manifest.name,
-                subtitle: firstVisibleTool.description.isEmpty ? NSLocalizedString("调用已启用的 AI 扩展插件", comment: "") : firstVisibleTool.description,
-                aliases: [plugin.id, plugin.manifest.name],
-                pluginID: plugin.id
+                aliases: desc.aliases + [source.rawValue]
             ))
         }
         return options
@@ -300,17 +280,13 @@ enum AgentCapabilityCatalog {
         var lines: [String] = [
             "用户在本轮消息中显式挂载了以下功能标签（类似 @扩展 聚焦）。请优先使用对应能力工具查询或执行，并在拿到确切信息后直接给出方便复制或操作的结果，无需让用户自行去设置页翻找："
         ]
-        for tag in tags {
-            if let pluginID = tag.pluginID {
-                lines.append("- @\(tag.title)（插件 ID: \(pluginID)，优先使用 plugin_\(pluginID)__* 工具，必要时先调用 \(PluginManager.guidanceReadToolName)）")
+        for tag in tags where tag.source != .plugins {
+            let tools = ChromeCapability(rawValue: tag.id)?.toolPrefixHint ?? descriptor(for: tag.source).toolPrefixHint
+            let enabled = activeSources.contains(tag.source)
+            if enabled {
+                lines.append("- @\(tag.title)（优先调用工具：\(tools)）")
             } else {
-                let tools = ChromeCapability(rawValue: tag.id)?.toolPrefixHint ?? descriptor(for: tag.source).toolPrefixHint
-                let enabled = activeSources.contains(tag.source)
-                if enabled {
-                    lines.append("- @\(tag.title)（优先调用工具：\(tools)）")
-                } else {
-                    lines.append("- @\(tag.title)（注意：该数据源当前未在「设置 › 数据来源」或「设置 › 插件」中启用；若下方无附带条目内容且工具不可用，请提示用户前往「设置 › 数据来源」开启「\(tag.title)」）")
-                }
+                lines.append("- @\(tag.title)（注意：该数据源当前未在「设置 › 数据来源」或「设置 › 插件」中启用；若下方无附带条目内容且工具不可用，请提示用户前往「设置 › 数据来源」开启「\(tag.title)」）")
             }
             if let payload = tag.contextPayload?.trimmingCharacters(in: .whitespacesAndNewlines), !payload.isEmpty {
                 lines.append("  关联上下文（\(tag.contextTitle ?? tag.title)）：\n  \(payload)")
@@ -351,13 +327,11 @@ struct ComposerMentionMatch: Equatable, Sendable {
 
 extension EnvironmentValues {
     @Entry var sentCapabilities: [String: SentCapabilityBadge] = [:]
-    @Entry var capabilityPluginIcons: [String: NSImage] = [:]
 }
 
 struct CapabilityLogo: View {
     let tag: MessageCapabilityTag
     let size: CGFloat
-    @Environment(\.capabilityPluginIcons) private var pluginIcons
 
     private var command: LauncherFunctionIcon.Kind? {
         if tag.source == .snippets { return .snippetAsk }
@@ -378,9 +352,7 @@ struct CapabilityLogo: View {
 
     var body: some View {
         Group {
-            if let pluginID = tag.pluginID, let image = pluginIcons[pluginID] {
-                Image(nsImage: image).renderingMode(.original).resizable().scaledToFit()
-            } else if let command {
+            if let command {
                 commandLogo(command)
             } else if let image = ToolService.dataSourceApplicationIcon(tag.source) {
                 // Fit the colored Chrome disc, not its white surround. Other native
@@ -405,7 +377,6 @@ struct ComposerCapabilityTagChip: View {
     let tag: MessageCapabilityTag
     let onRemove: () -> Void
     var hovering = false
-    var pluginIcons: [String: NSImage] = [:]
 
     static let height: CGFloat = 22
     private static let labelFont = NSFont.systemFont(ofSize: 12, weight: .medium)
@@ -455,7 +426,6 @@ struct ComposerCapabilityTagChip: View {
             .accessibilityLabel(NSLocalizedString("移除能力标签", comment: ""))
         }
         .contentShape(shape)
-        .environment(\.capabilityPluginIcons, pluginIcons)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(tag.badgeText)
         .accessibilityAction(named: Text(NSLocalizedString("移除能力标签", comment: "")), onRemove)
@@ -469,7 +439,7 @@ struct SentCapabilityText {
     let markdown: String
     let badges: [String: SentCapabilityBadge]
 
-    init(text: String, tags: [MessageCapabilityTag], pluginIcons: [String: NSImage]) {
+    init(text: String, tags: [MessageCapabilityTag]) {
         var badges: [String: SentCapabilityBadge] = [:]
         var next = 0xE000
         markdown = Self.inserting(tags, into: text) { tag in
@@ -481,7 +451,7 @@ struct SentCapabilityText {
                 var displayTag = tag
                 displayTag.contextPayload = nil
                 displayTag.utf16Offset = nil
-                badges[marker] = SentCapabilityBadge(tag: displayTag, icon: tag.pluginID.flatMap { pluginIcons[$0] })
+                badges[marker] = SentCapabilityBadge(tag: displayTag)
                 return marker
             }
             return "@" + tag.badgeText
@@ -505,7 +475,6 @@ struct SentCapabilityText {
 
 struct SentCapabilityBadge: Hashable {
     let tag: MessageCapabilityTag
-    let icon: NSImage?
 
     @MainActor
     func fragment(scheme: ColorScheme, contrast: ColorSchemeContrast, paragraph: NSParagraphStyle) -> NSAttributedString {
@@ -526,7 +495,6 @@ struct SentCapabilityBadge: Hashable {
         .overlay(shape.strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1))
         .padding(.horizontal, outerSpacing)
         .environment(\.colorScheme, scheme)
-        .environment(\.capabilityPluginIcons, tag.pluginID.flatMap { id in icon.map { [id: $0] } } ?? [:])
         let renderer = ImageRenderer(content: badge)
         // Let the badge hug the truncated text instead of centering it in the full 196 pt.
         renderer.proposedSize = ProposedViewSize(width: 196 + 2 * outerSpacing, height: nil)

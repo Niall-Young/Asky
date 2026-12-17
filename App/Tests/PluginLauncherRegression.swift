@@ -165,7 +165,7 @@ private enum PluginLauncherRegression {
         var manifest = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: directory.appending(path: "asky-plugin.json")))
         var object = manifest.objectValue!
         var tools = object["tools"]!.arrayValue!
-        tools.append(["name": "write", "description": "Confirm action", "agentVisible": false,
+        tools.append(["name": "write", "description": "Confirm action",
                       "effect": "write", "confirmation": "always", "inputSchema": ["type": "object", "properties": [:]]])
         var commands = object["commands"]!.arrayValue!
         commands.append(["name": "write", "title": "Confirm Action", "mode": "action", "tool": "write"])

@@ -685,7 +685,6 @@ struct AgentView: View {
             }
         ))
         .environment(\.formPickerOverlay, formPickerOverlay)
-        .environment(\.capabilityPluginIcons, model.capabilityPluginIcons)
         .onChange(of: showingAvatarPicker) { _, shown in
             if shown {
                 showingReasoningMenu = false
@@ -4627,8 +4626,7 @@ private struct ChatBubble: View {
     }
 
     private func bubble(text: String) -> some View {
-        let inline = SentCapabilityText(text: text, tags: item.capabilityTags,
-                                        pluginIcons: item.capabilityTags.isEmpty ? [:] : model.capabilityPluginIcons)
+        let inline = SentCapabilityText(text: text, tags: item.capabilityTags)
         return ChatMarkdownView(text: inline.markdown).equatable()
             .environment(\.sentCapabilities, inline.badges)
             .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
@@ -4769,7 +4767,6 @@ private struct Composer: View {
             .onAppear {
                 cachedQuotes = model.quotes
                 compactState.canCollapse = !hasMarkedText && !hasCards
-                model.refreshInstalledAIPlugins()
                 updateMultilineState()
             }
             .onChange(of: mentionMatch) { _, match in
@@ -4935,7 +4932,6 @@ private struct Composer: View {
                 focusRevision: model.quoteFocusRevision,
                 capabilityEditor: capabilityEditor,
                 capabilityTags: model.capabilityTags,
-                pluginIcons: model.capabilityPluginIcons,
                 onCapabilityTagsChanged: { model.capabilityTags = $0 },
                 pendingTextInsertions: model.pendingTextInsertions,
                 consumeTextInsertions: { model.consumeTextInsertions($0) },

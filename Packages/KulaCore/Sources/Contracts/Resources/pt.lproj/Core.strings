@@ -534,9 +534,6 @@
 "请先在命令行工具中登录，然后重新连接" = "Entre na ferramenta de linha de comando e reconecte.";
 "无法连接本机 AI，请检查版本和配置" = "Não foi possível conectar à IA local. Verifique a versão e as configurações.";
 "本机 AI 已断开，请重新连接" = "IA local desconectada. Reconecte para continuar.";
-"按插件 ID 读取已启用插件的完整操作指南" = "Lê o guia completo de uso de um plugin ativado pelo ID do plugin";
-"要读取操作指南的插件 ID" = "ID do plugin cujo guia de uso deve ser lido";
-"插件未启用或未提供操作指南：%@" = "O plugin está desativado ou não possui guia de uso: %@";
 "插件状态数据超过大小上限（%d KB）" = "Os dados de estado do plugin excedem o limite de tamanho (%d KB)";
 "搜索或读取用户的文本片段模板与展开内容" = "Pesquisar ou ler os modelos de fragmentos de texto do usuário e seu conteúdo expandido";
 "新建文本片段模板（支持占位符与可选展开关键词）" = "Criar um modelo de fragmento de texto (suporta espaços reservados e palavra-chave opcional)";

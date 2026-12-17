@@ -21,13 +21,12 @@ enum SettingsSearchIndex {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return [] }
         var items = buildItems(app: app)
-        for plugin in plugins where plugin.systemPlugin == nil && PluginSettingsCategory.matches(plugin, query: term) {
-            let category: PluginSettingsCategory = PluginSettingsCategory.ai.includes(plugin.manifest) ? .ai : .function
+        for plugin in plugins where plugin.systemPlugin == nil && PluginSettingsSearch.matches(plugin, query: term) {
             items.append(SettingsSearchItem(
                 id: "plugin-" + plugin.id, title: plugin.manifest.name,
-                breadcrumb: SettingsTab.extensions.title + " › " + category.title,
+                breadcrumb: SettingsTab.extensions.title,
                 iconAsset: SettingsTab.extensions.iconAsset, keywords: [term],
-                destination: .plugin(category, id: plugin.id)
+                destination: .tab(.extensions, highlightID: "plugin-" + plugin.id)
             ))
         }
         var scored: [(score: Int, item: SettingsSearchItem)] = []

@@ -331,7 +331,7 @@ public struct MessagePresentation: Sendable, Hashable, Codable {
     public var cardReactions: [String: String]?
     /// Native capability result card derived from a completed tool execution.
     public var resultCard: ToolResultCard?
-    /// Generated file cards produced by `file_create` or compatible plugins.
+    /// Persisted file cards, including those from older conversations.
     public var generatedFiles: [GeneratedFileCard]?
     /// User-attached `@` capability / module tags for tool and context focus.
     public var capabilityTags: [MessageCapabilityTag]?

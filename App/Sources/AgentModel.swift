@@ -278,8 +278,6 @@ final class AgentModel {
     var quotes: [MessageQuote] = []
     var pastedTexts: [MessagePastedText] = []
     var capabilityTags: [MessageCapabilityTag] = []
-    private(set) var installedAIPlugins: [InstalledPlugin] = []
-    private(set) var capabilityPluginIcons: [String: NSImage] = [:]
     var pendingTextInsertions: [ComposerPlainTextInsertion] = []
     private(set) var composerResetRevision = 0
     private(set) var quoteFocusRevision = 0
@@ -427,7 +425,6 @@ final class AgentModel {
     }
 
     func insertCapabilityMention() {
-        refreshInstalledAIPlugins()
         pendingTextInsertions.append(ComposerPlainTextInsertion(text: "@"))
         quoteFocusRevision += 1
     }
@@ -456,28 +453,12 @@ final class AgentModel {
         prefillDraft(handoff.prompt)
     }
 
-    func refreshInstalledAIPlugins() {
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let list = await self.app.tools.plugins.installed()
-            self.installedAIPlugins = list
-            var icons: [String: NSImage] = [:]
-            for plugin in list where plugin.enabled && plugin.manifest.apiVersion != 3 {
-                if let data = await self.app.tools.plugins.iconData(for: plugin.id), let image = NSImage(data: data) {
-                    icons[plugin.id] = image
-                }
-            }
-            self.capabilityPluginIcons = icons
-        }
-    }
-
     var availableCapabilityOptions: [AgentCapabilityOption] {
         AgentCapabilityCatalog.availableOptions(
             enabledSources: app.settings.enabledSources,
             webSearchEnabled: app.settings.webSearchEnabled != false,
             advisorReadsMessages: app.settings.advisorReadsMessages == true,
-            systemPlugins: app.systemPlugins,
-            aiPlugins: installedAIPlugins
+            systemPlugins: app.systemPlugins
         )
     }
 
@@ -1125,7 +1106,7 @@ final class AgentModel {
         let submittedPastedTexts = fromComposer ? pastedTexts : []
         let submittedSegments: [MessageSegment]? = nil
         let input = submittedText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let submittedCapabilityTags = fromComposer ? capabilityTags : []
+        let submittedCapabilityTags = fromComposer ? capabilityTags.filter { $0.source != .plugins } : []
         guard (!input.isEmpty || !submittedAttachments.isEmpty || !submittedQuotes.isEmpty || !submittedPastedTexts.isEmpty),
               !app.isCleaningConversationHistory else { return false }
         if formSubmission != nil, isRunning { return false }

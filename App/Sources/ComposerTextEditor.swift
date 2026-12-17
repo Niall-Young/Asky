@@ -411,13 +411,6 @@ private final class ComposerTextView: NSTextView {
     }
 
     private var chipViews: [ObjectIdentifier: ComposerCapabilityTagView] = [:]
-    var pluginIcons: [String: NSImage] = [:] {
-        didSet {
-            guard oldValue != pluginIcons else { return }
-            for view in chipViews.values { view.rootView.pluginIcons = pluginIcons }
-        }
-    }
-
     var capabilities: [(cell: ComposerCapabilityCell, range: NSRange)] {
         guard let storage = textStorage, storage.containsAttachments else { return [] }
         var result: [(ComposerCapabilityCell, NSRange)] = []
@@ -468,7 +461,6 @@ private final class ComposerTextView: NSTextView {
                     self.replaceCapability(in: entry.range, with: nil)
                 }
                 view = ComposerCapabilityTagView(rootView: chip)
-                view.rootView.pluginIcons = pluginIcons
                 view.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeAlways],
                                                    owner: view, userInfo: nil))
                 view.setAccessibilityIdentifier("composer-capability-tag")
@@ -1089,7 +1081,6 @@ struct ComposerTextEditor: NSViewRepresentable {
     var focusRevision: Int = 0
     var capabilityEditor: ComposerCapabilityEditor?
     var capabilityTags: [MessageCapabilityTag] = []
-    var pluginIcons: [String: NSImage] = [:]
     var onCapabilityTagsChanged: ([MessageCapabilityTag]) -> Void = { _ in }
     var pendingTextInsertions: [ComposerPlainTextInsertion] = []
     var consumeTextInsertions: ([UUID]) -> Void = { _ in }
@@ -1190,7 +1181,6 @@ struct ComposerTextEditor: NSViewRepresentable {
             editor.selectedTextAttributes = [.backgroundColor: NSColor(selectionColor).withAlphaComponent(0.45)]
         }
 
-        editor.pluginIcons = pluginIcons
         if context.coordinator.lastResetRevision != resetRevision {
             context.coordinator.lastResetRevision = resetRevision
             editor.resetDraft(tags: capabilityTags)

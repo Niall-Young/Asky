@@ -43,7 +43,6 @@ final class LauncherModel {
     var quicklinkText = ""
 
     var pluginCommands: [PluginLauncherCommand] = []
-    var installedAIPlugins: [InstalledPlugin] = []
     var preparedPluginCommands: [(entry: PluginLauncherCommand, candidate: FuzzyMatch.PreparedCandidate)] = []
     var pluginScope: PluginLauncherCommand?
     var pluginText = ""
@@ -284,11 +283,7 @@ final class LauncherModel {
         pluginCatalogTask = Task { [weak self] in
             guard let self else { return }
             let commands = await self.app.tools.plugins.launcherCommands()
-            let installed = await self.app.tools.plugins.installed()
-            guard !Task.isCancelled else { return }
-            let pluginsChanged = installed != self.installedAIPlugins
-            self.installedAIPlugins = installed
-            guard commands != self.pluginCommands || pluginsChanged else { return }
+            guard !Task.isCancelled, commands != self.pluginCommands else { return }
             self.pluginCommands = commands
             self.preparedPluginCommands = commands.map { entry in
                 let text = [entry.command.title, entry.command.keyword ?? "", entry.pluginName].joined(separator: " ")
@@ -1095,14 +1090,7 @@ final class LauncherModel {
     }
 
     func currentAICapabilityTag(includingSelection: Bool) -> MessageCapabilityTag? {
-        if let scope = pluginScope {
-            return MessageCapabilityTag(
-                id: "plugin:\(scope.pluginID)",
-                source: .plugins,
-                title: scope.pluginName,
-                pluginID: scope.pluginID
-            )
-        }
+        guard pluginScope == nil else { return nil }
         if isBookmarkScope || isTabScope {
             let capability: ChromeCapability = isBookmarkScope ? .bookmarks : .tabs
             if includingSelection, let r = selectedActionResult, [.bookmark, .chromeTab].contains(r.source) {

@@ -4,7 +4,7 @@ import LocalStore
 import Search
 import ToolService
 
-/// Exposes active built-in capabilities and AI plugins as Raycast-style `Ask <Module>  @<handle>`
+/// Exposes active built-in capabilities as Raycast-style `Ask <Module>  @<handle>`
 /// ("AI 扩展" / "AI Extension") commands directly inside Launcher root search.
 struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
     static let targetKind = "ai-extension"
@@ -12,7 +12,6 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
     struct Entry {
         var id: String
         var source: DataSourceID
-        var pluginID: String?
         var askTitle: String
         var tagTitle: String
         var handle: String
@@ -24,8 +23,7 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
             MessageCapabilityTag(
                 id: id,
                 source: source,
-                title: tagTitle,
-                pluginID: pluginID
+                title: tagTitle
             )
         }
     }
@@ -42,11 +40,10 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
         var list: [Entry] = []
         for source in AgentCapabilityCatalog.mentionOrder where active.contains(source) {
             let desc = AgentCapabilityCatalog.descriptor(for: source)
-            let meta = Self.metadata(for: source)
+            guard let meta = Self.metadata(for: source) else { continue }
             list.append(Entry(
                 id: "source:\(source.rawValue)",
                 source: source,
-                pluginID: nil,
                 askTitle: L10n.text(meta.askTitleKey, table: .launcher),
                 tagTitle: desc.title,
                 handle: meta.handle,
@@ -54,23 +51,10 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
             ))
         }
 
-        for plugin in model.installedAIPlugins where plugin.enabled && plugin.manifest.apiVersion != 3 {
-            guard plugin.manifest.tools.contains(where: { $0.agentVisible != false }) else { continue }
-            let rawHandle = plugin.id.hasPrefix("asky-") ? String(plugin.id.dropFirst(5)) : plugin.id
-            list.append(Entry(
-                id: "plugin:\(plugin.id)",
-                source: .plugins,
-                pluginID: plugin.id,
-                askTitle: L10n.format("询问 %@", table: .launcher, plugin.manifest.name),
-                tagTitle: plugin.manifest.name,
-                handle: rawHandle,
-                aliases: [plugin.id, rawHandle, "@" + rawHandle, plugin.manifest.name]
-            ))
-        }
         return list
     }
 
-    private static func metadata(for source: DataSourceID) -> (askTitleKey: String, handle: String, extraAliases: [String]) {
+    private static func metadata(for source: DataSourceID) -> (askTitleKey: String, handle: String, extraAliases: [String])? {
         switch source {
         case .snippets:
             return ("询问文本片段", "snippets", ["ask snippets", "snippet", "文本片段", "片段"])
@@ -105,7 +89,7 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
         case .messages:
             return ("询问信息", "messages", ["ask messages", "短信", "imessage"])
         case .plugins:
-            return ("询问插件", "plugins", ["ask plugins", "插件"])
+            return nil
         case .terminal:
             return ("询问终端", "terminal", ["ask terminal", "终端"])
         }
@@ -170,7 +154,7 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
             }
         }
 
-        // 2. Ordinary root search (e.g. `snippet`, `snipp`, `片段`, `bookmark`, `书签`, `calendar`, `设置`, `lark`):
+        // 2. Ordinary root search (e.g. `snippet`, `snipp`, `片段`, `bookmark`, `书签`, `calendar`, `设置`):
         //    Match module/capability names, aliases, English names, and Pinyin >= 2 chars.
         guard trimmedQuery.count >= 2 || trimmedQuery.unicodeScalars.contains(where: { !$0.isASCII }) else {
             return []
@@ -250,7 +234,7 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
     /// Finds the index of the natural local sibling row in `results` that an `ai-extension` row
     /// should sit immediately underneath (and share a section with), matching Raycast's layout
     /// across Snippets, Bookmarks, Clipboard, Quicklinks, Shortcuts, Windows, System Actions,
-    /// Calculator/Conversions, System Apps, and Plugins.
+    /// Calculator/Conversions, and System Apps.
     static func anchorIndex(for aiExtensionID: String, in results: [SearchResult]) -> Int? {
         func firstSearchCommand(_ ids: Set<String>) -> Int? {
             results.firstIndex { $0.target.kind == "search-command" && ids.contains($0.target.identifier) }
@@ -263,14 +247,6 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
                 guard $0.source == .app else { return false }
                 let name = ($0.target.identifier as NSString).lastPathComponent
                 return bundleNames.contains(name)
-            }
-        }
-
-        if aiExtensionID.hasPrefix("plugin:") {
-            let pluginID = String(aiExtensionID.dropFirst("plugin:".count))
-            return results.lastIndex {
-                $0.target.kind == "plugin-command"
-                    && ($0.target.identifier == pluginID || $0.target.identifier.hasPrefix(pluginID + "/"))
             }
         }
 
@@ -314,8 +290,6 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
             return firstApp(["Messages.app"])
         case "source:terminal":
             return firstApp(["Terminal.app", "iTerm.app", "Ghostty.app", "Warp.app"])
-        case "source:plugins":
-            return results.lastIndex { $0.target.kind == "plugin-command" }
         default:
             return nil
         }

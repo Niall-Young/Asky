@@ -54,7 +54,7 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
             return false
         }
         let executableCalls = calls.filter {
-            !["ask_user", PluginManager.guidanceReadToolName, AICapabilityManager.skillReadToolName].contains($0["function"]?["name"]?.stringValue ?? "")
+            !["ask_user", AICapabilityManager.skillReadToolName].contains($0["function"]?["name"]?.stringValue ?? "")
         }
         guard !executableCalls.isEmpty else { return false }
         if isMidRunFollowUp {
@@ -165,7 +165,7 @@ private actor NativeAgentEngine {
     }
     func resources(_ value: JSONValue) throws {
         tools = try JSONDecoder().decode([ToolDefinition].self, from: (value["tools"] ?? []).canonicalData()).filter(\.agentExposable)
-        guidance = value["pluginGuidance"]?.arrayValue?.compactMap(\.stringValue) ?? []
+        guidance = value["capabilityGuidance"]?.arrayValue?.compactMap(\.stringValue) ?? []
         let style = value["promptStyle"]?.stringValue.flatMap(AgentPromptStyle.init(rawValue:)) ?? .friendly
         let custom = value["customInstructions"]?.stringValue
         let soul = value["soulContent"]?.stringValue

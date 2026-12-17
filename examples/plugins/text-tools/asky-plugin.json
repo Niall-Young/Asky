@@ -8,7 +8,6 @@
     {
       "name": "transform",
       "description": "Encode and decode text",
-      "agentVisible": false,
       "effect": "read",
       "confirmation": "never",
       "inputSchema": {
@@ -21,7 +20,6 @@
     {
       "name": "uuid",
       "description": "Generate a UUID",
-      "agentVisible": false,
       "effect": "read",
       "confirmation": "never",
       "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false}

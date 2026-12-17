@@ -10,7 +10,6 @@ final class SettingsRouter {
     var extensionPath: [SettingsExtensionRoute] = []
     var dataAndMCPSection: DataAndMCPSection { selectedTab == .mcp ? .mcp : .sources }
     var dataAndMCPPath: [DataAndMCPRoute] = []
-    var pluginCategory: PluginSettingsCategory = .ai
     var shortcutScope: ShortcutScope = .global
     @ObservationIgnored var isInstalled: (SystemPlugin) -> Bool = { _ in false }
     var commandsTab: CommandsAndAliasesTab {
@@ -21,7 +20,6 @@ final class SettingsRouter {
     private func selectAvailableTab(_ tab: SettingsTab) -> Bool {
         if let plugin = tab.plugin, !isInstalled(plugin) {
             selectedTab = .extensions
-            pluginCategory = .function
             triggerHighlight("catalog-" + plugin.id)
             return false
         }
@@ -111,11 +109,6 @@ final class SettingsRouter {
             selectedTab = section == .mcp ? .mcp : .dataAndMCP
             dataAndMCPPath = route.map { [$0] } ?? []
             triggerHighlight(highlightID)
-
-        case .plugin(let category, let id):
-            selectedTab = .extensions
-            pluginCategory = category
-            triggerHighlight("plugin-" + id)
 
         case .agent(let deepLink):
             selectedTab = .agent

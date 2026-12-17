@@ -980,7 +980,7 @@
 "剪贴板历史保留、隐私排除与搜索指令" = "Retención del historial, exclusiones de privacidad y comandos";
 "搜索指令、内置网站指令、应用与快捷指令别名" = "Comandos de búsqueda, sitios integrados, alias de apps y atajos";
 "终端触发指令、执行终端与默认工作目录" = "Comando de terminal, aplicación preferida y directorio de trabajo";
-"AI 插件与功能插件的安装、更新与配置" = "Instalar, actualizar y configurar plugins de IA y utilidades";
+"功能插件的安装、更新与配置" = "Instalar, actualizar y configurar plugins de utilidades";
 "搜索设置…" = "Buscar ajustes…";
 "未找到匹配的设置" = "No hay ajustes coincidentes";
 "全部" = "Todo";
@@ -1227,7 +1227,6 @@
 "检索或更新本地个人记忆" = "Buscar o actualizar la memoria personal local";
 "检索公开网页与读取页面详情" = "Buscar en la web pública y leer páginas";
 "读取授权范围内的近期短信与 iMessage" = "Leer SMS e iMessage recientes autorizados";
-"调用已启用的 AI 扩展插件" = "Usar complementos de extensión de IA activados";
 "终端命令参考" = "Referencia de comandos de terminal";
 "移除能力标签" = "Quitar etiqueta de función";
 

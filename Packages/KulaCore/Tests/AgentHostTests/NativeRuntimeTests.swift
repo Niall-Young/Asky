@@ -802,7 +802,7 @@ server.serve_forever()
             launcher: { NativeRuntime(storage: storage, client: NativeModelClient(transport: { request, delta in try await script.respond(request, delta: delta) })) },
             configProvider: { RuntimeLaunchConfig(baseURL: "https://example.test/v1", model: "mock", apiKey: "secret") },
             toolsProvider: { [] },
-            guidanceProvider: { ["插件附加说明"] },
+            guidanceProvider: { ["技能附加说明"] },
             promptConfigProvider: { await promptBox.value },
             toolHandler: { .failure($0.requestID, .adapterFailure, "unexpected tool") }
         )
@@ -822,11 +822,11 @@ server.serve_forever()
         try #require(requests.count == 5)
         let systems = requests.compactMap { $0["messages"]?.arrayValue?.first?["content"]?.stringValue }
         try #require(systems.count == 5)
-        let expectedFriendly = NativeAgentPrompt.system(promptConfig: .default, guidance: ["插件附加说明"], capabilities: [])
-        let expectedRigorous = NativeAgentPrompt.system(promptConfig: AgentPromptConfiguration(style: .rigorous), guidance: ["插件附加说明"], capabilities: [])
+        let expectedFriendly = NativeAgentPrompt.system(promptConfig: .default, guidance: ["技能附加说明"], capabilities: [])
+        let expectedRigorous = NativeAgentPrompt.system(promptConfig: AgentPromptConfiguration(style: .rigorous), guidance: ["技能附加说明"], capabilities: [])
         let expectedRigorousCustom = NativeAgentPrompt.system(
             promptConfig: AgentPromptConfiguration(style: .rigorous, customInstructions: "叫我 Alex，回答控制在三句以内。"),
-            guidance: ["插件附加说明"],
+            guidance: ["技能附加说明"],
             capabilities: []
         )
         for style in AgentPromptStyle.allCases {
@@ -1268,10 +1268,10 @@ server.serve_forever()
             isInitialRound: true,
             alreadyEmitted: false
         ))
-        let guidanceTool = ToolDefinition(name: "plugin_guidance_read", summary: "read guide", source: .plugins, effect: .read, confirmation: .never, externallyExposable: false)
+        let guidanceTool = ToolDefinition(name: "skill_read", summary: "read guide", source: .plugins, effect: .read, confirmation: .never, externallyExposable: false)
         #expect(!NativeRuntime.shouldEmitPreToolNarration(
-            narration: "我先看一下插件说明。",
-            calls: [call("plugin_guidance_read", ["plugin": "alpha"])],
+            narration: "我先看一下技能说明。",
+            calls: [call("skill_read", ["name": "alpha"])],
             catalogue: [guidanceTool],
             isMidRunFollowUp: false,
             isInitialRound: true,

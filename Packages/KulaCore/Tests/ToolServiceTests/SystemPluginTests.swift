@@ -49,7 +49,6 @@ struct SystemPluginTests {
         #expect(await !manager.systemPlugins().active(plugin))
         await manager.setEnabled(plugin.id, true)
         #expect(PluginManager(store: store).initialSystemPlugins.active(plugin))
-        #expect(await manager.definitions().isEmpty)
         #expect(await manager.launcherCommands().isEmpty)
         await configure(manager, plugin: plugin, rules: "{}", version: "bad")
         await #expect(throws: Error.self) { try await manager.update(plugin.id) }

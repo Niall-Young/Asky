@@ -1030,7 +1030,7 @@ final class AppModel {
             return try await self.launchConfiguration(for: cfg)
         }, toolsProvider: {
             await tools.definitions(for: .agent(sessionID: ""))
-        }, guidanceProvider: { await tools.plugins.guidance() + (await tools.capabilities.guidance()) }, promptConfigProvider: { [memory] in
+        }, guidanceProvider: { await tools.capabilities.guidance() }, promptConfigProvider: { [memory] in
             var cfg = SettingsReader(store: store).load().agentPromptConfiguration
             cfg.soulContent = memory.soulContext()
             return cfg

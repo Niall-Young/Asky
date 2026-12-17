@@ -89,7 +89,9 @@ enum SettingsRegression {
                     var samples: [InstalledPlugin] = []
                     for (id, name, icon) in [("custom", "Custom artwork", "icon.png"), ("fallback", "Missing artwork", "missing.png")] {
                         let json = """
-                        {"id":"\(id)","name":"\(name)","version":"1","apiVersion":1,"entry":"index.mjs","icon":"\(icon)","tools":[]}
+                        {"id":"\(id)","name":"\(name)","version":"1","apiVersion":1,"entry":"index.mjs","icon":"\(icon)",
+                         "tools":[{"name":"run","description":"Run","effect":"read","confirmation":"never","inputSchema":{"type":"object"}}],
+                         "commands":[{"name":"run","title":"Run","tool":"run","mode":"action"}]}
                         """
                         let record = """
                         {"manifest":\(json),"repository":"https://github.com/example/\(id)","commit":"fixture","enabled":false,"configuration":{}}
@@ -3126,7 +3128,7 @@ enum SettingsRegression {
         let router = model.settingsRouter
         model.settingsTab = "windows"
         precondition(router.selectedTab == .extensions && router.extensionPath.isEmpty &&
-                     router.pluginCategory == .function && router.highlightTargetID == "catalog-" + SystemPlugin.windows.id,
+                     router.highlightTargetID == "catalog-" + SystemPlugin.windows.id,
                      "Uninstalled plugin links must point directly at their catalog row")
         model.settingsTab = "mcp"
         precondition(router.selectedTab == .mcp && router.dataAndMCPSection == .mcp,
@@ -3171,7 +3173,7 @@ enum SettingsRegression {
         precondition(navigation.selectedTab == .windows && navigation.extensionPath.isEmpty)
         navigation.isInstalled = { _ in false }
         navigation.navigate(to: .extensionPath([.module(.windows), .windowTilingCommands]))
-        precondition(navigation.selectedTab == .extensions && navigation.pluginCategory == .function
+        precondition(navigation.selectedTab == .extensions
                      && navigation.extensionPath.isEmpty)
         precondition(SettingsSearchIndex.search("backup", app: model).contains {
             $0.destination == .tab(.backup, highlightID: "general-backup")

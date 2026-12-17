@@ -123,7 +123,7 @@ public actor ToolService {
     /// Tools visible to a caller under the current policy.
     public func definitions(for origin: CallerOrigin) async -> [ToolDefinition] {
         let p = policy()
-        return (adapters.values.map(\.definition) + (await plugins.definitions()) + (await capabilities.definitions()))
+        return (adapters.values.map(\.definition) + (await capabilities.definitions()))
             .filter { exposureError($0, origin: origin, policy: p) == nil }
             .sorted { $0.name < $1.name }
     }
@@ -334,10 +334,6 @@ public actor ToolService {
         }
         guard p.enabledSources.contains(def.source) else {
             return ToolError(.sourceDisabled, CoreLocalization.format("数据源未启用：%@", String(describing: def.source.rawValue)))
-        }
-        if def.name == PluginManager.guidanceReadToolName {
-            if case .agent = origin { return nil }
-            return ToolError(.notExposed, CoreLocalization.text("该工具不向外部 MCP 开放"))
         }
         switch origin {
         case .launcher:

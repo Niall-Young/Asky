@@ -4,14 +4,11 @@ import Contracts
 public struct PluginRuntimeConfiguration: Sendable {
     public var nodePath: String?
     public var runnerPath: String?
-    public var inlineGuidanceBudgetBytes: Int
     public var maxStateBytes: Int
     public init(nodePath: String? = nil, runnerPath: String? = nil,
-                inlineGuidanceBudgetBytes: Int = PluginManager.inlineGuidanceBudgetBytes,
                 maxStateBytes: Int = PluginManager.maxStateBytes) {
         self.nodePath = nodePath
         self.runnerPath = runnerPath
-        self.inlineGuidanceBudgetBytes = max(0, inlineGuidanceBudgetBytes)
         self.maxStateBytes = max(1024, maxStateBytes)
     }
     /// API v1 compatibility uses the user's Node installation, never a bundled runtime.
@@ -37,8 +34,6 @@ public struct PluginTool: Codable, Sendable, Hashable {
     public var effect: ToolEffect
     public var confirmation: ConfirmationRule
     public var timeoutSeconds: Int?
-    /// Omit or set true to publish this tool to the Agent catalogue.
-    public var agentVisible: Bool?
 }
 public struct PluginCommand: Codable, Sendable, Hashable {
     public enum Mode: String, Codable, Sendable { case action, search }
@@ -64,6 +59,7 @@ public struct PluginManifest: Codable, Sendable, Hashable {
     public var version: String
     public var apiVersion: Int
     public var entry: String
+    /// Retained to reject legacy instruction fields on rules-only v3 packages.
     public var instructions: String?
     /// Optional artwork relative to the plugin directory. Unreadable artwork uses the host fallback.
     public var icon: String?
@@ -87,7 +83,6 @@ public struct PluginManifest: Codable, Sendable, Hashable {
         if apiVersion == 2, !FileManager.default.isExecutableFile(atPath: executable.path) {
             throw ToolError(.invalidArguments, CoreLocalization.text("API v2 插件入口必须是可执行文件"))
         }
-        if let instructions { _ = try Self.resource(instructions, at: root) }
         for field in configuration ?? [] {
             guard valid(field.key), ["text", "path", "boolean", "enum"].contains(field.type),
                   field.type != "enum" || !(field.options ?? []).isEmpty else { throw ToolError(.invalidArguments, CoreLocalization.text("插件配置字段无效")) }
@@ -100,7 +95,7 @@ public struct PluginManifest: Codable, Sendable, Hashable {
             }
         }
         let commands = commands ?? []
-        guard Set(commands.map(\.name)).count == commands.count, commands.count <= 64 else {
+        guard !commands.isEmpty, Set(commands.map(\.name)).count == commands.count, commands.count <= 64 else {
             throw ToolError(.invalidArguments, CoreLocalization.text("插件命令定义无效"))
         }
         for command in commands {

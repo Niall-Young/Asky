@@ -49,36 +49,14 @@ struct GeneratedFileCardTests {
         #expect(GeneratedFileCard.from(tool: "file_create", result: failed).isEmpty)
     }
 
-    @Test func extractsCardsFromPluginOutputs() {
-        let singleResult = ExecutionResult(
-            requestID: "p-1",
-            status: .completed,
-            output: [
-                "generatedFile": [
-                    "path": "/tmp/export.csv",
-                    "byteSize": 1024
-                ]
-            ]
-        )
-        let singleCards = GeneratedFileCard.from(tool: "plugin_demo__export", result: singleResult)
-        #expect(singleCards.count == 1)
-        #expect(singleCards[0].fileName == "export.csv")
-        #expect(singleCards[0].managed == false)
-
-        let multiResult = ExecutionResult(
-            requestID: "p-2",
-            status: .completed,
-            output: [
-                "generatedFiles": [
-                    ["path": "/tmp/a.pdf", "byteSize": 2048, "pageCount": 2],
-                    ["path": "/tmp/b.json", "byteSize": 256]
-                ]
-            ]
-        )
-        let multiCards = GeneratedFileCard.from(tool: "plugin_demo__batch", result: multiResult)
-        #expect(multiCards.count == 2)
-        #expect(multiCards[0].pageCount == 2)
-        #expect(multiCards[1].fileExtension == "json")
+    @Test func onlyFileCreateProducesNewChatCards() {
+        let result = ExecutionResult(requestID: "p-1", status: .completed, output: [
+            "path": "/tmp/export.csv",
+            "generatedFile": ["path": "/tmp/export.csv"],
+            "generatedFiles": [["path": "/tmp/export.csv"]]
+        ])
+        #expect(GeneratedFileCard.from(tool: "plugin_demo__export", result: result).isEmpty)
+        #expect(GeneratedFileCard.from(tool: "file_create", result: result).count == 1)
     }
 
     @Test func replyDisplayTextAndContextDetail() {

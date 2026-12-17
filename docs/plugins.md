@@ -1,6 +1,6 @@
 # Asky 插件开发与使用指南
 
-Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；官方与第三方插件使用同一套安装、更新、启停与执行机制。插件可以扩展**启动器功能命令**（无需配置 AI 模型）、**AI Agent 工具**，或同时提供两者。
+Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；官方与第三方插件使用同一套安装、更新、启停与执行机制。插件提供**启动器命令**或由 Asky 执行的**系统功能规则**，无需配置 AI 模型。
 
 > **安全边界**：API v1 / v2 插件属于用户主动安装的可信本机代码，运行在当前用户权限下，**不提供系统沙箱**；进程隔离用于生命周期管理与凭据隔离（模型 API Key 不会传入插件环境）。API v3 官方系统插件仅包含纯 JSON 规则，不含任何可执行文件。
 
@@ -24,7 +24,7 @@ Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；
 
 | API 版本 | 运行形式 | 适用场景 | 依赖要求 | 推荐程度 |
 | --- | --- | --- | --- | --- |
-| **API v2** | 原生可执行文件（Swift 等） | 第三方及官方 AI / 启动器功能插件 | 无（零 Node / 编译器依赖） | **推荐** |
+| **API v2** | 原生可执行文件（Swift 等） | 启动器功能插件 | 无（零 Node / 编译器依赖） | **推荐** |
 | **API v3** | 纯数据规则包（`rules.json`） | 官方系统功能模块（宿主原生渲染与执行） | 无（不含代码，无需代码签名） | 仅限官方系统插件 |
 | **API v1** | JavaScript / ESM 模块 | 旧版插件兼容 | 本机 Node.js 22+（缺省时仅该插件不可用） | 仅作兼容，新插件请用 v2 |
 
@@ -32,15 +32,15 @@ Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；
 
 ## 2. 官方插件列表
 
-在 **设置 › 插件** 中，官方插件会按「AI 插件」和「功能插件」直接列出（带有「官方」标签），用户可按需一键安装、更新、回退或卸载。官方身份由 Asky 内的精确仓库白名单判定，不信任插件自行声明。
+在 **设置 › 插件** 中，官方插件带有「官方」标签，用户可按需一键安装、更新、回退或卸载。官方身份由 Asky 内的精确仓库白名单判定，不信任插件自行声明。
 
-| 插件 | 分类 | API | 说明 | 仓库 |
-| --- | --- | --- | --- | --- |
-| **文本片段** | 功能插件 | v3 | 在启动器中搜索、创建和编辑动态模板，支持关键词展开和单条片段快捷键 | [Niall-Young/asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
-| **窗口管理** | 功能插件 | v3 | 37 项窗口分屏操作、默认别名与检索词、窗口菜单顺序及多窗口场景（Rooms） | [Niall-Young/asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
-| **系统动作** | 功能插件 | v3 | macOS 常用系统动作清单、检索词与默认别名 | [Niall-Young/asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
+| 插件 | API | 说明 | 仓库 |
+| --- | --- | --- | --- |
+| **文本片段** | v3 | 在启动器中搜索、创建和编辑动态模板，支持关键词展开和单条片段快捷键 | [Niall-Young/asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
+| **窗口管理** | v3 | 37 项窗口分屏操作、默认别名与检索词、窗口菜单顺序及多窗口场景（Rooms） | [Niall-Young/asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
+| **系统动作** | v3 | macOS 常用系统动作清单、检索词与默认别名 | [Niall-Young/asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
 
-> 原先的「飞书 / Lark」和「Orca」官方 AI 插件已移除。只是为了让 AI 调用某个本机 CLI，不需要再写插件：在 **设置 › AI 能力** 授权对应命令（如 `lark-cli`、`orca`），再配合本机已有的技能（`SKILL.md`）即可。插件适合需要启动器命令、专属界面或原生交互的场景。
+> 要让 AI 使用本机命令行工具，可在 **设置 › AI 能力** 中授权对应命令（如 `lark-cli`、`orca`），并按需添加本机技能目录。
 
 ### 插件快捷键冲突
 
@@ -97,7 +97,7 @@ Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；
 
 仓库内置两个可运行的 API v2 示例（应用不会自动安装示例）：
 
-- **[text-tools](../examples/plugins/text-tools/asky-plugin.json)**：纯启动器功能插件（URL 编解码、Base64、UUID），所有工具 `agentVisible: false`，含编译脚本 [build.sh](../examples/plugins/text-tools/build.sh) 与源码 [main.swift](../examples/plugins/text-tools/main.swift)。
+- **[text-tools](../examples/plugins/text-tools/asky-plugin.json)**：纯启动器功能插件（URL 编解码、Base64、UUID），含编译脚本 [build.sh](../examples/plugins/text-tools/build.sh) 与源码 [main.swift](../examples/plugins/text-tools/main.swift)。
 - **[native-echo](../examples/plugins/native-echo/asky-plugin.json)**：最小单文件回显插件，见 [main.swift](../examples/plugins/native-echo/main.swift)。
 
 ### 最小目录结构
@@ -106,7 +106,6 @@ Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；
 my-plugin/
 ├── asky-plugin.json     # 插件清单（必需）
 ├── my-plugin            # 编译好的 macOS 可执行文件（须保留 +x 权限位）
-├── SKILL.md             # 可选：给 AI Agent 的操作指导
 └── assets/icon.png      # 可选：自定义图标（推荐方形透明 PNG）
 ```
 
@@ -119,7 +118,7 @@ my-plugin/
    codesign --force --sign - my-plugin
    ```
 
-2. **本地安装调试**：打开 **设置 › 插件 › 添加 › 本地文件夹**，选择包含 `asky-plugin.json` 的目录并启用插件。
+2. **本地安装调试**：打开 **设置 › 插件 › 添加功能插件 › 本地文件夹**，选择包含 `asky-plugin.json` 的目录并启用插件。
 3. **热更新与排障**：修改代码并重新编译后，在插件更多菜单点击 **更新** 即可从原本地目录重新同步；运行期 `stderr` 诊断日志保存在插件安装目录的 `execution.log` 中（可在更多菜单点击「在访达中显示」快速定位）。
 
 ---
@@ -136,7 +135,6 @@ API v2 与 API v1 共用同一套清单结构。完整示例：
   "apiVersion": 2,
   "entry": "text-tools",
   "icon": "assets/icon.png",
-  "instructions": "SKILL.md",
   "configuration": [
     {
       "key": "cli_path",
@@ -150,7 +148,6 @@ API v2 与 API v1 共用同一套清单结构。完整示例：
     {
       "name": "transform",
       "description": "Encode and decode text",
-      "agentVisible": false,
       "effect": "read",
       "confirmation": "never",
       "timeoutSeconds": 20,
@@ -187,38 +184,36 @@ API v2 与 API v1 共用同一套清单结构。完整示例：
 | `version` | 是 | 非空语义化版本号 |
 | `apiVersion` | 是 | `2`（原生可执行）、`1`（旧版 JS）或 `3`（仅限官方系统插件） |
 | `entry` | 是 | 插件目录内的普通文件相对路径；API v2 必须具有可执行权限位 |
-| `instructions` | 否 | 注入给 AI Agent 的指导文档相对路径（如 `SKILL.md`），上限 **64 KiB**；已启用插件指导总体积较小时直接内联，超出内联预算时自动切换为精简目录并在调用前按需加载全文 |
 | `icon` | 否 | 插件目录内的相对图片路径（推荐透明背景方形 PNG），上限 **2 MiB**；缺失或不可读时回退到官方对应应用图标或内置默认图标 |
 | `configuration` | 否 | 设置页渲染的表单配置项数组，`key` 不可重复 |
 | `tools` | 是 | 工具定义数组（v1/v2 至少 1 项），`name` 不可重复 |
-| `commands` | 否 | 启动器命令入口数组，最多 **64 项**，`name` 不可重复 |
+| `commands` | v1/v2 必需 | 启动器命令入口数组，**1–64 项**，`name` 不可重复 |
 
-> **文件与体积限制**：清单文件 `asky-plugin.json` 上限 **128 KiB**；`entry`、`instructions`、`icon` 均不允许绝对路径、符号链接逃逸或目录外路径。
+> **文件与体积限制**：清单文件 `asky-plugin.json` 上限 **128 KiB**；`entry` 和 `icon` 均不允许绝对路径、符号链接逃逸或目录外路径。
 
 ### 配置字段（`configuration`）
 
 每项包含：`key`（同 `id` 命名规则）、`label`、`type`、可选 `required`、`defaultValue`、`options`。
 
 - `type` 支持：`text`、`path`、`boolean`、`enum`（为 `enum` 时 `options` 不能为空）。
-- 当任一 `required: true` 字段尚未配置或为空字符串时，宿主不会暴露该插件的 Agent 工具与启动器命令。
+- 当任一 `required: true` 字段尚未配置或为空字符串时，宿主不会暴露该插件的启动器命令。
 
 ### 工具定义（`tools`）
 
 | 字段 | 必需 | 说明 |
 | --- | --- | --- |
-| `name` | 是 | 插件内唯一工具名（同 `id` 命名规则）；向模型暴露为 `plugin_<id>__<tool>`，不覆盖内置工具，不向外部 MCP 暴露 |
+| `name` | 是 | 插件内唯一工具名（同 `id` 命名规则），仅供该插件的启动器命令调用 |
 | `description` | 是 | 工具描述 |
 | `inputSchema` | 是 | 顶层 `type` 必须为 `"object"` 的 JSON Schema |
 | `effect` | 是 | `"read"` 或 `"write"` |
 | `confirmation` | 是 | 见下表确认策略；`effect: "write"` 时**禁止**设为 `"never"` |
 | `timeoutSeconds` | 否 | 单次调用总超时，默认 `20` 秒，合法范围 `1–240` 秒 |
-| `agentVisible` | 否 | 默认 `true`；设为 `false` 时不向 Agent 暴露，仅供启动器 `commands` 调用（用于纯功能插件） |
 
 **确认策略（`confirmation`）**：
 - `never`：仅适用于 `read` 工具，直接执行。
 - `always`：每次调用均需用户确认。
 - `createDirectOtherwiseConfirm`：创建类直通（当前插件写工具统一按 `handoff` 分类，因此也会触发确认）。
-- `explicitDirectOtherwiseConfirm`：用户明确指令触发的任务可直接执行；AI 自行推断的写操作仍需用户确认。
+- `explicitDirectOtherwiseConfirm`：用户明确执行启动器命令时可直接运行，其他情况需要确认。
 
 **`inputSchema` 校验子集**：宿主在执行前统一校验参数，支持 `type`（`object`、`array`、`string`、`boolean`、`number`、`integer`、`null`）、`required`、`properties`、`additionalProperties`、`enum`、`minLength`、`maxLength` 与数组 `items`，不实现完整 JSON Schema 方言。
 
@@ -226,7 +221,9 @@ API v2 与 API v1 共用同一套清单结构。完整示例：
 
 ## 5. 启动器命令扩展（`commands`）
 
-启动器命令复用 `tools` 的执行引擎、权限与确认策略，但**无需配置 AI 模型、不启动对话**。如果插件只做启动器功能，将所有工具设为 `"agentVisible": false` 即可，也无需提供 `instructions`。
+每个启动器命令都要绑定一个 `tools` 中的工具，沿用该工具的权限与确认策略。AI 和外部 MCP 无法直接调用插件工具。
+
+旧版 v1/v2 插件声明的 `agentVisible` 和 `instructions` 不再生效。含启动器命令的插件保留原有命令。仅提供 AI 工具的插件无法安装，已有记录和文件保留在本机，不再列出或检查更新。
 
 ### 命令字段
 
@@ -354,7 +351,7 @@ Asky 支持直接从**公开 GitHub HTTPS 仓库根目录**安装与检查更新
 
 ### 设置页分类与生命周期
 
-- **分类规则**：在 **设置 › 插件** 中按「AI 插件」「功能插件」分 Tab 展示；提供可见 Agent 工具或 `instructions` 的归入 AI 类，声明 `commands` 的归入功能类，混合插件双显并共享配置与启停状态。顶部搜索框支持跨分类与拼音检索。
+- **搜索**：在 **设置 › 插件** 中按名称、命令或关键词搜索，支持拼音匹配。
 - **本地文件夹安装**：复制目录内容（自动忽略 `.git`、`.DS_Store`、`__MACOSX`）到应用数据目录的 `plugins/<id>/`，不修改也不在卸载时删除原目录。
 - **静默检查更新**：进入设置 › 插件页自动检查已安装 GitHub 插件的新版本 Release，也可手动点击「检查更新」。版本低于或等于当前版本时不会覆盖已有回退快照。
 - **原子切换与回退**：下载、校验（及 v1 依赖安装）全部在临时目录完成后再替换；更新前会等待当前调用与回读结束，成功后保留上一版本（`.previous`）支持一键回退。

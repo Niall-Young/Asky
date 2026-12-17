@@ -153,7 +153,6 @@
 "暂无快速链接" = "No hay enlaces rápidos";
 "暂无记录" = "Sin historial";
 "AI 扩展" = "Extensión de IA";
-"询问 %@" = "Preguntar a %@";
 "询问文本片段" = "Preguntar a Fragmentos";
 "询问书签与标签页" = "Preguntar a Marcadores y pestañas";
 "询问设置与计算换算" = "Preguntar a Ajustes y calculadora";
@@ -170,7 +169,6 @@
 "询问个人记忆" = "Preguntar a Memoria";
 "询问联网搜索" = "Preguntar a Búsqueda web";
 "询问信息" = "Preguntar a Mensajes";
-"询问插件" = "Preguntar a Complementos";
 "询问终端" = "Preguntar a Terminal";
 
 "搜索操作…" = "Buscar acciones…";

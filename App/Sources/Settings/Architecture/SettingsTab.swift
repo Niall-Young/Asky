@@ -220,7 +220,6 @@ enum SettingsDestination: Hashable {
     case extensionPath([SettingsExtensionRoute], highlightID: String? = nil)
     case commands(tab: CommandsAndAliasesTab, editCommandID: String? = nil, editQuicklinkID: UUID? = nil, highlightID: String? = nil)
     case dataAndMCP(DataAndMCPSection, route: DataAndMCPRoute? = nil, highlightID: String? = nil)
-    case plugin(PluginSettingsCategory, id: String)
     case agent(AgentSettingsDeepLink)
 }
 
