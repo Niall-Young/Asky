@@ -32,7 +32,7 @@ struct QuickActionsSettingsView: View {
                             .commandLinkMenu(app, .quickAction, item.id)
                     }
                     HStack {
-                        SettingsButton(L10n.text("添加快速操作", table: .quickActions), systemImage: "plus") {
+                        SettingsButton(L10n.text("添加快速操作", table: .quickActions), systemImage: "add-circle-dash") {
                             app.onEditQuickAction?(nil)
                         }
                     }

@@ -49,7 +49,7 @@ struct ModelSettingsView: View {
                     }
                     HStack(spacing: 12) {
                         Spacer(minLength: 12)
-                        SettingsButton(NSLocalizedString("添加 API 供应商", comment: ""), systemImage: "plus") {
+                        SettingsButton(NSLocalizedString("添加 API 供应商", comment: ""), systemImage: "add-circle-dash") {
                             editor = ModelProfileEditorTarget(profileID: nil)
                         }
                     }

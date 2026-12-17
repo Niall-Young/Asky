@@ -42,7 +42,7 @@ struct WindowManagementLauncherDomain: LauncherDomainHandler {
             return LauncherAction(title: L10n.text("恢复场景"), icon: "layout_4_line", shortcut: shortcut, kind: .result(action))
         }
         if result.target.kind == "window-room-capture" {
-            return LauncherAction(title: L10n.text("新建场景"), icon: "plus", shortcut: shortcut, kind: .result(action))
+            return LauncherAction(title: L10n.text("新建场景"), icon: "add-circle-dash", shortcut: shortcut, kind: .result(action))
         }
         return nil
     }

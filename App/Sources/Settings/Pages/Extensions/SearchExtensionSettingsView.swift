@@ -339,7 +339,7 @@ private struct SearchIgnorePatternsSubpage: View {
                             text: $draftPattern
                         )
                         .onSubmit { submitDraftPattern() }
-                        SettingsButton(NSLocalizedString("添加", comment: ""), systemImage: "plus") {
+                        SettingsButton(NSLocalizedString("添加", comment: ""), systemImage: "add-circle-dash") {
                             submitDraftPattern()
                         }
                         .disabled(trimmedDraft.isEmpty || choosing)

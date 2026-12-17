@@ -390,7 +390,7 @@ struct CommandsAndAliasesSettingsView: View {
                 if !isSearching {
                     HStack {
                         Spacer()
-                        SettingsButton(cmdLoc("添加快速链接"), systemImage: "plus") {
+                        SettingsButton(cmdLoc("添加快速链接"), systemImage: "add-circle-dash") {
                             quicklinkEditor = QuicklinkDraft()
                         }
                         .accessibilityIdentifier("add-quicklink-button")
@@ -442,7 +442,7 @@ struct CommandsAndAliasesSettingsView: View {
                 if !isSearching {
                     HStack {
                         Spacer()
-                        SettingsButton(loc("添加别名"), systemImage: "plus") {
+                        SettingsButton(loc("添加别名"), systemImage: "add-circle-dash") {
                             editor = AliasDraft(kind: kind.rawValue)
                         }
                     }
@@ -516,7 +516,7 @@ struct CommandsAndAliasesSettingsView: View {
                 if !isSearching {
                     HStack {
                         Spacer()
-                        SettingsButton(cmdLoc("添加应用快捷键"), systemImage: "plus") {
+                        SettingsButton(cmdLoc("添加应用快捷键"), systemImage: "add-circle-dash") {
                             appHotKeyEditor = AppHotKeyDraft()
                         }
                     }
