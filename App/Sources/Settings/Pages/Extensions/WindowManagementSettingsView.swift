@@ -29,11 +29,6 @@ struct WindowManagementSettingsView: View {
                     )
                     .accessibilityIdentifier("window-management-enabled")
 
-                    PanelShortcutRow(app: app, panel: .plugin(.windows))
-                        .disabled(!enabled)
-                        .opacity(enabled ? 1 : 0.5)
-
-                    GlobalShortcutRow(app: app, slot: .windowSearch)
                     if let state = accessibilityState, state != .authorized {
                         HStack(spacing: SettingsMetrics.rowSpacing) {
                             Text(L10n.text("需要辅助功能权限"))
@@ -52,8 +47,8 @@ struct WindowManagementSettingsView: View {
                     .opacity(enabled ? 1 : 0.5)
                 }
 
-                Section(NSLocalizedString("搜索指令", comment: "")) {
-                    LauncherSearchCommandRow(app: app, commandID: "windowManagement")
+                Section(L10n.text("指令与快捷键")) {
+                    PanelShortcutRow(app: app, panel: .plugin(.windows))
                         .disabled(!enabled)
                         .opacity(enabled ? 1 : 0.5)
                     LauncherSearchCommandRow(app: app, commandID: "windows")

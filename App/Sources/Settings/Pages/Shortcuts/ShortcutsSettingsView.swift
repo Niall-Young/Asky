@@ -1,3 +1,4 @@
+import Router
 import SwiftUI
 import Theme
 import ToolService
@@ -72,43 +73,23 @@ struct ShortcutsSettingsView: View {
         }
     }
 
-    private var globalSection: some View {
+    @ViewBuilder private var globalSection: some View {
         Section {
-            ForEach(GlobalHotKeySlot.allCases) { slot in
+            ForEach(GlobalHotKeySlot.allCases.filter { $0.commandID == nil }) { slot in
                 GlobalShortcutRow(app: app, slot: slot)
                     .settingsHighlightTarget("hotkey-global-\(slot.rawValue)", router: app.settingsRouter)
             }
+        }
 
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: SettingsMetrics.rowSpacing) {
-                    Text(NSLocalizedString("搜索应用菜单", comment: ""))
-                    Spacer(minLength: 12)
-                    HotKeyRecorder(
-                        label: app.preferences.menuSearchHotKey?.label ?? "",
-                        allowsPlainKey: false,
-                        allowsDoubleTapModifier: true,
-                        placeholder: NSLocalizedString("未设置", comment: ""),
-                        onClear: { coordinator.clearMenuSearchHotKey() },
-                        onRecordingChange: { app.onHotKeyRecordingChange?($0) },
-                        apply: { code, modifiers, label in
-                            coordinator.applyMenuSearchHotKey(code: code, modifiers: modifiers, label: label)
-                        }
-                    )
-                    .frame(width: SettingsMetrics.hotkeyRecorderWidth, height: SettingsMetrics.controlHeight)
-                    SettingsButton(L10n.text("清除"), minimumWidth: SettingsShortcutRow.actionWidth) {
-                        coordinator.clearMenuSearchHotKey()
-                    }
-                    .disabled(app.preferences.menuSearchHotKey == nil)
-                }
-                if !app.menuSearchHotKeyStatus.isEmpty,
-                   app.menuSearchHotKeyStatus != NSLocalizedString("已注册", comment: "") {
-                    Text(app.menuSearchHotKeyStatus)
-                        .font(.system(size: SettingsMetrics.errorTextSize))
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
+        Section(L10n.text("指令与快捷键")) {
+            ForEach(GlobalHotKeySlot.allCases.filter { $0.commandID != nil }) { slot in
+                if let id = slot.commandID {
+                    LauncherSearchCommandRow(app: app, commandID: id, linkURL: URL(string: "asky://" + id))
+                        .settingsHighlightTarget("hotkey-global-\(slot.rawValue)", router: app.settingsRouter)
                 }
             }
-            .commandLinkMenu(app, .command, "menuItems")
-            .settingsHighlightTarget("hotkey-global-menuSearch", router: app.settingsRouter)
+            LauncherSearchCommandRow(app: app, commandID: "menuItems")
+                .settingsHighlightTarget("hotkey-global-menuSearch", router: app.settingsRouter)
 
             ForEach(PanelCommand.calculations) { panel in
                 PanelShortcutRow(app: app, panel: panel)
@@ -176,75 +157,72 @@ struct GlobalShortcutRow: View {
     }
 
     private var linkHost: String {
-        switch slot {
-        case .launcher: "search"
-        case .windowSearch: "windows"
+        slot.commandID ?? (slot == .launcher ? "search" : "chat")
+    }
+}
+
+private extension GlobalHotKeySlot {
+    var commandID: String? {
+        switch self {
         case .clipboard: "clipboard"
-        case .agent: "chat"
+        case .windowSearch: "windows"
+        case .launcher, .agent: nil
         }
     }
 }
 
 struct PanelShortcutRow: View {
-    @Bindable var app: AppModel
-    let panel: PanelCommand
-    var showsCommand = false
-
-    var body: some View {
-        Group {
-            if showsCommand {
-                LauncherSearchCommandRow(app: app, commandID: panel.id, panel: panel)
-            } else {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: SettingsMetrics.rowSpacing) {
-                        Text(panel.localizedTitle)
-                        Spacer(minLength: 12)
-                        PanelRecorder(app: app, panel: panel)
-                        SettingsButton(L10n.text("清除"), minimumWidth: SettingsShortcutRow.actionWidth) {
-                            app.shortcutCoordinator.clearPanelHotKey(panel)
-                        }
-                        .disabled(panel.hotKey(in: app.preferences) == nil)
-                    }
-                    PanelShortcutStatus(app: app, panel: panel)
-                }
-                .commandLinkMenu(app, .command, panel.id)
-            }
-        }
-        .settingsHighlightTarget(panel.highlightID, router: app.settingsRouter)
-    }
-}
-
-private struct PanelShortcutStatus: View {
     let app: AppModel
     let panel: PanelCommand
 
     var body: some View {
-        let status = app.shortcutCoordinator.status(for: panel)
-        if !status.isEmpty, status != L10n.text("已注册") {
-            Text(status)
-                .font(.system(size: SettingsMetrics.errorTextSize))
-                .foregroundStyle(ThemeColor.kTextSubtlest)
-        }
+        LauncherSearchCommandRow(app: app, commandID: panel.id)
+            .settingsHighlightTarget(panel.highlightID, router: app.settingsRouter)
     }
 }
 
-private struct PanelRecorder: View {
-    let app: AppModel
-    let panel: PanelCommand
-    var inline = false
+/// A command can use a required global shortcut or an optional panel/menu shortcut.
+@MainActor
+private struct CommandShortcut {
+    let label: String
+    let status: String
+    let apply: (UInt32, UInt32, String) -> HotKeyApplyResult
+    let clear: (() -> Void)?
+    let menuItem: SettingsMoreMenuItem
 
-    var body: some View {
+    init?(app: AppModel, commandID: String) {
         let coordinator = app.shortcutCoordinator
-        HotKeyRecorder(
-            label: panel.hotKey(in: app.preferences)?.label ?? "",
-            allowsPlainKey: false,
-            allowsDoubleTapModifier: true,
-            inline: inline,
-            placeholder: L10n.text(inline ? "录制快捷键" : "未设置"),
-            onClear: { coordinator.clearPanelHotKey(panel) },
-            onRecordingChange: { app.onHotKeyRecordingChange?($0) },
-            apply: { coordinator.applyPanelHotKey(panel, code: $0, modifiers: $1, label: $2) }
-        )
+        if let slot = GlobalHotKeySlot.allCases.first(where: { $0.commandID == commandID }) {
+            label = slot.shortcut(in: app.preferences).label
+            status = coordinator.status(for: slot)
+            apply = { coordinator.applyGlobal(slot, code: $0, modifiers: $1, label: $2) }
+            clear = nil
+            menuItem = .action(L10n.text("恢复默认快捷键"), icon: "arrow.uturn.backward") {
+                switch coordinator.resetGlobal(slot) {
+                case .accepted: app.settingsToast.showSuccess(L10n.text("已恢复默认"))
+                case .rejected(let message): app.settingsToast.showError(message)
+                }
+            }
+            return
+        }
+
+        let clearShortcut: () -> Void
+        if commandID == "menuItems" {
+            label = app.preferences.menuSearchHotKey?.label ?? ""
+            status = app.menuSearchHotKeyStatus
+            apply = { coordinator.applyMenuSearchHotKey(code: $0, modifiers: $1, label: $2) }
+            clearShortcut = coordinator.clearMenuSearchHotKey
+        } else if let panel = PanelCommand.allCases.first(where: { $0.id == commandID }) {
+            label = panel.hotKey(in: app.preferences)?.label ?? ""
+            status = coordinator.status(for: panel)
+            apply = { coordinator.applyPanelHotKey(panel, code: $0, modifiers: $1, label: $2) }
+            clearShortcut = { coordinator.clearPanelHotKey(panel) }
+        } else {
+            return nil
+        }
+        clear = clearShortcut
+        menuItem = .action(L10n.text("清除快捷键", table: .windowManagement), icon: "xmark",
+                           disabled: label.isEmpty, clearShortcut)
     }
 }
 
@@ -253,7 +231,7 @@ struct LauncherSearchCommandRow: View {
     let commandID: String
     var titleKey: String? = nil
     var builtIn = false
-    var panel: PanelCommand? = nil
+    var linkURL: URL? = nil
     var focus: FocusState<String?>.Binding? = nil
     @FocusState private var localFocus: String?
     @FocusState private var menuFocused: Bool
@@ -276,20 +254,11 @@ struct LauncherSearchCommandRow: View {
         )
     }
 
-    private var recorder: PanelCommand? {
-        panel ?? PanelCommand.searches.first { $0.id == commandID }
-    }
-
-    private var menuItems: [SettingsMoreMenuItem] {
+    private func menuItems(for shortcut: CommandShortcut?) -> [SettingsMoreMenuItem] {
         var items: [SettingsMoreMenuItem] = [
             .action(L10n.text("恢复默认指令"), icon: "arrow.uturn.backward") { resetRequest += 1 }
         ]
-        if let recorder {
-            items.append(.action(L10n.text("清除快捷键", table: .windowManagement), icon: "xmark",
-                                 disabled: recorder.hotKey(in: app.preferences) == nil) {
-                app.shortcutCoordinator.clearPanelHotKey(recorder)
-            })
-        }
+        if let shortcut { items.append(shortcut.menuItem) }
         return items
     }
 
@@ -313,6 +282,7 @@ struct LauncherSearchCommandRow: View {
 
     var body: some View {
         @Bindable var router = app.settingsRouter
+        let shortcut = builtIn ? nil : CommandShortcut(app: app, commandID: commandID)
         let checkboxID = builtIn ? "command-enabled-" : "search-command-enabled-"
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
@@ -329,15 +299,24 @@ struct LauncherSearchCommandRow: View {
                     .help(displayTitle)
                     .padding(.leading, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                SettingsMoreMenu(items: menuItems)
+                SettingsMoreMenu(items: menuItems(for: shortcut))
                     .focused($menuFocused)
                     .accessibilityLabel(L10n.text("更多操作") + " " + displayTitle)
                     .help(L10n.text("更多操作"))
                     .opacity(hovered || menuFocused || (focus ?? $localFocus).wrappedValue == commandID ? 1 : 0)
                 keywordField.modifier(CommandFieldHover())
-                if let recorder {
-                    PanelRecorder(app: app, panel: recorder, inline: true)
-                        .modifier(CommandFieldHover())
+                if let shortcut {
+                    HotKeyRecorder(
+                        label: shortcut.label,
+                        allowsPlainKey: false,
+                        allowsDoubleTapModifier: true,
+                        inline: true,
+                        placeholder: L10n.text("录制快捷键"),
+                        onClear: shortcut.clear,
+                        onRecordingChange: { app.onHotKeyRecordingChange?($0) },
+                        apply: shortcut.apply
+                    )
+                    .modifier(CommandFieldHover())
                 } else {
                     Color.clear.frame(width: SettingsMetrics.commandShortcutWidth, height: 1)
                 }
@@ -351,12 +330,16 @@ struct LauncherSearchCommandRow: View {
                     .foregroundStyle(ThemeColor.kTextNegative)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let recorder { PanelShortcutStatus(app: app, panel: recorder) }
+            if let status = shortcut?.status, !status.isEmpty, status != L10n.text("已注册") {
+                Text(status)
+                    .font(.system(size: SettingsMetrics.errorTextSize))
+                    .foregroundStyle(ThemeColor.kTextSubtlest)
+            }
         }
         .environment(\.settingsInputStyle, .borderlessSolid)
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
-        .commandLinkMenu(app, .command, commandID)
+        .commandLinkMenu(app, url: linkURL ?? AskyCommandLink(.command, commandID).url)
         .settingsHighlightTarget(commandID == "clipboard" ? "clipboard-launcher-command" : "command-" + commandID,
                                  router: app.settingsRouter)
         .task(id: router.pendingCommandEditToken) {

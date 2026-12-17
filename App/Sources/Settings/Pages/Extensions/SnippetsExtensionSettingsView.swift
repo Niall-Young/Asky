@@ -48,9 +48,9 @@ struct SnippetsExtensionSettingsView: View {
                     Toggle(L10n.text("启用文本片段"), isOn: app.pluginBinding(.snippets))
                 }
                 if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Section(L10n.text("指令")) {
+                    Section(L10n.text("指令与快捷键")) {
                         ForEach(PanelCommand.snippetCommands) { panel in
-                            PanelShortcutRow(app: app, panel: panel, showsCommand: true)
+                            PanelShortcutRow(app: app, panel: panel)
                         }
                     }
                     .disabled(!enabled)

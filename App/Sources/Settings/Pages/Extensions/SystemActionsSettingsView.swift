@@ -58,10 +58,6 @@ struct SystemActionsSettingsView: View {
                     )
                     .accessibilityIdentifier("system-actions-enabled")
 
-                    PanelShortcutRow(app: app, panel: .plugin(.systemActions))
-                        .disabled(!enabled)
-                        .opacity(enabled ? 1 : 0.5)
-
                     if enabled, let state = accessibilityState, state != .authorized {
                         HStack(spacing: SettingsMetrics.rowSpacing) {
                             Text(L10n.text("部分开关需要辅助功能权限", table: .systemActions))
@@ -74,8 +70,8 @@ struct SystemActionsSettingsView: View {
                 }
 
                 if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Section(NSLocalizedString("搜索指令", comment: "")) {
-                        LauncherSearchCommandRow(app: app, commandID: "systemActions")
+                    Section(L10n.text("指令与快捷键")) {
+                        PanelShortcutRow(app: app, panel: .plugin(.systemActions))
                     }
                     .disabled(!enabled)
                     .opacity(enabled ? 1 : 0.5)

@@ -465,6 +465,7 @@
 
 "指令与快捷键" = "Commands and Shortcuts";
 "恢复默认指令" = "Restore Default Keyword";
+"恢复默认快捷键" = "Restore Default Shortcut";
 "搜索指令" = "Search Commands";
 "搜索链接" = "Search links";
 "指令不能为空或包含空格。" = "Commands cannot be empty or contain whitespace.";

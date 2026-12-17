@@ -15,7 +15,7 @@ struct SearchExtensionSettingsView: View {
             SettingsPageHeader(title: SettingsExtensionID.search.title)
         } content: {
             SettingsForm {
-                Section(NSLocalizedString("搜索指令", comment: "")) {
+                Section(L10n.text("指令与快捷键")) {
                     LauncherSearchCommandRow(app: app, commandID: "files")
                     Toggle(NSLocalizedString("在主搜索中显示文件结果", comment: ""), isOn: $app.preferences.showFilesInRootSearch)
                         .settingsHighlightTarget("search-root-files", router: app.settingsRouter)
@@ -88,7 +88,7 @@ struct CalculatorSettingsView: View {
             SettingsForm {
                 Section(L10n.text("指令与快捷键")) {
                     ForEach(PanelCommand.calculations) { panel in
-                        PanelShortcutRow(app: app, panel: panel, showsCommand: true)
+                        PanelShortcutRow(app: app, panel: panel)
                     }
                 }
 

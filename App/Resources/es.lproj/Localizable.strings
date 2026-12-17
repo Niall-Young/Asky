@@ -465,6 +465,7 @@
 
 "指令与快捷键" = "Comandos y atajos";
 "恢复默认指令" = "Restaurar palabra clave predeterminada";
+"恢复默认快捷键" = "Restaurar atajo predeterminado";
 "搜索指令" = "Buscar comandos";
 "搜索链接" = "Buscar enlaces";
 "指令不能为空或包含空格。" = "Los comandos no pueden estar vacíos ni contener espacios.";

@@ -140,7 +140,9 @@ brew install --cask niall-young/asky/asky
 
 > 在应用 `app`、文件搜索 `file`、快速链接 `ql` 和快捷指令 `sc` 的设置页，点击指令词可直接编辑，点击「录制快捷键」可绑定全局快捷键（默认留空）。行尾的勾选框控制指令词是否启用。将指针移到该行，点「更多操作」可恢复默认指令或清除快捷键。
 >
-> 有专属设置页的功能模块（剪贴板 `cb`、文本片段 `sn` / `snc` / `snm`、窗口管理 `wm` / `sw`、系统动作 `sa`）可在各自设置页修改触发指令与全局快捷键。其余通用搜索指令和网页指令分别在「设置 › 启动器」下的「搜索指令」和「内置指令」中修改，「终端」中修改终端前缀。在「文本片段」列表中可直接修改每个片段的展开关键词和快捷键。
+> 剪贴板历史 `cb`、文本片段 `sn` / `snc` / `snm`、窗口管理 `wm` / `sw` 和系统动作 `sa` 都可在各自设置页的同一行编辑指令词和全局快捷键。搜索应用菜单 `menu` 在「设置 › 启动器 › 搜索指令」中配置。「更多操作」可单独恢复默认指令，也可恢复剪贴板历史或搜索窗口的默认快捷键，或清除其他可选快捷键。
+
+> 其余通用搜索指令和网页指令分别在「设置 › 启动器」下的「搜索指令」和「内置指令」中修改，「终端」中修改终端前缀。在「文本片段」列表中可直接修改每个片段的展开关键词和快捷键。
 
 更多示例见[使用指南](https://asky.work/docs)。配置模型后，也可以按 `⌃⇧A` 直接问 Asky「怎么把浏览器和笔记窗口一起保存为场景？」
 
@@ -328,7 +330,9 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 
 > In Apps `app`, File Search `file`, Quicklinks `ql`, and Shortcuts `sc`, click the keyword to edit it or click Record shortcut to assign a global shortcut (unset by default). The checkbox on the right enables or disables the keyword. Hover over the row and open More Actions to restore the default keyword or clear the shortcut.
 >
-> Configure keywords and global shortcuts for Clipboard `cb`, Snippets `sn` / `snc` / `snm`, Window Management `wm` / `sw`, and System Actions `sa` on their respective settings pages. Edit remaining standalone search commands in Settings › Launcher › Search Commands, web commands in Built-in Commands, and the terminal prefix in Terminal. In Snippets, edit each snippet’s expansion keyword and keyboard shortcut directly in the list.
+> Edit the keyword and global shortcut in the same row on the settings page for Clipboard History `cb`, Snippets `sn` / `snc` / `snm`, Window Management `wm` / `sw`, or System Actions `sa`. Configure Search App Menus `menu` in Settings › Launcher › Search Commands. More Actions lets you reset the keyword separately, restore the default shortcut for Clipboard History or Search Windows, or clear an optional shortcut.
+
+> Edit remaining standalone search commands in Settings › Launcher › Search Commands, web commands in Built-in Commands, and the terminal prefix in Terminal. In Snippets, edit each snippet’s expansion keyword and keyboard shortcut directly in the list.
 
 See the [user guide (Chinese)](https://asky.work/docs) for examples. After configuring a model, press `⌃⇧A` and ask Asky “How do I save my browser and notes windows together as a window layout?”
 
