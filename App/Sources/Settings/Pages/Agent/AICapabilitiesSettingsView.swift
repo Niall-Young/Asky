@@ -194,10 +194,6 @@ struct AICapabilitiesSettingsView: View {
             }
         } header: {
             Text(NSLocalizedString("已发现的技能", comment: ""))
-        } footer: {
-            Text(NSLocalizedString("对话里只放技能名称和用途，AI 需要时才读取完整内容", comment: ""))
-                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                .foregroundStyle(ThemeColor.kTextSubtle)
         }
     }
 

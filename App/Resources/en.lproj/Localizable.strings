@@ -1259,4 +1259,3 @@
 "添加技能目录" = "Add skill folder";
 "没有发现技能" = "No skills found";
 "已发现的技能" = "Discovered Skills";
-"对话里只放技能名称和用途，AI 需要时才读取完整内容" = "Chats only include each skill’s name and purpose. AI reads the full skill when it needs it";

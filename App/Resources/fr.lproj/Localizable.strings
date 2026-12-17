@@ -1259,4 +1259,3 @@
 "添加技能目录" = "Ajouter un dossier de skills";
 "没有发现技能" = "Aucun skill trouvé";
 "已发现的技能" = "Skills détectés";
-"对话里只放技能名称和用途，AI 需要时才读取完整内容" = "Les conversations n’incluent que le nom et l’usage de chaque skill. L’IA lit le contenu complet si nécessaire";
