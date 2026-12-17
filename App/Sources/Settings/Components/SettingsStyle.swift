@@ -583,8 +583,7 @@ extension View {
     }
 }
 
-/// Custom pill switch matching the Settings redesign (48×28 pt track, 20 pt circular knob),
-/// adapting its off-track and brand-tinted on-track cleanly across light and dark appearances.
+/// Settings switch with a brand-tinted on-track and an appearance-aware off-track.
 struct SettingsSwitchToggleStyle: ToggleStyle {
     var showsLabel: Bool = true
     var usesBrandTint = true
@@ -645,11 +644,11 @@ private struct SettingsSwitchTrack: View {
     @Environment(\.controlSize) private var controlSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var trackWidth: CGFloat { controlSize == .small ? 40 : 48 }
-    private var trackHeight: CGFloat { controlSize == .small ? 24 : 28 }
-    private var knobSize: CGFloat { controlSize == .small ? 16 : 20 }
-    private var inset: CGFloat { 4 }
-    private var knobTravel: CGFloat { trackWidth - knobSize - inset * 2 }
+    private var trackWidth: CGFloat { controlSize == .small ? 34 : 40 }
+    private var trackHeight: CGFloat { controlSize == .small ? 20 : 24 }
+    private let inset: CGFloat = 3
+    private var knobSize: CGFloat { trackHeight - inset * 2 }
+    private var knobTravel: CGFloat { trackWidth - trackHeight }
     private var toggleAnimation: Animation? {
         reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.82)
     }
@@ -681,6 +680,8 @@ private struct SettingsSwitchTrack: View {
                 .animation(toggleAnimation, value: isOn)
         }
         .frame(width: trackWidth, height: trackHeight)
+        // Keep the original hit area and align the visible track with the row's trailing edge.
+        .frame(width: controlSize == .small ? 40 : 48, height: controlSize == .small ? 24 : 28, alignment: .trailing)
         .contentShape(Capsule())
     }
 }
