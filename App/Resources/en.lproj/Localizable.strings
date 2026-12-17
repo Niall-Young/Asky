@@ -1232,3 +1232,10 @@
 "调用已启用的 AI 扩展插件" = "Use enabled AI extension plugins";
 "终端命令参考" = "Terminal command reference";
 "移除能力标签" = "Remove capability tag";
+
+// File search ignore patterns & gitignore rules
+"忽略规则" = "Ignore Patterns";
+"遵循 .gitignore 与 .ignore" = "Respect .gitignore and .ignore";
+"输入忽略规则，如 *.tmp 或 **/cache/**" = "Add pattern, e.g. *.tmp or **/cache/**";
+"选择文件夹…" = "Choose Folder…";
+"支持目录名、路径及通配符（如 *.tmp、**/[Cc]ache/**）；开启上方开关后将自动排除仓库中 .gitignore、.ignore 与 .git/info/exclude 命中的文件" = "Supports folder names, paths, and globs (such as *.tmp or **/[Cc]ache/**). When enabled above, files excluded by .gitignore, .ignore, and .git/info/exclude are skipped automatically.";

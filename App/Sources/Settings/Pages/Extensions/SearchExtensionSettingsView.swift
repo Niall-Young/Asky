@@ -50,11 +50,13 @@ struct SearchExtensionSettingsView: View {
                         app.settingsRouter.extensionPath.append(.searchIncludedFolders)
                     }
                     SettingsNavigationRow(
-                        NSLocalizedString("排除的目录名", comment: ""),
+                        NSLocalizedString("忽略规则", comment: ""),
                         value: String(format: NSLocalizedString("%d 项", comment: ""), app.settings.excludedDirectories.count)
                     ) {
                         app.settingsRouter.extensionPath.append(.searchExcludedDirectories)
                     }
+                    Toggle(NSLocalizedString("遵循 .gitignore 与 .ignore", comment: ""), isOn: $app.settings.respectsGitignore)
+                        .settingsHighlightTarget("search-respect-gitignore", router: app.settingsRouter)
                 }
 
                 Section(NSLocalizedString("文件夹导航", comment: "")) {
@@ -222,11 +224,19 @@ struct SearchExtensionDescriptor: SettingsExtensionDescriptor {
             ),
             SettingsSearchItem(
                 id: "search-excluded",
-                title: L10n.text("排除的目录名"),
+                title: L10n.text("忽略规则"),
                 breadcrumb: crumb,
                 iconAsset: iconAsset,
-                keywords: ["排除", "目录", "exclude", "ignore"],
+                keywords: ["排除", "目录", "忽略", "通配符", "exclude", "ignore", "glob", "pattern"],
                 destination: .extensionPath([.module(.search), .searchExcludedDirectories])
+            ),
+            SettingsSearchItem(
+                id: "search-respect-gitignore",
+                title: L10n.text("遵循 .gitignore 与 .ignore"),
+                breadcrumb: crumb,
+                iconAsset: iconAsset,
+                keywords: ["gitignore", ".ignore", "忽略", "仓库", "git"],
+                destination: .extensionModule(.search, highlightID: "search-respect-gitignore")
             ),
             SettingsSearchItem(
                 id: "search-timezone",
@@ -278,15 +288,11 @@ struct SearchExtensionDescriptor: SettingsExtensionDescriptor {
                 await ToolService.chooseLauncherSearchFolder()?.path
             })
         case .searchExcludedDirectories:
-            return AnyView(SettingsEditableListSubpage(
-                title: L10n.text("排除的目录名"),
-                emptyText: L10n.text("暂无排除项"),
-                systemImage: nil,
+            return AnyView(SearchIgnorePatternsSubpage(
                 items: $app.settings.excludedDirectories,
+                respectsGitignore: $app.settings.respectsGitignore,
                 onBack: onBack
-            ) {
-                await ToolService.chooseSettingsExclusion(.directory)
-            })
+            ))
         default:
             return nil
         }
@@ -295,8 +301,132 @@ struct SearchExtensionDescriptor: SettingsExtensionDescriptor {
     func subpageTitle(for route: SettingsExtensionRoute) -> String? {
         switch route {
         case .searchIncludedFolders: return L10n.text("包含的文件夹")
-        case .searchExcludedDirectories: return L10n.text("排除的目录名")
+        case .searchExcludedDirectories: return L10n.text("忽略规则")
         default: return nil
         }
+    }
+}
+
+private struct SearchIgnorePatternsSubpage: View {
+    @Binding var items: [String]
+    @Binding var respectsGitignore: Bool
+    let onBack: () -> Void
+
+    @State private var draftPattern = ""
+    @State private var choosing = false
+    @State private var pendingRemoval: String?
+    @State private var confirmingRemoval = false
+    @Environment(SettingsToastModel.self) private var settingsToast: SettingsToastModel?
+
+    private var trimmedDraft: String {
+        draftPattern.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        let title = L10n.text("忽略规则")
+        SettingsPageScaffold {
+            SettingsSubpageHeader(title: title, onBack: onBack)
+        } content: {
+            SettingsForm {
+                Section {
+                    Toggle(NSLocalizedString("遵循 .gitignore 与 .ignore", comment: ""), isOn: $respectsGitignore)
+                    Text(NSLocalizedString("支持目录名、路径及通配符（如 *.tmp、**/[Cc]ache/**）；开启上方开关后将自动排除仓库中 .gitignore、.ignore 与 .git/info/exclude 命中的文件", comment: ""))
+                        .font(.system(size: 12))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Section {
+                    HStack(spacing: 10) {
+                        SettingsInputField(
+                            NSLocalizedString("输入忽略规则，如 *.tmp 或 **/cache/**", comment: ""),
+                            text: $draftPattern
+                        )
+                        .onSubmit { submitDraftPattern() }
+                        SettingsButton(NSLocalizedString("添加", comment: ""), systemImage: "plus") {
+                            submitDraftPattern()
+                        }
+                        .disabled(trimmedDraft.isEmpty || choosing)
+                    }
+
+                    if items.isEmpty {
+                        Text(L10n.text("暂无排除项"))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .disabled(choosing)
+                    } else {
+                        ForEach(Array(items.enumerated()), id: \.offset) { _, item in
+                            HStack(spacing: 12) {
+                                Text(item)
+                                    .fileNameLineLimit(1)
+                                    .help(item)
+                                    .textSelection(.enabled)
+                                Spacer(minLength: 12)
+                                SettingsIconButton(systemImage: "trash") {
+                                    pendingRemoval = item
+                                    confirmingRemoval = true
+                                }
+                                .help(NSLocalizedString("删除", comment: ""))
+                                .accessibilityLabel(NSLocalizedString("删除", comment: "") + " " + item)
+                            }
+                            .disabled(choosing)
+                        }
+                    }
+                } header: {
+                    SettingsListHeader(title: title) {
+                        HStack(spacing: 8) {
+                            if items != AppSettings.defaultExcludedDirectories {
+                                SettingsButton(NSLocalizedString("恢复默认", comment: "")) {
+                                    items = AppSettings.defaultExcludedDirectories
+                                    settingsToast?.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
+                                }
+                                .disabled(choosing)
+                            }
+                            SettingsButton(NSLocalizedString("选择文件夹…", comment: ""), systemImage: "folder") {
+                                pickFolder()
+                            }
+                            .disabled(choosing)
+                        }
+                    }
+                }
+            }
+        }
+        .appDialog(NSLocalizedString("删除这一项？", comment: ""), isPresented: $confirmingRemoval,
+                   message: pendingRemoval ?? "",
+                   buttons: [NSLocalizedString("删除", comment: ""), NSLocalizedString("取消", comment: "")],
+                   destructive: true) { response in
+            if response == 0, let item = pendingRemoval {
+                items.removeAll { $0 == item }
+                settingsToast?.showSuccess(NSLocalizedString("已删除", comment: ""))
+            }
+            pendingRemoval = nil
+        }
+    }
+
+    private func submitDraftPattern() {
+        let candidate = trimmedDraft
+        guard !candidate.isEmpty else { return }
+        if appendItem(candidate) {
+            draftPattern = ""
+        }
+    }
+
+    private func pickFolder() {
+        choosing = true
+        Task { @MainActor in
+            defer { choosing = false }
+            guard let rawPath = await ToolService.chooseLauncherSearchFolder()?.path else { return }
+            let abbreviated = (rawPath as NSString).abbreviatingWithTildeInPath
+            _ = appendItem(abbreviated)
+        }
+    }
+
+    @discardableResult
+    private func appendItem(_ value: String) -> Bool {
+        if items.contains(value) {
+            settingsToast?.show(NSLocalizedString("该项已存在", comment: ""), kind: .warning)
+            return false
+        }
+        items.append(value)
+        return true
     }
 }

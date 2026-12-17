@@ -177,4 +177,122 @@ import Testing
         }
         #expect(index.searchCached("InstantFeature", limit: 5)?.isEmpty == true)
     }
+
+    @Test func globPatternsExcludeTempFilesCachesAndMultiSegmentWorktrees() {
+        let patterns = [
+            "*.tmp", "*.temp",
+            "**/tmp/**", "**/temp/**",
+            "**/[Cc]ache/**", "**/[Cc]aches/**",
+            "**/conductor/workspaces/**"
+        ]
+        let exclusions = LauncherFileExclusions(patterns, homeDirectoryPath: "/Users/test")
+
+        #expect(exclusions.contains("/Users/test/docs/draft-orca.tmp", isDirectory: false))
+        #expect(exclusions.contains("/Users/test/docs/draft-orca.temp", isDirectory: false))
+        #expect(exclusions.contains("/Users/test/project/Cache/orca.png", isDirectory: false))
+        #expect(exclusions.contains("/Users/test/project/cache", isDirectory: true))
+        #expect(exclusions.contains("/Users/test/project/Caches/index.db", isDirectory: false))
+        #expect(exclusions.contains("/Users/test/project/tmp/scratch.md", isDirectory: false))
+        #expect(!exclusions.contains("/Users/test/project/tmp", isDirectory: false))
+        #expect(exclusions.contains("/Users/test/conductor/workspaces/repo-a/orca.swift", isDirectory: false))
+        #expect(exclusions.contains("/Users/test/conductor/workspaces", isDirectory: true))
+        #expect(!exclusions.contains("/Users/test/conductor/README.md", isDirectory: false))
+        #expect(!exclusions.contains("/Users/test/orca/Asky/README.md", isDirectory: false))
+
+        let tildeExclusions = LauncherFileExclusions(["~/Downloads/*.tmp", "~/Projects/secret-dir"], homeDirectoryPath: "/Users/test")
+        #expect(tildeExclusions.contains("/Users/test/Downloads/installer.tmp", isDirectory: false))
+        #expect(!tildeExclusions.contains("/Users/test/Documents/installer.tmp", isDirectory: false))
+        #expect(tildeExclusions.contains("/Users/test/Projects/secret-dir/note.md", isDirectory: false))
+    }
+
+    @Test func localFileIndexRespectsGitignoreDotIgnoreNegationAndToggle() async throws {
+        let workspace = FileManager.default.temporaryDirectory.appending(path: "asky-gitignore-\(UUID().uuidString)")
+        let scopeDir = workspace.appending(path: "Scope", directoryHint: .isDirectory)
+        let cacheDir = workspace.appending(path: "Cache", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: workspace) }
+
+        // 1. Git repository with `.git/info/exclude`, `.gitignore` (anchored, unanchored, negation), and nested `.gitignore`.
+        let repo = scopeDir.appending(path: "Repo", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: repo.appending(path: ".git/info"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: repo.appending(path: "artifacts"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: repo.appending(path: "logs"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: repo.appending(path: "src/sub"), withIntermediateDirectories: true)
+
+        try Data("local_secret.txt\n".utf8).write(to: repo.appending(path: ".git/info/exclude"))
+        let rootGitignore = """
+        # Build outputs and generated sources
+        /artifacts/
+        *.generated.swift
+        logs/**
+        !logs/keep_audit.log
+        """
+        try Data(rootGitignore.utf8).write(to: repo.appending(path: ".gitignore"))
+        try Data("draft_only.md\n".utf8).write(to: repo.appending(path: "src/sub/.gitignore"))
+
+        try Data("ok".utf8).write(to: repo.appending(path: "src/RealFeature.swift"))
+        try Data("gen".utf8).write(to: repo.appending(path: "src/Mock.generated.swift"))
+        try Data("art".utf8).write(to: repo.appending(path: "artifacts/BundleOut.bin"))
+        try Data("drop".utf8).write(to: repo.appending(path: "logs/debug_drop.log"))
+        try Data("keep".utf8).write(to: repo.appending(path: "logs/keep_audit.log"))
+        try Data("sec".utf8).write(to: repo.appending(path: "local_secret.txt"))
+        try Data("sub".utf8).write(to: repo.appending(path: "src/sub/draft_only.md"))
+
+        // 2. Non-git folder: stray `.gitignore` must NOT hide user files, while `.ignore` always applies.
+        let plainDir = scopeDir.appending(path: "PlainNotes", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: plainDir, withIntermediateDirectories: true)
+        try Data("*.md\n".utf8).write(to: plainDir.appending(path: ".gitignore"))
+        try Data("ignored_by_dotignore.txt\n".utf8).write(to: plainDir.appending(path: ".ignore"))
+        try Data("note".utf8).write(to: plainDir.appending(path: "KeptOutsideGit.md"))
+        try Data("skip".utf8).write(to: plainDir.appending(path: "ignored_by_dotignore.txt"))
+
+        // 3. Git worktree (`.git` is a regular file rather than a directory) also activates `.gitignore`.
+        let worktree = scopeDir.appending(path: "WorktreeRepo", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: worktree, withIntermediateDirectories: true)
+        try Data("gitdir: /tmp/fake-gitdir\n".utf8).write(to: worktree.appending(path: ".git"))
+        try Data("worktree_build_out.txt\n".utf8).write(to: worktree.appending(path: ".gitignore"))
+        try Data("wt-skip".utf8).write(to: worktree.appending(path: "worktree_build_out.txt"))
+        try Data("wt-keep".utf8).write(to: worktree.appending(path: "WorktreeMain.swift"))
+
+        let index = LocalFileIndex(cacheDirectory: cacheDir)
+        index.configure(
+            scopes: [scopeDir],
+            excluded: ["*.tmp", "**/[Cc]ache/**"],
+            allowProtectedFolders: true,
+            respectGitignore: true
+        )
+        for _ in 0..<80 where !index.hasReadySnapshot {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(index.hasReadySnapshot)
+
+        #expect(index.searchCached("RealFeature", limit: 5)?.map(\.title) == ["RealFeature.swift"])
+        #expect(index.searchCached("keep_audit", limit: 5)?.map(\.title) == ["keep_audit.log"])
+        #expect(index.searchCached("KeptOutsideGit", limit: 5)?.map(\.title) == ["KeptOutsideGit.md"])
+        #expect(index.searchCached("WorktreeMain", limit: 5)?.map(\.title) == ["WorktreeMain.swift"])
+
+        #expect(index.searchCached("Mock.generated", limit: 5)?.isEmpty == true)
+        #expect(index.searchCached("BundleOut", limit: 5)?.isEmpty == true)
+        #expect(index.searchCached("debug_drop", limit: 5)?.isEmpty == true)
+        #expect(index.searchCached("local_secret", limit: 5)?.isEmpty == true)
+        #expect(index.searchCached("draft_only", limit: 5)?.isEmpty == true)
+        #expect(index.searchCached("ignored_by_dotignore", limit: 5)?.isEmpty == true)
+        #expect(index.searchCached("worktree_build_out", limit: 5)?.isEmpty == true)
+
+        // Turning off `respectGitignore` rebuilds and exposes previously gitignored files.
+        index.configure(
+            scopes: [scopeDir],
+            excluded: ["*.tmp", "**/[Cc]ache/**"],
+            allowProtectedFolders: true,
+            respectGitignore: false
+        )
+        for _ in 0..<80 {
+            if index.searchCached("Mock.generated", limit: 5)?.first?.title == "Mock.generated.swift" {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(index.searchCached("Mock.generated", limit: 5)?.map(\.title) == ["Mock.generated.swift"])
+        #expect(index.searchCached("BundleOut", limit: 5)?.map(\.title) == ["BundleOut.bin"])
+        #expect(index.searchCached("ignored_by_dotignore", limit: 5)?.map(\.title) == ["ignored_by_dotignore.txt"])
+    }
 }

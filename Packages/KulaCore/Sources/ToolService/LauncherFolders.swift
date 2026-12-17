@@ -13,6 +13,7 @@ extension ToolService {
     /// Empty input browses immediate children. Spotlight adds indexed descendants for a name search.
     /// Directory reads run off the UI thread; no private index or document-content scan is created.
     public static func searchLauncherFolder(_ folder: URL, query: String, excluded: [String],
+                                            respectGitignore: Bool = true,
                                             limit: Int = 40, type: LauncherFileType = .all) async throws -> [SearchResult] {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let children = try await Task.detached(priority: .userInitiated) {
@@ -35,9 +36,11 @@ extension ToolService {
         var seen = Set<String>()
         return urls.filter { url in
             let path = url.standardizedFileURL.path
+            let isDir = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? nil
             return path.hasPrefix(root == "/" ? "/" : root + "/") &&
                 !path.dropFirst(root.count).split(separator: "/").contains(where: { $0.hasPrefix(".") }) &&
-                !exclusions.contains(path) &&
+                !exclusions.contains(path, isDirectory: isDir) &&
+                (!respectGitignore || !GitignoreStack.isPathIgnored(path, boundaryRoot: root, isDirectory: isDir)) &&
                 seen.insert(path).inserted
         }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
             .prefix(max(0, limit)).map { url in

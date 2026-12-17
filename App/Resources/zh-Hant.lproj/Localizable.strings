@@ -1233,3 +1233,10 @@
 "调用已启用的 AI 扩展插件" = "呼叫已啟用的 AI 擴充外掛";
 "终端命令参考" = "終端機指令參考";
 "移除能力标签" = "移除能力標籤";
+
+// File search ignore patterns & gitignore rules
+"忽略规则" = "忽略規則";
+"遵循 .gitignore 与 .ignore" = "遵循 .gitignore 與 .ignore";
+"输入忽略规则，如 *.tmp 或 **/cache/**" = "輸入忽略規則，如 *.tmp 或 **/cache/**";
+"选择文件夹…" = "選擇資料夾…";
+"支持目录名、路径及通配符（如 *.tmp、**/[Cc]ache/**）；开启上方开关后将自动排除仓库中 .gitignore、.ignore 与 .git/info/exclude 命中的文件" = "支援目錄名稱、路徑及萬用字元（如 *.tmp、**/[Cc]ache/**）；開啟上方開關後將自動排除儲存庫中 .gitignore、.ignore 與 .git/info/exclude 命中的檔案";

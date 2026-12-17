@@ -13,6 +13,7 @@ struct BackupAppSettings: Codable, Equatable, Sendable {
     var enabledSources: Set<DataSourceID>
     var fileScopes: [String]
     var excludedDirectories: [String]
+    var respectGitignore: Bool?
     var notesFolders: [NotesFolder]
     var clipboardEnabled: Bool
     var conversationRetentionDays: Int?
@@ -38,6 +39,7 @@ struct BackupAppSettings: Codable, Equatable, Sendable {
         enabledSources = settings.enabledSources
         fileScopes = settings.fileScopes
         excludedDirectories = settings.excludedDirectories
+        respectGitignore = settings.respectGitignore
         notesFolders = settings.notesFolders
         clipboardEnabled = settings.clipboardEnabled
         conversationRetentionDays = settings.conversationRetentionDays
@@ -66,6 +68,7 @@ struct BackupAppSettings: Codable, Equatable, Sendable {
         enabledSources = try c.decodeIfPresent(Set<DataSourceID>.self, forKey: .enabledSources) ?? d.enabledSources
         fileScopes = try c.decodeIfPresent([String].self, forKey: .fileScopes) ?? d.fileScopes
         excludedDirectories = try c.decodeIfPresent([String].self, forKey: .excludedDirectories) ?? d.excludedDirectories
+        respectGitignore = try c.decodeIfPresent(Bool.self, forKey: .respectGitignore)
         notesFolders = try c.decodeIfPresent([NotesFolder].self, forKey: .notesFolders) ?? d.notesFolders
         clipboardEnabled = try c.decodeIfPresent(Bool.self, forKey: .clipboardEnabled) ?? d.clipboardEnabled
         conversationRetentionDays = try c.decodeIfPresent(Int.self, forKey: .conversationRetentionDays)
@@ -93,6 +96,7 @@ struct BackupAppSettings: Codable, Equatable, Sendable {
         result.enabledSources = enabledSources
         result.fileScopes = fileScopes
         result.excludedDirectories = excludedDirectories
+        result.respectGitignore = respectGitignore
         result.notesFolders = notesFolders
         result.chromeBookmarkFolderAccess = localBookmarkAccess
         result.clipboardEnabled = clipboardEnabled
@@ -238,7 +242,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .calculator: ["calculatorHistoryRetentionDays"]
         case .clipboard: ["clipboardEnabled", "clipboardRetentionHours", "clipboardExcludedApps"]
-        case .search: ["fileScopes", "excludedDirectories"]
+        case .search: ["fileScopes", "excludedDirectories", "respectGitignore"]
         case .terminal: ["terminalApplicationID", "terminalWorkingDirectory", "terminalKeyword"]
         case .sources: ["enabledSources", "notesFolders", "webSearchEnabled", "advisorReadsMessages", "messagesLookbackDays"]
         case .agent: ["conversationRetentionDays", "memoryExtractionPaused", "backgroundAI", "proactiveReminders",

@@ -40,6 +40,7 @@ extension ToolService {
         query: String,
         scopes: [URL],
         excluded: [String],
+        respectGitignore: Bool = true,
         limit: Int = 8,
         timeout: Duration = .milliseconds(450),
         type: LauncherFileType = .all,
@@ -57,7 +58,8 @@ extension ToolService {
         )
         guard !Task.isCancelled else { return [] }
         let prefixResults = await Task.detached(priority: .userInitiated) {
-            LauncherFileRanking.results(paths: prefixPaths, query: text, excluded: excluded, limit: limit)
+            LauncherFileRanking.results(paths: prefixPaths, query: text, excluded: excluded,
+                                        respectGitignore: respectGitignore, limit: limit)
         }.value
         guard !Task.isCancelled else { return [] }
         // Every prefix hit scores >= 0.9, outranking any non-prefix substring hit (<= 0.8).
@@ -84,14 +86,16 @@ extension ToolService {
         }
         let combined = prefixPaths + containsPaths
         return await Task.detached(priority: .userInitiated) {
-            LauncherFileRanking.results(paths: combined, query: text, excluded: excluded, limit: limit)
+            LauncherFileRanking.results(paths: combined, query: text, excluded: excluded,
+                                        respectGitignore: respectGitignore, limit: limit)
         }.value
     }
 }
 
 /// Pure snapshot processing; paths arrive newest first, which breaks equal-name-score ties.
 enum LauncherFileRanking {
-    static func results(paths: [String], query: String, excluded: [String], limit: Int) -> [SearchResult] {
+    static func results(paths: [String], query: String, excluded: [String],
+                        respectGitignore: Bool = true, limit: Int) -> [SearchResult] {
         guard limit > 0 else { return [] }
         let normalize: (String) -> String = {
             $0.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
@@ -127,6 +131,7 @@ enum LauncherFileRanking {
                 words.contains(where: { $0.hasPrefix(text) }) ? 0.8 : 0.6
             // Keep only the best bounded batch while considering every gathered match.
             if best.count == limit, let lowest = best.last?.score, score <= lowest { continue }
+            if respectGitignore && GitignoreStack.isPathIgnored(trimmedPath) { continue }
             let index = best.firstIndex(where: { $0.score < score }) ?? best.endIndex
             if index < limit {
                 best.insert((path, fileName, score), at: index)
@@ -140,24 +145,6 @@ enum LauncherFileRanking {
                                 subtitle: (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath,
                                 actions: [.open, .revealInFinder], score: entry.score)
         }
-    }
-}
-
-struct LauncherFileExclusions {
-    let absoluteExclusions: [String]
-    let excludedNames: Set<Substring>
-
-    init(_ excluded: [String]) {
-        absoluteExclusions = excluded.filter { $0.hasPrefix("/") || $0.hasPrefix("~") }
-            .map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath).standardizedFileURL.path }
-        excludedNames = Set(excluded.filter { !$0.contains("/") && !$0.hasPrefix("~") }.map { $0[...] })
-    }
-
-    func contains(_ path: String) -> Bool {
-        if !excludedNames.isEmpty && path.split(separator: "/").contains(where: { excludedNames.contains($0) }) {
-            return true
-        }
-        return absoluteExclusions.contains { $0 == "/" || path == $0 || path.hasPrefix($0 + "/") }
     }
 }
 

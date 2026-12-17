@@ -53,19 +53,21 @@ struct LocalFileCrawlPolicy: Sendable, Equatable {
     ]
 
     let roots: [String]
-    let excludedNames: Set<String>
-    let excludedPrefixes: [String]
+    let exclusions: LauncherFileExclusions
     let allowProtectedFolders: Bool
+    let respectGitignore: Bool
     let coversAllConfiguredScopes: Bool
     let homePath: String
     let protectedPaths: Set<String>
     let configFingerprint: UInt64
 
     init(scopes: [URL], excluded: [String], allowProtectedFolders: Bool,
+         respectGitignore: Bool = true,
          homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) {
         let resolvedHome = Self.canonicalPath(homeDirectory.path) ?? homeDirectory.standardizedFileURL.path
         self.homePath = resolvedHome
         self.allowProtectedFolders = allowProtectedFolders
+        self.respectGitignore = respectGitignore
 
         var protected = Set<String>()
         if !allowProtectedFolders {
@@ -79,25 +81,17 @@ struct LocalFileCrawlPolicy: Sendable, Equatable {
         }
         self.protectedPaths = protected
 
-        let parsedExclusions = LauncherFileExclusions(excluded)
-        var names = Set(parsedExclusions.excludedNames.map(String.init))
-        names.insert("Library")
-        names.insert(".Trash")
-        self.excludedNames = names
-
-        var prefixes = parsedExclusions.absoluteExclusions
-        for raw in prefixes {
-            if let real = Self.canonicalPath(raw), !prefixes.contains(real) {
-                prefixes.append(real)
-            }
-        }
-        self.excludedPrefixes = prefixes.sorted()
+        var effectiveExcluded = excluded
+        effectiveExcluded.append("Library")
+        effectiveExcluded.append(".Trash")
+        let compiledExclusions = LauncherFileExclusions(effectiveExcluded, homeDirectoryPath: resolvedHome)
+        self.exclusions = compiledExclusions
 
         var candidateRoots: [String] = []
         var seenRoots = Set<String>()
         for url in scopes {
             guard let real = Self.canonicalPath(url.path) else { continue }
-            guard !Self.isPathExcluded(real, names: names, prefixes: prefixes, protectedPaths: protected) else {
+            guard !Self.isPathExcluded(real, exclusions: compiledExclusions, protectedPaths: protected, isDirectory: true) else {
                 continue
             }
             if seenRoots.insert(real).inserted {
@@ -117,9 +111,9 @@ struct LocalFileCrawlPolicy: Sendable, Equatable {
 
         self.configFingerprint = Self.computeFingerprint(
             roots: self.roots,
-            excludedNames: names.sorted(),
-            excludedPrefixes: self.excludedPrefixes,
-            allowProtectedFolders: allowProtectedFolders
+            patterns: compiledExclusions.normalizedPatterns,
+            allowProtectedFolders: allowProtectedFolders,
+            respectGitignore: respectGitignore
         )
     }
 
@@ -141,19 +135,19 @@ struct LocalFileCrawlPolicy: Sendable, Equatable {
 
     func shouldExclude(name: String, fullPath: String, isDirectory: Bool) -> Bool {
         if name.isEmpty || name.hasPrefix(".") { return true }
-        if excludedNames.contains(name) { return true }
         if isDirectory && protectedPaths.contains(fullPath) { return true }
-        return excludedPrefixes.contains { $0 == "/" || fullPath == $0 || fullPath.hasPrefix($0 + "/") }
+        return exclusions.shouldExcludeChild(name: name, fullPath: fullPath, isDirectory: isDirectory)
     }
 
     func isPathAllowed(_ fullPath: String) -> Bool {
-        guard containsInScope(fullPath) else { return false }
-        return !Self.isPathExcluded(
-            fullPath,
-            names: excludedNames,
-            prefixes: excludedPrefixes,
-            protectedPaths: protectedPaths
-        )
+        guard let root = roots.first(where: { Self.isAncestor($0, of: fullPath) }) else { return false }
+        if Self.isPathExcluded(fullPath, exclusions: exclusions, protectedPaths: protectedPaths) {
+            return false
+        }
+        if respectGitignore && GitignoreStack.isPathIgnored(fullPath, boundaryRoot: root) {
+            return false
+        }
+        return true
     }
 
     static func isPackageName(_ name: String) -> Bool {
@@ -172,22 +166,22 @@ struct LocalFileCrawlPolicy: Sendable, Equatable {
 
     private static func isPathExcluded(
         _ path: String,
-        names: Set<String>,
-        prefixes: [String],
-        protectedPaths: Set<String>
+        exclusions: LauncherFileExclusions,
+        protectedPaths: Set<String>,
+        isDirectory: Bool? = nil
     ) -> Bool {
         if protectedPaths.contains(where: { isAncestor($0, of: path) }) { return true }
         for segment in path.split(separator: "/") {
-            if segment.hasPrefix(".") || names.contains(String(segment)) { return true }
+            if segment.hasPrefix(".") { return true }
         }
-        return prefixes.contains { $0 == "/" || isAncestor($0, of: path) }
+        return exclusions.contains(path, isDirectory: isDirectory)
     }
 
     private static func computeFingerprint(
         roots: [String],
-        excludedNames: [String],
-        excludedPrefixes: [String],
-        allowProtectedFolders: Bool
+        patterns: [String],
+        allowProtectedFolders: Bool,
+        respectGitignore: Bool
     ) -> UInt64 {
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325
         func mix(_ text: String) {
@@ -198,10 +192,11 @@ struct LocalFileCrawlPolicy: Sendable, Equatable {
             hash ^= 0xff
             hash &*= 0x0100_0000_01b3
         }
+        mix("v2")
         mix(allowProtectedFolders ? "fda:1" : "fda:0")
+        mix(respectGitignore ? "gi:1" : "gi:0")
         for r in roots { mix("r:" + r) }
-        for n in excludedNames { mix("n:" + n) }
-        for p in excludedPrefixes { mix("p:" + p) }
+        for p in patterns { mix("p:" + p) }
         return hash
     }
 }
@@ -251,6 +246,20 @@ enum LocalFileCrawler {
         policy: LocalFileCrawlPolicy,
         scratchBuffer: UnsafeMutableRawBufferPointer? = nil
     ) -> [DiskChild]? {
+        listImmediateChildrenWithIgnoreStack(
+            of: directoryPath,
+            policy: policy,
+            parentIgnoreStack: nil,
+            scratchBuffer: scratchBuffer
+        )?.children
+    }
+
+    static func listImmediateChildrenWithIgnoreStack(
+        of directoryPath: String,
+        policy: LocalFileCrawlPolicy,
+        parentIgnoreStack: GitignoreStack?,
+        scratchBuffer: UnsafeMutableRawBufferPointer? = nil
+    ) -> (children: [DiskChild], ignoreStack: GitignoreStack)? {
         let owned = scratchBuffer == nil
         let buffer = scratchBuffer ?? UnsafeMutableRawBufferPointer.allocate(byteCount: 64 * 1024, alignment: 8)
         defer { if owned { buffer.deallocate() } }
@@ -262,6 +271,11 @@ enum LocalFileCrawler {
 
             var req = attrRequest
             var children: [DiskChild] = []
+            var hasGitDir = false
+            var hasGitFile = false
+            var hasGitignore = false
+            var hasIgnore = false
+
             while true {
                 let count = getattrlistbulk(fd, &req, buffer.baseAddress!, buffer.count, 0)
                 if count < 0, errno == EINTR { continue }
@@ -293,14 +307,26 @@ enum LocalFileCrawler {
                     field += MemoryLayout<attrreference_t>.size
                     guard nameByteLen > 0, namePtr + nameByteLen <= cursor + recordLen else { continue }
 
-                    // Fast leading-dot check before allocating a Swift String.
-                    if namePtr.load(as: UInt8.self) == 0x2E { continue }
-
                     var objType: UInt32 = 0
                     if (returned.commonattr & attrgroup_t(truncatingIfNeeded: ATTR_CMN_OBJTYPE)) != 0 {
                         objType = field.loadUnaligned(as: UInt32.self)
                         field += MemoryLayout<UInt32>.size
                     }
+
+                    // Fast leading-dot check before allocating a Swift String, recording `.git`, `.gitignore`, and `.ignore` in-flight.
+                    if namePtr.load(as: UInt8.self) == 0x2E {
+                        if policy.respectGitignore {
+                            if nameByteLen == 4, memcmp(namePtr, ".git", 4) == 0 {
+                                if objType == 2 { hasGitDir = true } else if objType == 1 { hasGitFile = true }
+                            } else if nameByteLen == 10, objType == 1, memcmp(namePtr, ".gitignore", 10) == 0 {
+                                hasGitignore = true
+                            } else if nameByteLen == 7, objType == 1, memcmp(namePtr, ".ignore", 7) == 0 {
+                                hasIgnore = true
+                            }
+                        }
+                        continue
+                    }
+
                     var mtimeSec: Int = 0
                     if (returned.commonattr & attrgroup_t(truncatingIfNeeded: ATTR_CMN_MODTIME)) != 0 {
                         mtimeSec = field.loadUnaligned(as: timespec.self).tv_sec
@@ -334,10 +360,31 @@ enum LocalFileCrawler {
                     ))
                 }
             }
+
+            let activeStack: GitignoreStack
+            if policy.respectGitignore {
+                let baseStack = parentIgnoreStack ?? GitignoreStack.ancestorStack(above: directoryPath)
+                activeStack = baseStack.appendingDirectory(
+                    directoryPath,
+                    hasGitDirectory: hasGitDir,
+                    hasGitFile: hasGitFile,
+                    hasGitignore: hasGitignore,
+                    hasIgnore: hasIgnore
+                )
+                if !activeStack.layers.isEmpty && !children.isEmpty {
+                    children.removeAll { child in
+                        let fullPath = joinPath(directoryPath, child.name)
+                        return activeStack.isExcluded(name: child.name[...], fullPath: fullPath, isDirectory: child.isDirectory)
+                    }
+                }
+            } else {
+                activeStack = .empty
+            }
+
             if children.count > 1 {
                 children.sort { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
             }
-            return children
+            return (children, activeStack)
         }
     }
 
@@ -351,17 +398,23 @@ enum LocalFileCrawler {
         let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 64 * 1024, alignment: 8)
         defer { buffer.deallocate() }
         var results: [(path: String, child: DiskChild, depth: Int)] = []
-        var stack: [(path: String, depth: Int)] = [(folderPath, startingDepth)]
+        let initialParentStack = policy.respectGitignore ? GitignoreStack.ancestorStack(above: folderPath) : .empty
+        var stack: [(path: String, depth: Int, ignoreStack: GitignoreStack)] = [(folderPath, startingDepth, initialParentStack)]
         while let current = stack.popLast(), results.count < maxEntries {
-            guard let children = listImmediateChildren(of: current.path, policy: policy, scratchBuffer: buffer) else {
+            guard let listed = listImmediateChildrenWithIgnoreStack(
+                of: current.path,
+                policy: policy,
+                parentIgnoreStack: current.ignoreStack,
+                scratchBuffer: buffer
+            ) else {
                 continue
             }
             let nextDepth = current.depth + 1
-            for child in children {
+            for child in listed.children {
                 let childPath = joinPath(current.path, child.name)
                 results.append((childPath, child, nextDepth))
                 if child.isTraverseableDirectory {
-                    stack.append((childPath, nextDepth))
+                    stack.append((childPath, nextDepth, listed.ignoreStack))
                 }
                 if results.count >= maxEntries { break }
             }
@@ -402,8 +455,8 @@ enum LocalFileCrawler {
         var entries: [RawEntry] = []
         entries.reserveCapacity(32_768)
 
-        // Queue holds `(entryIndex, fullPath, depth)` of traverseable directories to expand in BFS order.
-        var queue: [(index: Int, path: String, depth: Int)] = []
+        // Queue holds `(entryIndex, fullPath, depth, parentIgnoreStack)` of traverseable directories to expand in BFS order.
+        var queue: [(index: Int, path: String, depth: Int, ignoreStack: GitignoreStack)] = []
         queue.reserveCapacity(4_096)
 
         for root in policy.roots {
@@ -419,7 +472,8 @@ enum LocalFileCrawler {
                 childCount: 0,
                 tier: policy.priorityTier(for: root, depth: 0)
             ))
-            queue.append((idx, root, 0))
+            let parentStack = policy.respectGitignore ? GitignoreStack.ancestorStack(above: root) : .empty
+            queue.append((idx, root, 0, parentStack))
         }
 
         let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: bulkBufferSize, alignment: 8)
@@ -431,10 +485,15 @@ enum LocalFileCrawler {
             let current = queue[head]
             head += 1
 
-            guard let children = listImmediateChildren(of: current.path, policy: policy, scratchBuffer: buffer),
-                  !children.isEmpty else {
+            guard let listed = listImmediateChildrenWithIgnoreStack(
+                of: current.path,
+                policy: policy,
+                parentIgnoreStack: current.ignoreStack,
+                scratchBuffer: buffer
+            ), !listed.children.isEmpty else {
                 continue
             }
+            let children = listed.children
             // Cap to 30-bit nameID / 32-bit entry count safety bounds.
             guard entries.count + children.count < 50_000_000, uniqueMasks.count + children.count < (1 << 29) else {
                 break
@@ -461,7 +520,7 @@ enum LocalFileCrawler {
                     tier: policy.priorityTier(for: childPath, depth: childDepth)
                 ))
                 if child.isTraverseableDirectory {
-                    queue.append((entryIndex, childPath, childDepth))
+                    queue.append((entryIndex, childPath, childDepth, listed.ignoreStack))
                 }
             }
         }

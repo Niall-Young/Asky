@@ -503,6 +503,7 @@ extension LauncherModel {
         let text = folderText
         let type = fileType
         let excluded = app.settings.excludedDirectories
+        let respectGitignore = app.settings.respectsGitignore
         let revision = inputRevision
         lastSearchedFolder = folder
         batches = []
@@ -515,7 +516,13 @@ extension LauncherModel {
         searchTask = Task { [weak self] in
             do {
                 if !text.isEmpty { try await Task.sleep(for: .milliseconds(60)) }
-                let rows = try await ToolService.searchLauncherFolder(folder, query: text, excluded: excluded, type: type)
+                let rows = try await ToolService.searchLauncherFolder(
+                    folder,
+                    query: text,
+                    excluded: excluded,
+                    respectGitignore: respectGitignore,
+                    type: type
+                )
                 guard let self, !Task.isCancelled, revision == self.inputRevision,
                       self.folderScope == folder, self.folderText == text else { return }
                 self.direct = rows

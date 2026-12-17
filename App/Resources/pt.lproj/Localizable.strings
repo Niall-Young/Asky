@@ -1232,3 +1232,10 @@
 "调用已启用的 AI 扩展插件" = "Usar plugins de extensão de IA ativados";
 "终端命令参考" = "Referência de comandos do terminal";
 "移除能力标签" = "Remover etiqueta de recurso";
+
+// File search ignore patterns & gitignore rules
+"忽略规则" = "Padrões ignorados";
+"遵循 .gitignore 与 .ignore" = "Respeitar .gitignore e .ignore";
+"输入忽略规则，如 *.tmp 或 **/cache/**" = "Adicionar padrão, ex.: *.tmp ou **/cache/**";
+"选择文件夹…" = "Escolher pasta…";
+"支持目录名、路径及通配符（如 *.tmp、**/[Cc]ache/**）；开启上方开关后将自动排除仓库中 .gitignore、.ignore 与 .git/info/exclude 命中的文件" = "Aceita nomes de pastas, caminhos e curingas (como *.tmp ou **/[Cc]ache/**). Com a opção acima ativada, arquivos excluídos por .gitignore, .ignore e .git/info/exclude são ignorados automaticamente.";

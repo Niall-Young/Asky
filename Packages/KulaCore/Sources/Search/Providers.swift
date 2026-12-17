@@ -386,6 +386,7 @@ public final class AppsProvider: SearchProvider {
 public final class SpotlightProvider: SearchProvider {
     public let source = SearchSource.file
     private let settings: @Sendable () -> (scopes: [URL], excluded: [String])
+    private let respectGitignore: @Sendable () -> Bool
     private let hasFullDiskAccess: @Sendable () -> Bool
     public let timeout: Duration
     private let type: LauncherFileType
@@ -397,11 +398,13 @@ public final class SpotlightProvider: SearchProvider {
         cacheDirectory: URL? = nil,
         localIndex: LocalFileIndex? = nil,
         hasFullDiskAccess: @escaping @Sendable () -> Bool = { MessagesHistoryReader().isReadable },
+        respectGitignore: @escaping @Sendable () -> Bool = { true },
         settings: @escaping @Sendable () -> (scopes: [URL], excluded: [String]) = {
             ([FileManager.default.homeDirectoryForCurrentUser], [])
         }
     ) {
         self.settings = settings
+        self.respectGitignore = respectGitignore
         self.timeout = timeout
         self.type = type
         self.hasFullDiskAccess = hasFullDiskAccess
@@ -414,6 +417,7 @@ public final class SpotlightProvider: SearchProvider {
             type: type,
             localIndex: localIndex,
             hasFullDiskAccess: hasFullDiskAccess,
+            respectGitignore: respectGitignore,
             settings: settings
         )
     }
@@ -431,7 +435,12 @@ public final class SpotlightProvider: SearchProvider {
     /// Refreshes index scopes/exclusions and upgrades coverage if Full Disk Access was newly granted.
     public func refreshIndex() {
         let (scopes, excluded) = settings()
-        localIndex.configure(scopes: scopes, excluded: excluded, allowProtectedFolders: hasFullDiskAccess())
+        localIndex.configure(
+            scopes: scopes,
+            excluded: excluded,
+            allowProtectedFolders: hasFullDiskAccess(),
+            respectGitignore: respectGitignore()
+        )
     }
 
     public func rebuildIndex() {
@@ -460,10 +469,12 @@ public final class SpotlightProvider: SearchProvider {
             refreshIndex()
         }
         Task.detached(priority: .utility) { [self] in
+            let current = settings()
             _ = await ToolService.searchLauncherFiles(
                 query: "asky-prewarm",
-                scopes: settings().scopes,
-                excluded: settings().excluded,
+                scopes: current.scopes,
+                excluded: current.excluded,
+                respectGitignore: respectGitignore(),
                 limit: 1,
                 timeout: timeout,
                 type: type
@@ -481,6 +492,7 @@ public final class SpotlightProvider: SearchProvider {
             let (scopes, excluded) = settings()
             return await localIndex.recentFiles(
                 scopes: scopes, excluded: excluded, allowProtectedFolders: hasFullDiskAccess(),
+                respectGitignore: respectGitignore(),
                 limit: limit, timeout: timeout, type: type
             )
         }
@@ -496,6 +508,7 @@ public final class SpotlightProvider: SearchProvider {
             query: query,
             scopes: scopes,
             excluded: excluded,
+            respectGitignore: respectGitignore(),
             limit: limit,
             timeout: timeout,
             type: type,

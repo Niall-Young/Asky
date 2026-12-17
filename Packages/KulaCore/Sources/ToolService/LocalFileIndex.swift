@@ -154,11 +154,13 @@ public final class LocalFileIndex: @unchecked Sendable {
     }
 
     /// Configures or updates the index scopes/exclusions and starts `mmap` loading or background crawling.
-    public func configure(scopes: [URL], excluded: [String], allowProtectedFolders: Bool) {
+    public func configure(scopes: [URL], excluded: [String], allowProtectedFolders: Bool,
+                          respectGitignore: Bool = true) {
         let newPolicy = LocalFileCrawlPolicy(
             scopes: scopes,
             excluded: excluded,
-            allowProtectedFolders: allowProtectedFolders
+            allowProtectedFolders: allowProtectedFolders,
+            respectGitignore: respectGitignore
         )
         let shouldStart: (needed: Bool, generation: UInt64, tryDiskCache: Bool) = state.withLock { s in
             if s.policy == newPolicy, (s.snapshot != nil || s.status == .indexing) {
@@ -589,9 +591,15 @@ public final class LocalFileIndex: @unchecked Sendable {
 
     /// Browse without a name query. Only preview paths the index is allowed to read.
     public func recentFiles(scopes: [URL], excluded: [String], allowProtectedFolders: Bool,
+                            respectGitignore: Bool = true,
                             limit: Int, timeout: Duration, type: LauncherFileType) async -> [SearchResult] {
         guard limit > 0, !scopes.isEmpty, !Task.isCancelled else { return [] }
-        let policy = LocalFileCrawlPolicy(scopes: scopes, excluded: excluded, allowProtectedFolders: allowProtectedFolders)
+        let policy = LocalFileCrawlPolicy(
+            scopes: scopes,
+            excluded: excluded,
+            allowProtectedFolders: allowProtectedFolders,
+            respectGitignore: respectGitignore
+        )
         guard !policy.roots.isEmpty else { return [] }
         let paths = await LauncherFileMetadataSearch().run(
             text: "", scopes: policy.roots.map { URL(filePath: $0, directoryHint: .isDirectory) },
@@ -696,6 +704,7 @@ public final class LocalFileIndex: @unchecked Sendable {
         let queryMask = LocalFileNameMask.compute(terms.joined())
         let pinyinQuery = PinyinMatcher.normalizeQuery(trimmed)
         let snapshot = captured.snapshot
+        let policyMatchesSnapshot = snapshot.configFingerprint == captured.policy.configFingerprint
         let deadBits = captured.deadBits
 
         @inline(__always)
@@ -789,6 +798,10 @@ public final class LocalFileIndex: @unchecked Sendable {
                         extensionCache: &extensionMatchCache
                     ) else { continue }
                 }
+                if !policyMatchesSnapshot {
+                    let path = snapshot.fullPath(at: idx)
+                    guard captured.policy.isPathAllowed(path) else { continue }
+                }
                 consider(CandidateHit(
                     score: score,
                     tier: snapshot.tiers[idx],
@@ -822,6 +835,9 @@ public final class LocalFileIndex: @unchecked Sendable {
                 directPossible: directPossible,
                 pinyinQuery: pinyinPossible ? pinyinQuery : nil
             ) else { continue }
+            if !policyMatchesSnapshot {
+                guard captured.policy.isPathAllowed(path) else { continue }
+            }
             consider(CandidateHit(
                 score: score,
                 tier: entry.tier,

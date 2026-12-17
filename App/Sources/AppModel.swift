@@ -24,11 +24,25 @@ struct AppSettings: Codable, Equatable, Sendable {
     ]
     var fileScopes: [String] = [FileManager.default.homeDirectoryForCurrentUser.path]
     static let legacyDefaultExcludedDirectories = ["Library", ".Trash", "node_modules", ".git"]
-    static let defaultExcludedDirectories = [
+    static let v2DefaultExcludedDirectories = [
         "Library", ".Trash", "node_modules", ".git",
         "build", "DerivedData", "dist", "target", "Pods"
     ]
+    static let defaultExcludedDirectories = [
+        "Library", ".Trash", "node_modules", ".git",
+        "build", "DerivedData", "dist", "target", "Pods", "__pycache__",
+        "*.tmp", "*.temp",
+        "**/tmp/**", "**/temp/**",
+        "**/[Cc]ache/**", "**/[Cc]aches/**",
+        "**/conductor/workspaces/**"
+    ]
     var excludedDirectories: [String] = Self.defaultExcludedDirectories
+    /// Excludes files and folders matched by `.gitignore`, `.ignore`, and `.git/info/exclude`; nil (settings saved before this option) means true.
+    var respectGitignore: Bool?
+    var respectsGitignore: Bool {
+        get { respectGitignore ?? true }
+        set { respectGitignore = newValue }
+    }
     var notesFolders: [NotesFolder] = []
     var chromeBookmarkFolderAccess: Data?
     var clipboardEnabled = true
@@ -737,6 +751,14 @@ final class AppModel {
                 store.setCodableSetting(AppSettings.key, loadedSettings)
             }
             store.setSetting("migration.excludedDirectories.v2", "1")
+        }
+        if store.setting("migration.excludedDirectories.v3") == nil {
+            if loadedSettings.excludedDirectories == AppSettings.legacyDefaultExcludedDirectories
+                || loadedSettings.excludedDirectories == AppSettings.v2DefaultExcludedDirectories {
+                loadedSettings.excludedDirectories = AppSettings.defaultExcludedDirectories
+                store.setCodableSetting(AppSettings.key, loadedSettings)
+            }
+            store.setSetting("migration.excludedDirectories.v3", "1")
         }
         if store.setting("migration.builtinAISources.v1") == nil {
             loadedSettings.enabledSources.formUnion(AppSettings.defaultBuiltinAISources)
