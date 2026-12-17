@@ -44,57 +44,8 @@ struct SnippetsExtensionSettingsView: View {
                     .accessibilityIdentifier("snippets-create-button")
                 }
             } content: {
-                Section {
-                    Toggle(L10n.text("启用文本片段"), isOn: app.pluginBinding(.snippets))
-                }
-                if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Section(L10n.text("指令与快捷键")) {
-                        ForEach(PanelCommand.snippetCommands) { panel in
-                            PanelShortcutRow(app: app, panel: panel)
-                        }
-                    }
-                    .disabled(!enabled)
-                    .opacity(enabled ? 1 : 0.5)
-                }
-                Section(L10n.text("全局自动展开", table: .snippets)) {
-                    Toggle(
-                        L10n.text("全局关键词自动展开", table: .snippets),
-                        isOn: $app.preferences.snippetAutoExpandEnabled
-                    )
-                    .accessibilityIdentifier("snippets-auto-expand-toggle")
-                    .settingsHighlightTarget("snippets-auto-expand", router: app.settingsRouter)
-
-                    if autoExpandEnabled, let state = accessibilityState, state != .authorized {
-                        HStack(spacing: SettingsMetrics.rowSpacing) {
-                            Text(L10n.text("需要辅助功能权限"))
-                            Spacer(minLength: 12)
-                            SettingsButton(L10n.text("去授权")) {
-                                PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
-                            }
-                        }
-                    }
-
-                    SettingsNavigationRow(
-                        L10n.text("排除的应用"),
-                        value: L10n.format("%d 项", app.settings.clipboardExcludedApps.count)
-                    ) {
-                        app.settingsRouter.extensionPath.append(.clipboardExcludedApps)
-                    }
-                }
-
-                Section(L10n.text("文本片段")) {
-                    if filteredSnippets.isEmpty {
-                        Text(
-                            query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                ? L10n.text("暂无文本片段", table: .snippets)
-                                : L10n.text("没有匹配的文本片段")
-                        )
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                    } else {
-                        ForEach(filteredSnippets) { snippet in
-                            snippetRow(snippet)
-                        }
-                    }
+                ForEach(sections, id: \.self) { section in
+                    content(section)
                 }
             }
         }
@@ -110,6 +61,75 @@ struct SnippetsExtensionSettingsView: View {
     }
 
     @ViewBuilder
+    private var sections: [SystemPlugin.SnippetInterface.Section] {
+        app.systemPlugins.snippets?.interface?.settings ?? [.enabled, .commands, .expansion, .collection]
+    }
+
+    private var commands: [PanelCommand] {
+        guard let ids = app.systemPlugins.snippets?.interface?.commands else { return PanelCommand.snippetCommands }
+        return ids.compactMap { id in PanelCommand.snippetCommands.first { $0.id == id } }
+    }
+
+    @ViewBuilder private func content(_ section: SystemPlugin.SnippetInterface.Section) -> some View {
+        switch section {
+        case .enabled:
+            Section {
+                Toggle(L10n.text("启用文本片段"), isOn: app.pluginBinding(.snippets))
+            }
+        case .commands:
+            if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Section(L10n.text("指令与快捷键")) {
+                    ForEach(commands) { panel in
+                        PanelShortcutRow(app: app, panel: panel)
+                    }
+                }
+                .disabled(!enabled)
+                .opacity(enabled ? 1 : 0.5)
+            }
+        case .expansion:
+            Section(L10n.text("全局自动展开", table: .snippets)) {
+                Toggle(
+                    L10n.text("全局关键词自动展开", table: .snippets),
+                    isOn: $app.preferences.snippetAutoExpandEnabled
+                )
+                .accessibilityIdentifier("snippets-auto-expand-toggle")
+                .settingsHighlightTarget("snippets-auto-expand", router: app.settingsRouter)
+
+                if autoExpandEnabled, let state = accessibilityState, state != .authorized {
+                    HStack(spacing: SettingsMetrics.rowSpacing) {
+                        Text(L10n.text("需要辅助功能权限"))
+                        Spacer(minLength: 12)
+                        SettingsButton(L10n.text("去授权")) {
+                            PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
+                        }
+                    }
+                }
+
+                SettingsNavigationRow(
+                    L10n.text("排除的应用"),
+                    value: L10n.format("%d 项", app.settings.clipboardExcludedApps.count)
+                ) {
+                    app.settingsRouter.extensionPath.append(.clipboardExcludedApps)
+                }
+            }
+        case .collection:
+            Section(L10n.text("文本片段")) {
+                if filteredSnippets.isEmpty {
+                    Text(
+                        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            ? L10n.text("暂无文本片段", table: .snippets)
+                            : L10n.text("没有匹配的文本片段")
+                    )
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                } else {
+                    ForEach(filteredSnippets) { snippet in
+                        snippetRow(snippet)
+                    }
+                }
+            }
+        }
+    }
+
     private func snippetRow(_ snippet: Snippet) -> some View {
         SettingsCommandRow(title: snippet.name, actions: snippetActions(snippet),
                            editing: focusedKeyword == snippet.id) {

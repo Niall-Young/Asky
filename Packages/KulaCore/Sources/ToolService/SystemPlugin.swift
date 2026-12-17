@@ -59,7 +59,7 @@ public enum SystemPlugin: String, CaseIterable, Sendable {
             return .commands(rules)
         case .snippets:
             let rules = try decoder.decode(SnippetRules.self, from: data)
-            guard (1...40).contains(rules.resultLimit),
+            guard rules.interface?.isValid != false, (1...40).contains(rules.resultLimit),
                   Set(rules.formats.keys) == ["date", "time", "datetime"],
                   rules.formats.values.allSatisfy({ (1...80).contains($0.count) }) else { throw Self.invalid }
             return .snippets(rules)
@@ -103,6 +103,31 @@ public enum SystemPlugin: String, CaseIterable, Sendable {
     public struct SnippetRules: Decodable, Equatable, Sendable {
         public let formats: [String: String]
         public let resultLimit: Int
+        public let interface: SnippetInterface?
+    }
+
+    /// Static bindings retain v3's no-code guarantee. A catalog cannot add system operations.
+    public struct SnippetInterface: Decodable, Equatable, Sendable {
+        public struct Placeholder: Decodable, Equatable, Sendable {
+            public let token, label: String
+        }
+        public enum Section: String, Decodable, Sendable { case enabled, commands, expansion, collection }
+        public enum Field: String, Decodable, Sendable { case name, keyword, enabled }
+        public let version: Int
+        public let commands, actions: [String]
+        public let editor: [Field]
+        public let settings: [Section]
+        public let preview: Bool
+        public let placeholders: [Placeholder]
+
+        var isValid: Bool {
+            version == 4 && commands.count == 3 && Set(commands) == ["snippets","snippet-create","snippet-manage"]
+                && actions.count == 4 && Set(actions) == ["copy","edit","create","delete"]
+                && editor.count == 3 && Set(editor).count == 3
+                && settings.count == 4 && Set(settings).count == 4
+                && placeholders.count <= 100 && Set(placeholders.map(\.token)).count == placeholders.count
+                && placeholders.allSatisfy { !$0.label.isEmpty && $0.token.hasPrefix("{") && $0.token.hasSuffix("}") }
+        }
     }
 
     public struct WindowRules: Decodable, Equatable, Sendable {
@@ -137,10 +162,12 @@ public extension InstalledPlugin {
 
 /// Rebuilt at startup and on plugin changes, never on a keystroke.
 public struct SystemPluginState: Equatable, Sendable {
+    public let uiPlugins: [InstalledPlugin]
     private var rules: [SystemPlugin: SystemPlugin.Rules] = [:]
     private var enabled: Set<SystemPlugin> = []
 
     init(_ records: [InstalledPlugin], root: URL) {
+        uiPlugins = records.filter { $0.manifest.apiVersion == 4 }
         for record in records {
             guard let plugin = record.systemPlugin,
                   let loaded = try? plugin.load(record.manifest, in: root.appending(path: record.id)) else { continue }

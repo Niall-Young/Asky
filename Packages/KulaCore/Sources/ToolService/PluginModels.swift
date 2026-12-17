@@ -36,7 +36,7 @@ public struct PluginTool: Codable, Sendable, Hashable {
     public var timeoutSeconds: Int?
 }
 public struct PluginCommand: Codable, Sendable, Hashable {
-    public enum Mode: String, Codable, Sendable { case action, search }
+    public enum Mode: String, Codable, Sendable { case action, search, view }
     public var name: String
     public var title: String
     public var subtitle: String?
@@ -52,12 +52,16 @@ public struct PluginLauncherCommand: Sendable, Hashable, Identifiable {
     public let pluginID: String
     public let pluginName: String
     public let command: PluginCommand
+    public var revision: String? = nil
+    public var settingsRevision: [String: JSONValue]? = nil
 }
 public struct PluginManifest: Codable, Sendable, Hashable {
     public var id: String
     public var name: String
     public var version: String
     public var apiVersion: Int
+    public var capabilities: [String]?
+    public var minimumHostAPI: Int?
     public var entry: String
     /// Retained to reject legacy instruction fields on rules-only v3 packages.
     public var instructions: String?
@@ -68,6 +72,10 @@ public struct PluginManifest: Codable, Sendable, Hashable {
     public var commands: [PluginCommand]?
 
     public func validate(at root: URL) throws {
+        if apiVersion == 4 {
+            try validateUI(at: root)
+            return
+        }
         if apiVersion == 3 {
             guard let plugin = SystemPlugin.allCases.first(where: { $0.id == id }) else { throw SystemPlugin.invalid }
             _ = try plugin.load(self, in: root)
@@ -99,7 +107,7 @@ public struct PluginManifest: Codable, Sendable, Hashable {
             throw ToolError(.invalidArguments, CoreLocalization.text("插件命令定义无效"))
         }
         for command in commands {
-            guard valid(command.name), !command.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            guard command.mode != .view, valid(command.name), !command.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   command.keyword.map({ valid($0) }) ?? true,
                   let tool = tools.first(where: { $0.name == command.tool }),
                   command.mode != .search || tool.effect == .read,

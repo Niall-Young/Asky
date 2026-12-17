@@ -16,7 +16,8 @@ enum PluginSettingsSearch {
            }) { return true }
         let m = plugin.manifest
         let commandTools = Set((m.commands ?? []).map(\.tool))
-        let fields = [m.name, m.id, plugin.repository]
+        let labels = (m.configuration ?? []).map(\.label)
+        let fields = [m.name, m.id, plugin.repository] + labels
             + m.tools.filter { commandTools.contains($0.name) }.flatMap { [$0.name, $0.description] }
             + (m.commands ?? []).flatMap { [$0.name, $0.title, $0.keyword ?? "", $0.subtitle ?? ""] }
         return fields.contains { $0.localizedStandardContains(term) || PinyinMatcher.matches(term, in: $0) }
@@ -156,7 +157,10 @@ struct PluginExtensionSettingsView: View {
                             .settingsCardSurface()
                             .accessibilityIdentifier("plugin-no-results")
                     } else {
-                        let target = entries.first { $0.id == app.settingsRouter.highlightTargetID }
+                        let highlight = app.settingsRouter.highlightTargetID ?? ""
+                        let target = entries.first {
+                            $0.id == highlight || $0.installed.map { highlight.hasPrefix("plugin-field/" + $0.id + "/") } == true
+                        }
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 12)], spacing: 12) {
                             ForEach(entries) { entry in
                                 pluginCard(entry)
@@ -169,6 +173,9 @@ struct PluginExtensionSettingsView: View {
                             await Task.yield()
                             guard !Task.isCancelled else { return }
                             proxy.scrollTo(target.id, anchor: .center)
+                            if highlight.hasPrefix("plugin-field/"), target.installed?.manifest.apiVersion == 4 {
+                                editing = target.installed
+                            }
                         }
                     }
                 }
@@ -206,7 +213,7 @@ struct PluginExtensionSettingsView: View {
         }
         .settingsDialog(isPresented: editing != nil) {
             if let plugin = editing {
-                PluginConfigurationEditor(plugin: plugin, manager: manager,
+                PluginConfigurationEditor(plugin: plugin, manager: manager, app: app,
                                           saved: {
                                               app.settingsToast.showSuccess(label("已保存"))
                                               Task { await reload() }
@@ -459,7 +466,7 @@ struct PluginExtensionSettingsView: View {
     }
     private func pluginMenu(_ plugin: InstalledPlugin, availableUpdate: PluginRelease?) -> some View {
         var items: [SettingsMoreMenuItem] = []
-        if !(plugin.manifest.configuration ?? []).isEmpty {
+        if plugin.manifest.apiVersion == 4 || !(plugin.manifest.configuration ?? []).isEmpty {
             items.append(.action(label("配置"), icon: "gearshape") { editing = plugin })
         }
         let updateTitle = availableUpdate.map { String(format: pluginLabel("更新到 v%@"), $0.version) } ?? label("更新")
@@ -607,10 +614,15 @@ struct PluginConfigurationEditor: View {
     let close: () -> Void
     @State private var values: [String: JSONValue]
     @State private var error = ""
-    init(plugin: InstalledPlugin, manager: PluginManager, saved: @escaping () -> Void, close: @escaping () -> Void) {
+    private let app: AppModel?
+    @State private var bindings: [String: LauncherActionShortcut]
+    init(plugin: InstalledPlugin, manager: PluginManager, app: AppModel? = nil, saved: @escaping () -> Void, close: @escaping () -> Void) {
+        self.app = app
+        _bindings = State(initialValue: app?.preferences.pluginHotKeys ?? [:])
         self.plugin = plugin; self.manager = manager; self.saved = saved; self.close = close
         _values = State(initialValue: plugin.configuration)
     }
+    private var commands: [PluginCommand] { plugin.manifest.apiVersion == 4 ? (plugin.manifest.commands ?? []) : [] }
     private var fields: [PluginConfigurationField] { plugin.manifest.configuration ?? [] }
     var body: some View {
         SettingsDialogScaffold(
@@ -623,9 +635,14 @@ struct PluginConfigurationEditor: View {
         ) {
             VStack(alignment: .leading, spacing: 8) {
                 SettingsDialogCard {
-                    if fields.count > 5 {
-                        SettingsScrollView { fieldRows }
-                            .frame(height: 280)
+                    if fields.count + commands.count > 5 {
+                        ScrollViewReader { proxy in
+                            SettingsScrollView { fieldRows }
+                                .frame(height: 280)
+                                .onAppear {
+                                    if let id = app?.settingsRouter.highlightTargetID { proxy.scrollTo(id, anchor: .center) }
+                                }
+                        }
                     } else {
                         fieldRows
                     }
@@ -640,9 +657,17 @@ struct PluginConfigurationEditor: View {
     }
     private var fieldRows: some View {
         VStack(spacing: 0) {
+            if let app {
+                ForEach(commands, id: \.name) { command in
+                    commandRow(command, app: app).settingsCardRow()
+                        .id("plugin-field/" + plugin.id + "/cmd-" + command.name)
+                    if command != commands.last || !fields.isEmpty { SettingsCardDivider() }
+                }
+            }
             ForEach(Array(fields.enumerated()), id: \.element.id) { index, field in
                 if index > 0 { SettingsCardDivider() }
                 fieldRow(field).settingsCardRow()
+                    .id("plugin-field/" + plugin.id + "/" + field.key)
             }
         }
     }
@@ -666,9 +691,50 @@ struct PluginConfigurationEditor: View {
                 .onSubmit(submit)
         }
     }
+    private func commandRow(_ command: PluginCommand, app: AppModel) -> some View {
+        let id = plugin.id + "/" + command.name
+        let keyword = "$keyword." + command.name
+        let disabled = "$disabled." + command.name
+        return SettingsCommandRow(title: command.title) {
+            Text(command.title).lineLimit(1)
+        } controls: {
+            TextField(L10n.text("关键词"), text: Binding(
+                get: { values[keyword]?.stringValue ?? command.keyword ?? "" },
+                set: { values[keyword] = .string($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+            )).frame(width: SettingsMetrics.keywordInputWidth)
+            HotKeyRecorder(label: bindings[id]?.label ?? "", allowsPlainKey: false,
+                           onClear: { bindings[id] = nil },
+                           onRecordingChange: { app.onHotKeyRecordingChange?($0) }) { code, modifiers, label in
+                var preferences = app.preferences
+                preferences.pluginHotKeys = bindings
+                if let name = ShortcutCoordinator.conflictingTitle(in: preferences, for: .pluginCommand(id), code: code, modifiers: modifiers) {
+                    return .rejected(name)
+                }
+                guard app.onHotKeyProbe?(code, modifiers) != false else { return .rejected(L10n.text("组合键已被占用，请换一个")) }
+                bindings[id] = LauncherActionShortcut(code: code, modifiers: modifiers, label: label)
+                return .accepted
+            }.help(app.pluginHotKeyErrors[id] ?? L10n.text("快捷键"))
+            Toggle(command.title, isOn: Binding(get: { values[disabled]?.boolValue != true },
+                                                 set: { values[disabled] = .bool(!$0) }))
+                .labelsHidden().toggleStyle(SettingsCheckboxStyle())
+        }
+    }
+
     private func submit() {
         Task {
-            do { try await manager.configure(plugin.id, values: values); saved(); close() }
+            do {
+                try await manager.configure(plugin.id, values: values)
+                if let app {
+                    var keys = app.preferences.pluginHotKeys
+                    for command in commands {
+                        let id = plugin.id + "/" + command.name
+                        keys[id] = bindings[id]
+                    }
+                    if keys != app.preferences.pluginHotKeys { app.preferences.pluginHotKeys = keys }
+                }
+                saved()
+                close()
+            }
             catch { self.error = error.localizedDescription }
         }
     }

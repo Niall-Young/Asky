@@ -22,6 +22,16 @@ enum SettingsSearchIndex {
         guard !term.isEmpty else { return [] }
         var items = buildItems(app: app)
         for plugin in plugins where plugin.systemPlugin == nil && PluginSettingsSearch.matches(plugin, query: term) {
+            if plugin.manifest.apiVersion == 4 {
+                let fields = (plugin.manifest.configuration ?? []).map { ($0.key, $0.label) }
+                let commands = (plugin.manifest.commands ?? []).map { ("cmd-" + $0.name, $0.title) }
+                for (key, title) in fields + commands {
+                    let id = "plugin-field/" + plugin.id + "/" + key
+                    items.append(SettingsSearchItem(id: id, title: title, breadcrumb: plugin.manifest.name,
+                        iconAsset: SettingsTab.extensions.iconAsset, keywords: [plugin.manifest.name],
+                        destination: .tab(.extensions, highlightID: id)))
+                }
+            }
             items.append(SettingsSearchItem(
                 id: "plugin-" + plugin.id, title: plugin.manifest.name,
                 breadcrumb: SettingsTab.extensions.title,

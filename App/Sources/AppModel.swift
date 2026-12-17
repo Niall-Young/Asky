@@ -183,6 +183,13 @@ final class AppModel {
     private(set) var systemPlugins: SystemPluginState {
         didSet {
             guard oldValue != systemPlugins else { return }
+            if oldValue.uiPlugins != systemPlugins.uiPlugins {
+                let removed = Set(oldValue.uiPlugins.map(\.id)).subtracting(systemPlugins.uiPlugins.map(\.id))
+                if !removed.isEmpty {
+                    preferences.pluginHotKeys = preferences.pluginHotKeys.filter { !removed.contains(String($0.key.prefix { $0 != "/" })) }
+                }
+                onPluginHotKeysChange?()
+            }
             if oldValue.active(.windows) != systemPlugins.active(.windows) {
                 onWindowCommandHotKeysSync?()
                 onWindowRoomHotKeysSync?()
@@ -379,8 +386,11 @@ final class AppModel {
     @ObservationIgnored var onRebuildFileIndex: (() -> Void)?
     @ObservationIgnored var onConfigurationImported: (() -> Void)?
     @ObservationIgnored private var isApplyingImportedConfiguration = false
+    var pluginHotKeyErrors: [String: String] = [:]
+    @ObservationIgnored var onPluginHotKeysChange: (() -> Void)?
     var preferences: SettingsPreferences {
         didSet {
+            if preferences.pluginHotKeys != oldValue.pluginHotKeys { onPluginHotKeysChange?() }
             if preferences.showMenuBarIcon != oldValue.showMenuBarIcon {
                 onMenuBarIconVisibilityChange?(preferences.showMenuBarIcon)
             }

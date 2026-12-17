@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var clipboard: ClipboardMonitor!
     private var clipboardHotKey: HotKey?
     private var quickActionHotKeys: [String: HotKey] = [:]
+    private var pluginHotKeys: [String: HotKey] = [:]
     private var snippetHotKeys: [String: HotKey] = [:]
     private var snippetExpander: SnippetExpansionService?
     private var menuSearchHotKey: HotKey?
@@ -247,6 +248,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if !self.model.windowCommandHotKeyErrors.isEmpty { self.syncWindowCommandHotKeys() }
             if !self.model.windowRoomHotKeyErrors.isEmpty { self.syncWindowRoomHotKeys() }
             if !self.model.quickActionHotKeyErrors.isEmpty { self.syncQuickActionHotKeys() }
+            self.syncPluginHotKeys()
             if !self.model.snippetHotKeyErrors.isEmpty, self.model.systemPlugins.active(.snippets) { self.syncSnippetHotKeys() }
             if !self.model.applicationHotKeyErrors.isEmpty { self.syncApplicationHotKeys() }
             if !self.model.settingsPageHotKeyErrors.isEmpty { self.syncSettingsPageHotKeys() }
@@ -259,8 +261,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         clipboard = ClipboardMonitor(app: model)
         clipboard.start()
+        model.onPluginHotKeysChange = { [weak self] in self?.syncPluginHotKeys() }
+        syncPluginHotKeys()
         model.onSystemPluginsChange = { [weak self] in
             guard let self else { return }
+            launcherModel.rebuildProviders()
             if !model.systemPlugins.active(.windows) {
                 activeWindowRoomRestoreTask?.cancel()
                 activeWindowRoomRestoreTask = nil
@@ -490,6 +495,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func setHotKeysPausedForRecording(_ paused: Bool) {
         guard hotKeysPausedForRecording != paused else { return }
         hotKeysPausedForRecording = paused
+        if paused { syncPluginHotKeys() }
         if paused {
             unregisterQuickActionHotKeys()
             unregisterApplicationHotKeys()
@@ -521,6 +527,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             syncWindowCommandHotKeys()
             snippetExpander?.setPaused(false)
             syncSnippetExpander()
+            syncPluginHotKeys()
             syncQuickActionHotKeys()
             syncApplicationHotKeys()
             syncSettingsPageHotKeys()
@@ -652,6 +659,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             } catch {
                 model.quickActionHotKeyErrors[id] = L10n.text("组合键已被占用，请换一个")
+            }
+        }
+    }
+
+    private func syncPluginHotKeys() {
+        for key in pluginHotKeys.values { key.unregister() }
+        pluginHotKeys.removeAll()
+        model.pluginHotKeyErrors.removeAll()
+        guard !hotKeysPausedForRecording else { return }
+        for entry in model.systemPlugins.uiPlugins.flatMap(\.availableCommands) {
+            let id = entry.id
+            guard let shortcut = model.preferences.pluginHotKeys[id], shortcut.code <= 127, shortcut.modifiers != 0 else { continue }
+            if let conflict = model.shortcutCoordinator.localConflictMessage(code: shortcut.code, modifiers: shortcut.modifiers)
+                ?? model.shortcutCoordinator.conflictMessage(for: .pluginCommand(id), code: shortcut.code, modifiers: shortcut.modifiers) {
+                model.pluginHotKeyErrors[id] = conflict
+                continue
+            }
+            do {
+                pluginHotKeys[id] = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
+                    guard let self, !self.hotKeysPausedForRecording, self.launcherModel.activeForm == nil,
+                          !self.launcherModel.isConfirmingPluginCommand,
+                          self.model.systemPlugins.uiPlugins.contains(where: { $0.availableCommands.contains(entry) }) else { return }
+                    self.launcher.show()
+                    self.launcherModel.setFilter(.all, query: "")
+                    self.launcherModel.enterPlugin(entry, text: "")
+                }
+            } catch {
+                model.pluginHotKeyErrors[id] = L10n.text("组合键已被占用，请换一个")
             }
         }
     }

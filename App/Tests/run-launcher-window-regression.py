@@ -49,6 +49,9 @@ if "--window-search-live" in sys.argv:
 if "--forms" in sys.argv:
     test_source = "LauncherFormRegression.swift"
     command += ["-j", "4"]
+if "--plugin-ui" in sys.argv:
+    test_source = "PluginUIRegression.swift"
+    command += ["-j", "4"]
 if "--snippets" in sys.argv:
     test_source = "SnippetLauncherRegression.swift"
     command += ["-j", "4"]
@@ -84,4 +87,9 @@ if "--forms" in sys.argv or "--empty-search" in sys.argv or "--plugins" in sys.a
 with (bundle / "Info.plist").open("wb") as output:
     plistlib.dump({"CFBundleExecutable": "LauncherWindowRegression", "CFBundleIdentifier": "app.asky.plugin-launcher-regression" if "--plugins" in sys.argv else "app.asky.launcher-window-regression",
                   "CFBundleName": "LauncherWindowRegression", "CFBundlePackageType": "APPL", "LSUIElement": True, "KHSourceRoot": str(root)}, output)
+if "--plugin-ui" in sys.argv:
+    for example in ("symbols", "bookmarks"):
+        subprocess.run([root / "PluginSDK/bin/asky-plugin.mjs", "build", root / "examples/plugins" / example], check=True)
+    shutil.copytree(products / "Asky.app/Contents/XPCServices", bundle / "XPCServices", dirs_exist_ok=True)
+    subprocess.run(["codesign", "--force", "-s", "-", str(bundle.parent)], check=True)
 subprocess.run([str(executable), *sys.argv[1:]], env=environment, cwd=root, check=True)

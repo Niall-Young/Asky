@@ -20,6 +20,31 @@ packages:
   KulaCore:
     path: Packages/KulaCore
 targets:
+  AskyPluginRuntime:
+    type: xpc-service
+    platform: macOS
+    sources:
+      - PluginService/main.swift
+      - App/Sources/PluginRuntimeProtocol.swift
+    info:
+      path: PluginService/Info.plist
+      properties:
+        XPCService:
+          ServiceType: Application
+          RunLoopType: dispatch_main
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.kulahere.KulaHere.PluginRuntime
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_ENTITLEMENTS: PluginService/Runtime.entitlements
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "Developer ID Application: Niall Young (V8GVW783CK)"
+        DEVELOPMENT_TEAM: V8GVW783CK
+      configs:
+        Release:
+          OTHER_CODE_SIGN_FLAGS: "$(inherited) --timestamp"
   Asky:
     type: application
     platform: macOS
@@ -101,6 +126,8 @@ targets:
           ln -sf asky-mcp "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/kulahere-mcp"
         basedOnDependencyAnalysis: false
     dependencies:
+      - target: AskyPluginRuntime
+        embed: true
       - package: MarkdownUI
       - package: SwiftMath
       - package: KulaCore

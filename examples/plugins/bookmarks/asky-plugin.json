@@ -1,0 +1,36 @@
+{
+  "apiVersion": 4,
+  "minimumHostAPI": 4,
+  "id": "bookmarks",
+  "name": "本地收藏",
+  "version": "1.0.0",
+  "entry": "dist/plugin.js",
+  "tools": [],
+  "commands": [
+    {
+      "name": "main",
+      "title": "本地收藏",
+      "mode": "view",
+      "tool": "ui",
+      "keyword": "fav"
+    }
+  ],
+  "configuration": [
+    {
+      "key": "show_url",
+      "label": "显示网址",
+      "type": "boolean",
+      "defaultValue": true
+    },
+    {
+      "key": "order",
+      "label": "排序",
+      "type": "enum",
+      "options": [
+        "最新",
+        "名称"
+      ],
+      "defaultValue": "最新"
+    }
+  ]
+}

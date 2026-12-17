@@ -29,7 +29,24 @@ extension LauncherModel {
             guard isActionsMenuPresented else { return false }
             closeActionsMenu(); return true
         }
-        if let operation = SnippetOperation.allCases.first(where: { $0.shortcut.matches(event) }),
+        if let pluginUI, !isActionsMenuPresented {
+            let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+            if flags == .command, !LocalShortcutAction.allCases.contains(where: { $0.overlaps(.execute) && matches($0) }),
+               let key = event.charactersIgnoringModifiers?.lowercased(),
+               ["n","e","d"].contains(key),
+               let index = pluginUI.actions.firstIndex(where: { $0.shortcut == "cmd+" + key }) {
+                if !event.isARepeat { pluginUI.invoke(index) }
+                return true
+            }
+            if pluginUI.page?.type == "form" {
+                if flags == .command && event.keyCode == 36 {
+                    if !event.isARepeat { pluginUI.invoke(0) }
+                    return true
+                }
+                return false
+            }
+        }
+        if let operation = snippetOperations.first(where: { $0.shortcut.matches(event) }),
            selectedActionResult?.target.kind == "snippet" || filter == .snippets {
             if !event.isARepeat { performSnippetOperation(operation) }
             return true
@@ -121,6 +138,7 @@ extension LauncherModel {
     }
 
     var primaryLauncherAction: LauncherAction? {
+        if let pluginUI { return pluginUI.launcherAction(0) }
         if filter == .snippets && results.isEmpty { return SnippetOperation.create.action }
         guard let result = selectedActionResult, let action = result.primaryAction else { return nil }
         if QuitAskyCommand.isResult(result) {
@@ -206,6 +224,7 @@ extension LauncherModel {
     }
 
     var secondaryActions: [LauncherAction] {
+        if let pluginUI { return pluginUI.actions.indices.dropFirst().compactMap { pluginUI.launcherAction($0) } }
         let scopedAskAction = LauncherAction(
             title: "询问 AI",
             icon: "sparkles",
@@ -360,6 +379,8 @@ extension LauncherModel {
             }
         }
         switch action.kind {
+        case .pluginUI(let generation, let index):
+            if pluginUI?.generation == generation { pluginUI?.invoke(index) }
         case .askAIScoped:
             let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
             if let tag = currentAICapabilityTag(includingSelection: true) {

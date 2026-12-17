@@ -180,7 +180,12 @@ private enum SnippetLauncherRegression {
         let directory = root.appending(path: "plugins").appending(path: system.id)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let rules: JSONValue = ["resultLimit": 10, "formats": ["date": "yyyy-MM-dd", "time": "HH:mm", "datetime": "yyyy-MM-dd HH:mm"]]
-        try rules.canonicalData().write(to: directory.appending(path: "rules.json"))
+        let rulesURL = directory.appending(path: "rules.json")
+        if commandsOnly, let source = ProcessInfo.processInfo.environment["ASKY_SNIPPET_RULES"] {
+            try FileManager.default.copyItem(at: URL(fileURLWithPath: source), to: rulesURL)
+        } else {
+            try rules.canonicalData().write(to: rulesURL)
+        }
         let record: JSONValue = [
             "manifest": ["id": .string(system.id), "name": "Snippets", "version": "1", "apiVersion": 3, "entry": "rules.json", "tools": []],
             "repository": .string(system.repository), "commit": "fixture", "enabled": true, "configuration": [:]
@@ -190,6 +195,10 @@ private enum SnippetLauncherRegression {
         let app = try AppModel(root: root)
         let model = LauncherModel(app: app, searchProviders: [])
         if commandsOnly {
+            if ProcessInfo.processInfo.environment["ASKY_SNIPPET_RULES"] != nil {
+                precondition(app.systemPlugins.snippets?.interface?.version == 4)
+                precondition(model.snippetOperations.count == 4)
+            }
             try await checkCommands(app, model)
             return
         }

@@ -87,7 +87,10 @@ Chrome 搜索和 AI、MCP 的 Chrome 工具还需要开启「设置 › 数据�
 
 #### 开发自定义插件
 
-想要为 Asky 编写启动器命令插件，请参阅 **[插件开发与使用指南](docs/plugins.md)**。推荐采用零 Node 依赖的 **API v2 原生可执行插件**，仓库内置了完整示例供参考：
+使用 [API v4](docs/plugin-ui.md) 编写本地工具时，Asky 统一渲染原生界面、设置和快捷键。简单工具只需提供 JSON，交互式工具可以用 TypeScript 和 TSX 组合组件。开发工具需要 Node.js，用户运行插件时无需安装。原生可执行插件继续使用 [API v2](docs/plugins.md)。
+
+- [常用符号](examples/plugins/symbols/symbols.json) 用静态列表实现搜索和复制。
+- [本地收藏](examples/plugins/bookmarks/src/index.tsx) 在沙箱中运行脚本，支持分栏预览、表单编辑和本地保存。
 
 - [examples/plugins/text-tools](examples/plugins/text-tools/asky-plugin.json)：纯启动器功能插件示例（URL / Base64 / UUID，含构建脚本）
 - [examples/plugins/native-echo](examples/plugins/native-echo/asky-plugin.json)：最小 Swift 单文件插件示例
@@ -233,7 +236,7 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 | `Packages/KulaCore/` | 核心逻辑、原生 Agent 与统一系统访问层 `ToolService` |
 | `MCPBridge/` | 原生 MCP 桥接服务 |
 | `PluginSupport/` | 旧版 JavaScript 插件（API v1）兼容脚本 |
-| `examples/plugins/` | API v2 原生插件示例 |
+| `examples/plugins/` | API v4 界面插件与 API v2 原生插件示例 |
 | [`docs/films/pulse/`](docs/films/pulse/README.md) | Asky 宣传片的动画、原创配乐与渲染说明 |
 
 延伸阅读：[开发与发布指南](docs/development.md) · [插件开发与使用指南](docs/plugins.md) · [贡献指南](CONTRIBUTING.md)
@@ -308,7 +311,10 @@ Both are only available to Asky's own AI, never to the launcher or external MCP 
 
 #### Building Custom Plugins
 
-See the **[Plugin Development & Usage Guide](docs/plugins.md)** to build custom launcher commands. Native executable plugins (**API v2**, zero Node.js dependency) are recommended, with runnable examples included in this repository:
+With [API v4](docs/plugin-ui.md), Asky renders native views, settings and shortcuts for local tools. Supply JSON for simple tools or compose components in TypeScript and TSX for interactive tools. Only the developer tools require Node.js. Native executable plugins continue to use [API v2](docs/plugins.md).
+
+- [Symbols](examples/plugins/symbols/symbols.json) uses a static list for search and copy.
+- [Local Bookmarks](examples/plugins/bookmarks/src/index.tsx) runs in a sandbox and supports split previews, editing forms and local storage.
 
 - [examples/plugins/text-tools](examples/plugins/text-tools/asky-plugin.json): Launcher-only function plugin (URL / Base64 / UUID, with build script)
 - [examples/plugins/native-echo](examples/plugins/native-echo/asky-plugin.json): Minimal single-file Swift plugin
@@ -454,7 +460,7 @@ After a Debug build, run `python3 App/Tests/run-launcher-window-regression.py --
 | `Packages/KulaCore/` | Core logic, native Agent, and `ToolService` system boundary |
 | `MCPBridge/` | Native MCP bridge |
 | `PluginSupport/` | Legacy JavaScript plugin (API v1) compatibility runner |
-| `examples/plugins/` | API v2 native plugin examples |
+| `examples/plugins/` | API v4 UI plugins and API v2 native plugin examples |
 | [`docs/films/pulse/`](docs/films/pulse/README.md#english) | Animation, original score and rendering instructions for the Asky film |
 
 Further reading: [Development & Release Guide](docs/development.md) · [Plugin Guide](docs/plugins.md) · [Contributing](CONTRIBUTING.md)

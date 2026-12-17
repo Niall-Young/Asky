@@ -1,0 +1,9 @@
+{
+  "name": "@asky/sdk",
+  "version": "4.0.0",
+  "type": "module",
+  "bin": { "asky-plugin": "bin/asky-plugin.mjs" },
+  "exports": { ".": { "types": "./src/index.ts", "default": "./src/index.ts" } },
+  "scripts": { "test": "node --test test/*.mjs" },
+  "dependencies": { "esbuild": "0.28.2", "typescript": "5.9.3" }
+}

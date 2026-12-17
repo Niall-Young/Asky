@@ -1,0 +1,19 @@
+{
+  "apiVersion": 4,
+  "minimumHostAPI": 4,
+  "id": "symbols",
+  "name": "常用符号",
+  "version": "1.0.0",
+  "entry": "symbols.json",
+  "tools": [],
+  "commands": [
+    {
+      "name": "main",
+      "title": "常用符号",
+      "mode": "view",
+      "tool": "ui",
+      "keyword": "sym"
+    }
+  ],
+  "configuration": []
+}

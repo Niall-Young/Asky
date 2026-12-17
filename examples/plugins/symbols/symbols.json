@@ -1,0 +1,61 @@
+{
+  "type": "list",
+  "placeholder": "搜索符号",
+  "items": [
+    {
+      "id": "command",
+      "title": "⌘ Command",
+      "actions": [
+        {
+          "title": "复制",
+          "type": "copy",
+          "value": "⌘"
+        }
+      ]
+    },
+    {
+      "id": "option",
+      "title": "⌥ Option",
+      "actions": [
+        {
+          "title": "复制",
+          "type": "copy",
+          "value": "⌥"
+        }
+      ]
+    },
+    {
+      "id": "shift",
+      "title": "⇧ Shift",
+      "actions": [
+        {
+          "title": "复制",
+          "type": "copy",
+          "value": "⇧"
+        }
+      ]
+    },
+    {
+      "id": "control",
+      "title": "⌃ Control",
+      "actions": [
+        {
+          "title": "复制",
+          "type": "copy",
+          "value": "⌃"
+        }
+      ]
+    },
+    {
+      "id": "return",
+      "title": "↵ Return",
+      "actions": [
+        {
+          "title": "复制",
+          "type": "copy",
+          "value": "↵"
+        }
+      ]
+    }
+  ]
+}

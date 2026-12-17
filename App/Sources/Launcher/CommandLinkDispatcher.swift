@@ -186,7 +186,7 @@ struct CommandLinkDispatcher {
             }
         case .plugin:
             guard let entry = await app.tools.plugins.launcherCommands().first(where: { $0.id == id }),
-                  entry.command.queryArgument != nil || text.isEmpty,
+                  entry.command.mode == .view || entry.command.queryArgument != nil || text.isEmpty,
                   let plugin = await app.tools.plugins.installed().first(where: { $0.id == entry.pluginID && $0.enabled })
             else { return nil }
             return Command(entry.pluginName + " · " + entry.command.title, revision: plugin) {

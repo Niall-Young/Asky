@@ -80,6 +80,7 @@ enum ShortcutBindingID: Hashable, Sendable {
     case windowCommand(WindowTilingCommandID)
     case windowRoom(UUID)
     case quickAction(String)
+    case pluginCommand(String)
     case snippet(String)
     case applicationHotKey(String)
     case settingsPage(String)
@@ -350,6 +351,9 @@ struct ShortcutCoordinator {
 
         for item in preferences.quickActions.actions {
             if target != .quickAction(item.id), item.shortcut?.hasSameKeys(as: candidate) == true { return item.title }
+        }
+        for (id, shortcut) in preferences.pluginHotKeys {
+            if target != .pluginCommand(id), shortcut.hasSameKeys(as: candidate) { return L10n.text("插件") }
         }
         for (id, shortcut) in preferences.snippetHotKeys {
             if target != .snippet(id), shortcut.hasSameKeys(as: candidate) { return L10n.text("文本片段") }

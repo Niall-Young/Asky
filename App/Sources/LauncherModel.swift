@@ -44,7 +44,15 @@ final class LauncherModel {
 
     var pluginCommands: [PluginLauncherCommand] = []
     var preparedPluginCommands: [(entry: PluginLauncherCommand, candidate: FuzzyMatch.PreparedCandidate)] = []
-    var pluginScope: PluginLauncherCommand?
+    var pluginUI: PluginUISession?
+    var pluginScope: PluginLauncherCommand? {
+        didSet {
+            if oldValue != pluginScope {
+                pluginUI?.close()
+                pluginUI = nil
+            }
+        }
+    }
     var pluginText = ""
     var pluginCatalogTask: Task<Void, Never>?
     var pluginTask: Task<Void, Never>?
@@ -984,6 +992,7 @@ final class LauncherModel {
             guard !text.isEmpty else { return }
             onAskAI(text)
         case .executeSelection:
+            if let pluginUI { pluginUI.invoke(0); return }
             // A row that belongs to a superseded query must never be opened, even if the
             // replacement search is still debouncing or waiting on its provider.
             guard !hasStaleResults, results.indices.contains(selection) else { return }

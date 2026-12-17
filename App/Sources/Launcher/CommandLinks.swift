@@ -31,6 +31,9 @@ extension LauncherModel {
         case Self.fileSearchKind: return .init(.command, "files", query: id)
         case Self.bookmarkSearchKind: return .init(.command, "bookmark", query: id)
         case "plugin-command": return .init(.plugin, id)
+        case "plugin-page":
+            guard let scope = pluginScope else { return nil }
+            return .init(.plugin, scope.id, query: pluginText)
         case "plugin-run", "plugin-result":
             guard let scope = pluginScope else { return nil }
             return .init(.plugin, scope.id, query: scope.command.queryArgument == nil ? nil : pluginText)

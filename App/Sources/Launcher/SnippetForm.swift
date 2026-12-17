@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 import Contracts
 import SwiftUI
 import Theme
+import ToolService
 
 @MainActor @Observable
 final class SnippetForm {
@@ -181,6 +182,10 @@ struct SnippetFormView: View {
         .accessibilityAddTraits(.isButton)
     }
 
+    private var editorFields: [SystemPlugin.SnippetInterface.Field] {
+        model.app.systemPlugins.snippets?.interface?.editor ?? [.name, .keyword, .enabled]
+    }
+
     private var editor: some View {
         LauncherEditorColumns {
             HStack {
@@ -191,7 +196,7 @@ struct SnippetFormView: View {
             SnippetBodyEditor(form: form)
                 .padding(8)
                 .settingsInputChrome(scheme: scheme, focused: form.focusIndex == 0)
-            if form.original != nil, !form.draft.content.isEmpty {
+            if model.app.systemPlugins.snippets?.interface?.preview != false, form.original != nil, !form.draft.content.isEmpty {
                 Text(L10n.text("展开预览", table: .snippets)).foregroundStyle(ThemeColor.kTextSubtle)
                 ScrollView {
                     Text(preview).font(.system(size: 13)).foregroundStyle(ThemeColor.kTextSubtle)
@@ -199,12 +204,19 @@ struct SnippetFormView: View {
                 }.frame(height: 62)
             }
         } details: {
-            LauncherEditorField(title: L10n.text("名称"), prompt: L10n.text("例如：邮件签名", table: .snippets),
-                                text: $form.draft.name, focus: $field, index: 1)
-            LauncherEditorField(title: L10n.text("关键词"), prompt: L10n.text("可选，例如 ;sig 或 //date", table: .snippets),
-                                text: $form.draft.keyword, focus: $field, index: 2)
-            Toggle(L10n.text("启用此片段", table: .snippets), isOn: $form.draft.enabled)
-                .toggleStyle(.checkbox)
+            ForEach(editorFields, id: \.self) { item in
+                switch item {
+                case .name:
+                    LauncherEditorField(title: L10n.text("名称"), prompt: L10n.text("例如：邮件签名", table: .snippets),
+                                        text: $form.draft.name, focus: $field, index: 1)
+                case .keyword:
+                    LauncherEditorField(title: L10n.text("关键词"), prompt: L10n.text("可选，例如 ;sig 或 //date", table: .snippets),
+                                        text: $form.draft.keyword, focus: $field, index: 2)
+                case .enabled:
+                    Toggle(L10n.text("启用此片段", table: .snippets), isOn: $form.draft.enabled)
+                        .toggleStyle(.checkbox)
+                }
+            }
         }
     }
 
@@ -215,8 +227,9 @@ struct SnippetFormView: View {
     }
 
     private var placeholderMenu: some View {
-        var options = Self.tokens.map { ($0.token, L10n.text($0.label, table: .snippets)) }
-        var keywords = Dictionary(uniqueKeysWithValues: Self.tokens.map { ($0.token, $0.token) })
+        let tokens = model.app.systemPlugins.snippets?.interface?.placeholders.map { (token: $0.token, label: $0.label) } ?? Self.tokens
+        var options = tokens.map { ($0.token, L10n.text($0.label, table: .snippets)) }
+        var keywords = Dictionary(uniqueKeysWithValues: tokens.map { ($0.token, $0.token) })
         for snippet in librarySnapshot where snippet.enabled && snippet.id != form.draft.id {
             let token = "{snippet:\(snippet.name)}"
             options.append((token, snippet.name))

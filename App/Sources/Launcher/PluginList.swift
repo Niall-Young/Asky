@@ -1,0 +1,83 @@
+import Contracts
+import SwiftUI
+import Theme
+import ToolService
+
+protocol PluginListRow: Identifiable where ID == String {
+    var listTitle: String { get }
+    var listSubtitle: String? { get }
+    var listGroup: String? { get }
+}
+
+extension Snippet: PluginListRow {
+    var listTitle: String { name }
+    var listSubtitle: String? { nil }
+    var listGroup: String? { nil }
+}
+
+extension PluginPage.Item: PluginListRow {
+    var listTitle: String { title }
+    var listSubtitle: String? { subtitle }
+    var listGroup: String? { section }
+}
+
+struct PluginList<Row: PluginListRow, Menu: View>: View {
+    let model: LauncherModel
+    let rows: [Row]
+    @ViewBuilder let menu: (Row) -> Menu
+    @State private var hoveredID: String?
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            LauncherScrollView(footerHeight: LauncherLayout.actionBarHeight, origin: "plugin-list-origin") {
+                LazyVStack(spacing: LauncherLayout.rowSpacing) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
+                        if let group = item.listGroup, index == 0 || rows[index - 1].listGroup != group {
+                            Text(group).foregroundStyle(ThemeColor.kTextSubtle).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        row(item, at: index).launcherSearchBlur().id(item.id)
+                    }
+                }
+                .padding(.horizontal, LauncherLayout.listHorizontalPadding)
+                .padding(.top, LauncherLayout.listTopPadding)
+                .padding(.bottom, LauncherLayout.listBottomPadding + LauncherLayout.actionBarHeight)
+            }
+            .onChange(of: model.selection, initial: true) { _, index in
+                if index == 0 { proxy.scrollTo("plugin-list-origin", anchor: .top) }
+                else if rows.indices.contains(index) { proxy.scrollTo(rows[index].id, anchor: .center) }
+            }
+            .onChange(of: model.inputText) { _, _ in proxy.scrollTo("plugin-list-origin", anchor: .top) }
+        }
+    }
+
+    private func row(_ item: Row, at index: Int) -> some View {
+        let selected = model.selection == index
+        return HStack {
+            Text(item.listTitle)
+            if let subtitle = item.listSubtitle {
+                Spacer()
+                Text(subtitle).foregroundStyle(ThemeColor.kTextSubtle)
+            }
+        }
+            .font(.system(size: 14))
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
+            .frame(height: LauncherLayout.rowHeight)
+            .background(hoveredID == item.id ? AnyShapeStyle(ThemeColor.kInteractionHover) :
+                            selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
+                        in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
+            .contentShape(Rectangle())
+            .onHover { inside in
+                if inside { hoveredID = item.id } else if hoveredID == item.id { hoveredID = nil }
+            }
+            .onTapGesture { model.selection = index }
+            .simultaneousGesture(TapGesture(count: 2).onEnded { model.selection = index; model.submit(.executeSelection) })
+            .contextMenu {
+                menu(item)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(selected ? [.isSelected, .isButton] : [.isButton])
+            .accessibilityAction { model.selection = index; model.submit(.executeSelection) }
+    }
+}

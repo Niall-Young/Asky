@@ -102,6 +102,10 @@ extension LauncherModel {
     }
 
     func leaveCommand() {
+        if let pluginUI, (pluginUI.page?.depth ?? 0) > 0 {
+            pluginUI.send("back")
+            return
+        }
         guard hasScope else { return }
         if isClipboardScope {
             isClipboardScope = false

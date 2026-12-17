@@ -117,6 +117,9 @@ struct LauncherView: View {
                 SnippetFormView(model: model, form: form).id(ObjectIdentifier(form))
             } else if case .quickAction(let form) = model.activeForm {
                 QuickActionEditor(model: model, form: form).id(ObjectIdentifier(form))
+            } else if let session = model.pluginUI, let page = session.page, page.type == "form" {
+                PluginFormView(model: model, session: session, page: page)
+                    .id(page.depth)
             } else if presentation.isClipboard, let clipboard {
                 ClipboardShellContentView(
                     controller: clipboard,
@@ -220,6 +223,7 @@ struct LauncherView: View {
     }
 
     private var searchFieldPlaceholder: String {
+        if let placeholder = model.pluginUI?.page?.placeholder { return placeholder }
         if model.filter == .snippets { return L10n.text("搜索片段名称、关键词或内容", table: .snippets) }
         if model.filter == .systemActions { return L10n.text("搜索系统动作或关键词", table: .systemActions) }
         if model.filter == .systemSettings { return L10n.text("搜索系统设置项或关键词", table: .systemSettings) }
@@ -246,6 +250,8 @@ struct LauncherView: View {
         VStack(spacing: 0) {
             if let t = model.terminal {
                 TerminalOutputView(session: t, stop: model.stopTerminal)
+            } else if let session = model.pluginUI, let page = session.page {
+                PluginContentView(model: model, session: session, page: page)
             } else if model.filter == .snippets {
                 SnippetBrowser(model: model)
             } else if let title = model.emptySearchTitle {

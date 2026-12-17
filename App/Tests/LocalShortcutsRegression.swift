@@ -115,7 +115,7 @@ enum LocalShortcutsRegression {
             precondition(state.action(for: shiftedEvent) == action)
             for modifiers in [key.modifiers, shifted] {
                 for target in [ShortcutBindingID.global(.launcher), .windowCommand(.leftHalf), .windowRoom(UUID()),
-                               .quickAction("new"), .snippet("new"), .menuSearch, .panel(.calculator), .local(.previewOpen)] {
+                               .quickAction("new"), .snippet("new"), .pluginCommand("demo/main"), .menuSearch, .panel(.calculator), .local(.previewOpen)] {
                     precondition(coordinator.conflictMessage(for: target, code: key.code, modifiers: modifiers) == message)
                 }
                 precondition(coordinator.applyWindowCommand(.leftHalf, code: key.code, modifiers: modifiers, label: "key") == .rejected(message))
@@ -189,6 +189,9 @@ enum LocalShortcutsRegression {
         precondition(!checkPrefs.setShortcut(.launcherMore, app.preferences.snippetsHotKey!))
         coordinator.clearPanelHotKey(.plugin(.snippets))
         precondition(app.preferences.snippetsHotKey == nil)
+        app.preferences.pluginHotKeys["demo/main"] = .init(code: 1, modifiers: 4608, label: "⌃⇧ S")
+        precondition(coordinator.conflictMessage(for: .pluginCommand("demo/main"), code: 1, modifiers: 4608) == nil)
+        precondition(coordinator.conflictMessage(for: .snippet("new"), code: 1, modifiers: 4608) != nil)
     }
 
     static func checkSearchBindings() async throws {

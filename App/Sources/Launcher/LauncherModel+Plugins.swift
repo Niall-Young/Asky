@@ -4,6 +4,10 @@ import ToolService
 
 struct PluginsLauncherDomain: LauncherDomainHandler {
     func execute(_ result: SearchResult, action: ResultAction, in model: LauncherModel) -> Bool {
+        if result.target.kind == "plugin-page" {
+            model.pluginUI?.invoke(0)
+            return true
+        }
         if result.target.kind == "plugin-command" {
             guard let entry = model.pluginCommands.first(where: { $0.id == result.target.identifier }) else { return true }
             model.enterPlugin(entry, text: "")
@@ -73,6 +77,8 @@ extension LauncherModel {
     }
 
     func enterPlugin(_ entry: PluginLauncherCommand, text: String) {
+        pluginUI?.close()
+        pluginUI = nil
         pluginScope = entry
         pluginText = text
         inputState.leaveCommand()
@@ -83,7 +89,14 @@ extension LauncherModel {
         batches = []
         remainingSearchProviders = 0
         isSearching = false
-        if entry.command.mode == .search {
+        if entry.command.mode == .view {
+            if pluginUI == nil {
+                direct = []
+                publish()
+                pluginUI = PluginUISession(entry, model: self)
+            }
+            pluginUI?.send("search")
+        } else if entry.command.mode == .search {
             runPlugin(entry, debounce: true)
         } else {
             direct = [pluginEntry(entry, kind: "plugin-run")]

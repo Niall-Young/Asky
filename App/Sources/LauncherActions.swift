@@ -144,6 +144,7 @@ struct LauncherAction {
         case continueCalculation, deleteCalculation
         case editCommand(String), disableCommand(String)
         case snippet(SnippetOperation)
+        case pluginUI(UUID, Int)
         case openQuicklink(UUID), copyQuicklinkTarget(UUID), revealQuicklinkInFinder(UUID), editQuicklink(UUID)
         case result(ResultAction)
         case previewFile, copyPath, copyFile, copyFileName, showFileInfo, enterFolder

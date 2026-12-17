@@ -9,9 +9,9 @@ public actor PluginManager {
     public nonisolated let initialSystemPlugins: SystemPluginState
     public nonisolated let systemPluginChanges: AsyncStream<SystemPluginState>
     private let changes: AsyncStream<SystemPluginState>.Continuation
-    private let store: LocalStore
+    let store: LocalStore
     private let runtime: PluginRuntimeConfiguration
-    private let root: URL
+    let root: URL
     private var installationCommand: @Sendable (String, [String], URL?, Double) async throws -> PluginCommandResult = { executable, args, cwd, seconds in
         try await PluginProcess.command(executable, args, cwd: cwd, seconds: seconds)
     }
@@ -45,7 +45,7 @@ public actor PluginManager {
     private var active: [String: Int] = [:]
     private var changing = false
     private var leases: [String: InstalledPlugin] = [:]
-    private var records: [InstalledPlugin]
+    private(set) var records: [InstalledPlugin]
     public init(store: LocalStore, runtime: PluginRuntimeConfiguration = .init()) {
         self.store = store; self.runtime = runtime
         root = store.root.appending(path: "plugins")
@@ -401,7 +401,7 @@ public actor PluginManager {
             manifest: m,
             repository: source,
             commit: commit,
-            enabled: old?.enabled ?? false,
+            enabled: Self.preserveEnabled(old, replacingWith: m),
             configuration: config,
             previousCommit: hasPrevious ? old?.commit : nil,
             releaseTag: release?.tag,
@@ -432,6 +432,7 @@ public actor PluginManager {
             records[index].commit = commit
             records[index].releaseTag = restoredReleaseTag
             records[index].releasePageURL = restoredReleasePageURL
+            records[index].enabled = Self.preserveEnabled(records[index], replacingWith: m)
             records[index].manifest = m
             save()
         }
@@ -442,6 +443,7 @@ public actor PluginManager {
             let directory = root.appending(path: id)
             if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
             try? FileManager.default.removeItem(at: root.appending(path: id + ".previous"))
+            store.setSetting("plugin.ui.\(id)", nil)
             records.removeAll { $0.id == id }; save()
             // Handoff state and execution history deliberately remain in LocalStore.
         }
@@ -452,6 +454,15 @@ public actor PluginManager {
     }
     public func configure(_ id: String, values: [String: JSONValue]) throws {
         guard let index = records.firstIndex(where: { $0.id == id }) else { throw ToolError(.targetNotFound, CoreLocalization.text("插件未安装")) }
+        if records[index].manifest.apiVersion == 4 {
+            var keywords = Set<String>()
+            for command in records[index].manifest.commands ?? [] {
+                let value = values["$keyword." + command.name]?.stringValue ?? command.keyword ?? ""
+                if value.isEmpty { continue }
+                guard value.count <= 64, !value.contains(where: \.isWhitespace),
+                      keywords.insert(value.lowercased()).inserted else { throw PluginManifest.invalidUI }
+            }
+        }
         for field in records[index].manifest.configuration ?? [] {
             guard let value = values[field.key] else { continue }
             let valid: Bool
@@ -465,11 +476,7 @@ public actor PluginManager {
         records[index].configuration = values; save()
     }
     public func launcherCommands() -> [PluginLauncherCommand] {
-        records.filter { $0.enabled && !$0.needsConfiguration }.flatMap { plugin in
-            (plugin.manifest.commands ?? []).map {
-                PluginLauncherCommand(pluginID: plugin.id, pluginName: plugin.manifest.name, command: $0)
-            }
-        }
+        records.flatMap(\.availableCommands)
     }
     private func definition(_ t: PluginTool, plugin: String) -> ToolDefinition {
         ToolDefinition(name: "plugin_\(plugin)__\(t.name)", summary: t.description, inputSchema: t.inputSchema,

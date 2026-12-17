@@ -30,7 +30,7 @@ enum SnippetCommand: String, CaseIterable {
     }
 }
 
-enum SnippetOperation: CaseIterable {
+enum SnippetOperation: String, CaseIterable {
     case copy, edit, create, delete
 
     var shortcut: LauncherActionShortcut {
@@ -86,7 +86,7 @@ struct SnippetsLauncherDomain: LauncherDomainHandler {
 
     func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {
         guard model.selectedSnippet != nil else { return nil }
-        return SnippetOperation.allCases.map(\.action)
+        return model.snippetOperations.map(\.action)
     }
 
     func performLauncherAction(_ action: LauncherAction, for result: SearchResult?, in model: LauncherModel) -> Bool {
@@ -133,6 +133,10 @@ extension AppModel {
 
 extension LauncherModel {
     func capturePasteTarget(_ target: ClipboardPasteTarget) { snippetPasteTarget = target }
+
+    var snippetOperations: [SnippetOperation] {
+        app.systemPlugins.snippets?.interface?.actions.compactMap(SnippetOperation.init(rawValue:)) ?? SnippetOperation.allCases
+    }
 
     func manageSnippets() {
         onHide()
@@ -212,7 +216,7 @@ extension LauncherModel {
         }
     }
 
-    private func deliver(_ rendered: SnippetRenderResult, to target: ClipboardPasteTarget, copy: Bool) {
+    func deliver(_ rendered: SnippetRenderResult, to target: ClipboardPasteTarget, copy: Bool) {
         if copy {
             _ = ClipboardAccess.copyText(rendered.text)
             onHide()

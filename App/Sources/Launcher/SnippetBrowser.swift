@@ -4,7 +4,6 @@ import Theme
 
 struct SnippetBrowser: View {
     let model: LauncherModel
-    @State private var hoveredID: String?
 
     var body: some View {
         HStack(spacing: 0) {
@@ -23,55 +22,16 @@ struct SnippetBrowser: View {
     }
 
     private var list: some View {
-        ScrollViewReader { proxy in
-            LauncherScrollView(footerHeight: LauncherLayout.actionBarHeight, origin: "snippet-origin") {
-                LazyVStack(spacing: LauncherLayout.rowSpacing) {
-                    ForEach(Array(model.snippetRows.enumerated()), id: \.element.id) { index, snippet in
-                        row(snippet, at: index).launcherSearchBlur().id(snippet.id)
-                    }
-                }
-                .padding(.horizontal, LauncherLayout.listHorizontalPadding)
-                .padding(.top, LauncherLayout.listTopPadding)
-                .padding(.bottom, LauncherLayout.listBottomPadding + LauncherLayout.actionBarHeight)
+        PluginList(model: model, rows: model.snippetRows) { snippet in
+            ForEach(model.snippetOperations, id: \.self) { operation in
+                let action = operation.action
+                Button(role: action.isNegative ? .destructive : nil) {
+                    guard let position = model.snippetRows.firstIndex(where: { $0.id == snippet.id }) else { return }
+                    model.selection = position
+                    model.performSnippetOperation(operation)
+                } label: { Text(action.localizedTitle) }
             }
-            .onChange(of: model.selection, initial: true) { _, index in
-                if index == 0 { proxy.scrollTo("snippet-origin", anchor: .top) }
-                else if let snippet = model.selectedSnippet { proxy.scrollTo(snippet.id, anchor: .center) }
-            }
-            .onChange(of: model.inputText) { _, _ in proxy.scrollTo("snippet-origin", anchor: .top) }
         }
-    }
-
-    private func row(_ snippet: Snippet, at index: Int) -> some View {
-        let selected = model.selection == index
-        return Text(snippet.name)
-            .font(.system(size: 14))
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
-            .frame(height: LauncherLayout.rowHeight)
-            .background(hoveredID == snippet.id ? AnyShapeStyle(ThemeColor.kInteractionHover) :
-                            selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
-                        in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
-            .contentShape(Rectangle())
-            .onHover { inside in
-                if inside { hoveredID = snippet.id } else if hoveredID == snippet.id { hoveredID = nil }
-            }
-            .onTapGesture { model.selection = index }
-            .simultaneousGesture(TapGesture(count: 2).onEnded { model.selection = index; model.submit(.executeSelection) })
-            .contextMenu {
-                ForEach(SnippetOperation.allCases, id: \.self) { operation in
-                    let action = operation.action
-                    Button(role: action.isNegative ? .destructive : nil) {
-                        guard let position = model.snippetRows.firstIndex(where: { $0.id == snippet.id }) else { return }
-                        model.selection = position
-                        model.performSnippetOperation(operation)
-                    } label: { Text(action.localizedTitle) }
-                }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(selected ? [.isSelected, .isButton] : [.isButton])
-            .accessibilityAction { model.selection = index; model.submit(.executeSelection) }
     }
 
     private func detail(_ snippet: Snippet) -> some View {
