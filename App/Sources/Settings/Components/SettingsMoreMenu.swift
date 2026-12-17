@@ -161,6 +161,51 @@ private struct SettingsMoreMenuAnchorReader: NSViewRepresentable {
     }
 }
 
+/// A row's only operation, shown directly as an icon button instead of hiding it behind "更多操作".
+struct SettingsRowActionButton: View {
+    let item: SettingsMoreMenuItem
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        if case .action(let title, let icon, let actionIcon, let disabled, let destructive, let handler) = item {
+            Button(action: handler) {
+                LauncherActionIconView(
+                    icon: actionIcon ?? icon.map { .mingCute($0) } ?? .mingCute("ellipsis.vertical"),
+                    size: SettingsMetrics.rowActionGlyphSize
+                )
+                .frame(width: SettingsMetrics.rowActionSize, height: SettingsMetrics.rowActionSize)
+                .foregroundStyle(destructive ? ThemeColor.kTextNegative : ThemeColor.kIconSubtle)
+            }
+            .buttonStyle(.pressless)
+            .disabled(disabled)
+            .opacity(disabled ? 0 : 1)
+            .allowsHitTesting(!disabled)
+            .help(title)
+            .accessibilityLabel(title)
+            .accessibilityIdentifier("settings-row-action-button")
+            .settingsRowHoverFill(hovered && enabled && !disabled)
+            .onHover { hovered = $0 }
+        }
+    }
+}
+
+extension SettingsMoreMenuItem {
+    /// The single operation of a one-action row; rows with several operations keep their menu.
+    var soleAction: SettingsMoreMenuItem? {
+        guard case .action = self else { return nil }
+        return self
+    }
+}
+
+extension Array where Element == SettingsMoreMenuItem {
+    /// A row that exposes exactly one operation shows it inline instead of behind "更多操作".
+    var soleAction: SettingsMoreMenuItem? {
+        guard count == 1, let only = first else { return nil }
+        return only.soleAction
+    }
+}
+
 /// Shared icon button for Settings row actions; morphs in place into a Liquid Glass floating menu
 /// matching `SettingsChoice`.
 struct SettingsMoreMenu: View {

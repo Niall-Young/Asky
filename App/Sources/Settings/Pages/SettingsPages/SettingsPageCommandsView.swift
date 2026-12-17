@@ -82,14 +82,7 @@ private struct SettingsPageCommandRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             let title = tab.title
-            SettingsCommandRow(title: title, actions: [
-                .action(L10n.text("打开"), icon: "arrow.up.right") {
-                    SettingsPageCommands.open(tab, in: app)
-                },
-                .action(L10n.text("清除快捷键"), icon: "xmark", disabled: shortcut == nil) {
-                    app.shortcutCoordinator.clearSettingsPageHotKey(tab)
-                },
-            ], editing: aliasFocus.wrappedValue == tab) {
+            SettingsCommandRow(title: title, editing: aliasFocus.wrappedValue == tab) {
                 Image(tab.iconAsset)
                     .renderingMode(.template)
                     .resizable()

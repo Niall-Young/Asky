@@ -110,16 +110,7 @@ struct SystemSettingCommandRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             let title = L10n.text(pane.titleKey, table: .systemSettings)
-            SettingsCommandRow(title: title, actions: [
-                .action(L10n.text("打开系统设置"), icon: "arrow.up.right") {
-                    if !ToolService.openSystemSetting(pane.id) {
-                        WindowRoomHUD.shared.show(L10n.text("无法打开此系统设置项", table: .systemSettings), kind: .error)
-                    }
-                },
-                .action(L10n.text("清除快捷键", table: .systemSettings), icon: "xmark", disabled: shortcut == nil) {
-                    app.shortcutCoordinator.clearSystemSettingHotKey(pane.id)
-                },
-            ], editing: aliasFocus.wrappedValue == pane.id) {
+            SettingsCommandRow(title: title, editing: aliasFocus.wrappedValue == pane.id) {
                 LauncherSystemArtwork.systemSetting(pane)
                     .accessibilityHidden(true)
                 Text(title).lineLimit(1).help(title)

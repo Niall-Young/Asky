@@ -490,7 +490,8 @@ struct CommandsAndAliasesSettingsView: View {
         let shortcut = item.kind == .shortcut ? CommandShortcut(app: app, panel: .shortcutAlias(item.aliasID, item.target)) : nil
         let enabled = Binding(get: { item.enabled }, set: { item.setEnabled($0, in: &app.preferences) })
         return VStack(alignment: .leading, spacing: 4) {
-            SettingsCommandRow(title: item.title, actions: catalogActions(item, shortcut: shortcut),
+            SettingsCommandRow(title: item.title,
+                               actions: item.kind == .shortcut ? [] : catalogActions(item, shortcut: shortcut),
                                editing: focusedCommand == item.id) {
                 AliasTargetIcon(kind: item.kind.rawValue, target: item.target)
                 Text(item.title).fileNameLineLimit(1).help(item.target)

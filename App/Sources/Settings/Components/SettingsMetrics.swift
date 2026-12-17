@@ -64,7 +64,9 @@ struct SettingsCommandRow<Label: View, Controls: View>: View {
                 label
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if !actions.isEmpty {
+            if let soleAction = actions.soleAction {
+                SettingsRowActionButton(item: soleAction)
+            } else if !actions.isEmpty {
                 SettingsMoreMenu(items: actions)
                     .focused($menuFocused)
                     .accessibilityLabel(L10n.text("更多操作") + " " + title)
