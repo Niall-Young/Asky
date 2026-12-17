@@ -874,7 +874,10 @@ final class LauncherModel {
             switch result.target.kind {
             case "keyword-match", "quicklink-keyword-match", "launcher-alias": return true
             case "snippet", "quick-action": return self.filter == .all && result.score >= 1000
-            case "system-action", "window-room":
+            case "window-room":
+                return self.keyword(for: result)?.caseInsensitiveCompare(self.query.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
+            case "system-action":
+                if result.score >= 100 { return true }
                 return self.keyword(for: result)?.caseInsensitiveCompare(self.query.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
             default: return false
             }
