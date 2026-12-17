@@ -135,6 +135,18 @@ enum LauncherCommandArtworkRegression {
                     let mid = 12 * scale
                     precondition(pixels.colorAt(x: 0, y: mid)?.alphaComponent == 0, "Missing row inset")
                     precondition(pixels.colorAt(x: mid, y: mid)?.alphaComponent == 1, "Empty tile")
+                    if let name = kind.assetName {
+                        // Sample the tile corners inside the transparent 24 pt slot.
+                        let inset = mid - Int(LauncherIconTile.size) * scale / 2
+                        let edges = [inset, image.width - inset - 1]
+                        for x in edges {
+                            for y in edges {
+                                // Allow slight antialiasing at 1×.
+                                precondition(pixels.colorAt(x: x, y: y)!.alphaComponent < 0.05,
+                                             "Opaque corner in \(name) @\(scale)x at (\(x), \(y))")
+                            }
+                        }
+                    }
                 }
             }
         }

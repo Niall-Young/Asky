@@ -403,7 +403,7 @@ python3 App/Tests/run-settings-regression.py --local-shortcuts --shortcut-confli
 
 设置页和启动器共用 `LauncherFunctionIcon`。根据命令 ID 选择图标，避免名称翻译、快捷词或多个命令共用同一个符号时发生错配。
 
-- 从 Figma 的 Asky 命令图标板的 48×48 主组件导出透明 PNG，分别为 20×20 和 40×40 像素。放入 `App/Assets.xcassets/LauncherCommands/Launcher-<命令 ID>.imageset` 对应的 Mac 1x、2x 槽位。组件名中 ID 的点号在资源名里写成短横线。
+- 从 Figma 的 Asky 命令图标板的 48×48 主组件导出透明 PNG，分别为 20×20 和 40×40 像素。通过插件 API 导出时，用 `exportAsync` 指定 `contentsOnly: true`，分别检查两档图片的四角是否透明，避免把画板背景一起导出。放入 `App/Assets.xcassets/LauncherCommands/Launcher-<命令 ID>.imageset` 对应的 Mac 1x、2x 槽位。组件名中 ID 的点号在资源名里写成短横线。
 - 图标已包含圆角、底色和阴影，在 24×24 pt 的容器中按原色居中显示。启动器结果行将命令图标从 20×20 pt 放大到 21×21 pt，搜索栏和设置页保留 20×20 pt。避免叠加底板、裁切或着色。窗口分区与系统动作直接使用各自的 `id.rawValue`。
 - 自选窗口场景符号及缺少专属资源的命令沿用 5 pt 圆角底板与 16 pt MingCute 图形。新增回退符号需登记在 `scripts/mingcute-icons.json` 并通过 `scripts/import-mingcute-icons.py` 导入。规则 E5 检查回退符号和圆角，禁止直接使用 `Image(systemName:)`。
 - 构建 Debug 后运行 `python3 App/Tests/run-launcher-window-regression.py --command-artwork`，离屏检查命令映射、资源加载、图标边距和深浅色渲染。
