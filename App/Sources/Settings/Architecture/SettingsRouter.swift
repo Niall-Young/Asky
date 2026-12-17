@@ -13,7 +13,7 @@ final class SettingsRouter {
     var shortcutScope: ShortcutScope = .global
     @ObservationIgnored var isInstalled: (SystemPlugin) -> Bool = { _ in false }
     var commandsTab: CommandsAndAliasesTab {
-        CommandsAndAliasesTab.allCases.first { $0.sidebarTab == selectedTab } ?? .search
+        selectedTab.commandsTab
     }
 
     @discardableResult

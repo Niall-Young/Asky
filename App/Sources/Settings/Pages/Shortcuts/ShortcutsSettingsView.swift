@@ -355,10 +355,11 @@ struct LauncherSearchCommandRow: View {
         .settingsHighlightTarget(commandID == "clipboard" ? "clipboard-launcher-command" : "command-" + commandID,
                                  router: app.settingsRouter)
         .task(id: router.pendingCommandEditToken) {
-            guard focus == nil, router.pendingCommandEditID == commandID else { return }
+            // An offscreen editor can only accept focus after its row has mounted.
+            guard router.pendingCommandEditID == commandID else { return }
             await Task.yield()
-            guard !Task.isCancelled else { return }
-            localFocus = commandID
+            guard !Task.isCancelled, router.pendingCommandEditID == commandID else { return }
+            (focus ?? $localFocus).wrappedValue = commandID
             router.pendingCommandEditID = nil
         }
         .compactCommandRow()

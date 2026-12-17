@@ -149,10 +149,11 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
         self.slidesContent = true
     }
 
-    /// Keep each card together so its fields retain focus and its size is measured as a unit.
-    func lazyCommandSections(router: SettingsRouter) -> Self {
+    /// Long catalogs load by row. Grouped commands keep each card together for focus and sizing.
+    func lazyCommandSections(router: SettingsRouter, lazyRows: Bool = false) -> Self {
         var form = self
         form.commandRouter = router
+        form.lazyRows = lazyRows
         return form
     }
 
@@ -240,7 +241,7 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
 
     @available(macOS 15, *)
     private func sectionCards<Sections: View>(_ sections: Sections, router: SettingsRouter? = nil) -> some View {
-        SettingsSectionStack(content: sections, router: router) { section in
+        SettingsSectionStack(content: sections, router: router, lazyRows: lazyRows) { section in
             VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
                 if !section.header.isEmpty {
                     section.header
@@ -279,26 +280,46 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
 private struct SettingsSectionStack<Content: View, Card: View>: View {
     let content: Content
     let router: SettingsRouter?
+    let lazyRows: Bool
     @ViewBuilder var card: (SectionConfiguration) -> Card
     @Environment(\.settingsScrollProxy) private var proxy
+    @State private var ready = false
 
     var body: some View {
         if let router {
-            // Observe navigation in body. The sections transform can be reused across searches.
             let highlightNonce = router.highlightNonce
+            let showCommands = ready || router.highlightTargetID != nil
             Group(sections: content) { sections in
-                LazyVStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
-                    ForEach(sections, content: card)
+                Group {
+                    if lazyRows {
+                        VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+                            if showCommands { ForEach(sections, content: card) }
+                        }
+                    } else {
+                        LazyVStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+                            if showCommands { ForEach(sections, content: card) }
+                        }
+                    }
                 }
                 .task(id: highlightNonce) {
-                    // An offscreen row cannot run its own scroll task until its card is mounted.
-                    guard let target = router.highlightTargetID,
-                          let section = sections.first(where: { section in
-                              section.content.contains { $0.containerValues.settingsHighlightID == target }
-                          }) else { return }
+                    // Let the sidebar, page header and search field update before mounting editors.
+                    // A search jump needs the list immediately, even on the first layout.
+                    if !ready {
+                        if !showCommands { await Task.yield() }
+                        guard !Task.isCancelled else { return }
+                        ready = true
+                    }
+                    guard let target = router.highlightTargetID else { return }
                     await Task.yield()
                     guard !Task.isCancelled, router.highlightTargetID == target else { return }
-                    proxy?.scrollTo(section.id, anchor: .center)
+                    // An offscreen row cannot run its own scroll task until its lazy parent mounts it.
+                    for section in sections {
+                        if let row = section.content.first(where: { $0.containerValues.settingsHighlightID == target }) {
+                            if lazyRows { proxy?.scrollTo(row.id, anchor: .center) }
+                            else { proxy?.scrollTo(section.id, anchor: .center) }
+                            break
+                        }
+                    }
                 }
             }
         } else {
@@ -308,9 +329,8 @@ private struct SettingsSectionStack<Content: View, Card: View>: View {
 }
 
 extension SettingsForm where Leading == EmptyView, Interlude == EmptyView {
-    init(lazyRows: Bool = false, @ViewBuilder hero: () -> Hero, @ViewBuilder content: () -> Content) {
+    init(@ViewBuilder hero: () -> Hero, @ViewBuilder content: () -> Content) {
         self.init(hero: hero, leading: { EmptyView() }, interlude: { EmptyView() }, content: content)
-        self.lazyRows = lazyRows
     }
 
     init(slideIndex: Int?, @ViewBuilder hero: () -> Hero, @ViewBuilder content: () -> Content) {

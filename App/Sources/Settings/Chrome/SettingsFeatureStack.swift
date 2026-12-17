@@ -12,7 +12,7 @@ struct SettingsFeatureStack: View {
             case .search: SearchExtensionSettingsView(app: app)
             case .clipboard: ClipboardExtensionSettingsView(app: app)
             case .commands, .apps, .builtIn, .quicklinks, .shortcutAliases:
-                CommandsAndAliasesSettingsView(app: app)
+                CommandsAndAliasesSettingsView(app: app, selectedTab: tab.commandsTab)
             case .calculator: CalculatorSettingsView(app: app)
             case .windows: WindowManagementSettingsView(app: app)
             case .snippets: SnippetsExtensionSettingsView(app: app)

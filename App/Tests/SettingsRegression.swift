@@ -1734,7 +1734,7 @@ enum SettingsRegression {
             let size = NSSize(width: SettingsMetrics.detailMinimumWidth, height: 680)
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                                   backing: .buffered, defer: false)
-            let host = NSHostingView(rootView: CommandsAndAliasesSettingsView(app: model)
+            let host = NSHostingView(rootView: CommandsAndAliasesSettingsView(app: model, selectedTab: model.settingsRouter.commandsTab)
                 .frame(width: size.width, height: size.height))
             window.contentView = host
             try await Task.sleep(for: .milliseconds(200))
@@ -1959,9 +1959,14 @@ enum SettingsRegression {
         let first = groups.first!.panes.first!.id.rawValue
         let last = groups.last!.panes.last!.id.rawValue
         app.preferences.systemSettingAliases = [first: "start", last: "end"]
+        app.preferences.quicklinks = (0..<40).map {
+            Quicklink(name: "Link \($0)", template: "https://example.com/\($0)", keyword: "link\($0)")
+        }
+        app.preferences.settingsPageAliases = [SettingsTab.general.rawValue: "general"]
+        app.settingsRouter.selectedTab = .systemSettings
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: SettingsMetrics.detailMinimumWidth, height: 580),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        let host = NSHostingView(rootView: SystemSettingsExtensionView(app: app))
+        let host = NSHostingView(rootView: SettingsView(app: app))
         panel.contentView = host
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         func visible(_ keyword: String) -> Bool {
@@ -1972,22 +1977,55 @@ enum SettingsRegression {
             }
         }
 
-        host.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(150))
-        host.layoutSubtreeIfNeeded()
-        let count = descendants(host).filter { $0 is HotKeyRecorderField }.count
-        precondition(visible("start") && count < SystemSettingCatalog.all.count,
-                     "Expected only the first command sections to load, got \(count) recorders")
-        for (id, keyword) in [(last, "end"), (first, "start"), (last, "end")] {
-            app.settingsRouter.triggerHighlight("sys-setting-" + id)
+        func recorders() -> Set<ObjectIdentifier> {
+            Set(descendants(host).compactMap { ($0 as? HotKeyRecorderField).map(ObjectIdentifier.init) })
+        }
+        func waitForRow(_ keyword: String) async throws {
             for _ in 0..<30 {
                 try await Task.sleep(for: .milliseconds(30))
                 host.needsLayout = true
                 host.layoutSubtreeIfNeeded()
-                if visible(keyword) { break }
+                if visible(keyword), app.settingsRouter.pendingCommandEditID == nil { return }
             }
-            precondition(visible(keyword), "Failed to reveal command \(id)")
+            preconditionFailure("Failed to reveal command \(keyword)")
         }
+
+        for (tab, keyword) in [(SettingsTab.systemSettings, "start"), (.settingsPages, "general"),
+                               (.commands, "co"), (.builtIn, "go"), (.quicklinks, "link0")] {
+            // SwiftUI can retain the outgoing highlighted card until the next display pass.
+            let outgoing = recorders()
+            app.settingsRouter.selectTab(tab)
+            host.needsLayout = true
+            host.layoutSubtreeIfNeeded()
+            precondition(recorders().isSubset(of: outgoing), "Mounted command editors during navigation to \(tab)")
+            try await waitForRow(keyword)
+            let count = recorders().count
+            precondition(count > 0)
+            switch tab {
+            case .systemSettings:
+                precondition(count < SystemSettingCatalog.all.count)
+                for (id, alias) in [(last, "end"), (first, "start"), (last, "end")] {
+                    app.settingsRouter.triggerHighlight("sys-setting-" + id)
+                    try await waitForRow(alias)
+                }
+            case .builtIn:
+                let command = KeywordCommand.builtIn.last!
+                app.settingsRouter.navigate(to: .commands(tab: .builtIn, editCommandID: command.keyword))
+                try await waitForRow(command.keyword)
+            case .quicklinks:
+                precondition(count < app.preferences.quicklinks.count)
+                let link = app.preferences.quicklinks.last!
+                app.settingsRouter.triggerHighlight("quicklink-" + link.id.uuidString)
+                try await waitForRow("link39")
+            default: break
+            }
+        }
+        // A deep link may arrive while the previous tab is still waiting to mount its editors.
+        app.settingsRouter.selectTab(.commands)
+        host.needsLayout = true
+        host.layoutSubtreeIfNeeded()
+        app.settingsRouter.navigate(to: .commands(tab: .builtIn, editCommandID: "x"))
+        try await waitForRow("x")
         precondition(!panel.isVisible && !NSApp.isActive)
     }
 
@@ -2263,7 +2301,7 @@ enum SettingsRegression {
                 let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                                       backing: .buffered, defer: false)
                 window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-                let host = NSHostingView(rootView: CommandsAndAliasesSettingsView(app: app)
+                let host = NSHostingView(rootView: CommandsAndAliasesSettingsView(app: app, selectedTab: .app)
                     .frame(width: width, height: size.height)
                     .background(SolidWindowPalette.settingsWindowBackground(scheme))
                     .environment(\.colorScheme, scheme))
@@ -2300,7 +2338,7 @@ enum SettingsRegression {
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                                   backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-            let host = NSHostingView(rootView: CommandsAndAliasesSettingsView(app: app, loadShortcutNames: { names })
+            let host = NSHostingView(rootView: CommandsAndAliasesSettingsView(app: app, selectedTab: .shortcut, loadShortcutNames: { names })
                 .frame(width: size.width, height: size.height)
                 .background(SolidWindowPalette.settingsWindowBackground(scheme))
                 .environment(\.colorScheme, scheme))

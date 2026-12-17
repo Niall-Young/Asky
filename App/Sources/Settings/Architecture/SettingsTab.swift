@@ -106,6 +106,10 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
 }
 
 extension SettingsTab {
+    var commandsTab: CommandsAndAliasesTab {
+        CommandsAndAliasesTab.allCases.first { $0.sidebarTab == self } ?? .search
+    }
+
     var plugin: SystemPlugin? {
         switch self {
         case .windows: .windows

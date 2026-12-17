@@ -357,12 +357,16 @@ extension ContainerValues {
 }
 
 extension View {
-    @ViewBuilder func settingsHighlightTarget(_ id: String, router: SettingsRouter) -> some View {
-        let row = modifier(SettingsHighlightTargetModifier(id: id, router: router))
+    func settingsHighlightTarget(_ id: String, router: SettingsRouter) -> some View {
+        modifier(SettingsHighlightTargetModifier(id: id, router: router))
+            .settingsHighlightID(id)
+    }
+
+    @ViewBuilder func settingsHighlightID(_ id: String) -> some View {
         if #available(macOS 15, *) {
-            row.containerValue(\.settingsHighlightID, id)
+            containerValue(\.settingsHighlightID, id)
         } else {
-            row
+            self
         }
     }
 }

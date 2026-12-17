@@ -111,6 +111,8 @@ struct LauncherCatalogItem: Identifiable {
 struct CommandsAndAliasesSettingsView: View {
     @Bindable var app: AppModel
 
+    // The outgoing page must not rebuild its catalog for the next sidebar selection.
+    let selectedTab: CommandsAndAliasesTab
     var loadShortcutNames: () async throws -> [String] = { try await ToolService.refreshLauncherShortcuts() }
     @State private var applications: [LauncherCatalogItem] = []
     @State private var shortcuts: [LauncherCatalogItem] = []
@@ -123,10 +125,6 @@ struct CommandsAndAliasesSettingsView: View {
     @FocusState private var searchFocused: Bool
     @FocusState private var focusedCommand: String?
 
-    private var selectedTab: CommandsAndAliasesTab {
-        app.settingsRouter.commandsTab
-    }
-
     private var isSearching: Bool {
         !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -138,12 +136,12 @@ struct CommandsAndAliasesSettingsView: View {
     private var filteredSearchCommands: [(String, String, String)] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let pool = app.availableSearchCommands.filter {
-            isSearching ? belongsToLauncherCommandTabs($0.0) : app.isStandaloneSearchCommand($0.0)
+            term.isEmpty ? app.isStandaloneSearchCommand($0.0) : belongsToLauncherCommandTabs($0.0)
         }
+        guard !term.isEmpty else { return pool }
         return pool.filter {
             let localized = loc($0.1)
-            return term.isEmpty
-                || app.commandKeyword($0.0).localizedStandardContains(term)
+            return app.commandKeyword($0.0).localizedStandardContains(term)
                 || CommandShortcut.launcher(app, commandID: $0.0).label.localizedStandardContains(term)
                 || $0.0.localizedStandardContains(term)
                 || $0.1.localizedStandardContains(term)
@@ -155,10 +153,10 @@ struct CommandsAndAliasesSettingsView: View {
 
     private var filteredBuiltInCommands: [KeywordCommand] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return KeywordCommand.builtIn }
         return KeywordCommand.builtIn.filter {
             let localized = loc($0.name)
-            return term.isEmpty
-                || app.commandKeyword($0.keyword).localizedStandardContains(term)
+            return app.commandKeyword($0.keyword).localizedStandardContains(term)
                 || app.preferences.searchCommandHotKeys?[$0.keyword]?.label.localizedStandardContains(term) == true
                 || $0.keyword.localizedStandardContains(term)
                 || $0.name.localizedStandardContains(term)
@@ -232,7 +230,7 @@ struct CommandsAndAliasesSettingsView: View {
             SettingsPageHeader(title: selectedTab.title)
         } content: {
             ScrollViewReader { proxy in
-                SettingsForm(lazyRows: showsApplications || showsShortcuts) {
+                SettingsForm {
                     SettingsToolbarBar(
                         query: $query,
                         focus: $searchFocused,
@@ -244,23 +242,26 @@ struct CommandsAndAliasesSettingsView: View {
                         }
                     }
                 } content: {
-                    if isSearching && filteredSearchCommands.isEmpty && filteredBuiltInCommands.isEmpty
-                        && filteredQuicklinks.isEmpty && apps.isEmpty && actions.isEmpty && !loadingShortcuts {
+                    let searches = isSearching || selectedTab == .search ? filteredSearchCommands : []
+                    let builtIns = isSearching || selectedTab == .builtIn ? filteredBuiltInCommands : []
+                    let links = isSearching || selectedTab == .quicklinks ? filteredQuicklinks : []
+                    if isSearching && searches.isEmpty && builtIns.isEmpty
+                        && links.isEmpty && apps.isEmpty && actions.isEmpty && !loadingShortcuts {
                         Section {
                             Text(loc("未找到匹配的功能或指令")).foregroundStyle(ThemeColor.kTextSubtle)
                         }
                     }
                     if isSearching || selectedTab == .search {
-                        searchCommandsSection
+                        searchCommandsSection(searches)
                     }
                     if isSearching || selectedTab == .builtIn {
-                        builtInCommandsSection
+                        builtInCommandsSection(builtIns)
                     }
                     if !isSearching && selectedTab == .quicklinks {
                         tabOwnedSearchCommandSection("quickLinks")
                     }
                     if isSearching || selectedTab == .quicklinks {
-                        quicklinksSection
+                        quicklinksSection(links)
                     }
                     if !isSearching && selectedTab == .app {
                         tabOwnedSearchCommandSection("applications")
@@ -271,6 +272,7 @@ struct CommandsAndAliasesSettingsView: View {
                     }
                     if showsShortcuts { catalogSection(actions, kind: .shortcut) }
                 }
+                .lazyCommandSections(router: router, lazyRows: true)
                 .task(id: showsApplications ? app.applicationIndexRevision : nil) { await reloadApplications() }
                 .task(id: showsShortcuts ? shortcutRefresh : nil) { await reloadShortcuts() }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -278,13 +280,13 @@ struct CommandsAndAliasesSettingsView: View {
                 }
                 .onChange(of: router.highlightNonce) { _, _ in query = "" }
                 .task(id: router.pendingCommandEditToken) {
+                    // The grouped Form on macOS 14 doesn't use the lazy stack's scroll targets.
+                    if #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility { return }
                     guard let commandID = router.pendingCommandEditID else { return }
                     query = ""
                     await Task.yield()
                     guard !Task.isCancelled else { return }
                     proxy.scrollTo(commandID, anchor: .center)
-                    focusedCommand = commandID
-                    router.pendingCommandEditID = nil
                 }
                 .task(id: router.pendingQuicklinkEditToken) {
                     guard let quicklinkID = router.pendingQuicklinkEditID else { return }
@@ -350,17 +352,18 @@ struct CommandsAndAliasesSettingsView: View {
 
     private func searchCommandRow(_ item: (String, String, String)) -> some View {
         LauncherSearchCommandRow(app: app, commandID: item.0, titleKey: item.1, focus: $focusedCommand)
+            .settingsHighlightID("command-" + item.0)
     }
 
     @ViewBuilder
-    private var searchCommandsSection: some View {
-        if !isSearching || !filteredSearchCommands.isEmpty {
+    private func searchCommandsSection(_ items: [(String, String, String)]) -> some View {
+        if !isSearching || !items.isEmpty {
             Section {
-                if filteredSearchCommands.isEmpty {
+                if items.isEmpty {
                     Text(cmdLoc("未找到匹配的指令"))
                         .foregroundStyle(ThemeColor.kTextSubtle)
                 }
-                ForEach(filteredSearchCommands, id: \.0) { item in
+                ForEach(items, id: \.0) { item in
                     searchCommandRow(item)
                 }
             } header: {
@@ -370,16 +373,17 @@ struct CommandsAndAliasesSettingsView: View {
     }
 
     @ViewBuilder
-    private var builtInCommandsSection: some View {
-        if !isSearching || !filteredBuiltInCommands.isEmpty {
+    private func builtInCommandsSection(_ items: [KeywordCommand]) -> some View {
+        if !isSearching || !items.isEmpty {
             Section {
-                if filteredBuiltInCommands.isEmpty {
+                if items.isEmpty {
                     Text(cmdLoc("未找到匹配的指令"))
                         .foregroundStyle(ThemeColor.kTextSubtle)
                 }
-                ForEach(filteredBuiltInCommands) { command in
+                ForEach(items) { command in
                     LauncherSearchCommandRow(app: app, commandID: command.keyword, titleKey: command.name,
                                              builtIn: true, focus: $focusedCommand)
+                        .settingsHighlightID("command-" + command.keyword)
                 }
             } header: {
                 if isSearching { Text(loc("内置指令")) }
@@ -388,8 +392,7 @@ struct CommandsAndAliasesSettingsView: View {
     }
 
     @ViewBuilder
-    private var quicklinksSection: some View {
-        let items = filteredQuicklinks
+    private func quicklinksSection(_ items: [Quicklink]) -> some View {
         if !isSearching || !items.isEmpty {
             Section {
                 if items.isEmpty {
