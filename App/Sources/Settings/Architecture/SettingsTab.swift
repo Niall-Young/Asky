@@ -24,7 +24,7 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
         switch self {
         case .core: [.general, .shortcuts, .permissions]
         case .launcher: [.apps, .builtIn, .commands, .systemActions, .systemSettings, .settingsPages, .quicklinks, .shortcutAliases]
-        case .features: [.clipboard, .snippets, .search, .windows, .calculator, .terminal]
+        case .features: [.clipboard, .snippets, .colorPicker, .chrome, .search, .windows, .calculator, .terminal]
         case .intelligence: [.model, .quickActions, .agent, .aiCapabilities, .dataAndMCP, .mcp]
         case .system: [.extensions, .backup, .about]
         }
@@ -35,7 +35,7 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
 enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
     case general = "advanced"
     case apps, builtIn, commands, systemActions, systemSettings, quicklinks, shortcutAliases
-    case clipboard, snippets, search, windows, calculator, terminal, mcp, backup
+    case clipboard, snippets, colorPicker, chrome, search, windows, calculator, terminal, mcp, backup
     case extensions
     case settingsPages
     case shortcuts = "hotkey"
@@ -60,6 +60,8 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .windows: SettingsPage.windows.title
         case .systemActions: SettingsPage.systemActions.title
         case .systemSettings: L10n.text("系统设置", table: .systemSettings)
+        case .colorPicker: L10n.text("屏幕取色")
+        case .chrome: "Google Chrome"
         case .snippets: SettingsPage.snippets.title
         case .settingsPages: SettingsPageCommands.groupTitle
         case .calculator: L10n.text("计算与换算")
@@ -82,6 +84,8 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
     var iconAsset: String {
         switch self {
         case .general: "Settings-advanced"
+        case .colorPicker: "MingCute-color_picker"
+        case .chrome: "MingCute-earth"
         case .apps: SettingsPage.aliases.iconAsset
         case .commands: "MingCute-list_check"
         case .builtIn: SettingsPage.keywords.iconAsset
@@ -113,6 +117,8 @@ extension SettingsTab {
     var plugin: SystemPlugin? {
         switch self {
         case .windows: .windows
+        case .colorPicker: .colorPicker
+        case .chrome: .chrome
         case .snippets: .snippets
         case .systemActions: .systemActions
         default: nil
@@ -124,7 +130,7 @@ extension SettingsTab {
 enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
     case search
     case clipboard
-    case snippets
+    case snippets, colorPicker, chrome
     case windows
     case systemActions
     case systemSettings
@@ -142,6 +148,8 @@ enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
         case .terminal: .terminal
         case .plugins: .extensions
         case .windows: .windows
+        case .colorPicker: .colorPicker
+        case .chrome: .chrome
         case .snippets: .snippets
         case .systemActions: .systemActions
         case .systemSettings: .systemSettings

@@ -45,8 +45,9 @@ enum LauncherWindowRegression {
         let searchEdgeOnly = CommandLine.arguments.contains("--search-edge")
         let selectionOnly = CommandLine.arguments.contains("--stale-selection")
         let offscreenRouting = CommandLine.arguments.contains("--ai-routing") && CommandLine.arguments.contains("--offscreen")
+        let offscreenBookmarks = CommandLine.arguments.contains("--bookmarks") && CommandLine.arguments.contains("--offscreen")
         let offscreen = actionsLayoutOnly || secondaryActionsOnly || unifiedClipboardOnly || searchEdgeOnly
-            || selectionOnly || offscreenRouting
+            || selectionOnly || offscreenRouting || offscreenBookmarks
         application.setActivationPolicy(offscreen ? .prohibited : .accessory)
         Task { @MainActor in
             do {
@@ -89,7 +90,7 @@ enum LauncherWindowRegression {
                     } else if CommandLine.arguments.contains("--compact-results") {
                         try await checkCompactResults()
                     } else if CommandLine.arguments.contains("--bookmarks") {
-                        try await checkBookmarks()
+                        try await checkBookmarks(offscreen: offscreenBookmarks)
                     } else if selectionOnly {
                         try await checkStaleSelection()
                     } else if CommandLine.arguments.contains("--accessories-preview") {
@@ -1398,10 +1399,11 @@ enum LauncherWindowRegression {
         print("compact results: PDF/folder types and mixed native rows rendered")
     }
 
-    private static func checkBookmarks() async throws {
+    private static func checkBookmarks(offscreen: Bool) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-bookmarks-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        try await installCommandPlugin(.chrome, in: app)
         let fixture = Data(#"{"roots":{"bookmark_bar":{"type":"folder","children":[{"type":"url","name":"DeepSeek 开放平台","url":"https://platform.deepseek.com/usage"}]}}}"#.utf8)
         let provider = ChromeBookmarksProvider(load: { ChromeBookmarkService.decode(fixture) })
         let denied = LauncherModel(app: app, searchProviders: [provider,
@@ -1438,10 +1440,10 @@ enum LauncherWindowRegression {
         try require(openedWithoutGrant.count == 1, "bookmark results must stay blocked without the bookmark grant")
         let model = LauncherModel(app: app, searchProviders: [provider,
             WindowSearchProvider(source: .app, delay: .milliseconds(10), count: 1)])
-        let controller = LauncherController(model: model)
-        controller.show()
+        let controller = offscreen ? nil : LauncherController(model: model)
+        controller?.show()
         (NSApp.windows.first { $0 is LauncherPanel && $0.isVisible } as? LauncherPanel)?.onBlur = {}
-        defer { controller.hide() }
+        defer { controller?.hide() }
         model.query = "deepseek"
         try await Task.sleep(for: .milliseconds(350))
         guard let entry = model.results.first(where: { $0.target.kind == "bookmark-search" }) else {
@@ -1472,6 +1474,7 @@ enum LauncherWindowRegression {
         let offRoot = FileManager.default.temporaryDirectory.appending(path: "Asky-link-source-off-\(UUID())")
         defer { try? FileManager.default.removeItem(at: offRoot) }
         let offApp = try AppModel(root: offRoot)
+        try await installCommandPlugin(.chrome, in: offApp)
         offApp.settings.enabledSources.remove(.chrome)
         var openedWithSourceOff: [URL] = []
         let sourceOff = LauncherModel(app: offApp, searchProviders: [provider], chromeBookmarkAccessAllowed: true,
@@ -1522,6 +1525,7 @@ enum LauncherWindowRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-stale-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        try await installCommandPlugin(.chrome, in: app)
         func settle(_ model: LauncherModel) async throws {
             for _ in 0..<80 {
                 if !model.isSearching, !model.results.isEmpty { return }
@@ -2083,6 +2087,7 @@ enum LauncherWindowRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-routing-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        try await installCommandPlugin(.chrome, in: app)
         let model = LauncherModel(app: app, searchProviders: [
             WindowSearchProvider(source: .app, delay: .milliseconds(300), count: 8,
                                  matchingQueries: ["Safari", "kimi"]),

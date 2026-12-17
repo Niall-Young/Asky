@@ -141,6 +141,21 @@ func req(_ tool: String, _ args: JSONValue = ["title": "x"], origin: CallerOrigi
         #expect(await svc.definitions(for: .mcp(instanceID: "ro")).map(\.name) == ["r"])
     }
 
+    @Test func cancellingChromeLeavesOtherSourcesRunning() async throws {
+        let service = try makeService(Presenter(.approved))
+        let browser = FakeAdapter("tabs", effect: .read, source: .chrome, delay: .seconds(3))
+        await service.register(browser)
+        await service.register(FakeAdapter("events", effect: .read, delay: .milliseconds(120)))
+        async let tabs = service.submit(req("tabs", origin: .agent(sessionID: "test")))
+        async let events = service.submit(req("events"))
+        for _ in 0..<200 where browser.count == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        try #require(browser.count == 1)
+        await service.cancelRequests(for: .chrome)
+        let results = await (tabs, events)
+        #expect(results.0.error?.code == .cancelled)
+        #expect(results.1.status == .completed)
+    }
+
     @Test func disabledSourceAndUnknownTool() async throws {
         let svc = try makeService(Presenter(.approved), policy: PolicyBox(PolicySnapshot(enabledSources: [])))
         await svc.register(FakeAdapter("r", effect: .read))

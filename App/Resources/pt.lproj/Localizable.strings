@@ -1260,3 +1260,6 @@
 "添加技能目录" = "Adicionar pasta de skills";
 "没有发现技能" = "Nenhum skill encontrado";
 "已发现的技能" = "Skills encontrados";
+
+"拾取屏幕颜色并复制 HEX 色值" = "Selecione uma cor na tela e copie o valor HEX";
+"搜索 Chrome 书签和已打开的标签页" = "Pesquise favoritos e abas abertas do Chrome";

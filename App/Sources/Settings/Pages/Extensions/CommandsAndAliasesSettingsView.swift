@@ -1083,6 +1083,10 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
             return ("\(featureCrumb) › \(SettingsTab.systemActions.title)", SettingsTab.systemActions.iconAsset)
         case "systemSettings":
             return ("\(launcherCrumb) › \(SettingsTab.systemSettings.title)", SettingsTab.systemSettings.iconAsset)
+        case "colorPicker":
+            return ("\(featureCrumb) › \(SettingsTab.colorPicker.title)", SettingsTab.colorPicker.iconAsset)
+        case "bookmark", "tabs":
+            return ("\(featureCrumb) › \(SettingsTab.chrome.title)", SettingsTab.chrome.iconAsset)
         case "applications":
             return ("\(launcherCrumb) › \(CommandsAndAliasesTab.app.title)", SettingsTab.apps.iconAsset)
         case "quickLinks":

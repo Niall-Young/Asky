@@ -100,6 +100,7 @@ public actor ToolService {
     private let timeout: Duration
     private var writeLocks: [String: AsyncLock] = [:]
     private var inFlight: [String: Task<ExecutionResult, Never>] = [:]
+    private var inFlightSources: [String: DataSourceID] = [:]
     private var inFlightSessions: [String: String] = [:]
     public var activeAgentSessionIDs: Set<String> { Set(inFlightSessions.values) }
 
@@ -128,6 +129,12 @@ public actor ToolService {
             .sorted { $0.name < $1.name }
     }
 
+    public func cancelRequests(for source: DataSourceID) {
+        for (id, activeSource) in inFlightSources where activeSource == source {
+            inFlight[id]?.cancel()
+        }
+    }
+
     public func submit(_ request: ActionRequest) async -> ExecutionResult {
         if let prior = executions.record(requestID: request.requestID), let result = prior.result,
            prior.status != .awaitingConfirmation {
@@ -136,9 +143,11 @@ public actor ToolService {
         if let running = inFlight[request.requestID] { return await running.value }
         let task = Task { await self.process(request) }
         inFlight[request.requestID] = task
+        inFlightSources[request.requestID] = adapters[request.tool]?.definition.source
         if case .agent(let id) = request.origin { inFlightSessions[request.requestID] = id }
         let result = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
         inFlight[request.requestID] = nil
+        inFlightSources[request.requestID] = nil
         inFlightSessions[request.requestID] = nil
         return result
     }
@@ -219,6 +228,7 @@ public actor ToolService {
             let out = try await withTimeout(adapter.executionTimeout ?? timeout) {
                 try await adapter.execute(request.arguments, requestID: request.requestID, origin: request.origin)
             }
+            try Task.checkCancellation()
             let result = ExecutionResult(requestID: request.requestID, status: .completed, targets: out.targets, output: out.output)
             if request.tool == "web_search" || request.tool == "web_read_page" {
                 ChatLinkService.shared.seed(fromTool: request.tool, output: out.output)
@@ -286,6 +296,10 @@ public actor ToolService {
     }
 
     private func runWriteLocked(_ adapter: any ToolAdapter, _ request: ActionRequest) async -> ExecutionResult {
+        if Task.isCancelled { return failure(request, CancellationError()) }
+        if let error = exposureError(adapter.definition, origin: request.origin, policy: policy()) {
+            return record(request, .failure(request.requestID, error.code, error.message, status: .rejected))
+        }
         persist(request, status: .pendingVerification, result: nil)
         do {
             let out = try await withTimeout(adapter.executionTimeout ?? timeout) {

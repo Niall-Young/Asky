@@ -9,13 +9,15 @@ private enum ColorPickerRegression {
         if !condition { throw NSError(domain: "ColorPicker", code: 1, userInfo: [NSLocalizedDescriptionKey: message]) }
     }
 
-    static func main() throws {
+    static func main() async throws {
         NSApplication.shared.setActivationPolicy(.accessory)
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-color-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         let model = LauncherModel(app: app, searchProviders: [])
-        for query in ["co", "CO", "取色", "屏幕取色"] {
+        try require(!app.isSearchCommandEnabled("colorPicker"), "uninstalled command available")
+        try await installCommandPlugin(.colorPicker, in: app)
+        for query in ["co", "CO", "取色", "屏幕取色", "eyedropper"] {
             model.query = query
             try require(model.results.first?.target.identifier == "colorPicker", "query must prioritize color picker: \(query)")
             try require(model.primaryLauncherAction?.title == "屏幕取色", "primary action must describe color picking")

@@ -90,22 +90,23 @@ struct PermissionSettingsView: View {
                         }
                     }
 
-                    HStack(spacing: SettingsMetrics.rowSpacing) {
-                        Text(NSLocalizedString("Chrome 书签与链接搜索", comment: ""))
-                            .help(NSLocalizedString("授权 Chrome 文件夹后启用书签和链接搜索；不读取浏览历史。", comment: ""))
-                        SettingsStatusBadge(title: chromeTagTitle(app.chromeBookmarkAccessState),
-                                            tone: chromeTagTone(app.chromeBookmarkAccessState))
-                            .accessibilityLabel(NSLocalizedString(app.chromeBookmarkAccessState?.rawValue ?? "正在检查…", comment: ""))
-                        Spacer(minLength: 12)
-                        SettingsButton(NSLocalizedString(app.chromeBookmarkAccessState == .authorized ? "重新授权" : "去授权", comment: ""),
-                                       isLoading: requestingChrome, loadingTitle: NSLocalizedString("正在请求…", comment: "")) {
-                            requestingChrome = true
-                            Task {
-                                await app.authorizeChromeBookmarkFolder()
-                                await app.refreshChromeBookmarkAccess()
-                                requestingChrome = false
-                            }
-                        }.disabled(requestingChrome || model.requesting != nil)
+                    if app.chromeEnabled {
+                        HStack(spacing: SettingsMetrics.rowSpacing) {
+                            Text(NSLocalizedString("Chrome 书签与链接搜索", comment: ""))
+                                .help(NSLocalizedString("授权 Chrome 文件夹后启用书签和链接搜索；不读取浏览历史。", comment: ""))
+                            SettingsStatusBadge(title: chromeTagTitle(app.chromeBookmarkAccessState),
+                                                tone: chromeTagTone(app.chromeBookmarkAccessState))
+                                .accessibilityLabel(NSLocalizedString(app.chromeBookmarkAccessState?.rawValue ?? "正在检查…", comment: ""))
+                            Spacer(minLength: 12)
+                            SettingsButton(NSLocalizedString(app.chromeBookmarkAccessState == .authorized ? "重新授权" : "去授权", comment: ""),
+                                           isLoading: requestingChrome, loadingTitle: NSLocalizedString("正在请求…", comment: "")) {
+                                requestingChrome = true
+                                Task {
+                                    await app.authorizeChromeBookmarkFolder()
+                                    requestingChrome = false
+                                }
+                            }.disabled(requestingChrome || model.requesting != nil)
+                        }
                     }
 
                     HStack {

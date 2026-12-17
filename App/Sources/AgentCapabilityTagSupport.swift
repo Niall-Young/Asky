@@ -248,12 +248,9 @@ enum AgentCapabilityCatalog {
         advisorReadsMessages: Bool,
         systemPlugins: SystemPluginState
     ) -> [AgentCapabilityOption] {
-        var active = enabledSources
+        var active = systemPlugins.activeSources(in: enabledSources)
         if webSearchEnabled { active.insert(.web) }
         if !advisorReadsMessages { active.remove(.messages) }
-        if !systemPlugins.active(.snippets) { active.remove(.snippets) }
-        if !systemPlugins.active(.windows) { active.remove(.windowManagement) }
-        if !systemPlugins.active(.systemActions) { active.remove(.systemActions) }
 
         var options: [AgentCapabilityOption] = []
         for source in mentionOrder where active.contains(source) {

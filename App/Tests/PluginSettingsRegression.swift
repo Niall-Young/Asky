@@ -1,4 +1,7 @@
+import Adapters
 import AppKit
+import Router
+import Search
 import SwiftUI
 import Contracts
 import LocalStore
@@ -79,6 +82,11 @@ private enum PluginSettingsRegression {
         defer { if let monitor { NSEvent.removeMonitor(monitor) } }
         Task { @MainActor in
             do {
+                if offscreen && CommandLine.arguments.contains("--command-plugins") {
+                    try await checkCommandPlugins(live: CommandLine.arguments.contains("--live"))
+                    print("Command plugin lifecycle, shortcut, settings, AI and MCP checks passed")
+                    exit(0)
+                }
                 if offscreen {
                     try await checkCatalogOffscreen()
                     print("Offscreen plugin catalog, search routing and AI capability checks passed")
@@ -185,6 +193,144 @@ private enum PluginSettingsRegression {
         return installed
     }
 
+    private struct BrowserProvider: SearchProvider {
+        let source: SearchSource
+        func search(_ query: String, limit: Int) async -> [SearchResult] {
+            try? await Task.sleep(for: .milliseconds(50))
+            return [SearchResult(source: source, target: TargetRef(kind: "fixture", identifier: "1:2"),
+                                 title: "Fixture", actions: [.copy("fixture")])]
+        }
+    }
+
+    static func checkCommandPlugins(live: Bool) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let plugins: [SystemPlugin] = [.colorPicker, .chrome]
+        app.preferences.commandKeywords["colorPicker"] = "pick"
+        app.preferences.searchCommandHotKeys = ["tabs": .init(code: 1, modifiers: 4608, label: "⌃⇧ S")]
+        app.settings.enabledSources.insert(.chrome)
+        let launcher = LauncherModel(app: app, searchProviders: [
+            BrowserProvider(source: .chromeTab), BrowserProvider(source: .bookmark)
+        ], chromeBookmarkAccessAllowed: true)
+        app.onChromeConfigurationChange = { [weak launcher] in launcher?.chromeConfigurationChanged() }
+        let links = CommandLinkDispatcher(app: app, model: launcher, launcher: LauncherController(model: launcher),
+                                          performWindowCommand: { _ in })
+        let instance = MCPInstance(name: "Fixture", enabled: true, readOnly: false, sources: [.chrome])
+        try MCPInstanceStore(app.store).save(instance, credentialHash: "fixture")
+        await app.tools.register(ChromeListTabsTool())
+        await app.tools.register(ChromeActivateTabTool())
+        await app.tools.register(ChromeSearchBookmarksTool(loadBookmarks: { [] }))
+        await app.tools.register(ChromeOpenURLTool(urlOpener: { _ in false }))
+        func verifyChrome(_ active: Bool) async throws {
+            let tags = AgentCapabilityCatalog.availableOptions(enabledSources: app.settings.enabledSources,
+                webSearchEnabled: false, advisorReadsMessages: false, systemPlugins: app.systemPlugins)
+            try require(tags.filter { $0.source == .chrome }.count == (active ? 2 : 0), "Chrome tags")
+            try require(AICapabilitiesLauncherDomain.entries(in: launcher).contains { $0.source == .chrome } == active,
+                        "Launcher AI commands")
+            for origin in [CallerOrigin.agent(sessionID: "fixture"), .mcp(instanceID: instance.id)] {
+                let tools = await app.tools.definitions(for: origin).filter { $0.source == .chrome }
+                try require(tools.count == (active ? 4 : 0), "Chrome tool exposure: \(origin)")
+            }
+            try require(launcher.canSearchTabs == active && launcher.canSearchBookmarks == active, "Browser scope")
+            try require((await links.resolve(.init(.command, "tabs")) != nil) == active, "Tab command link")
+            try require(await links.resolve(.init(.command, "link")) != nil, "Ordinary URL command")
+        }
+        try await verifyChrome(false)
+        try require(await links.resolve(.init(.command, "colorPicker")) == nil, "Uninstalled color link")
+        var installActions: [String: @MainActor () -> Void] = [:]
+        PluginExtensionSettingsView.onInstallButton = { installActions[$0] = $1 }
+        defer { PluginExtensionSettingsView.onInstallButton = nil }
+        app.settingsRouter.selectTab(.extensions)
+        let window = SettingsWindow.make(app: app)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let content = window.contentView!
+        window.setContentSize(NSSize(width: 1160, height: 820))
+        for plugin in plugins {
+            if live {
+                try await until {
+                    content.layoutSubtreeIfNeeded()
+                    return installActions[plugin.repository] != nil
+                }
+                try require(!window.isVisible && !window.isKeyWindow, "Install must stay offscreen")
+                installActions[plugin.repository]?()
+                for _ in 0..<600 where !app.systemPlugins.installed(plugin) {
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                let record = await app.tools.plugins.installed().first { $0.id == plugin.id }
+                try require(record?.releaseTag?.isEmpty == false && record?.repository == plugin.repository,
+                            "Expected GitHub Release installation for \(plugin.id)")
+                print("Installed \(plugin.id) from \(plugin.repository) \(record?.releaseTag ?? "")")
+            } else {
+                try await installCommandPlugin(plugin, in: app, enable: false)
+            }
+            try require(app.systemPlugins.installed(plugin) && !app.systemPlugins.active(plugin), "Install defaults")
+        }
+        try await verifyChrome(false)
+        for plugin in plugins {
+            app.pluginBinding(plugin).wrappedValue = true
+            try await until { app.systemPlugins.active(plugin) }
+            for id in plugin.commandIDs {
+                try require(!app.isStandaloneSearchCommand(id), "Duplicate settings command \(id)")
+                app.settingsRouter.navigate(to: app.searchCommandDestination(id))
+                try require(app.settingsRouter.selectedTab.plugin == plugin, "Wrong destination for \(id)")
+            }
+            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+                app.preferences.appearance = appearance == .aqua ? "light" : "dark"
+                window.appearance = NSAppearance(named: appearance)
+                try await Task.sleep(for: .milliseconds(300))
+                content.layoutSubtreeIfNeeded()
+                try require(!window.isVisible && !window.isKeyWindow, "Settings must stay offscreen")
+                let views = descendants(content)
+                let fields = views.compactMap { $0 as? NSTextField }.filter(\.isEditable)
+                let recorders = views.compactMap { $0 as? HotKeyRecorderField }
+                try require(recorders.count == plugin.commandIDs.count, "Unexpected shortcut row")
+                for id in plugin.commandIDs {
+                    let keyword = app.commandKeyword(id)
+                    try require(fields.contains { $0.stringValue == keyword }, "Missing keyword \(keyword)")
+                }
+                let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
+                content.cacheDisplay(in: content.bounds, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])!.write(
+                    to: URL(filePath: "build/\(plugin.id)-\(appearance.rawValue).png"))
+            }
+        }
+        try await verifyChrome(true)
+        try require(await links.resolve(.init(.command, "colorPicker")) != nil, "Color picker link")
+        try require(app.commandKeyword("colorPicker") == "pick", "Existing trigger was reset")
+        let reopened = try AppModel(root: root)
+        try require(plugins.allSatisfy(reopened.systemPlugins.active), "Activation lost on restart")
+        launcher.query = "fixture"
+        try await until { launcher.results.contains { $0.source == .chromeTab && $0.target.kind == "fixture" } }
+        try require(!launcher.results.contains { $0.source == .bookmark && $0.target.kind == "fixture" }, "Root bookmarks")
+        launcher.query = "st fixture"
+        try require(launcher.isTabScope, "Tab scope missing")
+        app.settings.enabledSources.remove(.chrome)
+        try await verifyChrome(false)
+        try require(!launcher.hasScope, "Source switch left a scope open")
+        app.settings.enabledSources.insert(.chrome)
+        app.preferences.disabledSearchCommands.insert("tabs")
+        try require(!launcher.canSearchTabs && launcher.canSearchBookmarks, "Command switches are coupled")
+        app.preferences.disabledSearchCommands.remove("tabs")
+        launcher.query = "bm fixture"
+        try require(launcher.isBookmarkScope, "Bookmark scope missing")
+        for plugin in plugins {
+            await app.tools.plugins.setEnabled(plugin.id, false)
+            try await until { !app.systemPlugins.active(plugin) }
+            try require(plugin.commandIDs.allSatisfy { !app.isSearchCommandEnabled($0) }, "Inactive command")
+            try await app.tools.plugins.uninstall(plugin.id)
+            try await until { !app.systemPlugins.installed(plugin) }
+        }
+        try await verifyChrome(false)
+        try await Task.sleep(for: .milliseconds(150))
+        try require(!launcher.hasScope && !launcher.results.contains { [.chromeTab, .bookmark].contains($0.source) },
+                    "Stale browser result after disable")
+        for plugin in plugins { try await installCommandPlugin(plugin, in: app) }
+        try require(app.commandKeyword("colorPicker") == "pick" && app.preferences.searchCommandHotKeys?["tabs"]?.code == 1,
+                    "Uninstall erased saved settings")
+    }
+
     static func checkCatalogOffscreen() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-catalog-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -218,7 +364,7 @@ private enum PluginSettingsRegression {
                     "A plugin command must not attach an AI tag")
         let options = AgentCapabilityCatalog.availableOptions(enabledSources: [.chrome, .plugins],
             webSearchEnabled: false, advisorReadsMessages: false, systemPlugins: app.systemPlugins)
-        try require(options.map(\.id) == ChromeCapability.allCases.map(\.rawValue), "Unexpected composer capabilities")
+        try require(options.isEmpty, "Uninstalled Chrome must not offer composer capabilities")
         let window = SettingsWindow.make(app: app)
         window.isReleasedWhenClosed = false
         defer { window.close() }
@@ -238,8 +384,7 @@ private enum PluginSettingsRegression {
                     ($0.placeholderString ?? $0.placeholderAttributedString?.string) == L10n.text("搜索插件或命令")
                 }, "Missing catalog search")
                 try require(!views.contains { $0.accessibilityIdentifier() == "plugin-tabs" }, "Unexpected plugin tabs")
-                // The installed cards are first and fourth. Their native menu anchors
-                // share a column at three columns and share a row at four columns.
+                // The first official card and the non-catalog plugin follow the responsive grid.
                 let anchors = views.compactMap { $0 as? SettingsMoreMenuAnchorView }
                 try require(anchors.count == 2, "Expected two installed plugin cards")
                 let frames = anchors.map { $0.convert($0.bounds, to: content) }
@@ -249,7 +394,8 @@ private enum PluginSettingsRegression {
                             "The first card's More menu must stay at the leading edge: \(frames)")
                 let sameColumn = abs(frames[0].midX - frames[1].midX) < 2
                 let sameRow = abs(frames[0].midY - frames[1].midY) < 2
-                try require(sameColumn == (columns == 3) && sameRow == (columns == 4),
+                let lastIndex = SystemPlugin.allCases.count
+                try require(sameColumn == (lastIndex % columns == 0) && sameRow == (lastIndex < columns),
                             "Unexpected grid at \(size.width): \(frames)")
                 let update = String(format: L10n.text("更新到 v%@", table: .plugins), "1.2.0")
                 try require(anchors.contains { $0.itemTitles.contains(update) }, "Missing release action")
@@ -528,7 +674,7 @@ private enum PluginSettingsRegression {
         try require(switches(emptyWindow).isEmpty, "Commandless records must not have a switch")
         try require(controls(emptyWindow).filter {
             $0.title == NSLocalizedString("安装", comment: "")
-        }.count == 3, "catalog must offer three official system plugins")
+        }.count == SystemPlugin.allCases.count, "catalog must offer all official system plugins")
         try capture("function-catalog", in: emptyWindow)
         try require(controls(emptyWindow).filter { $0.title == L10n.text("添加功能插件", table: .plugins) }.count == 1,
                     "empty catalog must retain the single add function plugin button")

@@ -15,6 +15,8 @@ struct SettingsFeatureStack: View {
                 CommandsAndAliasesSettingsView(app: app, selectedTab: tab.commandsTab)
             case .calculator: CalculatorSettingsView(app: app)
             case .windows: WindowManagementSettingsView(app: app)
+            case .colorPicker: CommandPluginSettingsView(app: app, plugin: .colorPicker)
+            case .chrome: CommandPluginSettingsView(app: app, plugin: .chrome)
             case .snippets: SnippetsExtensionSettingsView(app: app)
             case .systemActions: SystemActionsSettingsView(app: app)
             case .systemSettings: SystemSettingsExtensionView(app: app)

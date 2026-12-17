@@ -151,7 +151,8 @@ enum SettingsSearchIndex {
             if panel.systemPlugin == .snippets { continue }
             let tab: SettingsTab
             let destination: SettingsDestination
-            if case .plugin(let plugin) = panel {
+            if case .plugin(let page) = panel {
+                let plugin = page.plugin
                 guard app.systemPlugins.installed(plugin) else { continue }
                 tab = plugin.module.sidebarTab
                 destination = .extensionModule(plugin.module, highlightID: panel.highlightID)

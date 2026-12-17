@@ -30,12 +30,9 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
 
     static func entries(in model: LauncherModel) -> [Entry] {
         let app = model.app
-        var active = app.settings.enabledSources
+        var active = app.systemPlugins.activeSources(in: app.settings.enabledSources)
         if app.settings.webSearchEnabled != false { active.insert(.web) }
         if app.settings.advisorReadsMessages != true { active.remove(.messages) }
-        if !app.systemPlugins.active(.snippets) { active.remove(.snippets) }
-        if !app.systemPlugins.active(.windows) { active.remove(.windowManagement) }
-        if !app.systemPlugins.active(.systemActions) { active.remove(.systemActions) }
 
         var list: [Entry] = []
         for source in AgentCapabilityCatalog.mentionOrder where active.contains(source) {

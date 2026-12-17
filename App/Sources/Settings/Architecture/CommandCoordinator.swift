@@ -148,7 +148,7 @@ struct CommandCoordinator {
     }
 
     func defaultLauncherKeyword(for id: String) -> String {
-        AppModel.searchCommands.first { $0.0 == id }?.2 ?? id
+        app.systemPlugins.commandRule(id)?.keyword ?? AppModel.searchCommands.first { $0.0 == id }?.2 ?? id
     }
 
     @discardableResult

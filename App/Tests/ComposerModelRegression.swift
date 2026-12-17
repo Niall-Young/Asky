@@ -340,6 +340,8 @@ enum ComposerModelRegression {
         // Verify Launcher scoped handoff carries @ capability tags into AgentModel.
         let launcherModel = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: true)
         app.settings.enabledSources.insert(.chrome)
+        precondition(!chat.availableCapabilityOptions.contains { $0.source == .chrome })
+        try await installCommandPlugin(.chrome, in: app)
         let chromeOptions = chat.availableCapabilityOptions.filter { $0.source == .chrome }
         precondition(chromeOptions.count == 2)
         let tabs = chromeOptions[0], bookmarks = chromeOptions[1]

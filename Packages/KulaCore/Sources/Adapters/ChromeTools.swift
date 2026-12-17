@@ -17,7 +17,8 @@ public final class ChromeTabsProvider: SearchProvider, @unchecked Sendable {
         let lock = NSLock()
         var tabs: [ChromeBridge.Tab] = []
         var at = Date.distantPast
-        var refreshing = false
+        var generation = 0
+        var refresh: Task<Void, Never>?
     }
 
     public init(bridge: ChromeBridge = .init(), maxAge: TimeInterval = 5) {
@@ -40,13 +41,20 @@ public final class ChromeTabsProvider: SearchProvider, @unchecked Sendable {
 
     public func search(_ query: String, limit: Int) async -> [SearchResult] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard limit > 0, bridge.isRunning else { return [] }
-        let (snapshot, stale) = cache.lock.withLock { (cache.tabs, Date().timeIntervalSince(cache.at) > maxAge) }
+        guard !Task.isCancelled, limit > 0, bridge.isRunning else { return [] }
+        let (snapshot, stale, generation) = cache.lock.withLock {
+            (cache.tabs, Date().timeIntervalSince(cache.at) > maxAge, cache.generation)
+        }
         var tabs = snapshot
         if stale {
             if snapshot.isEmpty {
                 tabs = (try? await bridge.tabs()) ?? []
-                cache.lock.withLock { cache.tabs = tabs; cache.at = Date() }
+                guard !Task.isCancelled, cache.lock.withLock({
+                    guard generation == cache.generation else { return false }
+                    cache.tabs = tabs
+                    cache.at = Date()
+                    return true
+                }) else { return [] }
             } else {
                 refreshInBackground()
             }
@@ -82,20 +90,28 @@ public final class ChromeTabsProvider: SearchProvider, @unchecked Sendable {
     /// URLs from the last tab snapshot; never queries Chrome.
     public var cachedURLs: [URL] { cache.lock.withLock { cache.tabs.compactMap { URL(string: $0.url) } } }
 
-    public func invalidate() { cache.lock.withLock { cache.tabs = []; cache.at = .distantPast } }
+    public func invalidate() {
+        cache.lock.withLock {
+            cache.generation += 1
+            cache.refresh?.cancel()
+            cache.refresh = nil
+            cache.tabs = []
+            cache.at = .distantPast
+        }
+    }
 
     func refreshInBackground() {
-        let start = cache.lock.withLock { () -> Bool in
-            if cache.refreshing { return false }
-            cache.refreshing = true
-            return true
-        }
-        guard start else { return }
-        Task { [bridge, cache] in
-            let tabs = (try? await bridge.tabs())
-            cache.lock.withLock {
-                if let tabs { cache.tabs = tabs; cache.at = Date() }
-                cache.refreshing = false
+        cache.lock.withLock {
+            guard cache.refresh == nil, !Task.isCancelled else { return }
+            let generation = cache.generation
+            cache.refresh = Task { [bridge, cache] in
+                guard !Task.isCancelled else { return }
+                let tabs = try? await bridge.tabs()
+                cache.lock.withLock {
+                    guard generation == cache.generation else { return }
+                    if let tabs { cache.tabs = tabs; cache.at = Date() }
+                    cache.refresh = nil
+                }
             }
         }
     }
@@ -267,7 +283,10 @@ public struct ChromeOpenURLTool: ToolAdapter {
 
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
         let (url, title) = try validatedURL(a)
-        let opened = await MainActor.run { urlOpener(url) }
+        let opened = try await MainActor.run {
+            try Task.checkCancellation()
+            return urlOpener(url)
+        }
         guard opened else {
             throw ToolError(.adapterFailure, CoreLocalization.text("无法在浏览器中打开该链接"))
         }

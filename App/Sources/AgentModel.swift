@@ -1054,12 +1054,9 @@ final class AgentModel {
                 "用户粘贴的完整文本片段，按编号对应本轮消息中的 [粘贴文本 N]：\n" + MessagePastedText.contextText(submittedPastedTexts)))
         }
         if !submittedCapabilityTags.isEmpty {
-            var activeSources = app.settings.enabledSources
+            var activeSources = app.systemPlugins.activeSources(in: app.settings.enabledSources)
             if app.settings.webSearchEnabled != false { activeSources.insert(.web) }
             if app.settings.advisorReadsMessages != true { activeSources.remove(.messages) }
-            if !app.systemPlugins.active(.snippets) { activeSources.remove(.snippets) }
-            if !app.systemPlugins.active(.windows) { activeSources.remove(.windowManagement) }
-            if !app.systemPlugins.active(.systemActions) { activeSources.remove(.systemActions) }
             context.append(ContextSnippet(
                 sourceID: "capability-focus",
                 text: AgentCapabilityCatalog.contextGuidance(for: submittedCapabilityTags, activeSources: activeSources)

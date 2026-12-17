@@ -304,7 +304,7 @@ extension LauncherModel {
                 } else if command.rawTitle.localizedStandardContains(trimmed)
                     || command.localizedTitle.localizedStandardContains(trimmed)
                     || snippetCommand?.matchesAlias(trimmed) == true
-                    || Self.matchesBuiltInCommandAlias(id: command.id, query: trimmed) {
+                    || matchesBuiltInCommandAlias(id: command.id, query: trimmed) {
                     categoryName = true
                 } else if let pinyinQuery {
                     if let rawPinyin = command.rawPinyin,
@@ -328,16 +328,14 @@ extension LauncherModel {
         return exactMatches + exactTitleMatches + nameMatches
     }
 
-    static func matchesBuiltInCommandAlias(id: String, query: String) -> Bool {
+    func matchesBuiltInCommandAlias(id: String, query: String) -> Bool {
         guard query.count >= 2 else { return false }
         let lower = query.lowercased()
         let isASCII = query.allSatisfy(\.isASCII)
         if isASCII && lower.count < 3 { return false }
         let aliases: [String] = switch id {
-        case "bookmark":
-            ["bookmark", "bookmarks", "search bookmarks", "chrome bookmarks", "书签"]
-        case "tabs":
-            ["tab", "tabs", "chrome tabs", "search tabs", "open tabs", "标签页"]
+        case "bookmark", "tabs", "colorPicker":
+            app.systemPlugins.commandRule(id)?.aliases ?? []
         case "link":
             ["links", "search links"]
         case "clipboard":
@@ -368,8 +366,6 @@ extension LauncherModel {
             ["applications", "apps", "search apps"]
         case "menuItems":
             ["menus", "menu items", "app menu", "search menu"]
-        case "colorPicker":
-            ["color picker", "colour picker", "eyedropper"]
         default:
             []
         }
@@ -377,6 +373,21 @@ extension LauncherModel {
             alias.caseInsensitiveCompare(query) == .orderedSame
                 || alias.lowercased().hasPrefix(lower)
                 || (!isASCII && alias.localizedStandardContains(query))
+        }
+    }
+
+    func pickScreenColor(afterHiding: Bool) {
+        guard app.isSearchCommandEnabled("colorPicker") else { return }
+        Task { @MainActor [app] in
+            if afterHiding { try? await Task.sleep(for: .milliseconds(250)) }
+            guard app.isSearchCommandEnabled("colorPicker") else { return }
+            ToolService.pickScreenColor(shouldCopy: { app.isSearchCommandEnabled("colorPicker") }) { copied in
+                switch copied {
+                case true: WindowRoomHUD.shared.show(L10n.text("已复制"), kind: .success)
+                case false: WindowRoomHUD.shared.show(L10n.text("无法复制所选颜色，请重试。"), kind: .error)
+                case nil: break
+                }
+            }
         }
     }
 
@@ -401,20 +412,7 @@ extension LauncherModel {
         }
         if r.target.identifier == "colorPicker" {
             onHide()
-            Task { @MainActor in
-                // Let the launcher finish disappearing before sampling the screen.
-                try? await Task.sleep(for: .milliseconds(250))
-                ToolService.pickScreenColor { copied in
-                    switch copied {
-                    case true:
-                        WindowRoomHUD.shared.show(L10n.text("已复制"), kind: .success)
-                    case false:
-                        WindowRoomHUD.shared.show(L10n.text("无法复制所选颜色，请重试。"), kind: .error)
-                    case nil:
-                        break
-                    }
-                }
-            }
+            pickScreenColor(afterHiding: true)
             return
         }
         if r.target.identifier == "windowPreviousDisplay" || r.target.identifier == "windowNextDisplay" {
@@ -661,11 +659,15 @@ extension LauncherModel {
         let parts = r.target.identifier.split(separator: ":").map(String.init)
         guard parts.count == 2 else { return }
         let expected = r.subtitle
-        Task {
+        chromeSwitchTask?.cancel()
+        chromeSwitchTask = Task {
+            guard app.isSearchCommandEnabled("tabs"), !Task.isCancelled else { return }
             do {
                 _ = try await LauncherChromeBridge().activate(windowID: parts[0], tabID: parts[1], expectedURL: expected)
+                guard !Task.isCancelled else { return }
                 onHide()
             } catch {
+                guard !Task.isCancelled else { return }
                 status = L10n.text("标签已变化或已关闭，请重新搜索。")
                 chrome.invalidate()
             }

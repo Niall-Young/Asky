@@ -26,6 +26,29 @@ struct SystemPluginTests {
         }
     }
 
+    @Test func standaloneCommandsStayWithinTheirOwnPlugin() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manager = PluginManager(store: try LocalStore(root: root))
+        let color = #"{"commands":{"colorPicker":{"keyword":"pick","aliases":["sample"]}}}"#
+        let chrome = #"{"commands":{"bookmark":{"keyword":"bm","aliases":["bookmark"]},"tabs":{"keyword":"st","aliases":["tab"]}}}"#
+        for (plugin, rules) in [(SystemPlugin.chrome, chrome), (.colorPicker, color)] {
+            await configure(manager, plugin: plugin, rules: plugin == .chrome ? color : chrome)
+            await #expect(throws: Error.self) { try await manager.install(repository: plugin.repository) }
+            await configure(manager, plugin: plugin, rules: rules)
+            try await manager.install(repository: plugin.repository)
+            #expect(await !manager.systemPlugins().active(plugin))
+            await manager.setEnabled(plugin.id, true)
+        }
+        let state = await manager.systemPlugins()
+        #expect(state.commandRule("colorPicker")?.keyword == "pick")
+        #expect(state.commandRule("tabs")?.aliases == ["tab"])
+        #expect(state.commandRule("link") == nil)
+        await configure(manager, plugin: .chrome, rules: chrome.replacingOccurrences(of: "st", with: "bm"), version: "2")
+        await #expect(throws: Error.self) { try await manager.update(SystemPlugin.chrome.id) }
+        #expect(await manager.systemPlugins().commandRule("tabs")?.keyword == "st")
+    }
+
     @Test func sourceAndLifecycle() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

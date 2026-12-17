@@ -58,7 +58,7 @@ if "--quick-actions" in sys.argv:
     test_source = "QuickActionsRegression.swift"
 if "--menu-search" in sys.argv:
     test_source = "MenuSearchRegression.swift"
-command += [str(root / "App/Tests" / test_source)]
+command += [str(root / "App/Tests" / test_source), str(root / "App/Tests/CommandPluginFixture.swift")]
 command += [str(path) for path in sorted(products.glob("*.o"))]
 artifacts = derived_data / "LauncherRegression" if "ASKY_DERIVED_DATA" in os.environ else root / "build"
 artifacts.mkdir(parents=True, exist_ok=True)

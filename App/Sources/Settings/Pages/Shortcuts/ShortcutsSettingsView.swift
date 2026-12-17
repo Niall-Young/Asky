@@ -107,11 +107,18 @@ struct ShortcutsSettingsView: View {
                 app.settingsRouter.navigate(to: .tab(.systemSettings))
             }
 
-            ForEach(SystemPlugin.allCases.filter { app.systemPlugins.installed($0) }, id: \.rawValue) { plugin in
-                let active = app.systemPlugins.active(plugin)
-                PanelShortcutRow(app: app, panel: .plugin(plugin))
+            ForEach(PanelCommand.PluginPanel.allCases.filter { app.systemPlugins.installed($0.plugin) }, id: \.self) { page in
+                let active = app.systemPlugins.active(page.plugin)
+                PanelShortcutRow(app: app, panel: .plugin(page))
                     .disabled(!active)
                     .opacity(active ? 1 : 0.5)
+            }
+            ForEach(PanelCommand.standalone) { command in
+                if let plugin = command.systemPlugin, app.systemPlugins.installed(plugin) {
+                    PanelShortcutRow(app: app, panel: command)
+                        .disabled(!app.systemPlugins.active(plugin))
+                        .opacity(app.systemPlugins.active(plugin) ? 1 : 0.5)
+                }
             }
 
             if app.systemPlugins.installed(.windows) {

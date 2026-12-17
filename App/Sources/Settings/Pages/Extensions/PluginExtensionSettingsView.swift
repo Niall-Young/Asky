@@ -26,6 +26,11 @@ enum PluginSettingsSearch {
 struct PluginExtensionSettingsView: View {
     @Bindable var app: AppModel
 
+    #if DEBUG
+    // Offscreen windows have no accessibility tree. Expose only mounted install actions to the regression harness.
+    @MainActor static var onInstallButton: ((String, @escaping @MainActor () -> Void) -> Void)?
+    #endif
+
     private enum AddSource: String, CaseIterable, Identifiable {
         case github, local
         var id: String { rawValue }
@@ -300,10 +305,14 @@ struct PluginExtensionSettingsView: View {
                     }
                 } else {
                     Spacer(minLength: 0)
+                    let install: @MainActor () -> Void = { requestInstall(source) }
                     SettingsButton(label("安装"), systemImage: "arrow.down.to.line",
-                                   isLoading: operationInProgress == .install(source)) { requestInstall(source) }
+                                   isLoading: operationInProgress == .install(source), action: install)
                         .accessibilityLabel(label("安装"))
                         .disabled(busy)
+                        #if DEBUG
+                        .onAppear { Self.onInstallButton?(source, install) }
+                        #endif
                 }
             }
             .frame(height: SettingsMetrics.controlHeight)

@@ -19,6 +19,7 @@ public struct LauncherChromeBridge: Sendable {
     public var isRunning: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: Self.bundleID).isEmpty }
 
     public func tabs() async throws -> [Tab] {
+        try Task.checkCancellation()
         guard isRunning else { return [] }
         let src = """
         \(SystemScript.joinHandler)
@@ -42,6 +43,7 @@ public struct LauncherChromeBridge: Sendable {
 
     /// Re-validates the target (exists, not incognito, same URL if given) right before switching.
     public func activate(windowID: String, tabID: String, expectedURL: String?) async throws -> Tab {
+        try Task.checkCancellation()
         guard isRunning else { throw ToolError(.unavailable, CoreLocalization.text("Chrome 未运行")) }
         guard let w = Int(windowID), let t = Int(tabID) else { throw ToolError(.invalidArguments, CoreLocalization.text("标签标识无效")) }
         let check = expectedURL.map { "if URL of tb is not \(SystemScript.literal($0)) then error \(SystemScript.literal(CoreLocalization.text("标签页已变化"))) number -1728" } ?? ""

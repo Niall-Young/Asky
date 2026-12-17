@@ -5,14 +5,15 @@ extension ToolService {
 
     /// Uses the system sampling UI; cancellation leaves the pasteboard untouched.
     @MainActor
-    public static func pickScreenColor(completion: @escaping @MainActor (Bool?) -> Void) {
+    public static func pickScreenColor(shouldCopy: @escaping @MainActor () -> Bool = { true },
+                                       completion: @escaping @MainActor (Bool?) -> Void) {
         guard !isSamplingScreenColor else { return }
         isSamplingScreenColor = true
         NSColorSampler().show { color in
             // AppKit guarantees that the selection handler runs on the main thread.
             MainActor.assumeIsolated {
                 isSamplingScreenColor = false
-                guard let color else { completion(nil); return }
+                guard let color, shouldCopy() else { completion(nil); return }
                 completion(copyScreenColor(color))
             }
         }

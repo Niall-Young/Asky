@@ -33,7 +33,7 @@ command += [str(path) for path in sources]
 test_source = ("AboutSettingsRegression.swift" if "--about-page" in sys.argv else
                "PluginSettingsRegression.swift" if "--plugin-tabs" in sys.argv else
                "LocalShortcutsRegression.swift" if "--local-shortcuts" in sys.argv else "SettingsRegression.swift")
-command += [str(root / "App/Tests" / test_source)]
+command += [str(root / "App/Tests" / test_source), str(root / "App/Tests/CommandPluginFixture.swift")]
 command += [str(path) for path in sorted(products.glob("*.o"))]
 binary = root / "build/settings-regression"
 command += ["-lsqlite3", "-lcurl", "-lxml2", "-o", str(binary)]

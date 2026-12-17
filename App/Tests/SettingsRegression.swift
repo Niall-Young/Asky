@@ -899,6 +899,8 @@ enum SettingsRegression {
                 let allEnabled = try AppModel(root: root)
                 precondition(allEnabled.keywords.commands == KeywordCommand.builtIn)
                 print("Built-in command defaults, disable/enable routing, suggestions and persistence passed")
+                try await installCommandPlugin(.chrome, in: model)
+                try await installCommandPlugin(.colorPicker, in: model)
                 precondition(model.commandKeyword("tabs") == "st")
                 precondition(model.commandKeywordProblem("ST", id: "ai") != nil)
                 let tabLauncher = LauncherModel(app: model, searchProviders: [
@@ -1795,7 +1797,7 @@ enum SettingsRegression {
             precondition(capture.terminationStatus == 0, "failed to capture native command controls")
         }
         precondition(model.settingsRouter.selectedTab == .commands, "first category must start selected")
-        precondition(keywords().contains("co") && keywords().contains("menu") && !keywords().contains("ql") && !keywords().contains("cb") && !keywords().contains("file") && !keywords().contains("go"))
+        precondition(!keywords().contains("co") && keywords().contains("menu") && !keywords().contains("ql") && !keywords().contains("cb") && !keywords().contains("file") && !keywords().contains("go"))
         precondition(AppModel.searchCommands.first { $0.0 == "quickLinks" }?.1 == "搜索指令")
         try capture("search")
         model.settingsRouter.selectTab(.quicklinks)
@@ -1991,7 +1993,7 @@ enum SettingsRegression {
         }
 
         for (tab, keyword) in [(SettingsTab.systemSettings, "start"), (.settingsPages, "general"),
-                               (.commands, "co"), (.builtIn, "go"), (.quicklinks, "link0")] {
+                               (.commands, "prev"), (.builtIn, "go"), (.quicklinks, "link0")] {
             // SwiftUI can retain the outgoing highlighted card until the next display pass.
             let outgoing = recorders()
             app.settingsRouter.selectTab(tab)
@@ -2081,6 +2083,8 @@ enum SettingsRegression {
                 }
             }
         }
+        try await installCommandPlugin(.colorPicker, in: app)
+        try await installCommandPlugin(.chrome, in: app)
         try await assertCommandPages(app)
         try await assertSnippetRows()
         print("Offscreen command keyword and shortcut alignment passed in both appearances")
@@ -2178,10 +2182,11 @@ enum SettingsRegression {
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let pages: [(SettingsTab, [String])] = [
             (.clipboard, ["cb"]), (.windows, ["wm", "sw"]), (.systemActions, ["sa"]),
-            (.commands, ["co", "prev", "next", "st", "bm", "link", "ai", "sw", "menu"]),
+            (.commands, ["prev", "next", "link", "ai", "sw", "menu"]),
+            (.colorPicker, ["co"]), (.chrome, ["bm", "st"]),
             (.builtIn, KeywordCommand.builtIn.map(\.keyword)), (.snippets, ["sn", "snc", "snm"]),
             (.calculator, ["math", "unit", "fx", "calc"]),
-            (.shortcuts, ["sw", "cb", "newchat", "menu", "math", "unit", "fx", "calc"]
+            (.shortcuts, ["sw", "cb", "newchat", "menu", "math", "unit", "fx", "calc", "co", "bm", "st"]
                 + PanelCommand.tools.filter { $0.systemPlugin == nil && !PanelCommand.calculations.contains($0) }.map { app.commandKeyword($0.id) })
         ]
         for scheme in [ColorScheme.light, .dark] {

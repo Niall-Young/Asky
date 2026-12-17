@@ -180,7 +180,9 @@ final class LauncherModel {
     var direct: [SearchResult] = []
     var builtInCommandIDs: [String: String] = [:]
     var isShowingDefaultExpandedResults = false
+    var chromeSwitchTask: Task<Void, Never>?
     var chromeAccessTask: Task<Void, Never>?
+    private var chromeRevision = 0
     let chromeAccessOverride: Bool?
     var chromeBookmarkAccessAllowed = false
     var searchTask: Task<Void, Never>?
@@ -304,10 +306,26 @@ final class LauncherModel {
                 files.refreshIndex()
             }
         }
+        rebuildChromeProviders()
+    }
+
+    func chromeConfigurationChanged() {
+        chromeRevision += 1
+        chromeSwitchTask?.cancel()
+        chrome.invalidate()
+        rebuildChromeProviders()
+        batches.removeAll { [.chromeTab, .bookmark, .link].contains($0.provider) }
+        if (isTabScope && !canSearchTabs) || (isBookmarkScope && !canSearchBookmarks) {
+            inputState.replaceRawQuery("", keywords: app.keywords, bookmarksEnabled: false)
+        }
+        update()
+    }
+
+    private func rebuildChromeProviders() {
         chromeAccessTask?.cancel()
-        chromeBookmarkAccessAllowed = chromeAccessOverride ?? (searchProviders != nil ? true : (app.chromeBookmarkAccessState == .authorized))
+        chromeBookmarkAccessAllowed = app.chromeEnabled && (chromeAccessOverride ?? (searchProviders != nil || app.chromeBookmarkAccessState == .authorized))
         configureProviders()
-        guard searchProviders == nil, chromeAccessOverride == nil else { return }
+        guard app.isSearchCommandEnabled("bookmark"), searchProviders == nil, chromeAccessOverride == nil else { return }
         chromeAccessTask = Task { [weak self] in
             guard let self else { return }
             let state = await self.app.refreshChromeBookmarkAccess()
@@ -332,10 +350,10 @@ final class LauncherModel {
         tabCoordinator?.cancel()
         if let searchProviders {
             let general = searchProviders.filter { $0.source != .bookmark &&
-                ($0.source != .link || chromeBookmarkAccessAllowed) && filter.includes($0.source) }
-            let tabs = searchProviders.filter { $0.source == .chromeTab && app.settings.enabledSources.contains(.chrome) }
+                ($0.source != .chromeTab || canSearchTabs) && ($0.source != .link || canSearchBookmarks) && filter.includes($0.source) }
+            let tabs = searchProviders.filter { $0.source == .chromeTab && canSearchTabs }
             tabCoordinator = tabs.isEmpty ? nil : SearchCoordinator(providers: tabs, perProviderLimit: LauncherFilter.categoryLimit)
-            let marks = searchProviders.filter { $0.source == .bookmark && chromeBookmarkAccessAllowed }
+            let marks = searchProviders.filter { $0.source == .bookmark && canSearchBookmarks }
             searchProviderCount = general.count
             searchSources = Set(general.map(\.source))
             coordinator = SearchCoordinator(providers: general, perProviderLimit: filter.providerLimit)
@@ -343,24 +361,32 @@ final class LauncherModel {
             return
         }
         let reader = SettingsReader(store: app.store)
-        let useChrome = app.settings.enabledSources.contains(.chrome)
+        let useTabs = canSearchTabs
+        let revision = chromeRevision
         let links = LinksProvider(knownSites: { [chrome] in
-            useChrome ? ((try? ChromeBookmarkService.read(accessBookmark: reader.load().chromeBookmarkFolderAccess)) ?? []).map(\.url) + chrome.cachedURLs : []
+            guard !Task.isCancelled else { return [] }
+            let settings = reader.load()
+            guard settings.enabledSources.contains(.chrome) else { return [] }
+            return ((try? ChromeBookmarkService.read(accessBookmark: settings.chromeBookmarkFolderAccess)) ?? []).map(\.url)
+                + (useTabs ? chrome.cachedURLs : [])
         })
         configuredShowFilesInRootSearch = app.preferences.showFilesInRootSearch
         var providers: [any SearchProvider] = [apps, shortcuts]
         if filter == .files || configuredShowFilesInRootSearch {
             providers.append(filter == .files ? files.filtered(by: fileType) : files)
         }
-        tabCoordinator = useChrome ? SearchCoordinator(providers: [chrome], perProviderLimit: LauncherFilter.categoryLimit) : nil
-        if useChrome { providers.append(chrome) }
-        if useChrome && chromeBookmarkAccessAllowed {
+        tabCoordinator = useTabs ? SearchCoordinator(providers: [chrome], perProviderLimit: LauncherFilter.categoryLimit) : nil
+        if useTabs { providers.append(chrome) }
+        if canSearchBookmarks {
             providers.append(links)
             bookmarkCoordinator = SearchCoordinator(providers: [ChromeBookmarksProvider(load: {
-                try ChromeBookmarkService.read(accessBookmark: reader.load().chromeBookmarkFolderAccess)
+                try Task.checkCancellation()
+                let settings = reader.load()
+                guard settings.enabledSources.contains(.chrome) else { return [] }
+                return try ChromeBookmarkService.read(accessBookmark: settings.chromeBookmarkFolderAccess)
             }, onFailure: { [weak self] query, _ in
                 Task { @MainActor in
-                    guard let self, self.isBookmarkScope, self.inputText.trimmingCharacters(in: .whitespacesAndNewlines) == query else { return }
+                    guard let self, revision == self.chromeRevision, self.isBookmarkScope, self.inputText.trimmingCharacters(in: .whitespacesAndNewlines) == query else { return }
                     self.chromeBookmarkAccessAllowed = false
                     self.configureProviders()
                     self.inputState.replaceRawQuery(self.query, keywords: self.app.keywords, bookmarksEnabled: false)
@@ -471,7 +497,8 @@ final class LauncherModel {
     var terminalIcon: NSImage? { ToolService.launcherTerminalIcon(terminalApplication) }
 
     var isTerminalScope: Bool { inputState.terminal }
-    var canSearchBookmarks: Bool { chromeBookmarkAccessAllowed && app.settings.enabledSources.contains(.chrome) }
+    var canSearchTabs: Bool { app.isSearchCommandEnabled("tabs") }
+    var canSearchBookmarks: Bool { chromeBookmarkAccessAllowed && app.isSearchCommandEnabled("bookmark") }
 
     /// One rule for both display and execution: bookmarks, and links completed from Chrome
     /// bookmark/tab data, need the Chrome grant. The standalone `link` command only opens the
@@ -486,6 +513,7 @@ final class LauncherModel {
         case .shortcut: return !app.preferences.hiddenShortcutNames.contains(result.target.identifier)
         case .app:
             return !app.preferences.isApplicationHidden(path: result.target.identifier)
+        case .chromeTab: return canSearchTabs
         case .bookmark: return canSearchBookmarks
         case .link: return canSearchBookmarks || inputState.links
         default: return true
@@ -561,6 +589,7 @@ final class LauncherModel {
         cachedRoute = .empty
         closeActionsMenu()
         builtInCommandIDs = [:]
+        if inputState.tabs && !canSearchTabs { inputState.leaveCommand() }
         if inputState.bookmarks && !canSearchBookmarks {
             let rawQuery = inputState.rawQuery
             inputState.replaceRawQuery(rawQuery, keywords: app.keywords, bookmarksEnabled: false)
@@ -990,13 +1019,13 @@ final class LauncherModel {
             return
         }
         if r.target.kind == "tab-search" {
-            guard tabCoordinator != nil else { return }
+            guard canSearchTabs, tabCoordinator != nil else { return }
             inputState.enterTabs(r.target.identifier.caseInsensitiveCompare(app.commandKeyword("tabs")) == .orderedSame ? "" : r.target.identifier)
             update()
             return
         }
         if r.target.kind == Self.bookmarkSearchKind {
-            guard chromeBookmarkAccessAllowed, bookmarkCoordinator != nil else { return }
+            guard canSearchBookmarks, bookmarkCoordinator != nil else { return }
             inputState.enterBookmarks(r.target.identifier)
             update()
             return

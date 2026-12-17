@@ -217,6 +217,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.onPanelHotKeyClear = { [weak self] panel in
             self?.panelHotKeys.removeValue(forKey: panel)?.unregister()
         }
+        model.onChromeConfigurationChange = { [weak self] in
+            guard let self else { return }
+            launcherModel.chromeConfigurationChanged()
+        }
         model.onPanelHotKeysSync = { [weak self] in self?.syncPanelHotKeys() }
         syncPanelHotKeys()
         model.onWindowCommandHotKeyChange = { [weak self] command, code, modifiers in
@@ -1417,23 +1421,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
 
         case .colorPicker:
-            let hadFloatingPanel = launcher.isVisible
+            guard model.isSearchCommandEnabled("colorPicker") else { return }
+            let wasVisible = launcher.isVisible
             launcher.hide()
-            Task { @MainActor in
-                if hadFloatingPanel {
-                    try? await Task.sleep(for: .milliseconds(250))
-                }
-                ToolService.pickScreenColor { copied in
-                    switch copied {
-                    case true:
-                        WindowRoomHUD.shared.show(L10n.text("已复制"), kind: .success)
-                    case false:
-                        WindowRoomHUD.shared.show(L10n.text("无法复制所选颜色，请重试。"), kind: .error)
-                    case nil:
-                        break
-                    }
-                }
-            }
+            launcherModel.pickScreenColor(afterHiding: wasVisible)
         }
     }
 

@@ -191,12 +191,14 @@ enum LocalShortcutsRegression {
         precondition(app.preferences.snippetsHotKey == nil)
     }
 
-    static func checkSearchBindings() throws {
+    static func checkSearchBindings() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         let coordinator = app.shortcutCoordinator
         let modifiers = UInt32(controlKey | optionKey | shiftKey)
+        try await installCommandPlugin(.chrome, in: app)
+        try await installCommandPlugin(.colorPicker, in: app)
         var registrations = [PanelCommand]()
         app.onPanelHotKeyChange = { panel, _, _ in registrations.append(panel); return true }
         precondition(app.preferences.searchCommandHotKeys == nil)
@@ -464,12 +466,12 @@ enum LocalShortcutsRegression {
         precondition(searchItems.contains { $0.id == "sys-setting-touch-id-password" })
     }
 
-    static func main() throws {
+    static func main() async throws {
         if CommandLine.arguments.contains("--shortcut-conflicts") {
             NSApplication.shared.setActivationPolicy(.prohibited)
             try checkPluginShortcutConflicts()
             try checkCalculationBindings()
-            try checkSearchBindings()
+            try await checkSearchBindings()
             try checkLauncherCatalog()
             try checkApplicationHotKeyConflicts()
             try checkSettingsPageCommands()

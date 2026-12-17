@@ -4,6 +4,8 @@ import Foundation
 /// Official declarative packages. No downloaded code runs in the app process.
 public enum SystemPlugin: String, CaseIterable, Sendable {
     case snippets
+    case colorPicker = "color-picker"
+    case chrome
     case windows = "window-management"
     case systemActions = "system-actions"
 
@@ -46,6 +48,15 @@ public enum SystemPlugin: String, CaseIterable, Sendable {
         let data = try Data(contentsOf: file)
         let decoder = JSONDecoder()
         switch self {
+        case .chrome, .colorPicker:
+            let rules = try decoder.decode(CommandRules.self, from: data)
+            let keywords = rules.commands.values.map { $0.keyword.lowercased() }
+            guard Set(rules.commands.keys) == Set(commandIDs),
+                  Set(keywords).count == keywords.count,
+                  keywords.allSatisfy({ !$0.isEmpty && !$0.contains(where: \.isWhitespace) }),
+                  rules.commands.values.allSatisfy({ $0.aliases.allSatisfy { !$0.isEmpty } })
+            else { throw Self.invalid }
+            return .commands(rules)
         case .snippets:
             let rules = try decoder.decode(SnippetRules.self, from: data)
             guard (1...40).contains(rules.resultLimit),
@@ -65,6 +76,30 @@ public enum SystemPlugin: String, CaseIterable, Sendable {
         }
     }
 
+    /// Standalone commands keep their existing host IDs and shortcut bindings.
+    public var commandIDs: [String] {
+        switch self {
+        case .colorPicker: ["colorPicker"]
+        case .chrome: ["bookmark", "tabs"]
+        default: []
+        }
+    }
+
+    private static let commandOwners = Dictionary(uniqueKeysWithValues: allCases.flatMap { plugin in
+        plugin.commandIDs.map { ($0, plugin) }
+    })
+
+    public static func owner(of command: String) -> Self? { commandOwners[command] }
+
+    public struct CommandRule: Decodable, Equatable, Sendable {
+        public let keyword: String
+        public let aliases: [String]
+    }
+
+    struct CommandRules: Decodable, Equatable, Sendable {
+        let commands: [String: CommandRule]
+    }
+
     public struct SnippetRules: Decodable, Equatable, Sendable {
         public let formats: [String: String]
         public let resultLimit: Int
@@ -82,6 +117,7 @@ public enum SystemPlugin: String, CaseIterable, Sendable {
     }
 
     enum Rules: Equatable, Sendable {
+        case commands(CommandRules)
         case snippets(SnippetRules)
         case windows(WindowRules)
         case systemActions(ActionRules)
@@ -115,6 +151,21 @@ public struct SystemPluginState: Equatable, Sendable {
 
     public func installed(_ plugin: SystemPlugin) -> Bool { rules[plugin] != nil }
     public func active(_ plugin: SystemPlugin) -> Bool { enabled.contains(plugin) }
+    /// Keep the saved source switches independent of the effective tool permissions.
+    public func activeSources(in enabledSources: Set<DataSourceID>) -> Set<DataSourceID> {
+        var sources = enabledSources
+        if !active(.chrome) { sources.remove(.chrome) }
+        if !active(.snippets) { sources.remove(.snippets) }
+        if !active(.windows) { sources.remove(.windowManagement) }
+        if !active(.systemActions) { sources.remove(.systemActions) }
+        return sources
+    }
+
+    public func commandRule(_ id: String) -> SystemPlugin.CommandRule? {
+        guard let owner = SystemPlugin.owner(of: id), case .commands(let value) = rules[owner] else { return nil }
+        return value.commands[id]
+    }
+
     public var snippets: SystemPlugin.SnippetRules? {
         if case .snippets(let value) = rules[.snippets] { return value }
         return nil

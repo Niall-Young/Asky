@@ -96,14 +96,26 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
     case shortcutAlias(UUID, String)
     case applications, files, quickLinks, shortcuts
     case calculator, conversion, currency, calculatorHistory
-    case plugin(SystemPlugin)
+    // Only plugins with a dedicated launcher panel need a synthetic panel shortcut.
+    enum PluginPanel: CaseIterable, Sendable {
+        case snippets, windows, systemActions
+
+        var plugin: SystemPlugin {
+            switch self {
+            case .snippets: .snippets
+            case .windows: .windows
+            case .systemActions: .systemActions
+            }
+        }
+    }
+    case plugin(PluginPanel)
     case systemSettings
     case snippetCreate, snippetManage
 
     static let searches: [Self] = [.applications, .files, .quickLinks, .shortcuts]
     static let calculations: [Self] = [.calculator, .conversion, .currency, .calculatorHistory]
     static let snippetCommands: [Self] = [.plugin(.snippets), .snippetCreate, .snippetManage]
-    static let tools = calculations + [.systemSettings] + SystemPlugin.allCases.map(Self.plugin) + [.snippetCreate, .snippetManage]
+    static let tools = calculations + [.systemSettings] + PluginPanel.allCases.map(Self.plugin) + [.snippetCreate, .snippetManage]
     static let standalone = AppModel.standaloneCommands.map { Self.command(id: $0.0, titleKey: $0.1) }
     static let websites = KeywordCommand.builtIn.map { Self.command(id: $0.keyword, titleKey: $0.name) }
     static let keywordCommands = searches + standalone + websites
@@ -127,8 +139,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         switch self {
         case .command(let id, _):
             guard app.isSearchCommandEnabled(id), !app.preferences.disabledBuiltInCommands.contains(id) else { return false }
-            if id == "bookmark" { return app.settings.enabledSources.contains(.chrome) && app.chromeBookmarkAccessState == .authorized }
-            if id == "tabs" { return app.settings.enabledSources.contains(.chrome) }
+            if id == "bookmark" { return app.chromeBookmarkAccessState == .authorized }
             return true
         case .systemAction(let action):
             return app.systemPlugins.active(.systemActions)
@@ -148,7 +159,8 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
     var systemPlugin: SystemPlugin? {
         switch self {
         case .systemAction: .systemActions
-        case .plugin(let plugin): plugin
+        case .plugin(let panel): panel.plugin
+        case .command(let id, _): SystemPlugin.owner(of: id)
         case .snippetCreate, .snippetManage: .snippets
         default: nil
         }
@@ -185,7 +197,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
     }
 
     var highlightID: String {
-        if case .plugin(let plugin) = self { return "hotkey-plugin-\(plugin.rawValue)" }
+        if case .plugin(let plugin) = self { return "hotkey-plugin-\(plugin.plugin.rawValue)" }
         return "hotkey-\(id)"
     }
 

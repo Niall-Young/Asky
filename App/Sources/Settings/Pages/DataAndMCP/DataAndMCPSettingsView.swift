@@ -74,7 +74,7 @@ struct DataAndMCPSettingsView: View {
     @ViewBuilder
     private var sourcesSections: some View {
         Section(NSLocalizedString("AI 与工具可使用的来源", comment: "")) {
-            ForEach(Self.sourceLabels, id: \.0) { id, label in
+            ForEach(Self.sourceLabels.filter { $0.0 != .chrome || app.systemPlugins.active(.chrome) }, id: \.0) { id, label in
                 Toggle(isOn: Binding(
                     get: { app.settings.enabledSources.contains(id) },
                     set: { on in
@@ -332,7 +332,7 @@ struct DataAndMCPSettingsView: View {
                         .onChange(of: inst.readOnly) { saveMCP(inst) }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), alignment: .leading)],
                               alignment: .leading, spacing: 12) {
-                        ForEach(Self.exposableSources, id: \.self) { source in
+                        ForEach(Self.exposableSources.filter { $0 != .chrome || app.chromeEnabled }, id: \.self) { source in
                             SettingsCheckbox(title: source.rawValue, isOn: Binding(
                                 get: { inst.sources.contains(source) },
                                 set: { on in
