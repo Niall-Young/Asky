@@ -4,8 +4,6 @@ import ToolService
 
 /// Grouped navigation and global search (⌘F).
 struct SettingsSidebar: View {
-    nonisolated private static let maxFadeHeight: CGFloat = 64
-
     private static let searchBottomPadding: CGFloat = 10
     private static let headerInset = SettingsMetrics.headerHeight + SettingsMetrics.controlHeight + searchBottomPadding
 
@@ -37,7 +35,7 @@ struct SettingsSidebar: View {
         GeometryReader { bounds in
             let compact = bounds.size.height - Self.headerInset < 566
             ScrollViewReader { proxy in
-                SearchResultsScrollView(topFade: 0, bottomFade: Self.maxFadeHeight) {
+                ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         if isSearching {
                             searchResultsList
@@ -62,14 +60,9 @@ struct SettingsSidebar: View {
             if !usesTransparency {
                 SolidWindowPalette.sidebarBackground(scheme)
             } else {
-                ZStack(alignment: .bottom) {
+                ZStack {
                     LegacyBackdropBlur(scheme: scheme, material: .popover)
                     SolidWindowPalette.sidebarFrostedWash(scheme)
-                    EllipticalGradient(
-                        colors: [SettingsPalette.brandTint(scheme).opacity(scheme == .dark ? 0.18 : 0.13), .clear],
-                        center: .bottom, startRadiusFraction: 0, endRadiusFraction: 1
-                    )
-                    .frame(height: 112)
                 }
                 .allowsHitTesting(false)
             }
@@ -203,14 +196,13 @@ struct SettingsSidebar: View {
                     if isSelected {
                         GeometryReader { row in
                             Color.clear.onAppear {
-                                // Keep the selection between the pinned header and the bottom fade.
+                                // Keep the selection visible below the pinned header.
                                 guard let viewport = row.bounds(of: .scrollView) else { return }
-                                let travel = max(1, viewport.height - row.size.height)
                                 if viewport.minY + Self.headerInset > 0 {
+                                    let travel = max(1, viewport.height - row.size.height)
                                     proxy.scrollTo(tab, anchor: UnitPoint(x: 0.5, y: Self.headerInset / travel))
-                                } else if viewport.maxY < row.size.height + Self.maxFadeHeight {
-                                    let anchor = UnitPoint(x: 0.5, y: max(0, 1 - Self.maxFadeHeight / travel))
-                                    proxy.scrollTo(tab, anchor: anchor)
+                                } else if viewport.maxY < row.size.height {
+                                    proxy.scrollTo(tab, anchor: .bottom)
                                 }
                             }
                         }
