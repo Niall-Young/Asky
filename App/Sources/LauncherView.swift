@@ -68,13 +68,15 @@ struct LauncherView: View {
                     if presentation.isPresented, !presentation.isClipboard, let anchor {
                         let rect = geometry[anchor]
                         let availableHeight = max(32, rect.maxY - 12)
-                        let height = min(availableHeight, LauncherMorphingActions.menuHeight(for: model.filteredSecondaryActions))
-                        let hitRect = CGRect(x: rect.maxX - LauncherLayout.actionsMenuWidth,
-                                             y: geometry.size.height - rect.maxY,
-                                             width: LauncherLayout.actionsMenuWidth, height: height)
-                        let surfaceWidth = model.isActionsMenuPresented ? LauncherLayout.actionsMenuWidth : rect.width
+                        let width = LauncherLayout.searchableActionsMenuWidth
+                        let height = LauncherMorphingActions.menuHeight(
+                            for: model.filteredSecondaryActions, availableHeight: availableHeight
+                        )
+                        let hitRect = CGRect(x: rect.maxX - width, y: geometry.size.height - rect.maxY,
+                                             width: width, height: height)
+                        let surfaceWidth = model.isActionsMenuPresented ? width : rect.width
                         let surfaceHeight = model.isActionsMenuPresented ? height : rect.height
-                        LauncherMorphingActions(model: model, availableHeight: availableHeight)
+                        LauncherMorphingActions(model: model, menuHeight: height)
                             .frame(width: surfaceWidth, height: surfaceHeight, alignment: .bottomTrailing)
                             .position(x: rect.maxX - surfaceWidth / 2, y: rect.maxY - surfaceHeight / 2)
                             .onChange(of: hitRect, initial: true) { _, frame in

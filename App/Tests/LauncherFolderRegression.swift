@@ -153,7 +153,7 @@ private enum LauncherFolderRegression {
         }
         model.actionSelection = folderAction
         try await Task.sleep(for: .milliseconds(300))
-        if let menu = NSApp.windows.first(where: { $0.isVisible && $0.frame.width == LauncherLayout.actionsMenuWidth }) {
+        if let menu = NSApp.windows.first(where: { $0.isVisible && $0.frame.width == LauncherLayout.searchableActionsMenuWidth }) {
             let capture = Process()
             capture.executableURL = URL(filePath: "/usr/sbin/screencapture")
             capture.arguments = ["-x", "-l", String(menu.windowNumber), "build/folder-more-\(appearance.rawValue).png"]

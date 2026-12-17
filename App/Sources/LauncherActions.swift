@@ -493,7 +493,7 @@ struct LauncherActionsMenu: View {
                                 in: RoundedRectangle(cornerRadius: 10))
                     .onHover { if $0 { model.actionSelection = index } }
                     .accessibilityAddTraits(model.actionSelection == index ? .isSelected : [])
-                    .id(index)
+                    .id("launcher-action-\(index)")
                     .accessibilityIdentifier("launcher-action-\(index)")
                 }
             }
@@ -501,7 +501,7 @@ struct LauncherActionsMenu: View {
         .padding(.horizontal, 8)
         .padding(.top, 8)
         .padding(.bottom, 6)
-        .frame(width: LauncherLayout.actionsMenuWidth)
+        .frame(idealWidth: LauncherLayout.searchableActionsMenuWidth, maxWidth: .infinity)
         .foregroundStyle(ThemeColor.kText)
         .accessibilityIdentifier("launcher-actions-menu")
     }
@@ -553,7 +553,6 @@ struct LauncherActionsSearchFooter: View {
             .padding(.top, 6)
             .padding(.bottom, 8)
         }
-        .frame(width: LauncherLayout.actionsMenuWidth)
         .onAppear {
             DispatchQueue.main.async {
                 if isPresented { searchFocused = true }
@@ -580,6 +579,7 @@ struct LauncherMoreAnchorKey: PreferenceKey {
 
 struct MorphingActionsContainer<MenuContent: View>: View {
     let isPresented: Bool
+    var menuWidth: CGFloat = LauncherLayout.actionsMenuWidth
     let menuHeight: CGFloat
     let shortcutLabel: String
     let accessibilityIdentifier: String
@@ -604,7 +604,6 @@ struct MorphingActionsContainer<MenuContent: View>: View {
 
     var body: some View {
         let menuShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        let menuWidth = LauncherLayout.actionsMenuWidth
         let surfaceShape = RoundedRectangle(
             cornerRadius: isPresented ? 18 : max(14, buttonSize.height / 2),
             style: .continuous
@@ -688,7 +687,7 @@ struct MorphingActionsContainer<MenuContent: View>: View {
 
 struct LauncherMorphingActions: View {
     @Bindable var model: LauncherModel
-    let availableHeight: CGFloat
+    let menuHeight: CGFloat
 
     /// Unsearched flat menu height shared by Clipboard and ContentPreview action menus.
     nonisolated static func menuHeight(actionCount: Int) -> CGFloat {
@@ -707,44 +706,47 @@ struct LauncherMorphingActions: View {
         return total
     }
 
-    static func menuHeight(for actions: [LauncherAction]) -> CGFloat {
-        listHeight(for: actions) + LauncherActionsSearchFooter.totalHeight
+    static func menuHeight(for actions: [LauncherAction], availableHeight: CGFloat) -> CGFloat {
+        min(availableHeight, LauncherLayout.searchableActionsMenuMaxHeight,
+            listHeight(for: actions) + LauncherActionsSearchFooter.totalHeight)
     }
 
     var body: some View {
         let actions = model.filteredSecondaryActions
-        let naturalHeight = Self.menuHeight(for: actions)
-        let menuHeight = min(availableHeight, naturalHeight)
-        let listViewportHeight = max(36, menuHeight - LauncherActionsSearchFooter.totalHeight)
+        let listViewportHeight = max(0, menuHeight - LauncherActionsSearchFooter.totalHeight)
         MorphingActionsContainer(
             isPresented: model.isActionsMenuPresented,
+            menuWidth: LauncherLayout.searchableActionsMenuWidth,
             menuHeight: menuHeight,
             shortcutLabel: model.actionPreferences.shortcut(.launcherMore).label,
             accessibilityIdentifier: "launcher-more-button",
             toggle: { model.toggleActionsMenu() }
         ) {
             VStack(spacing: 0) {
-                if naturalHeight <= availableHeight {
+                if Self.listHeight(for: actions) <= listViewportHeight {
                     LauncherActionsMenu(model: model)
                 } else {
                     ScrollViewReader { proxy in
                         ScrollView {
                             LauncherActionsMenu(model: model)
                         }
-                        .scrollIndicators(.hidden)
+                        // .hidden still reserves a gutter with “Always show scroll bars”.
+                        .scrollIndicators(.never)
                         .focusable(false)
                         .onChange(of: model.actionSelection) { _, selection in
-                            proxy.scrollTo(selection, anchor: .center)
+                            // At either end, reveal the list padding as well as the selected row.
+                            let atEdge = selection == 0 || selection == actions.count - 1
+                            proxy.scrollTo("launcher-action-\(selection)", anchor: atEdge ? .center : nil)
                         }
                     }
-                    .frame(width: LauncherLayout.actionsMenuWidth, height: listViewportHeight)
+                    .frame(height: listViewportHeight)
                 }
                 LauncherActionsSearchFooter(
                     query: $model.actionSearchQuery,
                     isPresented: model.isActionsMenuPresented
                 )
             }
-            .frame(width: LauncherLayout.actionsMenuWidth)
+            .frame(width: LauncherLayout.searchableActionsMenuWidth)
         }
     }
 }

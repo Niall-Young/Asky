@@ -167,6 +167,8 @@ enum LauncherLayout {
     static let listHorizontalPadding = GlassWindowLayout.edgeInset
     static let actionBarHeight: CGFloat = 56
     static let actionsMenuWidth: CGFloat = 280
+    static let searchableActionsMenuWidth: CGFloat = 350
+    static let searchableActionsMenuMaxHeight: CGFloat = 280
     static let listTopPadding = GlassWindowLayout.edgeInset
     static let listBottomPadding = GlassWindowLayout.edgeInset
     static let rowHorizontalPadding = GlassWindowLayout.contentInset - listHorizontalPadding

@@ -39,19 +39,24 @@ enum LauncherWindowRegression {
             runScrollBackground()
             return
         }
+        let actionsLayoutOnly = CommandLine.arguments.contains("--actions-layout")
         let secondaryActionsOnly = CommandLine.arguments.contains("--secondary-actions")
         let unifiedClipboardOnly = CommandLine.arguments.contains("--unified-clipboard")
         let searchEdgeOnly = CommandLine.arguments.contains("--search-edge")
         let selectionOnly = CommandLine.arguments.contains("--stale-selection")
         let offscreenRouting = CommandLine.arguments.contains("--ai-routing") && CommandLine.arguments.contains("--offscreen")
-        application.setActivationPolicy((secondaryActionsOnly || unifiedClipboardOnly || searchEdgeOnly || selectionOnly || offscreenRouting) ? .prohibited : .accessory)
+        let offscreen = actionsLayoutOnly || secondaryActionsOnly || unifiedClipboardOnly || searchEdgeOnly
+            || selectionOnly || offscreenRouting
+        application.setActivationPolicy(offscreen ? .prohibited : .accessory)
         Task { @MainActor in
             do {
                 let appearances: [NSAppearance.Name] = CommandLine.arguments.contains("--dark-only")
                     ? [.darkAqua] : [.aqua, .darkAqua]
                 for appearance in appearances {
                     application.appearance = NSAppearance(named: appearance)
-                    if secondaryActionsOnly {
+                    if actionsLayoutOnly {
+                        try await checkActionsLayout()
+                    } else if secondaryActionsOnly {
                         try checkSecondaryActions()
                     } else if searchEdgeOnly {
                         try await checkSearchEdge(appearance)
@@ -671,6 +676,49 @@ enum LauncherWindowRegression {
                     "keycap geometry constants must match design system")
     }
 
+    private static func checkActionsLayout() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-actions-layout-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let model = LauncherModel(app: app, searchProviders: [])
+        model.results = [SearchResult(source: .app,
+                                      target: TargetRef(kind: "app", identifier: "/System/Applications/Notes.app"),
+                                      title: "Notes", actions: [.open, .revealInFinder], score: 1)]
+        try require(model.toggleActionsMenu(), "Application actions must open")
+        let actions = model.filteredSecondaryActions
+        let height = LauncherMorphingActions.menuHeight(for: actions, availableHeight: 460)
+        let width = LauncherLayout.searchableActionsMenuWidth
+        try require(width == 350 && height == 280, "Long menus must be capped including the search footer")
+        try require(LauncherMorphingActions.menuHeight(for: actions, availableHeight: 220) == 220,
+                    "Menu must fit shorter launcher windows")
+        let panel = LauncherPanel()
+        panel.setContentSize(NSSize(width: width, height: height))
+        let view = NSHostingView(rootView: LauncherMorphingActions(model: model, menuHeight: height))
+        panel.contentView = view
+        view.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        guard let scroll = scrollView(in: view), let document = scroll.documentView else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        try require(!panel.isVisible && !NSApp.isActive, "Menu layout test must stay offscreen")
+        try require(abs(scroll.contentSize.width - width) < 1 && abs(document.frame.width - width) < 1,
+                    "Scrolling must preserve the full row width even with always-visible scroll bars")
+        try require(abs(scroll.contentSize.height + LauncherActionsSearchFooter.totalHeight - height) < 1,
+                    "Search must sit below the scrollable list")
+        model.actionSelection = actions.count - 1
+        try await Task.sleep(for: .milliseconds(150))
+        try require(scroll.documentVisibleRect.maxY >= document.bounds.maxY - 1,
+                    "The last action and its bottom padding must scroll into view")
+        model.actionSelection = 0
+        try await Task.sleep(for: .milliseconds(150))
+        try require(scroll.documentVisibleRect.minY < 1, "Returning to the first action must restore the top inset")
+        model.actionSearchQuery = "copy bundle"
+        let filtered = model.filteredSecondaryActions
+        let shortHeight = LauncherMorphingActions.menuHeight(for: filtered, availableHeight: 460)
+        try require(filtered.count == 1 && shortHeight == 8 + 36 + 6 + LauncherActionsSearchFooter.totalHeight,
+                    "Filtered menus must shrink to their content")
+    }
+
     private static func checkSecondaryActions() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-secondary-actions-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -888,9 +936,9 @@ enum LauncherWindowRegression {
         try require(model.actionSelection == 0, "Up must navigate menu")
         try require(model.inputText == input, "menu must retain launcher query")
         try require(panel.frame == frame, "menu must overlay without resizing launcher")
-        try require(panel.childWindows?.contains { $0.isVisible && abs($0.frame.width - LauncherLayout.actionsMenuWidth) < 2 } != true,
+        try require(panel.childWindows?.contains { $0.isVisible && abs($0.frame.width - LauncherLayout.searchableActionsMenuWidth) < 2 } != true,
                     "More must transform inside the shell instead of opening a child window")
-        try require(model.actionsMenuFrame.width == LauncherLayout.actionsMenuWidth &&
+        try require(model.actionsMenuFrame.width == LauncherLayout.searchableActionsMenuWidth &&
                     abs(model.actionsMenuFrame.minY - 12) <= 1 &&
                     model.actionsMenuFrame.maxY < panel.frame.height,
                     "menu must grow upward from the original footer button within the shell")
