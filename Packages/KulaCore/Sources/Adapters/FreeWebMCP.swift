@@ -1,5 +1,6 @@
 import Foundation
 import Contracts
+import ToolService
 
 /// Calls existing hosted tools. There is deliberately no credential, billing, OAuth,
 /// subprocess, browser, package installation, or developer-owned proxy path.
@@ -115,7 +116,7 @@ enum FreeWebMCP {
             url.append(path: "v1/search/public")
             body = ["query": arguments["query"] ?? "", "max_results": arguments["numResults"] ?? 5]
         } else {
-            guard let page = arguments["urls"]?.arrayValue?.first?.stringValue, publicURL(page) != nil else {
+            guard let page = arguments["urls"]?.arrayValue?.first?.stringValue, PublicFetchPolicy.publicURL(page) != nil else {
                 throw FreeWebFailure(status: "unavailable", message: "Invalid page URL", stage: name)
             }
             var components = URLComponents(url: url.appending(path: "v1/fetch/public"), resolvingAgainstBaseURL: false)!
@@ -139,7 +140,7 @@ enum FreeWebMCP {
             url.append(path: "v1/search")
             body = ["query": arguments["query"] ?? "", "limit": arguments["numResults"] ?? 5]
         } else {
-            guard let page = arguments["urls"]?.arrayValue?.first?.stringValue, publicURL(page) != nil else {
+            guard let page = arguments["urls"]?.arrayValue?.first?.stringValue, PublicFetchPolicy.publicURL(page) != nil else {
                 throw FreeWebFailure(status: "unavailable", message: "Invalid page URL", stage: name)
             }
             url.append(path: "v1/extract")
@@ -155,7 +156,7 @@ enum FreeWebMCP {
     }
 
     static func jinaRequest(arguments: JSONValue) throws -> URLRequest {
-        guard let page = arguments["urls"]?.arrayValue?.first?.stringValue, publicURL(page) != nil,
+        guard let page = arguments["urls"]?.arrayValue?.first?.stringValue, PublicFetchPolicy.publicURL(page) != nil,
               let url = URL(string: "https://r.jina.ai/" + page) else {
             throw FreeWebFailure(status: "unavailable", message: "Invalid page URL", stage: "jina")
         }
@@ -389,7 +390,7 @@ enum FreeWebMCP {
                 throw FreeWebFailure(status: "unavailable", message: "Missing AnySearch search results", stage: "parse")
             }
             return rows.compactMap { row in
-                guard let url = row["url"]?.stringValue, publicURL(url) != nil else { return nil }
+                guard let url = row["url"]?.stringValue, PublicFetchPolicy.publicURL(url) != nil else { return nil }
                 let snippet = row["snippet"]?.stringValue.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
                     ?? row["content"]?.stringValue ?? ""
                 let published = row["published_at"] ?? row["date"] ?? .null
@@ -403,7 +404,7 @@ enum FreeWebMCP {
                 throw FreeWebFailure(status: "unavailable", message: "Missing Keenable search results", stage: "parse")
             }
             return rows.compactMap { row in
-                guard let url = row["url"]?.stringValue, publicURL(url) != nil else { return nil }
+                guard let url = row["url"]?.stringValue, PublicFetchPolicy.publicURL(url) != nil else { return nil }
                 let excerpt = row["snippet"]?.stringValue ?? row["description"]?.stringValue ?? ""
                 return ["url": .string(url), "title": row["title"] ?? .string(url),
                     "snippet": .string(String(excerpt.prefix(6000))), "truncated": .bool(excerpt.count > 6000),
@@ -414,7 +415,7 @@ enum FreeWebMCP {
             let value = try structured(result)
             guard let rows = value["results"]?.arrayValue else { throw FreeWebFailure(status: "unavailable", message: "Missing search results") }
             return rows.compactMap { row in
-                guard let url = row["url"]?.stringValue, publicURL(url) != nil else { return nil }
+                guard let url = row["url"]?.stringValue, PublicFetchPolicy.publicURL(url) != nil else { return nil }
                 let excerpt = (row["excerpts"]?.arrayValue ?? []).compactMap(\.stringValue).joined(separator: "\n\n")
                 return ["url": .string(url), "title": row["title"] ?? .string(url), "snippet": .string(String(excerpt.prefix(6000))),
                         "truncated": .bool(excerpt.count > 6000), "publishedAt": row["publish_date"] ?? .null, "provider": .string(provider.rawValue)]
@@ -426,7 +427,7 @@ enum FreeWebMCP {
         let ns = value as NSString
         let rows: [JSONValue] = regex.matches(in: value, range: NSRange(location: 0, length: ns.length)).compactMap { match in
             let url = ns.substring(with: match.range(at: 2))
-            guard publicURL(url) != nil else { return nil }
+            guard PublicFetchPolicy.publicURL(url) != nil else { return nil }
             let body = ns.substring(with: match.range(at: 3)).trimmingCharacters(in: .whitespacesAndNewlines)
             return ["url": .string(url), "title": .string(ns.substring(with: match.range(at: 1))),
                     "snippet": .string(String(body.prefix(6000))), "truncated": .bool(body.count > 6000), "provider": .string(provider.rawValue)]
@@ -435,14 +436,6 @@ enum FreeWebMCP {
             throw FreeWebFailure(status: "unavailable", message: "Unrecognized Exa search output")
         }
         return rows
-    }
-
-    static func publicURL(_ value: String) -> URL? {
-        guard let url = URL(string: value), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-              url.user == nil, url.password == nil, let host = url.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")), host.contains("."),
-              !host.contains(":"), !host.allSatisfy({ $0.isNumber || $0 == "." }),
-              !["localhost", "local", "internal", "test", "invalid"].contains(where: { host == $0 || host.hasSuffix("." + $0) }) else { return nil }
-        return url
     }
 
     static func failure(_ error: Error, provider: FreeWebProvider) throws -> JSONValue {

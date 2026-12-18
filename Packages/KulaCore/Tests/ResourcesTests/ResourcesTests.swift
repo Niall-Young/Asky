@@ -25,17 +25,6 @@ import Foundation
         #expect(Budgets.maxToolRounds == 50)
     }
 
-    @Test func boundedQueueDropsOldestAndCoalesces() {
-        let q = BoundedQueue<String, Int>(capacity: 2)
-        q.enqueue(1, key: "a")
-        q.enqueue(2, key: "b")
-        q.enqueue(3, key: "a")   // coalesces
-        #expect(q.count == 2)
-        q.enqueue(4, key: "c")   // drops oldest
-        #expect(q.count == 2)
-        #expect(q.droppedCount == 1)
-    }
-
     @Test func limiterCapsConcurrency() async {
         let lim = ConcurrencyLimiter(limit: 2)
         let peak = Peak()

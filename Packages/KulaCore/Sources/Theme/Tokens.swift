@@ -129,15 +129,6 @@ public enum SemanticColors {
     }
 }
 
-public enum Radius {
-    public static let values: [String: Double] = [
-        "radius0": 0, "radius4": 4, "radius8": 8, "radius12": 12, "radius16": 16,
-        "radius24": 24, "radius32": 32, "radius40": 40, "radius48": 48, "radius99999": 99999,
-    ]
-    /// radius99999 maps to a capsule rather than a huge corner radius.
-    public static func isCapsule(_ name: String) -> Bool { name == "radius99999" }
-}
-
 public enum LineHeightMode: String, Sendable {
     case `default` = "Default"
     case paragraph = "Paragraph"

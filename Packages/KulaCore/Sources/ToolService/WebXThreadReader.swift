@@ -1,3 +1,4 @@
+import Contracts
 import Foundation
 
 /// Pure-Swift async reader for public X (Twitter) posts, author self-reply threads,
@@ -51,11 +52,6 @@ enum WebXThreadReader {
         var cardLinks: [String] = []
     }
 
-    private enum SyndicationOutcome {
-        case tweet([String: Any])
-        case unavailable
-    }
-
     private struct ThreadState {
         let startID: String
         var posts: [Tweet] = []
@@ -69,18 +65,6 @@ enum WebXThreadReader {
 
     // MARK: - Regexes
 
-    private static let statusURLRegex = try! NSRegularExpression(
-        pattern: #"https?://(?:www\.|mobile\.|m\.)?(?:x|twitter)\.com/(?:i/web/|i/|([^/]+)/)(?:status(?:es)?|article)/(\d+)"#,
-        options: [.caseInsensitive]
-    )
-    private static let mirrorHostRegex = try! NSRegularExpression(
-        pattern: #"^(?:api\.)?(?:fxtwitter|vxtwitter|fixupx|fixvx|twittpr)\.com$|^(?:nitter\.net|xcancel\.com)$"#,
-        options: [.caseInsensitive]
-    )
-    private static let mirrorPathRegex = try! NSRegularExpression(
-        pattern: #"^/(?:i/web/|i/|([^/]+)/)(?:status(?:es)?|article)/(\d+)"#,
-        options: [.caseInsensitive]
-    )
     private static let restIDRegex = try! NSRegularExpression(pattern: #"\\?"rest_id\\?":\\?"(\d{19})\\?""#)
     private static let conversationRegex = try! NSRegularExpression(pattern: #"conversationthread-(\d{19})"#)
     private static let fallbackIDRegex = try! NSRegularExpression(pattern: #"\b2\d{18}\b"#)
@@ -98,48 +82,10 @@ enum WebXThreadReader {
     private static let articleCodeRegex = try! NSRegularExpression(pattern: #"class="x-article-code group"#)
     private static let htmlTagRegex = try! NSRegularExpression(pattern: #"<[^>]+>"#)
 
-    // MARK: - URL Parsing
-
-    static func parseTarget(url: URL) -> (handle: String, id: String)? {
-        let raw = url.absoluteString
-        if let m = firstMatch(statusURLRegex, in: raw),
-           let id = group(m, 2, in: raw) {
-            let author = group(m, 1, in: raw).flatMap { $0.isEmpty ? nil : $0 } ?? "i"
-            return (author, id)
-        }
-        guard let host = url.host?.lowercased() else { return nil }
-        if firstMatch(mirrorHostRegex, in: host) != nil,
-           let m = firstMatch(mirrorPathRegex, in: url.path),
-           let id = group(m, 2, in: url.path) {
-            let author = group(m, 1, in: url.path).flatMap { $0.isEmpty ? nil : $0 } ?? "i"
-            return (author, id)
-        }
-        if host == "publish.twitter.com",
-           let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-           let inner = components.queryItems?.first(where: { $0.name == "url" })?.value,
-           let m = firstMatch(statusURLRegex, in: inner),
-           let id = group(m, 2, in: inner) {
-            let author = group(m, 1, in: inner).flatMap { $0.isEmpty ? nil : $0 } ?? "i"
-            return (author, id)
-        }
-        return nil
-    }
-
     // MARK: - Entry Point
 
-    static func fetch(
-        url: URL,
-        download: WebLocalPageFetcher.Downloader,
-        fxSupplement: (@Sendable (_ handle: String, _ id: String) async throws -> String?)? = nil
-    ) async throws -> LocalWebPage? {
-        guard let target = parseTarget(url: url) else { return nil }
-        guard let thread = try await buildThread(
-            startID: target.id,
-            download: download,
-            fxSupplement: fxSupplement
-        ) else {
-            return nil
-        }
+    static func fetch(startID: String, download: WebLocalPageFetcher.Downloader) async throws -> LocalWebPage? {
+        guard let thread = try await buildThread(startID: startID, download: download) else { return nil }
         guard let root = thread.posts.first else { return nil }
         let title: String
         if let articleTitle = root.articleTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !articleTitle.isEmpty {
@@ -154,7 +100,7 @@ enum WebXThreadReader {
         return LocalWebPage(
             title: title,
             author: "@\(root.author)",
-            publishedAt: parseDate(root.createdAt),
+            publishedAt: WebXClient.parseDate(root.createdAt),
             finalURL: "https://x.com/\(root.author)/status/\(root.id)",
             content: markdown,
             source: "x-thread"
@@ -162,33 +108,6 @@ enum WebXThreadReader {
     }
 
     // MARK: - Network Helpers
-
-    private static func fetchSyndication(postID: String, download: WebLocalPageFetcher.Downloader) async throws -> SyndicationOutcome {
-        try Task.checkCancellation()
-        guard let url = URL(string: "https://cdn.syndication.twimg.com/tweet-result?id=\(postID)&lang=en&token=0") else {
-            return .unavailable
-        }
-        let dl: LocalHTTPDownload
-        do {
-            dl = try await download(url, ["Accept": "application/json"])
-        } catch {
-            try rethrowIfCancelled(error)
-            return .unavailable
-        }
-        guard dl.status == 200, dl.body.count > 2,
-              let jsonObj = try? JSONSerialization.jsonObject(with: dl.body) as? [String: Any] else {
-            return .unavailable
-        }
-        if jsonObj["__typename"] as? String == "TweetTombstone" {
-            return .unavailable
-        }
-        guard let idStr = jsonObj["id_str"] as? String,
-              !idStr.isEmpty,
-              idStr.allSatisfy(\.isNumber) else {
-            return .unavailable
-        }
-        return .tweet(jsonObj)
-    }
 
     private static func fetchPageHTML(postID: String, author: String, download: WebLocalPageFetcher.Downloader) async throws -> String {
         try Task.checkCancellation()
@@ -203,7 +122,8 @@ enum WebXThreadReader {
             try rethrowIfCancelled(error)
             return ""
         }
-        guard dl.status == 200, dl.isHTML || dl.mimeType.isEmpty else { return "" }
+        guard dl.status == 200, dl.isHTML || dl.mimeType.isEmpty,
+              !WebInterstitial.isInterstitialURL(URL(string: dl.finalURL), original: url) else { return "" }
         return dl.text
     }
 
@@ -211,8 +131,7 @@ enum WebXThreadReader {
 
     private static func buildThread(
         startID: String,
-        download: WebLocalPageFetcher.Downloader,
-        fxSupplement: (@Sendable (_ handle: String, _ id: String) async throws -> String?)?
+        download: WebLocalPageFetcher.Downloader
     ) async throws -> ThreadState? {
         var thread = ThreadState(startID: startID)
         var known: Set<String> = []
@@ -230,8 +149,7 @@ enum WebXThreadReader {
         var cur: String? = startID
         while let id = cur, !known.contains(id), thread.posts.count < maxUpWalk {
             known.insert(id)
-            let outcome = try await fetchSyndication(postID: id, download: download)
-            guard case .tweet(let payload) = outcome else {
+            guard let payload = try await WebXClient.fetchSyndication(postID: id, download: download) else {
                 thread.excluded += 1
                 if id == startID && thread.posts.isEmpty {
                     return nil
@@ -299,7 +217,7 @@ enum WebXThreadReader {
                 let pageHTML = try await loadPage(postID: post.id, author: post.author)
                 if let full = articleFullText(html: pageHTML, title: post.articleTitle, preview: post.articlePreview) {
                     thread.posts[i].fullText = full
-                } else if let fxSupplement, let supplemented = try await fxSupplement(post.author, post.id), !supplemented.isEmpty {
+                } else if let supplemented = try await WebXClient.supplement(handle: post.author, id: post.id, download: download), !supplemented.isEmpty {
                     thread.posts[i].fullText = supplemented
                 } else {
                     thread.uncompletedLongform += 1
@@ -314,7 +232,7 @@ enum WebXThreadReader {
                 for link in linksFromHTML(pageHTML) where seen.insert(link.tco).inserted {
                     thread.posts[i].links.append(link)
                 }
-            } else if let fxSupplement, let supplemented = try await fxSupplement(post.author, post.id),
+            } else if let supplemented = try await WebXClient.supplement(handle: post.author, id: post.id, download: download),
                       supplemented.count > post.text.count {
                 thread.posts[i].fullText = supplemented
             } else {
@@ -344,36 +262,21 @@ enum WebXThreadReader {
             idx += 1
             if done.contains(qid) { continue }
             done.insert(qid)
-            if case .tweet(let payload) = try await fetchSyndication(postID: qid, download: download) {
+            if let payload = try await WebXClient.fetchSyndication(postID: qid, download: download) {
                 if var entry = info[qid] {
-                    let user = payload["user"] as? [String: Any] ?? [:]
-                    if let screenName = user["screen_name"] as? String, !screenName.isEmpty {
-                        entry.author = screenName
-                    }
-                    if let txt = payload["text"] as? String, !txt.isEmpty {
-                        entry.text = txt
-                    }
-                    entry.links = linksOf(payload)
-                    entry.media = photosOf(payload)
-                    entry.cardLinks = unifiedCardOf(payload).links
-                    if let fav = payload["favorite_count"] as? Int {
-                        entry.favoriteCount = fav
-                    }
+                    if let name = payload.handle { entry.author = name }
+                    if !payload.text.isEmpty { entry.text = payload.text }
+                    entry.links = linksOf(payload.raw)
+                    let card = unifiedCardOf(payload.raw)
+                    entry.media = photosOf(payload.raw, cardPhotos: card.photos)
+                    entry.cardLinks = card.links
+                    if let fav = payload.favoriteCount { entry.favoriteCount = fav }
                     info[qid] = entry
                 }
-                if let qt = payload["quoted_tweet"] as? [String: Any],
-                   let nid = qt["id_str"] as? String, !nid.isEmpty, info[nid] == nil {
-                    let qtUser = qt["user"] as? [String: Any] ?? [:]
-                    info[nid] = QuoteStub(
-                        id: nid,
-                        author: (qtUser["screen_name"] as? String) ?? "?",
-                        favoriteCount: qt["favorite_count"] as? Int,
-                        text: (qt["text"] as? String) ?? "",
-                        links: linksOf(qt),
-                        media: photosOf(qt),
-                        cardLinks: unifiedCardOf(qt).links,
-                        quoteOf: qid
-                    )
+                if var nested = quoteStub(payload.quote), info[nested.id] == nil {
+                    let nid = nested.id
+                    nested.quoteOf = qid
+                    info[nid] = nested
                     order.append(nid)
                 }
             }
@@ -410,8 +313,7 @@ enum WebXThreadReader {
         var added = 0
         for postID in ids {
             try Task.checkCancellation()
-            let outcome = try await fetchSyndication(postID: postID, download: download)
-            guard case .tweet(let payload) = outcome else {
+            guard let payload = try await WebXClient.fetchSyndication(postID: postID, download: download) else {
                 thread.excluded += 1
                 known.insert(postID)
                 continue
@@ -430,43 +332,34 @@ enum WebXThreadReader {
         return a < b
     }
 
-    private static func linksOf(_ payload: [String: Any]) -> [Link] {
-        let entities = payload["entities"] as? [String: Any] ?? [:]
-        let urls = entities["urls"] as? [[String: Any]] ?? []
-        let media = entities["media"] as? [[String: Any]] ?? []
-        var out: [Link] = []
-        for entry in urls + media {
-            let expanded = (entry["expanded_url"] as? String) ?? (entry["media_url_https"] as? String)
-            if let tco = entry["url"] as? String, !tco.isEmpty,
-               let expanded, !expanded.isEmpty {
-                out.append(Link(tco: tco, url: expanded))
-            }
+    private static func linksOf(_ payload: JSONValue) -> [Link] {
+        let urls = payload["entities"]?["urls"]?.arrayValue ?? []
+        let media = payload["entities"]?["media"]?.arrayValue ?? []
+        return (urls + media).compactMap { entry in
+            let expanded = entry["expanded_url"]?.stringValue ?? entry["media_url_https"]?.stringValue
+            guard let tco = entry["url"]?.stringValue, !tco.isEmpty,
+                  let expanded, !expanded.isEmpty else { return nil }
+            return Link(tco: tco, url: expanded)
         }
-        return out
     }
 
-    private static func photosOf(_ payload: [String: Any]) -> [Photo] {
-        let details = payload["mediaDetails"] as? [[String: Any]] ?? []
+    private static func photosOf(_ payload: JSONValue, cardPhotos: [Photo]) -> [Photo] {
         var out: [Photo] = []
         var seen: Set<String> = []
-        for entry in details {
-            guard entry["type"] as? String == "photo",
-                  let url = entry["media_url_https"] as? String, !url.isEmpty,
+        for entry in payload["mediaDetails"]?.arrayValue ?? [] {
+            guard entry["type"]?.stringValue == "photo",
+                  let url = entry["media_url_https"]?.stringValue, !url.isEmpty,
                   seen.insert(url).inserted else { continue }
-            let info = entry["original_info"] as? [String: Any] ?? [:]
-            out.append(Photo(url: url, width: info["width"] as? Int, height: info["height"] as? Int))
+            let info = entry["original_info"]
+            out.append(Photo(url: url, width: info?["width"]?.numberValue.flatMap(Int.init(exactly:)),
+                             height: info?["height"]?.numberValue.flatMap(Int.init(exactly:))))
         }
-        for photo in unifiedCardOf(payload).photos where seen.insert(photo.url).inserted {
-            out.append(photo)
-        }
+        for photo in cardPhotos where seen.insert(photo.url).inserted { out.append(photo) }
         return out
     }
 
-    private static func unifiedCardOf(_ payload: [String: Any]) -> (photos: [Photo], links: [String]) {
-        guard let card = payload["card"] as? [String: Any],
-              let bindingValues = card["binding_values"] as? [String: Any],
-              let unified = bindingValues["unified_card"] as? [String: Any],
-              let rawJSON = unified["string_value"] as? String,
+    private static func unifiedCardOf(_ payload: JSONValue) -> (photos: [Photo], links: [String]) {
+        guard let rawJSON = payload["card"]?["binding_values"]?["unified_card"]?["string_value"]?.stringValue,
               let data = rawJSON.data(using: .utf8),
               let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return ([], [])
@@ -513,40 +406,31 @@ enum WebXThreadReader {
         return out
     }
 
-    private static func toTweet(_ payload: [String: Any]) -> Tweet {
-        let user = payload["user"] as? [String: Any] ?? [:]
-        var quotes: [QuoteStub] = []
-        if let quoted = payload["quoted_tweet"] as? [String: Any],
-           let qid = quoted["id_str"] as? String, !qid.isEmpty {
-            let qUser = quoted["user"] as? [String: Any] ?? [:]
-            quotes.append(QuoteStub(
-                id: qid,
-                author: (qUser["screen_name"] as? String) ?? "?",
-                favoriteCount: quoted["favorite_count"] as? Int,
-                text: (quoted["text"] as? String) ?? "",
-                links: linksOf(quoted),
-                media: photosOf(quoted),
-                cardLinks: unifiedCardOf(quoted).links
-            ))
-        }
-        let article = payload["article"] as? [String: Any]
-        let hasArticle = article != nil && !(article?.isEmpty ?? true)
+    private static func quoteStub(_ post: WebXClient.Post?) -> QuoteStub? {
+        guard let post, let id = post.id, !id.isEmpty else { return nil }
+        let card = unifiedCardOf(post.raw)
+        return QuoteStub(id: id, author: post.handle ?? "?", favoriteCount: post.favoriteCount, text: post.text,
+                         links: linksOf(post.raw), media: photosOf(post.raw, cardPhotos: card.photos), cardLinks: card.links)
+    }
+
+    private static func toTweet(_ post: WebXClient.Post) -> Tweet {
+        let card = unifiedCardOf(post.raw)
         return Tweet(
-            id: payload["id_str"] as? String ?? "",
-            author: (user["screen_name"] as? String) ?? "?",
-            createdAt: payload["created_at"] as? String,
-            favoriteCount: payload["favorite_count"] as? Int,
-            text: (payload["text"] as? String) ?? "",
-            isNote: payload["note_tweet"] != nil,
-            isArticle: hasArticle,
-            articleTitle: article?["title"] as? String,
-            articlePreview: article?["preview_text"] as? String,
+            id: post.id ?? "",
+            author: post.handle ?? "?",
+            createdAt: post.createdAt,
+            favoriteCount: post.favoriteCount,
+            text: post.text,
+            isNote: post.raw["note_tweet"] != nil,
+            isArticle: post.article?.objectValue?.isEmpty == false,
+            articleTitle: post.articleTitle,
+            articlePreview: post.articlePreview,
             fullText: nil,
-            parent: (payload["in_reply_to_status_id_str"] as? String).flatMap { $0.isEmpty ? nil : $0 },
-            quotes: quotes,
-            links: linksOf(payload),
-            media: photosOf(payload),
-            cardLinks: unifiedCardOf(payload).links
+            parent: post.raw["in_reply_to_status_id_str"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 },
+            quotes: quoteStub(post.quote).map { [$0] } ?? [],
+            links: linksOf(post.raw),
+            media: photosOf(post.raw, cardPhotos: card.photos),
+            cardLinks: card.links
         )
     }
 
@@ -890,24 +774,6 @@ enum WebXThreadReader {
     }
 
     // MARK: - Helpers
-
-    private static func parseDate(_ raw: String?) -> String? {
-        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
-        if let iso = ISO8601DateFormatter().date(from: trimmed) {
-            let fmt = ISO8601DateFormatter()
-            fmt.timeZone = TimeZone(secondsFromGMT: 0)
-            return fmt.string(from: iso)
-        }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "EEE MMM dd HH:mm:ss Z yyyy"
-        if let date = formatter.date(from: trimmed) {
-            let fmt = ISO8601DateFormatter()
-            fmt.timeZone = TimeZone(secondsFromGMT: 0)
-            return fmt.string(from: date)
-        }
-        return nil
-    }
 
     private static func firstMatch(_ regex: NSRegularExpression, in text: String) -> NSTextCheckingResult? {
         regex.firstMatch(in: text, range: NSRange(text.startIndex..<text.endIndex, in: text))

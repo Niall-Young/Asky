@@ -74,7 +74,7 @@ public struct WebReadPageTool: ToolAdapter {
 
     public func execute(_ arguments: JSONValue) async throws -> AdapterOutput {
         let url = try Args.requiredString(arguments, "url")
-        guard url.count <= 4096, FreeWebMCP.publicURL(url) != nil else {
+        guard PublicFetchPolicy.publicURL(url) != nil else {
             throw ToolError(.invalidArguments, CoreLocalization.text("需要公开 HTTP/HTTPS 网页 URL，不接受本地地址或带账号密码的链接"))
         }
         if let value = arguments["includeImages"], value.boolValue == nil {

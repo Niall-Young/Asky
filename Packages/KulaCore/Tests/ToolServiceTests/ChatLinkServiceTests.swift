@@ -89,7 +89,7 @@ final class ChatLinkServiceTests: XCTestCase {
         let encoding = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(
             CFStringConvertIANACharSetNameToEncoding("gb18030" as CFString)))
         let data = raw.data(using: encoding)!
-        let decoded = ChatLinkService.decodeHTML(data, textEncodingName: nil)
+        let decoded = WebHTMLCharset.decode(data, headerCharset: nil)
         let preview = ChatLinkService.metadata(in: decoded)
         XCTAssertEqual(preview.title, "中文财经标题 - 新浪财经")
         XCTAssertEqual(preview.siteName, "新浪财经")
@@ -270,14 +270,14 @@ final class ChatLinkServiceTests: XCTestCase {
 
     func testXStatusTargetAndSyndicationParsing() throws {
         let tweetURL = URL(string: "https://x.com/poteto/status/2130046873268334977?s=46")!
-        let target = try XCTUnwrap(ChatLinkService.xStatusTarget(for: tweetURL))
+        let target = try XCTUnwrap(WebXClient.target(for: tweetURL))
         XCTAssertEqual(target.handle, "poteto")
         XCTAssertEqual(target.id, "2130046873268334977")
         XCTAssertFalse(target.isArticlePath)
 
         let articleURL = URL(string: "https://x.com/poteto/article/2130046873268334977")!
-        XCTAssertEqual(ChatLinkService.xStatusTarget(for: articleURL)?.isArticlePath, true)
-        XCTAssertNil(ChatLinkService.xStatusTarget(for: URL(string: "https://x.com/search?q=swift")!))
+        XCTAssertEqual(WebXClient.target(for: articleURL)?.isArticlePath, true)
+        XCTAssertNil(WebXClient.target(for: URL(string: "https://x.com/search?q=swift")!))
 
         let json = """
         {
