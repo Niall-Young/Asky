@@ -158,10 +158,6 @@
 "粘贴" = "Coller";
 "系统权限" = "Autorisations système";
 "系统限制，无法请求" = "Restreint par le système. Impossible de demander l’accès.";
-"组合键已被占用或无法注册，请选择其他快捷键。" = "Ce raccourci est déjà utilisé ou ne peut pas être enregistré. Choisissez-en un autre.";
-"组合键已被占用，请选择其他快捷键，或从菜单栏打开 AI 对话。" = "Ce raccourci est déjà utilisé. Choisissez-en un autre ou ouvrez la discussion IA depuis la barre des menus.";
-"组合键已被占用，请选择其他快捷键，或从菜单栏打开剪贴板。" = "Ce raccourci est déjà utilisé. Choisissez-en un autre ou ouvrez le presse-papiers depuis la barre des menus.";
-"组合键已被占用，请选择其他快捷键，或从菜单栏打开搜索窗口。" = "Ce raccourci est déjà utilisé. Choisissez-en un autre ou ouvrez la recherche de fenêtres depuis la barre des menus.";
 "终端" = "Terminal";
 "终端命令" = "Commandes Terminal";
 "编辑" = "Modifier";
@@ -177,14 +173,12 @@
 "请等待当前 AI 任务结束后保存模型设置。" = "Attendez la fin de la tâche IA en cours avant d’enregistrer les réglages du modèle.";
 "跟随系统" = "Suivre le système";
 "输入你的任务" = "Saisissez votre tâche";
-"这个别名或关键词已存在。" = "Cet alias ou ce mot-clé existe déjà.";
 "退出 Asky" = "Quitter Asky";
 "尚未添加搜索目录" = "Aucun dossier de recherche ajouté";
 "上传文件" = "Importer des fichiers";
 "选择功能" = "Choisir une fonctionnalité";
 "选择要加入文件搜索范围的文件夹。" = "Choisissez un dossier à inclure dans la recherche de fichiers.";
 "通用" = "Général";
-"基础设置" = "Réglages de base";
 "通知" = "Notifications";
 "通讯录" = "Contacts";
 "重做" = "Rétablir";
@@ -199,11 +193,6 @@
 "本地连接启动失败：%@" = "Échec du démarrage de la connexion locale : %@";
 "调用 %@…" = "Appel de %@…";
 "添加附件失败：%@" = "Échec de l’ajout de la pièce jointe : %@";
-"正在运行快捷指令：%@…" = "Exécution du raccourci : %@…";
-"快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开剪贴板。" = "Échec de l’enregistrement du raccourci : %@. Choisissez-en un autre ou ouvrez le presse-papiers depuis la barre des menus.";
-"快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开 AI 对话。" = "Échec de l’enregistrement du raccourci : %@. Choisissez-en un autre ou ouvrez la discussion IA depuis la barre des menus.";
-"快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开搜索窗口。" = "Échec de l’enregistrement du raccourci : %@. Choisissez-en un autre ou ouvrez la recherche de fenêtres depuis la barre des menus.";
-"来源" = "Sources";
 "请分析这些附件" = "Veuillez analyser ces pièces jointes";
 "对话" = "Conversation";
 
@@ -422,7 +411,6 @@
 "触发指令" = "Déclencheur";
 "执行命令的终端" = "Terminal pour les commandes";
 "指令不能为空、包含空格或使用 bm，当前仍使用 %@。" = "Le déclencheur ne peut pas être vide, contenir d’espaces ou être bm ; %@ reste utilisé pour l’instant.";
-"该指令与已有指令或别名重名，输入时将优先进入终端。" = "Ce déclencheur correspond à une commande ou un alias existant ; le terminal aura la priorité.";
 "主动提醒" = "Rappels proactifs";
 "AI 审批模式" = "Mode d’approbation IA";
 "无法更改登录时启动" = "Impossible de modifier l’ouverture à la session";
@@ -620,10 +608,6 @@
 "单位换算" = "Conversion d’unités";
 "汇率" = "Conversion de devises";
 "计算历史" = "Historique des calculs";
-
-"暂无计算与换算记录" = "Aucun calcul ni conversion";
-
-"基于此继续计算" = "Continuer le calcul";
 
 "删除记录" = "Supprimer l’élément";
 
@@ -903,7 +887,6 @@
 "移除粘贴文本" = "Supprimer le texte collé";
 "打开" = "Ouvrir";
 "预览" = "Aperçu";
-"放大窗口" = "Agrandir la fenêtre";
 "还原窗口" = "Restaurer la fenêtre";
 "放大" = "Zoom avant";
 "缩小" = "Zoom arrière";
@@ -968,7 +951,6 @@
 "需要辅助功能权限" = "Autorisation d'Accessibilité requise";
 "选项" = "Options";
 "未设置" = "Non défini";
-"组合键已被其他应用占用" = "Ce raccourci est déjà utilisé par une autre app";
 "前往系统权限" = "Ouvrir les autorisations";
 
 "常规" = "Général";
@@ -983,7 +965,6 @@
 "功能插件的安装、更新与配置" = "Installer, mettre à jour et configurer les extensions utilitaires";
 "搜索设置…" = "Rechercher…";
 "未找到匹配的设置" = "Aucun réglage correspondant";
-"全部" = "Tout";
 "已启用" = "Activé";
 "已停用" = "Désactivé";
 "已设 %d 项" = "%d définis";
@@ -1002,7 +983,6 @@
 
 "系统动作" = "Actions système";
 "已启用 %d 项" = "%d activées";
-"屏幕清洁" = "Nettoyer l'écran";
 
 "快速链接" = "Liens rapides";
 "编辑快速链接" = "Modifier le lien rapide";
@@ -1135,8 +1115,6 @@
 "图片大小不能超过 5 MB" = "L’image ne doit pas dépasser 5 Mo";
 "图片宽和高均须为 128–2048 像素" = "La largeur et la hauteur doivent être comprises entre 128 et 2048 pixels";
 "请选择背景透明且主体可见的 PNG 图片" = "Choisissez un PNG avec un fond transparent et un sujet visible";
-"组合键已被占用，请选择其他快捷键" = "Ce raccourci est déjà utilisé. Choisissez-en un autre";
-"快捷键注册失败：%@" = "Échec de l’enregistrement du raccourci : %@";
 "无法恢复场景「%@」" = "Impossible de restaurer la scène « %@ »";
 "执行权限" = "Autorisations d’exécution";
 "访问权限" = "Autorisations d’accès";
@@ -1238,7 +1216,6 @@
 
 // Settings page commands (alias / hotkey / launcher entry)
 "在启动器中输入页面名称或别名即可直接打开对应设置页，也可绑定全局快捷键" = "Saisissez le nom d’une page ou un alias dans le lanceur pour ouvrir directement cette page des Réglages, ou associez un raccourci global";
-"清除快捷键" = "Effacer le raccourci";
 "在启动器中显示此设置入口" = "Afficher cette entrée des Réglages dans le lanceur";
 "系统设置" = "Réglages Système";
 "搜索设置页面或别名" = "Rechercher des pages des Réglages ou des alias";

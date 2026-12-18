@@ -440,12 +440,3 @@ final class WindowPresentation: NSObject {
         return false
     }
 }
-
-/// Handle settings before a non-activating panel forwards keys to its field editor.
-enum SettingsShortcut {
-    static func matches(_ event: NSEvent) -> Bool {
-        event.type == .keyDown
-            && event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command
-            && event.charactersIgnoringModifiers == ","
-    }
-}

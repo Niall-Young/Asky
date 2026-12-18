@@ -45,7 +45,6 @@
 "停用" = "Desactivar";
 
 "计算与换算历史" = "Historial de cálculos y conversiones";
-"计算历史" = "Historial de cálculos";
 
 "暂无计算与换算记录" = "Aún no hay cálculos ni conversiones";
 
@@ -105,7 +104,6 @@
 /* Application Menu Search */
 "搜索应用菜单" = "Buscar menús de la app";
 "应用菜单" = "Menús de la app";
-"菜单" = "Menú";
 "系统权限" = "Permisos";
 "搜索菜单命令" = "Buscar comandos de menú";
 "执行菜单项" = "Ejecutar comando";
@@ -133,16 +131,13 @@
 /* Split Detail Metadata */
 "位置" = "Ubicación";
 "大小" = "Tamaño";
-"尺寸" = "Dimensiones";
 "创建时间" = "Creado";
 "修改时间" = "Modificado";
 "版本" = "Versión";
 "表达式" = "Expresión";
 "记录时间" = "Registrado";
-"打开方式" = "Abrir con";
 "目标" = "Destino";
 "域名" = "Dominio";
-"别名" = "Alias";
 "在 %@ 中搜索" = "Buscar en %@";
 
 "最近项目" = "Elementos recientes";
