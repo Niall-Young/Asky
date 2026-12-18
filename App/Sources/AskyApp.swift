@@ -243,7 +243,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if case .snippet = form, !self.model.preferences.snippetsEnabled { return }
             self.launcherModel.closeActionsMenu()
             self.launcherModel.activeForm = form
-            self.launcher.show()
+            self.launcher.showCommand()
         }
         model.onQuickActionsChange = { [weak self] in
             guard let self else { return }
@@ -471,7 +471,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard launcherModel.activeForm == nil, !launcherModel.isConfirmingPluginCommand,
                   let entry = model.uiPlugins.lazy.flatMap(\.availableCommands).first(where: { $0.id == id }) else { return }
             if entry.command.mode != .noView {
-                launcher.show()
+                launcher.showCommand()
                 launcherModel.setFilter(.all, query: "")
             }
             launcherModel.enterPlugin(entry, text: "")
@@ -480,7 +480,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                   let item = model.snippets.first(where: { $0.id == id && $0.enabled }) else { return }
             if !launcher.isVisible { launcherModel.capturePasteTarget(ClipboardPasteTarget.capture()) }
             launcherModel.runSnippet(item, direct: !launcher.isVisible)
-            if launcherModel.snippetForm != nil { launcher.show() }
+            if launcherModel.snippetForm != nil { launcher.showCommand() }
         case .local: break
         }
     }
@@ -488,7 +488,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func syncPluginBackground() {
         pluginBackground.sync(model: launcherModel, plugins: model.uiPlugins) { [weak self] entry in
             guard let self, self.launcherModel.activeForm == nil, !self.launcherModel.isConfirmingPluginCommand else { return }
-            self.launcher.show()
+            self.launcher.showCommand()
             self.launcherModel.setFilter(.all, query: "")
             self.launcherModel.enterPlugin(entry, text: "")
         }
@@ -512,7 +512,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             expander.requestArguments = { [weak self] name, arguments, submit in
                 guard let self, !self.launcher.isVisible else { return }
-                self.launcher.show()
+                self.launcher.showCommand()
                 self.launcherModel.snippetForm = SnippetForm(name: name, arguments: arguments, direct: true, completion: submit)
             }
             expander.setPaused(model.hotKeyManager?.isPaused == true)
@@ -546,18 +546,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 command?.run()
             }
         case .terminal:
-            launcher.showSearch(query: model.settings.terminalCommandKeyword + " ")
+            launcher.showCommand(query: model.settings.terminalCommandKeyword + " ")
         case .shortcutAlias(_, let name):
             launcherModel.runShortcut(name)
         case .quicklink(let id):
             guard let item = model.preferences.quicklinks.first(where: { $0.id == id }) else { return }
-            launcher.showSearch(query: "")
+            launcher.showCommand(query: "")
             if item.supportsQuery { launcherModel.enterQuicklink(item, text: "") }
             else { launcherModel.openQuicklink(item, query: "") }
         case .snippetCreate:
             let target = launcher.isVisible ? launcherModel.snippetPasteTarget : ClipboardPasteTarget.capture()
             launcherModel.editSnippet(nil, text: target.selectedText(), direct: true)
-            launcher.showSearch(query: "")
+            launcher.showCommand(query: "")
         case .snippetManage:
             launcherModel.manageSnippets()
         default:

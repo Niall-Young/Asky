@@ -31,6 +31,11 @@ private struct WindowSearchProvider: SearchProvider {
 @MainActor
 enum LauncherWindowRegression {
     static func main() {
+        if CommandLine.arguments.contains("--input-source") {
+            checkInputSource()
+            print("Launcher input source regression passed")
+            return
+        }
         // Launch Services starts app bundles with a different working directory.
         let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         _ = FileManager.default.changeCurrentDirectoryPath(root.path)
@@ -123,6 +128,63 @@ enum LauncherWindowRegression {
             }
         }
         application.run()
+    }
+
+    /// No panels or system input source changes. Exercise the same session used by the controller.
+    private static func checkInputSource() {
+        typealias Mode = LauncherController.InitialMode
+        precondition(Mode.search(query: nil).usesLauncherInputSource)
+        precondition(Mode.launcherFilter(.files, query: "notes").usesLauncherInputSource)
+        for mode in [Mode.command(query: ""), .windowSearch(query: nil), .menuSearch,
+                     .launcherFilter(.menuItems, query: nil), .launcherFilter(.windows, query: nil),
+                     .clipboard(query: nil, scope: .all, openedDirectly: true)] {
+            precondition(!mode.usesLauncherInputSource)
+        }
+
+        var current = "pinyin"
+        var writes: [String] = []
+        let session = LauncherInputSourceSession(currentID: { current }, select: { id in
+            guard id != "missing" else { return false }
+            current = id
+            writes.append(id)
+            return true
+        })
+        for target in [SettingsPreferences().launcherInputSourceID, "pinyin", "missing"] {
+            session.prepare(target: target)
+            session.searchFieldDidFocus()
+            session.finish()
+        }
+        session.prepare(target: "ABC")
+        session.finish()
+        session.searchFieldDidFocus()
+        precondition(writes.isEmpty)
+
+        session.prepare(target: "ABC")
+        precondition(writes.isEmpty)
+        session.searchFieldDidFocus()
+        session.selectionDidChange() // Delivery of our own change.
+        session.searchFieldDidFocus()
+        session.finish()
+        session.finish()
+        precondition(writes == ["ABC", "pinyin"])
+
+        session.prepare(target: "ABC")
+        session.searchFieldDidFocus()
+        current = "kana"
+        session.selectionDidChange()
+        session.searchFieldDidFocus()
+        precondition(current == "kana")
+        current = "ABC"
+        session.selectionDidChange()
+        session.finish()
+        precondition(current == "ABC" && writes.count == 3)
+
+        current = "pinyin"
+        session.prepare(target: "ABC")
+        session.searchFieldDidFocus()
+        current = "kana"
+        session.finish() // Dismissal can precede the change notification.
+        precondition(current == "kana" && writes.count == 4)
     }
 
     private static func require(_ condition: Bool, _ message: String) throws {

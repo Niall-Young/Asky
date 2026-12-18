@@ -125,6 +125,7 @@ enum SettingsSearchIndex {
         ]
 
         for (id, key, terms) in [
+            ("general-launcher-input-source", "启动器输入法", ["输入法", "输入源", "英文", "ABC", "IME", "input source", "input method", "launcher"]),
             ("general-dock", "在 Dock 栏显示", ["Dock"]),
             ("general-menu-bar", "显示菜单栏图标", ["菜单栏", "menu bar", "menubar"]),
             ("general-brand", "品牌色", ["外观", "brand", "color"])

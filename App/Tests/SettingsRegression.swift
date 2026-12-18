@@ -33,7 +33,7 @@ enum SettingsRegression {
         let lazyCommands = CommandLine.arguments.contains("--lazy-command-sections")
         let offscreen = lazyCommands || commandRows || CommandLine.arguments.contains("--command-reset")
             || keywordFocus || dialogSurfaces || buttonStates || cardInsets
-            || CommandLine.arguments.contains("--model-check-only")
+            || CommandLine.arguments.contains("--window-mode") || CommandLine.arguments.contains("--model-check-only")
             || CommandLine.arguments.contains("--architecture") || CommandLine.arguments.contains("--toast")
         application.setActivationPolicy(offscreen ? .prohibited : (preview ? .regular : .accessory))
         Task { @MainActor in
@@ -121,6 +121,12 @@ enum SettingsRegression {
                     precondition(SettingsPreferences().launcherWindowMode == .compact)
                     let legacyEmpty = try JSONDecoder().decode(SettingsPreferences.self, from: Data("{}".utf8))
                     precondition(legacyEmpty.launcherWindowMode == .compact)
+                    precondition(legacyEmpty.launcherInputSourceID == nil)
+                    for term in ["输入法", "输入源", "ABC", "IME"] {
+                        precondition(SettingsSearchIndex.search(term, app: model).contains {
+                            $0.destination == .tab(.general, highlightID: "general-launcher-input-source")
+                        })
+                    }
                     let legacyAppearance = try JSONDecoder().decode(SettingsPreferences.self,
                         from: Data(#"{"appearance":"dark","liquidGlass":false,"showDockIcon":true}"#.utf8))
                     precondition(legacyAppearance.launcherWindowMode == .compact)
@@ -138,7 +144,29 @@ enum SettingsRegression {
                         model.preferences.launcherWindowMode = appearance == "light" ? .compact : .expanded
                         window.contentView?.layoutSubtreeIfNeeded()
                     }
-                    print("Window mode settings persistence, legacy decode, and General UI layout passed")
+                    @MainActor func inputChoice(in view: NSView) -> SettingsChoiceAnchorView? {
+                        if let choice = view as? SettingsChoiceAnchorView,
+                           choice.itemTitles.first == NSLocalizedString("不切换", comment: "") { return choice }
+                        return view.subviews.lazy.compactMap { inputChoice(in: $0) }.first
+                    }
+                    let sources = KeyboardInputSources.choices()
+                    try await Task.sleep(for: .milliseconds(100))
+                    window.contentView?.layoutSubtreeIfNeeded()
+                    guard let choice = inputChoice(in: window.contentView!) else { fatalError("missing launcher input choice") }
+                    precondition(choice.selectedIndex == 0 && Array(choice.itemTitles.dropFirst()) == sources.map { $0.1 })
+                    if let first = sources.first {
+                        choice.selectItem(at: 1)
+                        let saved = try AppModel(root: root)
+                        precondition(saved.preferences.launcherInputSourceID == first.0)
+                    }
+                    model.preferences.launcherInputSourceID = "test.unavailable"
+                    try await Task.sleep(for: .milliseconds(100))
+                    window.contentView?.layoutSubtreeIfNeeded()
+                    guard let missing = inputChoice(in: window.contentView!) else { fatalError("missing launcher input choice") }
+                    precondition(missing.itemTitles[missing.selectedIndex] == NSLocalizedString("不可用", comment: ""))
+                    missing.selectItem(at: 0)
+                    precondition(model.preferences.launcherInputSourceID == nil)
+                    print("Window mode, launcher input source, legacy decode, and General UI layout passed")
                     exit(0)
                 }
                 if CommandLine.arguments.contains("--app-dialogs") {

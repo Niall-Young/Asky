@@ -148,6 +148,8 @@
 "清空历史" = "Effacer l’historique";
 "登录时启动" = "Ouvrir à l’ouverture de session";
 "在 Dock 栏显示" = "Afficher dans le Dock";
+"启动器输入法" = "Source de saisie du lanceur";
+"不切换" = "Ne pas changer";
 "显示菜单栏图标" = "Afficher l’icône dans la barre des menus";
 "监听中" = "À l’écoute";
 "确认执行" = "Confirmer et exécuter";

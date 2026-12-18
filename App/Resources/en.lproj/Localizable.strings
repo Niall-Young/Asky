@@ -148,6 +148,8 @@
 "清空历史" = "Clear History";
 "登录时启动" = "Launch at login";
 "在 Dock 栏显示" = "Show in Dock";
+"启动器输入法" = "Launcher input source";
+"不切换" = "Don’t switch";
 "显示菜单栏图标" = "Show menu bar icon";
 "监听中" = "Listening";
 "确认执行" = "Confirm and Run";

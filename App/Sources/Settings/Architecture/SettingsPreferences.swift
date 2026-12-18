@@ -12,6 +12,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var folderBackspaceBehavior: FolderBackspaceBehavior = .parent
     var showFilesInRootSearch = true
     var launcherWindowMode: LauncherWindowMode = .compact
+    var launcherInputSourceID: String?
     var colorPickerEnabled = true
     var browserSearchEnabled = true
     var screenColorFormat: ScreenColorFormat = .hex
@@ -297,6 +298,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         folderBackspaceBehavior = try c.decodeIfPresent(FolderBackspaceBehavior.self, forKey: .folderBackspaceBehavior) ?? d.folderBackspaceBehavior
         showFilesInRootSearch = try c.decodeIfPresent(Bool.self, forKey: .showFilesInRootSearch) ?? d.showFilesInRootSearch
         launcherWindowMode = try c.decodeIfPresent(LauncherWindowMode.self, forKey: .launcherWindowMode) ?? d.launcherWindowMode
+        launcherInputSourceID = try c.decodeIfPresent(String.self, forKey: .launcherInputSourceID)
         colorPickerEnabled = try c.decodeIfPresent(Bool.self, forKey: .colorPickerEnabled) ?? d.colorPickerEnabled
         browserSearchEnabled = try c.decodeIfPresent(Bool.self, forKey: .browserSearchEnabled) ?? d.browserSearchEnabled
         let savedFormat = try c.decodeIfPresent(String.self, forKey: .screenColorFormat)

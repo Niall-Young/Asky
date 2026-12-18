@@ -17,6 +17,8 @@ struct GeneralSettingsView: View {
             SettingsForm {
                 Section(NSLocalizedString("启动", comment: "")) {
                     GlobalShortcutRow(app: app, slot: .launcher)
+                    LauncherInputSourceSetting(selection: $app.preferences.launcherInputSourceID)
+                        .settingsHighlightTarget("general-launcher-input-source", router: app.settingsRouter)
                     Toggle(NSLocalizedString("显示菜单栏图标", comment: ""), isOn: $app.preferences.showMenuBarIcon)
                     .settingsHighlightTarget("general-menu-bar", router: app.settingsRouter)
                     Toggle(NSLocalizedString("在 Dock 栏显示", comment: ""), isOn: $app.preferences.showDockIcon)
@@ -137,6 +139,30 @@ struct GeneralSettingsView: View {
         }
     }
 
+}
+
+private struct LauncherInputSourceSetting: View {
+    @Binding var selection: String?
+    @State private var sources: [(String, String)] = []
+
+    private var options: [(String?, String)] {
+        var result: [(String?, String)] = [(nil, NSLocalizedString("不切换", comment: ""))]
+        if let selection, !sources.contains(where: { $0.0 == selection }) {
+            result.append((selection, NSLocalizedString("不可用", comment: "")))
+        }
+        result += sources.map { ($0.0, $0.1) }
+        return result
+    }
+
+    var body: some View {
+        LabeledContent(NSLocalizedString("启动器输入法", comment: "")) {
+            SettingsChoice(selection: $selection, options: options).fixedSize()
+        }
+        .onAppear { sources = KeyboardInputSources.choices() }
+        .onReceive(DistributedNotificationCenter.default().publisher(for: KeyboardInputSources.enabledDidChange)) { _ in
+            sources = KeyboardInputSources.choices()
+        }
+    }
 }
 
 private struct LauncherWindowModeSetting: View {

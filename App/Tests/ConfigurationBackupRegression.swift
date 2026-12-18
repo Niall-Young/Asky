@@ -182,6 +182,7 @@ enum ConfigurationBackupRegression {
         var srcPrefs = SettingsPreferences()
         srcPrefs.folderBackspaceBehavior = .exitNavigation
         srcPrefs.launcherWindowMode = .expanded
+        srcPrefs.launcherInputSourceID = "com.apple.keylayout.ABC"
         srcPrefs.defaultCurrencyCode = "USD"
         srcPrefs.defaultTimeZoneIdentifier = "Asia/Tokyo"
         srcPrefs.useNumberGroupingSeparator = true
@@ -398,6 +399,8 @@ enum ConfigurationBackupRegression {
         try require(reopenedTarget.settings.calculatorHistoryRetention == .ninetyDays, "calculator retention must persist across restart")
         try require(reopenedTarget.preferences.clipboardHotKey == .unassignedGlobal && reopenedTarget.commandKeyword("clipboard").isEmpty,
                     "Explicitly cleared shortcuts and command keywords must survive backup and restart")
+        try require(reopenedTarget.preferences.launcherInputSourceID == srcPrefs.launcherInputSourceID,
+                    "launcher input source must persist after import and restart")
         try require(reopenedTarget.preferences.quicklinkHotKeys == srcPrefs.quicklinkHotKeys, "quicklink shortcuts mismatch")
         try require(reopenedTarget.preferences.pluginHotKeys == srcPrefs.pluginHotKeys, "plugin shortcut mismatch")
         try require(reopenedTarget.preferences.terminalHotKey == srcPrefs.terminalHotKey, "terminal shortcut mismatch")
@@ -413,6 +416,7 @@ enum ConfigurationBackupRegression {
         // 4. Legacy action settings are ignored and imported bookmarks never overwrite local access.
         var craftedDict = try JSONSerialization.jsonObject(with: exportedData) as! [String: Any]
         var legacyPreferences = craftedDict["preferences"] as! [String: Any]
+        legacyPreferences.removeValue(forKey: "launcherInputSourceID")
         legacyPreferences["quickActionsHotKey"] = ["code": 12, "modifiers": 256, "label": "⌘ Q"]
         legacyPreferences["customQuickActions"] = [["id": "custom-qa-1", "title": "Translate"]]
         legacyPreferences["commandKeywords"] = srcPrefs.commandKeywords.merging(["quickActions": "qa"]) { _, new in new }
@@ -423,6 +427,7 @@ enum ConfigurationBackupRegression {
         craftedDict["appSettings"] = craftedAppSettings
         let craftedData = try JSONSerialization.data(withJSONObject: craftedDict)
         let craftedBackup = try ConfigurationBackupCodec.decodeAndValidate(craftedData)
+        try require(craftedBackup.preferences.launcherInputSourceID == nil, "legacy backups must default to no switching")
         try require(craftedBackup.preferences.commandKeywords == srcPrefs.commandKeywords &&
                     craftedBackup.preferences.disabledSearchCommands == srcPrefs.disabledSearchCommands,
                     "legacy import must discard only the retired command")

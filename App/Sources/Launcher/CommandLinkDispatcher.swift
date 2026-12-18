@@ -95,10 +95,6 @@ struct CommandLinkDispatcher {
         return await AppDialog.present(alert)
     }
 
-    private func showLauncher() {
-        launcher.showSearch(query: "")
-    }
-
     func resolve(_ link: AskyCommandLink) async -> Command? {
         let id = link.id
         let text = link.query ?? ""
@@ -142,7 +138,7 @@ struct CommandLinkDispatcher {
                         )
                         return
                     }
-                    launcher.showSearch(query: title + " ")
+                    launcher.showCommand(query: title + " ")
                     return
                 }
                 if !launcher.isVisible {
@@ -170,7 +166,7 @@ struct CommandLinkDispatcher {
             return Command(snippet.name, revision: snippet) {
                 if !launcher.isVisible { model.capturePasteTarget(ClipboardPasteTarget.capture()) }
                 model.runSnippet(snippet, direct: !launcher.isVisible)
-                if model.snippetForm != nil { launcher.show() }
+                if model.snippetForm != nil { launcher.showCommand() }
             }
         case .quicklink:
             guard let uuid = UUID(uuidString: id),
@@ -179,7 +175,7 @@ struct CommandLinkDispatcher {
                   item.canOpenFromCommandLink
             else { return nil }
             return Command(item.name + "\n" + item.template, revision: item) {
-                showLauncher()
+                launcher.showCommand(query: "")
                 if item.supportsQuery && text.isEmpty { model.enterQuicklink(item, text: "") }
                 else { model.openQuicklink(item, query: text) }
             }
@@ -189,7 +185,7 @@ struct CommandLinkDispatcher {
                   let plugin = await app.tools.plugins.installed().first(where: { $0.id == entry.pluginID && $0.enabled })
             else { return nil }
             return Command(entry.pluginName + " · " + entry.command.title, revision: plugin) {
-                if entry.command.mode != .noView { showLauncher() }
+                if entry.command.mode != .noView { launcher.showCommand(query: "") }
                 model.enterPlugin(entry, text: text)
                 if entry.command.mode == .action && (entry.command.queryArgument == nil || !text.isEmpty) {
                     model.runPlugin(entry)
@@ -213,7 +209,7 @@ struct CommandLinkDispatcher {
         case "snippet-create":
             guard app.isSearchCommandEnabled(id) else { return nil }
             return Command(L10n.text(SnippetCommand.create.entry.1)) {
-                showLauncher()
+                launcher.showCommand(query: "")
                 model.editSnippet(nil, text: text, direct: true)
             }
         case "snippet-manage":
@@ -222,7 +218,7 @@ struct CommandLinkDispatcher {
         case "window-room-capture":
             guard app.preferences.windowManagementEnabled, text.isEmpty else { return nil }
             return Command(L10n.text("捕获当前窗口为场景")) {
-                showLauncher()
+                launcher.showCommand(query: "")
                 model.activeForm = .capture(WindowRoomCaptureForm(app: model.app))
             }
         default: break
@@ -242,7 +238,7 @@ struct CommandLinkDispatcher {
             }
             if id == "tabs" || id == "bookmark" {
                 return Command(title) {
-                    showLauncher()
+                    launcher.showCommand(query: "")
                     model.enterBrowserSearch(id, query: text)
                 }
             }
@@ -253,7 +249,8 @@ struct CommandLinkDispatcher {
                     } else if PanelCommand.tools.contains(where: { $0.filter == filter }) {
                         launcher.showLauncherFilter(filter, query: text)
                     } else {
-                        launcher.showSearch(query: "")
+                        if filter == .menuItems { launcher.showCommand(query: "") }
+                        else { launcher.showSearch(query: "") }
                         model.setFilter(filter, query: text)
                     }
                 }
@@ -278,7 +275,7 @@ struct CommandLinkDispatcher {
         let token = app.commandKeyword(id)
         guard !token.isEmpty, !token.contains(where: \.isWhitespace) else { return nil }
         return Command(title) {
-            showLauncher()
+            launcher.showCommand(query: "")
             model.enterScopedCommand(id, query: text)
         }
     }

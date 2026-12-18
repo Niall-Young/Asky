@@ -149,6 +149,7 @@ brew install --cask niall-young/asky/asky
 | 功能 | 触发方式 / 快捷键 |
 | --- | --- |
 | 快速搜索 | `⌥Space`（可自定义）呼出，`Return` 执行选中项。普通搜索优先显示精确匹配的指令词或别名。没有本地匹配时，默认选中「询问 AI」，按 `↓` 可选择下方的搜索指令 |
+| 启动器输入法 | 在「设置 › 通用 › 启动」选择 ABC 等已启用的输入法，默认不切换。打开主搜索或带筛选的搜索时切换一次，关闭时恢复原输入法。中途手动切换过则保留你的选择。 |
 | 剪贴板历史 | `⌃⇧C` 或输入 `cb` 后按空格（与快速搜索、窗口搜索、应用菜单搜索共用同一启动器面板原地切换）；`Return` 粘贴，`⌥Return` 粘贴并保持开启，`⌘Return` 仅复制 |
 | 文本片段 | 输入「片段」或 `snippet` 查看搜索、询问文本片段（`@snippets`）、新建与管理指令。`sn` 后按空格搜索，`snc` 回车新建，`snm` 回车管理。片段列表中用 `⌘N` 新建、`⌘E` 编辑、`⌘↵` 保存、`⌘K` 查看更多操作 |
 | AI 对话 | `⌃⇧A` 打开对话；在启动器主搜索输入功能名（如 `snippet`、`书签`、`设置`）、输入 `@` 浏览全部 AI 扩展，或直接输入 `@snippets 问题` 即可携带 `@标签` 进入对话；在文本片段（含搜索与新建/编辑）、书签、剪贴板、快速链接、窗口管理、系统动作与计算换算等二级页面按 `⇧⌘↵`（或 `⌘K` 选择「询问 AI」）可自动携带对应 `@标签` 与当前条目上下文跳入对话 |
@@ -402,6 +403,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Feature | Trigger / Shortcut |
 | --- | --- |
 | Quick Search | Press `⌥Space` (customizable) to open and `Return` to run the selected action. General search puts exact keyword and alias matches first. If there are no local matches, Asky selects Ask AI. Press `↓` to choose a search command below it. |
+| Launcher input source | In Settings › General › Startup, choose an enabled input source such as ABC. The default is Don’t switch. Asky switches once when you open Quick Search with or without a filter. Closing the launcher restores the previous input source unless you switched manually. |
 | Clipboard History | `⌃⇧C` or type `cb` then Space (switches in-place within the same launcher panel as Quick Search, Window Search, and Menu Search); `Return` paste, `⌥Return` paste & stay open, `⌘Return` copy |
 | Snippets | Type `snippet` to see Search Snippets, Ask Snippets (`@snippets`), Create Snippet, and Manage Snippets. Use `sn` then Space to search, `snc` then Return to create, or `snm` then Return to manage snippets. In the list, use `⌘N` to create, `⌘E` to edit, `⌘↵` to save and `⌘K` for more actions |
 | AI Conversation | `⌃⇧A` opens chat; search a module name (such as `snippet`, `bookmark`, or `settings`), type `@` to browse all AI Extensions, or enter `@snippets prompt` directly in Quick Search to open chat with that `@` tag attached; press `⇧⌘↵` (or choose **Ask AI** from `⌘K`) inside secondary launcher pages — including Snippets search and Create/Edit, Bookmarks, Clipboard History, Quicklinks, Window Management, System Actions, and Calculator — to jump into chat carrying the matching `@` tag and selected item context |

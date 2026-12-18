@@ -258,7 +258,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
     var preferenceKeys: Set<String> {
         switch self {
         case .general:
-            ["launcherWindowMode", "brandColor", "appearance", "showMenuBarIcon", "showDockIcon", "liquidGlass",
+            ["launcherWindowMode", "launcherInputSourceID", "brandColor", "appearance", "showMenuBarIcon", "showDockIcon", "liquidGlass",
              "automaticUpdates", "language", "hotKeyCode", "hotKeyModifiers", "hotKeyLabel", "windowSearchHotKeyCode",
              "windowSearchHotKeyModifiers", "windowSearchHotKeyLabel", "clipboardHotKeyCode", "clipboardHotKeyModifiers",
              "clipboardHotKeyLabel", "agentHotKeyCode", "agentHotKeyModifiers", "agentHotKeyLabel", "revealInFinderHotKey",
@@ -626,6 +626,9 @@ enum ConfigurationBackupCodec {
         guard AgentAvatar(rawValue: preferences.agentAvatar) != nil ||
               (preferences.agentAvatar == AgentAvatarSelection.customID && preferences.customAgentAvatar != nil) else {
             throw ConfigurationBackupError.invalidValue("preferences.agentAvatar")
+        }
+        if let id = preferences.launcherInputSourceID {
+            try validateShortString(id, field: "preferences.launcherInputSourceID", allowEmpty: false)
         }
         try validateShortString(preferences.provider, field: "preferences.provider", allowEmpty: false)
         try validateShortString(preferences.hotKeyLabel, field: "preferences.hotKeyLabel", allowEmpty: false)

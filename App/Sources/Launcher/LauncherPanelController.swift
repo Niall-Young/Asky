@@ -118,6 +118,7 @@ final class LauncherController {
     let clipboard: ClipboardController
     private var hosting: NSHostingView<AnyView>?
     private let presentation = LauncherPresentationState()
+    private let inputSource = LauncherInputSourceSession()
     private weak var searchField: NSTextField?
     private weak var clipboardSearchField: NSTextField?
     private var resizeTask: Task<Void, Never>?
@@ -132,12 +133,21 @@ final class LauncherController {
     /// The full-width toolbar's top-left corner; every surface is placed from it.
     private var origin = NSPoint.zero
 
-    private enum InitialMode {
+    enum InitialMode {
         case search(query: String?)
+        case command(query: String?)
         case windowSearch(query: String?)
         case menuSearch
         case launcherFilter(LauncherFilter, query: String?)
         case clipboard(query: String?, scope: ClipboardAccess.SearchScope, openedDirectly: Bool)
+
+        var usesLauncherInputSource: Bool {
+            switch self {
+            case .search: true
+            case .launcherFilter(let filter, _): filter != .windows && filter != .menuItems
+            case .command, .windowSearch, .menuSearch, .clipboard: false
+            }
+        }
     }
 
     init(model: LauncherModel, clipboard: ClipboardController? = nil) {
@@ -207,6 +217,7 @@ final class LauncherController {
         panel.onKeyChange = { [weak self] key in
             guard let self else { return }
             if key {
+                self.applyInputSourceIfFocused()
                 ContentPreviewWindow.quick.captureShortcut(in: self.panel) { [weak self] event in
                     guard let self else { return false }
                     if self.presentation.isClipboard && self.model.activeForm == nil {
@@ -321,6 +332,15 @@ final class LauncherController {
             return
         }
         present(mode: .search(query: query), on: targetScreen)
+    }
+
+    /// Commands can share the search shell without opening a new search session.
+    func showCommand(query: String? = nil) {
+        if isVisible, let query {
+            switchToSearch(preserveExistingSearchState: false, query: query)
+            return
+        }
+        present(mode: .command(query: query))
     }
 
     func showClipboard(query: String? = nil,
@@ -576,6 +596,10 @@ final class LauncherController {
             panel.makeKeyAndOrderFront(nil)
             return
         }
+        // Capture the previous app's source before the field editor takes focus.
+        if mode.usesLauncherInputSource, model.activeForm == nil {
+            inputSource.prepare(target: model.app.preferences.launcherInputSourceID)
+        }
         let behindOwnWindow = NSApp.keyWindow.flatMap { window -> NSWindow? in
             guard !(window is LauncherPanel), window.isVisible, window.canBecomeMain, window.isMovable else { return nil }
             return window
@@ -602,7 +626,7 @@ final class LauncherController {
         let startsExpanded: Bool
         var pendingSearchInitialQuery: String?
         switch mode {
-        case .search(let initialQuery):
+        case .search(let initialQuery), .command(let initialQuery):
             startsInClipboard = false
             model.rebuildProviders()
             startsExpanded = model.activeForm != nil || model.launcherWindowMode == .expanded
@@ -681,6 +705,7 @@ final class LauncherController {
                        self.panel.isVisible, self.panel.isKeyWindow, !self.panel.editingForm,
                        field.window === self.panel {
                         self.panel.makeFirstResponder(field)
+                        self.applyInputSourceIfFocused()
                     }
                 },
                 onClipboardSearchFieldCreated: { [weak self] field in
@@ -729,6 +754,7 @@ final class LauncherController {
         panel.displayIfNeeded()
         LauncherPresentationTrace.record("layout-ready", panel: panel)
         panel.makeKeyAndOrderFront(nil)
+        applyInputSourceIfFocused()
         LauncherPresentationTrace.record("ordered-front", panel: panel)
         if let initialQuery = pendingSearchInitialQuery, !initialQuery.isEmpty {
             model.setFilter(.all, query: initialQuery)
@@ -737,6 +763,13 @@ final class LauncherController {
             WindowDiagnostics.shared.recordLauncherFirstOpen(panel: panel)
         }
         updateOutsideClickDismissal()
+    }
+
+    private func applyInputSourceIfFocused() {
+        guard panel.isKeyWindow, !presentation.isClipboard, !panel.editingForm,
+              let editor = searchField?.currentEditor() as? NSTextView, editor === panel.firstResponder,
+              !editor.hasMarkedText() else { return }
+        inputSource.searchFieldDidFocus()
     }
 
     private func updateOutsideClickDismissal() {
@@ -825,6 +858,7 @@ final class LauncherController {
         LauncherPresentationTrace.record("hide-request", panel: panel)
         hiding = true
         defer { hiding = false }
+        inputSource.finish()
         // Invalidate before orderOut or model reset can invoke any old callbacks.
         presentation.isPresented = false
         presentation.isClipboard = false
