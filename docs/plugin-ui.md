@@ -36,7 +36,7 @@ PluginSDK/bin/asky-plugin.mjs pack examples/plugins/studio
 
 普通 API v4 插件安装后会出现在「设置 › 功能」，停用后仍可在此重新启用。从插件卡片选择「配置」也能进入同一页。Asky 为清单中的每条命令生成一行，显示名称、关键词、快捷键和启用状态。悬停在命令图标或名称上会显示 `subtitle`。设置搜索可以定位到命令或打开相应的配置弹窗。使用原生数据绑定的文本片段继续使用自己的设置页。
 
-配置字段支持 `text`、`boolean`、`enum`。`group` 指定分组标题，`visibleWhen` 引用一个始终可见的布尔配置键。在插件设置页选择「配置」，修改字段后保存。可见的必填配置缺失时命令不会出现。根搜索与设置索引读取清单及主动声明的本地索引，全程不运行脚本。
+配置字段支持 `text`、`boolean`、`enum`。`defaultValue` 必须分别为字符串、布尔值或选项中的字符串。未配置的键可能返回 `undefined`。`group` 指定分组标题，`visibleWhen` 引用一个始终可见的布尔配置键。在插件设置页选择「配置」，修改字段后保存。可见的必填配置缺失时命令不会出现。根搜索与设置索引读取清单及主动声明的本地索引，全程不运行脚本。
 
 复杂页面在 `src/index.tsx` 中默认导出同步函数，导入 `h` 和所需组件。函数接收 `command`、`query`、`selection`、`locale`、`settings`、`recordID`、`values` 和 `background`。首版使用自己的 TSX 工厂，支持的属性见 [SDK 类型](../PluginSDK/src/index.ts)。
 
@@ -44,14 +44,14 @@ PluginSDK/bin/asky-plugin.mjs pack examples/plugins/studio
 |---|---|
 | List、Grid、Item | 按插件提供的顺序显示，行 ID 必须唯一。列表可提供分组、右侧副标题和详情。网格支持 1 到 8 列。TSX 插件自行筛选，静态列表按标题和副标题筛选 |
 | `item.icon` | 可选的[图标公开名](plugin-icons.md)，例如 `<Item id="a" title="设计稿" icon="folder" />`。列表左侧和多列网格标题上方显示 16 pt 单色图形，跟随主题，无底板。省略或宿主不认识时不占位。条目不支持 `iconColor` |
-| Detail | 显示文本与行内 Markdown，外部链接需声明打开操作。Detail 和 Item 可通过 metadata 声明信息行，每行有 label、value 和可选的 keycap |
-| Form、Field | 支持 text、number、editor、toggle、select、choices、tags、password、file、folder 和下表中的日期时间字段。tags 用换行分隔。文件和目录选择器仅返回用户选择的路径。字段值按 ID 返回字符串，`toggle` 与设置中的布尔配置共用 macOS 小号原生开关，开启时使用 Asky 品牌色。表单开关返回字符串 `"true"` 或 `"false"`。首个操作用于保存 |
+| Detail | 显示标题、文本与行内 Markdown，外部链接需声明打开操作。Detail 和 Item 可通过 metadata 声明信息行，每行有 label、value 和可选的 keycap |
+| Form、Field | 支持 text、number、editor、toggle、select、choices、tags、password、file、folder 和下表中的日期时间字段。tags 用换行分隔。文件和目录选择器仅返回用户选择的路径。字段值按 ID 返回字符串，`toggle` 与设置中的布尔配置共用 macOS 小号原生开关，开启时使用 Asky 品牌色。表单开关返回字符串 `"true"` 或 `"false"`。首个操作为回调时用于提交表单，复制、打开和读取能力等操作不触发表单校验 |
 | Action、ActionPanel | 当前行操作优先于页面操作。第一个是主操作，其余进入动作栏。confirm 指定确认内容。局部快捷键用 + 组合，必须包含 cmd 或 ctrl，可加 shift、alt。支持字母、数字、enter、space 等。宿主保留键优先。ActionPanel 的 title 可将右键菜单分为子菜单 |
 | Navigation | push 和 pop 切换页面，保留上一页查询、选择位置和 useState。Esc 返回 |
 | Storage | get 读取插件自己的 JSON 数据。set 允许在同步操作回调、无界面执行和已授权刷新中调用。每个插件最多 256 KiB，卸载时清除 |
 | showToast、validationError | 显示操作结果或表单错误 |
 
-宿主限制为 64 个命令、500 行结果、每组 32 个操作、64 个表单字段、16 层子页面、1 MiB 页面和 2 MiB 入口。单次脚本执行超时为 2 秒。
+清单最大 128 KiB。静态页和每个条目各支持最多 24 条 metadata。页面命令省略 `queryArgument`。宿主限制为 64 个命令、500 行结果、每组 32 个操作、64 个表单字段、16 层子页面、1 MiB 页面和 2 MiB 入口。单次脚本执行超时为 2 秒。每个会话独立计时。连接中断后再次渲染时从根页面恢复最近保存的插件数据，导航栈和未保存的脚本状态会重置。
 
 ## 受控表单和事件
 
@@ -125,14 +125,14 @@ export default function Editor() {
 
 - `no-view` 由用户执行，可写入本插件存储并以 `showToast` 返回结果。执行时仍需返回合法页面，宿主不会自动执行页面中的操作。
 - `menu-bar` 可以像页面命令一样打开。用户在插件设置页的「指令与快捷键」中启用菜单栏显示后，Asky 取页面的 `title` 作为按钮文字，点击打开插件。
-- 两者可在清单中声明 `interval`，范围为 60 到 86400 秒。定时刷新需用户开启。后台调用的 `background` 为 true。关闭插件、关闭选项或卸载后停止。前台正在编辑同一插件时跳过刷新。过期状态不能覆盖更新的数据。
+- 两者可在清单中声明 `interval`，范围为 60 到 86400 秒。定时刷新需用户开启。后台调用的 `background` 为 true。关闭插件、关闭选项或卸载后停止。前台正在编辑同一插件时跳过本轮定时刷新。未设置间隔的菜单栏命令会等到空闲再执行首次刷新。过期状态不能覆盖更新的数据。
 
 ## 能力和边界
 
-- 支持用户触发的 copy、open 操作。open 只接受不含账号密码的 HTTP 或 HTTPS 链接。
+- copy、open 和 paste 操作需要字符串 `value`。回调和读取能力使用 `onAction`，不能同时提供 `value`。open 只接受不含账号密码的 HTTP 或 HTTPS 链接。
 - 粘贴需要声明 `capabilities: ["paste"]`，并通过 paste 操作触发。剪贴板读取需声明 `clipboard.read`，通过同名 Action 获得用户确认后在回调的 `values.clipboard` 中读取。
 - 新能力或静态包切换到脚本包会要求重新启用。脚本运行在独立的沙箱 XPC 服务中。SDK 不提供网络、任意文件、Shell、模型密钥、其他插件数据或直接调用系统功能的接口。
-- `selection.read`、`application.read` 和 `clipboard.history` 各自需要清单声明及同名 Action。用户逐次确认后，回调通过 `values.selection`、`values.application` 或 `values.clipboard` 取得选中文字、粘贴目标应用名或一条历史文本。历史记录的 `offset` 为 1 至 20。`paste` 可用 `cursor` 指定粘贴后光标在文本中的字符位置，以 Swift 字符计数。
+- `selection.read`、`application.read` 和 `clipboard.history` 各自需要清单声明及同名 Action。用户逐次确认后，回调通过 `values.selection`、`values.application` 或 `values.clipboard` 取得选中文字、粘贴目标应用名或一条历史文本。读取结果只传给这一次操作的回调，不会写入页面的 `Context.values`。历史记录的 `offset` 为 1 至 20。`paste` 可用 `cursor` 指定粘贴后光标在文本中的字符位置，以 Swift 字符计数。
 - 文件和文件夹控件会将用户明确选取的路径传给插件，脚本没有直接访问该路径的文件系统接口。不要在日志或索引中保存密码和选中内容。
 
 ## 文本片段绑定

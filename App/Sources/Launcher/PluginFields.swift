@@ -17,7 +17,7 @@ extension PluginPage.Field {
 
     func acceptsFormValue(_ value: String) -> Bool {
         if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return required != true }
-        if type == "number" { return Double(value.trimmingCharacters(in: .whitespacesAndNewlines)) != nil }
+        if type == "number" { return Double(value.trimmingCharacters(in: .whitespacesAndNewlines))?.isFinite == true }
         return temporalField?.accepts([value]) ?? true
     }
 }

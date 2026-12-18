@@ -242,3 +242,50 @@ test("plugin logos, command palette and item icons are checked before packaging"
     run("check", root);
   }
 });
+
+test("native and CLI validation share page and bound-catalog fixtures", t => {
+  const root = fixture(t, "parity");
+  run("create", root);
+  for (const {name, manifest, page, valid} of JSON.parse(read(new URL("parity.json", import.meta.url)))) {
+    writeFileSync(join(root, "asky-plugin.json"), JSON.stringify(manifest));
+    writeFileSync(join(root, manifest.entry), JSON.stringify(page));
+    if (valid) assert.doesNotThrow(() => run("check", root), name);
+    else assert.throws(() => run("check", root), name);
+  }
+  const file = join(root, "asky-plugin.json");
+  writeFileSync(file, read(file) + " ".repeat(131072));
+  assert.throws(() => run("check", root), /Invalid file/);
+  writeFileSync(file, read(file).trim());
+  writeFileSync(join(root, "rules.json"), "");
+  assert.throws(() => run("check", root), /Invalid file/);
+});
+
+test("capability data is callback-only and action props are discriminated", t => {
+  const root = fixture(t, "actions");
+  run("create", root);
+  const entry = join(root, "src/index.tsx");
+  writeFileSync(entry, `
+    import {h, Action, Detail, showToast, type Context} from "@asky/sdk";
+    // @ts-expect-error copy requires a value
+    const invalidCopy = <Action type="copy" title="Copy" />;
+    // @ts-expect-error history offsets start at 1
+    const invalidOffset = <Action type="clipboard.history" offset={0} title="Read" onAction={()=>{}} />;
+    // @ts-expect-error open and callback cannot be combined
+    const invalidOpen = <Action type="open" value="https://example.org" title="Open" onAction={()=>{}} />;
+    export default function main({values, settings}: Context) {
+      // @ts-expect-error settings may be missing
+      const setting: string | boolean = settings.absent;
+      return <Detail title="Test" text={JSON.stringify(values)}>
+        <Action type="clipboard.history" title="Read" offset={20} onAction={data=>showToast(data.clipboard)} />
+      </Detail>
+    }
+  `);
+  run("build", root);
+  const send = load(root);
+  const action = send().actions[0];
+  const result = send({type:"action", value:action.value, values:{clipboard:"field"},
+    capability:{clipboard:"private", selection:"selected", application:"app"}});
+  assert.equal(result.toast, "private");
+  assert.deepEqual(JSON.parse(result.text), {clipboard:"field"});
+  assert.deepEqual(JSON.parse(send().text), {clipboard:"field"});
+});

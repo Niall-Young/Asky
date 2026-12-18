@@ -53,7 +53,7 @@ final class PluginUISession {
             "settings":.object(source.plugin.configuration.filter { keys.contains($0.key) }),
             "query":"", "selection":0, "values":[:], "locale":.string(Locale.preferredLanguages.first ?? "en")
         ]
-        let result = try await render(source.data, input: event.canonicalData())
+        let result = try await render(source.data, event: event)
         try Task.checkCancellation()
         try await manager.validateSession(source.plugin, saving: result.state, expectedState: source.state)
         return command.command.mode == .menuBar ? result.title : result.toast
@@ -61,7 +61,9 @@ final class PluginUISession {
 
     private var lastState: JSONValue?
     private var source: PluginUISource?
-    private var connection: NSXPCConnection?
+    private(set) var connection: NSXPCConnection?
+    private var connectionID = UUID()
+    private var invoking = false
     private var reply: CheckedContinuation<Data?, Never>?
     private var requestToken = UUID()
     private var deadline: Task<Void, Never>?
@@ -75,10 +77,16 @@ final class PluginUISession {
     }
 
     func close() {
+        disconnect()
+        model = nil
+    }
+
+    private func disconnect() {
+        connectionID = UUID()
         connection?.invalidate()
         connection = nil
+        started = false
         finish(nil)
-        model = nil
     }
 
     private func finish(_ result: Data?) {
@@ -89,41 +97,89 @@ final class PluginUISession {
         continuation?.resume(returning: result)
     }
 
-    private func render(_ program: Data, input: Data) async throws -> PluginPage {
+    private struct ScriptError: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+    }
+
+    private struct Response: Decodable {
+        enum Status: String, Decodable { case ok, jsError, notLoaded, tooLarge }
+        let status: Status
+        let message: String
+        let page: String
+    }
+
+    private func render(_ program: Data, event: JSONValue, retry: Bool = true) async throws -> PluginPage {
+        try Task.checkCancellation()
         let service = connection ?? NSXPCConnection(serviceName: "app.kulahere.KulaHere.PluginRuntime")
         if connection == nil {
             service.remoteObjectInterface = NSXPCInterface(with: PluginRuntimeProtocol.self)
-            service.interruptionHandler = { [weak self] in Task { @MainActor in self?.finish(nil) } }
-            service.resume()
+            let id = connectionID
+            let reset: @Sendable () -> Void = { [weak self] in
+                Task { @MainActor in
+                    guard let self, self.connectionID == id else { return }
+                    self.disconnect()
+                }
+            }
+            service.interruptionHandler = reset
+            service.invalidationHandler = reset
             connection = service
+            service.resume()
         }
         let token = UUID()
         requestToken = token
-        let result = await withCheckedContinuation { continuation in
-            deadline = Task { [weak self] in
-                do { try await Task.sleep(for: .seconds(14)) } catch { return }
-                guard let self, self.requestToken == token else { return }
-                self.finish(nil)
+        // An interrupted VM has lost its navigation stack and callback table. Refresh
+        // the root instead of replaying a stale callback against an unrelated action.
+        var input = event.objectValue ?? [:]
+        if !started, let lastState {
+            input["state"] = lastState
+            if page != nil {
+                input["type"] = "search"
+                input["values"] = [:]
+                input["capability"] = [:]
             }
-            reply = continuation
-            let proxy = service.remoteObjectProxyWithErrorHandler { [weak self] _ in
-                Task { @MainActor in if self?.requestToken == token { self?.finish(nil) } }
-            }
-            guard let runtime = proxy as? PluginRuntimeProtocol else { finish(nil); return }
-            runtime.render(started ? nil : program, event: input) { [weak self] result in
-                Task { @MainActor in if self?.requestToken == token { self?.finish(result) } }
-            }
-            started = true
         }
-        guard let result else { throw CocoaError(.executableLoad) }
-        return try await Task.detached { try PluginPage.decode(result) }.value
+        let data = JSONValue.object(input).canonicalData()
+        let result = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                reply = continuation
+                deadline = Task { [weak self] in
+                    do { try await Task.sleep(for: .seconds(14)) } catch { return }
+                    guard let self, self.requestToken == token else { return }
+                    self.disconnect()
+                }
+                let proxy = service.remoteObjectProxyWithErrorHandler { @Sendable [weak self] _ in
+                    Task { @MainActor in if self?.requestToken == token { self?.disconnect() } }
+                }
+                guard let runtime = proxy as? PluginRuntimeProtocol else { disconnect(); return }
+                runtime.render(started ? nil : program, event: data) { @Sendable [weak self] result in
+                    Task { @MainActor in if self?.requestToken == token { self?.finish(result) } }
+                }
+                started = true
+            }
+        } onCancel: { [weak self] in
+            Task { @MainActor in if self?.requestToken == token { self?.disconnect() } }
+        }
+        try Task.checkCancellation()
+        guard let result else { throw CocoaError(.xpcConnectionInterrupted) }
+        let response = try JSONDecoder().decode(Response.self, from: result)
+        switch response.status {
+        case .ok:
+            return try await Task.detached { try PluginPage.decode(Data(response.page.utf8)) }.value
+        case .notLoaded:
+            disconnect()
+            guard retry else { throw CocoaError(.executableLoad) }
+            return try await render(program, event: event, retry: false)
+        case .jsError: throw ScriptError(message: response.message)
+        case .tooLarge: throw CocoaError(.fileReadTooLarge)
+        }
     }
 
     func send(_ type: String, value: String = "") {
         guard let model else { return }
         if busy {
             if type == "search" { pendingSearch = true }
-            if type == "back" && changing { pendingBack = true }
+            if type == "back" { pendingBack = true }
             return
         }
         busy = true
@@ -132,7 +188,8 @@ final class PluginUISession {
         model.isSearching = !changing
         let query = model.pluginText, selected = model.selection
         let submitting = type == "action" || changing
-        let fields = submitting ? values.merging(transient, uniquingKeysWith: { _, next in next }) : [:]
+        let fields = submitting ? values : [:]
+        let capability = type == "action" ? transient : [:]
         if type == "action" {
             transient.removeAll()
         }
@@ -171,15 +228,16 @@ final class PluginUISession {
                         "state": started ? .null : source.state, "type": .string(type),
                         "value": .string(value), "query": .string(query), "selection": .number(Double(selected)),
                         "locale": .string(Locale.preferredLanguages.first ?? "en"),
-                        "values": .object(fields.mapValues(JSONValue.string))
+                        "values": .object(fields.mapValues(JSONValue.string)),
+                        "capability": .object(capability.mapValues(JSONValue.string))
                     ]
-                    result = try await render(source.data, input: event.canonicalData())
+                    result = try await render(source.data, event: event)
                 }
                 guard model.pluginUI === self else { return }
                 let write = type == "action" ? result.state : nil
                 try await manager.validateSession(source.plugin, saving: write, expectedState: lastState)
                 if let write { lastState = write }
-                guard model.pluginUI === self, !pendingSearch else { return }
+                guard model.pluginUI === self, type != "search" || !pendingSearch else { return }
                 let newForm = page?.depth != result.depth || page?.type != result.type
                 let depth = result.depth ?? 0
                 if page?.type == "form", depth > (page?.depth ?? 0) { drafts[page?.depth ?? 0] = values }
@@ -199,7 +257,7 @@ final class PluginUISession {
                 rows = (result.items ?? []).filter { row in
                     !isStatic || query.isEmpty || [row.title, row.subtitle ?? ""].contains { $0.localizedStandardContains(query) }
                 }
-                model.pluginText = result.query ?? query
+                if !pendingSearch { model.pluginText = result.query ?? query }
                 model.direct = rows.map {
                     SearchResult(source: .keyword, target: TargetRef(kind: "plugin-page", identifier: $0.id),
                                  title: $0.title, subtitle: $0.subtitle ?? "", actions: [.open], score: 100)
@@ -211,10 +269,12 @@ final class PluginUISession {
                 if let toast = result.toast { model.showToast(toast, kind: .success) }
             } catch {
                 guard model.pluginUI === self else { return }
-                connection?.invalidate()
-                connection = nil
-                started = false
-                source = nil
+                // A thrown handler does not invalidate the VM. Keep its storage and
+                // script globals, but never expose the failed render's old actions.
+                if !(error is ScriptError) {
+                    disconnect()
+                    source = nil
+                }
                 rows = []
                 page = nil
                 pendingFields.removeAll()
@@ -265,10 +325,11 @@ final class PluginUISession {
     }
 
     func invoke(_ index: Int) {
+        guard !invoking else { return }
         if changing { pendingSubmit = index; return }
         guard let model, let source, actions.indices.contains(index) else { return }
         let action = actions[index], revision = generation, selected = model.selection
-        if page?.type == "form" {
+        if page?.type == "form", action.type == "callback", index == 0 {
             for field in page?.inputs ?? [] {
                 if !field.acceptsFormValue(values[field.id, default: ""]) {
                     focusedField = field.id
@@ -278,7 +339,9 @@ final class PluginUISession {
             }
         }
         model.closeActionsMenu()
+        invoking = true
         Task {
+            defer { invoking = false }
             let reads = ["selection.read":"读取选中文本", "clipboard.read":"读取剪贴板",
                          "clipboard.history":"读取剪贴板历史", "application.read":"读取应用名称"]
             if reads[action.type] != nil || action.type == "paste" {
@@ -293,8 +356,7 @@ final class PluginUISession {
                 alert.informativeText = message
                 alert.addButton(withTitle: L10n.text("确定"))
                 alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
-                guard let window = NSApp.keyWindow,
-                      await AppDialog.present(alert, for: window) == .alertFirstButtonReturn else { return }
+                guard await AppDialog.present(alert, for: NSApp.keyWindow) == .alertFirstButtonReturn else { return }
             }
             guard (try? await model.app.tools.plugins.validateSession(source.plugin)) != nil,
                   model.pluginUI === self, generation == revision, selected == model.selection, !busy else { return }

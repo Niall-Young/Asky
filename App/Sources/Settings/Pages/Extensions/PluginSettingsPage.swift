@@ -103,6 +103,7 @@ struct PluginSettingsPage: View {
                 PluginConfigurationEditor(plugin: plugin, manager: app.tools.plugins, app: app, mode: editor,
                                           saved: { app.settingsToast.showSuccess(L10n.text("已保存")) },
                                           close: { self.editor = nil })
+                    .id(editor)
             }
         }
     }
@@ -137,7 +138,7 @@ struct PluginSettingsPage: View {
                 alert.informativeText = item.title
                 alert.addButton(withTitle: L10n.text("删除")).hasDestructiveAction = true
                 alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
-                guard let window, await AppDialog.present(alert, for: window) == .alertFirstButtonReturn else { return }
+                guard await AppDialog.present(alert, for: window) == .alertFirstButtonReturn else { return }
                 try await app.tools.plugins.updateSettingsItem(for: plugin, original: original, values: nil)
                 app.preferences.pluginHotKeys.removeValue(forKey: plugin.id + "/" + item.name)
                 app.settingsToast.showSuccess(L10n.text("已删除"))
@@ -183,7 +184,10 @@ private struct PluginSettingsCommandRow: View {
     private var keywordKey: String { "$keyword." + command.name }
     private var keyword: String { plugin.configuration[keywordKey]?.stringValue ?? command.keyword ?? "" }
     private var disabledKey: String { "$disabled." + command.name }
-    private var visible: Bool { plugin.configuration[disabledKey]?.boolValue != true }
+    private var parentDisabled: Bool {
+        command.indexedID != nil && plugin.configuration["$disabled." + command.entryName]?.boolValue == true
+    }
+    private var visible: Bool { !parentDisabled && plugin.configuration[disabledKey]?.boolValue != true }
     private var shortcut: LauncherActionShortcut? { app.preferences.pluginHotKeys[id] }
 
     var body: some View {
@@ -225,6 +229,7 @@ private struct PluginSettingsCommandRow: View {
                 app.setPluginValue(.bool(!$0), key: disabledKey, plugin: plugin)
             }))
             .toggleStyle(SettingsCheckboxStyle())
+            .disabled(parentDisabled)
         }
         .compactCommandRow(!isRecord)
     }

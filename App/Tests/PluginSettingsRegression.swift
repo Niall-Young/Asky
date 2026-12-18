@@ -315,6 +315,8 @@ private enum PluginSettingsRegression {
         try require(app.commandKeyword("colorPicker") == "pick", "Existing trigger was reset")
         let reopened = try AppModel(root: root)
         try require(plugins.allSatisfy(reopened.systemPlugins.active), "Activation lost on restart")
+        // Exercise the visible launcher's refresh policy without ordering any panel onscreen.
+        launcher.prepareForPresentation()
         launcher.query = "fixture"
         try await until { launcher.results.contains { $0.source == .chromeTab && $0.target.kind == "fixture" } }
         try require(!launcher.results.contains { $0.source == .bookmark && $0.target.kind == "fixture" }, "Root bookmarks")

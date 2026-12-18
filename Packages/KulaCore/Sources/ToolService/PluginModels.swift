@@ -28,6 +28,15 @@ public struct PluginConfigurationField: Codable, Sendable, Hashable, Identifiabl
     public var defaultValue: JSONValue?
     public var options: [String]?
     public var id: String { key }
+
+    public func isValid(_ value: JSONValue) -> Bool {
+        switch type {
+        case "boolean": return value.boolValue != nil
+        case "enum": return value.stringValue.map { options?.contains($0) == true } ?? false
+        case "text", "path": return value.stringValue != nil
+        default: return false
+        }
+    }
 }
 /// An editable collection backed by the command's existing local index.
 public struct PluginSettingsList: Codable, Sendable, Hashable {
@@ -110,7 +119,12 @@ public struct PluginManifest: Codable, Sendable, Hashable {
     public var tools: [PluginTool]
     public var commands: [PluginCommand]?
 
+    static func validID(_ id: String) -> Bool {
+        id.range(of: #"^[a-z][a-z0-9_-]{0,63}\z"#, options: .regularExpression) != nil
+    }
+
     public func validate(at root: URL) throws {
+        guard Self.validID(id) else { throw Self.invalidUI }
         if apiVersion == 4 && !isBoundCatalog {
             try validateUI(at: root)
             return
@@ -121,7 +135,7 @@ public struct PluginManifest: Codable, Sendable, Hashable {
             _ = try plugin.load(self, in: root)
             return
         }
-        let valid: (String) -> Bool = { $0.range(of: "^[a-z][a-z0-9_-]{0,63}$", options: .regularExpression) != nil }
+        let valid = Self.validID
         guard [1, 2].contains(apiVersion), valid(id), !name.isEmpty, !version.isEmpty, !tools.isEmpty,
               Set(tools.map(\.name)).count == tools.count,
               Set((configuration ?? []).map(\.key)).count == (configuration ?? []).count else {
@@ -132,7 +146,7 @@ public struct PluginManifest: Codable, Sendable, Hashable {
             throw ToolError(.invalidArguments, CoreLocalization.text("API v2 插件入口必须是可执行文件"))
         }
         for field in configuration ?? [] {
-            guard valid(field.key), ["text", "path", "boolean", "enum"].contains(field.type),
+            guard field.defaultValue.map(field.isValid) ?? true, valid(field.key), ["text", "path", "boolean", "enum"].contains(field.type),
                   field.type != "enum" || !(field.options ?? []).isEmpty else { throw ToolError(.invalidArguments, CoreLocalization.text("插件配置字段无效")) }
         }
         for tool in tools {
@@ -157,6 +171,22 @@ public struct PluginManifest: Codable, Sendable, Hashable {
             }
         }
     }
+    static func boundedResource(_ path: String, at root: URL, limit: Int = 128 * 1024) throws -> URL {
+        let file = try resource(path, at: root)
+        guard let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              (1...limit).contains(size) else { throw Self.invalidUI }
+        return file
+    }
+
+    static func read(_ path: String, at root: URL, limit: Int = 128 * 1024) throws -> Data {
+        let handle = try FileHandle(forReadingFrom: boundedResource(path, at: root, limit: limit))
+        defer { try? handle.close() }
+        guard let data = try handle.read(upToCount: limit + 1), !data.isEmpty, data.count <= limit else {
+            throw Self.invalidUI
+        }
+        return data
+    }
+
     public static func resource(_ path: String, at root: URL) throws -> URL {
         let base = root.resolvingSymlinksInPath().standardizedFileURL
         let file = root.appending(path: path).resolvingSymlinksInPath().standardizedFileURL

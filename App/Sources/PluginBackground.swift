@@ -58,6 +58,10 @@ final class PluginBackground {
                         } catch {
                             entry.item?.button?.toolTip = error.localizedDescription
                         }
+                    } else if command.command.interval == nil {
+                        // This command has no next tick. Defer its initial render until idle.
+                        do { try await Task.sleep(for: .seconds(1)) } catch { break }
+                        continue
                     }
                     guard let interval = command.command.interval else { break }
                     do { try await Task.sleep(for: .seconds(interval)) } catch { break }

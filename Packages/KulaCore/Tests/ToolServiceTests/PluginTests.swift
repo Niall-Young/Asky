@@ -116,8 +116,105 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         store.setCodableSetting("plugins.state.example", ["kept": true] as JSONValue)
         try await manager.uninstall("example")
         #expect(await manager.installed().isEmpty)
-        #expect(store.codableSetting("plugins.state.example", as: JSONValue.self)?["kept"] == true)
+        #expect(store.codableSetting("plugins.state.example", as: JSONValue.self) == nil)
     }
+    @Test func uninstallRequiresAnInstalledIdentifierAndConfinedDirectories() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let store = try LocalStore(root: root)
+        let manager = PluginManager(store: store)
+        await manager.setInstallationCommand(installer())
+        try await manager.install(repository: "https://github.com/example/plugin")
+        let sentinel = root.appending(path: "keep")
+        let unknown = root.appending(path: "plugins/unknown")
+        try Data("keep".utf8).write(to: sentinel)
+        try fm.createDirectory(at: unknown, withIntermediateDirectories: false)
+        for id in ["..", ".", "", "a/../..", "unknown", "example\n", "example.previous"] {
+            await #expect(throws: Error.self) { try await manager.uninstall(id) }
+            #expect(fm.fileExists(atPath: sentinel.path))
+            #expect(fm.fileExists(atPath: unknown.path))
+            #expect(fm.fileExists(atPath: root.appending(path: "plugins/example/index.mjs").path))
+        }
+        let previous = root.appending(path: "plugins/example.previous")
+        try fm.createSymbolicLink(at: previous, withDestinationURL: root)
+        await #expect(throws: Error.self) { try await manager.uninstall("example") }
+        #expect(fm.fileExists(atPath: root.appending(path: "plugins/example/index.mjs").path))
+        #expect(fm.fileExists(atPath: sentinel.path))
+        #expect(await manager.installed().count == 1)
+    }
+
+    @Test func installRejectsUnconfinedLinksAndOversizedMetadata() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let manager = PluginManager(store: try LocalStore(root: root))
+        let source = root.appending(path: "source")
+        try prepareFixture(source)
+        for name in ["asky-plugin.json", "package.json", "unused"] {
+            let file = source.appending(path: name)
+            let outside = root.appending(path: name)
+            if name == "asky-plugin.json" { try fm.moveItem(at: file, to: outside) }
+            else { try Data("{}".utf8).write(to: outside) }
+            try fm.createSymbolicLink(at: file, withDestinationURL: outside)
+            await #expect(throws: Error.self) { try await manager.install(localDirectory: source.path) }
+            try fm.removeItem(at: file)
+            if name == "asky-plugin.json" { try fm.moveItem(at: outside, to: file) }
+        }
+        let file = source.appending(path: "asky-plugin.json")
+        try Data((fixture() + String(repeating: " ", count: 131072)).utf8).write(to: file)
+        #expect(throws: Error.self) { try PluginManifest.boundedResource("asky-plugin.json", at: source) }
+        await #expect(throws: Error.self) { try await manager.install(localDirectory: source.path) }
+        #expect(await manager.installed().isEmpty)
+    }
+
+    @Test func invalidDefaultsAreRejectedAndLegacyValuesCanBeRepaired() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStore(root: root)
+        try prepareFixture(root)
+        var manifest = try JSONDecoder().decode(PluginManifest.self, from: Data(fixture().utf8))
+        manifest.configuration?[0].defaultValue = false
+        #expect(throws: Error.self) { try manifest.validate(at: root) }
+        let old = InstalledPlugin(manifest: manifest, repository: root.path, commit: "old",
+                                  enabled: false, configuration: ["choice":false])
+        store.setCodableSetting("plugins.installed", [old])
+        let manager = PluginManager(store: store)
+        try await manager.configure("example", values: ["choice":false, "other":"ok"])
+        await #expect(throws: Error.self) { try await manager.configure("example", values: ["choice":true]) }
+        try await manager.configure("example", values: ["choice":"two"])
+        #expect(await manager.installed().first?.configuration["choice"] == "two")
+    }
+
+    @Test func updatingOnePluginDoesNotBlockAnother() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manager = PluginManager(store: try LocalStore(root: root))
+        await manager.setInstallationCommand(installer())
+        try await manager.install(repository: "https://github.com/example/plugin")
+        let folder = root.appending(path: "other")
+        try prepareFixture(folder)
+        try Data(fixture().replacingOccurrences(of: "\"example\"", with: "\"other\"").utf8)
+            .write(to: folder.appending(path: "asky-plugin.json"))
+        try await manager.install(localDirectory: folder.path)
+        await manager.setEnabled("other", true)
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let (resume, release) = AsyncStream<Void>.makeStream()
+        await manager.setReleaseLookup { _ in
+            signal.finish()
+            for await _ in resume {}
+            return nil
+        }
+        let update = Task { try await manager.update("example") }
+        defer { release.finish() }
+        for await _ in started {}
+        await #expect(throws: Error.self) { try await manager.uninstall("example") }
+        try await manager.acquire("other", requestID: "request")
+        await manager.release("other", requestID: "request")
+        release.finish()
+        _ = try await update.value
+    }
+
     @Test func missingLockfileLeavesNoInstallation() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -425,7 +522,9 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         await #expect(throws: Error.self) { try await service.plugins.install(localDirectory: installedCopy.path) }
 
         // Uninstalling removes Asky's copy without touching the user's source directory.
+        store.setCodableSetting("plugins.state.local_echo", ["saved":true] as JSONValue)
         try await service.plugins.uninstall("local_echo")
+        #expect(store.codableSetting("plugins.state.local_echo", as: JSONValue.self) == nil)
         #expect(await service.plugins.installed().isEmpty)
         #expect(FileManager.default.fileExists(atPath: sourceDir.appending(path: "asky-plugin.json").path))
     }
