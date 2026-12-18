@@ -19,6 +19,7 @@ PluginSDK/bin/asky-plugin.mjs dev /tmp/asky-demo
 ## 选择模板
 
 - [常用符号](../examples/plugins/symbols)直接提供 JSON，支持搜索和复制。
+- [海盐工作室](../examples/plugins/studio/src/index.tsx) 用虚构的拍摄项目展示列表、网格、详情、两种表单布局和全部 17 种输入字段。安装并启用后，输入 `studio` 和空格打开目录。在「新建项目」把交付张数改成 0 再保存可查看校验反馈。在「编辑邀请函」修改姓名可查看实时预览。
 - [本地收藏](../examples/plugins/bookmarks/src/index.tsx)用 TSX 组合列表、详情、表单、操作和分类页面。支持筛选、编辑、删除确认、本地存储和配置。
 - [计数器](../examples/plugins/counter/src/index.tsx) 演示无界面命令、菜单栏、网格和跨命令存储。
 - [文本工具](../examples/plugins/text-tools)继续使用 v2 的原生进程，在需要本地可执行文件时参考它。
@@ -26,6 +27,7 @@ PluginSDK/bin/asky-plugin.mjs dev /tmp/asky-demo
 ```sh
 PluginSDK/bin/asky-plugin.mjs pack examples/plugins/symbols
 PluginSDK/bin/asky-plugin.mjs pack examples/plugins/bookmarks
+PluginSDK/bin/asky-plugin.mjs pack examples/plugins/studio
 ```
 
 ## 开发约定

@@ -133,3 +133,42 @@ test("basic form retains cell groups and temporal field precision", t => {
   assert.equal(form.fields[0].children[1].type, "datetime_range");
   assert.deepEqual(form.fields[0].children[2].components, ["minute", "second"]);
 });
+
+test("studio opens every component, updates the invitation and excludes passwords from drafts", t => {
+  const root = fixture(t, "studio");
+  cpSync(new URL("../../examples/plugins/studio/", import.meta.url), root,
+    { recursive:true, filter: p => !p.endsWith("/build") });
+  run("build", root);
+  const send = load(root);
+  const act = (item, values = {}) => send({ type:"action", value:item.actions[0].value, values });
+  const fields = page => (page.children ?? page.fields ?? []).flatMap(node => [node, ...fields(node)]);
+  const kinds = new Set();
+  let home = send();
+  const entries = home.items.map(item => item.id);
+  assert.equal(entries.length, 10);
+  for (const id of entries) {
+    const page = act(home.items.find(item => item.id === id));
+    assert.equal(page.depth, 1);
+    kinds.add(page.type);
+    for (const field of fields(page)) kinds.add(field.type);
+    if (id === "letter") {
+      const changed = send({ type:"change", value:JSON.stringify(["guest", "sign"]),
+        values:{ guest:"小满", sign:"false" } });
+      const preview = fields(changed).find(field => field.type === "preview");
+      assert.match(preview.text, /小满/);
+      assert.doesNotMatch(preview.text, /海盐工作室/);
+    }
+    if (id === "project") {
+      const error = act(page, { count:"0" });
+      assert.equal(error.focus, "count");
+      home = act(error, { count:"2", password:"secret" });
+      assert.deepEqual(home.state.project, { count:"2" });
+    } else {
+      home = send({ type:"back" });
+    }
+    assert.equal(home.depth, 0);
+  }
+  assert.deepEqual(kinds, new Set(["list", "grid", "detail", "form", "columns", "preview", "group",
+    "divider", "description", "text", "editor", "toggle", "number", "select", "password", "choices",
+    "date", "time", "datetime", "duration", "date_range", "time_range", "datetime_range", "tags", "file", "folder"]));
+});

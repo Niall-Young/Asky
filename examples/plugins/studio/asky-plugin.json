@@ -1,0 +1,18 @@
+{
+  "id": "studio",
+  "name": "海盐工作室",
+  "version": "1.0.0",
+  "apiVersion": 4,
+  "minimumHostAPI": 4,
+  "entry": "dist/plugin.js",
+  "tools": [],
+  "commands": [
+    { "name": "main", "title": "海盐工作室", "mode": "view", "tool": "ui", "keyword": "studio" }
+  ],
+  "configuration": [
+    { "key": "team", "type": "text", "label": "团队名称", "defaultValue": "海盐工作室" },
+    { "key": "notes", "type": "boolean", "label": "显示项目备注", "defaultValue": true },
+    { "key": "order", "type": "enum", "label": "项目排序", "options": ["拍摄日期", "项目名称"], "defaultValue": "拍摄日期" },
+    { "key": "credit", "type": "text", "label": "备注署名", "defaultValue": "林晓", "visibleWhen": "notes" }
+  ]
+}

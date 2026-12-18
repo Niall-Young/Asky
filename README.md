@@ -93,6 +93,7 @@ Chrome 搜索和 AI、MCP 的 Chrome 工具还需要开启「设置 › 数据�
 
 - [常用符号](examples/plugins/symbols/symbols.json) 用静态列表实现搜索和复制。
 - [创建表单](docs/plugin-ui.md#受控表单和事件) 默认按设置页的卡片行排版。用 `Columns` 切换到文本片段式双栏。两种布局都能使用 AI 表单的日历、时间滚轮、时长和起止范围选择器。
+- [海盐工作室](examples/plugins/studio/src/index.tsx) 用虚构的拍摄项目展示列表、网格、详情、两种表单布局和全部 17 种输入字段。启用后输入 `studio` 和空格打开目录。
 - [本地收藏](examples/plugins/bookmarks/src/index.tsx) 演示双栏表单和实时预览。保存后可从启动器首页搜索单条收藏、设置快捷键或复制命令链接。
 - [计数器](examples/plugins/counter/src/index.tsx) 演示无界面命令和菜单栏按钮。菜单栏和定时刷新默认关闭。
 - [文本片段绑定](docs/plugin-ui.md#文本片段绑定) 用纯 JSON 定义分类、搜索、预览和编辑字段。已有 v3 片段包可继续使用。
@@ -322,6 +323,7 @@ With [API v4](docs/plugin-ui.md), Asky renders native views, settings and shortc
 
 - [Symbols](examples/plugins/symbols/symbols.json) uses a static list for search and copy.
 - [Forms](docs/plugin-ui.md#受控表单和事件) use the same grouped rows as Settings by default. Use `Columns` for the two-column Snippets layout. Both layouts support the calendar, time wheels, duration and range pickers used in AI forms.
+- [Sea Salt Studio](examples/plugins/studio/src/index.tsx) uses fictional photo shoots to showcase lists, grids, detail views, both form layouts and all 17 input types. After enabling it, type `studio` followed by a space to open the directory.
 - [Local Bookmarks](examples/plugins/bookmarks/src/index.tsx) demonstrates a two-column form and live preview. Search saved entries in the launcher, assign shortcuts or copy individual command links.
 - [Counter](examples/plugins/counter/src/index.tsx) demonstrates headless commands and a menu bar button. Menu bar display and scheduled refresh are off by default.
 - The [Snippets binding](docs/plugin-ui.md#文本片段绑定) uses JSON for categories, search, previews and editing fields. Existing v3 Snippets packages continue to work.
