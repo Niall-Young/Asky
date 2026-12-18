@@ -71,7 +71,7 @@ final class LauncherModel {
 
     @ObservationIgnored var ownSearchWindows: @MainActor () -> [LauncherWindowSnapshot.OwnWindow] = { [] }
     var windowSnapshot: LauncherWindowSnapshot?
-    @ObservationIgnored private var safariTerminationObserver: NSObjectProtocol?
+    @ObservationIgnored private var browserTerminationObserver: NSObjectProtocol?
     var windowTerminationObserver: NSObjectProtocol?
     var windowSpaceObserver: NSObjectProtocol?
     var windowRefreshTask: Task<Void, Never>?
@@ -323,7 +323,7 @@ final class LauncherModel {
 
     isolated deinit {
         stopObservingWindowTerminations()
-        if let safariTerminationObserver { NSWorkspace.shared.notificationCenter.removeObserver(safariTerminationObserver) }
+        if let browserTerminationObserver { NSWorkspace.shared.notificationCenter.removeObserver(browserTerminationObserver) }
     }
 
     /// Pays every per-process first-use cost in the background so the first search after
@@ -379,8 +379,8 @@ final class LauncherModel {
         chromeSwitchTask?.cancel()
         chrome.invalidate()
         rebuildChromeProviders()
-        if actionMenuTarget?.isSafariTab == true { closeActionsMenu() }
-        results.removeAll { $0.isSafariTab }
+        if actionMenuTarget?.mayBePrivateTab == true { closeActionsMenu() }
+        results.removeAll { $0.mayBePrivateTab }
         batches.removeAll { [.chromeTab, .bookmark, .link].contains($0.provider) }
         if (isTabScope && !canSearchTabs) || (isBookmarkScope && !canSearchBookmarks) {
             inputState.replaceRawQuery("", keywords: app.keywords, bookmarksEnabled: false)
@@ -396,14 +396,16 @@ final class LauncherModel {
     private func rebuildChromeProviders() {
         chromeAccessTask?.cancel()
         chrome = ChromeTabsProvider(bridge: .init(browsers: app.browserSearch.tabSources))
-        if safariTerminationObserver == nil, searchProviders == nil, app.browserSearch.tabSources.contains(.safari) {
-            safariTerminationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+        if browserTerminationObserver == nil, searchProviders == nil, app.browserSearch.tabSources.contains(where: \.mayIncludePrivateTabs) {
+            browserTerminationObserver = NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.didTerminateApplicationNotification, object: NSWorkspace.shared, queue: .main
             ) { [weak self] note in
                 let running = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-                guard running?.bundleIdentifier == SearchBrowser.safari.bundleID else { return }
+                guard let browser = SearchBrowser.allCases.first(where: {
+                    $0.mayIncludePrivateTabs && $0.bundleID == running?.bundleIdentifier
+                }) else { return }
                 Task { @MainActor [weak self] in
-                    guard let self, self.app.browserSearch.tabSources.contains(.safari) else { return }
+                    guard let self, self.app.browserSearch.tabSources.contains(browser) else { return }
                     self.chromeConfigurationChanged()
                 }
             }
@@ -1328,8 +1330,8 @@ final class LauncherModel {
 
     func currentAICapabilityTag(includingSelection: Bool) -> MessageCapabilityTag? {
         guard pluginScope == nil else { return nil }
-        // Safari automation cannot distinguish private windows. Never attach a Safari tab to AI.
-        if selectedActionResult?.isSafariTab == true { return nil }
+        // Never attach a potentially private browser tab to AI.
+        if selectedActionResult?.mayBePrivateTab == true { return nil }
         if isBookmarkScope || isTabScope {
             let capability: ChromeCapability = isBookmarkScope ? .bookmarks : .tabs
             if includingSelection, let r = selectedActionResult, [.bookmark, .chromeTab].contains(r.source) {

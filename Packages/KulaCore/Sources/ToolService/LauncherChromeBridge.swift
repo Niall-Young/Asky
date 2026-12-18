@@ -1,7 +1,7 @@
 import AppKit
 import Contracts
 
-/// Safari automation may include private tabs. Only pass explicitly opted-in tab sources.
+/// Safari and Dia automation may include private tabs. Only pass explicitly opted-in tab sources.
 public struct LauncherChromeBridge: Sendable {
     public static let bundleID = "com.google.Chrome"
     let browsers: Set<SearchBrowser>
@@ -18,6 +18,11 @@ public struct LauncherChromeBridge: Sendable {
         public var url: String
         public var browser: SearchBrowser = .chrome
         public var ref: TargetRef {
+            if browser == .dia {
+                let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_."))
+                let ids = [windowID, tabID].map { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? "" }
+                return TargetRef(kind: "chromeTab", identifier: "dia:" + ids.joined(separator: ":"))
+            }
             let prefix = browser == .chrome ? "" : browser.rawValue + ":"
             return TargetRef(kind: "chromeTab", identifier: prefix + "\(windowID):\(tabID)")
         }
@@ -34,7 +39,7 @@ public struct LauncherChromeBridge: Sendable {
                 group.addTask {
                     switch browser {
                     case .chrome, .ego: return (try? await chromiumTabs(browser)) ?? []
-                    case .dia: return (try? await BrowserExtension.requestDia()) ?? []
+                    case .dia: return (try? await DiaTabs.shared.list()) ?? []
                     case .safari: return (try? await SafariTabs.shared.list()) ?? []
                     }
                 }
@@ -82,9 +87,7 @@ public struct LauncherChromeBridge: Sendable {
         case .safari:
             try await SafariTabs.shared.activate(target, expectedURL: expectedURL)
         case .dia:
-            let items = try await BrowserExtension.requestDia(target: target, url: expectedURL)
-            guard items.contains(where: { $0.windowID == target.windowID && $0.tabID == target.tabID && $0.url == expectedURL })
-            else { throw ToolError(.targetNotFound, CoreLocalization.text("找不到该标签页")) }
+            try await DiaTabs.shared.activate(target, expectedURL: expectedURL)
         }
     }
 

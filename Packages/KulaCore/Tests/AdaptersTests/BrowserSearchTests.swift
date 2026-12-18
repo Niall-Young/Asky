@@ -5,22 +5,51 @@ import Contracts
 @testable import Adapters
 
 struct BrowserSearchTests {
-    @Test func safariAutomationRequiresSeparateConsentAfterUpgrade() throws {
+    @Test func privateTabSourcesRequireIndependentConsentAfterUpgrade() throws {
         var settings = BrowserSearchSettings()
-        #expect(!settings.safariTabsEnabled)
+        #expect(!settings.safariTabsEnabled && !settings.diaTabsEnabled)
         settings.enabled = [.safari, .dia]
         settings.folders[.safari] = Data("bookmark".utf8)
         let data = try JSONEncoder().encode(settings)
         var legacy = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        legacy.removeValue(forKey: "diaTabsEnabled")
+        legacy["safariTabsEnabled"] = true
+        let previous = try JSONDecoder().decode(BrowserSearchSettings.self, from: JSONSerialization.data(withJSONObject: legacy))
+        #expect(previous.tabSources == [.safari])
         legacy.removeValue(forKey: "safariTabsEnabled")
         var migrated = try JSONDecoder().decode(BrowserSearchSettings.self, from: JSONSerialization.data(withJSONObject: legacy))
         #expect(migrated == settings)
+        #expect(migrated.tabSources.isEmpty)
+        migrated.diaTabsEnabled = true
         #expect(migrated.tabSources == [.dia])
         migrated.safariTabsEnabled = true
         #expect(migrated.tabSources == [.safari, .dia])
         #expect(try JSONDecoder().decode(BrowserSearchSettings.self, from: JSONEncoder().encode(migrated)) == migrated)
         migrated.enabled.remove(.safari)
         #expect(migrated.tabSources == [.dia])
+    }
+
+    @Test func diaTextIDsRoundTripAndSwitchOnlyToTheOriginalWebTab() throws {
+        let window = "window:A"
+        let id = "001:tab-abc%20"
+        let url = "https://example.org/page"
+        let tab = try #require(DiaTabs.tab(windowID: window, id: id, title: "Page", url: url))
+        let target = try #require(BrowserTabTarget(tab.ref.identifier))
+        #expect(target.browser == .dia && target.windowID == window && target.tabID == id)
+        #expect(DiaTabs.matches(target, expectedURL: url, windowID: window, id: id, url: url))
+        #expect(!DiaTabs.matches(target, expectedURL: url, windowID: "other", id: id, url: url))
+        #expect(!DiaTabs.matches(target, expectedURL: url, windowID: window, id: "other", url: url))
+        #expect(!DiaTabs.matches(target, expectedURL: url, windowID: window, id: id, url: url + "/changed"))
+        for invalid in ["file:///private", "dia://settings", "javascript:void(0)", "https://", ""] {
+            #expect(DiaTabs.tab(windowID: window, id: id, title: "", url: invalid) == nil)
+        }
+        let result = SearchResult(source: .chromeTab, target: tab.ref, title: tab.title, actions: [.switchTo])
+        #expect(result.mayBePrivateTab)
+        let provider = ChromeTabsProvider()
+        provider.cache.tabs = [tab]
+        #expect(provider.cachedURLs.isEmpty)
+        #expect(BrowserTabTarget("dia:window:%ZZ") == nil)
+        #expect(BrowserTabTarget("chrome:window:tab") == nil)
     }
 
     @Test func safariTabsKeepWindowAndOriginalIndexAndStayOutOfLinks() throws {

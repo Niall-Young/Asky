@@ -62,14 +62,12 @@ Asky 的官方功能随应用提供。需要其他启动器命令或界面时，
 | --- | --- | --- |
 | Chrome | `~/Library/Application Support/Google/Chrome` | 首次使用时允许 macOS 自动化 |
 | Safari | `~/Library/Safari` 中的 `Bookmarks.plist` | 打开 Safari，开启「标签页搜索」，确认无痕浏览提示并允许 macOS 自动化 |
-| Dia | `~/Library/Application Support/Dia/User Data` | 点「显示扩展文件夹」注册本机通信程序。在 Dia 的扩展管理页打开开发者模式，选择加载已解压的扩展，选取访达中显示的 `DiaExtension` 文件夹 |
+| Dia | `~/Library/Application Support/Dia/User Data` | 打开 Dia，开启「标签页搜索」，确认无痕浏览提示并允许 macOS 自动化 |
 | ego(lite) | `~/Library/Application Support/Citro Labs/ego lite` | 首次使用时允许 macOS 自动化 |
 
-Safari 标签页搜索默认关闭，升级后也需要单独开启。Safari 的自动化接口可能返回无痕窗口中的网页。Asky 仅在本机搜索时临时使用这些标签的标题和网址，不用于链接补全，不写入历史记录，也不提供给 AI 或 MCP。若之前拒绝了自动化权限，点「重新授权」，在系统设置中允许 Asky 控制 Safari。书签授权独立保留。
+Safari 和 Dia 的标签页搜索默认关闭，升级后需分别开启，书签授权独立保留。两者的自动化接口可能返回无痕窗口中的网页。Asky 仅在本机搜索时临时使用这些标签的标题和网址，不用于链接补全，不写入历史记录，也不提供给 AI 或 MCP。若之前拒绝了自动化权限，点「重新授权」，在系统设置中允许 Asky 控制对应浏览器。
 
-Chrome、Dia 和 ego(lite) 仍排除无痕窗口。Dia 扩展通过本机通信响应查询和切换请求。AI 和 MCP 的浏览器工具仍限 Chrome。
-
-点击「显示扩展文件夹」时，Asky 会在 Dia 的 `NativeMessagingHosts` 目录中写入 `app.asky.browser_search.json`。部分 Dia 环境会从 Chrome 的同名目录查找通信程序。如果该目录已存在且可写，Asky 也会在那里更新这份注册文件。移动 Asky 后请重新点击「显示扩展文件夹」以更新程序路径。
+Chrome 和 ego(lite) 只搜索普通窗口。四款浏览器均无需安装扩展。AI 和 MCP 的浏览器工具仍限 Chrome。
 
 停用浏览器搜索或关闭数据来源后，Asky 停止浏览器搜索与链接补全，隐藏相关 AI 标签，并停止向 AI 和 MCP 提供 Chrome 工具。直接输入网址、`link` 和 Quicklinks 仍可使用。
 

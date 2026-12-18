@@ -55,7 +55,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 
 在「设置 › 数据来源」开启「Chrome 标签与书签」，再到「设置 › 功能 › 浏览器搜索」选择浏览器（默认只选中 Chrome）。点已启用浏览器的图标可展开书签文件夹与标签页设置。
 
-Chrome、Safari 与 ego(lite) 通过 macOS 自动化读取标签页。Safari 标签页搜索默认关闭，需单独开启并授权；Dia 需在扩展管理页开启开发者模式，加载「显示扩展文件夹」中的 `DiaExtension`。详见[浏览器搜索设置](docs/plugins.md#浏览器搜索)。
+四款浏览器均通过 macOS 自动化读取标签页，无需安装扩展。Safari 和 Dia 的标签页搜索默认关闭，需分别开启并授权。详见[浏览器搜索设置](docs/plugins.md#浏览器搜索)。
 
 AI 和 MCP 的浏览器工具仅访问 Chrome；停用浏览器搜索后，普通链接与 Quicklinks 仍可打开。
 
@@ -231,7 +231,7 @@ All five features are on for new installations. Upgrades preserve previous switc
 
 Enable **Settings › Data Sources › Chrome tabs and bookmarks**, then choose browsers in **Settings › Features › Browser Search** (only Chrome is selected by default). Click an enabled browser’s icon to configure its bookmark folder and tab settings.
 
-Chrome, Safari, and ego(lite) read tabs via macOS Automation. Safari tab search is off by default and requires separate access; for Dia, open **Show Folder in Finder**, enable developer mode in Dia’s extensions page, and load `DiaExtension`. See [Browser Search settings](docs/plugins.md#浏览器搜索).
+All four browsers use macOS Automation for tab search. No browser extension is required. Tab search is off by default for Safari and Dia. Enable and authorize each separately. See [Browser Search settings](docs/plugins.md#浏览器搜索).
 
 AI and MCP browser tools still access Chrome only. Regular links and Quicklinks keep working when Browser Search is off.
 

@@ -20,22 +20,6 @@ packages:
   KulaCore:
     path: Packages/KulaCore
 targets:
-  asky-dia:
-    type: tool
-    platform: macOS
-    sources:
-      - BrowserSearch/Dia/main.swift
-      - Packages/KulaCore/Sources/ToolService/BrowserMailbox.swift
-    settings:
-      base:
-        SKIP_INSTALL: YES
-        ENABLE_HARDENED_RUNTIME: YES
-        CODE_SIGN_STYLE: Manual
-        CODE_SIGN_IDENTITY: "Developer ID Application: Niall Young (V8GVW783CK)"
-        DEVELOPMENT_TEAM: V8GVW783CK
-      configs:
-        Release:
-          OTHER_CODE_SIGN_FLAGS: "$(inherited) --timestamp"
   AskyPluginRuntime:
     type: xpc-service
     platform: macOS
@@ -73,9 +57,6 @@ targets:
       - path: App/Resources
         excludes: [ThirdParty]
       - path: App/Resources/ThirdParty
-        type: folder
-        buildPhase: resources
-      - path: BrowserSearch/DiaExtension
         type: folder
         buildPhase: resources
       - path: PluginSupport
@@ -140,20 +121,18 @@ targets:
             esac
           fi
     postBuildScripts:
-      - name: Remove obsolete Safari extension from incremental builds
+      - name: Remove obsolete browser components from incremental builds
         basedOnDependencyAnalysis: false
         script: |
           set -eu
           /bin/rm -rf "${TARGET_BUILD_DIR:?}/${PLUGINS_FOLDER_PATH:?}/BrowserSearchSafari.appex"
+          /bin/rm -rf "${TARGET_BUILD_DIR:?}/${UNLOCALIZED_RESOURCES_FOLDER_PATH:?}/DiaExtension"
+          /bin/rm -f "${TARGET_BUILD_DIR:?}/${EXECUTABLE_FOLDER_PATH:?}/asky-dia"
       - name: Preserve legacy MCP command path
         script: |
           ln -sf asky-mcp "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/kulahere-mcp"
         basedOnDependencyAnalysis: false
     dependencies:
-      - target: asky-dia
-        copy:
-          destination: executables
-        link: false
       - target: AskyPluginRuntime
         embed: true
       - package: MarkdownUI

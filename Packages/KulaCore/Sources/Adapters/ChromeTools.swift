@@ -87,9 +87,9 @@ public final class ChromeTabsProvider: SearchProvider, @unchecked Sendable {
         }.sorted { $0.score > $1.score }.prefix(limit).map { $0 }
     }
 
-    /// Link suggestions must not inherit possibly private Safari URLs.
+    /// Link suggestions must not inherit possibly private URLs.
     public var cachedURLs: [URL] {
-        cache.lock.withLock { cache.tabs.compactMap { $0.browser == .safari ? nil : URL(string: $0.url) } }
+        cache.lock.withLock { cache.tabs.compactMap { $0.browser.mayIncludePrivateTabs ? nil : URL(string: $0.url) } }
     }
 
     public func invalidate() {

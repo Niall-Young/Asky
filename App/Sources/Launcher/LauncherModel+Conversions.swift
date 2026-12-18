@@ -122,7 +122,7 @@ extension LauncherModel {
     }
 
     func copyLauncherResult(_ text: String, for result: SearchResult) {
-        let copied = result.isSafariTab ? ClipboardAccess.copyTransient(text) : resultCopier(text)
+        let copied = result.mayBePrivateTab ? ClipboardAccess.copyTransient(text) : resultCopier(text)
         guard copied else { return }
         if [.calculator, .currency, .conversion].contains(result.source),
            let answer = calculationAnswer(for: result), case .copy(let value) = result.primaryAction {
