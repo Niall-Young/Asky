@@ -94,7 +94,8 @@ struct WindowSnapDragArea: NSViewRepresentable {
                                                            name: name, object: window)
                 }
             }
-            guides?.show(on: screen, target: target, topAligned: point.y == target.y, owner: window)
+            guides?.show(on: screen, target: target,
+                         alignedX: point.x == target.x, alignedY: point.y == target.y, owner: window)
             point.y = min(point.y, screen.visibleFrame.maxY)
             window.setFrameTopLeftPoint(point)
         }
@@ -116,7 +117,7 @@ struct WindowSnapDragArea: NSViewRepresentable {
             for name in [NSWindow.willCloseNotification, NSWindow.didChangeOcclusionStateNotification] {
                 NotificationCenter.default.removeObserver(self, name: name, object: window)
             }
-            guides.orderOut(nil)
+            guides.dismiss()
             self.guides = nil
         }
     }
@@ -143,9 +144,9 @@ final class WindowSnapGuides: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
-    func show(on screen: NSScreen, target: NSPoint, topAligned: Bool, owner: NSWindow) {
+    func show(on screen: NSScreen, target: NSPoint, alignedX: Bool, alignedY: Bool, owner: NSWindow) {
         guard owner.isVisible else { return }
-        lines.topAligned = topAligned
+        lines.setAligned(x: alignedX, y: alignedY)
         let bounds = screen.frame
         let anchor = NSRect(x: target.x - bounds.minX, y: target.y - bounds.minY,
                             width: owner.frame.width, height: 0)
@@ -156,32 +157,107 @@ final class WindowSnapGuides: NSPanel {
         order(.below, relativeTo: owner.windowNumber)
     }
 
+    func dismiss() {
+        lines.stopFlash()
+        orderOut(nil)
+    }
+
     final class Lines: NSView {
         var anchor = NSRect.zero
         private var topY: CGFloat { anchor.maxY + 3 }
-        var topAligned = false {
-            didSet {
-                guard oldValue != topAligned else { return }
-                setNeedsDisplay(NSRect(x: 0, y: topY - 2, width: bounds.width, height: 4))
+        private var alignedX = false
+        private var alignedY = false
+        private var sideFlashStart: TimeInterval?
+        private var topFlashStart: TimeInterval?
+        private var flashTimer: Timer?
+        private static let flashDuration: TimeInterval = 0.45
+        private(set) var sideFlashAlpha: CGFloat = 0
+        private(set) var topFlashAlpha: CGFloat = 0
+
+        /// Each axis flashes only the guides it snaps to: the horizontal guide
+        /// for top alignment and both vertical guides together for horizontal
+        /// alignment.
+        func setAligned(x: Bool, y: Bool, at now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+            let sideEngaged = x && !alignedX
+            let topEngaged = y && !alignedY
+            alignedX = x
+            alignedY = y
+            guard sideEngaged || topEngaged else { return }
+            if sideEngaged {
+                sideFlashStart = now
+                sideFlashAlpha = 1
+            }
+            if topEngaged {
+                topFlashStart = now
+                topFlashAlpha = 1
+            }
+            setNeedsDisplay(bounds)
+            if flashTimer == nil {
+                let timer = Timer(timeInterval: 1.0 / 60.0, target: self,
+                                  selector: #selector(flashTimerFired), userInfo: nil, repeats: true)
+                RunLoop.main.add(timer, forMode: .common)
+                flashTimer = timer
             }
         }
 
-        override func draw(_ dirtyRect: NSRect) {
-            let path = NSBezierPath()
-            for x in [anchor.minX - 2, anchor.maxX + 2] {
-                path.move(to: NSPoint(x: x, y: 0))
-                path.line(to: NSPoint(x: x, y: bounds.height))
+        /// `now` drives the fade; tests pass explicit timestamps.
+        func advanceFlash(to now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+            guard sideFlashStart != nil || topFlashStart != nil else { return }
+            if let start = sideFlashStart {
+                sideFlashAlpha = progressAlpha(at: now, start: start)
+                if sideFlashAlpha == 0 { sideFlashStart = nil }
             }
-            path.lineWidth = 2
-            path.setLineDash([8, 12], count: 2, phase: 0)
-            NSColor.gray.withAlphaComponent(0.55).setStroke()
-            path.stroke()
+            if let start = topFlashStart {
+                topFlashAlpha = progressAlpha(at: now, start: start)
+                if topFlashAlpha == 0 { topFlashStart = nil }
+            }
+            if sideFlashStart == nil && topFlashStart == nil {
+                stopFlash()
+            }
+            setNeedsDisplay(bounds)
+        }
 
-            path.removeAllPoints()
-            path.move(to: NSPoint(x: 0, y: topY))
-            path.line(to: NSPoint(x: bounds.width, y: topY))
-            if topAligned { BrandTheme.shared.color.nsColor.setStroke() }
-            path.stroke()
+        private func progressAlpha(at now: TimeInterval, start: TimeInterval) -> CGFloat {
+            let progress = min(max((now - start) / Self.flashDuration, 0), 1)
+            let remaining = 1 - progress
+            return remaining * remaining
+        }
+
+        func stopFlash() {
+            flashTimer?.invalidate()
+            flashTimer = nil
+        }
+
+        @objc private func flashTimerFired() {
+            advanceFlash(to: ProcessInfo.processInfo.systemUptime)
+        }
+
+        override func draw(_ dirtyRect: NSRect) {
+            let sides = NSBezierPath()
+            for x in [anchor.minX - 2, anchor.maxX + 2] {
+                sides.move(to: NSPoint(x: x, y: 0))
+                sides.line(to: NSPoint(x: x, y: bounds.height))
+            }
+            let top = NSBezierPath()
+            top.move(to: NSPoint(x: 0, y: topY))
+            top.line(to: NSPoint(x: bounds.width, y: topY))
+            for path in [sides, top] {
+                path.lineWidth = 2
+                path.setLineDash([8, 12], count: 2, phase: 0)
+            }
+            NSColor.gray.withAlphaComponent(0.55).setStroke()
+            sides.stroke()
+            top.stroke()
+
+            let brand = BrandTheme.shared.color.nsColor
+            if sideFlashAlpha > 0 {
+                brand.withAlphaComponent(sideFlashAlpha).setStroke()
+                sides.stroke()
+            }
+            if topFlashAlpha > 0 {
+                brand.withAlphaComponent(topFlashAlpha).setStroke()
+                top.stroke()
+            }
         }
     }
 }

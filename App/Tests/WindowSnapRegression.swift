@@ -60,8 +60,8 @@ private enum WindowSnapRegression {
         defer { BrandTheme.shared.color = original }
         let lines = WindowSnapGuides.Lines(frame: NSRect(x: 0, y: 0, width: 80, height: 80))
         lines.anchor = NSRect(x: 20, y: 37, width: 40, height: 0)
-        func sample(aligned: Bool) throws -> (top: NSColor, side: NSColor) {
-            lines.topAligned = aligned
+        lines.setAligned(x: false, y: false, at: 0)
+        func sample() throws -> (top: NSColor, side: NSColor) {
             guard let bitmap = lines.bitmapImageRepForCachingDisplay(in: lines.bounds) else {
                 throw CocoaError(.coderValueNotFound)
             }
@@ -73,18 +73,67 @@ private enum WindowSnapRegression {
             }
             return (top, side)
         }
-        let idle = try sample(aligned: false)
+        func requireColor(_ color: NSColor, matches expected: NSColor, _ message: String) throws {
+            try require(abs(color.redComponent - expected.redComponent) < 0.02 &&
+                        abs(color.greenComponent - expected.greenComponent) < 0.02 &&
+                        abs(color.blueComponent - expected.blueComponent) < 0.02, message)
+        }
+        let idle = try sample()
         try require(idle.top == idle.side && idle.top.alphaComponent > 0, "neutral guides before snapping")
-        for color in [BrandColor.purple, .green] {
+        for (index, color) in [BrandColor.purple, .green].enumerated() {
             BrandTheme.shared.color = color
-            let snapped = try sample(aligned: true)
             let expected = NSColor(color.color(for: scheme)).usingColorSpace(.sRGB)!
-            try require(abs(snapped.top.redComponent - expected.redComponent) < 0.02 &&
-                        abs(snapped.top.greenComponent - expected.greenComponent) < 0.02 &&
-                        abs(snapped.top.blueComponent - expected.blueComponent) < 0.02 &&
-                        snapped.side == idle.side, "only the top guide uses the selected brand color")
-            let released = try sample(aligned: false)
-            try require(released.top == idle.top, "top guide returns to neutral after release")
+            let start = TimeInterval(index) * 10 + 1
+
+            // Top alignment flashes only the horizontal guide.
+            lines.setAligned(x: false, y: true, at: start)
+            let topFlashed = try sample()
+            try requireColor(topFlashed.top, matches: expected, "top alignment flashes the horizontal guide")
+            try require(topFlashed.side == idle.side, "top alignment leaves the vertical guides neutral")
+            try require(lines.topFlashAlpha == 1 && lines.sideFlashAlpha == 0, "only the top flash is active")
+            lines.advanceFlash(to: start + 0.15)
+            let topFading = try sample()
+            try require(lines.topFlashAlpha > 0 && lines.topFlashAlpha < 1, "top flash fades after snapping")
+            try require(topFading.top != idle.top && topFading.side == idle.side, "fading top guide keeps the tint")
+            lines.advanceFlash(to: start + 1)
+            let topSettled = try sample()
+            try require(lines.topFlashAlpha == 0 && topSettled.top == idle.top && topSettled.side == idle.side,
+                        "top highlight goes out after one flash")
+            lines.setAligned(x: false, y: true, at: start + 2)
+            let topHeld = try sample()
+            try require(topHeld.top == idle.top, "staying top-aligned does not re-flash")
+            lines.setAligned(x: false, y: false, at: start + 3)
+
+            // Horizontal alignment flashes both vertical guides together.
+            lines.setAligned(x: true, y: false, at: start + 4)
+            let sideFlashed = try sample()
+            try requireColor(sideFlashed.side, matches: expected, "both vertical guides flash in the brand color")
+            try require(sideFlashed.top == idle.top, "horizontal alignment leaves the top guide neutral")
+            try require(lines.sideFlashAlpha == 1 && lines.topFlashAlpha == 0, "only the side flash is active")
+            lines.advanceFlash(to: start + 4.15)
+            let sideFading = try sample()
+            try require(lines.sideFlashAlpha > 0 && lines.sideFlashAlpha < 1, "side flash fades after snapping")
+            try require(sideFading.side != idle.side && sideFading.top == idle.top, "fading side guides keep the tint")
+            lines.advanceFlash(to: start + 5)
+            let sideSettled = try sample()
+            try require(lines.sideFlashAlpha == 0 && sideSettled.top == idle.top && sideSettled.side == idle.side,
+                        "side highlight goes out after one flash")
+            lines.setAligned(x: true, y: false, at: start + 6)
+            let sideHeld = try sample()
+            try require(sideHeld.side == idle.side, "staying horizontally aligned does not re-flash")
+            lines.setAligned(x: false, y: false, at: start + 7)
+
+            // Snapping on both axes at once flashes all three guides.
+            lines.setAligned(x: true, y: true, at: start + 8)
+            let bothFlashed = try sample()
+            try requireColor(bothFlashed.top, matches: expected, "both-axis snap flashes the horizontal guide")
+            try requireColor(bothFlashed.side, matches: expected, "both-axis snap flashes the vertical guides")
+            lines.advanceFlash(to: start + 9)
+            let bothSettled = try sample()
+            try require(lines.topFlashAlpha == 0 && lines.sideFlashAlpha == 0 &&
+                        bothSettled.top == idle.top && bothSettled.side == idle.side,
+                        "both highlights go out after one flash")
+            lines.setAligned(x: false, y: false, at: start + 9)
         }
     }
 
