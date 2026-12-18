@@ -1,0 +1,530 @@
+import AppKit
+import SwiftUI
+import Contracts
+import LocalStore
+import Theme
+import ToolService
+
+struct ChatResponseGroup: Identifiable, Equatable {
+    let id: String
+    var items: [ChatItem]
+    var startedAt: Date?
+    var isRunning = false
+    var state: AgentTaskState?
+    var suppressThinkingIndicator = false
+
+    var tools: [ChatItem] { items.filter { if case .tool = $0.kind { true } else { false } } }
+    var steps: [ChatItem] {
+        items.filter { if case .tool = $0.kind { return true }; return $0.kind == .toolNarration }
+    }
+    var content: [ChatItem] {
+        var primary: [ChatItem] = []
+        var cards: [ChatItem] = []
+        for item in items {
+            switch item.kind {
+            case .tool:
+                if !isRunning, item.resultCard != nil || !item.generatedFiles.isEmpty {
+                    cards.append(item)
+                }
+            case .toolNarration:
+                if !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    primary.append(item)
+                }
+            case .assistant:
+                if !isRunning {
+                    primary.append(item)
+                }
+            default:
+                primary.append(item)
+            }
+        }
+        return primary + Self.consolidatingMemoryCards(cards)
+    }
+
+    private static func consolidatingMemoryCards(_ cards: [ChatItem]) -> [ChatItem] {
+        let memoryIndices = cards.indices.filter {
+            cards[$0].resultCard?.kind == .memory && cards[$0].generatedFiles.isEmpty
+        }
+        guard memoryIndices.count > 1,
+              let firstIndex = memoryIndices.first,
+              let mergedCard = ToolResultCard.mergingMemoryCards(memoryIndices.compactMap { cards[$0].resultCard }) else {
+            return cards
+        }
+        let droppedIndices = Set(memoryIndices.dropFirst())
+        var result: [ChatItem] = []
+        result.reserveCapacity(cards.count - droppedIndices.count)
+        for (index, item) in cards.enumerated() {
+            if droppedIndices.contains(index) { continue }
+            if index == firstIndex {
+                var mergedItem = item
+                mergedItem.resultCard = mergedCard
+                result.append(mergedItem)
+            } else {
+                result.append(item)
+            }
+        }
+        return result
+    }
+    var workSeconds: Int? { items.compactMap(\.workSeconds).last }
+    var showsThinkingIndicator: Bool { isRunning && !suppressThinkingIndicator }
+    var activityLabel: String {
+        if state == .running || state == .starting || state == nil {
+            if let tool = tools.last(where: { $0.kind == .tool(nil) }) {
+                return tool.text
+            }
+            return NSLocalizedString("思考中…", comment: "")
+        }
+        if let state { return Transcript.label(state) }
+        return NSLocalizedString("思考中…", comment: "")
+    }
+}
+
+/// The exact timestamp remains available while the visible label ages with the clock.
+enum ChatCompletionTime {
+    static func label(_ date: Date, now: Date) -> String {
+        let seconds = max(0, Int(now.timeIntervalSince(date)))
+        if seconds < 60 { return NSLocalizedString("刚刚", comment: "") }
+        if seconds < 3600 { return String(format: NSLocalizedString("%d 分钟前", comment: ""), seconds / 60) }
+        if seconds < 86400 { return String(format: NSLocalizedString("%d 小时前", comment: ""), seconds / 3600) }
+        if seconds < 3 * 86400 { return String(format: NSLocalizedString("%d 天前", comment: ""), seconds / 86400) }
+        return exact(date)
+    }
+
+    private static let exactFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return formatter
+    }()
+
+    static func exact(_ date: Date) -> String {
+        exactFormatter.string(from: date)
+    }
+}
+
+struct ResponseGroupView: View, Equatable {
+    struct FormSnapshot: Equatable {
+        let id: String
+        let answers: [String: [String]]
+        let active: Bool
+    }
+
+    let group: ChatResponseGroup
+    let layout: ChatGroupBubbleLayout
+    let model: AgentModel
+    let bubblePopover: ChatBubblePopoverController
+    var brandColor: BrandColor
+    var canDelete: Bool
+    var formStates: [FormSnapshot]
+    var arrivalTransition: TranscriptReplyTransition.ActiveTransition?
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.group == rhs.group
+            && lhs.layout == rhs.layout
+            && lhs.brandColor == rhs.brandColor
+            && lhs.canDelete == rhs.canDelete
+            && lhs.formStates == rhs.formStates
+            && lhs.arrivalTransition == rhs.arrivalTransition
+    }
+
+    var body: some View {
+        let content = group.content
+        let fullTurnShareText = ChatShareTurnText.merged(from: content)
+        let replyStartIndex = content.firstIndex(where: { $0.kind != .user && $0.kind != .toolNarration }) ?? content.count
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(content.enumerated().prefix(replyStartIndex)), id: \.element.id) { index, item in
+                let grouping = index < layout.itemGroupings.count ? layout.itemGroupings[index] : .solo
+                let topSpacing = index < layout.itemTopSpacings.count ? layout.itemTopSpacings[index] : 0
+                message(item, grouping: grouping, fullTurnShareText: fullTurnShareText)
+                    .padding(.top, topSpacing)
+            }
+            if group.showsThinkingIndicator {
+                ChatTypingBubble(grouping: layout.typingGrouping)
+                    .padding(.top, layout.typingTopSpacing)
+            } else if replyStartIndex < content.count {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(content.enumerated().dropFirst(replyStartIndex)), id: \.element.id) { index, item in
+                        let grouping = index < layout.itemGroupings.count ? layout.itemGroupings[index] : .solo
+                        let topSpacing = index < layout.itemTopSpacings.count ? layout.itemTopSpacings[index] : 0
+                        message(item, grouping: grouping, fullTurnShareText: fullTurnShareText)
+                            .padding(.top, topSpacing)
+                    }
+                }
+                .modifier(ReplyArrivalTransitionModifier(transition: arrivalTransition))
+            }
+        }
+    }
+
+    private func message(_ item: ChatItem, grouping: ChatBubbleGrouping, fullTurnShareText: String?) -> some View {
+        return VStack(alignment: .leading, spacing: 6) {
+            ChatBubble(item: item, model: model, bubblePopover: bubblePopover,
+                grouping: grouping, fullTurnShareText: fullTurnShareText)
+            if item.needsPermissionSettings {
+                Button(NSLocalizedString("管理权限…", comment: "")) { model.openSettings(permissions: true) }
+                    .buttonStyle(.link)
+            }
+        }
+        .background {
+            if item.kind != .user && item.kind != .assistant {
+                TranscriptPositionMarker(prefix: "transcript-item-", id: item.id)
+            }
+        }
+    }
+}
+
+/// Deterministic, bounce-free frame evaluator for replacing `ChatTypingBubble` with a newly arrived reply.
+/// Slides the outgoing typing pill out to the left while keeping it strictly disjoint from the incoming
+/// reply, then pushes the real AI message out to the right into its resting alignment without altering
+/// `NSTextView` opacity or scale directly.
+struct ReplyArrivalTransitionFrame: Equatable, Sendable {
+    static let typingExitDuration: TimeInterval = 0.105
+    static let replyRevealDuration: TimeInterval = 0.220
+    static let fullDuration: TimeInterval = typingExitDuration + replyRevealDuration
+    static let reducedMotionDuration: TimeInterval = 0.120
+    static let maxTypingExitOffsetX: CGFloat = 22
+    static let maxReplyOffsetX: CGFloat = 22
+
+    let typingOpacity: Double
+    let typingScale: CGFloat
+    let typingOffsetX: CGFloat
+    let showsTypingOverlay: Bool
+    let veilOpacity: Double
+    let replyOffsetX: CGFloat
+
+    static let settled = Self(
+        typingOpacity: 0,
+        typingScale: 1,
+        typingOffsetX: 0,
+        showsTypingOverlay: false,
+        veilOpacity: 0,
+        replyOffsetX: 0
+    )
+
+    static func duration(reduceMotion: Bool) -> TimeInterval {
+        reduceMotion ? reducedMotionDuration : fullDuration
+    }
+
+    static func evaluate(elapsed: TimeInterval, reduceMotion: Bool) -> Self {
+        let t = max(0, elapsed)
+        if reduceMotion {
+            guard t < reducedMotionDuration else { return .settled }
+            let progress = t / reducedMotionDuration
+            let eased = 1 - pow(1 - progress, 2)
+            return Self(
+                typingOpacity: 0,
+                typingScale: 1,
+                typingOffsetX: 0,
+                showsTypingOverlay: false,
+                veilOpacity: max(0, 1 - eased),
+                replyOffsetX: 0
+            )
+        }
+
+        if t < typingExitDuration {
+            let p = t / typingExitDuration
+            // Immediate initial pull that smoothly accelerates leftward out of the column.
+            let eased = 0.25 * p + 0.75 * p * p
+            return Self(
+                typingOpacity: max(0, 1 - eased),
+                typingScale: 1 - CGFloat(0.08 * eased),
+                typingOffsetX: -maxTypingExitOffsetX * CGFloat(eased),
+                showsTypingOverlay: true,
+                veilOpacity: 1,
+                replyOffsetX: -maxReplyOffsetX
+            )
+        }
+
+        let replyElapsed = t - typingExitDuration
+        guard replyElapsed < replyRevealDuration else { return .settled }
+        let p = replyElapsed / replyRevealDuration
+        let moveEased = 1 - pow(1 - p, 3)
+        let veilEased = 1 - pow(1 - p, 3.5)
+        return Self(
+            typingOpacity: 0,
+            typingScale: 1,
+            typingOffsetX: 0,
+            showsTypingOverlay: false,
+            veilOpacity: max(0, 1 - veilEased),
+            replyOffsetX: -maxReplyOffsetX * CGFloat(1 - moveEased)
+        )
+    }
+}
+
+/// Tracks live thinking-to-reply completion for a single transcript without replaying on history loads,
+/// reopen, pagination, or reply navigation.
+@MainActor @Observable
+final class TranscriptReplyTransition {
+    struct ActiveTransition: Equatable, Sendable {
+        let groupID: String
+        let token: UUID
+        let startedAt: Date
+        let typingGrouping: ChatBubbleGrouping
+        let typingTopSpacing: CGFloat
+    }
+
+    private(set) var active: ActiveTransition?
+    @ObservationIgnored private var armedGroupID: String?
+    @ObservationIgnored private var armedTypingGrouping: ChatBubbleGrouping = .solo
+    @ObservationIgnored private var armedTypingTopSpacing: CGFloat = 0
+    @ObservationIgnored private var pending: ActiveTransition?
+    @ObservationIgnored private var settleTask: Task<Void, Never>?
+
+    func syncThinkingStateInBody(
+        thinkingGroupID: String?,
+        typingGrouping: ChatBubbleGrouping?,
+        typingTopSpacing: CGFloat?
+    ) {
+        guard let thinkingGroupID else { return }
+        // Only arm or refresh while no other completed group is waiting to be committed on Frame 0.
+        if armedGroupID == nil || armedGroupID == thinkingGroupID {
+            armedGroupID = thinkingGroupID
+            if let typingGrouping { armedTypingGrouping = typingGrouping }
+            if let typingTopSpacing { armedTypingTopSpacing = typingTopSpacing }
+        }
+    }
+
+    /// Resolves any active or Frame-0 pending arrival transition synchronously during `body`
+    /// so newly revealed bubbles never flash un-veiled before `.onChange` runs.
+    func activeTransition(
+        for group: ChatResponseGroup,
+        currentThinkingGroupID: String?,
+        isStagingPrepend: Bool
+    ) -> ActiveTransition? {
+        if let active, active.groupID == group.id {
+            return active
+        }
+        guard !isStagingPrepend,
+              !group.showsThinkingIndicator,
+              let armedGroupID,
+              armedGroupID == group.id,
+              currentThinkingGroupID != armedGroupID,
+              Self.hasReplyContent(in: group) else {
+            return nil
+        }
+        if let pending, pending.groupID == group.id {
+            return pending
+        }
+        let next = ActiveTransition(
+            groupID: group.id,
+            token: UUID(),
+            startedAt: Date(),
+            typingGrouping: armedTypingGrouping,
+            typingTopSpacing: armedTypingTopSpacing
+        )
+        pending = next
+        return next
+    }
+
+    func commitIfNeeded(
+        currentThinkingGroupID: String?,
+        groups: [ChatResponseGroup],
+        layouts: [ChatGroupBubbleLayout],
+        isStagingPrepend: Bool,
+        reduceMotion: Bool
+    ) {
+        if let pending {
+            self.pending = nil
+            if armedGroupID == pending.groupID {
+                armedGroupID = nil
+            }
+            if !isStagingPrepend,
+               groups.contains(where: { $0.id == pending.groupID && !$0.showsThinkingIndicator && Self.hasReplyContent(in: $0) }) {
+                start(pending, reduceMotion: reduceMotion)
+            }
+        } else if let armedGroupID, armedGroupID != currentThinkingGroupID {
+            let savedGrouping = armedTypingGrouping
+            let savedTopSpacing = armedTypingTopSpacing
+            self.armedGroupID = nil
+            if !isStagingPrepend,
+               let completed = groups.first(where: { $0.id == armedGroupID && !$0.showsThinkingIndicator && Self.hasReplyContent(in: $0) }) {
+                start(
+                    ActiveTransition(
+                        groupID: completed.id,
+                        token: UUID(),
+                        startedAt: Date(),
+                        typingGrouping: savedGrouping,
+                        typingTopSpacing: savedTopSpacing
+                    ),
+                    reduceMotion: reduceMotion
+                )
+            }
+        }
+
+        if let currentThinkingGroupID,
+           let index = groups.lastIndex(where: { $0.id == currentThinkingGroupID && $0.showsThinkingIndicator }) {
+            armedGroupID = currentThinkingGroupID
+            armedTypingGrouping = layouts[index].typingGrouping
+            armedTypingTopSpacing = layouts[index].typingTopSpacing
+        }
+    }
+
+    func resetForConversationSwitch(
+        currentThinkingGroupID: String?,
+        groups: [ChatResponseGroup],
+        layouts: [ChatGroupBubbleLayout]
+    ) {
+        cancel()
+        if let currentThinkingGroupID,
+           let index = groups.lastIndex(where: { $0.id == currentThinkingGroupID && $0.showsThinkingIndicator }) {
+            armedGroupID = currentThinkingGroupID
+            armedTypingGrouping = layouts[index].typingGrouping
+            armedTypingTopSpacing = layouts[index].typingTopSpacing
+        }
+    }
+
+    func cancel() {
+        settleTask?.cancel()
+        settleTask = nil
+        pending = nil
+        armedGroupID = nil
+        if active != nil {
+            active = nil
+        }
+    }
+
+    private func start(_ transition: ActiveTransition, reduceMotion: Bool) {
+        settleTask?.cancel()
+        active = transition
+        let duration = ReplyArrivalTransitionFrame.duration(reduceMotion: reduceMotion)
+        settleTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(Int((duration + 0.04) * 1000)))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, let self, self.active?.token == transition.token else { return }
+            self.active = nil
+            self.settleTask = nil
+        }
+    }
+
+    static func hasReplyContent(in group: ChatResponseGroup) -> Bool {
+        group.content.contains { $0.kind != .user && $0.kind != .toolNarration }
+    }
+}
+
+/// Layer-backed AppKit solid window-background veil that composites cleanly in front of sibling
+/// `NSViewRepresentable` text views (`ChatInlineNativeText`) both on-screen and in `cacheDisplay`,
+/// without modifying `NSTextView` alpha or transform.
+private struct ReplyTransitionVeil: NSViewRepresentable {
+    let colorScheme: ColorScheme
+    let opacity: Double
+
+    func makeNSView(context: Context) -> VeilNSView {
+        let view = VeilNSView()
+        view.apply(colorScheme: colorScheme, opacity: opacity)
+        return view
+    }
+
+    func updateNSView(_ view: VeilNSView, context: Context) {
+        view.apply(colorScheme: colorScheme, opacity: opacity)
+    }
+
+    final class VeilNSView: NSView {
+        private var resolvedColor: NSColor = .clear
+
+        override var isOpaque: Bool { false }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        func apply(colorScheme: ColorScheme, opacity: Double) {
+            wantsLayer = true
+            clipsToBounds = true
+            layer?.masksToBounds = true
+            let clamped = CGFloat(max(0, min(1, opacity)))
+            let color = SolidWindowPalette.windowBackgroundNSColor(isDark: colorScheme == .dark)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            alphaValue = clamped
+            layer?.backgroundColor = color.cgColor
+            CATransaction.commit()
+            if resolvedColor != color {
+                resolvedColor = color
+                needsDisplay = true
+            }
+        }
+
+        override func draw(_ dirtyRect: NSRect) {
+            let clipped = bounds.intersection(dirtyRect)
+            guard !clipped.isEmpty else { return }
+            resolvedColor.setFill()
+            clipped.fill(using: .copy)
+        }
+    }
+}
+
+private struct ReplyArrivalTransitionModifier: ViewModifier {
+    let transition: TranscriptReplyTransition.ActiveTransition?
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: transition == nil)) { context in
+            let frame: ReplyArrivalTransitionFrame = if let transition {
+                ReplyArrivalTransitionFrame.evaluate(
+                    elapsed: max(0, context.date.timeIntervalSince(transition.startedAt)),
+                    reduceMotion: reduceMotion
+                )
+            } else {
+                .settled
+            }
+            content
+                .offset(x: frame.replyOffsetX)
+                .overlay {
+                    if frame.veilOpacity > 0.002 {
+                        ReplyTransitionVeil(colorScheme: scheme, opacity: frame.veilOpacity)
+                            .offset(x: frame.replyOffsetX)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .overlay(alignment: .topLeading) {
+                    if let transition, frame.showsTypingOverlay {
+                        ChatTypingBubble(grouping: transition.typingGrouping, animated: false)
+                            .padding(.top, transition.typingTopSpacing)
+                            .scaleEffect(frame.typingScale, anchor: .leading)
+                            .offset(x: frame.typingOffsetX)
+                            .opacity(frame.typingOpacity)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+        }
+    }
+}
+
+/// Only this placeholder is visible until the complete answer is committed.
+private struct ChatTypingBubble: View {
+    var grouping: ChatBubbleGrouping = .solo
+    var animated: Bool = true
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ChatTypingDots(animated: animated)
+            .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, 19)
+            .background {
+                grouping.shape(for: .leading).fill(SolidWindowPalette.chatBubble(scheme))
+            }
+    }
+}
+
+struct ChatTypingDots: View {
+    var animated = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion || !animated)) { context in
+            let elapsed = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 5) {
+                ForEach(0..<3) { index in
+                    let wave = (reduceMotion || !animated) ? 0.5 : (sin(elapsed * 2 * .pi / 1.15 - Double(index) * 0.85) + 1) / 2
+                    Circle().fill(ThemeColor.kTextSubtlest)
+                        .frame(width: 5, height: 5)
+                        .scaleEffect(0.8 + wave * 0.5)
+                        .offset(y: (reduceMotion || !animated) ? 0 : -wave * 2)
+                        .opacity(0.35 + wave * 0.65)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(NSLocalizedString("思考中…", comment: ""))
+    }
+}

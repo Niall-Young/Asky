@@ -37,7 +37,6 @@ struct AgentHeaderMenu: View {
     let items: [AgentHeaderMenuItem]
     @State private var showing = false
     @State private var focusedIndex: Int?
-    @State private var globalMonitor: Any?
     @State private var menuAnchor = HeaderMenuAnchor()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -146,22 +145,21 @@ struct AgentHeaderMenu: View {
             alignment: .topLeading
         )
         .background {
-            ChatLocalEventMonitor(enabled: showing, mask: [.leftMouseDown, .rightMouseDown, .keyDown],
-                                  handle: handleEvent)
+            ChatLocalEventMonitor(enabled: showing, surface: .popover,
+                                  contentView: { menuAnchor.view }, dismiss: { setShowing(false) },
+                                  onKeyDown: handleKeyDown)
                 .allowsHitTesting(false)
         }
-        .onChange(of: showing) { _, value in value ? startMonitoring() : stopMonitoring() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in
             if let owner = menuAnchor.view?.window, event.object as? NSWindow === owner { setShowing(false) }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { event in
             if let owner = menuAnchor.view?.window, event.object as? NSWindow === owner { setShowing(false) }
         }
-        .onDisappear { showing = false; stopMonitoring() }
+        .onDisappear { showing = false }
     }
 
     private func setShowing(_ value: Bool) {
-        if !value { stopMonitoring() }
         guard showing != value else { return }
         withAnimation(morphAnimation(isShowing: value)) {
             showing = value
@@ -217,45 +215,26 @@ struct AgentHeaderMenu: View {
         focusedIndex = enabled[(position + step + enabled.count) % enabled.count]
     }
 
-    private func handleEvent(_ event: NSEvent) -> Bool {
+    private func handleKeyDown(_ event: NSEvent) -> Bool {
         guard showing else { return false }
-        if event.type == .keyDown {
-            guard let view = menuAnchor.view, event.window === view.window else {
-                setShowing(false)
-                return false
-            }
-            if event.modifierFlags.contains(.command) {
-                setShowing(false)
-                return false
-            }
-            switch event.keyCode {
-            case 53: setShowing(false); return true
-            case 125: moveFocus(by: 1); return true
-            case 126: moveFocus(by: -1); return true
-            case 48: moveFocus(by: event.modifierFlags.contains(.shift) ? -1 : 1); return true
-            case 36, 76, 49:
-                if let index = focusedIndex, items.indices.contains(index) { activate(items[index]) }
-                return true
-            default: return true
-            }
+        guard let view = menuAnchor.view, event.window === view.window else {
+            setShowing(false)
+            return false
         }
-        if let view = menuAnchor.view, event.window === view.window,
-           view.bounds.contains(view.convert(event.locationInWindow, from: nil)) { return false }
-        let sameWindow = event.window != nil && event.window === menuAnchor.view?.window
-        setShowing(false)
-        return sameWindow
-    }
-
-    private func startMonitoring() {
-        stopMonitoring()
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { _ in
-            Task { @MainActor in setShowing(false) }
+        if event.modifierFlags.contains(.command) {
+            setShowing(false)
+            return false
         }
-    }
-
-    private func stopMonitoring() {
-        if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
-        globalMonitor = nil
+        switch event.keyCode {
+        case 53: setShowing(false); return true
+        case 125: moveFocus(by: 1); return true
+        case 126: moveFocus(by: -1); return true
+        case 48: moveFocus(by: event.modifierFlags.contains(.shift) ? -1 : 1); return true
+        case 36, 76, 49:
+            if let index = focusedIndex, items.indices.contains(index) { activate(items[index]) }
+            return true
+        default: return true
+        }
     }
 }
 

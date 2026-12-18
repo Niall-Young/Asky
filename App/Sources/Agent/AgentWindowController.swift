@@ -1,0 +1,290 @@
+import AppKit
+import SwiftUI
+import Contracts
+import LocalStore
+import Theme
+import ToolService
+
+final class AgentWindow: NSWindow {
+    private weak var composerTextView: NSTextView?
+    private var onComposerFocusApplied: () -> Void = {}
+    private var onResetToolbarPointerState: () -> Void = {}
+    private var pendingComposerFocus = false
+
+    override var canBecomeKey: Bool { WindowPresentation.allowsAutomaticKeyPromotion(for: self) }
+    override var canBecomeMain: Bool { WindowPresentation.allowsAutomaticKeyPromotion(for: self) }
+
+    func registerComposerTextView(_ textView: NSTextView, onFocusApplied: @escaping () -> Void = {}) {
+        composerTextView = textView
+        onComposerFocusApplied = onFocusApplied
+        initialFirstResponder = textView
+        if pendingComposerFocus {
+            applyComposerFocus()
+        }
+    }
+
+    func requestComposerFocus() {
+        pendingComposerFocus = true
+        applyComposerFocus()
+    }
+
+    override func becomeKey() {
+        super.becomeKey()
+        if pendingComposerFocus {
+            applyComposerFocus()
+        }
+    }
+
+    func registerToolbarPointerStateReset(_ action: @escaping () -> Void) {
+        onResetToolbarPointerState = action
+    }
+
+    func resetToolbarPointerState() {
+        onResetToolbarPointerState()
+    }
+
+    override func close() {
+        pendingComposerFocus = false
+        resetToolbarPointerState()
+        super.close()
+    }
+
+    override func orderOut(_ sender: Any?) {
+        resetToolbarPointerState()
+        super.orderOut(sender)
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        endEditingIfOutsideClick(event)
+        super.sendEvent(event)
+    }
+
+    private func applyComposerFocus() {
+        guard let editor = composerTextView, editor.window === self else { return }
+        let focused = firstResponder === editor || makeFirstResponder(editor)
+        if focused {
+            onComposerFocusApplied()
+        }
+        if focused && isKeyWindow {
+            pendingComposerFocus = false
+        }
+    }
+}
+
+@MainActor
+final class AgentWindowController {
+    static let defaultIdleTeardownDelay: Duration = .seconds(60)
+
+    private(set) var window: AgentWindow?
+    private var lastFrame: NSRect?
+    private var closeObserver: NSObjectProtocol?
+    private var idleTeardownTask: Task<Void, Never>?
+    private let idleTeardownDelay: Duration
+    private let presentation: WindowPresentation
+    private var restoreAuthenticationWindow = false
+    let model: AgentModel
+
+    var hasLoadedWindow: Bool { window != nil }
+
+    init(model: AgentModel, presentation: WindowPresentation,
+         idleTeardownDelay: Duration = AgentWindowController.defaultIdleTeardownDelay) {
+        self.model = model
+        self.presentation = presentation
+        self.idleTeardownDelay = idleTeardownDelay
+    }
+
+    @discardableResult
+    private func ensureWindow() -> AgentWindow {
+        cancelIdleTeardown()
+        if let existing = window {
+            WindowSurface.reconcile(existing)
+            return existing
+        }
+        let w = AgentWindow(contentRect: NSRect(x: 0, y: 0, width: WindowMetrics.agentInitialSize.width,
+                                             height: WindowMetrics.agentInitialSize.height),
+                         styleMask: [.borderless, .miniaturizable, .fullSizeContentView],
+                         backing: .buffered, defer: true)
+        w.title = "Asky AI"
+        w.hasShadow = true
+        w.titlebarAppearsTransparent = true
+        w.titleVisibility = .hidden
+        w.isOpaque = false
+        w.backgroundColor = .clear
+        w.animationBehavior = .none
+        w.isMovableByWindowBackground = false
+        w.level = .normal
+        w.collectionBehavior = [.moveToActiveSpace, .primary]
+        w.minSize = NSSize(width: WindowMetrics.agentMinSize.width, height: WindowMetrics.agentMinSize.height)
+        w.maxSize = w.minSize
+        w.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: AgentView(model: model, close: { [weak w, weak model] in
+            model?.clearToast()
+            w?.close()
+        },
+            setPinned: { [weak w] pinned in w?.level = pinned ? .floating : .normal }))
+        host.sizingOptions = []
+        host.frame = NSRect(origin: .zero, size: w.contentLayoutRect.size)
+        w.contentView = WindowSurface.solidContentView(host, cornerRadius: AgentLayout.radius, circular: true)
+        if let surface = w.contentView {
+            WindowSurface.updateCorners(of: surface, radius: AgentLayout.radius, circular: true)
+        }
+        if let lastFrame, NSScreen.screens.contains(where: { $0.visibleFrame.intersects(lastFrame) }) {
+            w.setFrame(lastFrame, display: false)
+        } else {
+            w.center()
+        }
+        installCloseObserver(for: w)
+        window = w
+        return w
+    }
+
+    private func installCloseObserver(for window: AgentWindow) {
+        clearCloseObserver()
+        closeObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: window,
+            queue: .main
+        ) { [weak self, weak window] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if let window { self.lastFrame = window.frame }
+                self.scheduleIdleTeardown()
+            }
+        }
+    }
+
+    private func clearCloseObserver() {
+        if let closeObserver {
+            NotificationCenter.default.removeObserver(closeObserver)
+            self.closeObserver = nil
+        }
+    }
+
+    private func cancelIdleTeardown() {
+        idleTeardownTask?.cancel()
+        idleTeardownTask = nil
+    }
+
+    private func scheduleIdleTeardown() {
+        cancelIdleTeardown()
+        let delay = idleTeardownDelay
+        idleTeardownTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: delay) } catch { return }
+            self?.releaseIfIdle()
+        }
+    }
+
+    /// Releases the hidden AI window and its rendering caches so SwiftUI/MarkdownUI trees
+    /// and decoded media bitmaps do not stay resident while the chat window is closed.
+    func releaseIfIdle() {
+        cancelIdleTeardown()
+        guard !model.isRunning,
+              window?.isVisible != true,
+              window?.isMiniaturized != true else { return }
+        model.cancelIdleLinkPrefetch()
+        if let existing = window {
+            lastFrame = existing.frame
+            existing.contentView = nil
+        }
+        clearCloseObserver()
+        window = nil
+        ChatMarkdownCaches.purge()
+        ChatLinkCard.purgeImageCache()
+        ChatEmojiGlyphCache.shared.purge()
+        ShareCardBackdropCache.shared.purge()
+        ChatMathRenderer.purgeCache()
+        GeneratedFilePreviewCache.shared.purge()
+    }
+
+    /// Pre-creates the offscreen window and initial SwiftUI hierarchy without ordering it front,
+    /// keeping `isVisible == false`. Retained for regression tests and explicit callers.
+    func prewarmIfNeeded() {
+        cancelIdleTeardown()
+        guard window == nil else { return }
+        if !model.isRunning && model.items.isEmpty {
+            model.reloadConversations()
+            model.resumeTimeline()
+        }
+        let w = ensureWindow()
+        w.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    func show(prompt: String? = nil) {
+        cancelIdleTeardown()
+        let wasVisible = window?.isVisible == true
+        // Restore history before the hosting view's first layout, rather than
+        // animating from an empty greeting after the window is already visible.
+        // An already visible window keeps the conversation it is showing, so re-invoking it
+        // never throws away the view the user is working in or an unsubmitted form draft.
+        model.reloadConversations()
+        if !wasVisible {
+            model.resumeTimeline()
+        }
+        if !wasVisible {
+            model.clearToast()
+        }
+        let w = ensureWindow()
+        if !wasVisible {
+            w.resetToolbarPointerState()
+            model.markWindowPresented()
+        }
+        if model.pendingDeleteMessage == nil {
+            window?.requestComposerFocus()
+        }
+        bringToFront()
+        if let prompt { model.submitPrompt(prompt) }
+    }
+
+    var isVisible: Bool { window?.isVisible == true }
+
+    func showNewConversation() {
+        let wasVisible = window?.isVisible == true
+        show()
+        if wasVisible {
+            model.resumeTimeline()
+        }
+    }
+
+    /// Opens the chat window and optionally prefills the composer input without auto-sending.
+    /// Used by external `asky://chat` links so untrusted callers can never trigger model/tool runs.
+    func showPrefilling(prompt: String? = nil, startNewConversation: Bool = false) {
+        let wasVisible = window?.isVisible == true
+        show()
+        if startNewConversation, wasVisible, !model.isRunning {
+            model.resumeTimeline()
+        }
+        if let prompt {
+            model.prefillDraft(prompt)
+        } else if startNewConversation, !model.isRunning {
+            model.prefillDraft("")
+        }
+    }
+
+    /// Opens the chat window carrying `@` capability tags (and optional draft prompt/item context) from Launcher.
+    func show(handoff: AgentDraftHandoff) {
+        show()
+        model.applyLauncherHandoff(handoff)
+        if model.pendingDeleteMessage == nil {
+            window?.requestComposerFocus()
+        }
+    }
+
+    func prepareForAuthentication() {
+        restoreAuthenticationWindow = window?.isVisible == true && window?.isMiniaturized == false
+        presentation.yieldToAuthentication()
+    }
+
+    func restoreAfterAuthentication() {
+        defer { restoreAuthenticationWindow = false }
+        guard restoreAuthenticationWindow, let window, window.isVisible, !window.isMiniaturized else { return }
+        if model.pendingDeleteMessage == nil {
+            window.requestComposerFocus()
+        }
+        bringToFront()
+    }
+
+    private func bringToFront() {
+        guard let window else { return }
+        presentation.show(window, level: window.level)
+    }
+}

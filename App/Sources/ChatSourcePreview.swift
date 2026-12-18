@@ -1,5 +1,6 @@
 import AppKit
 import CoreText
+import MarkdownUI
 import SwiftUI
 import ToolService
 import Theme
@@ -145,7 +146,6 @@ final class ChatSourceTextView: ChatSelectableTextView, NSTextViewDelegate {
         return String(text[..<end])
     }
 
-    private static let trailingWrapperSet = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "、,，;；/()（）[]【】"))
     private static let trailingCitationPrefixRegex = try! NSRegularExpression(
         pattern: #"(?:^|[\s。！？!?.（(\[【;；])((?:来源|图片来源|图源|引用|参考|出处|sources?|photo\s+source|image\s+source|citation|ref|reference|credit)\s*[:：]\s*)$"#,
         options: [.caseInsensitive]
@@ -162,75 +162,7 @@ final class ChatSourceTextView: ChatSelectableTextView, NSTextViewDelegate {
     }
 
     static func citationLayout(in content: AttributedString) -> (skippedRuns: [Bool], runTexts: [String]) {
-        let runs = Array(content.runs)
-        var runTexts = runs.map { String(content[$0.range].characters) }
-        var flags = runs.map { run -> Bool in
-            guard run.imageURL == nil, let url = run.link, ChatImageService.supports(url) else { return false }
-            return isCitation(String(content[run.range].characters))
-        }
-
-        // Also treat trailing web links at the end of a paragraph as source citations when either:
-        // 1. They follow an explicit citation label prefix (e.g. "来源：[笔记原文](url)", "Source: [Post](url)"), or
-        // 2. They are standalone named web links after sentence-ending punctuation (e.g. "……离职。[虎嗅](url)").
-        var trailingLinkIndices: [Int] = []
-        var allTrailingAreNamedCandidates = true
-        var idx = runs.count - 1
-        while idx >= 0 {
-            let run = runs[idx]
-            let text = runTexts[idx]
-            if run.imageURL != nil { break }
-            if let url = run.link {
-                guard ChatImageService.supports(url) else { break }
-                if !flags[idx], !isTrailingCitationCandidate(label: text, url: url) {
-                    allTrailingAreNamedCandidates = false
-                }
-                trailingLinkIndices.append(idx)
-                idx -= 1
-                continue
-            }
-            if text.trimmingCharacters(in: trailingWrapperSet).isEmpty {
-                idx -= 1
-                continue
-            }
-            break
-        }
-        if !trailingLinkIndices.isEmpty, idx >= 0, runs[idx].link == nil, runs[idx].imageURL == nil {
-            // Join contiguous plain-text runs immediately before the trailing links so styled
-            // prefixes like "**来源**：" are recognized as a single label.
-            var plainStart = idx
-            while plainStart > 0, runs[plainStart - 1].link == nil, runs[plainStart - 1].imageURL == nil {
-                plainStart -= 1
-            }
-            let contiguousPlain = runTexts[plainStart...idx].joined()
-            if let prefixUTF16Length = trailingCitationPrefixLength(in: contiguousPlain) {
-                for candidate in trailingLinkIndices {
-                    flags[candidate] = true
-                }
-                var remaining = prefixUTF16Length
-                var trimIdx = idx
-                while remaining > 0, trimIdx >= plainStart {
-                    let ns = runTexts[trimIdx] as NSString
-                    if ns.length <= remaining {
-                        remaining -= ns.length
-                        runTexts[trimIdx] = ""
-                        flags[trimIdx] = true
-                    } else {
-                        runTexts[trimIdx] = ns.substring(to: ns.length - remaining)
-                        remaining = 0
-                    }
-                    trimIdx -= 1
-                }
-            } else if allTrailingAreNamedCandidates {
-                let earlier = idx > 0 ? runTexts[0..<idx].joined() : ""
-                let preceding = earlier + trimTrailingCitationOpeners(runTexts[idx])
-                if endsWithSentenceTerminator(preceding) {
-                    for candidate in trailingLinkIndices {
-                        flags[candidate] = true
-                    }
-                }
-            }
-        }
-        return (flags, runTexts)
+        ChatCitationStripper.layout(for: ChatCitationStripper.runs(in: content))
     }
 
     static func citationRunFlags(in content: AttributedString) -> [Bool] {
@@ -736,5 +668,542 @@ private struct ChatSourceFavicon: View {
             }
         }
         .frame(width: ChatSourcePreview.faviconSize, height: ChatSourcePreview.faviconSize)
+    }
+}
+
+/// Both the selectable transcript and static exports use the same citation decisions.
+/// A raw Markdown link retains its spelling for export. Native runs retain their indices
+/// so source badges and text attributes still refer to the original attributed string.
+@MainActor
+enum ChatCitationStripper {
+    enum InlineToken {
+        case plain(String)
+        case protected(String)
+        case link(raw: String, label: String, url: URL)
+        case citation
+
+        var isPlain: Bool {
+            if case .plain = self { return true }
+            return false
+        }
+
+        var text: String {
+            switch self {
+            case .plain(let value), .protected(let value), .link(_, let value, _): value
+            case .citation: ""
+            }
+        }
+    }
+
+    static func runs(in content: AttributedString) -> [InlineToken] {
+        content.runs.map { run in
+            let text = String(content[run.range].characters)
+            if run.imageURL != nil { return .protected(text) }
+            if let url = run.link { return .link(raw: text, label: text, url: url) }
+            return .plain(text)
+        }
+    }
+
+    private static let trailingWrapperSet = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "、,，;；/()（）[]【】"))
+
+    static func layout(for runs: [InlineToken], markdown: Bool = false) -> (skippedRuns: [Bool], runTexts: [String]) {
+        var runTexts = runs.map(\.text)
+        var flags = runs.map { run -> Bool in
+            guard case .link(_, let label, let url) = run, ChatImageService.supports(url) else { return false }
+            return ChatSourceTextView.isCitation(label)
+        }
+
+        // Also treat trailing web links at the end of a paragraph as source citations when either:
+        // 1. They follow an explicit citation label prefix (e.g. "来源：[笔记原文](url)", "Source: [Post](url)"), or
+        // 2. They are standalone named web links after sentence-ending punctuation (e.g. "……离职。[虎嗅](url)").
+        var trailingLinkIndices: [Int] = []
+        var allTrailingAreNamedCandidates = true
+        var idx = runs.count - 1
+        while idx >= 0 {
+            let run = runs[idx]
+            let text = runTexts[idx]
+            if case .protected = run { break }
+            if case .link(_, _, let url) = run {
+                guard ChatImageService.supports(url) else { break }
+                if !flags[idx], !ChatSourceTextView.isTrailingCitationCandidate(label: text, url: url) {
+                    allTrailingAreNamedCandidates = false
+                }
+                trailingLinkIndices.append(idx)
+                idx -= 1
+                continue
+            }
+            if text.trimmingCharacters(in: trailingWrapperSet).isEmpty {
+                idx -= 1
+                continue
+            }
+            break
+        }
+        if !trailingLinkIndices.isEmpty, idx >= 0, runs[idx].isPlain {
+            // Join contiguous plain-text runs immediately before the trailing links so styled
+            // prefixes like "**来源**：" are recognized as a single label.
+            var plainStart = idx
+            while plainStart > 0, runs[plainStart - 1].isPlain {
+                plainStart -= 1
+            }
+            let contiguousPlain = runTexts[plainStart...idx].joined()
+            if let prefixUTF16Length = ChatSourceTextView.trailingCitationPrefixLength(in: contiguousPlain) {
+                for candidate in trailingLinkIndices {
+                    flags[candidate] = true
+                }
+                var remaining = prefixUTF16Length
+                var trimIdx = idx
+                while remaining > 0, trimIdx >= plainStart {
+                    let ns = runTexts[trimIdx] as NSString
+                    if ns.length <= remaining {
+                        remaining -= ns.length
+                        runTexts[trimIdx] = ""
+                        flags[trimIdx] = true
+                    } else {
+                        runTexts[trimIdx] = ns.substring(to: ns.length - remaining)
+                        remaining = 0
+                    }
+                    trimIdx -= 1
+                }
+            } else if allTrailingAreNamedCandidates {
+                let earlier = (0..<idx).map { markdown && flags[$0] ? "" : runTexts[$0] }.joined()
+                let preceding = earlier + ChatSourceTextView.trimTrailingCitationOpeners(runTexts[idx])
+                if ChatSourceTextView.endsWithSentenceTerminator(preceding) {
+                    for candidate in trailingLinkIndices {
+                        flags[candidate] = true
+                    }
+                }
+            }
+        }
+        return (flags, runTexts)
+    }
+
+    private static let citationSeparators = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "、,，;；/"))
+    private static let brackets = [("（", "）"), ("(", ")"), ("【", "】"), ("[", "]")]
+    private static let markdownWrappers = brackets + [("**", "**"), ("__", "__"), ("*", "*"), ("_", "_")]
+
+    static func removeWrappers(_ runs: [InlineToken], texts: inout [String], skipped: inout [Bool],
+                               markdown: Bool = false) {
+        let wrapperPairs: [(open: String, close: String)] = markdown ? markdownWrappers : brackets
+        var cleanedWrappers = true
+        while cleanedWrappers {
+            cleanedWrappers = false
+            for idx in runs.indices where !skipped[idx] && runs[idx].isPlain {
+                guard idx > 0, idx + 1 < runs.count,
+                      skipped[idx - 1], skipped[idx + 1],
+                      texts[idx].trimmingCharacters(in: citationSeparators).isEmpty else { continue }
+                skipped[idx] = true
+                cleanedWrappers = true
+            }
+            var idx = 0
+            while idx < runs.count {
+                guard skipped[idx] else { idx += 1; continue }
+                var end = idx
+                while end + 1 < runs.count, skipped[end + 1] { end += 1 }
+                if idx > 0, end + 1 < runs.count,
+                   runs[idx - 1].isPlain,
+                   runs[end + 1].isPlain {
+                    let beforeTrimmed = trimTrailingHorizontalSpace(texts[idx - 1])
+                    let afterTrimmed = trimLeadingHorizontalSpace(texts[end + 1])
+                    for pair in wrapperPairs where beforeTrimmed.hasSuffix(pair.open) && afterTrimmed.hasPrefix(pair.close) {
+                        texts[idx - 1] = String(beforeTrimmed.dropLast(pair.open.count))
+                        texts[end + 1] = String(afterTrimmed.dropFirst(pair.close.count))
+                        if texts[idx - 1].isEmpty { skipped[idx - 1] = true }
+                        if texts[end + 1].isEmpty { skipped[end + 1] = true }
+                        cleanedWrappers = true
+                        break
+                    }
+                }
+                idx = end + 1
+            }
+        }
+    }
+
+    private static let trailingPunctuation: Set<Character> = Set("。，、；：！？.,;:!?）)】]}》」』”’|")
+
+    /// Removes non-clickable source/citation links from share-card Markdown while preserving
+    /// normal descriptive links, images, inline code, fenced code blocks, and surrounding punctuation.
+    static func stripCitations(from markdown: String) -> String {
+        let canonical = ChatMarkdownView.parsedMarkdown(markdown).renderMarkdown()
+        let lines = canonical.components(separatedBy: "\n")
+        var output: [String] = []
+        var fence = ChatMarkdownFenceTracker(includesBlockquotes: true)
+        var droppedAnyLine = false
+
+        for line in lines {
+            if fence.consumes(line) {
+                output.append(line)
+                continue
+            }
+
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed == "<!-- end list -->" || (!trimmed.isEmpty && ChatImageGalleryContent.source(in: trimmed) != nil) {
+                droppedAnyLine = true
+                continue
+            }
+
+            let (cleaned, removedAny) = stripInlineCitations(from: line)
+            if removedAny && isEmptyAfterCitationRemoval(cleaned) {
+                droppedAnyLine = true
+                continue
+            }
+            output.append(cleaned)
+        }
+
+        guard droppedAnyLine else {
+            return output.joined(separator: "\n")
+        }
+
+        // Collapse duplicate blank lines introduced by dropping standalone source lines.
+        var collapsed: [String] = []
+        var collapseFence = ChatMarkdownFenceTracker(includesBlockquotes: true)
+        for line in output {
+            if collapseFence.consumes(line) {
+                collapsed.append(line)
+                continue
+            }
+            if line.trimmingCharacters(in: .whitespaces).isEmpty {
+                if collapsed.isEmpty || collapsed.last?.trimmingCharacters(in: .whitespaces).isEmpty == true {
+                    continue
+                }
+                collapsed.append("")
+            } else {
+                collapsed.append(line)
+            }
+        }
+        while collapsed.last?.trimmingCharacters(in: .whitespaces).isEmpty == true {
+            collapsed.removeLast()
+        }
+        return collapsed.joined(separator: "\n")
+    }
+
+    private static func isEmptyAfterCitationRemoval(_ line: String) -> Bool {
+        let stripped = line.trimmingCharacters(in: .whitespaces)
+        if stripped.isEmpty { return true }
+        return stripped.allSatisfy { $0 == ">" || $0 == " " || $0 == "\t" }
+    }
+
+    private static func stripInlineCitations(from line: String) -> (String, Bool) {
+        let runs = tokenizeLine(line)
+        var layout = layout(for: runs, markdown: true)
+        guard layout.skippedRuns.contains(true) else { return (line, false) }
+        removeWrappers(runs, texts: &layout.runTexts, skipped: &layout.skippedRuns, markdown: true)
+
+        // Collapse each removed range to a single marker before fixing whitespace.
+        var tokens: [InlineToken] = []
+        for i in runs.indices {
+            if layout.skippedRuns[i] {
+                if i == 0 || !layout.skippedRuns[i - 1] { tokens.append(.citation) }
+            } else if runs[i].isPlain {
+                tokens.append(.plain(layout.runTexts[i]))
+            } else {
+                tokens.append(runs[i])
+            }
+        }
+
+        // Rejoin tokens while cleaning boundary whitespace around each removed citation.
+        var result = ""
+        var i = 0
+        while i < tokens.count {
+            switch tokens[i] {
+            case .plain(let text), .protected(let text):
+                result.append(text)
+                i += 1
+            case .link(let raw, _, _):
+                result.append(raw)
+                i += 1
+            case .citation:
+                var nextPlainIndex: Int?
+                if i + 1 < tokens.count, case .plain = tokens[i + 1] {
+                    nextPlainIndex = i + 1
+                }
+                let nextChar = nextNonEmptyCharacter(in: tokens, startingAt: i + 1)
+                let isAtLineEnd = nextChar == nil
+                let isAtLineStart = result.trimmingCharacters(in: .whitespaces).isEmpty
+
+                if isAtLineEnd {
+                    result = trimTrailingHorizontalSpace(result)
+                    if let nextIdx = nextPlainIndex {
+                        tokens[nextIdx] = .plain("")
+                    }
+                } else if let nextChar, trailingPunctuation.contains(nextChar) {
+                    result = trimTrailingHorizontalSpace(result)
+                } else if isAtLineStart {
+                    if let nextIdx = nextPlainIndex, case .plain(let nextText) = tokens[nextIdx] {
+                        tokens[nextIdx] = .plain(trimLeadingHorizontalSpace(nextText))
+                    }
+                } else if endsWithHorizontalSpace(result),
+                          let nextIdx = nextPlainIndex,
+                          case .plain(let nextText) = tokens[nextIdx],
+                          startsWithHorizontalSpace(nextText) {
+                    tokens[nextIdx] = .plain(trimLeadingHorizontalSpace(nextText))
+                }
+                i += 1
+            }
+        }
+
+        return (result, true)
+    }
+
+    private static func nextNonEmptyCharacter(in tokens: [InlineToken], startingAt start: Int) -> Character? {
+        for idx in start..<tokens.count {
+            switch tokens[idx] {
+            case .plain(let text), .protected(let text):
+                if let first = text.first { return first }
+            case .link(let raw, _, _):
+                if let first = raw.first { return first }
+            case .citation:
+                continue
+            }
+        }
+        return nil
+    }
+
+    private static func endsWithHorizontalSpace(_ text: String) -> Bool {
+        guard let last = text.last else { return false }
+        return last == " " || last == "\t"
+    }
+
+    private static func startsWithHorizontalSpace(_ text: String) -> Bool {
+        guard let first = text.first else { return false }
+        return first == " " || first == "\t"
+    }
+
+    static func trimTrailingHorizontalSpace(_ text: String) -> String {
+        var end = text.endIndex
+        while end > text.startIndex {
+            let prev = text.index(before: end)
+            if text[prev] == " " || text[prev] == "\t" {
+                end = prev
+            } else {
+                break
+            }
+        }
+        return String(text[..<end])
+    }
+
+    private static func trimLeadingHorizontalSpace(_ text: String) -> String {
+        var start = text.startIndex
+        while start < text.endIndex, text[start] == " " || text[start] == "\t" {
+            start = text.index(after: start)
+        }
+        return String(text[start...])
+    }
+
+    private static func tokenizeLine(_ line: String) -> [InlineToken] {
+        var tokens: [InlineToken] = []
+        var plainBuffer = ""
+        var idx = line.startIndex
+
+        func flushPlain() {
+            guard !plainBuffer.isEmpty else { return }
+            tokens.append(.plain(plainBuffer))
+            plainBuffer.removeAll(keepingCapacity: true)
+        }
+
+        while idx < line.endIndex {
+            let ch = line[idx]
+
+            // Backslash escape: keep escaped characters verbatim.
+            if ch == "\\" {
+                let next = line.index(after: idx)
+                if next < line.endIndex {
+                    let after = line.index(after: next)
+                    flushPlain()
+                    tokens.append(.protected(String(line[idx..<after])))
+                    idx = after
+                    continue
+                }
+            }
+
+            // Inline code span: preserve verbatim.
+            if ch == "`" {
+                var endTicks = idx
+                while endTicks < line.endIndex, line[endTicks] == "`" {
+                    endTicks = line.index(after: endTicks)
+                }
+                let tickCount = line.distance(from: idx, to: endTicks)
+                if let closingEnd = findClosingBackticks(in: line, from: endTicks, count: tickCount) {
+                    flushPlain()
+                    tokens.append(.protected(String(line[idx..<closingEnd])))
+                    idx = closingEnd
+                    continue
+                }
+                plainBuffer.append(contentsOf: line[idx..<endTicks])
+                idx = endTicks
+                continue
+            }
+
+            // Image syntax `![alt](dest)`: never treat as a citation link.
+            if ch == "!" {
+                let next = line.index(after: idx)
+                if next < line.endIndex, line[next] == "[" {
+                    if let parsed = parseInlineLink(in: line, from: next) {
+                        flushPlain()
+                        tokens.append(.protected(String(line[idx..<parsed.end])))
+                        idx = parsed.end
+                        continue
+                    }
+                    plainBuffer.append("![")
+                    idx = line.index(after: next)
+                    continue
+                }
+            }
+
+            // Inline Markdown link `[label](destination)`.
+            if ch == "[", let parsed = parseInlineLink(in: line, from: idx) {
+                flushPlain()
+                let raw = String(line[idx..<parsed.end])
+                if let plainLabel = plainLinkLabel(parsed.label),
+                   let url = URL(string: parsed.destination.trimmingCharacters(in: .whitespacesAndNewlines)),
+                   ChatImageService.supports(url) {
+                    tokens.append(.link(raw: raw, label: plainLabel, url: url))
+                } else {
+                    tokens.append(.protected(raw))
+                }
+                idx = parsed.end
+                continue
+            }
+
+            plainBuffer.append(ch)
+            idx = line.index(after: idx)
+        }
+
+        flushPlain()
+        return tokens
+    }
+
+    private static func findClosingBackticks(in line: String, from start: String.Index, count: Int) -> String.Index? {
+        var idx = start
+        while idx < line.endIndex {
+            if line[idx] == "`" {
+                var end = idx
+                while end < line.endIndex, line[end] == "`" {
+                    end = line.index(after: end)
+                }
+                if line.distance(from: idx, to: end) == count {
+                    return end
+                }
+                idx = end
+            } else {
+                idx = line.index(after: idx)
+            }
+        }
+        return nil
+    }
+
+    private static func parseInlineLink(in line: String, from start: String.Index)
+        -> (label: String, destination: String, end: String.Index)? {
+        guard start < line.endIndex, line[start] == "[" else { return nil }
+        var idx = line.index(after: start)
+        var bracketDepth = 1
+        var labelEnd: String.Index?
+
+        while idx < line.endIndex {
+            let ch = line[idx]
+            if ch == "\\" {
+                let next = line.index(after: idx)
+                idx = next < line.endIndex ? line.index(after: next) : next
+                continue
+            }
+            if ch == "[" {
+                bracketDepth += 1
+            } else if ch == "]" {
+                bracketDepth -= 1
+                if bracketDepth == 0 {
+                    labelEnd = idx
+                    break
+                }
+            }
+            idx = line.index(after: idx)
+        }
+
+        guard let labelEnd else { return nil }
+        let openParen = line.index(after: labelEnd)
+        guard openParen < line.endIndex, line[openParen] == "(" else { return nil }
+
+        var j = line.index(after: openParen)
+        while j < line.endIndex, line[j] == " " || line[j] == "\t" {
+            j = line.index(after: j)
+        }
+
+        let destination: String
+        if j < line.endIndex, line[j] == "<" {
+            let destStart = line.index(after: j)
+            var scan = destStart
+            var foundClose = false
+            while scan < line.endIndex {
+                if line[scan] == "\\" {
+                    let next = line.index(after: scan)
+                    scan = next < line.endIndex ? line.index(after: next) : next
+                    continue
+                }
+                if line[scan] == ">" {
+                    foundClose = true
+                    break
+                }
+                scan = line.index(after: scan)
+            }
+            guard foundClose else { return nil }
+            destination = String(line[destStart..<scan])
+            j = line.index(after: scan)
+        } else {
+            let destStart = j
+            var parenDepth = 0
+            while j < line.endIndex {
+                let ch = line[j]
+                if ch == "\\" {
+                    let next = line.index(after: j)
+                    j = next < line.endIndex ? line.index(after: next) : next
+                    continue
+                }
+                if ch == "(" {
+                    parenDepth += 1
+                } else if ch == ")" {
+                    if parenDepth == 0 { break }
+                    parenDepth -= 1
+                } else if ch == " " || ch == "\t" {
+                    break
+                }
+                j = line.index(after: j)
+            }
+            destination = String(line[destStart..<j])
+        }
+
+        while j < line.endIndex, line[j] == " " || line[j] == "\t" {
+            j = line.index(after: j)
+        }
+
+        if j < line.endIndex, line[j] == "\"" || line[j] == "'" || line[j] == "(" {
+            let closing: Character = line[j] == "(" ? ")" : line[j]
+            j = line.index(after: j)
+            var closedTitle = false
+            while j < line.endIndex {
+                if line[j] == "\\" {
+                    let next = line.index(after: j)
+                    j = next < line.endIndex ? line.index(after: next) : next
+                    continue
+                }
+                if line[j] == closing {
+                    closedTitle = true
+                    j = line.index(after: j)
+                    break
+                }
+                j = line.index(after: j)
+            }
+            guard closedTitle else { return nil }
+            while j < line.endIndex, line[j] == " " || line[j] == "\t" {
+                j = line.index(after: j)
+            }
+        }
+
+        guard j < line.endIndex, line[j] == ")" else { return nil }
+        let label = String(line[line.index(after: start)..<labelEnd])
+        return (label, destination, line.index(after: j))
+    }
+
+    private static func plainLinkLabel(_ label: String) -> String? {
+        let parsed = ChatInlineText.parsed(label)
+        guard !parsed.runs.contains(where: { $0.imageURL != nil }) else { return nil }
+        return String(parsed.characters)
     }
 }

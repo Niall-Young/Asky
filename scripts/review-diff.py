@@ -92,6 +92,7 @@ HOTSPOT_RULES: tuple[HotspotRule, ...] = (
         patterns=(
             r'^App/Sources/ComposerTextEditor\.swift$',
             r'^App/Sources/AgentView\.swift$',
+            r'^App/Sources/Agent/.*\.swift$',
             r'^App/Sources/ComposerCardViews\.swift$',
             r'^App/Sources/ChatMarkdownView\.swift$',
             r'^App/Sources/ChatTextSelection\.swift$',
