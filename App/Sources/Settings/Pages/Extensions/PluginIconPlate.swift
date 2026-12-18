@@ -20,6 +20,5 @@ struct PluginIconPlate: View {
             .resizable()
             .interpolation(.high)
             .scaledToFit()
-            .padding(4)
     }
 }

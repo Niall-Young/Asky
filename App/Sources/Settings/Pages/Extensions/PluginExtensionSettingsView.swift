@@ -269,24 +269,26 @@ struct PluginExtensionSettingsView: View {
         let summary = entry.summary
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 10) {
-                pluginIcon(repository: source, systemPlugin: installed?.systemPlugin)
-                VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                    HStack(spacing: 6) {
-                        Text(entry.title).fontWeight(.medium).lineLimit(1).help(entry.title)
-                        if installed?.isOfficial ?? true {
-                            SettingsStatusBadge(title: label("官方"))
-                        } else if installed?.isLocal == true {
-                            SettingsStatusBadge(title: pluginLabel("本地"))
+                HStack(spacing: 10) {
+                    pluginIcon(repository: source, systemPlugin: installed?.systemPlugin)
+                    VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
+                        HStack(spacing: 6) {
+                            Text(entry.title).fontWeight(.medium).lineLimit(1).help(entry.title)
+                            if installed?.isOfficial ?? true {
+                                SettingsStatusBadge(title: label("官方"))
+                            } else if installed?.isLocal == true {
+                                SettingsStatusBadge(title: pluginLabel("本地"))
+                            }
                         }
+                        Text(version)
+                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                            .foregroundStyle(ThemeColor.kTextSubtlest)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(version)
                     }
-                    Text(version)
-                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .help(version)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
                 if let installed {
                     enableSwitch(installed)
                 }
@@ -504,7 +506,7 @@ struct PluginExtensionSettingsView: View {
                 Image("Plugin").renderingMode(.original).resizable().scaledToFit()
             }
         }
-        .frame(width: 44, height: 44)
+        .frame(width: 28, height: 28)
         .accessibilityHidden(true)
     }
     private func reload() async {
