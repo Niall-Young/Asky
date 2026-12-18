@@ -12,7 +12,6 @@ struct SettingsChoice<Value: Hashable>: View {
     }
     private let destination: Destination
     private var triggerLabel: AnyView?
-    private var openRequest = 0
     private var preferUpward = false
     private var onOpenChanged: ((Bool) -> Void)?
     let options: [(Value, String)]
@@ -21,7 +20,7 @@ struct SettingsChoice<Value: Hashable>: View {
     private var menuRows: MenuRowMetrics = .settings
     var searchPlaceholder: String = NSLocalizedString("搜索…", comment: "")
     var searchKeywords: [Value: String] = [:]
-    @State private var anchorBox = SettingsChoiceAnchorBox()
+    @State private var anchorBox: SettingsChoiceAnchorBox
     @State private var activeSessionID: UUID?
     @State private var isPresenting = false
     @Environment(\.isEnabled) private var enabled
@@ -39,20 +38,22 @@ struct SettingsChoice<Value: Hashable>: View {
         self.searchable = searchable
         self.searchPlaceholder = searchPlaceholder
         self.searchKeywords = searchKeywords
+        _anchorBox = State(initialValue: SettingsChoiceAnchorBox())
     }
 
     // Insertion actions return to a fixed title and never mark an option as selected.
     init(actionTitle: String, options: [(Value, String)], searchPlaceholder: String,
-         searchKeywords: [Value: String], triggerLabel: AnyView? = nil, openRequest: Int = 0,
+         searchKeywords: [Value: String], triggerLabel: AnyView? = nil,
+         anchorBox: SettingsChoiceAnchorBox? = nil,
          preferUpward: Bool = false, onSelect: @escaping (Value) -> Void, onDismiss: @escaping () -> Void) {
         destination = .action(title: actionTitle, perform: onSelect, onDismiss: onDismiss)
         self.triggerLabel = triggerLabel
-        self.openRequest = openRequest
         self.preferUpward = preferUpward
         self.options = options
         self.searchable = true
         self.searchPlaceholder = searchPlaceholder
         self.searchKeywords = searchKeywords
+        _anchorBox = State(initialValue: anchorBox ?? SettingsChoiceAnchorBox())
     }
 
     private var actionTitle: String? {
@@ -102,9 +103,6 @@ struct SettingsChoice<Value: Hashable>: View {
         )
         .accessibilityValue(selectedTitle)
         .accessibilityIdentifier("settings-choice-trigger")
-        .onChange(of: openRequest) { _, _ in
-            if !isPresenting { openMenu() }
-        }
         .onDisappear {
             if let activeSessionID {
                 SettingsChoicePresenter.shared.dismiss(sessionID: activeSessionID, animated: false)

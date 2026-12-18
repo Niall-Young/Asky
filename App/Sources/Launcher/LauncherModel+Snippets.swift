@@ -227,7 +227,7 @@ extension LauncherModel {
 
     func deliver(_ rendered: SnippetRenderResult, to target: ClipboardPasteTarget, copy: Bool) {
         if copy {
-            _ = ClipboardAccess.copyText(rendered.text)
+            _ = SnippetPasteAction.copy(rendered)
             onHide()
             showToast(L10n.text("已复制片段", table: .launcher), kind: .success)
             return
@@ -238,12 +238,12 @@ extension LauncherModel {
             onHide()
             Task { @MainActor in
                 if await SnippetPasteAction.paste(rendered, into: target) != .posted {
-                    _ = ClipboardAccess.copyText(rendered.text)
+                    _ = SnippetPasteAction.copy(rendered)
                     WindowRoomHUD.shared.show(L10n.text("已复制片段", table: .launcher), kind: .warning)
                 }
             }
         } else {
-            _ = ClipboardAccess.copyText(rendered.text)
+            _ = SnippetPasteAction.copy(rendered)
             let requiresPermission = prepared == .accessibilityRequired
             onHide()
             showToast(L10n.text(requiresPermission ? "需要辅助功能权限，已复制片段" : "已复制片段", table: .launcher),

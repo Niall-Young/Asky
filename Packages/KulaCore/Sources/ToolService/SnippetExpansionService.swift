@@ -18,8 +18,20 @@ public enum SnippetPasteAction {
     @discardableResult
     public static func copyOnly(_ snippet: Snippet, allSnippets: [Snippet], formats: [String: String]) -> String {
         let rendered = render(snippet, allSnippets: allSnippets, formats: formats)
-        _ = ClipboardAccess.copyText(rendered.text)
+        _ = copy(rendered)
         return rendered.text
+    }
+
+    @discardableResult
+    public static func copy(_ rendered: SnippetRenderResult, to pasteboard: NSPasteboard = .general) -> Bool {
+        let payload = ClipboardAccess.richTextPayload(for: rendered)
+        return ClipboardAccess.copyText(rendered.text, rtf: payload?.rtf, html: payload?.html, to: pasteboard)
+    }
+
+    @discardableResult
+    public static func copyTransient(_ rendered: SnippetRenderResult, to pasteboard: NSPasteboard = .general) -> Bool {
+        let payload = ClipboardAccess.richTextPayload(for: rendered)
+        return ClipboardAccess.copyTransient(rendered.text, rtf: payload?.rtf, html: payload?.html, to: pasteboard)
     }
 
     /// Pastes a rendered snippet into `target` without polluting Asky's clipboard history,
@@ -35,7 +47,7 @@ public enum SnippetPasteAction {
 
     public static func paste(_ rendered: SnippetRenderResult, into target: ClipboardPasteTarget) async -> ClipboardPasteTarget.Result {
         let snapshot = ClipboardAccess.capturePasteboardSnapshot()
-        guard ClipboardAccess.copyTransient(rendered.text) else {
+        guard copyTransient(rendered) else {
             return .unavailable
         }
         let transientChangeCount = NSPasteboard.general.changeCount
@@ -337,7 +349,7 @@ public final class SnippetExpansionService {
         isExpanding = true
         defer { isExpanding = false; buffer.clear() }
         let snapshot = ClipboardAccess.capturePasteboardSnapshot()
-        guard ClipboardAccess.copyTransient(rendered.text) else { return }
+        guard SnippetPasteAction.copyTransient(rendered) else { return }
         let change = NSPasteboard.general.changeCount
         defer {
             if NSPasteboard.general.changeCount == change {

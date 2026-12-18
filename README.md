@@ -43,7 +43,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 
 #### 内置工具
 
-- **[文本片段](docs/snippets.md)**：双栏编辑、分类搜索与动态占位符，支持全局关键词展开
+- **[文本片段](docs/snippets.md)**：双栏富文本编辑、分类搜索与动态占位符，支持全局关键词展开
 - **窗口管理**：分屏、快捷键预设与多窗口场景
 - **系统动作**：控制音量、外观与媒体播放，可单独配置快捷键与确认选项
 - **屏幕取色**：按所选格式复制色值，保留最近 200 种颜色
@@ -219,7 +219,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search, clipboard
 
 #### Built-in tools
 
-- **[Snippets](docs/snippets.md)**: two-column editor, category search, and dynamic placeholders, with global keyword expansion
+- **[Snippets](docs/snippets.md)**: two-column rich-text editor, category search, and dynamic placeholders, with global keyword expansion
 - **Window Management**: tiling, shortcut presets, and multi-window scenes
 - **System Actions**: control volume, appearance, and media playback, each with its own shortcut and confirmation options
 - **Pick Screen Color**: copy colors in your preferred format and keep the last 200 distinct colors

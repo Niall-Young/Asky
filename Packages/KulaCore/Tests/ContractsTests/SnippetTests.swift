@@ -251,9 +251,32 @@ struct SnippetTests {
         var legacy = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as? [String: Any])
         legacy["pinned"] = true
         let decoded = try JSONDecoder().decode(Snippet.self, from: JSONSerialization.data(withJSONObject: legacy))
-        #expect(decoded == old)
+        #expect(decoded == old && decoded.textStyles == nil)
         let recent = Snippet(name: "Recent", content: "正文")
         #expect(SnippetSearch.search("", in: [decoded, recent]).first?.snippet == recent)
         #expect(SnippetSearch.search("正文", in: [decoded, recent]).first?.snippet == recent)
+    }
+
+    @Test func rendersRichTextStylesThroughPlaceholders() {
+        let bold = SnippetTextStyle(bold: true)
+        let linked = SnippetTextStyle(underline: true, link: "https://example.com")
+        let stamped = SnippetTextStyle(italic: true, strikethrough: true)
+        let snippet = Snippet(
+            name: "Rich",
+            content: "Hi {date} there",
+            textStyles: [
+                SnippetTextStyleRun(location: 0, length: 3, style: bold),
+                SnippetTextStyleRun(location: 3, length: 6, style: linked),
+                SnippetTextStyleRun(location: 10, length: 5, style: stamped)
+            ]
+        )
+        let result = SnippetRenderer.render(snippet, context: Self.fixedContext())
+        #expect(result.text == "Hi 2026-04-15 there")
+        #expect(result.styleRuns == [
+            SnippetTextStyleRun(location: 0, length: 3, style: bold),
+            SnippetTextStyleRun(location: 3, length: 10, style: linked),
+            SnippetTextStyleRun(location: 14, length: 5, style: stamped)
+        ])
+        #expect(SnippetRenderer.render(template: "Hi {date}", context: Self.fixedContext()).styleRuns == nil)
     }
 }

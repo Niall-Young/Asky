@@ -13,7 +13,6 @@
 "可选，例如 ;sig 或 //date" = "Opcional, ex.: ;sig ou //date";
 "启用此片段" = "Ativar este snippet";
 "片段内容" = "Conteúdo do snippet";
-"展开预览" = "Prévia expandida";
 "请输入片段名称" = "Digite um nome para o snippet";
 "请输入片段内容" = "Digite o conteúdo do snippet";
 "暂无文本片段" = "Nenhum snippet ainda";
@@ -44,3 +43,10 @@
 "选中文字 JSON 转义" = "Escapar seleção como JSON";
 "搜索占位符或片段…" = "Buscar marcadores ou trechos";
 "分类" = "Categoria";
+"加粗" = "Negrito";
+"斜体" = "Itálico";
+"下划线" = "Sublinhado";
+"删除线" = "Tachado";
+"插入链接" = "Inserir link";
+"清除格式" = "Limpar formatação";
+"输入链接地址" = "Digite o endereço do link";

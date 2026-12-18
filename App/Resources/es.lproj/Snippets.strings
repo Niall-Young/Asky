@@ -13,7 +13,6 @@
 "可选，例如 ;sig 或 //date" = "Opcional, p. ej. ;sig o //date";
 "启用此片段" = "Activar este fragmento";
 "片段内容" = "Contenido del fragmento";
-"展开预览" = "Vista previa expandida";
 "请输入片段名称" = "Introduce un nombre para el fragmento";
 "请输入片段内容" = "Introduce el contenido del fragmento";
 "暂无文本片段" = "Aún no hay fragmentos";
@@ -44,3 +43,10 @@
 "选中文字 JSON 转义" = "Escapar selección como JSON";
 "搜索占位符或片段…" = "Buscar marcadores o fragmentos";
 "分类" = "Categoría";
+"加粗" = "Negrita";
+"斜体" = "Cursiva";
+"下划线" = "Subrayado";
+"删除线" = "Tachado";
+"插入链接" = "Insertar enlace";
+"清除格式" = "Borrar formato";
+"输入链接地址" = "Introduce la dirección del enlace";

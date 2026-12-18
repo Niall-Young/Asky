@@ -1,4 +1,5 @@
 import AppKit
+import Contracts
 import SwiftUI
 import Theme
 import ToolService
@@ -33,6 +34,7 @@ struct PluginFields: View {
     @Binding var focused: String?
     let binding: (Field) -> Binding<String>
     var tokens: [Token] = []
+    var richTextStyles: Binding<[SnippetTextStyleRun]?>? = nil
     var attachEditor: (NSTextView) -> Void = { _ in }
     var submit: () -> Void
     @FocusState private var focus: String?
@@ -140,6 +142,7 @@ struct PluginFields: View {
                 get: { focused == field.id }, set: { if $0 { focused = field.id } }
             ), tokens: field.id == "content" && !tokens.isEmpty ? tokens :
                 (field.tokens ?? []).map { Token(text: $0, title: $0, keywords: $0) },
+                styleRuns: field.id == "content" ? richTextStyles : nil,
                 attach: field.id == "content" ? attachEditor : { _ in })
         case "toggle":
             let toggle = Toggle(field.label, isOn: Binding(get: { value.wrappedValue == "true" },
@@ -246,45 +249,119 @@ private struct PluginTextEditor: View {
     @Binding var text: String
     @Binding var focused: Bool
     let tokens: [PluginFields.Token]
+    var styleRuns: Binding<[SnippetTextStyleRun]?>? = nil
     let attach: (NSTextView) -> Void
     @State private var editor: NSTextView?
-    @State private var tokenMenuRequest = 0
+    @State private var tokenAnchor = SettingsChoiceAnchorBox()
+    @State private var formatting = SnippetTextStyle()
+    @Environment(\.colorScheme) private var scheme
 
     private var tokenMenuTitle: String { L10n.text("插入占位符", table: .snippets) }
 
+    private var tokenButton: some View {
+        SettingsChoice(actionTitle: tokenMenuTitle,
+            options: tokens.map { ($0.text, $0.title) },
+            searchPlaceholder: L10n.text("搜索占位符或片段…", table: .snippets),
+            searchKeywords: Dictionary(tokens.map { ($0.text, $0.keywords) }, uniquingKeysWith: { a, _ in a }),
+            triggerLabel: AnyView(
+                Image(mingCute: "text.token", size: 16)
+                    .foregroundStyle(ThemeColor.kIconSubtle)
+                    .frame(width: 28, height: 28)
+            ),
+            anchorBox: tokenAnchor,
+            preferUpward: true,
+            onSelect: { token in
+                guard let editor else { return }
+                focused = true
+                editor.insertText(token, replacementRange: editor.selectedRange())
+            },
+            onDismiss: {
+                if focused, let editor, let window = editor.window, window.isKeyWindow {
+                    window.makeFirstResponder(editor)
+                }
+            })
+            .launcherEditorToolbarTooltip(title: tokenMenuTitle, shortcut: LauncherTokenMenu.shortcut.label, alignment: .topTrailing)
+            .accessibilityLabel(tokenMenuTitle)
+    }
+
+    private var formattingControls: some View {
+        HStack(spacing: 3) {
+            formatButton(.bold, active: formatting.bold) {
+                Text("B").font(.system(size: 15, weight: .bold))
+            }
+            formatButton(.italic, active: formatting.italic) {
+                Text("I").font(.system(size: 15, weight: .semibold, design: .serif)).italic()
+            }
+            formatButton(.underline, active: formatting.underline) {
+                Text("U").font(.system(size: 15, weight: .medium)).underline()
+            }
+            formatButton(.strikethrough, active: formatting.strikethrough) {
+                Text("S").font(.system(size: 15, weight: .medium)).strikethrough()
+            }
+            formatButton(.link, active: formatting.link != nil) {
+                Image(mingCute: "link", size: 16)
+            }
+            Rectangle()
+                .fill(ThemeColor.kBorder)
+                .frame(width: 1, height: 18)
+                .padding(.horizontal, 4)
+                .accessibilityHidden(true)
+            formatButton(.clear, active: false) {
+                Image(mingCute: "format.clear", size: 16)
+            }
+        }
+    }
+
+    private func formatButton<Label: View>(
+        _ action: SnippetFormatAction,
+        active: Bool,
+        @ViewBuilder label: @escaping () -> Label
+    ) -> some View {
+        LauncherEditorToolbarButton(
+            title: action.title,
+            shortcut: action.shortcut.label,
+            isActive: active,
+            action: { performFormat(action) },
+            label: label
+        )
+    }
+
+    private func performFormat(_ action: SnippetFormatAction) {
+        guard let editor else { return }
+        if let window = editor.window, window.firstResponder !== editor {
+            window.makeFirstResponder(editor)
+        }
+        RichTextFormatting.perform(action, in: editor, scheme: scheme)
+        formatting = RichTextFormatting.style(in: editor)
+    }
+
     private var toolbar: AnyView? {
+        if styleRuns != nil {
+            return AnyView(
+                HStack(spacing: 0) {
+                    formattingControls
+                    Spacer(minLength: 8)
+                    if !tokens.isEmpty { tokenButton }
+                }
+            )
+        }
         guard !tokens.isEmpty else { return nil }
         return AnyView(
-            SettingsChoice(actionTitle: tokenMenuTitle,
-                options: tokens.map { ($0.text, $0.title) },
-                searchPlaceholder: L10n.text("搜索占位符或片段…", table: .snippets),
-                searchKeywords: Dictionary(tokens.map { ($0.text, $0.keywords) }, uniquingKeysWith: { a, _ in a }),
-                triggerLabel: AnyView(
-                    Image(mingCute: "text.token", size: 16)
-                        .foregroundStyle(ThemeColor.kIconSubtle)
-                        .frame(width: 28, height: 28)
-                ),
-                openRequest: tokenMenuRequest,
-                preferUpward: true,
-                onSelect: { token in
-                    guard let editor else { return }
-                    focused = true
-                    editor.insertText(token, replacementRange: editor.selectedRange())
-                },
-                onDismiss: {
-                    if focused, let editor, let window = editor.window, window.isKeyWindow {
-                        window.makeFirstResponder(editor)
-                    }
-                })
-                .help(LauncherTokenMenu.helpText(for: tokenMenuTitle))
-                .accessibilityLabel(tokenMenuTitle)
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                tokenButton
+            }
         )
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(label)
-            LauncherMultilineEditor(text: $text, isFocused: $focused, label: label, toolbar: toolbar) { view in
+            LauncherMultilineEditor(
+                text: $text, isFocused: $focused, label: label, toolbar: toolbar,
+                richText: styleRuns != nil, styleRuns: styleRuns,
+                onStyleStateChange: { formatting = $0 }
+            ) { view in
                 editor = view
                 attach(view)
             }
@@ -292,7 +369,7 @@ private struct PluginTextEditor: View {
         .onReceive(NotificationCenter.default.publisher(for: LauncherTokenMenu.openNotification)) { _ in
             guard !tokens.isEmpty,
                   focused || (editor.map { $0.window?.firstResponder === $0 } ?? false) else { return }
-            tokenMenuRequest += 1
+            tokenAnchor.view?.openMenu()
         }
     }
 }

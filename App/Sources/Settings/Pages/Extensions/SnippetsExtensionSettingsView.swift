@@ -32,9 +32,6 @@ struct SnippetsExtensionSettingsView: View {
             SettingsForm {
                 Section {
                     Toggle(L10n.text("启用文本片段"), isOn: $app.preferences.snippetsEnabled)
-                    Toggle(L10n.text("展开预览", table: .snippets), isOn: $app.preferences.snippetPreviewEnabled)
-                        .disabled(!enabled)
-                        .settingsHighlightTarget("snippet-preference-show_preview", router: app.settingsRouter)
                 }
                 if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Section(L10n.text("指令与快捷键")) {
@@ -185,9 +182,6 @@ struct SnippetsExtensionDescriptor: SettingsExtensionDescriptor {
                 destination: .extensionModule(.snippets, highlightID: "snippets-auto-expand")
             ),
         ]
-        let previewID = "snippet-preference-show_preview"
-        items.append(SettingsSearchItem(id: previewID, title: L10n.text("展开预览", table: .snippets), breadcrumb: crumb,
-            iconAsset: iconAsset, keywords: ["展开预览"], destination: .extensionModule(.snippets, highlightID: previewID)))
         for snippet in app.snippets {
             items.append(SettingsSearchItem(
                 id: "snippet-\(snippet.id)",

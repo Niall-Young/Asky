@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import Contracts
 import SwiftUI
 import Theme
 
@@ -36,10 +37,17 @@ enum LauncherForm {
             return true
         }
         if case .snippet(let form) = self, !form.isPrompt,
-           form.focusOrder.indices.contains(form.focusIndex), form.focusOrder[form.focusIndex] == "content",
-           LauncherTokenMenu.shortcut.matches(event) {
-            if !event.isARepeat { LauncherTokenMenu.requestOpen() }
-            return true
+           form.focusOrder.indices.contains(form.focusIndex), form.focusOrder[form.focusIndex] == "content" {
+            if LauncherTokenMenu.shortcut.matches(event) {
+                if !event.isARepeat { LauncherTokenMenu.requestOpen() }
+                return true
+            }
+            if let action = SnippetFormatAction.action(for: event), let editor = form.editor {
+                if !event.isARepeat {
+                    RichTextFormatting.perform(action, in: editor, scheme: RichTextFormatting.colorScheme(for: editor))
+                }
+                return true
+            }
         }
         switch Int(event.keyCode) {
         case kVK_Escape:
@@ -177,6 +185,9 @@ struct LauncherMultilineEditor: View {
     @Binding var isFocused: Bool
     let label: String
     var toolbar: AnyView? = nil
+    var richText = false
+    var styleRuns: Binding<[SnippetTextStyleRun]?>? = nil
+    var onStyleStateChange: ((SnippetTextStyle) -> Void)? = nil
     var onAttach: ((NSTextView) -> Void)?
     @Environment(\.colorScheme) private var scheme
 
@@ -184,17 +195,18 @@ struct LauncherMultilineEditor: View {
         VStack(spacing: 0) {
             SettingsMultilineTextEditor(
                 text: $text, isFocused: $isFocused, accessibilityLabel: label,
-                scrollsContent: true, minHeight: 0, textInsets: NSSize(width: 8, height: 8),
+                scrollsContent: true, richText: richText, styleRuns: styleRuns,
+                onStyleStateChange: onStyleStateChange,
+                minHeight: 0, textInsets: NSSize(width: 8, height: 8),
                 onAttach: onAttach
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             if let toolbar {
-                HStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    toolbar
-                }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 8)
+                toolbar
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
+                    .zIndex(2)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 100, maxHeight: .infinity)

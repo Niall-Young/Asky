@@ -159,6 +159,10 @@ struct SnippetFormView: View {
             }, set: { id in
                 if let id, let index = order.firstIndex(of: id) { form.focusIndex = index }
             }), binding: form.binding, tokens: form.isPrompt ? [] : insertionTokens,
+                         richTextStyles: form.isPrompt ? nil : Binding(
+                            get: { form.draft.textStyles },
+                            set: { form.draft.textStyles = $0 }
+                         ),
                          attachEditor: { form.editor = $0 }, submit: { form.submit(model) })
                 .onChange(of: order, initial: true) { _, ids in
                     if !ids.isEmpty { form.focusOrder = ids }
@@ -176,12 +180,7 @@ struct SnippetFormView: View {
                 Field($0.name, $0.options.isEmpty ? "text" : "choices", $0.name, options: $0.options)
             }
         }
-        var body = [Field("content", "editor", L10n.text("片段内容", table: .snippets))]
-        if model.app.preferences.snippetPreviewEnabled {
-            var field = Field("preview", "preview", L10n.text("展开预览", table: .snippets))
-            if form.original != nil && !form.draft.content.isEmpty { field.text = preview }
-            body.append(field)
-        }
+        let body = [Field("content", "editor", L10n.text("片段内容", table: .snippets))]
         return [Field("layout", "columns", "", children: [
             Field("body", "group", "", children: body),
             Field("properties", "group", "", children: [
@@ -191,12 +190,6 @@ struct SnippetFormView: View {
                 Field("enabled", "toggle", L10n.text("启用此片段", table: .snippets))
             ])
         ])]
-    }
-
-    private var preview: String {
-        let library = librarySnapshot
-        let context = model.app.snippetContext(form.draft, library: library, target: model.snippetPasteTarget)
-        return SnippetRenderer.render(form.draft, allSnippets: library, context: context).text
     }
 
     private var insertionTokens: [PluginFields.Token] {

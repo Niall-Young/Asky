@@ -240,6 +240,16 @@ private enum SnippetLauncherRegression {
         form.draft.keyword = ";sig"
         try await Task.sleep(for: .milliseconds(300))
         form.insert("谢谢，\n林然")
+        guard let richEditor = form.editor else { preconditionFailure("Missing rich editor") }
+        precondition(richEditor.isRichText)
+        richEditor.setSelectedRange(NSRange(location: 0, length: 2))
+        press(kVK_ANSI_B)
+        precondition(form.draft.textStyles?.contains {
+            $0.style.bold && $0.location == 0 && $0.length == 2
+        } == true, "⌘B must bold the selected snippet text")
+        press(kVK_ANSI_B)
+        precondition((form.draft.textStyles ?? []).isEmpty, "⌘B must toggle bold off")
+        press(kVK_ANSI_B)
         press(kVK_Return)
         precondition(model.snippetForm == nil && model.selectedSnippet?.content == "谢谢，\n林然")
         for name in ["项目进度", "今日日期", "常用地址", "设计交付"] {

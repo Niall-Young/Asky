@@ -1,5 +1,57 @@
 import Foundation
 
+/// Inline styling for a rich-text snippet run.
+public struct SnippetTextStyle: Codable, Equatable, Hashable, Sendable {
+    public var bold: Bool
+    public var italic: Bool
+    public var underline: Bool
+    public var strikethrough: Bool
+    public var link: String?
+
+    public init(
+        bold: Bool = false,
+        italic: Bool = false,
+        underline: Bool = false,
+        strikethrough: Bool = false,
+        link: String? = nil
+    ) {
+        self.bold = bold
+        self.italic = italic
+        self.underline = underline
+        self.strikethrough = strikethrough
+        self.link = link
+    }
+
+    public var isEmpty: Bool {
+        !bold && !italic && !underline && !strikethrough && (link?.isEmpty ?? true)
+    }
+
+    /// Combines an outer (e.g. nested snippet reference) style with a run's own style.
+    public func merged(with base: SnippetTextStyle?) -> SnippetTextStyle {
+        guard let base else { return self }
+        return SnippetTextStyle(
+            bold: bold || base.bold,
+            italic: italic || base.italic,
+            underline: underline || base.underline,
+            strikethrough: strikethrough || base.strikethrough,
+            link: link ?? base.link
+        )
+    }
+}
+
+/// A UTF-16 range in a snippet template or rendered output with its inline style.
+public struct SnippetTextStyleRun: Codable, Equatable, Hashable, Sendable {
+    public var location: Int
+    public var length: Int
+    public var style: SnippetTextStyle
+
+    public init(location: Int, length: Int, style: SnippetTextStyle) {
+        self.location = location
+        self.length = length
+        self.style = style
+    }
+}
+
 /// A reusable text template with an optional expansion keyword and dynamic placeholders.
 public struct Snippet: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var id: String
@@ -11,6 +63,8 @@ public struct Snippet: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var updatedAt: Date
     /// Optional user fields declared by the installed layout. Older records have no extra fields.
     public var attributes: [String: String]?
+    /// Optional inline rich-text styles for `content`. Ranges use UTF-16 offsets.
+    public var textStyles: [SnippetTextStyleRun]?
 
     public init(
         id: String = UUID().uuidString,
@@ -19,7 +73,8 @@ public struct Snippet: Codable, Equatable, Hashable, Identifiable, Sendable {
         keyword: String = "",
         enabled: Bool = true,
         createdAt: Date = Date(),
-        updatedAt: Date = Date()
+        updatedAt: Date = Date(),
+        textStyles: [SnippetTextStyleRun]? = nil
     ) {
         self.id = id
         self.name = name
@@ -28,6 +83,7 @@ public struct Snippet: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.enabled = enabled
         self.createdAt = createdAt
         self.updatedAt = updatedAt
+        self.textStyles = textStyles
     }
 
     public var normalizedKeyword: String {
@@ -97,6 +153,8 @@ public struct SnippetRenderResult: Equatable, Sendable {
     public let truncatedCycle: Bool
     /// True if output was bounded by `SnippetRenderer.maxOutputLength`.
     public let truncatedLength: Bool
+    /// Inline rich-text styles mapped onto `text`; nil for plain snippets.
+    public var styleRuns: [SnippetTextStyleRun]?
 
     public init(
         text: String,
@@ -104,7 +162,8 @@ public struct SnippetRenderResult: Equatable, Sendable {
         cursorUTF16Offset: Int? = nil,
         trailingUTF16Count: Int? = nil,
         truncatedCycle: Bool = false,
-        truncatedLength: Bool = false
+        truncatedLength: Bool = false,
+        styleRuns: [SnippetTextStyleRun]? = nil
     ) {
         self.text = text
         self.cursorStepsFromEnd = cursorStepsFromEnd
@@ -112,6 +171,7 @@ public struct SnippetRenderResult: Equatable, Sendable {
         self.trailingUTF16Count = trailingUTF16Count
         self.truncatedCycle = truncatedCycle
         self.truncatedLength = truncatedLength
+        self.styleRuns = styleRuns
     }
 }
 
@@ -129,7 +189,8 @@ public enum SnippetRenderer {
             template: snippet.content,
             allSnippets: allSnippets,
             context: context,
-            initialVisitedIDs: [snippet.id]
+            initialVisitedIDs: [snippet.id],
+            styles: snippet.textStyles
         )
     }
 
@@ -137,13 +198,14 @@ public enum SnippetRenderer {
         template: String,
         allSnippets: [Snippet] = [],
         context: SnippetRenderContext = SnippetRenderContext(),
-        initialVisitedIDs: Set<String> = []
+        initialVisitedIDs: Set<String> = [],
+        styles: [SnippetTextStyleRun]? = nil
     ) -> SnippetRenderResult {
         var state = RenderState(
             allSnippets: allSnippets,
             context: context
         )
-        state.expand(template, visitedIDs: initialVisitedIDs, depth: 0)
+        state.expand(template, visitedIDs: initialVisitedIDs, depth: 0, styles: styles, baseStyle: nil)
         let finalText = state.output
         let cursorStepsFromEnd: Int?
         let cursorUTF16Offset: Int?
@@ -167,7 +229,8 @@ public enum SnippetRenderer {
             cursorUTF16Offset: cursorUTF16Offset,
             trailingUTF16Count: trailingUTF16Count,
             truncatedCycle: state.truncatedCycle,
-            truncatedLength: state.truncatedLength
+            truncatedLength: state.truncatedLength,
+            styleRuns: state.styleRuns.isEmpty ? nil : state.styleRuns
         )
         result.missingArguments = state.missingArguments
         result.historyOffsets = state.historyOffsets
@@ -191,6 +254,7 @@ public enum SnippetRenderer {
         var readsSelection = false
         var cachedClipboard: String?
         var tokenBudget = 10_000
+        var styleRuns: [SnippetTextStyleRun] = []
 
         mutating func clipboard() -> String {
             if let cachedClipboard { return cachedClipboard }
@@ -199,41 +263,111 @@ public enum SnippetRenderer {
             return value
         }
 
-        mutating func appendLiteral(_ fragment: String) {
+        mutating func appendLiteral(_ fragment: String, style: SnippetTextStyle? = nil) {
             guard !fragment.isEmpty, !truncatedLength else { return }
             let remaining = SnippetRenderer.maxOutputLength - characterCount
             guard remaining > 0 else {
                 truncatedLength = true
                 return
             }
+            let appended: String
             let fragmentCount = fragment.count
             if fragmentCount <= remaining {
-                output.append(fragment)
+                appended = fragment
                 characterCount += fragmentCount
-                utf16Count += fragment.utf16.count
             } else {
-                let slice = String(fragment.prefix(remaining))
-                output.append(slice)
-                characterCount += remaining
-                utf16Count += slice.utf16.count
+                appended = String(fragment.prefix(remaining))
+                characterCount = SnippetRenderer.maxOutputLength
                 truncatedLength = true
+            }
+            let start = utf16Count
+            output.append(appended)
+            let length = appended.utf16.count
+            utf16Count += length
+            guard let style, !style.isEmpty, length > 0 else { return }
+            if let last = styleRuns.last, last.style == style, last.location + last.length == start {
+                styleRuns[styleRuns.count - 1].length += length
+            } else {
+                styleRuns.append(SnippetTextStyleRun(location: start, length: length, style: style))
             }
         }
 
-        mutating func expand(_ template: String, visitedIDs: Set<String>, depth: Int) {
+        private func styleAt(
+            _ offset: Int,
+            styles: [SnippetTextStyleRun]?,
+            base: SnippetTextStyle?
+        ) -> SnippetTextStyle? {
+            var result = base
+            if let styles {
+                for run in styles where offset >= run.location && offset < run.location + run.length && !run.style.isEmpty {
+                    result = result.map { run.style.merged(with: $0) } ?? run.style
+                    break
+                }
+            }
+            return result?.isEmpty == true ? nil : result
+        }
+
+        private mutating func appendStyledSlice(
+            _ fragment: String,
+            templateStart: Int,
+            styles: [SnippetTextStyleRun]?,
+            baseStyle: SnippetTextStyle?
+        ) {
+            guard !fragment.isEmpty else { return }
+            guard (styles?.contains { !$0.style.isEmpty } ?? false) || (baseStyle?.isEmpty == false) else {
+                appendLiteral(fragment)
+                return
+            }
+            let units = Array(fragment.utf16)
+            let end = templateStart + units.count
+            var boundaries = [templateStart, end]
+            if let styles {
+                for run in styles {
+                    let start = max(templateStart, min(end, run.location))
+                    let finish = max(templateStart, min(end, run.location + run.length))
+                    if start > templateStart && start < end { boundaries.append(start) }
+                    if finish > templateStart && finish < end { boundaries.append(finish) }
+                }
+            }
+            boundaries.sort()
+            var unique: [Int] = []
+            for boundary in boundaries where unique.last != boundary { unique.append(boundary) }
+            guard unique.count >= 2 else {
+                appendLiteral(fragment, style: styleAt(templateStart, styles: styles, base: baseStyle))
+                return
+            }
+            for index in 0..<(unique.count - 1) {
+                let start = unique[index]
+                let finish = unique[index + 1]
+                guard finish > start else { continue }
+                let localStart = start - templateStart
+                let piece = String(decoding: units[localStart..<(localStart + finish - start)], as: UTF16.self)
+                appendLiteral(piece, style: styleAt(start, styles: styles, base: baseStyle))
+            }
+        }
+
+        mutating func expand(
+            _ template: String,
+            visitedIDs: Set<String>,
+            depth: Int,
+            styles: [SnippetTextStyleRun]? = nil,
+            baseStyle: SnippetTextStyle? = nil
+        ) {
             var index = template.startIndex
             while index < template.endIndex, !truncatedLength {
+                let indexOffset = index.utf16Offset(in: template)
                 guard let open = template[index...].firstIndex(of: "{") else {
-                    appendLiteral(String(template[index...]))
+                    appendStyledSlice(String(template[index...]), templateStart: indexOffset, styles: styles, baseStyle: baseStyle)
                     return
                 }
+                let openOffset = open.utf16Offset(in: template)
                 if open > index {
-                    appendLiteral(String(template[index..<open]))
+                    appendStyledSlice(String(template[index..<open]), templateStart: indexOffset, styles: styles, baseStyle: baseStyle)
                     if truncatedLength { return }
                 }
                 let afterOpen = template.index(after: open)
                 guard afterOpen < template.endIndex else {
-                    appendLiteral("{")
+                    appendLiteral("{", style: styleAt(openOffset, styles: styles, base: baseStyle))
                     return
                 }
                 // Find the nearest closing brace without crossing another `{` or newline.
@@ -251,22 +385,28 @@ public enum SnippetRenderer {
                     scan = template.index(after: scan)
                 }
                 guard let close else {
-                    appendLiteral(String(template[open..<scan]))
+                    appendStyledSlice(String(template[open..<scan]), templateStart: openOffset, styles: styles, baseStyle: baseStyle)
                     index = scan
                     continue
                 }
                 guard tokenBudget > 0 else { truncatedLength = true; return }
                 tokenBudget -= 1
                 let token = String(template[afterOpen..<close])
-                if !resolveToken(token, visitedIDs: visitedIDs, depth: depth) {
-                    appendLiteral("{\(token)}")
+                let tokenStyle = styleAt(openOffset, styles: styles, base: baseStyle)
+                if !resolveToken(token, visitedIDs: visitedIDs, depth: depth, style: tokenStyle) {
+                    appendStyledSlice(String(template[open...close]), templateStart: openOffset, styles: styles, baseStyle: baseStyle)
                 }
                 index = template.index(after: close)
             }
         }
 
         /// Returns true if the token was a recognized placeholder and handled.
-        private mutating func resolveToken(_ rawToken: String, visitedIDs: Set<String>, depth: Int) -> Bool {
+        private mutating func resolveToken(
+            _ rawToken: String,
+            visitedIDs: Set<String>,
+            depth: Int,
+            style: SnippetTextStyle?
+        ) -> Bool {
             let trimmed = rawToken.trimmingCharacters(in: .whitespaces)
             guard !trimmed.isEmpty else { return false }
 
@@ -316,12 +456,18 @@ public enum SnippetRenderer {
                     truncatedCycle = true
                     return true
                 }
-                expand(referenced.content, visitedIDs: visitedIDs.union([referenced.id]), depth: depth + 1)
+                expand(
+                    referenced.content,
+                    visitedIDs: visitedIDs.union([referenced.id]),
+                    depth: depth + 1,
+                    styles: referenced.textStyles,
+                    baseStyle: style
+                )
                 return true
             default:
                 return false
             }
-            appendLiteral(token.transform(value))
+            appendLiteral(token.transform(value), style: style)
             return true
         }
 

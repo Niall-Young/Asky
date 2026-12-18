@@ -542,10 +542,7 @@ struct PluginUIRegression {
         let inputs = view.nodes.flatMap(\.inputs)
         guard let field = inputs.first(where: { $0.id == "extra.category" }) else { throw CocoaError(.coderReadCorrupt) }
         form.binding(field).wrappedValue = "Eng-42"
-        precondition(view.nodes.first?.children?.first?.children?.last?.text == "Asky")
-        app.preferences.snippetLayoutSettings["show_preview"] = "false"
-        precondition(view.nodes.first?.children?.first?.children?.count == 1)
-        app.preferences.snippetLayoutSettings["show_preview"] = "true"
+        precondition(view.nodes.first?.children?.first?.children?.map(\.id) == ["content"])
         for scheme in [ColorScheme.light, .dark] {
             let host = NSHostingView(rootView: view.frame(width: 760, height: 420)
                 .background(scheme == .light ? Color.white : Color(white: 0.13)).environment(\.colorScheme, scheme))
@@ -564,14 +561,50 @@ struct PluginUIRegression {
             host.cacheDisplay(in: host.bounds, to: bitmap)
             try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "build/record-\(scheme).png"))
         }
+        let formatHost = NSHostingView(rootView: view.frame(width: 760, height: 420)
+            .background(Color.white).environment(\.colorScheme, .light))
+        formatHost.frame = NSRect(x: 0, y: 0, width: 760, height: 420)
+        formatHost.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        guard let formattingEditor = form.editor, formattingEditor.isDescendant(of: formatHost) else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        precondition(formattingEditor.isRichText)
+        formattingEditor.setSelectedRange(NSRange(location: 0, length: 2))
+        RichTextFormatting.perform(.bold, in: formattingEditor, scheme: .light)
+        precondition(form.draft.textStyles?.contains {
+            $0.style.bold && $0.location == 0 && $0.length == 2
+        } == true, "Bold formatting must persist as a UTF-16 style run")
+        RichTextFormatting.perform(.underline, in: formattingEditor, scheme: .light)
+        precondition(form.draft.textStyles?.contains { $0.style.bold && $0.style.underline } == true)
+        RichTextFormatting.perform(.italic, in: formattingEditor, scheme: .light)
+        RichTextFormatting.perform(.strikethrough, in: formattingEditor, scheme: .light)
+        precondition(form.draft.textStyles?.contains {
+            $0.style.bold && $0.style.italic && $0.style.underline && $0.style.strikethrough
+        } == true)
+        formattingEditor.setSelectedRange(NSRange(location: 0, length: 4))
+        RichTextFormatting.perform(.clear, in: formattingEditor, scheme: .light)
+        precondition((form.draft.textStyles ?? []).isEmpty, "Clear formatting must drop every style run")
+        RichTextFormatting.perform(.bold, in: formattingEditor, scheme: .light)
+        formattingEditor.setSelectedRange(NSRange(location: 0, length: 2))
+        let linkEditor = NSTextView()
+        linkEditor.isRichText = true
+        linkEditor.string = "https://example.com"
+        linkEditor.textStorage?.setAttributes([.font: RichTextFormatting.baseFont], range: NSRange(location: 0, length: 19))
+        linkEditor.setSelectedRange(NSRange(location: 0, length: 19))
+        RichTextFormatting.perform(.link, in: linkEditor, scheme: .light)
+        precondition(RichTextFormatting.style(in: linkEditor).link == "https://example.com",
+                     "Link action must apply the selected URL")
+        precondition(RichTextFormatting.normalizedURL("example.com") == "https://example.com")
         form.submit(model)
         model.inputText = "Eng-42"
         try await wait(model, { model.selectedSnippet?.id == record.id })
-        guard let saved = app.snippets.first, saved.attributes?["extra.category"] == "Eng-42" else { throw CocoaError(.coderReadCorrupt) }
+        guard let saved = app.snippets.first, saved.attributes?["extra.category"] == "Eng-42",
+              saved.textStyles?.contains(where: { $0.style.bold }) == true else { throw CocoaError(.coderReadCorrupt) }
         precondition(SnippetBrowser(model: model).metadata(saved).contains { $0.value == "Eng-42" })
         precondition(SettingsSearchIndex.search("Eng-42", app: app).contains { $0.id == "snippet-" + record.id })
         let reopened = try AppModel(root: root)
         precondition(reopened.snippets.first == saved && reopened.preferences.snippetHotKeys[record.id]?.label == "⌘ A")
-        print("Built-in snippets preserved data, shortcut, category, preview and search")
+        print("Built-in snippets preserved data, shortcut, category, rich styles and search")
     }
 }
