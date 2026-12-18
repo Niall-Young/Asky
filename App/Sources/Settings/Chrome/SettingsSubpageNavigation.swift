@@ -167,6 +167,14 @@ enum SettingsPageLayout {
     static let topFadeHeight: CGFloat = 14
 }
 
+/// Tracks the module title inside the scrolling header so the pinned title bar can take over once it is covered.
+private struct SettingsModuleTitleBounds: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
 private struct SettingsScrollTopInsetKey: EnvironmentKey {
     static let defaultValue: CGFloat = 0
 }
@@ -234,6 +242,7 @@ struct SettingsModuleHeader: View {
                     .font(.system(size: 20, weight: .medium))
                     .foregroundStyle(ThemeColor.kText)
                     .accessibilityAddTraits(.isHeader)
+                    .anchorPreference(key: SettingsModuleTitleBounds.self, value: .bounds) { $0 }
                 Text(subtitle)
                     .font(.system(size: SettingsMetrics.rowTitleSize))
                     .foregroundStyle(ThemeColor.kTextSubtle)
@@ -255,6 +264,8 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
     private let search: SettingsPageSearch?
     @ViewBuilder var header: Header
     @ViewBuilder var content: Content
+    @State private var moduleTitleCovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(tab: SettingsTab, title: String? = nil, subtitle: String? = nil,
          search: SettingsPageSearch? = nil,
@@ -278,12 +289,23 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
             .environment(\.settingsModuleHeader, moduleHeader)
             .environment(\.settingsScrollTopInset, SettingsPageLayout.headerHeight)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlayPreferenceValue(SettingsModuleTitleBounds.self) { anchor in
+                GeometryReader { geometry in
+                    let covered = isModuleTitleCovered(anchor, in: geometry)
+                    Color.clear
+                        .onChange(of: covered, initial: true) { _, isCovered in
+                            moduleTitleCovered = isCovered
+                        }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
             .overlay(alignment: .top) {
                 SettingsTopEdgeFade()
             }
             .overlay(alignment: .top) {
                 HStack(spacing: 0) {
-                    header.frame(maxWidth: .infinity)
+                    headerSlot
                     if let search {
                         search
                         // The window owns the close button, 12 pt from the trailing edge.
@@ -294,6 +316,59 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
                 }
                 .frame(height: SettingsPageLayout.headerHeight)
             }
+    }
+
+    @ViewBuilder private var headerSlot: some View {
+        if let moduleHeader {
+            ZStack(alignment: .leading) {
+                header.frame(maxWidth: .infinity)
+                SettingsCompactModuleTitle(
+                    title: moduleHeader.title,
+                    visible: moduleTitleCovered,
+                    trailingPadding: search == nil ? 56 : 12,
+                    reduceMotion: reduceMotion
+                )
+            }
+        } else {
+            header.frame(maxWidth: .infinity)
+        }
+    }
+
+    private func isModuleTitleCovered(_ anchor: Anchor<CGRect>?, in geometry: GeometryProxy) -> Bool {
+        guard moduleHeader != nil, let anchor else { return false }
+        // The title is gone once it dissolves into the top fade band beneath the pinned bar.
+        return geometry[anchor].maxY <= SettingsPageLayout.headerHeight + SettingsPageLayout.topFadeHeight
+    }
+}
+
+/// Pinned title that takes over when the scrolling module header passes beneath the top bar.
+/// It rises from below the bar's bottom edge so the header text appears to scroll up into place.
+private struct SettingsCompactModuleTitle: View {
+    let title: String
+    let visible: Bool
+    let trailingPadding: CGFloat
+    let reduceMotion: Bool
+
+    var body: some View {
+        ZStack {
+            if visible {
+                Text(title)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(ThemeColor.kText)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, SettingsMetrics.contentHorizontalPadding)
+                    .padding(.trailing, trailingPadding)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("settings-compact-module-title")
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: SettingsPageLayout.headerHeight)
+        .clipped()
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: visible)
+        .allowsHitTesting(false)
     }
 }
 

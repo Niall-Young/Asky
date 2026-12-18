@@ -32,6 +32,7 @@ enum SettingsRegression {
         let commandRows = CommandLine.arguments.contains("--command-rows")
         let lazyCommands = CommandLine.arguments.contains("--lazy-command-sections")
         let offscreen = lazyCommands || commandRows || CommandLine.arguments.contains("--command-reset")
+            || CommandLine.arguments.contains("--module-title-collapse")
             || keywordFocus || dialogSurfaces || buttonStates || cardInsets
             || CommandLine.arguments.contains("--window-mode") || CommandLine.arguments.contains("--model-check-only")
             || CommandLine.arguments.contains("--architecture") || CommandLine.arguments.contains("--toast")
@@ -190,6 +191,12 @@ enum SettingsRegression {
                 if CommandLine.arguments.contains("--architecture") {
                     defer { try? FileManager.default.removeItem(at: root) }
                     try await assertSettingsArchitecture(model)
+                    exit(0)
+                }
+                if CommandLine.arguments.contains("--module-title-collapse") {
+                    defer { try? FileManager.default.removeItem(at: root) }
+                    try await assertModuleTitleCollapse(model)
+                    print("Settings module title collapse regression passed")
                     exit(0)
                 }
                 if CommandLine.arguments.contains("--subpage-stack") {
@@ -3760,6 +3767,86 @@ enum SettingsRegression {
         }.count == 1)
         let labels = Set(DataAndMCPSettingsView.sourceLabels.map { $0.0 })
         precondition(labels.isSuperset(of: DataAndMCPSettingsView.exposableSources))
+    }
+
+    private static func assertModuleTitleCollapse(_ model: AppModel) async throws {
+        model.settingsRouter.selectedTab = .windows
+        let window = SettingsWindow.make(app: model)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let content = window.contentView!
+
+        func detailView() -> NSView {
+            guard let split = window.contentViewController?.children.first as? NSSplitViewController,
+                  let detail = split.splitViewItems.dropFirst().first?.viewController.view else {
+                preconditionFailure("Missing detail pane")
+            }
+            return detail
+        }
+        func setScrollOffset(_ offset: CGFloat) {
+            let detail = detailView()
+            guard let scroll = findScrollView(in: detail), let document = scroll.documentView else {
+                preconditionFailure("Missing detail scroll view")
+            }
+            let maximum = max(0, document.bounds.height - scroll.contentView.bounds.height)
+            let clamped = min(max(0, offset), maximum)
+            let y = document.isFlipped ? clamped : maximum - clamped
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            content.layoutSubtreeIfNeeded()
+        }
+        func capture() -> NSBitmapImageRep {
+            content.layoutSubtreeIfNeeded()
+            guard let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds) else {
+                fatalError("capture failed")
+            }
+            content.cacheDisplay(in: content.bounds, to: bitmap)
+            return bitmap
+        }
+        /// Count pixels in the leading side of the pinned top bar that differ from the canvas background.
+        func titlePixels(in bitmap: NSBitmapImageRep) -> Int {
+            let scale = CGFloat(bitmap.pixelsWide) / content.bounds.width
+            let detailX = detailView().convert(detailView().bounds, to: content).minX
+            func rgb(_ x: CGFloat, _ y: CGFloat) -> (CGFloat, CGFloat, CGFloat) {
+                let color = bitmap.colorAt(x: Int((x * scale).rounded()), y: Int((y * scale).rounded()))!
+                    .usingColorSpace(.sRGB)!
+                return (color.redComponent, color.greenComponent, color.blueComponent)
+            }
+            let background = rgb(detailX + 320, 26)
+            var count = 0
+            for y in stride(from: CGFloat(10), through: 42, by: 1) {
+                for x in stride(from: detailX + 16, through: detailX + 270, by: 1) {
+                    let pixel = rgb(x, y)
+                    if abs(pixel.0 - background.0) + abs(pixel.1 - background.1) + abs(pixel.2 - background.2) > 0.25 {
+                        count += 1
+                    }
+                }
+            }
+            return count
+        }
+
+        for appearance in ["light", "dark"] {
+            model.preferences.appearance = appearance
+            window.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
+            try await Task.sleep(for: .milliseconds(400))
+            precondition(titlePixels(in: capture()) == 0,
+                         "Compact title must stay hidden while the module header is visible")
+            setScrollOffset(60)
+            try await Task.sleep(for: .milliseconds(350))
+            precondition(titlePixels(in: capture()) == 0,
+                         "Compact title must wait until the header title is covered")
+            setScrollOffset(220)
+            try await Task.sleep(for: .milliseconds(450))
+            let scrolled = capture()
+            precondition(titlePixels(in: scrolled) > 30,
+                         "Compact title must appear once the module header scrolls beneath the top bar")
+            try scrolled.representation(using: .png, properties: [:])!.write(
+                to: URL(filePath: "build/settings-compact-title-\(appearance).png"))
+            setScrollOffset(0)
+            try await Task.sleep(for: .milliseconds(450))
+            precondition(titlePixels(in: capture()) == 0,
+                         "Compact title must disappear when the module header scrolls back into view")
+        }
     }
 
     private static func assertModuleHeader(_ tab: SettingsTab) {
