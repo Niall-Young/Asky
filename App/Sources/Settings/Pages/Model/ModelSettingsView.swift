@@ -101,26 +101,14 @@ struct ModelSettingsView: View {
                 }
 
                 if let active = catalog.activeProfile {
-                    let checkingActive = checks[active.id] != nil
-                    let capabilities = active.configuration.capabilities
                     Section(NSLocalizedString("模型能力", comment: "")) {
-                        LabeledContent(NSLocalizedString("文本", comment: ""), value: modelCapabilityLabel(capabilities.text, checkFailed: activeCheckFailed))
-                        LabeledContent(NSLocalizedString("工具调用", comment: ""), value: modelCapabilityLabel(capabilities.tools, checkFailed: activeCheckFailed))
-                        LabeledContent(NSLocalizedString("图像输入", comment: ""), value: modelCapabilityLabel(capabilities.image, checkFailed: activeCheckFailed))
-                        HStack {
-                            Text(active.configuration.modelName)
-                                .font(.system(size: SettingsMetrics.rowTitleSize))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                                .lineLimit(1)
-                            Spacer()
-                            SettingsButton(
-                                NSLocalizedString("重新检查", comment: ""),
-                                isLoading: checkingActive,
-                                loadingTitle: NSLocalizedString("检查中…", comment: "")
-                            ) {
-                                Task { await probeCapabilities(for: active, announceSuccess: true) }
-                            }
-                            .accessibilityLabel(NSLocalizedString(checkingActive ? "检查中…" : "重新检查", comment: ""))
+                        ModelCapabilitiesRow(
+                            modelName: active.configuration.modelName,
+                            capabilities: active.configuration.capabilities,
+                            checking: checks[active.id] != nil,
+                            checkFailed: activeCheckFailed
+                        ) {
+                            Task { await probeCapabilities(for: active, announceSuccess: true) }
                         }
                     }
                 }
@@ -356,10 +344,66 @@ struct ModelProfileRow: View {
     }
 }
 
-private func modelCapabilityLabel(_ value: CapabilityStatus, checkFailed: Bool) -> String {
-    switch value {
-    case .available: NSLocalizedString("可用", comment: "")
-    case .unavailable: NSLocalizedString("不可用", comment: "")
-    case .unknown: checkFailed ? NSLocalizedString("检查失败", comment: "") : NSLocalizedString("未检查", comment: "")
+private struct ModelCapabilitiesRow: View {
+    let modelName: String
+    let capabilities: ModelCapabilities
+    let checking: Bool
+    let checkFailed: Bool
+    let recheck: () -> Void
+
+    var body: some View {
+        HStack(spacing: SettingsMetrics.rowSpacing) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(modelName)
+                    .font(.system(size: SettingsMetrics.rowTitleSize))
+                    .foregroundStyle(ThemeColor.kText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(modelName)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) { statuses }
+                    VStack(alignment: .leading, spacing: 6) { statuses }
+                }
+                .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                .foregroundStyle(ThemeColor.kTextSubtle)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            SettingsButton(
+                NSLocalizedString("重新检查", comment: ""),
+                isLoading: checking,
+                loadingTitle: NSLocalizedString("检查中…", comment: ""),
+                action: recheck
+            )
+            .accessibilityLabel(NSLocalizedString(checking ? "检查中…" : "重新检查", comment: ""))
+        }
+    }
+
+    @ViewBuilder private var statuses: some View {
+        capability(NSLocalizedString("文本", comment: ""), capabilities.text)
+        capability(NSLocalizedString("工具调用", comment: ""), capabilities.tools)
+        capability(NSLocalizedString("图像输入", comment: ""), capabilities.image)
+    }
+
+    private func capability(_ title: String, _ status: CapabilityStatus) -> some View {
+        let appearance: (symbol: String, color: ThemeColor, label: String) = switch status {
+        case .available:
+            ("checkmark.circle.fill", .kTextPositive, NSLocalizedString("可用", comment: ""))
+        case .unavailable:
+            ("minus.circle", .kTextSubtle, NSLocalizedString("不可用", comment: ""))
+        case .unknown where checkFailed:
+            ("exclamationmark.circle.fill", .kTextNegative, NSLocalizedString("检查失败", comment: ""))
+        case .unknown:
+            ("questionmark.circle", .kTextSubtle, NSLocalizedString("未检查", comment: ""))
+        }
+        return HStack(spacing: 4) {
+            Image(systemName: appearance.symbol)
+                .foregroundStyle(appearance.color)
+            Text(title)
+        }
+        .help(appearance.label)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(appearance.label)
     }
 }

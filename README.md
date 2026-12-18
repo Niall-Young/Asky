@@ -126,7 +126,9 @@ brew install --cask niall-young/asky/asky
 3. **快捷键**：在「设置 › 快捷键」录制自定义组合键或双击修饰键（`⌃` / `⌥` / `⇧` / `⌘`）。录制时会提示冲突并保留原绑定。窗口管理预设会跳过冲突项并显示数量。
 4. **AI 模型（可选）** 在「设置 › 智能 › 模型配置」中添加兼容 OpenAI 的 API 服务，或在「本机 AI」中连接已配置的 Codex、Claude Code、Cursor 或 OpenCode 2。在「已配置供应商」中，点单选按钮或图标即可使用该行模型。点模型名可切换模型，自定义 API 可直接输入模型名。点行末的「更多操作」可编辑 API 配置或删除该行配置。快速操作可单独指定模型。
 
-在「模型能力」中点「重新检查」，按钮会显示进度环和「检查中…」。检查结束后，按钮立即恢复为「重新检查」，Asky 会用浮动提示显示结果。刷新本机 AI 时，刷新图标会旋转，完成后会提示结果。
+「模型能力」在当前模型名下方显示文本、工具调用和图像输入的状态。将指针悬停在任一项上可查看状态说明。
+
+点「重新检查」，按钮会显示进度环和「检查中…」。检查结束后，按钮立即恢复为「重新检查」，Asky 会用浮动提示显示结果。刷新本机 AI 时，刷新图标会旋转，完成后会提示结果。
 
 在聊天输入框点供应商或 Agent 图标，用滑杆调节思考强度。点滑杆上方的模型名，同一弹窗会切换到可搜索的模型列表。按 Esc 可返回滑杆。模型不支持调节强度时，点图标直接打开切换菜单。
 
@@ -377,7 +379,9 @@ Once launched, Asky lives in the menu bar:
 3. **Shortcuts**: Customize key combinations or modifier double-taps (`⌃` / `⌥` / `⇧` / `⌘`) in Settings › Shortcuts. If a shortcut conflicts, Asky shows which action uses it and keeps the previous binding. Window Management presets skip conflicting shortcuts and report how many were skipped.
 4. **AI model (optional)** In Settings › Intelligence › Model Configuration, add an OpenAI-compatible API service or connect Codex, Claude Code, Cursor, or OpenCode 2 under Local AI. Under Configured Providers, click the radio button or icon to use the model shown. Click the model name to switch models or enter a name for a custom API. Open More Actions at the end of the row to edit an API configuration or remove the profile. Quick Actions can use a separate model.
 
-Click **Check Again** under **Model Capabilities** to test the active model. The button shows a spinner and **Checking…** during the check. When it finishes, the button immediately returns to **Check Again** and Asky shows the result in a toast. When you refresh a Local AI provider, the refresh icon spins and Asky shows the result.
+Under **Model Capabilities**, icons below the active model’s name show its support for text, tool calls, and image input. Hover over a capability to read its status.
+
+Click **Check Again** to test the active model. The button shows a spinner and **Checking…** during the check. When it finishes, the button immediately returns to **Check Again** and Asky shows the result in a toast. When you refresh a Local AI provider, the refresh icon spins and Asky shows the result.
 
 In the chat composer, click the provider or agent icon to adjust reasoning effort with the slider. Click the model name above the slider to search saved profiles in the same popover. Press Esc to return to the slider. If the model has no adjustable effort, the icon opens the profile menu directly.
 
