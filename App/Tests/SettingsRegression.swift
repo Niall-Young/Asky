@@ -3527,7 +3527,7 @@ enum SettingsRegression {
                      "Missing full-size module icon for \(tab)")
         for scheme in [ColorScheme.light, .dark] {
             for scale in [1, 2] {
-                let header = SettingsModuleHeader(tab: tab, title: tab.title, subtitle: nil)
+                let header = SettingsModuleHeader(tab: tab, title: tab.title, subtitle: tab.moduleDescription)
                     .frame(width: 320)
                     .environment(\.colorScheme, scheme)
                     .environment(\.displayScale, CGFloat(scale))
@@ -3552,7 +3552,12 @@ enum SettingsRegression {
                      "Each page must have exactly one sidebar entry")
         precondition(Set(allGroupedTabs) == Set(SettingsTab.allCases),
                      "Every SettingsTab must appear in a sidebar group")
-        for tab in allGroupedTabs { assertModuleHeader(tab) }
+        precondition(Set(allGroupedTabs.map(\.moduleDescription)).count == allGroupedTabs.count,
+                     "Each settings module needs its own description")
+        for tab in allGroupedTabs {
+            precondition(!tab.moduleDescription.isEmpty && tab.moduleDescription != tab.title)
+            assertModuleHeader(tab)
+        }
         let registeredExtensionIDs = SettingsExtensionRegistry.all.map(\.id)
         precondition(registeredExtensionIDs.count == SettingsExtensionID.allCases.count
                      && Set(registeredExtensionIDs) == Set(SettingsExtensionID.allCases),
@@ -3746,7 +3751,7 @@ enum SettingsRegression {
                             let center = SettingsMetrics.headerHeight + SettingsMetrics.controlHeight / 2
                             let sidebarY = content.isFlipped ? sidebarRect.midY : content.bounds.height - sidebarRect.midY
                             let toolbarY = content.isFlipped ? rect.midY : content.bounds.height - rect.midY
-                            let header = NSHostingView(rootView: SettingsModuleHeader(tab: tab, title: tab.title, subtitle: nil))
+                            let header = NSHostingView(rootView: SettingsModuleHeader(tab: tab, title: tab.title, subtitle: tab.moduleDescription))
                             let expectedY = center + SettingsMetrics.contentTopSpacing + header.fittingSize.height + SettingsMetrics.sectionSpacing
                             precondition(abs(sidebarY - center) <= 1 && abs(toolbarY - expectedY) <= 1,
                                          "Search toolbar must follow the module header, got centers \(sidebarY), \(toolbarY)")

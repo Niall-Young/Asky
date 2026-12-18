@@ -81,6 +81,39 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
+    var moduleDescription: String {
+        switch self {
+        case .general: L10n.text("设置 Asky 的启动方式、外观和语言")
+        case .shortcuts: L10n.text("自定义全局快捷键和 Asky 内的快捷键")
+        case .permissions: L10n.text("查看和管理 Asky 使用的系统权限")
+        case .apps: L10n.text("用别名或快捷键打开常用应用")
+        case .builtIn: L10n.text("用内置指令打开网站或在站内搜索")
+        case .commands: L10n.text("为启动器中的搜索功能设置关键词和快捷键")
+        case .systemActions: L10n.text("从启动器切换系统开关或执行常用操作")
+        case .systemSettings: L10n.text("从启动器直接打开 macOS 的各项系统设置")
+        case .settingsPages: L10n.text("用别名或快捷键直达 Asky 的设置页面")
+        case .quicklinks: L10n.text("创建自定义链接，快速打开网页或发起搜索")
+        case .shortcutAliases: L10n.text("在启动器中搜索并运行 Mac 上的快捷指令")
+        case .clipboard: L10n.text("查找并复用之前复制的文字、图片和文件")
+        case .snippets: L10n.text("输入简短的关键词，自动展开常用文本")
+        case .colorPicker: L10n.text("拾取屏幕上的颜色，按指定格式复制色值")
+        case .chrome: L10n.text("在启动器中搜索浏览器书签和已打开的标签页")
+        case .search: L10n.text("搜索 Mac 上的文件和文件夹，选择要索引的目录")
+        case .windows: L10n.text("快速排列窗口，保存并恢复常用布局")
+        case .calculator: L10n.text("在启动器中做计算，换算单位、货币和时区")
+        case .terminal: L10n.text("从启动器在常用终端中执行命令")
+        case .model: L10n.text("连接本机 AI 或云端服务，选择对话使用的模型")
+        case .quickActions: L10n.text("选中文字，快速翻译、改写或总结")
+        case .agent: L10n.text("自定义智能体的个性、记忆和执行权限")
+        case .aiCapabilities: L10n.text("选择 AI 可以使用的技能和命令行工具")
+        case .dataAndMCP: L10n.text("选择 AI 和工具可以访问的数据来源")
+        case .mcp: L10n.text("让外部客户端连接 Asky，并管理各自的访问权限")
+        case .extensions: L10n.text("安装和更新插件，为 Asky 添加新功能")
+        case .backup: L10n.text("导出选定的设置，或从备份中恢复")
+        case .about: L10n.text("搜索、剪贴板与 AI，一个快捷键呼出")
+        }
+    }
+
     var sidebarIconAsset: String { "SettingsSidebar-" + rawValue }
     var headerIconAsset: String { "SettingsHeader-" + rawValue }
 

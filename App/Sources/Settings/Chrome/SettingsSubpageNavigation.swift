@@ -230,29 +230,27 @@ struct SettingsModuleHeader: View {
     static let iconSize: CGFloat = 48
     let tab: SettingsTab
     let title: String
-    let subtitle: String?
+    let subtitle: String
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 14) {
             SettingsSidebarIcon(tab: tab, size: Self.iconSize)
                 // The full-size exports include the white canvas outside the tile.
                 .clipShape(RoundedRectangle(cornerRadius: Self.iconSize / 4, style: .circular))
-            VStack(spacing: 6) {
+            VStack(spacing: 5) {
                 Text(title)
-                    .font(.system(size: 24, weight: .bold))
+                    .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(ThemeColor.kText)
                     .accessibilityAddTraits(.isHeader)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.system(size: SettingsMetrics.rowTitleSize))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                }
+                Text(subtitle)
+                    .font(.system(size: SettingsMetrics.rowTitleSize))
+                    .foregroundStyle(ThemeColor.kTextSubtle)
             }
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity)
-        .padding(.bottom, 12)
+        .padding(.bottom, 28)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-module-\(tab.rawValue)")
     }
@@ -267,7 +265,7 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
 
     init(tab: SettingsTab, title: String? = nil, subtitle: String? = nil,
          @ViewBuilder content: () -> Content) where Header == SettingsTitlebarDragArea {
-        self.moduleHeader = SettingsModuleHeader(tab: tab, title: title ?? tab.title, subtitle: subtitle)
+        self.moduleHeader = SettingsModuleHeader(tab: tab, title: title ?? tab.title, subtitle: subtitle ?? tab.moduleDescription)
         self.header = SettingsTitlebarDragArea()
         self.content = content()
     }

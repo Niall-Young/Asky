@@ -797,6 +797,36 @@
 "%d 字" = "%d caracteres";
 "展开到输入框" = "Expandir en el campo de entrada";
 
+/* Settings module descriptions */
+"设置 Asky 的启动方式、外观和语言" = "Configura el inicio, la apariencia y el idioma de Asky";
+"自定义全局快捷键和 Asky 内的快捷键" = "Personaliza los atajos globales y los de Asky";
+"查看和管理 Asky 使用的系统权限" = "Consulta y gestiona los permisos de sistema de Asky";
+"用别名或快捷键打开常用应用" = "Abre tus apps favoritas con alias o atajos de teclado";
+"用内置指令打开网站或在站内搜索" = "Usa comandos integrados para abrir sitios web o buscar en ellos";
+"为启动器中的搜索功能设置关键词和快捷键" = "Asigna palabras clave y atajos a las búsquedas del lanzador";
+"从启动器切换系统开关或执行常用操作" = "Cambia ajustes del sistema y ejecuta acciones desde el lanzador";
+"从启动器直接打开 macOS 的各项系统设置" = "Abre un panel de Ajustes del Sistema de macOS desde el lanzador";
+"用别名或快捷键直达 Asky 的设置页面" = "Accede a los ajustes de Asky con alias o atajos de teclado";
+"创建自定义链接，快速打开网页或发起搜索" = "Crea enlaces para abrir páginas o iniciar búsquedas";
+"在启动器中搜索并运行 Mac 上的快捷指令" = "Busca y ejecuta los atajos de tu Mac desde el lanzador";
+"查找并复用之前复制的文字、图片和文件" = "Busca y reutiliza texto, imágenes y archivos que hayas copiado";
+"输入简短的关键词，自动展开常用文本" = "Convierte palabras clave cortas en textos de uso frecuente";
+"拾取屏幕上的颜色，按指定格式复制色值" = "Elige un color en pantalla y copia su valor en el formato que prefieras";
+"在启动器中搜索浏览器书签和已打开的标签页" = "Busca marcadores y pestañas abiertas desde el lanzador";
+"搜索 Mac 上的文件和文件夹，选择要索引的目录" = "Busca archivos en tu Mac y elige qué carpetas indexar";
+"快速排列窗口，保存并恢复常用布局" = "Organiza ventanas y guarda sus posiciones para restaurarlas";
+"在启动器中做计算，换算单位、货币和时区" = "Haz cálculos y convierte unidades, divisas y zonas horarias";
+"从启动器在常用终端中执行命令" = "Ejecuta comandos en tu terminal favorito desde el lanzador";
+"连接本机 AI 或云端服务，选择对话使用的模型" = "Conecta servicios de IA locales o en la nube y elige un modelo de chat";
+"选中文字，快速翻译、改写或总结" = "Traduce, reescribe o resume el texto seleccionado";
+"自定义智能体的个性、记忆和执行权限" = "Personaliza la personalidad, la memoria y los permisos de tu agente";
+"选择 AI 可以使用的技能和命令行工具" = "Elige las habilidades y herramientas de terminal que puede usar la IA";
+"选择 AI 和工具可以访问的数据来源" = "Elige a qué datos pueden acceder la IA y las herramientas";
+"让外部客户端连接 Asky，并管理各自的访问权限" = "Conecta clientes externos a Asky y gestiona sus permisos";
+"安装和更新插件，为 Asky 添加新功能" = "Instala, actualiza y gestiona plugins que amplían las funciones de Asky";
+"导出选定的设置，或从备份中恢复" = "Exporta los ajustes seleccionados o restáuralos desde una copia";
+"管理此插件的指令、关键词和快捷键" = "Gestiona los comandos, palabras clave y atajos de este plugin";
+
 /* Onboarding */
 "搜索、剪贴板与 AI，一个快捷键呼出" = "Búsqueda, portapapeles e IA con un solo atajo";
 "辅助功能" = "Accesibilidad";

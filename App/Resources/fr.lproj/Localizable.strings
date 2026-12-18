@@ -797,6 +797,36 @@
 "%d 字" = "%d car.";
 "展开到输入框" = "Déplier dans le champ de saisie";
 
+/* Settings module descriptions */
+"设置 Asky 的启动方式、外观和语言" = "Réglez le démarrage, l’apparence et la langue d’Asky";
+"自定义全局快捷键和 Asky 内的快捷键" = "Personnalisez les raccourcis globaux et ceux d’Asky";
+"查看和管理 Asky 使用的系统权限" = "Consultez et gérez les autorisations système d’Asky";
+"用别名或快捷键打开常用应用" = "Ouvrez vos apps préférées avec des alias ou des raccourcis";
+"用内置指令打开网站或在站内搜索" = "Ouvrez des sites ou lancez une recherche avec les commandes intégrées";
+"为启动器中的搜索功能设置关键词和快捷键" = "Définissez les mots-clés et raccourcis de recherche du lanceur";
+"从启动器切换系统开关或执行常用操作" = "Modifiez les réglages système et lancez des actions depuis le lanceur";
+"从启动器直接打开 macOS 的各项系统设置" = "Accédez aux réglages système de macOS depuis le lanceur";
+"用别名或快捷键直达 Asky 的设置页面" = "Accédez aux réglages d’Asky avec des alias ou des raccourcis";
+"创建自定义链接，快速打开网页或发起搜索" = "Créez des liens pour ouvrir des pages ou lancer des recherches";
+"在启动器中搜索并运行 Mac 上的快捷指令" = "Recherchez et exécutez les raccourcis du Mac depuis le lanceur";
+"查找并复用之前复制的文字、图片和文件" = "Retrouvez et réutilisez les textes, images et fichiers copiés";
+"输入简短的关键词，自动展开常用文本" = "Transformez des mots-clés courts en textes fréquents";
+"拾取屏幕上的颜色，按指定格式复制色值" = "Prélevez une couleur à l’écran et copiez sa valeur au format choisi";
+"在启动器中搜索浏览器书签和已打开的标签页" = "Recherchez vos signets et onglets ouverts depuis le lanceur";
+"搜索 Mac 上的文件和文件夹，选择要索引的目录" = "Recherchez des fichiers sur le Mac et choisissez les dossiers à indexer";
+"快速排列窗口，保存并恢复常用布局" = "Disposez vos fenêtres et enregistrez vos agencements favoris";
+"在启动器中做计算，换算单位、货币和时区" = "Calculez et convertissez des unités, des devises et des fuseaux horaires";
+"从启动器在常用终端中执行命令" = "Exécutez des commandes dans votre terminal depuis le lanceur";
+"连接本机 AI 或云端服务，选择对话使用的模型" = "Connectez une IA locale ou en ligne et choisissez un modèle de chat";
+"选中文字，快速翻译、改写或总结" = "Traduisez, reformulez ou résumez le texte sélectionné";
+"自定义智能体的个性、记忆和执行权限" = "Personnalisez le caractère, la mémoire et les droits de votre agent";
+"选择 AI 可以使用的技能和命令行工具" = "Choisissez les compétences et outils en ligne de commande de l’IA";
+"选择 AI 和工具可以访问的数据来源" = "Choisissez les données accessibles à l’IA et aux outils";
+"让外部客户端连接 Asky，并管理各自的访问权限" = "Connectez des clients externes à Asky et gérez leurs accès";
+"安装和更新插件，为 Asky 添加新功能" = "Installez, mettez à jour et gérez les extensions d’Asky";
+"导出选定的设置，或从备份中恢复" = "Exportez les réglages choisis ou restaurez-les depuis une sauvegarde";
+"管理此插件的指令、关键词和快捷键" = "Gérez les commandes, mots-clés et raccourcis de cette extension";
+
 /* Onboarding */
 "搜索、剪贴板与 AI，一个快捷键呼出" = "Recherche, presse-papiers et IA en un seul raccourci";
 "辅助功能" = "Accessibilité";

@@ -25,7 +25,10 @@ struct PluginSettingsPage: View {
     }
 
     var body: some View {
-        SettingsPageScaffold(tab: .extensions, title: plugin.manifest.name) {
+        SettingsPageScaffold(
+            tab: .extensions, title: plugin.manifest.name,
+            subtitle: L10n.text("管理此插件的指令、关键词和快捷键")
+        ) {
             let filtered = commands
             SettingsForm {
                 SettingsToolbarBar(query: $query, focus: $searchFocused, placeholder: "搜索指令或名称",

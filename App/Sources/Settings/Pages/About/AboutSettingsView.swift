@@ -9,10 +9,7 @@ struct AboutSettingsView: View {
     private var updater: AppUpdater { app.updater }
 
     var body: some View {
-        SettingsPageScaffold(
-            tab: .about, title: "Asky",
-            subtitle: NSLocalizedString("搜索、剪贴板与 AI，一个快捷键呼出", comment: "")
-        ) {
+        SettingsPageScaffold(tab: .about, title: "Asky") {
             SettingsForm {
                 Section(NSLocalizedString("软件更新", comment: "")) {
                     HStack(alignment: .center, spacing: 16) {
