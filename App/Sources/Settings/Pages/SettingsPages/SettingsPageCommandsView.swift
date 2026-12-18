@@ -82,14 +82,7 @@ private struct SettingsPageCommandRow: View {
         VStack(alignment: .leading, spacing: 6) {
             let title = tab.title
             SettingsCommandRow(title: title, editing: aliasFocus.wrappedValue == tab) {
-                Image(tab.iconAsset)
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 16, height: 16)
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .frame(width: 22, height: 22)
-                    .accessibilityHidden(true)
+                SettingsSidebarIcon(tab: tab, size: SettingsMetrics.listIconSize)
                 Text(title).lineLimit(1).help(title)
             } controls: {
                 SettingsKeywordField(
