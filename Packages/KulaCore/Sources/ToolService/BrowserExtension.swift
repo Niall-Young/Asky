@@ -6,6 +6,11 @@ public enum BrowserExtension {
     private static let safariID = "app.kulahere.KulaHere.BrowserSearch"
 
     @MainActor
+    public static func safariEnabled() async -> Bool? {
+        try? await SFSafariExtensionManager.stateOfSafariExtension(withIdentifier: safariID).isEnabled
+    }
+
+    @MainActor
     public static func configure(_ browser: SearchBrowser) async throws {
         if browser == .safari {
             try await SFSafariApplication.showPreferencesForExtension(withIdentifier: safariID)

@@ -93,6 +93,12 @@ private struct BrowserSearchRow: View {
     let app: AppModel
     let browser: SearchBrowser
     @Binding var expandedBrowser: SearchBrowser?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var safariEnabled: Bool?
+
+    private var disclosureAnimation: Animation? {
+        reduceMotion ? nil : .easeInOut(duration: 0.16)
+    }
 
     private var selected: Bool { app.browserSearch.enabled.contains(browser) }
     private var expanded: Bool { selected && app.chromeEnabled && expandedBrowser == browser }
@@ -101,7 +107,9 @@ private struct BrowserSearchRow: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: SettingsMetrics.rowSpacing) {
                 Button {
-                    expandedBrowser = expanded ? nil : browser
+                    withAnimation(disclosureAnimation) {
+                        expandedBrowser = expanded ? nil : browser
+                    }
                 } label: {
                     HStack(spacing: 8) {
                         Image("Browser-" + browser.rawValue)
@@ -111,7 +119,8 @@ private struct BrowserSearchRow: View {
                             .accessibilityHidden(true)
                         Text(browser == .chrome ? "Chrome" : browser.name)
                         if selected && app.chromeEnabled {
-                            Image(mingCute: expanded ? "chevron.down" : "chevron.right", size: 13)
+                            Image(mingCute: "chevron.right", size: 13)
+                                .rotationEffect(.degrees(expanded ? 90 : 0))
                                 .foregroundStyle(ThemeColor.kTextSubtlest)
                                 .accessibilityHidden(true)
                         }
@@ -126,8 +135,10 @@ private struct BrowserSearchRow: View {
                 Toggle(browser.name, isOn: Binding(get: { selected }, set: { value in
                     if value { app.browserSearch.enabled.insert(browser) }
                     else {
-                        app.browserSearch.enabled.remove(browser)
-                        if expandedBrowser == browser { expandedBrowser = nil }
+                        withAnimation(expanded ? disclosureAnimation : nil) {
+                            if expandedBrowser == browser { expandedBrowser = nil }
+                            app.browserSearch.enabled.remove(browser)
+                        }
                     }
                 }))
                 .toggleStyle(.settingsSwitch(showsLabel: false))
@@ -146,7 +157,17 @@ private struct BrowserSearchRow: View {
                     tabAccess
                 }
                 .padding(.leading, 32)
+                .transition(.opacity)
             }
+        }
+        .clipped()
+    }
+
+    private var safariAction: String {
+        switch safariEnabled {
+        case true: L10n.text("已启用")
+        case false: L10n.text("前往 Safari 启用…", table: .plugins)
+        case nil: L10n.text("打开扩展设置…", table: .plugins)
         }
     }
 
@@ -159,16 +180,25 @@ private struct BrowserSearchRow: View {
                     .foregroundStyle(ThemeColor.kTextSubtle)
             }
             .frame(minHeight: 29)
-        case .safari, .dia:
-            let safari = browser == .safari
-            let action = L10n.text(safari ? "打开扩展设置…" : "显示扩展文件夹…", table: .plugins)
-            SettingsNavigationRow(title, value: action) {
-                Task {
-                    do { try await BrowserExtension.configure(browser) }
-                    catch { app.settingsToast.showError(L10n.text("操作未完成", table: .plugins)) }
+        case .safari:
+            SettingsNavigationRow(title, value: safariAction, action: configureExtension)
+                .help(L10n.text("在 Safari 扩展设置中启用 Asky Browser Search", table: .plugins))
+                .task {
+                    safariEnabled = await BrowserExtension.safariEnabled()
+                    for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
+                        safariEnabled = await BrowserExtension.safariEnabled()
+                    }
                 }
-            }
-            .help(L10n.text(safari ? "在 Safari 扩展设置中启用 Asky Browser Search" : "在 Dia 扩展管理页打开开发者模式，加载此文件夹", table: .plugins))
+        case .dia:
+            SettingsNavigationRow(title, value: L10n.text("显示扩展文件夹…", table: .plugins), action: configureExtension)
+                .help(L10n.text("在 Dia 扩展管理页打开开发者模式，加载此文件夹", table: .plugins))
+        }
+    }
+
+    private func configureExtension() {
+        Task {
+            do { try await BrowserExtension.configure(browser) }
+            catch { app.settingsToast.showError(L10n.text("操作未完成", table: .plugins)) }
         }
     }
 }

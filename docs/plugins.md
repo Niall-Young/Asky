@@ -69,7 +69,7 @@ Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；
 | 浏览器 | 书签目录 | 标签页 |
 | --- | --- | --- |
 | Chrome | `~/Library/Application Support/Google/Chrome` | 首次使用时允许 macOS 自动化 |
-| Safari | `~/Library/Safari` 中的 `Bookmarks.plist` | 点「打开扩展设置…」，在 Safari 中启用 Asky Browser Search |
+| Safari | `~/Library/Safari` 中的 `Bookmarks.plist` | 扩展随 Asky 安装。点「标签页搜索」打开 Safari 的「设置 › 扩展」，勾选「Asky Browser Search」 |
 | Dia | `~/Library/Application Support/Dia/User Data` | 点「显示扩展文件夹…」注册本机通信程序。在 Dia 的扩展管理页打开开发者模式，选择加载已解压的扩展，选取访达中显示的 `DiaExtension` 文件夹 |
 | ego(lite) | `~/Library/Application Support/Citro Labs/ego lite` | 首次使用时允许 macOS 自动化 |
 
