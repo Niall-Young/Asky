@@ -9,7 +9,11 @@ import Vision
 /// prefers to call this through the short-lived `asky-ocr` helper (see `OCRHelperProtocol`).
 public enum ImageTextRecognizer {
     public nonisolated static func recognizeText(at url: URL) -> String? {
-        performRecognition(using: VNImageRequestHandler(url: url, options: [:]))
+        recognizeText(at: url, fast: false)
+    }
+
+    fileprivate nonisolated static func recognizeText(at url: URL, fast: Bool) -> String? {
+        performRecognition(using: VNImageRequestHandler(url: url, options: [:]), fast: fast)
     }
 
     public nonisolated static func recognizeText(in data: Data) -> String? {
@@ -17,13 +21,13 @@ public enum ImageTextRecognizer {
         return performRecognition(using: VNImageRequestHandler(data: data, options: [:]))
     }
 
-    private nonisolated static func performRecognition(using handler: VNImageRequestHandler) -> String? {
+    private nonisolated static func performRecognition(using handler: VNImageRequestHandler, fast: Bool = false) -> String? {
         autoreleasepool {
             let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
+            request.recognitionLevel = fast ? .fast : .accurate
             request.usesLanguageCorrection = true
-            request.automaticallyDetectsLanguage = true
-            request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
+            request.automaticallyDetectsLanguage = !fast
+            request.recognitionLanguages = fast ? ["en-US"] : ["zh-Hans", "zh-Hant", "en-US"]
             do {
                 try handler.perform([request])
             } catch {
@@ -40,11 +44,13 @@ public enum ImageTextRecognizer {
 /// Wire format between the app and the `asky-ocr` helper.
 ///
 /// The app launches `asky-ocr <image-path>...` for OCR (one JSON object per line to stdout)
+/// optionally with `--fast` for English-only recognition,
 /// or `asky-ocr --thumbnail <source> <dest> <max-pixel-size>` to write a downsampled PNG,
 /// then exits so Vision and ImageIO allocations return to the system immediately.
 /// `text == nil` means recognition failed; an empty string means the image has no text.
 public enum OCRHelperProtocol {
     public static let executableName = "asky-ocr"
+    package static let fastFlag = "--fast"
     public static let thumbnailFlag = "--thumbnail"
 
     public struct Result: Codable, Equatable, Sendable {
@@ -75,8 +81,11 @@ public enum OCRHelperProtocol {
             guard paths.count == 4, let maxPixelSize = Int(paths[3]), maxPixelSize > 0 else { return 64 }
             return writeThumbnail(from: URL(filePath: paths[1]), to: URL(filePath: paths[2]), maxPixelSize: maxPixelSize) ? 0 : 1
         }
-        for path in paths {
-            let text = ImageTextRecognizer.recognizeText(at: URL(filePath: path))
+        let fast = paths.first == fastFlag
+        let images = paths.dropFirst(fast ? 1 : 0)
+        guard !images.isEmpty else { return 64 }
+        for path in images {
+            let text = ImageTextRecognizer.recognizeText(at: URL(filePath: path), fast: fast)
             output.write(encodeLine(Result(path: path, text: text)))
         }
         return 0

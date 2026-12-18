@@ -219,12 +219,18 @@ import TextRecognition
                                    sourceApp: "Preview", sourceBundleID: "com.apple.Preview",
                                    contentHash: "helper-blank")
 
-        let indexed = await ClipboardAccess.indexPendingImagesOCR(in: store, helper: helper)
+        // Vision's accurate model can fail to initialize in a cold child under load
+        // (TextRecognition E5RT code 13). Exercise the real helper with Vision's fast
+        // English model here. The bilingual test above covers the default accurate model.
+        let indexed = await OCRHelperClient.$fastEnglishOCR.withValue(true) {
+            await ClipboardAccess.indexPendingImagesOCR(in: store, helper: helper)
+        }
         #expect(indexed == 2)
         #expect(store.imagesNeedingOCR().isEmpty)
         let poster = try #require(store.recent(limit: 10).first { $0.contentHash == "helper-poster" })
         let blank = try #require(store.recent(limit: 10).first { $0.contentHash == "helper-blank" })
         #expect(blank.ocrText == "")
+        #expect(poster.ocrText?.contains("Helper Poster") == true)
         #expect(poster.ocrText?.contains("4321") == true, "ocr=\(poster.ocrText ?? "nil")")
         #expect(ClipboardAccess.search(in: store, query: "4321").map(\.id) == [poster.id])
     }

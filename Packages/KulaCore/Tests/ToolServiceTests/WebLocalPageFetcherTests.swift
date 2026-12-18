@@ -217,7 +217,7 @@ import zlib
 
         // Also verify publish.twitter.com oEmbed URL parsing.
         let oembed = URL(string: "https://publish.twitter.com/?url=https%3A%2F%2Fx.com%2Falice%2Fstatus%2F\(id1)")!
-        let parsed = WebXThreadReader.parseTarget(url: oembed)
+        let parsed = WebXClient.target(for: oembed)
         #expect(parsed?.handle == "alice")
         #expect(parsed?.id == id1)
     }
@@ -466,11 +466,11 @@ import zlib
 
     @Test func xArticleRendererAndV2ThreadSupport() async throws {
         // URL parsing for mirrors, /i/web/status/, and /article/.
-        let mirror = WebXThreadReader.parseTarget(url: URL(string: "https://fixupx.com/alice/status/111")!)
+        let mirror = WebXClient.target(for: URL(string: "https://fixupx.com/alice/status/111")!)
         #expect(mirror?.handle == "alice" && mirror?.id == "111")
-        let iWeb = WebXThreadReader.parseTarget(url: URL(string: "https://x.com/i/web/status/222")!)
-        #expect(iWeb?.handle == "i" && iWeb?.id == "222")
-        let artURL = WebXThreadReader.parseTarget(url: URL(string: "https://x.com/alice/article/333")!)
+        let iWeb = WebXClient.target(for: URL(string: "https://x.com/i/web/status/222")!)
+        #expect(iWeb?.handleSegment == "i" && iWeb?.id == "222")
+        let artURL = WebXClient.target(for: URL(string: "https://x.com/alice/article/333")!)
         #expect(artURL?.handle == "alice" && artURL?.id == "333")
 
         // 1. FxTwitter v2 /2/thread/ preserves author self-thread and filters other authors.

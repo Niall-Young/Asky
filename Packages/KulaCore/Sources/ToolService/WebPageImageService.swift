@@ -35,7 +35,7 @@ public enum WebPageImageService {
     static func images(from address: String, session injected: URLSession?, policy: PublicFetchPolicy,
                        transfer: any PublicFetchTransferring = SystemFetchTransfer(),
                        probe: DimensionProbe) async throws -> [Candidate] {
-        guard let url = publicURL(address) else { throw URLError(.unsupportedURL) }
+        guard let url = PublicFetchPolicy.publicURL(address) else { throw URLError(.unsupportedURL) }
         try policy.validate(url)
 
         var owned: URLSession?
@@ -104,17 +104,6 @@ public enum WebPageImageService {
             }
         }
         return Array((verified + inconclusive).prefix(limit))
-    }
-
-    static func publicURL(_ value: String) -> URL? {
-        guard value.count <= 4096, let url = URL(string: value),
-              ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
-              url.user == nil, url.password == nil, let host = url.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")), host.contains("."),
-              !host.contains(":"), !host.allSatisfy({ $0.isNumber || $0 == "." }),
-              ResolvedAddress(literal: host) == nil,
-              let tld = host.split(separator: ".").last, tld.first?.isNumber != true,
-              !["localhost", "local", "internal", "test", "invalid"].contains(where: { host == $0 || host.hasSuffix("." + $0) }) else { return nil }
-        return url
     }
 
     private static let trackerHostSuffixes = [
@@ -253,7 +242,7 @@ public enum WebPageImageService {
                 if let img = json[key] as? [String: Any],
                    let raw = img["source"] as? String,
                    let resolved = URL(string: raw, relativeTo: sourceURL)?.absoluteURL,
-                   publicURL(resolved.absoluteString) != nil,
+                   PublicFetchPolicy.publicURL(resolved.absoluteString) != nil,
                    !["svg", "ico"].contains(resolved.pathExtension.lowercased()),
                    !isLikelyTrackerOrNoise(resolved) {
                     let width = img["width"] as? Int
@@ -286,7 +275,7 @@ public enum WebPageImageService {
                 }?["src"] as? String ?? srcset.first?["src"] as? String
                 guard let bestSrc,
                       let resolved = URL(string: bestSrc, relativeTo: sourceURL)?.absoluteURL,
-                      publicURL(resolved.absoluteString) != nil,
+                      PublicFetchPolicy.publicURL(resolved.absoluteString) != nil,
                       !["svg", "ico"].contains(resolved.pathExtension.lowercased()),
                       !isLikelyTrackerOrNoise(resolved) else { continue }
 
@@ -375,7 +364,7 @@ public enum WebPageImageService {
             guard ["og:image", "og:image:url", "twitter:image", "twitter:image:src"].contains(metaKey),
                   let raw = values["content"],
                   let url = URL(string: raw, relativeTo: sourceURL)?.absoluteURL,
-                  publicURL(url.absoluteString) != nil,
+                  PublicFetchPolicy.publicURL(url.absoluteString) != nil,
                   !["svg", "ico"].contains(url.pathExtension.lowercased()),
                   !isLikelyTrackerOrNoise(url) else { continue }
             social.append(Candidate(url: url.absoluteString, alt: "", sourceURL: sourceURL.absoluteString))
@@ -403,7 +392,7 @@ public enum WebPageImageService {
             if isLikelyDecorativeImage(values) { continue }
             guard let raw = values["data-src"] ?? values["src"],
                   let url = URL(string: raw, relativeTo: sourceURL)?.absoluteURL,
-                  publicURL(url.absoluteString) != nil,
+                  PublicFetchPolicy.publicURL(url.absoluteString) != nil,
                   !["svg", "ico"].contains(url.pathExtension.lowercased()),
                   !isLikelyTrackerOrNoise(url) else { continue }
             let rawAlt = String((values["alt"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))

@@ -435,7 +435,7 @@ public actor ChatLinkService {
                                                    maxBodyBytes: Self.maxHeadBytes, timeout: .seconds(10)))
         let (data, response) = try await streamDelegate.fetch(request: request, on: session, kind: .html(maxBytes: Self.maxHeadBytes))
         guard let base = response.url, policy.allows(base) else { throw URLError(.badServerResponse) }
-        return (Self.decodeHTML(data, textEncodingName: response.textEncodingName), base)
+        return (WebHTMLCharset.decode(data, headerCharset: response.textEncodingName), base)
     }
 
     private func fetchFaviconData(from url: URL) async -> Data? {
@@ -470,7 +470,7 @@ public actor ChatLinkService {
     /// Structured social post preview lookup for platforms whose `<head>` meta lacks author avatar,
     /// verification badges, or clean post body text (X/Twitter posts & threads, Weibo statuses).
     private func fetchSocialPreview(for url: URL) async -> Preview? {
-        if let target = Self.xStatusTarget(for: url) {
+        if let target = WebXClient.target(for: url) {
             return await fetchXSocialPreview(target: target)
         }
         if let statusID = Self.weiboStatusID(for: url) {
@@ -479,19 +479,14 @@ public actor ChatLinkService {
         return nil
     }
 
-    private func fetchXSocialPreview(target: (handle: String?, id: String, isArticlePath: Bool)) async -> Preview? {
+    private func fetchXSocialPreview(target: WebXClient.Target) async -> Preview? {
         var primary: Preview?
-        if let endpoint = URL(string: "https://cdn.syndication.twimg.com/tweet-result?id=\(target.id)&lang=en&token=0"),
+        if let endpoint = WebXClient.syndicationURL(id: target.id),
            let data = await fetchBoundedJSON(from: endpoint) {
             primary = Self.parseXSyndicationJSON(data, fallbackHandle: target.handle, isArticlePath: target.isArticlePath)
             if primary?.post != nil { return primary }
         }
-        let handleSegment = target.handle?.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "i"
-        let fallbackEndpoints = [
-            URL(string: "https://api.fxtwitter.com/\(handleSegment)/status/\(target.id)"),
-            URL(string: "https://api.fxtwitter.com/2/status/\(target.id)")
-        ].compactMap { $0 }
-        for endpoint in fallbackEndpoints {
+        for endpoint in WebXClient.fxStatusURLs(handle: target.handleSegment, id: target.id) {
             guard let data = await fetchBoundedJSON(from: endpoint),
                   let fx = Self.parseXFxTwitterJSON(data, fallbackHandle: target.handle, isArticlePath: target.isArticlePath) else {
                 continue
@@ -724,85 +719,28 @@ public actor ChatLinkService {
     }
 
     private static let commentRegex = try! NSRegularExpression(pattern: #"(?is)<!--.*?-->"#)
-    private static let jsonLDRegex = try! NSRegularExpression(pattern: #"(?is)<script\b[^>]*type\s*=\s*(?:"application/ld\+json"|'application/ld\+json'|application/ld\+json)[^>]*>([\s\S]*?)</script>"#)
     private static let stripScriptStyleRegex = try! NSRegularExpression(pattern: #"(?is)<(script|style|noscript)\b[^>]*>[\s\S]*?</\1\s*>"#)
     private static let metaTagRegex = try! NSRegularExpression(pattern: #"(?is)<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>"#)
     private static let linkTagRegex = try! NSRegularExpression(pattern: #"(?is)<link\b(?:[^>"']|"[^"]*"|'[^']*')*>"#)
     private static let attrRegex = try! NSRegularExpression(pattern: #"(?is)([a-z_:][a-z0-9_:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))"#)
     private static let titleTagRegex = try! NSRegularExpression(pattern: #"(?is)<title\b[^>]*>([\s\S]*?)</title>"#)
-    private static let charsetMetaRegex = try! NSRegularExpression(pattern: #"(?i)charset\s*=\s*["']?([a-zA-Z0-9._-]+)"#)
     private static let numericEntityRegex = try! NSRegularExpression(pattern: #"&#(x[0-9a-fA-F]+|[0-9]+);"#)
     private static let whitespaceRegex = try! NSRegularExpression(pattern: #"\s+"#)
-
-    private static let blockedTitles: Set<String> = [
-        "just a moment...", "just a moment", "attention required!", "attention required",
-        "attention required! | cloudflare", "one moment, please...", "checking your browser...",
-        "access denied", "403 forbidden", "404 not found", "502 bad gateway", "503 service unavailable",
-        "verify you are human", "are you a robot?", "robot or human?", "security check",
-        "title", "untitled", "document", "loading...", "loading",
-        "sina visitor system", "新浪访客系统",
-        "微博", "新浪微博", "微博正文", "微博正文 - 微博",
-        "微博-随时随地发现新鲜事", "微博 - 随时随地发现新鲜事", "微博 – 随时随地发现新鲜事",
-        "微博登录", "登录 - 微博", "微博通行证", "新浪通行证",
-        "x", "twitter", "x (formerly twitter)", "log in to x", "log in / x", "sign in to x",
-        "x. it's what's happening / x", "x. it’s what’s happening / x",
-        "小红书", "小红书 - 你的生活兴趣社区", "小红书 - 你的生活指南",
-        "安全验证", "安全限制", "访问异常", "请稍候", "请稍候...", "验证", "页面不存在", "访问被拒绝"
-    ]
-
-    private static let interstitialHosts: Set<String> = [
-        "passport.weibo.com", "passport.weibo.cn", "visitor.passport.weibo.cn", "login.sina.com.cn"
-    ]
 
     private static let blockedSiteNames: Set<String> = [
         "title", "untitled", "document", "home", "index", "website", "web", "app", "default", "page"
     ]
-
-    static func decodeHTML(_ data: Data, textEncodingName: String? = nil) -> String {
-        let headerName = textEncodingName?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if let headerName, !headerName.isEmpty, headerName != "iso-8859-1", headerName != "latin1",
-           let decoded = decodeData(data, ianaCharset: headerName) {
-            return decoded
-        }
-        // Inspect the first 2 KiB as ASCII/ISO-Latin-1 for <meta charset="..."> declarations.
-        let prefix = data.prefix(2048)
-        let asciiHead = String(decoding: prefix, as: UTF8.self)
-        if let match = charsetMetaRegex.firstMatch(in: asciiHead, range: NSRange(asciiHead.startIndex..., in: asciiHead)),
-           let range = Range(match.range(at: 1), in: asciiHead) {
-            let declared = String(asciiHead[range]).lowercased()
-            if let decoded = decodeData(data, ianaCharset: declared) {
-                return decoded
-            }
-        }
-        if let headerName, !headerName.isEmpty, let decoded = decodeData(data, ianaCharset: headerName) {
-            return decoded
-        }
-        return String(decoding: data, as: UTF8.self)
-    }
-
-    private static func decodeData(_ data: Data, ianaCharset: String) -> String? {
-        let normalized: String
-        switch ianaCharset {
-        case "gb2312", "gbk", "gb_2312-80", "x-gbk": normalized = "gb18030"
-        case "utf8": normalized = "utf-8"
-        default: normalized = ianaCharset
-        }
-        let cfEncoding = CFStringConvertIANACharSetNameToEncoding(normalized as CFString)
-        guard cfEncoding != kCFStringEncodingInvalidId else { return nil }
-        let nsEncoding = CFStringConvertEncodingToNSStringEncoding(cfEncoding)
-        return String(data: data, encoding: String.Encoding(rawValue: nsEncoding))
-    }
 
     static func metadata(in html: String) -> Preview {
         parseHTML(html, base: nil, fallbackURL: nil).preview
     }
 
     static func parseHTML(_ html: String, base: URL?, fallbackURL: URL?) -> ParsedPage {
-        if isInterstitialURL(base, original: fallbackURL) {
+        if WebInterstitial.isInterstitialURL(base, original: fallbackURL) {
             return ParsedPage(preview: Preview(), iconURLs: [], isBlockedInterstitial: true)
         }
         let noComments = commentRegex.stringByReplacingMatches(in: html, range: NSRange(html.startIndex..., in: html), withTemplate: "")
-        let jsonLD = extractJSONLD(in: noComments)
+        let jsonLD = WebJSONLDMetadata.extract(in: noComments)
         let cleaned = stripScriptStyleRegex.stringByReplacingMatches(in: noComments, range: NSRange(noComments.startIndex..., in: noComments), withTemplate: "")
 
         let metas = parseMetaTags(in: cleaned)
@@ -820,7 +758,7 @@ public actor ChatLinkService {
         let title = rawTitleCandidates.lazy.compactMap { $0 }.compactMap { cleanTitle($0, url: effectiveURL) }.first
         let sawBlockedTitle = [metas["og:title"], metas["twitter:title"], htmlTitle]
             .compactMap { $0 }
-            .contains(where: isBlockedRawTitle)
+            .contains(where: WebInterstitial.isBlockedTitle)
 
         let rawSiteCandidates: [String?] = [
             metas["og:site_name"],
@@ -828,7 +766,7 @@ public actor ChatLinkService {
             jsonLD.siteName
         ]
         let explicitSite = rawSiteCandidates.lazy.compactMap { $0 }.compactMap(cleanSiteName).first
-        let usableHTMLTitle = htmlTitle.flatMap { isBlockedRawTitle($0) ? nil : $0 }
+        let usableHTMLTitle = htmlTitle.flatMap { WebInterstitial.isBlockedTitle($0) ? nil : $0 }
         let siteName = explicitSite ?? (usableHTMLTitle ?? title).flatMap { inferSiteName(fromTitle: $0, url: effectiveURL) }
 
         let rawDateCandidates: [String?] = [
@@ -868,28 +806,8 @@ public actor ChatLinkService {
                           isBlockedInterstitial: isBlockedInterstitial)
     }
 
-    private static func isBlockedRawTitle(_ raw: String) -> Bool {
-        let normalized = collapseWhitespace(decode(raw)).lowercased()
-        return !normalized.isEmpty && blockedTitles.contains(normalized)
-    }
-
-    private static func isInterstitialURL(_ base: URL?, original: URL?) -> Bool {
-        guard let base, let host = base.host?.lowercased() else { return false }
-        let originalHost = original?.host?.lowercased()
-        if interstitialHosts.contains(host), originalHost != host {
-            return true
-        }
-        let path = base.path.lowercased()
-        let originalPath = original?.path.lowercased() ?? ""
-        if (path.hasPrefix("/visitor/") || path.hasPrefix("/login.php") || path.hasPrefix("/i/flow/login")),
-           originalPath != path {
-            return true
-        }
-        return false
-    }
-
     /// Social cover image in the order platforms publish it: Open Graph first, then Twitter cards, itemprop, then JSON-LD.
-    static func firstCoverImage(in metas: [String: String], jsonLD: JSONLDMetadata, base: URL?) -> URL? {
+    static func firstCoverImage(in metas: [String: String], jsonLD: WebJSONLDMetadata, base: URL?) -> URL? {
         let rawCandidates: [String?] = [
             metas["og:image"],
             metas["og:image:url"],
@@ -926,15 +844,6 @@ public actor ChatLinkService {
 
     // MARK: - Social Platform Parsers (X / Weibo / Xiaohongshu)
 
-    private static let xStatusPathRegex = try! NSRegularExpression(
-        pattern: #"^/(?:i/web/|i/|([^/]+)/)(status(?:es)?|article)/(\d+)(?:/|$)"#,
-        options: [.caseInsensitive]
-    )
-    private static let xHostSet: Set<String> = [
-        "x.com", "www.x.com", "mobile.x.com", "m.x.com",
-        "twitter.com", "www.twitter.com", "mobile.twitter.com", "m.twitter.com",
-        "fxtwitter.com", "vxtwitter.com", "fixupx.com", "fixvx.com"
-    ]
     private static let weiboHostSet: Set<String> = [
         "weibo.com", "www.weibo.com", "m.weibo.com", "m.weibo.cn", "weibo.cn"
     ]
@@ -962,20 +871,6 @@ public actor ChatLinkService {
     private static let trailingTcoRegex = try! NSRegularExpression(pattern: #"(?:\s+https?://t\.co/\w+)+\s*$"#, options: [.caseInsensitive])
     private static let excessiveNewlineRegex = try! NSRegularExpression(pattern: #"\n{3,}"#)
     private static let horizontalSpaceRegex = try! NSRegularExpression(pattern: #"[ \t]+"#)
-
-    static func xStatusTarget(for url: URL) -> (handle: String?, id: String, isArticlePath: Bool)? {
-        guard let host = url.host?.lowercased(), xHostSet.contains(host) else { return nil }
-        let path = url.path
-        let ns = path as NSString
-        guard let match = xStatusPathRegex.firstMatch(in: path, range: NSRange(location: 0, length: ns.length)) else {
-            return nil
-        }
-        let id = ns.substring(with: match.range(at: 3))
-        let kind = ns.substring(with: match.range(at: 2)).lowercased()
-        let handleRange = match.range(at: 1)
-        let handle = handleRange.location != NSNotFound ? ns.substring(with: handleRange) : nil
-        return (handle: handle, id: id, isArticlePath: kind == "article")
-    }
 
     static func weiboStatusID(for url: URL) -> String? {
         guard let host = url.host?.lowercased(), weiboHostSet.contains(host) else { return nil }
@@ -1009,115 +904,29 @@ public actor ChatLinkService {
     }
 
     static func parseXSyndicationJSON(_ data: Data, fallbackHandle: String?, isArticlePath: Bool) -> Preview? {
-        guard let dict = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
-        if dict["__typename"] as? String == "TweetTombstone" { return nil }
-        let user = dict["user"] as? [String: Any]
-        let authorName = (user?["name"] as? String).map { collapseWhitespace(decode($0)) }.flatMap { $0.isEmpty ? nil : $0 }
-        let screenName = (user?["screen_name"] as? String).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .flatMap { $0.isEmpty ? nil : $0 } ?? fallbackHandle
-        let authorHandle = screenName.map { "@\($0)" }
-        let rawAvatar = (user?["profile_image_url_https"] as? String)?.replacingOccurrences(of: "_normal.", with: "_200x200.")
-        let avatarURL = rawAvatar.flatMap { resolveAvatarOrBadgeURL($0, base: nil) }
-        let isVerified = (user?["is_blue_verified"] as? Bool == true) || (user?["verified"] as? Bool == true)
-        let badgeRaw = ((user?["highlighted_label"] as? [String: Any])?["badge"] as? [String: Any])?["url"] as? String
-        let badgeURL = badgeRaw.flatMap { resolveAvatarOrBadgeURL($0, base: nil) }
-        let createdAt = (dict["created_at"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        let article = dict["article"] as? [String: Any]
-        let isArticle = isArticlePath || article != nil
-
-        let rawBody: String?
-        if isArticle {
-            rawBody = (article?["preview_text"] as? String) ?? (dict["text"] as? String)
-        } else {
-            let noteText = (((dict["note_tweet"] as? [String: Any])?["note_tweet_results"] as? [String: Any])?["result"] as? [String: Any])?["text"] as? String
-            rawBody = noteText ?? (dict["text"] as? String)
-        }
-
-        var cleanedBody = cleanTweetBody(rawBody ?? "", entities: dict["entities"] as? [String: Any])
-        if cleanedBody.isEmpty, let quoted = dict["quoted_tweet"] as? [String: Any] {
-            let qBody = cleanTweetBody((quoted["text"] as? String) ?? "", entities: quoted["entities"] as? [String: Any])
-            if !qBody.isEmpty {
-                let qHandle = ((quoted["user"] as? [String: Any])?["screen_name"] as? String)?
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                cleanedBody = (qHandle?.isEmpty == false)
-                    ? cleanPostExcerpt("引用 @\(qHandle!)：\(qBody)")
-                    : qBody
-            }
-        }
-
-        let articleTitle = (article?["title"] as? String).map { collapseWhitespace(decode($0)) }.flatMap { $0.isEmpty ? nil : $0 }
-        let articleCover = (((article?["cover_media"] as? [String: Any])?["media_info"] as? [String: Any])?["original_img_url"] as? String)
-            .flatMap { resolveCoverImage($0, base: nil) }
-
-        guard !cleanedBody.isEmpty || articleTitle != nil || user != nil else { return nil }
-
-        let fallbackTitle: String? = {
-            if let articleTitle { return articleTitle }
-            if let authorName, let authorHandle { return "X 上的 \(authorName) (\(authorHandle))" }
-            if let authorHandle { return "X 上的 \(authorHandle)" }
-            return nil
-        }()
-
-        guard !cleanedBody.isEmpty || fallbackTitle != nil else { return nil }
-        let post: PostPreview? = cleanedBody.isEmpty ? nil : PostPreview(
-            platform: .x,
-            authorName: authorName ?? screenName,
-            authorHandle: authorHandle,
-            authorAvatar: avatarURL,
-            isVerified: isVerified,
-            badgeURL: badgeURL,
-            text: cleanedBody,
-            prefersOverCoverImage: !isArticle
-        )
-        return Preview(
-            title: fallbackTitle,
-            description: cleanedBody.isEmpty ? nil : String(cleanedBody.prefix(240)),
-            siteName: "X",
-            publishedAt: createdAt?.isEmpty == false ? createdAt : nil,
-            image: articleCover,
-            post: post
-        )
+        guard let status = WebXClient.syndication(data) else { return nil }
+        return xPreview(status, fallbackHandle: fallbackHandle, isArticlePath: isArticlePath)
     }
 
     static func parseXFxTwitterJSON(_ data: Data, fallbackHandle: String?, isArticlePath: Bool) -> Preview? {
-        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
-        if let code = root["code"] as? Int, code != 200 { return nil }
-        guard let status = (root["tweet"] as? [String: Any]) ?? (root["status"] as? [String: Any]) else { return nil }
+        guard let status = WebXClient.fxTwitter(data)?.status else { return nil }
+        return xPreview(status, fallbackHandle: fallbackHandle, isArticlePath: isArticlePath)
+    }
 
-        let author = status["author"] as? [String: Any]
-        let authorName = (author?["name"] as? String).map { collapseWhitespace(decode($0)) }.flatMap { $0.isEmpty ? nil : $0 }
-        let screenName = (author?["screen_name"] as? String).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .flatMap { $0.isEmpty ? nil : $0 } ?? fallbackHandle
+    private static func xPreview(_ status: WebXClient.Post, fallbackHandle: String?, isArticlePath: Bool) -> Preview? {
+        let authorName = status.author?["name"]?.stringValue.map { collapseWhitespace(decode($0)) }.flatMap { $0.isEmpty ? nil : $0 }
+        let screenName = status.handle ?? fallbackHandle
         let authorHandle = screenName.map { "@\($0)" }
-        let avatarURL = (author?["avatar_url"] as? String).flatMap { resolveAvatarOrBadgeURL($0, base: nil) }
-        let verification = author?["verification"] as? [String: Any]
-        let isVerified = (verification?["verified"] as? Bool == true) || (author?["verified"] as? Bool == true)
-        let createdAt = (status["created_at"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        let article = status["article"] as? [String: Any]
-        let isArticle = isArticlePath || article != nil
-        let rawBody: String? = isArticle
-            ? ((article?["preview_text"] as? String) ?? (status["text"] as? String))
-            : (status["text"] as? String)
-
-        var cleanedBody = cleanTweetBody(rawBody ?? "", entities: nil)
-        if cleanedBody.isEmpty, let quote = status["quote"] as? [String: Any] {
-            let qBody = cleanTweetBody((quote["text"] as? String) ?? "", entities: nil)
-            if !qBody.isEmpty {
-                let qHandle = ((quote["author"] as? [String: Any])?["screen_name"] as? String)?
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                cleanedBody = (qHandle?.isEmpty == false)
-                    ? cleanPostExcerpt("引用 @\(qHandle!)：\(qBody)")
-                    : qBody
+        let isArticle = isArticlePath || status.article != nil
+        let articleTitle = status.articleTitle.map { collapseWhitespace(decode($0)) }.flatMap { $0.isEmpty ? nil : $0 }
+        var cleanedBody = cleanTweetBody(status.articlePreview ?? status.text, entities: status.raw["entities"])
+        if cleanedBody.isEmpty, let quote = status.quote {
+            let quoted = cleanTweetBody(quote.text, entities: quote.raw["entities"])
+            if !quoted.isEmpty {
+                cleanedBody = quote.handle.map { cleanPostExcerpt("引用 @\($0)：\(quoted)") } ?? quoted
             }
         }
-
-        let articleTitle = (article?["title"] as? String).map { collapseWhitespace(decode($0)) }.flatMap { $0.isEmpty ? nil : $0 }
-        let articleCover = (((article?["cover_media"] as? [String: Any])?["media_info"] as? [String: Any])?["original_img_url"] as? String)
-            .flatMap { resolveCoverImage($0, base: nil) }
-
-        guard !cleanedBody.isEmpty || articleTitle != nil || author != nil else { return nil }
+        guard !cleanedBody.isEmpty || articleTitle != nil || status.author != nil else { return nil }
 
         let fallbackTitle: String? = {
             if let articleTitle { return articleTitle }
@@ -1131,9 +940,9 @@ public actor ChatLinkService {
             platform: .x,
             authorName: authorName ?? screenName,
             authorHandle: authorHandle,
-            authorAvatar: avatarURL,
-            isVerified: isVerified,
-            badgeURL: nil,
+            authorAvatar: status.avatar.flatMap { resolveAvatarOrBadgeURL($0, base: nil) },
+            isVerified: status.isVerified,
+            badgeURL: status.badge.flatMap { resolveAvatarOrBadgeURL($0, base: nil) },
             text: cleanedBody,
             prefersOverCoverImage: !isArticle
         )
@@ -1141,8 +950,8 @@ public actor ChatLinkService {
             title: fallbackTitle,
             description: cleanedBody.isEmpty ? nil : String(cleanedBody.prefix(240)),
             siteName: "X",
-            publishedAt: createdAt?.isEmpty == false ? createdAt : nil,
-            image: articleCover,
+            publishedAt: WebXClient.parseDate(status.createdAt) ?? status.createdAt,
+            image: status.articleCover.flatMap { resolveCoverImage($0, base: nil) },
             post: post
         )
     }
@@ -1265,13 +1074,13 @@ public actor ChatLinkService {
 
     private static func buildHTMLSocialPost(url: URL?, title: String?, rawDescription: String?,
                                             description: String?, metas: [String: String],
-                                            jsonLD: JSONLDMetadata) -> PostPreview? {
+                                            jsonLD: WebJSONLDMetadata) -> PostPreview? {
         guard let url else { return nil }
         let body = cleanPostExcerpt(rawDescription ?? description ?? "")
         guard !body.isEmpty else { return nil }
 
         // 1. X status fallback from HTML meta (when syndication is unreachable or still in flight).
-        if let target = xStatusTarget(for: url) {
+        if let target = WebXClient.target(for: url) {
             var authorName: String?
             var authorHandle = target.handle.map { "@\($0)" }
             if let title,
@@ -1329,12 +1138,12 @@ public actor ChatLinkService {
         return text
     }
 
-    private static func cleanTweetBody(_ raw: String, entities: [String: Any]?) -> String {
+    private static func cleanTweetBody(_ raw: String, entities: JSONValue?) -> String {
         var text = raw
-        if let urls = entities?["urls"] as? [[String: Any]] {
+        if let urls = entities?["urls"]?.arrayValue {
             for item in urls {
-                guard let short = item["url"] as? String, !short.isEmpty else { continue }
-                let display = (item["display_url"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard let short = item["url"]?.stringValue, !short.isEmpty else { continue }
+                let display = item["display_url"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
                 if let display, !display.isEmpty, !display.hasPrefix("pic.twitter.com"), !display.hasPrefix("pic.x.com") {
                     text = text.replacingOccurrences(of: short, with: display)
                 } else {
@@ -1369,7 +1178,7 @@ public actor ChatLinkService {
         ).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return "" }
         let lower = text.lowercased()
-        if isOnlyURLs(text) || blockedTitles.contains(lower) { return "" }
+        if isOnlyURLs(text) || WebInterstitial.isPlaceholder(lower) { return "" }
         return String(text.prefix(420))
     }
 
@@ -1472,106 +1281,13 @@ public actor ChatLinkService {
         return scored.sorted { $0.score > $1.score }.map(\.url)
     }
 
-    struct JSONLDMetadata {
-        var title: String?
-        var description: String?
-        var siteName: String?
-        var publishedAt: String?
-        var image: String?
-        var authorName: String?
-        var authorAvatar: String?
-    }
-
-    private static func extractJSONLD(in html: String) -> JSONLDMetadata {
-        var meta = JSONLDMetadata()
-        let ns = html as NSString
-        for match in jsonLDRegex.matches(in: html, range: NSRange(location: 0, length: ns.length)).prefix(3) {
-            let raw = ns.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let data = raw.data(using: .utf8),
-                  let object = try? JSONSerialization.jsonObject(with: data) else { continue }
-            collectJSONLD(object, into: &meta)
-            if meta.title != nil && meta.description != nil && meta.siteName != nil
-                && meta.publishedAt != nil && meta.image != nil && meta.authorName != nil { break }
-        }
-        return meta
-    }
-
-    private static func collectJSONLD(_ node: Any, into meta: inout JSONLDMetadata) {
-        if let array = node as? [Any] {
-            for item in array { collectJSONLD(item, into: &meta) }
-            return
-        }
-        guard let dict = node as? [String: Any] else { return }
-        if meta.title == nil, let headline = (dict["headline"] as? String) ?? (dict["name"] as? String) {
-            meta.title = decode(headline)
-        }
-        if meta.description == nil, let desc = dict["description"] as? String {
-            meta.description = decode(desc)
-        }
-        if meta.publishedAt == nil, let date = dict["datePublished"] as? String {
-            meta.publishedAt = decode(date)
-        }
-        if meta.siteName == nil {
-            if let publisher = dict["publisher"] as? [String: Any], let name = publisher["name"] as? String {
-                meta.siteName = decode(name)
-            }
-        }
-        if meta.image == nil {
-            meta.image = jsonLDImageURL(dict["image"])
-        }
-        if meta.authorName == nil || meta.authorAvatar == nil {
-            collectJSONLDAuthor(dict["author"], into: &meta)
-        }
-        if let graph = dict["@graph"] {
-            collectJSONLD(graph, into: &meta)
-        }
-    }
-
-    private static func collectJSONLDAuthor(_ node: Any?, into meta: inout JSONLDMetadata) {
-        switch node {
-        case let string as String:
-            if meta.authorName == nil { meta.authorName = decode(string) }
-        case let array as [Any]:
-            for item in array {
-                collectJSONLDAuthor(item, into: &meta)
-                if meta.authorName != nil && meta.authorAvatar != nil { break }
-            }
-        case let dict as [String: Any]:
-            if meta.authorName == nil, let name = dict["name"] as? String {
-                meta.authorName = decode(name)
-            }
-            if meta.authorAvatar == nil {
-                meta.authorAvatar = jsonLDImageURL(dict["image"])
-            }
-        default:
-            break
-        }
-    }
-
-    /// Schema.org `image` accepts a URL string, a list, or an ImageObject with `url`/`@id`.
-    private static func jsonLDImageURL(_ node: Any?) -> String? {
-        switch node {
-        case let string as String:
-            return string
-        case let array as [Any]:
-            for item in array {
-                if let url = jsonLDImageURL(item) { return url }
-            }
-            return nil
-        case let dict as [String: Any]:
-            return (dict["url"] as? String) ?? (dict["@id"] as? String) ?? (dict["contentUrl"] as? String)
-        default:
-            return nil
-        }
-    }
-
     static func cleanTitle(_ raw: String, url: URL? = nil) -> String? {
         let text = collapseWhitespace(decode(raw))
         guard !text.isEmpty else { return nil }
         let lower = text.lowercased()
         if isOnlyURLs(text) { return nil }
         if let url, lower == url.absoluteString.lowercased() { return nil }
-        if blockedTitles.contains(lower) { return nil }
+        if WebInterstitial.isBlockedNormalizedTitle(lower) { return nil }
         return text
     }
 
@@ -1582,7 +1298,7 @@ public actor ChatLinkService {
         if isOnlyURLs(text) { return nil }
         if let url, lower == url.absoluteString.lowercased() { return nil }
         if let title, lower == title.lowercased() { return nil }
-        if blockedTitles.contains(lower) { return nil }
+        if WebInterstitial.isPlaceholder(lower) { return nil }
         return String(text.prefix(240))
     }
 
@@ -1718,214 +1434,5 @@ public actor ChatLinkService {
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination) else { return nil }
         return output as Data
-    }
-}
-
-// MARK: - Chunked Head-Only / Bounded-Image URLSession Delegate
-
-private final class LinkStreamDelegate: NSObject, URLSessionDataDelegate, Sendable {
-    enum Kind: Sendable {
-        case html(maxBytes: Int)
-        case image(maxBytes: Int)
-        case json(maxBytes: Int)
-    }
-
-    private struct TaskState {
-        let kind: Kind
-        var data = Data()
-        var response: HTTPURLResponse?
-        var finished = false
-        var continuation: CheckedContinuation<(Data, HTTPURLResponse), Error>?
-    }
-
-    private let redirects: PublicPageRedirects
-    private let policy: PublicFetchPolicy
-    private let state = OSAllocatedUnfairLock(initialState: [Int: TaskState]())
-    private static let headCloseBytes = Array("</head>".utf8)
-
-    init(policy: PublicFetchPolicy = .shared) {
-        self.policy = policy
-        self.redirects = PublicPageRedirects(policy: policy)
-        super.init()
-    }
-
-    func fetch(request: URLRequest, on session: URLSession, kind: Kind) async throws -> (Data, HTTPURLResponse) {
-        let task = session.dataTask(with: request)
-        let id = task.taskIdentifier
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                let shouldResumeCancelled = state.withLock { tasks -> Bool in
-                    if Task.isCancelled { return true }
-                    tasks[id] = TaskState(kind: kind, continuation: continuation)
-                    return false
-                }
-                if shouldResumeCancelled {
-                    continuation.resume(throwing: CancellationError())
-                    return
-                }
-                task.resume()
-            }
-        } onCancel: {
-            let continuation = state.withLock { tasks -> CheckedContinuation<(Data, HTTPURLResponse), Error>? in
-                guard var entry = tasks.removeValue(forKey: id), !entry.finished else { return nil }
-                entry.finished = true
-                return entry.continuation
-            }
-            task.cancel()
-            continuation?.resume(throwing: CancellationError())
-        }
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
-        redirects.urlSession(session, task: task, willPerformHTTPRedirection: response,
-                             newRequest: request, completionHandler: completionHandler)
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
-                    completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
-        let id = dataTask.taskIdentifier
-        guard let http = response as? HTTPURLResponse,
-              (200..<300).contains(http.statusCode),
-              let finalURL = http.url, policy.allows(finalURL) else {
-            fail(taskID: id, error: URLError(.badServerResponse))
-            completionHandler(.cancel)
-            return
-        }
-        let allowed = state.withLock { tasks -> Bool in
-            guard var entry = tasks[id], !entry.finished else { return false }
-            let mime = http.mimeType?.lowercased() ?? ""
-            switch entry.kind {
-            case .html:
-                guard mime == "text/html" || mime == "application/xhtml+xml" else { return false }
-            case .image(let maxBytes):
-                if http.expectedContentLength > Int64(maxBytes) { return false }
-                if mime.hasPrefix("text/") || mime == "application/json" || mime == "application/javascript" || mime == "application/xhtml+xml" {
-                    return false
-                }
-            case .json(let maxBytes):
-                if http.expectedContentLength > Int64(maxBytes) { return false }
-                if mime == "text/html" || mime == "application/xhtml+xml" { return false }
-            }
-            entry.response = http
-            tasks[id] = entry
-            return true
-        }
-        if allowed {
-            completionHandler(.allow)
-        } else {
-            fail(taskID: id, error: URLError(.badServerResponse))
-            completionHandler(.cancel)
-        }
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        let id = dataTask.taskIdentifier
-        enum Action {
-            case keepGoing
-            case complete(CheckedContinuation<(Data, HTTPURLResponse), Error>, Data, HTTPURLResponse)
-            case fail(CheckedContinuation<(Data, HTTPURLResponse), Error>, Error)
-        }
-
-        let action = state.withLock { tasks -> Action in
-            guard var entry = tasks[id], !entry.finished else { return .keepGoing }
-            let oldCount = entry.data.count
-            entry.data.append(data)
-            switch entry.kind {
-            case .html(let maxBytes):
-                let reachedCap = entry.data.count >= maxBytes
-                let foundHeadClose = Self.containsHeadClose(in: entry.data, from: max(0, oldCount - 8))
-                if reachedCap || foundHeadClose {
-                    if reachedCap && entry.data.count > maxBytes {
-                        entry.data = entry.data.prefix(maxBytes)
-                    }
-                    entry.finished = true
-                    let continuation = entry.continuation
-                    entry.continuation = nil
-                    tasks[id] = entry
-                    if let continuation, let response = entry.response {
-                        return .complete(continuation, entry.data, response)
-                    }
-                } else {
-                    tasks[id] = entry
-                }
-                return .keepGoing
-
-            case .image(let maxBytes), .json(let maxBytes):
-                if entry.data.count > maxBytes {
-                    entry.finished = true
-                    let continuation = entry.continuation
-                    entry.continuation = nil
-                    tasks[id] = entry
-                    if let continuation {
-                        return .fail(continuation, URLError(.dataLengthExceedsMaximum))
-                    }
-                } else {
-                    tasks[id] = entry
-                }
-                return .keepGoing
-            }
-        }
-
-        switch action {
-        case .keepGoing:
-            break
-        case .complete(let continuation, let payload, let response):
-            dataTask.cancel()
-            continuation.resume(returning: (payload, response))
-        case .fail(let continuation, let error):
-            dataTask.cancel()
-            continuation.resume(throwing: error)
-        }
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        let id = task.taskIdentifier
-        let entry = state.withLock { tasks -> TaskState? in
-            guard var existing = tasks.removeValue(forKey: id), !existing.finished else { return nil }
-            existing.finished = true
-            return existing
-        }
-        guard let continuation = entry?.continuation else { return }
-        if let error {
-            continuation.resume(throwing: error)
-        } else if let response = entry?.response {
-            continuation.resume(returning: (entry?.data ?? Data(), response))
-        } else {
-            continuation.resume(throwing: URLError(.badServerResponse))
-        }
-    }
-
-    private func fail(taskID: Int, error: Error) {
-        let continuation = state.withLock { tasks -> CheckedContinuation<(Data, HTTPURLResponse), Error>? in
-            guard var entry = tasks.removeValue(forKey: taskID), !entry.finished else { return nil }
-            entry.finished = true
-            return entry.continuation
-        }
-        continuation?.resume(throwing: error)
-    }
-
-    /// Case-insensitive ASCII search for `</head>` starting near the newly arrived chunk.
-    private static func containsHeadClose(in data: Data, from start: Int) -> Bool {
-        let needle = headCloseBytes
-        let count = data.count
-        guard count >= needle.count, start < count else { return false }
-        let limit = count - needle.count
-        guard start <= limit else { return false }
-        return data.withUnsafeBytes { raw in
-            guard let ptr = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return false }
-            for i in start...limit {
-                if ptr[i] == 0x3C && ptr[i + 1] == 0x2F { // "</"
-                    var matched = true
-                    for j in 2..<needle.count {
-                        var b = ptr[i + j]
-                        if b >= 0x41 && b <= 0x5A { b += 32 } // ASCII tolower
-                        if b != needle[j] { matched = false; break }
-                    }
-                    if matched { return true }
-                }
-            }
-            return false
-        }
     }
 }

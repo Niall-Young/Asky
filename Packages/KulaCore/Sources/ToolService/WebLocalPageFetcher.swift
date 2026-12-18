@@ -71,6 +71,16 @@ public struct LocalHTTPDownload: Sendable {
         Self.isTextual(mimeType: mimeType, body: body) || isHTML
     }
 
+    fileprivate func pageFailure(for original: URL, requiresHTML: Bool = true) -> LocalWebFetchOutcome? {
+        if WebInterstitial.isInterstitialURL(URL(string: finalURL), original: original) {
+            return .fallbackNeeded(fallback: nil, reason: "redirected to an interstitial")
+        }
+        if status >= 400 || (requiresHTML && !isHTML) {
+            return .fallbackNeeded(fallback: nil, reason: "HTTP \(status)")
+        }
+        return nil
+    }
+
     private static func isTextual(mimeType: String, body: Data) -> Bool {
         if mimeType == "text/html" || mimeType == "application/xhtml+xml" { return true }
         if mimeType.hasPrefix("text/") { return true }
@@ -141,20 +151,17 @@ public actor WebLocalPageFetcher {
     }
 
     public func fetch(url rawURL: String) async throws -> LocalWebFetchOutcome {
-        guard let url = WebPageImageService.publicURL(rawURL), let host = url.host?.lowercased() else {
+        guard let url = PublicFetchPolicy.publicURL(rawURL), let host = url.host?.lowercased() else {
             return .fallbackNeeded(fallback: nil, reason: "invalid public URL")
         }
         let normalizedHost = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
 
         // 1. Dedicated site parsers.
+        if let target = WebXClient.target(for: url),
+           let page = try await WebXClient.page(for: target, download: download) {
+            return .ok(page)
+        }
         switch normalizedHost {
-        case "x.com", "twitter.com", "mobile.twitter.com", "m.twitter.com",
-             "fxtwitter.com", "api.fxtwitter.com", "vxtwitter.com", "api.vxtwitter.com",
-             "fixupx.com", "fixvx.com", "twittpr.com", "nitter.net", "xcancel.com",
-             "publish.twitter.com":
-            if let page = try await fetchXThreadOrStatus(url: url) {
-                return .ok(page)
-            }
         case "github.com":
             if let page = try await fetchGitHub(url: url) {
                 return .ok(page)
@@ -183,9 +190,7 @@ public actor WebLocalPageFetcher {
             return .fallbackNeeded(fallback: nil, reason: error.localizedDescription)
         }
 
-        if dl.status >= 400 {
-            return .fallbackNeeded(fallback: nil, reason: "HTTP \(dl.status)")
-        }
+        if let failure = dl.pageFailure(for: url, requiresHTML: false) { return failure }
         if !dl.isTextual {
             return .fallbackNeeded(fallback: nil, reason: "unsupported binary content type \(dl.mimeType)")
         }
@@ -250,9 +255,7 @@ public actor WebLocalPageFetcher {
             try Self.rethrowIfCancelled(error)
             return .fallbackNeeded(fallback: nil, reason: error.localizedDescription)
         }
-        if dl.status >= 400 || !dl.isHTML {
-            return .fallbackNeeded(fallback: nil, reason: "HTTP \(dl.status)")
-        }
+        if let failure = dl.pageFailure(for: url) { return failure }
 
         if let page = Self.parseXiaohongshuHTML(dl.text, finalURL: dl.finalURL) {
             return .ok(page)
@@ -517,9 +520,7 @@ public actor WebLocalPageFetcher {
             try Self.rethrowIfCancelled(error)
             return .fallbackNeeded(fallback: nil, reason: error.localizedDescription)
         }
-        if dl.status >= 400 || !dl.isHTML {
-            return .fallbackNeeded(fallback: nil, reason: "HTTP \(dl.status)")
-        }
+        if let failure = dl.pageFailure(for: url) { return failure }
 
         if let page = Self.parseXiaoyuzhouHTML(dl.text, finalURL: dl.finalURL) {
             return .ok(page)
@@ -645,9 +646,7 @@ public actor WebLocalPageFetcher {
             try Self.rethrowIfCancelled(error)
             return .fallbackNeeded(fallback: nil, reason: error.localizedDescription)
         }
-        if dl.status >= 400 || !dl.isHTML {
-            return .fallbackNeeded(fallback: nil, reason: "HTTP \(dl.status)")
-        }
+        if let failure = dl.pageFailure(for: url) { return failure }
 
         var doc = WebHTMLMarkdownExtractor.extract(html: dl.text, baseURL: dl.finalURL)
         if doc.title.isEmpty {
@@ -697,210 +696,6 @@ public actor WebLocalPageFetcher {
         rest = rest.dropFirst()
         guard let end = rest.firstIndex(of: quote) else { return "" }
         return String(rest[..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    // MARK: - X / Twitter (Full Thread via Syndication + x.com HTML, with FxTwitter Supplement & Fallback)
-
-    private func fetchXThreadOrStatus(url: URL) async throws -> LocalWebPage? {
-        guard let target = WebXThreadReader.parseTarget(url: url) else {
-            return nil
-        }
-        let downloader = self.download
-        if let threadPage = try await WebXThreadReader.fetch(
-            url: url,
-            download: downloader,
-            fxSupplement: { handle, id in
-                try await Self.fetchFxTwitterBodyText(handle: handle, id: id, download: downloader)
-            }
-        ) {
-            return threadPage
-        }
-        return try await fetchXStatusViaFxTwitter(handle: target.handle, id: target.id)
-    }
-
-    private static func fetchFxTwitterBodyText(handle: String, id: String, download: Downloader) async throws -> String? {
-        let candidates = [
-            URL(string: "https://api.fxtwitter.com/\(handle)/status/\(id)"),
-            URL(string: "https://api.fxtwitter.com/2/status/\(id)"),
-        ].compactMap { $0 }
-
-        for apiURL in candidates {
-            let dl: LocalHTTPDownload
-            do {
-                dl = try await download(apiURL, ["Accept": "application/json"])
-            } catch {
-                try rethrowIfCancelled(error)
-                continue
-            }
-            guard dl.status < 400,
-                  let root = try? JSONDecoder().decode(JSONValue.self, from: dl.body),
-                  let status = root["tweet"] ?? root["status"],
-                  case .object = status else { continue }
-            if let article = status["article"], case .object = article,
-               let rendered = WebXArticleRenderer.renderArticle(article) {
-                return rendered
-            }
-            let text = status["text"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !text.isEmpty { return text }
-        }
-        return nil
-    }
-
-    private func fetchXStatusViaFxTwitter(handle: String, id: String) async throws -> LocalWebPage? {
-        // 1. Prefer FxTwitter v2 thread endpoint so full author self-threads are preserved when Syndication is unavailable.
-        if let threadURL = URL(string: "https://api.fxtwitter.com/2/thread/\(id)") {
-            do {
-                let dl = try await download(threadURL, ["Accept": "application/json"])
-                if dl.status < 400,
-                   let root = try? JSONDecoder().decode(JSONValue.self, from: dl.body),
-                   let status = root["status"], case .object = status {
-                    let threadItems = (root["thread"]?.arrayValue ?? []).filter {
-                        if case .object = $0 { return true }
-                        return false
-                    }
-                    if let page = renderFxTwitterConversation(status: status, thread: threadItems, fallbackHandle: handle, fallbackID: id) {
-                        return page
-                    }
-                }
-            } catch {
-                try Self.rethrowIfCancelled(error)
-            }
-        }
-
-        // 2. Fall back to v1 /{handle}/status/{id} endpoint.
-        guard let apiURL = URL(string: "https://api.fxtwitter.com/\(handle)/status/\(id)") else {
-            return nil
-        }
-        let dl: LocalHTTPDownload
-        do {
-            dl = try await download(apiURL, ["Accept": "application/json"])
-        } catch {
-            try Self.rethrowIfCancelled(error)
-            return nil
-        }
-        guard dl.status < 400,
-              let root = try? JSONDecoder().decode(JSONValue.self, from: dl.body),
-              let status = root["tweet"] ?? root["status"],
-              case .object = status else { return nil }
-        return renderFxTwitterConversation(status: status, thread: [], fallbackHandle: handle, fallbackID: id)
-    }
-
-    private func renderFxTwitterConversation(status: JSONValue, thread: [JSONValue],
-                                             fallbackHandle: String, fallbackID: String) -> LocalWebPage? {
-        let authorObj = status["author"]
-        let authorName = authorObj?["name"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let screenName = authorObj?["screen_name"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let authorID = authorObj?["id"]?.stringValue ?? ""
-        let canonicalHandle = screenName.isEmpty ? fallbackHandle : screenName
-        let author: String
-        if !authorName.isEmpty && !screenName.isEmpty {
-            author = "\(authorName) (@\(screenName))"
-        } else if !screenName.isEmpty {
-            author = "@\(screenName)"
-        } else {
-            author = authorName
-        }
-
-        // Keep only the author's own thread posts when v2 thread array is present.
-        let ownThread: [JSONValue]
-        if thread.count > 1 {
-            let filtered = thread.filter { item in
-                if !authorID.isEmpty, let itemID = item["author"]?["id"]?.stringValue {
-                    return itemID == authorID
-                }
-                if !screenName.isEmpty, let itemHandle = item["author"]?["screen_name"]?.stringValue {
-                    return itemHandle.caseInsensitiveCompare(screenName) == .orderedSame
-                }
-                return true
-            }
-            ownThread = filtered.isEmpty ? [status] : filtered
-        } else {
-            ownThread = [status]
-        }
-
-        var out = ""
-        var title: String
-        if let article = status["article"], case .object = article,
-           let renderedArticle = WebXArticleRenderer.renderArticle(article) {
-            let articleTitle = article["title"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            title = articleTitle.isEmpty ? (author.isEmpty ? "X Article \(fallbackID)" : "Article by \(author)") : articleTitle
-            out += "\(renderedArticle)\n\n"
-        } else {
-            if ownThread.count > 1 {
-                title = author.isEmpty ? "X Thread (\(ownThread.count) posts)" : "Thread by \(author) (\(ownThread.count) posts)"
-            } else {
-                title = author.isEmpty ? "X Post \(fallbackID)" : "Post by \(author)"
-            }
-            for (idx, post) in ownThread.enumerated() {
-                if ownThread.count > 1 {
-                    let postID = post["id"]?.stringValue ?? "\(idx + 1)"
-                    out += "### \(idx + 1). \(postID)\n\n"
-                }
-                if let text = post["text"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
-                    out += "\(text)\n\n"
-                }
-                if let quote = post["quote"], case .object = quote,
-                   let qText = quote["text"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !qText.isEmpty {
-                    let qAuthor = quote["author"]?["screen_name"]?.stringValue ?? ""
-                    out += "> **Quoted @\(qAuthor)**: \(qText.replacingOccurrences(of: "\n", with: "\n> "))\n"
-                    if let qURL = quote["url"]?.stringValue, !qURL.isEmpty {
-                        out += "> Source: \(qURL)\n\n"
-                    } else {
-                        out += "\n"
-                    }
-                }
-                let mediaLines = WebXArticleRenderer.renderPostMedia(post["media"])
-                if !mediaLines.isEmpty {
-                    out += mediaLines.joined(separator: "\n") + "\n\n"
-                }
-            }
-        }
-
-        let likes = Self.jsonInt(status["likes"]) ?? 0
-        let retweets = Self.jsonInt(status["retweets"]) ?? 0
-        let replies = Self.jsonInt(status["replies"]) ?? 0
-        let views = Self.jsonInt(status["views"])
-        if likes > 0 || retweets > 0 || replies > 0 || (views ?? 0) > 0 || status["likes"] != nil {
-            var metrics = "Metrics: \(likes) likes, \(retweets) retweets, \(replies) replies"
-            if let views, views > 0 {
-                metrics += ", \(views) views"
-            }
-            out += metrics
-        }
-
-        let content = out.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !content.isEmpty else { return nil }
-        let finalURL = status["url"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let resolvedURL = (finalURL?.isEmpty == false ? finalURL! : "https://x.com/\(canonicalHandle)/status/\(fallbackID)")
-        return LocalWebPage(
-            title: title,
-            author: author.isEmpty ? nil : author,
-            publishedAt: Self.parseTwitterDate(status["created_at"]?.stringValue),
-            finalURL: resolvedURL,
-            content: content,
-            source: "fxtwitter"
-        )
-    }
-
-    private static func jsonInt(_ value: JSONValue?) -> Int? {
-        value?.numberValue.flatMap(Int.init(exactly:))
-    }
-
-    private static func parseTwitterDate(_ raw: String?) -> String? {
-        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
-        if let iso = ISO8601DateFormatter().date(from: trimmed) {
-            return iso8601UTC(iso)
-        }
-        let formats = ["EEE MMM dd HH:mm:ss Z yyyy", "EEE, dd MMM yyyy HH:mm:ss Z"]
-        for format in formats {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.dateFormat = format
-            if let date = formatter.date(from: trimmed) {
-                return iso8601UTC(date)
-            }
-        }
-        return nil
     }
 
     // MARK: - GitHub Structured API (Issue / PR / Blob with #L10-L40 / Release)
@@ -1227,7 +1022,7 @@ public actor WebLocalPageFetcher {
         for candidate in htmlCandidates {
             do {
                 let dl = try await download(candidate.url, [:])
-                if dl.status == 200 && dl.isHTML && Self.looksLikeLaTeXML(dl.text) {
+                if dl.status == 200, dl.pageFailure(for: candidate.url) == nil, Self.looksLikeLaTeXML(dl.text) {
                     let doc = WebHTMLMarkdownExtractor.extract(html: dl.text, baseURL: dl.finalURL)
                     if !WebHTMLMarkdownExtractor.looksBlockedOrThin(title: doc.title, content: doc.markdown) {
                         return LocalWebPage(
@@ -1343,66 +1138,8 @@ public actor WebLocalPageFetcher {
         )
     }
 
-    // MARK: - Charset Decoding (UTF-8 / BOM / Meta / GB18030 / Latin-1)
-
     public static func decodeText(_ data: Data, headerCharset: String? = nil) -> String {
-        guard !data.isEmpty else { return "" }
-        if data.starts(with: [0xEF, 0xBB, 0xBF]) {
-            return String(decoding: data.dropFirst(3), as: UTF8.self)
-        }
-        if data.starts(with: [0xFF, 0xFE]), let utf16 = String(data: data, encoding: .utf16LittleEndian) {
-            return utf16.hasPrefix("\u{FEFF}") ? String(utf16.dropFirst()) : utf16
-        }
-        if data.starts(with: [0xFE, 0xFF]), let utf16 = String(data: data, encoding: .utf16BigEndian) {
-            return utf16.hasPrefix("\u{FEFF}") ? String(utf16.dropFirst()) : utf16
-        }
-        var cs = (headerCharset ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if cs.isEmpty {
-            cs = extractMetaCharset(head: data.prefix(4096))
-        }
-        switch cs {
-        case "", "utf-8", "utf8":
-            if let utf8 = String(data: data, encoding: .utf8) { return utf8 }
-            if let gb = decodeGB18030(data) { return gb }
-            return String(decoding: data, as: UTF8.self)
-        case "gbk", "gb2312", "gb18030", "x-gbk", "gb_2312", "gb_2312-80":
-            if let gb = decodeGB18030(data) { return gb }
-            return String(decoding: data, as: UTF8.self)
-        case "iso-8859-1", "latin1", "latin-1", "windows-1252", "cp1252":
-            return String(data: data, encoding: .isoLatin1) ?? String(decoding: data, as: UTF8.self)
-        default:
-            let cfEncoding = CFStringConvertIANACharSetNameToEncoding(cs as CFString)
-            if cfEncoding != kCFStringEncodingInvalidId {
-                let nsEncoding = CFStringConvertEncodingToNSStringEncoding(cfEncoding)
-                if let decoded = String(data: data, encoding: String.Encoding(rawValue: nsEncoding)) {
-                    return decoded
-                }
-            }
-            if let utf8 = String(data: data, encoding: .utf8) { return utf8 }
-            if let gb = decodeGB18030(data) { return gb }
-            return String(decoding: data, as: UTF8.self)
-        }
-    }
-
-    private static func decodeGB18030(_ data: Data) -> String? {
-        let cfEncoding = CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue)
-        let nsEncoding = CFStringConvertEncodingToNSStringEncoding(cfEncoding)
-        return String(data: data, encoding: String.Encoding(rawValue: nsEncoding))
-    }
-
-    private static func extractMetaCharset(head: Data) -> String {
-        let low = String(decoding: head, as: UTF8.self).lowercased()
-        guard let range = low.range(of: "charset=") else { return "" }
-        let rest = low[range.upperBound...].drop(while: { $0 == " " || $0 == "\t" || $0 == "\"" || $0 == "'" })
-        var out = ""
-        for ch in rest {
-            if (ch >= "a" && ch <= "z") || (ch >= "0" && ch <= "9") || ch == "-" || ch == "_" || ch == "." {
-                out.append(ch)
-            } else {
-                break
-            }
-        }
-        return out
+        WebHTMLCharset.decode(data, headerCharset: headerCharset)
     }
 
     // MARK: - Helpers

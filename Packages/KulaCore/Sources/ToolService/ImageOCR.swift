@@ -8,6 +8,9 @@ import TextRecognition
 /// process performs recognition and never unloads them. Running it in a child process that exits
 /// after each batch returns that memory to the system instead of growing the menu-bar app.
 public enum OCRHelperClient {
+    /// Scope the recognition mode to the calling task. Concurrent batches retain Vision's default.
+    @TaskLocal static var fastEnglishOCR = false
+
     /// The helper bundled next to the app executable (`Asky.app/Contents/MacOS/asky-ocr`), if present.
     public nonisolated static var bundledExecutableURL: URL? {
         guard let directory = Bundle.main.executableURL?.deletingLastPathComponent() else { return nil }
@@ -32,7 +35,7 @@ public enum OCRHelperClient {
         guard !paths.isEmpty else { return [:] }
         let process = Process(), output = Pipe()
         process.executableURL = executable
-        process.arguments = paths
+        process.arguments = fastEnglishOCR ? [OCRHelperProtocol.fastFlag] + paths : paths
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice

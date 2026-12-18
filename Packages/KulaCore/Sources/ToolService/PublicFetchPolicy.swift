@@ -219,10 +219,24 @@ public struct PublicFetchPolicy: Sendable {
         self.proxyResolver = proxyResolver
     }
 
+    /// Shape-only validation before using a URL locally or sending it to a provider.
+    /// Local connections still require a route-aware decision for every hop.
+    public static func publicURL(_ value: String) -> URL? {
+        guard value.count <= 4096, let url = URL(string: value),
+              ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
+              url.user == nil, url.password == nil,
+              let host = url.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")),
+              host.contains("."), !host.contains(":"), !host.allSatisfy({ $0.isNumber || $0 == "." }),
+              ResolvedAddress(literal: host) == nil,
+              let tld = host.split(separator: ".").last, tld.first?.isNumber != true,
+              !["localhost", "local", "internal", "test", "invalid"].contains(String(tld)) else { return nil }
+        return url
+    }
+
     /// Public HTTP(S) URL without credentials, without a bare IP literal and without an
     /// internal-only host suffix.
     public static let standardShapeAllows: ShapeRule = { url in
-        WebPageImageService.publicURL(url.absoluteString) != nil
+        publicURL(url.absoluteString) != nil
     }
 
     public func decision(for url: URL) -> PublicFetchDecision {

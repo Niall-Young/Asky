@@ -100,14 +100,15 @@ public enum WebObjectiveExtractor {
 
     static func tokenize(_ text: String) -> [String] {
         var tokens: [String] = []
-        var word = ""
+        var wordStart: String.Index?
         var cjkRun: [Character] = []
 
-        func flushWord() {
-            if word.count >= 2 {
-                tokens.append(word.lowercased())
+        func flushWord(endingAt end: String.Index) {
+            guard let start = wordStart else { return }
+            if text.index(after: start) != end {
+                tokens.append(text[start..<end].lowercased())
             }
-            word.removeAll(keepingCapacity: true)
+            wordStart = nil
         }
         func flushCJK() {
             for ch in cjkRun {
@@ -121,19 +122,20 @@ public enum WebObjectiveExtractor {
             cjkRun.removeAll(keepingCapacity: true)
         }
 
-        for ch in text {
+        for index in text.indices {
+            let ch = text[index]
             if isCJK(ch) {
-                flushWord()
+                flushWord(endingAt: index)
                 cjkRun.append(ch)
             } else if ch.isLetter || ch.isNumber || ch == "_" || ch == "-" {
                 flushCJK()
-                word.append(ch)
+                if wordStart == nil { wordStart = index }
             } else {
-                flushWord()
+                flushWord(endingAt: index)
                 flushCJK()
             }
         }
-        flushWord()
+        flushWord(endingAt: text.endIndex)
         flushCJK()
         return tokens
     }

@@ -169,12 +169,9 @@ public struct ChromeActivateTabTool: ToolAdapter {
 
 public struct ChromeSearchBookmarksTool: ToolAdapter {
     private let loadBookmarks: @Sendable () throws -> [ChromeBookmark]
-    private let urlOpener: @MainActor @Sendable (URL) -> Bool
 
-    public init(loadBookmarks: @escaping @Sendable () throws -> [ChromeBookmark] = { try ChromeBookmarkService.read() },
-                urlOpener: @escaping @MainActor @Sendable (URL) -> Bool = { ToolService.openLauncherURL($0) }) {
+    public init(loadBookmarks: @escaping @Sendable () throws -> [ChromeBookmark] = { try ChromeBookmarkService.read() }) {
         self.loadBookmarks = loadBookmarks
-        self.urlOpener = urlOpener
     }
 
     public var definition: ToolDefinition {
