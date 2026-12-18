@@ -55,11 +55,19 @@ enum LauncherActionAppIconCache {
         return cache
     }()
 
+    private static let images = NSMapTable<NSImage, NSImage>(
+        keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory
+    )
+
+    static func purge() {
+        cache.removeAllObjects()
+        images.removeAllObjects()
+    }
+
     static func rasterized(_ image: NSImage) -> NSImage {
-        let key = "img:\(ObjectIdentifier(image).hashValue)" as NSString
-        if let cached = cache.object(forKey: key) { return cached }
+        if let cached = images.object(forKey: image) { return cached }
         let bitmap = ToolService.rasterizedIcon(image, pixelSize: 64)
-        cache.setObject(bitmap, forKey: key)
+        images.setObject(bitmap, forKey: image)
         return bitmap
     }
 
@@ -84,15 +92,11 @@ enum LauncherActionAppIconCache {
     }
 
     static func defaultAppIcon(forFilePath filePath: String) -> NSImage? {
-        guard !filePath.isEmpty, FileManager.default.fileExists(atPath: filePath) else { return nil }
-        let url = URL(fileURLWithPath: filePath)
-        let ext = url.pathExtension.lowercased()
-        var isDir: ObjCBool = false
-        _ = FileManager.default.fileExists(atPath: filePath, isDirectory: &isDir)
-        let cacheKey = (isDir.boolValue && !filePath.hasSuffix(".app")
-            ? "default:dir"
-            : (!ext.isEmpty ? "default:ext:\(ext)" : "default:file:\(filePath)")) as NSString
+        guard !filePath.isEmpty else { return nil }
+        let cacheKey = "default:file:\(filePath)" as NSString
         if let cached = cache.object(forKey: cacheKey) { return cached }
+        guard FileManager.default.fileExists(atPath: filePath) else { return nil }
+        let url = URL(fileURLWithPath: filePath)
         guard let appURL = NSWorkspace.shared.urlForApplication(toOpen: url),
               let bitmap = icon(forApplicationPath: appURL.path) else { return nil }
         cache.setObject(bitmap, forKey: cacheKey)
@@ -115,8 +119,28 @@ struct LauncherActionIconView: View {
     var size: CGFloat = 16
     var appLogoSize: CGFloat?
 
+    @State private var resolved: (icon: LauncherActionIcon, image: NSImage?)?
+
+    private var image: NSImage? {
+        switch icon {
+        case .appImage, .asset: return icon.resolvedAppImage()
+        default: return resolved?.icon == icon ? resolved?.image : nil
+        }
+    }
+
     var body: some View {
-        if let nsImage = icon.resolvedAppImage() {
+        content.onChange(of: icon, initial: true) { _, value in
+            switch value {
+            case .application, .applicationBundle, .defaultAppForFile, .defaultAppForURL:
+                resolved = (value, value.resolvedAppImage())
+            default:
+                resolved = nil
+            }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        if let nsImage = image {
             let logoSize = appLogoSize ?? size
             Image(nsImage: nsImage)
                 .resizable()

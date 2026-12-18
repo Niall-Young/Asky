@@ -191,9 +191,14 @@ extension LauncherModel {
         case .copy: runSnippet(snippet, copy: true)
         case .edit: editSnippet(snippet)
         case .delete:
+            guard !isConfirmingAction else { return }
+            isConfirmingAction = true
+            let revision = inputRevision
             let window = NSApp.keyWindow
             Task { @MainActor in
-                if await app.confirmSnippetDeletion(snippet, in: window), window?.isVisible == true {
+                defer { isConfirmingAction = false }
+                guard isCurrentAction(revision) else { return }
+                if await app.confirmSnippetDeletion(snippet, in: window), isCurrentAction(revision), window?.isVisible == true {
                     refreshSnippets(select: nil)
                     showToast(L10n.text("已删除文本片段", table: .snippets), kind: .success)
                 }

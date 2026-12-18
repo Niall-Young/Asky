@@ -67,7 +67,7 @@ extension LauncherModel {
         let ownWindow = behindLauncherOwnWindow
         let externalPID = behindLauncherExternalPID
         let pasteTarget = snippetPasteTarget
-        reset()
+        reset(preservingPresentation: true)
         behindLauncherOwnWindow = ownWindow
         behindLauncherExternalPID = externalPID
         snippetPasteTarget = pasteTarget
@@ -447,10 +447,7 @@ extension LauncherModel {
                         try await ToolService.moveApplicationWindowDisplay(direction, for: pid)
                     }
                 } catch WindowSearchError.accessibility {
-                    let alert = AppDialog.make()
-                    alert.messageText = L10n.text("窗口操作需要辅助功能权限，请在系统设置中允许 Asky")
-                    alert.addButton(withTitle: L10n.text("好"))
-                    _ = await AppDialog.present(alert)
+                    await AccessibilityAlertPresenter.present(for: app)
                 } catch {
                     // Ignore when no movable window is available behind the launcher.
                 }
@@ -688,14 +685,15 @@ extension LauncherModel {
         guard parts.count == 2 else { return }
         let expected = r.subtitle
         chromeSwitchTask?.cancel()
+        let revision = inputRevision
         chromeSwitchTask = Task {
-            guard app.isSearchCommandEnabled("tabs"), !Task.isCancelled else { return }
+            guard app.isSearchCommandEnabled("tabs"), isCurrentAction(revision) else { return }
             do {
                 _ = try await LauncherChromeBridge().activate(windowID: parts[0], tabID: parts[1], expectedURL: expected)
-                guard !Task.isCancelled else { return }
+                guard isCurrentAction(revision) else { return }
                 onHide()
             } catch {
-                guard !Task.isCancelled else { return }
+                guard isCurrentAction(revision) else { return }
                 status = L10n.text("标签已变化或已关闭，请重新搜索。")
                 chrome.invalidate()
             }
@@ -729,11 +727,15 @@ extension LauncherModel {
         terminalTask?.cancel()
         let cwd = URL(filePath: app.settings.terminalWorkingDirectory)
         let application = terminalApplication
+        let revision = inputRevision
         terminalTask = Task {
+            guard isCurrentAction(revision) else { return }
             do {
                 try await ToolService.openLauncherTerminal(command: command, workingDirectory: cwd, application: application)
+                guard isCurrentAction(revision) else { return }
                 onHide()
             } catch {
+                guard isCurrentAction(revision) else { return }
                 status = error.localizedDescription
             }
         }

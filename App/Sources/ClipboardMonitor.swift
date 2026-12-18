@@ -4,20 +4,59 @@ import LocalStore
 import Resources
 import ToolService
 
+/// Submissions happen on the main actor in pasteboard/event order. Chaining the workers
+/// keeps writes serialized even while a thumbnail is being prepared or a guard suspends.
+@MainActor
+enum ClipboardWrites {
+    private static var tail: Task<Void, Never>?
+    private(set) static var clearEpoch: UInt64 = 0
+
+    @discardableResult
+    static func enqueue(_ operation: @escaping @Sendable () async -> Void) -> Task<Void, Never> {
+        let previous = tail
+        let task = Task.detached(priority: .utility) {
+            await previous?.value
+            await operation()
+        }
+        tail = task
+        return task
+    }
+
+    static func finishPending() async { await tail?.value }
+
+    static func clear(_ store: ClipboardStore) async throws {
+        clearEpoch &+= 1
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            enqueue {
+                continuation.resume(with: Result { ClipboardAccess.removeFiles(try store.clearAll()) })
+            }
+        }
+    }
+
+    // The Settings clear action already performed its synchronous database transaction.
+    static func finishExternalClear(_ paths: [String]) {
+        clearEpoch &+= 1
+        enqueue { ClipboardAccess.removeFiles(paths) }
+    }
+}
+
 /// Watches `NSPasteboard.changeCount` (cheap integer poll) and records text, images and original file references.
 /// Skips concealed or transient content, password managers and user-excluded apps.
 @MainActor
 final class ClipboardMonitor {
-    static let maxImageBytes = 20 * 1024 * 1024
-    static let maxTextBytes = 4 * 1024 * 1024
+    nonisolated static let maxImageBytes = 20 * 1024 * 1024
+    nonisolated static let maxTextBytes = 4 * 1024 * 1024
 
     private let app: AppModel
     private var timer: Timer?
     private var ocrBackfillTask: Task<Void, Never>?
+    private var pendingWrites: [UUID: Task<Void, Never>] = [:]
     private var lastCleanup = Date.distantPast
     private var lastChange = ClipboardAccess.changeCount
 
     init(app: AppModel) { self.app = app }
+
+    isolated deinit { stop() }
 
     func start() {
         guard timer == nil else { return }
@@ -41,15 +80,28 @@ final class ClipboardMonitor {
         timer = nil
         ocrBackfillTask?.cancel()
         ocrBackfillTask = nil
+        cancelWrites()
+    }
+
+    private func cancelWrites() {
+        for task in pendingWrites.values { task.cancel() }
+        pendingWrites.removeAll()
     }
 
     /// Exposed for regression checks that drive one poll against a private pasteboard.
     func poll(pasteboard: NSPasteboard = .general) {
         let now = Date()
         if now.timeIntervalSince(lastCleanup) >= 60 {
-            Self.cleanup(app.clipboardStore)
-            ClipboardAccess.cleanExpiredDragFiles(now: now)
+            let store = app.clipboardStore
+            ClipboardWrites.enqueue {
+                Self.cleanup(store)
+                Self.cleanExpiredDragFiles(now: now)
+            }
             lastCleanup = now
+        }
+        if !app.settings.clipboardEnabled {
+            cancelWrites()
+            ocrBackfillTask?.cancel()
         }
         guard !ClipboardAccess.isCopyingSelection else { return }
         let changeCount = pasteboard.changeCount
@@ -72,29 +124,101 @@ final class ClipboardMonitor {
         let store = app.clipboardStore
         let dir = app.store.clipboardDirectory
 
-        if !snapshot.fileURLs.isEmpty {
-            let paths = snapshot.fileURLs.map(\.path)
-            let data = Data(JSONText.encode(paths).utf8)
-            let names = snapshot.fileURLs.map(\.lastPathComponent).joined(separator: "\n")
-            let item = ClipboardItem(kind: .file, text: names, filePath: paths.first, filePaths: paths,
-                                            byteSize: data.count, sourceApp: sourceApp, sourceBundleID: sourceBundleID,
-                                            contentHash: "files:" + Self.hash(data))
-            guard ClipboardAccess.isAvailable(item) else { return }
-            try? store.insert(item)
-        } else if snapshot.image == nil, let text = snapshot.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            guard text.utf8.count <= Self.maxTextBytes else { return }
-            let data = Data(text.utf8)
-            try? store.insert(ClipboardItem(kind: .text, text: text, byteSize: data.count, sourceApp: sourceApp,
-                                            sourceBundleID: sourceBundleID, contentHash: Self.hash(data)))
-        } else if let data = snapshot.image, data.count <= Self.maxImageBytes {
-            // Disk I/O and thumbnailing off the main thread.
-            let sourceFilePaths = snapshot.sourceFileURLs.map(\.path)
-            Task.detached(priority: .utility) {
-                ClipboardAccess.storeImage(data, in: dir, store: store, sourceApp: sourceApp,
-                    sourceBundleID: sourceBundleID, contentHash: Self.hash(data),
-                    sourceFilePaths: sourceFilePaths)
-                await ClipboardAccess.indexPendingImagesOCR(in: store)
+        let files = snapshot.fileURLs
+        let sourcePaths = snapshot.sourceFileURLs.map(\.path)
+        let image = snapshot.image
+        let text = snapshot.text
+        if files.isEmpty, image == nil, let text, timer == nil, text.utf8.count <= 4096 {
+            // A one-shot, non-running monitor supports synchronous small text reads.
+            guard let item = Self.textItem(text, sourceApp: sourceApp, sourceBundleID: sourceBundleID) else { return }
+            _ = try? store.insert(item)
+            return
+        }
+
+        let epoch = ClipboardWrites.clearEpoch
+        let id = UUID()
+        let canRecord: @MainActor @Sendable () -> Bool = { [weak self] in
+            !Task.isCancelled && epoch == ClipboardWrites.clearEpoch && self?.app.settings.clipboardEnabled == true
+        }
+        pendingWrites[id] = ClipboardWrites.enqueue { [weak self] in
+            if await canRecord() {
+                let item: ClipboardItem?
+                if !files.isEmpty {
+                    let paths = files.map(\.path)
+                    let data = Data(JSONText.encode(paths).utf8)
+                    let names = files.map(\.lastPathComponent).joined(separator: "\n")
+                    let reference = ClipboardItem(kind: .file, text: names, filePath: paths.first, filePaths: paths,
+                                                  byteSize: data.count, sourceApp: sourceApp, sourceBundleID: sourceBundleID,
+                                                  contentHash: "files:" + Self.hash(data))
+                    item = ClipboardAccess.isAvailable(reference) ? reference : nil
+                } else if let image {
+                    item = Self.prepareImage(image, in: dir, sourceApp: sourceApp, sourceBundleID: sourceBundleID,
+                                             sourceFilePaths: sourcePaths)
+                } else {
+                    item = Self.textItem(text, sourceApp: sourceApp, sourceBundleID: sourceBundleID)
+                }
+                if let item {
+                    await Self.commit(item, to: store, canRecord: canRecord)
+                }
             }
+            await self?.finishedWrite(id, indexImages: image != nil && !Task.isCancelled, epoch: epoch)
+        }
+    }
+
+    private func finishedWrite(_ id: UUID, indexImages: Bool, epoch: UInt64) {
+        pendingWrites[id] = nil
+        guard indexImages, epoch == ClipboardWrites.clearEpoch, app.settings.clipboardEnabled else { return }
+        let store = app.clipboardStore
+        ocrBackfillTask?.cancel()
+        ocrBackfillTask = Task.detached(priority: .background) {
+            await ClipboardAccess.indexPendingImagesOCR(in: store)
+        }
+    }
+
+    nonisolated private static func textItem(_ text: String?, sourceApp: String?, sourceBundleID: String?) -> ClipboardItem? {
+        guard let text, text.utf8.count <= maxTextBytes,
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let data = Data(text.utf8)
+        return ClipboardItem(kind: .text, text: text, byteSize: data.count, sourceApp: sourceApp,
+                             sourceBundleID: sourceBundleID, contentHash: hash(data))
+    }
+
+    // ClipboardAccess.storeImage commits internally. Stage the assets here so a clear,
+    // stop or recording change during thumbnailing can discard them before insertion.
+    nonisolated private static func prepareImage(_ data: Data, in dir: URL, sourceApp: String?,
+                                                 sourceBundleID: String?, sourceFilePaths: [String]) -> ClipboardItem? {
+        guard data.count <= maxImageBytes else { return nil }
+        let id = UUID().uuidString
+        let file = dir.appending(path: "\(id).img")
+        let thumb = dir.appending(path: "\(id)-thumb.png")
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try data.write(to: file, options: .atomic)
+        } catch { return nil }
+        let hasThumb = OCRHelperClient.writeThumbnail(from: file, to: thumb, maxPixelSize: 160)
+            || ThumbnailService.writeThumbnail(from: file, to: thumb, maxPixelSize: 160)
+        if !hasThumb { ClipboardAccess.removeFiles([thumb.path]) }
+        return ClipboardItem(id: id, kind: .image, filePath: file.path, thumbPath: hasThumb ? thumb.path : nil,
+                             filePaths: sourceFilePaths, byteSize: data.count, sourceApp: sourceApp,
+                             sourceBundleID: sourceBundleID, contentHash: hash(data))
+    }
+
+    nonisolated private static func commit(_ item: ClipboardItem, to store: ClipboardStore,
+                                           canRecord: @MainActor @Sendable () -> Bool) async {
+        var unowned = item.kind == .image ? [item.filePath, item.thumbPath].compactMap { $0 } : []
+        defer { ClipboardAccess.removeFiles(unowned) }
+        guard await canRecord(), let outcome = try? store.insert(item) else { return }
+        switch outcome {
+        case .inserted:
+            unowned = []
+            if !(await canRecord()) { ClipboardAccess.removeFiles((try? store.delete(ids: [item.id])) ?? []) }
+        case .deduplicated(let existingID):
+            guard item.kind == .image, let original = item.filePath, await canRecord(),
+                  let adoption = try? store.adoptImageAssets(id: existingID, original: original, thumb: item.thumbPath,
+                                                             byteSize: item.byteSize),
+                  case .adopted(let file, let thumb, let superseded) = adoption else { return }
+            unowned.removeAll { $0 == file || $0 == thumb }
+            unowned += superseded
         }
     }
 
@@ -102,12 +226,29 @@ final class ClipboardMonitor {
         SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined()
     }
 
+    // ClipboardAccess.cleanExpiredDragFiles is main-actor isolated. Keep the directory
+    // walk on the same background worker as retention cleanup.
+    nonisolated private static func cleanExpiredDragFiles(now: Date) {
+        let manager = FileManager.default
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isRegularFileKey]
+        let cutoff = now.addingTimeInterval(-86400)
+        for folder in ["AskyDrag", "AskyPreview"] {
+            let directory = manager.temporaryDirectory.appending(path: folder)
+            guard let files = try? manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys)) else { continue }
+            for file in files where folder != "AskyDrag" || file.pathExtension == "png" {
+                guard let values = try? file.resourceValues(forKeys: keys), values.isRegularFile == true,
+                      let modified = values.contentModificationDate, modified < cutoff else { continue }
+                try? manager.removeItem(at: file)
+            }
+        }
+    }
+
     /// Configured retention and 200 MiB budget for all rows. Removes only owned image assets.
-    static func cleanup(_ store: ClipboardStore) {
-        removeFiles((try? store.cleanup()) ?? [])
+    nonisolated static func cleanup(_ store: ClipboardStore) {
+        ClipboardAccess.removeFiles((try? store.cleanup()) ?? [])
     }
 
     static func removeFiles(_ paths: [String]) {
-        ClipboardAccess.removeFiles(paths)
+        ClipboardWrites.finishExternalClear(paths)
     }
 }
