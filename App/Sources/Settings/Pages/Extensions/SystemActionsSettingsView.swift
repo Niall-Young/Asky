@@ -123,6 +123,7 @@ struct SystemActionsSettingsView: View {
             }
             .lazyCommandSections(router: app.settingsRouter)
         }
+        .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
         .task {
             await refreshAccessibility()
         }
@@ -191,7 +192,7 @@ struct SystemActionSettingsRow: View {
         let title = L10n.text(action.titleKey, table: .systemActions)
         let detail = L10n.text(action.detailKey, table: .systemActions)
         let shortcut = CommandShortcut(app: app, panel: .systemAction(action.id))
-        SettingsCommandRow(title: title, actions: rowActions, editing: aliasFocus.wrappedValue == action.id) {
+        SettingsCommandRow(title: title, actions: rowActions, editing: aliasFocus.wrappedValue == action.id, error: shortcut.error) {
             HStack(spacing: 8) {
                 LauncherFunctionIcon(kind: .systemAction(action))
                     .accessibilityHidden(true)
@@ -200,11 +201,12 @@ struct SystemActionSettingsRow: View {
             .contentShape(Rectangle())
             .help(detail)
         } controls: {
-            SystemActionAliasField(
-                app: app,
-                actionID: action.id,
-                focus: aliasFocus
-            )
+            SettingsKeywordField(
+                placeholder: L10n.text("关键词"), accessibilityLabel: L10n.text("关键词"),
+                identifier: "system-action-alias-" + action.id.rawValue,
+                initialValue: app.preferences.systemActionAlias(action.id),
+                width: SettingsMetrics.keywordInputWidth, focus: aliasFocus, focusValue: action.id
+            ) { app.commandCoordinator.saveAlias($0, for: .systemAction(action.id.rawValue)) }
             .disabled(!featureEnabled || !isEnabled)
             .opacity((featureEnabled && isEnabled) ? 1 : 0.45)
             shortcut.recorder(app)
@@ -220,7 +222,6 @@ struct SystemActionSettingsRow: View {
             .accessibilityIdentifier("system-action-enabled-" + action.id.rawValue)
         }
         .compactCommandRow()
-        shortcut.errorMessage
     }
 }
 
@@ -366,39 +367,6 @@ struct SystemActionConfigDialog: View {
     }
 }
 
-private struct SystemActionAliasField: View {
-    @Bindable var app: AppModel
-    let actionID: SystemActionID
-    var focus: FocusState<SystemActionID?>.Binding
-    @State private var draft = ""
-    @Environment(\.colorScheme) private var scheme
-
-    private var focused: Bool { focus.wrappedValue == actionID }
-
-    var body: some View {
-        TextField(NSLocalizedString("关键词", comment: ""), text: $draft)
-            .labelsHidden()
-            .accessibilityLabel(NSLocalizedString("关键词", comment: ""))
-            .textFieldStyle(.plain)
-            .font(.system(size: 13.5, design: .monospaced))
-            .focused(focus, equals: actionID)
-            .settingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: 8)
-            .frame(width: SettingsMetrics.keywordInputWidth)
-            .onSubmit(commit)
-            .onAppear { draft = app.preferences.systemActionAlias(actionID) }
-            .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
-    }
-
-    private func commit() {
-        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            app.preferences.systemActionAliases.removeValue(forKey: actionID.rawValue)
-        } else {
-            app.preferences.systemActionAliases[actionID.rawValue] = trimmed
-        }
-        draft = trimmed
-    }
-}
 
 struct SystemActionsExtensionDescriptor: SettingsExtensionDescriptor {
     let id = SettingsExtensionID.systemActions

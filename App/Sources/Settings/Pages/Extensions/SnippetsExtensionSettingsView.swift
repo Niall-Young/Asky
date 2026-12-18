@@ -49,6 +49,7 @@ struct SnippetsExtensionSettingsView: View {
                 }
             }
         }
+        .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
         .task {
             await refreshAccessibility()
         }
@@ -168,12 +169,8 @@ struct SnippetsExtensionSettingsView: View {
                 onClear: { app.preferences.snippetHotKeys.removeValue(forKey: snippet.id) },
                 onRecordingChange: { app.onHotKeyRecordingChange?($0) }
             ) { code, modifiers, label in
-                if let message = app.shortcutCoordinator.conflictMessage(for: .snippet(snippet.id), code: code, modifiers: modifiers) {
-                    return .rejected(message)
-                }
-                guard app.onHotKeyProbe?(code, modifiers) != false else {
-                    return .rejected(L10n.text("组合键已被占用，请换一个"))
-                }
+                let result = app.shortcutCoordinator.validateHotKey(.snippet(snippet.id), code: code, modifiers: modifiers)
+                guard result == .accepted else { return result }
                 app.preferences.snippetHotKeys[snippet.id] = LauncherActionShortcut(code: code, modifiers: modifiers, label: label)
                 return .accepted
             }

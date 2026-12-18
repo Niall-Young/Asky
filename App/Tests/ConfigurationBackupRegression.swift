@@ -121,6 +121,8 @@ enum ConfigurationBackupRegression {
         srcPrefs.searchCommandHotKeys?["go"] = .init(code: 20, modifiers: 4608, label: "⌃⇧ 3")
         srcPrefs.searchCommandHotKeys?["ai"] = .init(code: 21, modifiers: 4608, label: "⌃⇧ 4")
         srcPrefs.quicklinkHotKeys = [srcPrefs.quicklinks[0].id.uuidString: .init(code: 23, modifiers: 4608, label: "⌃⇧ 5")]
+        srcPrefs.pluginHotKeys = ["sample/launch": .init(code: 24, modifiers: 4608, label: "⌃⇧ =")]
+        srcPrefs.snippetLayoutSettings = ["preview": "expanded"]
         srcPrefs.terminalHotKey = .init(code: 22, modifiers: 4608, label: "⌃⇧ 6")
         srcPrefs.systemActionHotKeys = [SystemActionID.darkMode.rawValue: .init(code: 26, modifiers: 4608, label: "⌃⇧ 7")]
         srcPrefs.disabledBuiltInCommands = ["bd", "wb"]
@@ -299,6 +301,7 @@ enum ConfigurationBackupRegression {
         try require(reopenedTarget.preferences.clipboardHotKey == .unassignedGlobal && reopenedTarget.commandKeyword("clipboard").isEmpty,
                     "Explicitly cleared shortcuts and command keywords must survive backup and restart")
         try require(reopenedTarget.preferences.quicklinkHotKeys == srcPrefs.quicklinkHotKeys, "quicklink shortcuts mismatch")
+        try require(reopenedTarget.preferences.pluginHotKeys == srcPrefs.pluginHotKeys, "plugin shortcut mismatch")
         try require(reopenedTarget.preferences.terminalHotKey == srcPrefs.terminalHotKey, "terminal shortcut mismatch")
         try require(reopenedTarget.preferences.systemActionHotKeys == srcPrefs.systemActionHotKeys, "system action shortcuts mismatch")
         try require(reopenedTarget.preferences.searchCommandHotKeys == srcPrefs.searchCommandHotKeys, "search shortcuts must persist across restart")
@@ -333,6 +336,19 @@ enum ConfigurationBackupRegression {
         let mergeApp = try AppModel(root: mergeRoot)
         let localQuicklink = Quicklink(name: "Local Link", template: "https://local.example.com", keyword: "loc")
         let localRoom = WindowRoom(name: "Local Room", items: [])
+        let localKey = LauncherActionShortcut(code: 25, modifiers: 4608, label: "⌃⇧ 9")
+        let optionalSlots: [WritableKeyPath<SettingsPreferences, LauncherActionShortcut?>] = [
+            \.menuSearchHotKey, \.snippetsHotKey, \.snippetCreateHotKey, \.snippetManageHotKey,
+            \.windowManagementHotKey, \.systemActionsHotKey, \.systemSettingsHotKey
+        ]
+        let disabledSets: [WritableKeyPath<SettingsPreferences, Set<String>>] = [
+            \.disabledBuiltInCommands, \.disabledSearchCommands, \.disabledWindowCommands, \.disabledSystemActions,
+            \.disabledSystemSettings, \.disabledSettingsPageCommands
+        ]
+        for slot in optionalSlots { mergeApp.preferences[keyPath: slot] = localKey }
+        for slot in disabledSets { mergeApp.preferences[keyPath: slot].insert("local") }
+        mergeApp.preferences.pluginHotKeys = ["sample/local": localKey, "sample/launch": localKey]
+        mergeApp.preferences.snippetLayoutSettings = ["local": "saved", "preview": "compact"]
         mergeApp.preferences.searchCommandHotKeys = ["files": .init(code: 19, modifiers: 4608, label: "⌃⇧ 2")]
         mergeApp.preferences.calculationHotKeys["conversion"] = .init(code: 32, modifiers: 4608, label: "⌃⇧ U")
         mergeApp.preferences.quicklinks = [localQuicklink]
@@ -356,6 +372,11 @@ enum ConfigurationBackupRegression {
         _ = try ConfigurationBackupService.applyImport(preview.backup, mode: .merge, into: mergeApp)
         try require(Set((mergeApp.preferences.searchCommandHotKeys ?? [:]).keys) == ["applications", "files", "go", "ai"], "preserve search shortcuts on merge")
         try require(Set(mergeApp.preferences.calculationHotKeys.keys) == ["currency", "conversion"], "merge must preserve independent tool bindings")
+        try require(optionalSlots.allSatisfy { mergeApp.preferences[keyPath: $0] == localKey }, "merge lost optional bindings")
+        try require(disabledSets.allSatisfy { mergeApp.preferences[keyPath: $0].contains("local") }, "merge lost disabled commands")
+        try require(mergeApp.preferences.pluginHotKeys == srcPrefs.pluginHotKeys.merging(["sample/local": localKey]) { _, new in new },
+                    "merge must preserve local plugin commands and prefer imported bindings")
+        try require(mergeApp.preferences.snippetLayoutSettings == ["local": "saved", "preview": "expanded"], "merge lost layout")
         try require(mergeApp.preferences.quicklinks.count == 2, "merge mode must keep local quicklink and add imported quicklink")
         try require(mergeApp.preferences.windowRooms.count == 2, "merge mode must keep local room and add imported room")
         try require(mergeApp.snippets.count == 2, "merge mode must keep local snippet and add imported snippet")
@@ -431,6 +452,9 @@ enum ConfigurationBackupRegression {
         }
         try assertRejects(Data(#"{"schemaVersion":1,"appSettings":{}}"#.utf8), "missing preferences") {
             $0 == .missingRequiredField("preferences")
+        }
+        try assertRejects(Data(#"{"schemaVersion":1,"appSettings":{},"preferences":{"pluginHotKeys":{"sample/test":{"code":999,"modifiers":0,"label":"bad"}}}}"#.utf8), "invalid plugin shortcut") {
+            $0 == .invalidValue("preferences.pluginHotKeys")
         }
         try assertRejects(Data(#"{"schemaVersion":1,"appSettings":{},"preferences":{"appearance":"neon"}}"#.utf8), "invalid appearance") {
             $0 == .invalidValue("preferences.appearance")
@@ -536,6 +560,15 @@ enum ConfigurationBackupRegression {
                 try require(lhs == rhs, "restoring \(section) changed \(other)")
             }
         }
+        // Synthesized CodingKeys mirror stored property names, including nil optionals omitted by JSONEncoder.
+        func checkCoverage(_ value: Any, keys: Set<String>, machineBoundKeys: Set<String>) throws {
+            let stored = Set(Mirror(reflecting: value).children.compactMap(\.label))
+            try require(keys.isDisjoint(with: machineBoundKeys) && stored == keys.union(machineBoundKeys),
+                        "backup field ownership mismatch: \(stored.symmetricDifference(keys.union(machineBoundKeys)))")
+        }
+        try checkCoverage(AppSettings(), keys: projectedSettings, machineBoundKeys: ["chromeBookmarkFolderAccess"])
+        try checkCoverage(SettingsPreferences(), keys: projectedPreferences, machineBoundKeys: ["hasInitializedLoginItem"])
+        try require(partialApp.preferences.pluginHotKeys == srcPrefs.pluginHotKeys, "v2 commands lost plugin bindings")
         let full = try JSONSerialization.jsonObject(with: exportedData) as! [String: Any]
         try require(Set((full["appSettings"] as! [String: Any]).keys).isSubset(of: projectedSettings), "unassigned settings")
         try require(Set((full["preferences"] as! [String: Any]).keys).subtracting(["hasInitializedLoginItem"])
@@ -562,6 +595,27 @@ enum ConfigurationBackupRegression {
         try ConfigurationBackupService.applyImport(preview.backup, mode: .replace, into: partialApp, selection: [.quicklinks])
         try require(partialApp.preferences.appearance == "light" && partialApp.preferences.quicklinks == srcPrefs.quicklinks,
                     "selective restore from a full v1 file must preserve other categories")
+        var withBindings = preview.backup
+        for (index, slot) in optionalSlots.enumerated() {
+            withBindings.preferences[keyPath: slot] = .init(code: UInt32(index), modifiers: 6912, label: "Key \(index)")
+        }
+        let bindingData = try ConfigurationBackupCodec.encode(withBindings, sections: [.general, .commands, .windows, .snippets])
+        let bindingBackup = try ConfigurationBackupCodec.decodeAndValidate(bindingData)
+        for mode in [ConfigurationImportMode.replace, .merge] {
+            for slot in optionalSlots { partialApp.preferences[keyPath: slot] = localKey }
+            try ConfigurationBackupService.applyImport(bindingBackup, mode: mode, into: partialApp)
+            try require(optionalSlots.allSatisfy {
+                partialApp.preferences[keyPath: $0] == withBindings.preferences[keyPath: $0]
+            }, "selective import must prefer incoming optional shortcuts")
+        }
+        var oldV2 = try JSONSerialization.jsonObject(with: bindingData) as! [String: Any]
+        var oldFields = oldV2["preferences"] as! [String: Any]
+        oldFields.removeValue(forKey: "pluginHotKeys")
+        oldV2["preferences"] = oldFields
+        let oldBackup = try ConfigurationBackupCodec.decodeAndValidate(JSONSerialization.data(withJSONObject: oldV2))
+        try ConfigurationBackupService.applyImport(oldBackup, mode: .merge, into: partialApp)
+        try require(partialApp.preferences.pluginHotKeys == srcPrefs.pluginHotKeys, "older v2 merge discarded plugin shortcuts")
+
         // The AI section carries the normalized image, including when a built-in preset is active.
         let artwork = NSImage(named: AgentAvatar.warmCreamCat.assetName)!
         let png = NSBitmapImageRep(data: artwork.tiffRepresentation!)!.representation(using: .png, properties: [:])!

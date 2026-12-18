@@ -171,19 +171,24 @@ enum SettingsSearchIndex {
             if panel.systemPlugin == .snippets { continue }
             let tab: SettingsTab
             let destination: SettingsDestination
-            if case .plugin(let page) = panel {
+            switch panel {
+            case .plugin(let page):
                 let plugin = page.plugin
                 guard app.systemPlugins.installed(plugin) else { continue }
                 tab = plugin.module.sidebarTab
                 destination = .extensionModule(plugin.module, highlightID: panel.highlightID)
-            } else {
+            case .systemSettings:
+                tab = .systemSettings
+                destination = .extensionModule(.systemSettings, highlightID: panel.highlightID)
+            default:
                 tab = .calculator
                 destination = .tab(tab, highlightID: panel.highlightID)
             }
+            let group: SettingsSidebarGroup = tab == .systemSettings || tab == .systemActions ? .launcher : .features
             items.append(SettingsSearchItem(
                 id: panel.highlightID,
                 title: panel.localizedTitle,
-                breadcrumb: "\(SettingsSidebarGroup.features.title) › \(tab.title)",
+                breadcrumb: "\(group.title) › \(tab.title)",
                 iconAsset: tab.iconAsset,
                 keywords: [panel.hotKey(in: app.preferences)?.label ?? "", panel.filter.title, tab.title, "快捷键", "hotkey", "shortcut"].filter { !$0.isEmpty },
                 destination: destination

@@ -53,31 +53,14 @@ extension SettingsPreferences {
 extension AppModel {
     /// Returns a localized problem for a Settings page alias, or `nil` when it can be saved.
     func settingsPageAliasProblem(_ value: String, excluding tab: SettingsTab) -> String? {
-        guard !value.isEmpty else { return nil }
-        if value.contains(where: \.isWhitespace) {
-            return NSLocalizedString("指令不能为空或包含空格。", comment: "")
-        }
-        let clashesWithPage = preferences.settingsPageAliases.contains {
-            $0.key != tab.rawValue && $0.value.caseInsensitiveCompare(value) == .orderedSame
-        }
-        if clashesWithPage
-            || preferences.windowCommandAliases.values.contains(where: { $0.caseInsensitiveCompare(value) == .orderedSame })
-            || preferences.systemActionAliases.values.contains(where: { $0.caseInsensitiveCompare(value) == .orderedSame })
-            || preferences.systemSettingAliases.values.contains(where: { $0.caseInsensitiveCompare(value) == .orderedSame }) {
-            return NSLocalizedString("这个别名或关键词已存在。", comment: "")
-        }
-        return commandCoordinator.launcherKeywordProblem(value, excludingCommandID: "")
+        commandCoordinator.validateKeyword(value, for: .settingsPage(tab.rawValue))
     }
 
     @discardableResult
     func setSettingsPageAlias(_ raw: String, for tab: SettingsTab) -> String? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            preferences.settingsPageAliases.removeValue(forKey: tab.rawValue)
-            return nil
+        if case .failure(let error) = commandCoordinator.saveAlias(raw, for: .settingsPage(tab.rawValue)) {
+            return error.message
         }
-        if let problem = settingsPageAliasProblem(trimmed, excluding: tab) { return problem }
-        preferences.settingsPageAliases[tab.rawValue] = trimmed
         return nil
     }
 
@@ -93,12 +76,8 @@ extension AppModel {
 extension ShortcutCoordinator {
     @discardableResult
     func applySettingsPageHotKey(_ tab: SettingsTab, code: UInt32, modifiers: UInt32, label: String) -> HotKeyApplyResult {
-        if let conflict = conflictMessage(for: .settingsPage(tab.rawValue), code: code, modifiers: modifiers) {
-            return .rejected(conflict)
-        }
-        guard app.onHotKeyProbe?(code, modifiers) != false else {
-            return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
-        }
+        let result = validateHotKey(.settingsPage(tab.rawValue), code: code, modifiers: modifiers)
+        guard result == .accepted else { return result }
         app.preferences.settingsPageHotKeys[tab.rawValue] = LauncherActionShortcut(code: code, modifiers: modifiers, label: label)
         return .accepted
     }

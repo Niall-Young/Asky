@@ -142,12 +142,8 @@ struct QuickActionsSettingsView: View {
             HotKeyRecorder(label: item.shortcut?.label ?? "", allowsPlainKey: false,
                            onClear: { binding.shortcut.wrappedValue = nil },
                            onRecordingChange: { app.onHotKeyRecordingChange?($0) }) { code, modifiers, label in
-                if let message = app.shortcutCoordinator.conflictMessage(for: .quickAction(item.id), code: code, modifiers: modifiers) {
-                    return .rejected(message)
-                }
-                guard app.onHotKeyProbe?(code, modifiers) != false else {
-                    return .rejected(L10n.text("组合键已被占用，请换一个"))
-                }
+                let result = app.shortcutCoordinator.validateHotKey(.quickAction(item.id), code: code, modifiers: modifiers)
+                guard result == .accepted else { return result }
                 binding.shortcut.wrappedValue = .init(code: code, modifiers: modifiers, label: label)
                 return .accepted
             }

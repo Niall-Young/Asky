@@ -67,6 +67,7 @@ struct SettingsPageCommandsView: View {
             }
             .lazyCommandSections(router: app.settingsRouter)
         }
+        .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
     }
 }
 
@@ -93,7 +94,12 @@ private struct SettingsPageCommandRow: View {
                     .accessibilityHidden(true)
                 Text(title).lineLimit(1).help(title)
             } controls: {
-                SettingsPageAliasField(app: app, tab: tab, focus: aliasFocus)
+                SettingsKeywordField(
+                    placeholder: L10n.text("别名"), accessibilityLabel: L10n.text("别名"),
+                    identifier: "settings-page-alias-" + tab.rawValue,
+                    initialValue: app.preferences.settingsPageAlias(tab),
+                    width: SettingsMetrics.keywordInputWidth, focus: aliasFocus, focusValue: tab
+                ) { app.commandCoordinator.saveAlias($0, for: .settingsPage(tab.rawValue)) }
                     .disabled(!isVisible)
                     .opacity(isVisible ? 1 : 0.45)
 
@@ -126,48 +132,5 @@ private struct SettingsPageCommandRow: View {
             }
         }
         .compactCommandRow()
-    }
-}
-
-private struct SettingsPageAliasField: View {
-    @Bindable var app: AppModel
-    let tab: SettingsTab
-    var focus: FocusState<SettingsTab?>.Binding
-    @State private var draft = ""
-    @State private var problem: String?
-    @Environment(\.colorScheme) private var scheme
-
-    private var focused: Bool { focus.wrappedValue == tab }
-
-    var body: some View {
-        TextField(NSLocalizedString("别名", comment: ""), text: $draft)
-            .labelsHidden()
-            .accessibilityLabel(NSLocalizedString("别名", comment: ""))
-            .accessibilityIdentifier("settings-page-alias-" + tab.rawValue)
-            .textFieldStyle(.plain)
-            .font(.system(size: 13.5, design: .monospaced))
-            .focused(focus, equals: tab)
-            .settingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: 8)
-            .frame(width: SettingsMetrics.keywordInputWidth)
-            .help(problem ?? NSLocalizedString("别名", comment: ""))
-            .onSubmit(commit)
-            .onAppear { draft = app.preferences.settingsPageAlias(tab) }
-            .onChange(of: draft) { _, _ in problem = nil }
-            .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
-    }
-
-    private func commit() {
-        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed != app.preferences.settingsPageAlias(tab) else {
-            draft = trimmed
-            return
-        }
-        if let message = app.setSettingsPageAlias(trimmed, for: tab) {
-            problem = message
-            draft = app.preferences.settingsPageAlias(tab)
-            WindowRoomHUD.shared.show(message, kind: .error)
-        } else {
-            draft = trimmed
-        }
     }
 }

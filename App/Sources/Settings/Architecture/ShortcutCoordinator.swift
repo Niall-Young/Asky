@@ -155,7 +155,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .quicklink(let uuid):
             return app.preferences.quicklinks.contains { $0.id == uuid && $0.enabled }
         default:
-            return app.isCommandAvailable(id)
+            return app.isSearchCommandEnabled(id)
         }
     }
 
@@ -362,13 +362,12 @@ struct ShortcutCoordinator {
             if target != .snippet(id), shortcut.hasSameKeys(as: candidate) { return L10n.text("文本片段") }
         }
         for (path, shortcut) in preferences.applicationHotKeys {
+            guard shortcut.hasSameKeys(as: candidate) else { continue }
             if case .applicationHotKey(let currentPath) = target,
                currentPath == path || SettingsPreferences.normalizedApplicationPath(currentPath) == SettingsPreferences.normalizedApplicationPath(path) {
                 continue
             }
-            if shortcut.hasSameKeys(as: candidate) {
-                return URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
-            }
+            return URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
         }
         for (id, shortcut) in preferences.settingsPageHotKeys {
             if target == .settingsPage(id) { continue }
@@ -402,20 +401,54 @@ struct ShortcutCoordinator {
         return String(format: NSLocalizedString("与「%@」冲突", comment: ""), title)
     }
 
-    private var activePreferences: SettingsPreferences {
+    /// A temporary snapshot shared by recording, preset planning and registration.
+    /// Never write the filtered collections back to the user's settings.
+    var activePreferences: SettingsPreferences {
         var result = app.preferences
         result.windowManagementEnabled = app.systemPlugins.active(.windows)
-        if !app.preferences.systemSettingsEnabled {
-            result.systemSettingsHotKey = nil
+        for slot in GlobalHotKeySlot.allCases {
+            if let command = slot.commandID, !app.isSearchCommandEnabled(command) {
+                slot.write(.unassignedGlobal, into: &result)
+            }
         }
-        for panel in PanelCommand.bindings(in: app.preferences) {
-            guard let plugin = panel.systemPlugin, !app.systemPlugins.active(plugin) else { continue }
-            panel.writeHotKey(nil, into: &result)
+        if !app.isSearchCommandEnabled("menuItems") { result.menuSearchHotKey = nil }
+        for panel in PanelCommand.bindings(in: app.preferences) where panel.hotKey(in: app.preferences) != nil {
+            if !panel.isAvailable(in: app) { panel.writeHotKey(nil, into: &result) }
+        }
+        func valid(_ key: LauncherActionShortcut) -> Bool {
+            key.code <= 127 && !key.modifierFlags.isEmpty
+        }
+        result.quickActions.actions = result.quickActions.enabled ? result.quickActions.actions.filter {
+            $0.enabled && $0.isValid && $0.shortcut.map(valid) == true
+        } : []
+        result.applicationHotKeys = result.applicationHotKeys.filter {
+            valid($0.value) && !app.preferences.isApplicationHidden(path: $0.key)
+        }
+        if !result.pluginHotKeys.isEmpty {
+            let commands = Set(app.systemPlugins.uiPlugins.flatMap(\.availableCommands).map(\.id))
+            result.pluginHotKeys = result.pluginHotKeys.filter { commands.contains($0.key) && valid($0.value) }
+        }
+        if !result.snippetHotKeys.isEmpty {
+            let snippets = app.systemPlugins.active(.snippets) ? Set(app.snippets.filter(\.enabled).map(\.id)) : []
+            result.snippetHotKeys = result.snippetHotKeys.filter { snippets.contains($0.key) && valid($0.value) }
+        }
+        result.systemSettingHotKeys = result.systemSettingsEnabled ? result.systemSettingHotKeys.filter {
+            guard let pane = SystemSettingID(rawValue: $0.key) else { return false }
+            return app.preferences.isSystemSettingEnabled(pane) && valid($0.value)
+        } : [:]
+        result.settingsPageHotKeys = result.settingsPageHotKeys.filter {
+            guard let tab = SettingsTab(rawValue: $0.key) else { return false }
+            return SettingsPageCommands.isAvailable(tab, in: app)
+                && app.preferences.isSettingsPageCommandVisible(tab) && valid($0.value)
         }
         return result
     }
 
     func conflictMessage(for target: ShortcutBindingID, code: UInt32, modifiers: UInt32) -> String? {
+        conflictMessage(for: target, code: code, modifiers: modifiers, in: activePreferences)
+    }
+
+    func conflictMessage(for target: ShortcutBindingID, code: UInt32, modifiers: UInt32, in activePreferences: SettingsPreferences) -> String? {
         guard let title = Self.conflictingTitle(in: activePreferences, for: target, code: code, modifiers: modifiers) else {
             return nil
         }
@@ -433,29 +466,57 @@ struct ShortcutCoordinator {
 
     @discardableResult
     func applyGlobal(_ slot: GlobalHotKeySlot, code: UInt32, modifiers: UInt32, label: String) -> HotKeyApplyResult {
-        if let conflict = conflictMessage(for: .global(slot), code: code, modifiers: modifiers) {
-            return .rejected(conflict)
-        }
-        guard registerGlobal(slot, code: code, modifiers: modifiers) else {
-            return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
-        }
+        let result = validateHotKey(.global(slot), code: code, modifiers: modifiers)
+        guard result == .accepted else { return result }
         slot.write(.init(code: code, modifiers: modifiers, label: label), into: &app.preferences)
         return .accepted
     }
 
-    private func registerGlobal(_ slot: GlobalHotKeySlot, code: UInt32, modifiers: UInt32) -> Bool {
-        switch slot {
-        case .launcher: app.onHotKeyChange?(code, modifiers) == true
-        case .windowSearch: app.onWindowSearchHotKeyChange?(code, modifiers) == true
-        case .clipboard: app.onClipboardHotKeyChange?(code, modifiers) == true
-        case .agent: app.onAgentHotKeyChange?(code, modifiers) == true
+    private func canRegister(_ id: ShortcutBindingID, code: UInt32, modifiers: UInt32) -> Bool {
+        if let manager = app.hotKeyManager { return manager.canRegister(code: code, modifiers: modifiers) }
+        #if DEBUG
+        switch id {
+        case .global(.launcher): return app.onHotKeyChange?(code, modifiers) ?? true
+        case .global(.windowSearch): return app.onWindowSearchHotKeyChange?(code, modifiers) ?? true
+        case .global(.clipboard): return app.onClipboardHotKeyChange?(code, modifiers) ?? true
+        case .global(.agent): return app.onAgentHotKeyChange?(code, modifiers) ?? true
+        case .panel(let panel): return app.onPanelHotKeyChange?(panel, code, modifiers) ?? true
+        case .menuSearch: return app.onMenuSearchHotKeyChange?(code, modifiers) ?? true
+        case .windowCommand(let command): return app.onWindowCommandHotKeyChange?(command, code, modifiers) ?? true
+        default: break
         }
+        #endif
+        return true
+    }
+
+    func validateHotKey(_ id: ShortcutBindingID, code: UInt32, modifiers: UInt32,
+                        movingFrom original: String? = nil) -> HotKeyApplyResult {
+        var active = activePreferences
+        if let original { active.setApplicationHotKey(nil, forPath: original) }
+        if let conflict = conflictMessage(for: id, code: code, modifiers: modifiers, in: active) {
+            return .rejected(conflict)
+        }
+        guard canRegister(id, code: code, modifiers: modifiers) else {
+            return .rejected(L10n.text("组合键已被占用，请换一个"))
+        }
+        return .accepted
+    }
+
+    func applyPluginHotKey(_ id: String, code: UInt32, modifiers: UInt32, label: String) -> HotKeyApplyResult {
+        let result = validateHotKey(.pluginCommand(id), code: code, modifiers: modifiers)
+        guard result == .accepted else { return result }
+        app.preferences.pluginHotKeys[id] = .init(code: code, modifiers: modifiers, label: label)
+        return .accepted
+    }
+
+    func clearPluginHotKey(_ id: String) {
+        app.preferences.pluginHotKeys[id] = nil
+        app.pluginHotKeyErrors[id] = nil
     }
 
     func clearGlobal(_ slot: GlobalHotKeySlot) {
         guard slot != .launcher else { return }
         let empty = LauncherActionShortcut.unassignedGlobal
-        _ = registerGlobal(slot, code: empty.code, modifiers: empty.modifiers)
         slot.write(empty, into: &app.preferences)
     }
 
@@ -467,19 +528,14 @@ struct ShortcutCoordinator {
 
     @discardableResult
     func applyMenuSearchHotKey(code: UInt32, modifiers: UInt32, label: String) -> HotKeyApplyResult {
-        if let conflict = conflictMessage(for: .menuSearch, code: code, modifiers: modifiers) {
-            return .rejected(conflict)
-        }
-        guard app.onMenuSearchHotKeyChange?(code, modifiers) == true else {
-            return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
-        }
+        let result = validateHotKey(.menuSearch, code: code, modifiers: modifiers)
+        guard result == .accepted else { return result }
         app.preferences.menuSearchHotKey = LauncherActionShortcut(code: code, modifiers: modifiers, label: label)
         return .accepted
     }
 
     func clearMenuSearchHotKey() {
         app.preferences.menuSearchHotKey = nil
-        app.onMenuSearchHotKeyClear?()
         app.menuSearchHotKeyStatus = ""
     }
 
@@ -489,30 +545,21 @@ struct ShortcutCoordinator {
 
     @discardableResult
     func applyPanelHotKey(_ panel: PanelCommand, code: UInt32, modifiers: UInt32, label: String) -> HotKeyApplyResult {
-        if let conflict = conflictMessage(for: .panel(panel), code: code, modifiers: modifiers) {
-            return .rejected(conflict)
-        }
-        guard app.onPanelHotKeyChange?(panel, code, modifiers) == true else {
-            return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
-        }
+        let result = validateHotKey(.panel(panel), code: code, modifiers: modifiers)
+        guard result == .accepted else { return result }
         panel.writeHotKey(LauncherActionShortcut(code: code, modifiers: modifiers, label: label), into: &app.preferences)
         return .accepted
     }
 
     func clearPanelHotKey(_ panel: PanelCommand) {
         panel.writeHotKey(nil, into: &app.preferences)
-        app.onPanelHotKeyClear?(panel)
         app.panelHotKeyStatuses.removeValue(forKey: panel)
     }
 
     @discardableResult
     func applyWindowCommand(_ command: WindowTilingCommandID, code: UInt32, modifiers: UInt32, label: String) -> HotKeyApplyResult {
-        if let conflict = conflictMessage(for: .windowCommand(command), code: code, modifiers: modifiers) {
-            return .rejected(conflict)
-        }
-        guard app.onWindowCommandHotKeyChange?(command, code, modifiers) == true else {
-            return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
-        }
+        let result = validateHotKey(.windowCommand(command), code: code, modifiers: modifiers)
+        guard result == .accepted else { return result }
         app.preferences.windowCommandHotKeys[command.rawValue] = LauncherActionShortcut(
             code: code,
             modifiers: modifiers,
@@ -528,12 +575,8 @@ struct ShortcutCoordinator {
 
     @discardableResult
     func applyWindowRoomHotKey(_ roomID: UUID, code: UInt32, modifiers: UInt32, label: String) -> HotKeyApplyResult {
-        if let conflict = conflictMessage(for: .windowRoom(roomID), code: code, modifiers: modifiers) {
-            return .rejected(conflict)
-        }
-        guard app.onWindowRoomHotKeyChange?(roomID, code, modifiers) == true else {
-            return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
-        }
+        let result = validateHotKey(.windowRoom(roomID), code: code, modifiers: modifiers)
+        guard result == .accepted else { return result }
         if let index = app.preferences.windowRooms.firstIndex(where: { $0.id == roomID }) {
             app.preferences.windowRooms[index].hotKey = WindowShortcutSpec(code: code, modifiers: modifiers, label: label)
         }
@@ -541,13 +584,7 @@ struct ShortcutCoordinator {
     }
 
     func validateWindowRoomDraftHotKey(_ roomID: UUID, code: UInt32, modifiers: UInt32) -> HotKeyApplyResult {
-        if let conflict = conflictMessage(for: .windowRoom(roomID), code: code, modifiers: modifiers) {
-            return .rejected(conflict)
-        }
-        guard app.onHotKeyProbe?(code, modifiers) != false else {
-            return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
-        }
-        return .accepted
+        validateHotKey(.windowRoom(roomID), code: code, modifiers: modifiers)
     }
 
     func clearWindowRoomHotKey(_ roomID: UUID) {
@@ -559,12 +596,8 @@ struct ShortcutCoordinator {
 
     @discardableResult
     func applySystemSettingHotKey(_ id: SystemSettingID, code: UInt32, modifiers: UInt32, label: String) -> HotKeyApplyResult {
-        if let conflict = conflictMessage(for: .systemSetting(id), code: code, modifiers: modifiers) {
-            return .rejected(conflict)
-        }
-        guard app.onHotKeyProbe?(code, modifiers) != false else {
-            return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
-        }
+        let result = validateHotKey(.systemSetting(id), code: code, modifiers: modifiers)
+        guard result == .accepted else { return result }
         app.preferences.systemSettingHotKeys[id.rawValue] = LauncherActionShortcut(code: code, modifiers: modifiers, label: label)
         return .accepted
     }
@@ -584,13 +617,14 @@ struct ShortcutCoordinator {
         guard updated.setShortcut(action, shortcut) else {
             return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
         }
-        updated.windowManagementEnabled = app.preferences.windowManagementEnabled
-        updated.systemSettingsHotKey = app.preferences.systemSettingsHotKey
-        for panel in PanelCommand.bindings(in: app.preferences) where panel.systemPlugin != nil {
-            panel.writeHotKey(panel.hotKey(in: app.preferences), into: &updated)
-        }
-        app.preferences = updated
+        var stored = app.preferences
+        stored.localShortcuts = updated.localShortcuts
+        stored.revealInFinderHotKey = updated.revealInFinderHotKey
+        stored.copyPathHotKey = updated.copyPathHotKey
+        app.preferences = stored
+        #if DEBUG
         app.onLocalShortcutChange?()
+        #endif
         return .accepted
     }
 
@@ -598,6 +632,10 @@ struct ShortcutCoordinator {
     func resetLocal(_ action: LocalShortcutAction) -> HotKeyApplyResult {
         let target = action.defaultShortcut
         return applyLocal(action, code: target.code, modifiers: target.modifiers, label: target.label)
+    }
+
+    func windowPresetPlan(_ preset: WindowShortcutPreset) -> WindowShortcutPresetPlan {
+        Self.windowPresetPlan(preset, in: activePreferences)
     }
 
     static func windowPresetPlan(_ preset: WindowShortcutPreset, in preferences: SettingsPreferences) -> WindowShortcutPresetPlan {
@@ -611,7 +649,7 @@ struct ShortcutCoordinator {
 
     /// A confirmation dialog can yield to other settings changes. Never commit a stale or unchecked plan.
     func applyWindowPreset(_ preset: WindowShortcutPreset, confirming plan: WindowShortcutPresetPlan) -> Bool {
-        guard plan == Self.windowPresetPlan(preset, in: app.preferences) else { return false }
+        guard plan == windowPresetPlan(preset) else { return false }
         guard !plan.assignments.isEmpty else { return true }
         var updated = app.preferences.windowCommandHotKeys
         for displaced in plan.displaced {

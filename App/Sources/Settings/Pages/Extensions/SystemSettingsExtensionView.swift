@@ -94,6 +94,7 @@ struct SystemSettingsExtensionView: View {
             }
             .lazyCommandSections(router: app.settingsRouter)
         }
+        .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
     }
 }
 
@@ -115,11 +116,12 @@ struct SystemSettingCommandRow: View {
                     .accessibilityHidden(true)
                 Text(title).lineLimit(1).help(title)
             } controls: {
-                SystemSettingAliasField(
-                    app: app,
-                    paneID: pane.id,
-                    focus: aliasFocus
-                )
+                SettingsKeywordField(
+                    placeholder: L10n.text("关键词"), accessibilityLabel: L10n.text("关键词"),
+                    identifier: "system-setting-alias-" + pane.id.rawValue,
+                    initialValue: app.preferences.systemSettingAlias(pane.id),
+                    width: SettingsMetrics.keywordInputWidth, focus: aliasFocus, focusValue: pane.id
+                ) { app.commandCoordinator.saveAlias($0, for: .systemSetting(pane.id.rawValue)) }
                 .disabled(!featureEnabled || !isEnabled)
                 .opacity((featureEnabled && isEnabled) ? 1 : 0.45)
 
@@ -162,55 +164,6 @@ struct SystemSettingCommandRow: View {
     }
 }
 
-private struct SystemSettingAliasField: View {
-    @Bindable var app: AppModel
-    let paneID: SystemSettingID
-    var focus: FocusState<SystemSettingID?>.Binding
-    @State private var draft = ""
-    @State private var problem: String?
-    @Environment(\.colorScheme) private var scheme
-
-    private var focused: Bool { focus.wrappedValue == paneID }
-
-    var body: some View {
-        TextField(NSLocalizedString("关键词", comment: ""), text: $draft)
-            .labelsHidden()
-            .accessibilityLabel(NSLocalizedString("关键词", comment: ""))
-            .accessibilityIdentifier("system-setting-alias-" + paneID.rawValue)
-            .textFieldStyle(.plain)
-            .font(.system(size: 13.5, design: .monospaced))
-            .focused(focus, equals: paneID)
-            .settingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: 8)
-            .frame(width: SettingsMetrics.keywordInputWidth)
-            .help(problem ?? NSLocalizedString("关键词", comment: ""))
-            .onSubmit(commit)
-            .onAppear { draft = app.preferences.systemSettingAlias(paneID) }
-            .onChange(of: draft) { _, _ in problem = nil }
-            .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
-    }
-
-    private func commit() {
-        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        let current = app.preferences.systemSettingAlias(paneID)
-        guard trimmed != current else {
-            draft = trimmed
-            return
-        }
-        if trimmed.isEmpty {
-            app.preferences.systemSettingAliases.removeValue(forKey: paneID.rawValue)
-            draft = ""
-            return
-        }
-        if let message = app.commandCoordinator.systemSettingAliasProblem(trimmed, excluding: paneID) {
-            problem = message
-            draft = current
-            WindowRoomHUD.shared.show(message, kind: .error)
-        } else {
-            app.preferences.systemSettingAliases[paneID.rawValue] = trimmed
-            draft = trimmed
-        }
-    }
-}
 
 struct SystemSettingsExtensionDescriptor: SettingsExtensionDescriptor {
     let id = SettingsExtensionID.systemSettings

@@ -70,10 +70,11 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var windowCommandHotKeys: [String: LauncherActionShortcut] = [:]
     var disabledWindowCommands: Set<String> = []
     var windowCommandAliases: [String: String] = [:]
-    /// Global keyword auto-expansion for Snippets (default OFF; never installs CGEventTap while OFF).
+    /// Plugin command shortcuts keyed by plugin ID and command name.
     var pluginHotKeys: [String: LauncherActionShortcut] = [:]
     var snippetLayoutSettings: [String: String] = [:]
     var snippetHotKeys: [String: LauncherActionShortcut] = [:]
+    /// Global keyword auto-expansion for Snippets (default OFF; never installs CGEventTap while OFF).
     var snippetAutoExpandEnabled = false
     var windowRooms: [WindowRoom] = []
     var systemActionsEnabled = true
