@@ -261,7 +261,7 @@ struct AgentSettingsView: View {
             }
         ]
         if app.settings.hasCustomGeneratedFilesDirectory {
-            items.append(.action(NSLocalizedString("恢复默认", comment: ""), icon: "arrow.uturn.backward") {
+            items.append(.action(NSLocalizedString("恢复默认", comment: ""), icon: "arrow.counterclockwise") {
                 app.settings.generatedFilesDirectory = nil
                 app.settingsToast.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
             })

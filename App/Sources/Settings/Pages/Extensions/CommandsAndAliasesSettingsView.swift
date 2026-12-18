@@ -962,7 +962,7 @@ private struct QuicklinkEditor: View {
                                 emptyButtonTitle: cmdLoc("默认应用…"),
                                 changeButtonTitle: loc("更换…"),
                                 moreMenuItems: applicationDisplayName == nil ? [] : [
-                                    .action(cmdLoc("使用默认应用"), icon: "arrow.uturn.backward") { draft.applicationPath = "" },
+                                    .action(cmdLoc("使用默认应用"), icon: "arrow.counterclockwise") { draft.applicationPath = "" },
                                 ],
                                 onChoose: chooseApplication
                             ) {

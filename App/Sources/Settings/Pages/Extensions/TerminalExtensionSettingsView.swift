@@ -16,7 +16,7 @@ struct TerminalExtensionSettingsView: View {
                 Section(NSLocalizedString("终端指令", comment: "")) {
                     let shortcut = CommandShortcut(app: app, panel: .terminal)
                     SettingsCommandRow(title: L10n.text("终端指令"), actions: [
-                        .action(L10n.text("恢复默认指令"), icon: "arrow.uturn.backward") {
+                        .action(L10n.text("恢复默认指令"), icon: "arrow.counterclockwise") {
                             let changed = app.settings.terminalKeyword != nil
                             app.settings.terminalKeyword = nil
                             if changed { app.settingsToast.showSuccess(L10n.text("已恢复默认")) }

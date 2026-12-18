@@ -26,7 +26,7 @@ struct SettingsShortcutRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             SettingsCommandRow(title: title, actions: [
-                .action(L10n.text("恢复默认快捷键"), icon: "arrow.uturn.backward") {
+                .action(L10n.text("恢复默认快捷键"), icon: "arrow.counterclockwise") {
                     switch reset() {
                     case .accepted:
                         settingsToast?.showSuccess(NSLocalizedString("已恢复默认", comment: ""))

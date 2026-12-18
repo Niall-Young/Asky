@@ -254,7 +254,7 @@ struct CommandShortcut {
             status = coordinator.status(for: slot)
             apply = { coordinator.applyGlobal(slot, code: $0, modifiers: $1, label: $2) }
             clear = nil
-            menuItem = .action(L10n.text("恢复默认快捷键"), icon: "arrow.uturn.backward") {
+            menuItem = .action(L10n.text("恢复默认快捷键"), icon: "arrow.counterclockwise") {
                 switch coordinator.resetGlobal(slot) {
                 case .accepted: app.settingsToast.showSuccess(L10n.text("已恢复默认"))
                 case .rejected(let message): app.settingsToast.showError(message)
@@ -302,7 +302,7 @@ struct LauncherSearchCommandRow: View {
 
     private func menuItems(for shortcut: CommandShortcut) -> [SettingsMoreMenuItem] {
         [
-            .action(L10n.text("恢复默认指令"), icon: "arrow.uturn.backward") { resetRequest += 1 },
+            .action(L10n.text("恢复默认指令"), icon: "arrow.counterclockwise") { resetRequest += 1 },
             shortcut.menuItem
         ]
     }
