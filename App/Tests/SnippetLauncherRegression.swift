@@ -233,6 +233,8 @@ private enum SnippetLauncherRegression {
         press(kVK_Tab, flags: [])
         precondition(form.focusIndex == 2)
         press(kVK_Tab, flags: [])
+        precondition(form.focusIndex == 3)
+        press(kVK_Tab, flags: [])
         precondition(form.focusIndex == 0)
         form.draft.name = "邮件签名"
         form.draft.keyword = ";sig"
@@ -268,6 +270,17 @@ private enum SnippetLauncherRegression {
         guard let trigger = findChoice(panel.contentView!), let body = editing.editor else {
             preconditionFailure("Missing placeholder picker")
         }
+        guard let editorScroll = body.enclosingScrollView else { preconditionFailure("Missing editor scroll view") }
+        let triggerFrame = trigger.convert(trigger.bounds, to: nil)
+        let scrollFrame = editorScroll.convert(editorScroll.bounds, to: nil)
+        precondition(abs(triggerFrame.maxY - scrollFrame.minY) <= 1.5,
+                     "Placeholder button must sit in the editor toolbar below the text area")
+        precondition(abs(triggerFrame.maxX - (scrollFrame.maxX - 8)) <= 1.5,
+                     "Placeholder button must be trailing-aligned inside the editor toolbar")
+        precondition(triggerFrame.width >= 24 && triggerFrame.height >= 24,
+                     "Placeholder button must keep a toolbar-sized hit target")
+        precondition(LauncherTokenMenu.helpText(for: L10n.text("插入占位符", table: .snippets))
+                     == L10n.text("插入占位符", table: .snippets) + "  " + LauncherTokenMenu.shortcut.label)
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
         try await Task.sleep(for: .milliseconds(150))
@@ -277,6 +290,7 @@ private enum SnippetLauncherRegression {
         try await capture("placeholders")
         guard let menu = picker.activeOverlay?.model else { preconditionFailure("Menu dismissed. Key window \(panel.isKeyWindow)") }
         precondition(menu.searchable && menu.isExpanded && menu.selectedIndex == -1)
+        precondition(menu.placement.expandsUpward, "Placeholder menu must open upward from the editor toolbar")
         precondition((panel.firstResponder as? NSTextView)?.isFieldEditor == true)
         // Check synchronously, before the menu's deferred cursor refresh can hide a flicker.
         let rect = menu.placement.menuRect
@@ -324,6 +338,12 @@ private enum SnippetLauncherRegression {
         trigger.closeMenu()
         try await Task.sleep(for: .milliseconds(400))
         precondition(model.snippetForm === editing && panel.firstResponder === body)
+        press(kVK_ANSI_P)
+        try await Task.sleep(for: .milliseconds(400))
+        precondition(picker.activeOverlay != nil, "Placeholder shortcut must open the menu")
+        trigger.closeMenu()
+        try await Task.sleep(for: .milliseconds(400))
+        precondition(picker.activeOverlay == nil && panel.firstResponder === body)
         editing.insert(String(repeating: "\n{date}  项目更新", count: 30))
         try await capture("long")
         precondition(abs(panel.frame.height - editorHeight) < 2)

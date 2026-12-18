@@ -3,6 +3,20 @@ import Carbon.HIToolbox
 import SwiftUI
 import Theme
 
+/// Shared shortcut and request channel for the token/placeholder menu inside Launcher editors.
+enum LauncherTokenMenu {
+    static let shortcut = LauncherActionShortcut(code: UInt32(kVK_ANSI_P), modifiers: UInt32(cmdKey), label: "⌘ P")
+    static let openNotification = Notification.Name("Asky.launcher.openTokenMenu")
+
+    static func helpText(for title: String) -> String {
+        title + "  " + shortcut.label
+    }
+
+    static func requestOpen() {
+        NotificationCenter.default.post(name: openNotification, object: nil)
+    }
+}
+
 @MainActor
 enum LauncherForm {
     case snippet(SnippetForm)
@@ -19,6 +33,12 @@ enum LauncherForm {
             if !event.isARepeat {
                 model.askAIFromSnippetForm(form)
             }
+            return true
+        }
+        if case .snippet(let form) = self, !form.isPrompt,
+           form.focusOrder.indices.contains(form.focusIndex), form.focusOrder[form.focusIndex] == "content",
+           LauncherTokenMenu.shortcut.matches(event) {
+            if !event.isARepeat { LauncherTokenMenu.requestOpen() }
             return true
         }
         switch Int(event.keyCode) {
@@ -156,15 +176,27 @@ struct LauncherMultilineEditor: View {
     @Binding var text: String
     @Binding var isFocused: Bool
     let label: String
+    var toolbar: AnyView? = nil
     var onAttach: ((NSTextView) -> Void)?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        SettingsMultilineTextEditor(
-            text: $text, isFocused: $isFocused, accessibilityLabel: label,
-            scrollsContent: true, minHeight: 0, textInsets: NSSize(width: 8, height: 8),
-            onAttach: onAttach
-        )
+        VStack(spacing: 0) {
+            SettingsMultilineTextEditor(
+                text: $text, isFocused: $isFocused, accessibilityLabel: label,
+                scrollsContent: true, minHeight: 0, textInsets: NSSize(width: 8, height: 8),
+                onAttach: onAttach
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if let toolbar {
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    toolbar
+                }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 8)
+            }
+        }
         .frame(maxWidth: .infinity, minHeight: 100, maxHeight: .infinity)
         .settingsInputChrome(scheme: scheme, focused: isFocused)
     }

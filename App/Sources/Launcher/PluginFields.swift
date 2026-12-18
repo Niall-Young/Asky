@@ -248,33 +248,51 @@ private struct PluginTextEditor: View {
     let tokens: [PluginFields.Token]
     let attach: (NSTextView) -> Void
     @State private var editor: NSTextView?
+    @State private var tokenMenuRequest = 0
+
+    private var tokenMenuTitle: String { L10n.text("插入占位符", table: .snippets) }
+
+    private var toolbar: AnyView? {
+        guard !tokens.isEmpty else { return nil }
+        return AnyView(
+            SettingsChoice(actionTitle: tokenMenuTitle,
+                options: tokens.map { ($0.text, $0.title) },
+                searchPlaceholder: L10n.text("搜索占位符或片段…", table: .snippets),
+                searchKeywords: Dictionary(tokens.map { ($0.text, $0.keywords) }, uniquingKeysWith: { a, _ in a }),
+                triggerLabel: AnyView(
+                    Image(mingCute: "text.token", size: 16)
+                        .foregroundStyle(ThemeColor.kIconSubtle)
+                        .frame(width: 28, height: 28)
+                ),
+                openRequest: tokenMenuRequest,
+                preferUpward: true,
+                onSelect: { token in
+                    guard let editor else { return }
+                    focused = true
+                    editor.insertText(token, replacementRange: editor.selectedRange())
+                },
+                onDismiss: {
+                    if focused, let editor, let window = editor.window, window.isKeyWindow {
+                        window.makeFirstResponder(editor)
+                    }
+                })
+                .help(LauncherTokenMenu.helpText(for: tokenMenuTitle))
+                .accessibilityLabel(tokenMenuTitle)
+        )
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(label)
-                Spacer()
-                if !tokens.isEmpty {
-                    SettingsChoice(actionTitle: L10n.text("插入占位符", table: .snippets),
-                        options: tokens.map { ($0.text, $0.title) },
-                        searchPlaceholder: L10n.text("搜索占位符或片段…", table: .snippets),
-                        searchKeywords: Dictionary(tokens.map { ($0.text, $0.keywords) }, uniquingKeysWith: { a, _ in a }),
-                        onSelect: { token in
-                            guard let editor else { return }
-                            focused = true
-                            editor.insertText(token, replacementRange: editor.selectedRange())
-                        },
-                        onDismiss: {
-                            if focused, let editor, let window = editor.window, window.isKeyWindow {
-                                window.makeFirstResponder(editor)
-                            }
-                        }).fixedSize().frame(height: 18)
-                }
-            }
-            LauncherMultilineEditor(text: $text, isFocused: $focused, label: label) { view in
+            Text(label)
+            LauncherMultilineEditor(text: $text, isFocused: $focused, label: label, toolbar: toolbar) { view in
                 editor = view
                 attach(view)
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: LauncherTokenMenu.openNotification)) { _ in
+            guard !tokens.isEmpty,
+                  focused || (editor.map { $0.window?.firstResponder === $0 } ?? false) else { return }
+            tokenMenuRequest += 1
         }
     }
 }

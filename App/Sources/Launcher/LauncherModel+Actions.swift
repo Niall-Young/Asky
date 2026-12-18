@@ -42,6 +42,12 @@ extension LauncherModel {
                 return true
             }
             if pluginUI.page?.type == "form" {
+                if LauncherTokenMenu.shortcut.matches(event),
+                   let field = pluginUI.page?.inputs.first(where: { $0.id == pluginUI.focusedField }),
+                   field.type == "editor", !(field.tokens ?? []).isEmpty {
+                    if !event.isARepeat { LauncherTokenMenu.requestOpen() }
+                    return true
+                }
                 if pluginUI.handleFieldKey(event, flags: flags) { return true }
                 if flags == .command && [36, 76].contains(event.keyCode) {
                     if !event.isARepeat { pluginUI.invoke(0) }

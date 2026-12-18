@@ -82,7 +82,7 @@ export default function Schedule() {
 }
 ```
 
-每个节点都有独立、稳定的 ID。深度最多 6 层，节点总数最多 64 个。`Preview`、`Description`、`Divider` 是只读节点。`editor` 的 `tokens` 会生成可搜索的插入菜单。
+每个节点都有独立、稳定的 ID。深度最多 6 层，节点总数最多 64 个。`Preview`、`Description`、`Divider` 是只读节点。`editor` 的 `tokens` 会在编辑器右下角生成可搜索的插入菜单，也可按 `⌘P` 打开。
 
 ```tsx
 import { h, Columns, Group, Form, Field, Preview, Action, Storage, useState, validationError } from "@asky/sdk";

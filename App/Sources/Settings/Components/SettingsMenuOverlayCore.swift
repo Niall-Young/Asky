@@ -129,7 +129,8 @@ struct SettingsMenuGeometry {
         containerSize: CGSize,
         topInset: CGFloat,
         menuWidth: CGFloat,
-        naturalHeight: CGFloat
+        naturalHeight: CGFloat,
+        preferUpward: Bool = false
     ) -> SettingsMenuGeometry {
         let margin = SettingsChoiceLayout.edgeMargin
         let topLimit = max(margin, topInset + 8)
@@ -138,7 +139,10 @@ struct SettingsMenuGeometry {
 
         let expandsUpward: Bool
         let availableHeight: CGFloat
-        if naturalHeight <= spaceBelow || spaceBelow >= spaceAbove {
+        if preferUpward && spaceAbove >= triggerRect.height {
+            expandsUpward = true
+            availableHeight = spaceAbove
+        } else if naturalHeight <= spaceBelow || spaceBelow >= spaceAbove {
             expandsUpward = false
             availableHeight = spaceBelow
         } else {

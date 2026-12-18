@@ -12,6 +12,8 @@ struct SettingsChoice<Value: Hashable>: View {
     }
     private let destination: Destination
     private var triggerLabel: AnyView?
+    private var openRequest = 0
+    private var preferUpward = false
     private var onOpenChanged: ((Bool) -> Void)?
     let options: [(Value, String)]
     var images: [Value: NSImage] = [:]
@@ -41,8 +43,12 @@ struct SettingsChoice<Value: Hashable>: View {
 
     // Insertion actions return to a fixed title and never mark an option as selected.
     init(actionTitle: String, options: [(Value, String)], searchPlaceholder: String,
-         searchKeywords: [Value: String], onSelect: @escaping (Value) -> Void, onDismiss: @escaping () -> Void) {
+         searchKeywords: [Value: String], triggerLabel: AnyView? = nil, openRequest: Int = 0,
+         preferUpward: Bool = false, onSelect: @escaping (Value) -> Void, onDismiss: @escaping () -> Void) {
         destination = .action(title: actionTitle, perform: onSelect, onDismiss: onDismiss)
+        self.triggerLabel = triggerLabel
+        self.openRequest = openRequest
+        self.preferUpward = preferUpward
         self.options = options
         self.searchable = true
         self.searchPlaceholder = searchPlaceholder
@@ -96,6 +102,9 @@ struct SettingsChoice<Value: Hashable>: View {
         )
         .accessibilityValue(selectedTitle)
         .accessibilityIdentifier("settings-choice-trigger")
+        .onChange(of: openRequest) { _, _ in
+            if !isPresenting { openMenu() }
+        }
         .onDisappear {
             if let activeSessionID {
                 SettingsChoicePresenter.shared.dismiss(sessionID: activeSessionID, animated: false)
@@ -123,6 +132,7 @@ struct SettingsChoice<Value: Hashable>: View {
             triggerLabel: triggerLabel,
             searchable: searchable,
             menuRows: menuRows,
+            preferUpward: preferUpward,
             searchPlaceholder: searchPlaceholder,
             onSelect: { index in
                 selectOption(at: index)
@@ -190,7 +200,8 @@ struct SettingsChoiceMenuPlacement: Equatable {
         originalTriggerWidth: CGFloat,
         originalSelectedIndex: Int,
         searchable: Bool = false,
-        menuRows: MenuRowMetrics = .settings
+        menuRows: MenuRowMetrics = .settings,
+        preferUpward: Bool = false
     ) -> SettingsChoiceMenuPlacement {
         let margin = SettingsChoiceLayout.edgeMargin
         let hasAnyImage = options.contains { $0.image != nil }
@@ -225,7 +236,8 @@ struct SettingsChoiceMenuPlacement: Equatable {
             containerSize: containerSize,
             topInset: topInset,
             menuWidth: menuWidth,
-            naturalHeight: naturalHeight
+            naturalHeight: naturalHeight,
+            preferUpward: preferUpward
         )
         let collapsedWidth = collapsedTriggerWidth(
             options: options,
@@ -497,6 +509,7 @@ final class SettingsChoiceOverlayModel {
         topInset: CGFloat,
         searchable: Bool = false,
         menuRows: MenuRowMetrics = .settings,
+        preferUpward: Bool = false,
         searchPlaceholder: String = NSLocalizedString("搜索…", comment: ""),
         onSelect: @escaping (Int) -> Void,
         onRequestClose: @escaping () -> Void
@@ -524,7 +537,8 @@ final class SettingsChoiceOverlayModel {
             originalTriggerWidth: triggerRect.width,
             originalSelectedIndex: selectedIndex,
             searchable: searchable,
-            menuRows: menuRows
+            menuRows: menuRows,
+            preferUpward: preferUpward
         )
         self.basePlacement = computed
         self.cachedSelectedIndexForWidth = selectedIndex
@@ -899,6 +913,7 @@ final class SettingsChoicePresenter {
         triggerLabel: AnyView? = nil,
         searchable: Bool = false,
         menuRows: MenuRowMetrics = .settings,
+        preferUpward: Bool = false,
         searchPlaceholder: String = NSLocalizedString("搜索…", comment: ""),
         onSelect: @escaping (Int) -> Void,
         onOpenChanged: @escaping (Bool) -> Void
@@ -920,6 +935,7 @@ final class SettingsChoicePresenter {
             topInset: resolved.topInset,
             searchable: searchable,
             menuRows: menuRows,
+            preferUpward: preferUpward,
             searchPlaceholder: searchPlaceholder,
             onSelect: { [weak self] index in
                 self?.choose(index: index, sessionID: sessionID, apply: onSelect)

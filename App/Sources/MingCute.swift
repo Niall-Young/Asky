@@ -54,6 +54,7 @@ enum MingCute {
         "paste": "MingCute-paste",
         "package": "MingCute-package_2",
         "text.cursor": "MingCute-cursor_text",
+        "text.token": "MingCute-custom-token",
         "minus.rectangle": "MingCute-minus_square",
         "eye.slash": "MingCute-eye_close",
         "forbid": "MingCute-forbid_circle",
