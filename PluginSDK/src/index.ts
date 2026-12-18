@@ -11,7 +11,8 @@ type ActionProps = {
 export type Metadata = { label: string; value: string; keycap?: boolean };
 type ItemProps = { metadata?: Metadata[]; id: string; title: string; subtitle?: string; section?: string; detail?: string };
 type FieldProps = {
-  id: string; label: string; type: "text" | "editor" | "toggle" | "number" | "select" | "password" | "choices" | "date" | "tags" | "file" | "folder";
+  id: string; label: string; type: "text" | "editor" | "toggle" | "number" | "select" | "password" | "choices" | "date" | "time" | "datetime" | "duration" | "date_range" | "time_range" | "datetime_range" | "tags" | "file" | "folder";
+  components?: ("hour" | "minute" | "second")[];
   prompt?: string; autoFocus?: boolean; value?: string; onChange?: (value: string, values: Values) => void;
   options?: string[]; tokens?: string[]; required?: boolean; initial?: string;
 };

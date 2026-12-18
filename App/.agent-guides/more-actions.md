@@ -8,7 +8,9 @@ Keep Settings and AI chat “更多操作” menus compact and free of search fi
 
 Use `SettingsRowActions` throughout Settings. Count only enabled actions, ignoring dividers. Show no control for zero actions, a direct icon button for one, and “更多操作” for two or more. Rows that need no row action (快捷指令, 系统设置, Asky 设置) pass no actions at all.
 
-Lead every More menu row (Launcher, Clipboard, Content Preview, and Settings) and every left or direct footer action button with its action icon (`LauncherActionIconView`). Keep the collapsed “更多” trigger button text-and-shortcut only, and keep shortcuts right-aligned in menus.
+Use `LauncherActionLabel` with its default text and shortcut for form buttons (including Cancel), right-side direct actions and the collapsed “更多” trigger. Reserve `.leading(...)` for left-side actions such as Open, Reveal in Finder and Full Screen.
+
+Use `MoreActionRowLabel` for expanded Launcher, Clipboard and Content Preview menu rows. Keep the icon on the left and shortcuts right-aligned. Settings menu rows keep their own compact layout with leading icons.
 
 When an action targets a specific application (such as pasting into a captured app, opening an app or file/URL in its handler app, or revealing in Finder), show that application's logo. Otherwise choose a monochrome MingCute glyph by action. Reuse the same icon for related actions, even within one menu. Use `doc.on.clipboard` for copying a path, filename or bundle ID, `copy` for other copy actions, `gearshape` for configuration and `edit-3` for editing.
 

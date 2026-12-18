@@ -174,69 +174,14 @@ struct ChatFormView: View {
             }
         case .multi:
             ChatFormMultiGroup(label: field.label, options: field.options ?? [], selection: multiBinding(field.id), active: active)
-        case .datetime:
+        case .date, .time, .datetime, .duration, .dateRange, .timeRange, .datetimeRange:
             if !active, values[field.id] == nil {
                 Text(verbatim: "—").foregroundStyle(ThemeColor.kTextSubtle)
             } else {
-                ChatFormDateTimeField(field: field, value: scalar(field.id), active: active)
+                FormTemporalInput(field: field, value: scalar(field.id), active: active)
                     .onChange(of: active, initial: true) {
                         if active, values[field.id] == nil {
-                            values[field.id] = [field.initialDateTime()]
-                        }
-                    }
-            }
-        case .datetimeRange:
-            if !active, values[field.id] == nil {
-                Text(verbatim: "—").foregroundStyle(ThemeColor.kTextSubtle)
-            } else {
-                ChatFormDateTimeRangeField(field: field, value: scalar(field.id), active: active)
-                    .onChange(of: active, initial: true) {
-                        if active, values[field.id] == nil {
-                            values[field.id] = [field.initialDateTimeRange()]
-                        }
-                    }
-            }
-        case .time, .duration:
-            if !active, values[field.id] == nil {
-                Text(verbatim: "—").foregroundStyle(ThemeColor.kTextSubtle)
-            } else {
-                ChatFormTemporalField(field: field, value: scalar(field.id), active: active)
-                    .onChange(of: active, initial: true) {
-                        if active, values[field.id] == nil {
-                            values[field.id] = [field.temporalString(field.initialTemporalValues())]
-                        }
-                    }
-            }
-        case .timeRange:
-            if !active, values[field.id] == nil {
-                Text(verbatim: "—").foregroundStyle(ThemeColor.kTextSubtle)
-            } else {
-                ChatFormTimeRangeField(field: field, value: scalar(field.id), active: active)
-                    .onChange(of: active, initial: true) {
-                        if active, values[field.id] == nil {
-                            values[field.id] = [field.initialTimeRange()]
-                        }
-                    }
-            }
-        case .date:
-            if !active, values[field.id] == nil {
-                Text(verbatim: "—").foregroundStyle(ThemeColor.kTextSubtle)
-            } else {
-                ChatFormDateField(field: field, value: scalar(field.id), active: active)
-                    .onChange(of: active, initial: true) {
-                        if active, values[field.id] == nil {
-                            values[field.id] = [ChatForm.dateString(Date())]
-                        }
-                    }
-            }
-        case .dateRange:
-            if !active, values[field.id] == nil {
-                Text(verbatim: "—").foregroundStyle(ThemeColor.kTextSubtle)
-            } else {
-                ChatFormDateRangeField(field: field, value: scalar(field.id), active: active)
-                    .onChange(of: active, initial: true) {
-                        if active, values[field.id] == nil {
-                            values[field.id] = [field.initialDateRange()]
+                            values[field.id] = [field.initialPickerValue]
                         }
                     }
             }
@@ -565,6 +510,39 @@ private struct ChatFormInputFillModifier: ViewModifier {
     }
 }
 
+private extension ChatForm.Field {
+    var initialPickerValue: String {
+        switch type {
+        case .date: ChatForm.dateString(Date())
+        case .time, .duration: temporalString(initialTemporalValues())
+        case .datetime: initialDateTime()
+        case .dateRange: initialDateRange()
+        case .timeRange: initialTimeRange()
+        case .datetimeRange: initialDateTimeRange()
+        case .text, .radio, .multi: ""
+        }
+    }
+}
+
+/// The owning form chooses defaults and validation. The controls and anchored panels are shared.
+struct FormTemporalInput: View {
+    let field: ChatForm.Field
+    @Binding var value: String
+    var active = true
+
+    @ViewBuilder var body: some View {
+        switch field.type {
+        case .date: ChatFormDateField(field: field, value: $value, active: active)
+        case .time, .duration: ChatFormTemporalField(field: field, value: $value, active: active)
+        case .datetime: ChatFormDateTimeField(field: field, value: $value, active: active)
+        case .dateRange: ChatFormDateRangeField(field: field, value: $value, active: active)
+        case .timeRange: ChatFormTimeRangeField(field: field, value: $value, active: active)
+        case .datetimeRange: ChatFormDateTimeRangeField(field: field, value: $value, active: active)
+        case .text, .radio, .multi: EmptyView()
+        }
+    }
+}
+
 private struct ChatFormOverlayPickerField<Icon: View, Popover: View>: View {
     let field: ChatForm.Field
     @Binding var value: String
@@ -584,7 +562,7 @@ private struct ChatFormOverlayPickerField<Icon: View, Popover: View>: View {
 
     var body: some View {
         ChatFormPickerTrigger(
-            text: displayText(value),
+            text: value.isEmpty ? "—" : displayText(value),
             unitSuffix: unitSuffix,
             maxWidth: triggerWidth,
             isOpen: isPickerOpen,
@@ -631,7 +609,7 @@ private struct ChatFormDateTimeField: View {
             active: active,
             triggerWidth: field.timeUnits.count >= 3 ? 232 : 212,
             preferredSize: ChatFormDateTimePopover.preferredSize(for: field),
-            displayText: { $0.isEmpty ? field.initialDateTime() : $0 },
+            displayText: { $0 },
             icon: { ChatFormClockGlyph(size: 15) }
         ) { box, overlay in
             ChatFormDateTimePopover(
@@ -911,7 +889,7 @@ private struct ChatFormDateField: View {
             active: active,
             triggerWidth: 164,
             preferredSize: ChatFormDatePopover.preferredSize,
-            displayText: { $0.isEmpty ? ChatForm.dateString(Date()) : $0 },
+            displayText: { $0 },
             icon: { Image(mingCute: "calendar", size: 15) }
         ) { box, overlay in
             ChatFormDatePopover(selection: Binding(
@@ -1073,7 +1051,7 @@ private struct ChatFormTemporalField: View {
             unitSuffix: unitSuffix,
             triggerWidth: field.timeUnits.count >= 3 ? 156 : 140,
             preferredSize: ChatFormTemporalPopover.preferredSize(for: field),
-            displayText: { $0.isEmpty ? field.temporalString(field.initialTemporalValues()) : $0 },
+            displayText: { $0 },
             icon: { ChatFormClockGlyph(size: 15) }
         ) { box, overlay in
             ChatFormTemporalPopover(field: field, values: Binding(
@@ -1993,6 +1971,7 @@ struct ChatFormClockGlyph: View {
 /// Non-interactive geometry marker so native regressions can locate and click real SwiftUI controls.
 struct ChatFormControlMarker: NSViewRepresentable {
     let id: String
+    var trigger: (() -> Void)? = nil
 
     func makeNSView(context: Context) -> MarkerView {
         let view = MarkerView()
@@ -2002,9 +1981,16 @@ struct ChatFormControlMarker: NSViewRepresentable {
 
     func updateNSView(_ view: MarkerView, context: Context) {
         view.identifier = NSUserInterfaceItemIdentifier(id)
+        #if DEBUG
+        view.trigger = trigger
+        #endif
     }
 
     final class MarkerView: NSView {
+        #if DEBUG
+        // Hidden test windows cannot receive SwiftUI button clicks. Use the same action without system input.
+        var trigger: (() -> Void)?
+        #endif
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }

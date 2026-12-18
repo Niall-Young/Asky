@@ -163,6 +163,7 @@ extension EnvironmentValues {
 struct FormPickerOverlayPresentation: ViewModifier {
     var controller: FormPickerOverlayController
     var topInset: CGFloat = 12
+    var footerHeight: CGFloat = 0
     var onWillOpen: (() -> Void)? = nil
 
     @State private var monitor: Any?
@@ -263,7 +264,7 @@ struct FormPickerOverlayPresentation: ViewModifier {
         let edgeMargin = FormPickerOverlayMetrics.edgeMargin
         let gap = FormPickerOverlayMetrics.triggerGap
         let topLimit = max(edgeMargin, topInset)
-        let bottomLimit = container.height - edgeMargin
+        let bottomLimit = container.height - max(edgeMargin, footerHeight)
 
         // Left-align with the trigger's leading edge, clamping inside the window bounds.
         let maxX = max(edgeMargin, container.width - edgeMargin - panelSize.width)
@@ -272,6 +273,16 @@ struct FormPickerOverlayPresentation: ViewModifier {
         // Open directly below the trigger; flip above when space below is insufficient and above has more room.
         let spaceBelow = bottomLimit - (trigger.maxY + gap)
         let spaceAbove = (trigger.minY - gap) - topLimit
+        let maxY = max(topLimit, bottomLimit - panelSize.height)
+        // Short launcher forms can fit a calendar beside the field without hiding the field or Save.
+        if footerHeight > 0, panelSize.height > max(spaceAbove, spaceBelow) {
+            let left = trigger.minX - gap - panelSize.width
+            let right = trigger.maxX + gap
+            if left >= edgeMargin || right <= maxX {
+                let y = min(max(topLimit, trigger.midY - panelSize.height / 2), maxY)
+                return (CGPoint(x: round(left >= edgeMargin ? left : right), y: round(y)), false)
+            }
+        }
         let placedAbove: Bool
         let rawY: CGFloat
         if panelSize.height <= spaceBelow || spaceBelow >= spaceAbove {
@@ -281,7 +292,6 @@ struct FormPickerOverlayPresentation: ViewModifier {
             placedAbove = true
             rawY = trigger.minY - gap - panelSize.height
         }
-        let maxY = max(topLimit, bottomLimit - panelSize.height)
         let y = min(max(topLimit, rawY), maxY)
 
         return (CGPoint(x: round(x), y: round(y)), placedAbove)
@@ -399,7 +409,7 @@ struct ChatFormPickerTrigger<Icon: View>: View {
         .onHover { hovered = $0 }
         .frame(maxWidth: maxWidth ?? .infinity, alignment: .leading)
         .background(ChatFormControlMarker(id: fieldMarkerID))
-        .background(ChatFormControlMarker(id: pickerID))
+        .background(ChatFormControlMarker(id: pickerID, trigger: active ? action : nil))
         .background(ChatBubbleAnchorReader(box: anchorBox).allowsHitTesting(false))
         .actionArrowCursor(enabled: active)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: hovered)

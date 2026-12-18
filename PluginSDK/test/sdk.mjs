@@ -111,3 +111,25 @@ export default function count() {
   writeFileSync(file, JSON.stringify(m));
   assert.throws(() => run("check", root));
 });
+
+test("basic form retains cell groups and temporal field precision", t => {
+  const root = fixture(t, "schedule");
+  run("create", root);
+  writeFileSync(join(root, "src/index.tsx"), `
+    import { h, Form, Group, Field, Action } from "@asky/sdk";
+    export default function main() {
+      return <Form title="Schedule">
+        <Group id="meeting">
+          <Field id="name" type="text" label="Name" />
+          <Field id="time" type="datetime_range" label="When" />
+          <Field id="timer" type="duration" components={["minute", "second"]} label="Timer" />
+        </Group>
+        <Action title="Save" onAction={() => {}} />
+      </Form>;
+    }`);
+  run("build", root);
+  const form = load(root)();
+  assert.equal(form.fields[0].type, "group");
+  assert.equal(form.fields[0].children[1].type, "datetime_range");
+  assert.deepEqual(form.fields[0].children[2].components, ["minute", "second"]);
+});

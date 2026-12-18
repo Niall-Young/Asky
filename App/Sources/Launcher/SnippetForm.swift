@@ -115,8 +115,7 @@ final class SnippetForm {
         for field in (model.app.systemPlugins.snippets?.interface?.form ?? []).flatMap(\.inputs)
             where field.id.hasPrefix("extra.") && model.app.showsSnippetField(field.visibleWhen) {
             let value = binding(field).wrappedValue
-            if (field.required == true && value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                || (field.type == "number" && !value.isEmpty && Double(value) == nil) {
+            if !field.acceptsFormValue(value) {
                 error = field.label
                 locate(field.id)
                 return

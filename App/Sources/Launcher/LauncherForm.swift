@@ -57,6 +57,7 @@ struct LauncherFormLayout<Content: View>: View {
     let cancel: () -> Void
     let submit: () -> Void
     @ViewBuilder let content: Content
+    @State private var picker = FormPickerOverlayController()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -74,7 +75,7 @@ struct LauncherFormLayout<Content: View>: View {
 
             HStack {
                 Button(action: cancel) {
-                    LauncherActionLabel(title: "取消", shortcut: "Esc", tableName: "Localizable", actionIcon: .mingCute("xmark"))
+                    LauncherActionLabel(title: "取消", shortcut: "Esc", tableName: "Localizable")
                 }
                 Spacer()
                 if let error {
@@ -82,12 +83,12 @@ struct LauncherFormLayout<Content: View>: View {
                 }
                 if let askAI {
                     Button(action: askAI) {
-                        LauncherActionLabel(title: "询问 AI", shortcut: askAIShortcut, tableName: "Launcher", actionIcon: .mingCute("sparkles"))
+                        LauncherActionLabel(title: "询问 AI", shortcut: askAIShortcut, tableName: "Launcher")
                     }
                 }
                 Button(action: submit) {
                     LauncherActionLabel(title: isPrompt ? "确定" : "保存", shortcut: isPrompt ? "↵" : "⌘ ↵",
-                                        tableName: "Localizable", actionIcon: .mingCute("checkmark"))
+                                        tableName: "Localizable")
                 }
                 .disabled(!canSubmit)
                 .opacity(canSubmit ? 1 : 0.5)
@@ -96,6 +97,8 @@ struct LauncherFormLayout<Content: View>: View {
             .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
             .frame(height: LauncherLayout.actionBarHeight, alignment: .bottom)
         }
+        .modifier(FormPickerOverlayPresentation(controller: picker, footerHeight: LauncherLayout.actionBarHeight))
+        .environment(\.formPickerOverlay, picker)
     }
 }
 

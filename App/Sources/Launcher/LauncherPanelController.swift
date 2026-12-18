@@ -18,7 +18,7 @@ final class LauncherPanel: NSPanel {
     var onActionKey: (NSEvent) -> Bool = { _ in false }
     var onClipboardMouseDown: (NSEvent) -> Void = { _ in }
     var typeMenuPresented: () -> Bool = { false }
-    var actionMenuContainsPoint: (NSPoint) -> Bool = { _ in false }
+    var usesNativeScrolling: (NSPoint) -> Bool = { _ in false }
     var onCopyPath: () -> Bool = { false }
     var onRevealInFinder: () -> Bool = { false }
     var actionPreferences: () -> SettingsPreferences = { SettingsPreferences() }
@@ -72,7 +72,7 @@ final class LauncherPanel: NSPanel {
         if actionPreferences().revealInFinderHotKey.matches(event),
            (firstResponder as? NSTextView)?.hasMarkedText() != true,
            onRevealInFinder() { return }
-        if event.type == .scrollWheel, !actionMenuContainsPoint(event.locationInWindow),
+        if event.type == .scrollWheel, !usesNativeScrolling(event.locationInWindow),
            routeScrollWheel(event, at: event.locationInWindow) { return }
         super.sendEvent(event)
     }
@@ -227,8 +227,10 @@ final class LauncherController {
                 ContentPreviewWindow.quick.releaseShortcut(in: self.panel)
             }
         }
-        panel.actionMenuContainsPoint = { [weak self] point in
+        panel.usesNativeScrolling = { [weak self] point in
             guard let self else { return false }
+            // Form editors and picker wheels own their scroll gestures, just like native forms above.
+            if self.model.pluginUI?.page?.type == "form" { return true }
             if self.presentation.isClipboard {
                 return self.clipboard.isActionsMenuPresented && self.clipboard.actionsMenuFrame.contains(point)
             }

@@ -270,8 +270,7 @@ final class PluginUISession {
         let action = actions[index], revision = generation, selected = model.selection
         if page?.type == "form" {
             for field in page?.inputs ?? [] {
-                let text = values[field.id, default: ""].trimmingCharacters(in: .whitespacesAndNewlines)
-                if (field.required == true && text.isEmpty) || (field.type == "number" && !text.isEmpty && Double(text) == nil) {
+                if !field.acceptsFormValue(values[field.id, default: ""]) {
                     focusedField = field.id
                     validation = field.label
                     return

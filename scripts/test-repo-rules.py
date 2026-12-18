@@ -455,6 +455,26 @@ class RepoRulesTests(unittest.TestCase):
             self.assertEqual(len(errs), 3)
             self.assertTrue(all('[E16]' in err for err in errs))
 
+    def test_e16_footer_styles_and_shared_menu_row(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sources = root / 'App/Sources'
+            (sources / 'Launcher').mkdir(parents=True)
+            form = sources / 'Launcher/LauncherForm.swift'
+            actions = sources / 'LauncherActions.swift'
+            form.write_text('struct LauncherFormLayout<Content: View>: View {'
+                            ' LauncherActionLabel(title: "取消", shortcut: "Esc", actionIcon: .mingCute("xmark")) }')
+            actions.write_text('struct MoreActionRowLabel: View { HStack { Text(title) } }\n'
+                               'actionButton(primary, style: .leading(primary.actionIcon))\n'
+                               'switch model.secondaryActionPresentation { case .direct(let action):\n'
+                               ' actionButton(action, style: .leading(action.actionIcon)) }')
+            self.assertEqual(len(rules.check_more_actions_menu_invariants(root)), 3)
+            form.write_text('struct LauncherFormLayout<Content: View>: View {'
+                            ' LauncherActionLabel(title: "取消", shortcut: "Esc") }')
+            actions.write_text(actions.read_text().replace('Text(title)', 'LauncherActionIconView(icon: icon, size: 18)')
+                               .replace('.leading(action.actionIcon)', '.textOnly'))
+            self.assertEqual(rules.check_more_actions_menu_invariants(root), [])
+
     def test_e17_shortcut_coordination_catches_unhandled_case_and_unchecked_sync(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -40,7 +40,7 @@ PluginSDK/bin/asky-plugin.mjs pack examples/plugins/bookmarks
 |---|---|
 | List、Grid、Item | 按插件提供的顺序显示，行 ID 必须唯一。列表可提供分组、右侧副标题和详情。网格支持 1 到 8 列。TSX 插件自行筛选，静态列表按标题和副标题筛选 |
 | Detail | 显示文本与行内 Markdown，外部链接需声明打开操作。Detail 和 Item 可通过 metadata 声明信息行，每行有 label、value 和可选的 keycap |
-| Form、Field | 支持 text、number、editor、toggle、select、choices、tags、password、date、file、folder。tags 用换行分隔，date 使用 yyyy-MM-dd。文件和目录选择器仅返回用户选择的路径。字段值按 ID 返回字符串，`toggle` 与设置中的布尔配置共用 macOS 原生开关，开启时使用 Asky 品牌色。表单开关返回字符串 `"true"` 或 `"false"`。首个操作用于保存 |
+| Form、Field | 支持 text、number、editor、toggle、select、choices、tags、password、file、folder 和下表中的日期时间字段。tags 用换行分隔。文件和目录选择器仅返回用户选择的路径。字段值按 ID 返回字符串，`toggle` 与设置中的布尔配置共用 macOS 原生开关，开启时使用 Asky 品牌色。表单开关返回字符串 `"true"` 或 `"false"`。首个操作用于保存 |
 | Action、ActionPanel | 当前行操作优先于页面操作。第一个是主操作，其余进入动作栏。confirm 指定确认内容。局部快捷键用 + 组合，必须包含 cmd 或 ctrl，可加 shift、alt。支持字母、数字、enter、space 等。宿主保留键优先。ActionPanel 的 title 可将右键菜单分为子菜单 |
 | Navigation | push 和 pop 切换页面，保留上一页查询、选择位置和 useState。Esc 返回 |
 | Storage | get 读取插件自己的 JSON 数据。set 允许在同步操作回调、无界面执行和已授权刷新中调用。每个插件最多 256 KiB，卸载时清除 |
@@ -50,7 +50,34 @@ PluginSDK/bin/asky-plugin.mjs pack examples/plugins/bookmarks
 
 ## 受控表单和事件
 
-用 `Columns` 在根部放置两个 `Group`。每个节点都有独立、稳定的 ID。深度最多 6 层，节点总数最多 64 个。`Preview`、`Description`、`Divider` 是只读节点。`editor` 的 `tokens` 会生成可搜索的插入菜单。
+普通创建表单直接在 `Form` 中放置字段。Asky 以设置中的卡片行排版，左侧是标题，右侧是控件。相邻字段共用一张卡片，`Group` 和 `Divider` 可划分卡片。需要同时编辑正文和属性时，在根部放置一个 `Columns`，内含两个 `Group`，沿用文本片段的双栏布局。两种表单底部的取消、询问 AI 和保存按钮均只显示文字和快捷键。
+
+日期时间字段共用 AI 表单的日历、时间滚轮和起止选择器。值使用本地时间。可选空值保留为空字符串，提交时检查必填项、日期有效性和范围是否完整。
+
+| 字段 | 默认格式示例 |
+|---|---|
+| `date`、`time`、`datetime` | `2026-12-18`、`14:30`、`2026-12-18 14:30` |
+| `duration` | `30:00` 表示 30 分钟 |
+| `date_range` | `2026-12-18 – 2026-12-19` |
+| `time_range` | `14:30 – 15:30` |
+| `datetime_range` | 同日用 `2026-12-18 14:30 – 15:30`，跨日时结束时间也带日期 |
+
+时刻默认使用小时和分钟。需要秒时传入 `components={["hour", "minute", "second"]}`。时长默认使用分钟和秒，也可指定小时和分钟、时分秒或单个单位。
+
+```tsx
+import { h, Form, Group, Field, Action, Storage } from "@asky/sdk";
+export default function Schedule() {
+  return <Form title="新建日程">
+    <Group id="event">
+      <Field id="name" type="text" label="名称" required />
+      <Field id="when" type="datetime_range" label="时间" required />
+    </Group>
+    <Action title="保存" onAction={values => Storage.set("event", values)} />
+  </Form>;
+}
+```
+
+每个节点都有独立、稳定的 ID。深度最多 6 层，节点总数最多 64 个。`Preview`、`Description`、`Divider` 是只读节点。`editor` 的 `tokens` 会生成可搜索的插入菜单。
 
 ```tsx
 import { h, Columns, Group, Form, Field, Preview, Action, Storage, useState, validationError } from "@asky/sdk";

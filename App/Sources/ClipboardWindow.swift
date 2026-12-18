@@ -1140,27 +1140,30 @@ private struct ClipboardActionBar: View {
                         shortcut: controller.shortcutPreferences.shortcut(.paste).label,
                         tableName: "Clipboard",
                         titleArgument: destination?.name,
-                        actionIcon: destination?.icon.map { .appImage($0, fallback: "paste") } ?? .mingCute("paste")
+                        style: .leading(destination?.icon.map { .appImage($0, fallback: "paste") } ?? .mingCute("paste"))
                     )
                 } else {
-                    label("复制到剪贴板",
-                          shortcut: controller.shortcutPreferences.shortcut(.clipboardCopy).label,
-                          icon: .mingCute("copy"))
+                    LauncherActionLabel(
+                        title: "复制到剪贴板", shortcut: controller.shortcutPreferences.shortcut(.clipboardCopy).label,
+                        tableName: "Clipboard", style: .leading(.mingCute("copy"))
+                    )
                 }
             }
             .buttonStyle(LauncherActionButtonStyle())
             if controller.canRevealSelectedInFinder {
                 Button { controller.revealSelectionInFinder(showUnavailableStatus: true) } label: {
-                    label("在访达中显示",
-                          shortcut: controller.shortcutPreferences.shortcut(.reveal).label,
-                          icon: .application(bundleID: "com.apple.finder", fallback: "folder"))
+                    LauncherActionLabel(
+                        title: "在访达中显示", shortcut: controller.shortcutPreferences.shortcut(.reveal).label,
+                        tableName: "Clipboard", style: .leading(.application(bundleID: "com.apple.finder", fallback: "folder"))
+                    )
                 }
                 .buttonStyle(LauncherActionButtonStyle())
                 .accessibilityIdentifier("clipboard-reveal-button")
             }
             Spacer(minLength: 12)
             if controller.selectedItem != nil {
-                label("更多", shortcut: controller.shortcutPreferences.shortcut(.clipboardMore).label)
+                LauncherActionLabel(title: "更多", shortcut: controller.shortcutPreferences.shortcut(.clipboardMore).label,
+                                    tableName: "Clipboard")
                     .fixedSize()
                     .hidden()
                     .accessibilityHidden(true)
@@ -1170,10 +1173,6 @@ private struct ClipboardActionBar: View {
         .disabled(controller.selectedItem == nil)
         .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
         .frame(height: LauncherLayout.actionBarHeight, alignment: .bottom)
-    }
-
-    private func label(_ title: String, shortcut: String, icon: LauncherActionIcon? = nil) -> some View {
-        LauncherActionLabel(title: title, shortcut: shortcut, tableName: "Clipboard", actionIcon: icon)
     }
 }
 
@@ -1211,24 +1210,12 @@ private struct ClipboardActionsMenu: View {
             if controller.actionKinds.isEmpty { MoreActionsEmptyRow() }
             ForEach(Array(controller.actionKinds.enumerated()), id: \.offset) { index, kind in
                 Button { controller.performSelectedAction(index) } label: {
-                    HStack(spacing: 8) {
-                        LauncherActionIconView(
-                            icon: kind.actionIcon(destinationIcon: controller.pasteDestination?.icon),
-                            size: 18
-                        )
-                        Text(kind.localizedTitle)
-                            .lineLimit(1)
-                        Spacer(minLength: 8)
-                        if let shortcut = kind.shortcut {
-                            LauncherActionKeyCap(value: controller.shortcutPreferences.shortcut(shortcut).label)
-                                .fixedSize()
-                        }
-                    }
-                    .font(.system(size: 13))
+                    MoreActionRowLabel(
+                        icon: kind.actionIcon(destinationIcon: controller.pasteDestination?.icon),
+                        title: kind.localizedTitle,
+                        shortcut: kind.shortcut.map { controller.shortcutPreferences.shortcut($0).label }
+                    )
                     .foregroundStyle(kind.isNegative ? ThemeColor.kTextNegative : ThemeColor.kText)
-                    .padding(.horizontal, 10)
-                    .frame(height: 36)
-                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.pressless)
                 .background(controller.actionSelection == index ? ThemeColor.kInteractionHover.color(for: scheme) : Color.clear,

@@ -29,6 +29,7 @@ struct PluginUIRegression {
     static func check() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
+        try await checkFormControls()
         let app = try AppModel(root: root)
         let model = LauncherModel(app: app, searchProviders: [])
         let manager = app.tools.plugins
@@ -127,6 +128,70 @@ struct PluginUIRegression {
             try await checkCatalog(URL(fileURLWithPath: path), app: app, model: model, root: root)
         }
         precondition(NSApp.windows.allSatisfy { !$0.isVisible })
+    }
+
+    static func checkFormControls() async throws {
+        typealias Field = PluginPage.Field
+        for (kind, valid, invalid) in [
+            ("date", "2026-12-18", "2026-02-30"), ("time", "14:30", "24:30"),
+            ("datetime", "2026-12-18 14:30", "2026-12-18 24:30"), ("duration", "90:15", "00:60"),
+            ("date_range", "2026-12-18 – 2026-12-19", "2026-12-18 – "),
+            ("time_range", "14:30 – 15:30", "15:30 – 14:30"),
+            ("datetime_range", "2026-12-18 14:30 – 15:30", "2026-12-18 14:30 – ")
+        ] {
+            let field = Field("when", kind, "时间")
+            precondition(field.acceptsFormValue(valid) && !field.acceptsFormValue(invalid), kind)
+        }
+        let rows = [Field("name", "text", "名称"), Field("date", "date", "日期"),
+                    Field("time", "time", "时间"), Field("duration", "duration", "时长")]
+        let fields = [Field("group", "group", "", children: rows), Field("enabled", "toggle", "启用")]
+        precondition(PluginFields.Section.cards(fields).map(\.rows.count) == [4, 1])
+        let values = ["name": "产品评审", "date": "2026-12-18", "time": "14:30", "duration": "30:00", "enabled": "true"]
+        for scheme in [ColorScheme.light, .dark] {
+            let panel = LauncherPanel()
+            let size = NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
+            panel.setContentSize(size)
+            let form = LauncherFormLayout(icon: .plugin, title: "新建日程", error: nil, cancel: {}, submit: {}) {
+                PluginFields(nodes: fields, focused: .constant(nil), binding: { .constant(values[$0.id]!) }, submit: {})
+            }
+            let host = NSHostingView(rootView: form.frame(width: size.width, height: size.height)
+                .background(scheme == .light ? Color.white : Color(white: 0.13)).environment(\.colorScheme, scheme))
+            panel.contentView = host
+            func capture(_ name: String) async throws {
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(300))
+                host.layoutSubtreeIfNeeded()
+                precondition(!panel.isVisible && !NSApp.isActive)
+                guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw CocoaError(.fileWriteUnknown) }
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "build/\(name)-\(scheme).png"))
+            }
+            try await capture("cells")
+            func find(_ id: String, in view: NSView) -> NSView? {
+                if view.identifier?.rawValue == id { return view }
+                for child in view.subviews {
+                    if let marker = find(id, in: child) { return marker }
+                }
+                return nil
+            }
+            for id in ["date", "time", "duration"] {
+                precondition(find("chat-form-picker-" + id, in: host) != nil)
+            }
+            for id in ["date", "time"] {
+                guard let marker = find("chat-form-picker-" + id, in: host) as? ChatFormControlMarker.MarkerView,
+                      let trigger = marker.trigger else { throw CocoaError(.coderValueNotFound) }
+                trigger()
+                try await capture("picker-" + id)
+                guard let overlay = find("form-picker-overlay", in: host) else { throw CocoaError(.coderValueNotFound) }
+                let bounds = overlay.convert(overlay.bounds, to: nil)
+                precondition(panel.contentView!.convert(host.bounds, to: nil).contains(bounds))
+                precondition(bounds.minY >= LauncherLayout.actionBarHeight && !bounds.intersects(marker.convert(marker.bounds, to: nil)))
+                FormPickerOverlayController.active?.dismiss(animated: false)
+                host.layoutSubtreeIfNeeded()
+            }
+            panel.contentView = nil
+        }
+        print("Cell forms, calendar, time picker and range validation passed")
     }
 
     static func checkCatalog(_ package: URL, app: AppModel, model: LauncherModel, root: URL) async throws {

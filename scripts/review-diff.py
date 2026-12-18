@@ -186,7 +186,7 @@ HOTSPOT_RULES: tuple[HotspotRule, ...] = (
         checklist=(
             'Invoke `onResponse(...)` BEFORE setting `isPresented = false` so optional-derived bindings retain their target.',
             'Any `NSTextView` behind a popover/menu/header must guard `cursorUpdate(with:)` and `mouseMoved(with:)` with `ActionArrowCursor.applyIfCovered`.',
-            'More menus and left/direct footer action buttons lead with LauncherActionIconView (app logo when targeting an app, MingCute icon otherwise). Confirmation dialogs omit top-right close buttons.',
+            'Keep icons on expanded menu rows and left-side footer actions except Cancel. Forms and right-side actions use text and shortcuts only. Confirmation dialogs omit top-right close buttons.',
         ),
         tests=(
             'python3 App/Tests/run-settings-regression.py --model-delete-dialog',

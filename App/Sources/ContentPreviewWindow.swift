@@ -839,7 +839,7 @@ struct PreviewActionBar: View {
                 title: state.isExpanded ? "还原窗口" : "全屏",
                 shortcut: shortcut,
                 tableName: state.isExpanded ? "Localizable" : "WindowManagement",
-                actionIcon: .mingCute(state.isExpanded ? "fullscreen.exit" : "arrow.up.left.and.arrow.down.right")
+                style: .leading(.mingCute(state.isExpanded ? "fullscreen.exit" : "arrow.up.left.and.arrow.down.right"))
             )
         }
         .buttonStyle(LauncherActionButtonStyle())
@@ -891,18 +891,8 @@ struct PreviewActionBar: View {
             if state.filteredMenuActions.isEmpty { MoreActionsEmptyRow() }
             ForEach(Array(state.filteredMenuActions.enumerated()), id: \.element) { index, action in
                 Button { perform(action) } label: {
-                    HStack(spacing: 8) {
-                        LauncherActionIconView(icon: actionIcon(for: action), size: 18)
-                        Text(state.label(for: action))
-                            .lineLimit(1)
-                        Spacer(minLength: 8)
-                        LauncherActionKeyCap(value: state.shortcut(action).label)
-                            .fixedSize()
-                    }
-                    .font(.system(size: 13))
-                    .padding(.horizontal, 10)
-                    .frame(height: 36)
-                    .contentShape(.rect)
+                    MoreActionRowLabel(icon: actionIcon(for: action), title: state.label(for: action),
+                                       shortcut: state.shortcut(action).label)
                 }
                 .buttonStyle(.pressless)
                 .focusable(false)

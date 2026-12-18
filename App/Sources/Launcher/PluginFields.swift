@@ -3,6 +3,25 @@ import SwiftUI
 import Theme
 import ToolService
 
+extension PluginPage.Field {
+    var temporalField: ChatForm.Field? {
+        guard let kind = ChatForm.Field.Kind(rawValue: type) else { return nil }
+        switch kind {
+        case .text, .multi, .radio: return nil
+        default:
+            return ChatForm.Field(id: id, type: kind, label: label, required: required, options: nil,
+                                  allowCustom: nil, components: components?.compactMap(ChatForm.TimeUnit.init(rawValue:)),
+                                  defaultValue: nil)
+        }
+    }
+
+    func acceptsFormValue(_ value: String) -> Bool {
+        if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return required != true }
+        if type == "number" { return Double(value.trimmingCharacters(in: .whitespacesAndNewlines)) != nil }
+        return temporalField?.accepts([value]) ?? true
+    }
+}
+
 /// Both script pages and native record bindings render this tree. The data owner supplies the bindings.
 struct PluginFields: View {
     typealias Field = PluginPage.Field
@@ -19,6 +38,40 @@ struct PluginFields: View {
     @FocusState private var focus: String?
     @Environment(\.colorScheme) private var scheme
 
+    private var usesCells: Bool { nodes.first?.type != "columns" }
+
+    // A group starts a new card. Bare fields share a card, with inset dividers between rows.
+    struct Section: Identifiable {
+        let id: String
+        let title: String
+        var rows: [Field]
+
+        static func cards(_ nodes: [Field], title: String = "") -> [Section] {
+            var sections: [Section] = []
+            var heading = title
+            var rows: [Field] = []
+            func flush() {
+                guard let first = rows.first else { return }
+                sections.append(Section(id: first.id, title: heading, rows: rows))
+                rows.removeAll()
+                heading = ""
+            }
+            for field in nodes {
+                switch field.type {
+                case "group":
+                    flush()
+                    sections += cards(field.children ?? [], title: [heading, field.label].filter { !$0.isEmpty }.joined(separator: " · "))
+                    heading = ""
+                case "divider": flush()
+                case "preview" where field.text?.isEmpty != false: continue
+                default: rows.append(field)
+                }
+            }
+            flush()
+            return sections
+        }
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             Group {
@@ -30,9 +83,25 @@ struct PluginFields: View {
                     }
                 } else {
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 14) {
-                            ForEach(nodes) { node($0) }
-                        }.padding(GlassWindowLayout.contentInset)
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(Section.cards(nodes)) { section in
+                                if !section.title.isEmpty {
+                                    Text(section.title).font(.system(size: 13, weight: .medium))
+                                }
+                                SettingsDialogCard {
+                                    ForEach(section.rows) { field in
+                                        if field.id != section.rows.first?.id { SettingsCardDivider() }
+                                        SettingsCardRow {
+                                            VStack(alignment: .leading, spacing: 6) { node(field) }
+                                        }
+                                        .id(field.id)
+                                    }
+                                }
+                            }
+                        }
+                        .font(.system(size: 13))
+                        .padding(.horizontal, GlassWindowLayout.contentInset)
+                        .padding(.vertical, 8)
                     }
                 }
             }
@@ -100,25 +169,39 @@ struct PluginFields: View {
                     }
                 }.buttonStyle(.pressless)
             }
+        case "password" where !usesCells:
+            VStack(alignment: .leading, spacing: 8) {
+                Text(field.label)
+                SecureField(field.label, text: value).labelsHidden().focused($focus, equals: field.id)
+                    .textFieldStyle(.plain).settingsInputSurface(scheme: scheme, focused: focus == field.id)
+            }
         case "password":
-            SecureField(field.label, text: value).focused($focus, equals: field.id)
-                .textFieldStyle(.plain).settingsInputSurface(scheme: scheme, focused: focus == field.id)
-        case "date":
-            DatePicker(field.label, selection: Binding(get: {
-                Self.dateFormat.date(from: value.wrappedValue) ?? Date()
-            }, set: { value.wrappedValue = Self.dateFormat.string(from: $0) }), displayedComponents: .date)
+            SettingsSecureField(field.label, text: value, prompt: field.prompt.map { Text($0) })
                 .focused($focus, equals: field.id)
         default:
-            LauncherEditorField(title: field.label, prompt: field.prompt ?? "", text: value, focus: $focus, index: field.id)
+            if let temporal = field.temporalField {
+                let picker = FormTemporalInput(field: temporal, value: value)
+                    .focused($focus, equals: field.id)
+                if usesCells {
+                    HStack {
+                        Text(field.label)
+                        Spacer(minLength: 12)
+                        picker.frame(maxWidth: 320, alignment: .trailing)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(field.label)
+                        picker
+                    }
+                }
+            } else if usesCells {
+                SettingsTextField(field.label, text: value, prompt: field.prompt.map { Text($0) })
+                    .focused($focus, equals: field.id)
+            } else {
+                LauncherEditorField(title: field.label, prompt: field.prompt ?? "", text: value, focus: $focus, index: field.id)
+            }
         }
     }
-
-    private static let dateFormat: DateFormatter = {
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_US_POSIX")
-        format.dateFormat = "yyyy-MM-dd"
-        return format
-    }()
 
     private func choice(_ option: String, field: Field, value: Binding<String>) -> some View {
         let multiple = field.type == "tags"

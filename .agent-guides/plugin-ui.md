@@ -4,4 +4,6 @@ description: Use when changing API v4 plugin pages, native rendering, capabiliti
 
 Follow the [API v4 guide](../docs/plugin-ui.md) for the shared component contract, package format, and offscreen regression commands.
 
+Compare existing components and rendered states before choosing a shared style. Basic forms use the Settings card rows and inset dividers. Two-column forms use the Snippets editor layout. Reuse the AI form calendar, time wheels and range pickers through `FormTemporalInput` and keep the launcher footer clear when a picker opens.
+
 For native record bindings, preserve existing user data and keep privileged operations in the host. Run the catalog upgrade and rollback regression with `ASKY_SNIPPET_PACKAGE` pointing to the local package.

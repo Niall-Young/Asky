@@ -9,6 +9,21 @@ import Testing
         (0..<5).reduce(URL(filePath: #filePath)) { url, _ in url.deletingLastPathComponent() }
     }
 
+    @Test func formPickerComponentsAreBounded() {
+        let kinds = ["date", "time", "datetime", "duration", "date_range", "time_range", "datetime_range"]
+        #expect(PluginPage.validFields(kinds.map { .init($0, $0, $0) }))
+        var clock = PluginPage.Field("clock", "time", "Time")
+        clock.components = ["hour", "minute", "second"]
+        #expect(PluginPage.validFields([clock]))
+        for invalid in [[], ["day"], ["second", "hour"], ["minute", "minute"], ["second"]] {
+            clock.components = invalid
+            #expect(!PluginPage.validFields([clock]))
+        }
+        var duration = PluginPage.Field("countdown", "duration", "Duration")
+        duration.components = ["second"]
+        #expect(PluginPage.validFields([duration]))
+    }
+
     @Test func isolatedStateConfigurationUpdateAndRollback() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

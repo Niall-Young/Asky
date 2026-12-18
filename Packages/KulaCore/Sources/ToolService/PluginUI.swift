@@ -81,6 +81,7 @@ public struct PluginPage: Decodable, Sendable {
     public struct Field: Codable, Sendable, Identifiable, Equatable {
         public var children: [Field]?
         public var prompt, text, value, onChange: String?
+        public var components: [String]?
         public var visibleWhen: String?
         public var autoFocus: Bool?
         public var inputs: [Field] {
@@ -136,6 +137,13 @@ public struct PluginPage: Decodable, Sendable {
         func valid(_ field: Field, depth: Int) -> Bool {
             guard depth <= 6, !field.id.isEmpty, field.id.count <= 128,
                   ids.insert(field.id).inserted, ids.count <= 64 else { return false }
+            if let units = field.components {
+                let clocks = [["hour", "minute"], ["hour", "minute", "second"]]
+                let durations = clocks + [["minute", "second"], ["hour"], ["minute"], ["second"]]
+                guard field.type == "duration" ? durations.contains(units)
+                        : ["time", "datetime", "time_range", "datetime_range"].contains(field.type) && clocks.contains(units)
+                else { return false }
+            }
             if ["columns", "group"].contains(field.type) {
                 guard let children = field.children, !children.isEmpty,
                       field.type != "columns" || (depth == 0 && fields.count == 1 && children.count == 2)
@@ -143,7 +151,8 @@ public struct PluginPage: Decodable, Sendable {
                 return children.allSatisfy { valid($0, depth: depth + 1) }
             }
             guard field.children == nil,
-                  ["text","number","editor","toggle","select","password","choices","description","divider","preview","date","tags","file","folder"].contains(field.type),
+                  ["text","number","editor","toggle","select","password","choices","description","divider","preview","tags","file","folder",
+                   "date","time","datetime","duration","date_range","time_range","datetime_range"].contains(field.type),
                   (field.tokens?.count ?? 0) <= 200, Set(field.tokens ?? []).count == (field.tokens?.count ?? 0), (field.options?.count ?? 0) <= 500 else { return false }
             if field.type == "tags", field.options?.contains(where: { $0.isEmpty || $0.contains("\n") }) == true { return false }
             if ["choices","select","tags"].contains(field.type) {

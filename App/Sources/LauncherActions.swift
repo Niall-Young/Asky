@@ -254,14 +254,14 @@ struct LauncherActionBar: View {
 
     var body: some View {
         HStack {
-            if let primary = model.primaryLauncherAction { actionButton(primary) }
-            if let finder = model.finderLauncherAction { actionButton(finder) }
+            if let primary = model.primaryLauncherAction { actionButton(primary, style: .leading(primary.actionIcon)) }
+            if let finder = model.finderLauncherAction { actionButton(finder, style: .leading(finder.actionIcon)) }
             Spacer(minLength: 12)
             switch model.secondaryActionPresentation {
             case .none:
                 EmptyView()
             case .direct(let action):
-                actionButton(action)
+                actionButton(action, style: .textOnly)
                     .fixedSize()
                     .accessibilityIdentifier("launcher-secondary-button")
             case .menu:
@@ -276,11 +276,11 @@ struct LauncherActionBar: View {
         .frame(height: LauncherLayout.actionBarHeight, alignment: .bottom)
     }
 
-    private func actionButton(_ action: LauncherAction) -> some View {
+    private func actionButton(_ action: LauncherAction, style: LauncherActionLabel.Style) -> some View {
         Button { model.performLauncherAction(action) } label: {
             LauncherActionLabel(title: action.title, shortcut: action.shortcut,
                                 tableName: action.localizationTable.rawValue, isNegative: action.isNegative,
-                                actionIcon: action.actionIcon)
+                                style: style)
         }
         .buttonStyle(LauncherActionButtonStyle())
     }
@@ -292,7 +292,18 @@ struct LauncherActionLabel: View {
     var tableName = "Launcher"
     var isNegative = false
     var titleArgument: String?
-    var actionIcon: LauncherActionIcon?
+    enum Style {
+        case textOnly
+        case leading(LauncherActionIcon)
+    }
+    var style: Style = .textOnly
+
+    private var leadingInset: CGFloat {
+        switch style {
+        case .textOnly: 12
+        case .leading: 10
+        }
+    }
 
     var localizedTitle: String {
         let format = NSLocalizedString(title, tableName: tableName, comment: "Launcher action")
@@ -301,7 +312,7 @@ struct LauncherActionLabel: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            if let actionIcon {
+            if case .leading(let actionIcon) = style {
                 // Compensate for macOS app icon margins without moving the label or shortcut.
                 LauncherActionIconView(icon: actionIcon, size: 16, appLogoSize: 22)
             }
@@ -310,7 +321,7 @@ struct LauncherActionLabel: View {
         }
         .font(.system(size: 12, weight: .medium))
         .foregroundStyle(isNegative ? ThemeColor.kTextNegative : ThemeColor.kText)
-        .padding(.leading, actionIcon == nil ? 12 : 10)
+        .padding(.leading, leadingInset)
         .padding(.trailing, shortcut == nil ? 12 : 7)
         .frame(height: 32)
         .contentShape(Capsule())
@@ -443,6 +454,26 @@ struct LauncherKeyCapTag: View {
     }
 }
 
+struct MoreActionRowLabel: View {
+    let icon: LauncherActionIcon
+    let title: String
+    let shortcut: String?
+    var minimumGap: CGFloat = 8
+
+    var body: some View {
+        HStack(spacing: 8) {
+            LauncherActionIconView(icon: icon, size: 18)
+            Text(title).lineLimit(1)
+            Spacer(minLength: minimumGap)
+            if let shortcut { LauncherActionKeyCap(value: shortcut).fixedSize() }
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, 10)
+        .frame(height: 36)
+        .contentShape(Rectangle())
+    }
+}
+
 /// Grouped actions list with bottom-pinned search footer.
 struct LauncherActionsMenu: View {
     @Bindable var model: LauncherModel
@@ -470,17 +501,9 @@ struct LauncherActionsMenu: View {
                         }
                     }
                     Button { model.performLauncherAction(action) } label: {
-                        HStack(spacing: 8) {
-                            LauncherActionIconView(icon: Self.icon(for: action), size: 18)
-                            Text(action.localizedTitle).lineLimit(1)
-                            Spacer(minLength: 0)
-                            if let shortcut = action.shortcut { LauncherActionKeyCap(value: shortcut).fixedSize() }
-                        }
-                        .font(.system(size: 13))
-                        .foregroundStyle(action.isNegative ? ThemeColor.kTextNegative : ThemeColor.kText)
-                        .padding(.horizontal, 10)
-                        .frame(height: 36)
-                        .contentShape(Rectangle())
+                        MoreActionRowLabel(icon: Self.icon(for: action), title: action.localizedTitle,
+                                           shortcut: action.shortcut, minimumGap: 0)
+                            .foregroundStyle(action.isNegative ? ThemeColor.kTextNegative : ThemeColor.kText)
                     }
                     .buttonStyle(.pressless)
                     .focusable(false)

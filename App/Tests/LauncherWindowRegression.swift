@@ -900,16 +900,20 @@ enum LauncherWindowRegression {
             bounds.fill()
             return true
         }
-        func render(_ icon: LauncherActionIcon) throws -> NSBitmapImageRep {
-            let renderer = ImageRenderer(content: LauncherActionLabel(title: "打开链接", shortcut: "↵", actionIcon: icon)
+        func render(_ label: LauncherActionLabel) throws -> NSBitmapImageRep {
+            let renderer = ImageRenderer(content: label
                 .environment(\.colorScheme, scheme)
                 .environment(\.displayScale, CGFloat(scale)))
             renderer.scale = CGFloat(scale)
             guard let image = renderer.cgImage else { throw CocoaError(.fileReadUnknown) }
             return NSBitmapImageRep(cgImage: image)
         }
-        let logo = try render(.appImage(solid, fallback: "link"))
-        let glyph = try render(.mingCute("link"))
+        let text = try render(LauncherActionLabel(title: "打开链接", shortcut: "↵"))
+        let logo = try render(LauncherActionLabel(title: "打开链接", shortcut: "↵",
+                                                 style: .leading(.appImage(solid, fallback: "link"))))
+        let glyph = try render(LauncherActionLabel(title: "打开链接", shortcut: "↵", style: .leading(.mingCute("link"))))
+        try require(text.pixelsHigh == 32 * scale && glyph.pixelsWide - text.pixelsWide == 21 * scale,
+                    "Text-only footer buttons must omit the icon slot and keep the 12 pt leading inset")
         try require(logo.pixelsWide == glyph.pixelsWide && logo.pixelsHigh == 32 * scale,
                     "Footer logos must preserve the glyph slot and button height")
         let ink = (0..<(32 * scale)).filter { x in

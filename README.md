@@ -92,6 +92,7 @@ Chrome 搜索和 AI、MCP 的 Chrome 工具还需要开启「设置 › 数据�
 使用 [API v4](docs/plugin-ui.md) 编写本地工具时，Asky 统一渲染原生界面、设置和快捷键。简单工具只需提供 JSON，交互式工具可以用 TypeScript 和 TSX 组合组件。开发工具需要 Node.js，用户运行插件时无需安装。原生可执行插件继续使用 [API v2](docs/plugins.md)。
 
 - [常用符号](examples/plugins/symbols/symbols.json) 用静态列表实现搜索和复制。
+- [创建表单](docs/plugin-ui.md#受控表单和事件) 默认按设置页的卡片行排版。用 `Columns` 切换到文本片段式双栏。两种布局都能使用 AI 表单的日历、时间滚轮、时长和起止范围选择器。
 - [本地收藏](examples/plugins/bookmarks/src/index.tsx) 演示双栏表单和实时预览。保存后可从启动器首页搜索单条收藏、设置快捷键或复制命令链接。
 - [计数器](examples/plugins/counter/src/index.tsx) 演示无界面命令和菜单栏按钮。菜单栏和定时刷新默认关闭。
 - [文本片段绑定](docs/plugin-ui.md#文本片段绑定) 用纯 JSON 定义分类、搜索、预览和编辑字段。已有 v3 片段包可继续使用。
@@ -160,7 +161,7 @@ brew install --cask niall-young/asky/asky
 | 滚动位置 | 滚动启动器列表、预览、AI 聊天记录或设置窗口的任一栏时，右侧细条显示当前位置，停下后自动淡出。细条仅作提示，无法拖动。 |
 | 筛选类型 | 在剪贴板、文件搜索或文件夹中，点搜索栏右侧的「全部类型」或按 `⌘P` 打开菜单。输入类型名称或用 `↑` `↓` 选择，按 `Return` 确认，按 `Esc` 取消。切换类型会保留搜索词。 |
 | 返回启动器 | 在文件、应用、剪贴板历史、窗口搜索、标签页/书签及文件夹浏览等二级页面，点左侧箭头或按 `Esc` 逐级返回。按 `Esc` 会先收起「更多」菜单或类型筛选，在启动器首页按 `Esc` 隐藏面板。 |
-| 启动器操作 | 只有一个附加操作时，直接点击右下角的按钮。有多个时，点击「更多」或按 `⌘K` 展开分组操作菜单。每项左侧显示图标，已设置的快捷键显示在右侧 |
+| 启动器操作 | 只有一个附加操作时，右下角直接显示操作文字和快捷键。有多个时，点击「更多」或按 `⌘K` 展开分组操作菜单。每项左侧显示图标，已设置的快捷键显示在右侧 |
 | 搜索更多操作 | 在启动器中打开「更多」，用底部搜索框筛选操作。启动器的二级页面（含剪贴板历史）和快速预览也支持搜索。用上下键选择，按 `Return` 执行，按 `Esc` 收起菜单 |
 | 应用操作 | 选中应用后支持复制 Bundle ID（`⌃⌘C`）、显示包内容（`⌥⌘I`）、设置应用别名（`⇧⌘,`）与单应用全局快捷键（`⌥⌘,`）、运行态隐藏（`⌃⇧H`）/ 退出（`⌃⇧Q`）/ 强制退出（`⌃⌥⇧Q`）/ 重启应用（`⌘R`），以及在搜索中隐藏（`⌃⇧⌘D`，可在「设置 › 应用」恢复） |
 | 设置 | `⌘,`（窗口获焦时） |
@@ -320,6 +321,7 @@ Both are only available to Asky's own AI, never to the launcher or external MCP 
 With [API v4](docs/plugin-ui.md), Asky renders native views, settings and shortcuts for local tools. Supply JSON for simple tools or compose components in TypeScript and TSX for interactive tools. Only the developer tools require Node.js. Native executable plugins continue to use [API v2](docs/plugins.md).
 
 - [Symbols](examples/plugins/symbols/symbols.json) uses a static list for search and copy.
+- [Forms](docs/plugin-ui.md#受控表单和事件) use the same grouped rows as Settings by default. Use `Columns` for the two-column Snippets layout. Both layouts support the calendar, time wheels, duration and range pickers used in AI forms.
 - [Local Bookmarks](examples/plugins/bookmarks/src/index.tsx) demonstrates a two-column form and live preview. Search saved entries in the launcher, assign shortcuts or copy individual command links.
 - [Counter](examples/plugins/counter/src/index.tsx) demonstrates headless commands and a menu bar button. Menu bar display and scheduled refresh are off by default.
 - The [Snippets binding](docs/plugin-ui.md#文本片段绑定) uses JSON for categories, search, previews and editing fields. Existing v3 Snippets packages continue to work.
@@ -388,7 +390,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Scroll Position | A thin line on the right shows your position as you scroll through a launcher list, a preview, an AI conversation, or either pane in Settings. It fades out when you stop and can’t be dragged. |
 | Filter by Type | In Clipboard History, File Search, or a folder, click **All Types** on the right of the search bar or press `⌘P`. Type a filter name or use `↑` `↓`, then press `Return` to apply or `Esc` to cancel. Switching filters keeps your search text. |
 | Return to Launcher | In secondary pages—including Files, Applications, Clipboard History, Window Search, Tabs/Bookmarks, and folder browsing—click the left arrow or press `Esc` to step back. `Esc` closes the More or type menu and clears active filters first; in Quick Search, `Esc` hides the panel. |
-| Launcher Actions | A single additional action appears as a button at the bottom right. For multiple actions, click More or press `⌘K` to open the grouped actions menu. Each row shows an icon on the left and any assigned shortcut on the right. |
+| Launcher Actions | A single additional action shows its label and any assigned shortcut at the bottom right. For multiple actions, click More or press `⌘K` to open the grouped actions menu. Each row shows an icon on the left and any assigned shortcut on the right. |
 | Search More Actions | Filter actions with the search field at the bottom of the launcher’s More menu. Search is also available on secondary pages such as Clipboard History and in Quick Preview opened from the launcher. Use the arrow keys to select an action, `Return` to run it, or `Esc` to close the menu. |
 | App Actions | On a selected app, copy Bundle ID (`⌃⌘C`), show package contents (`⌥⌘I`), set an app alias (`⇧⌘,`) or per-app global hotkey (`⌥⌘,`), hide (`⌃⇧H`), quit (`⌃⇧Q`), force quit (`⌃⌥⇧Q`), or restart (`⌘R`) running apps, or hide an app from search (`⌃⇧⌘D`, restorable in Settings › Apps). |
 | Settings | `⌘,` (when focused) |

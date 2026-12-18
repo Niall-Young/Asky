@@ -800,7 +800,7 @@ def check_sent_card_invariants(root: Path) -> list[str]:
 
 
 def check_more_actions_menu_invariants(root: Path) -> list[str]:
-    """Rule E16: Every More actions menu row and footer action label renders LauncherActionIconView.
+    """Rule E16: Expanded menu rows have icons. Form and right-side actions are text-only.
 
     Mechanically enforces App/.agent-guides/more-actions.md across Launcher, Clipboard, Preview, and Settings.
     """
@@ -810,6 +810,7 @@ def check_more_actions_menu_invariants(root: Path) -> list[str]:
         return errors
 
     targets: list[tuple[Path, re.Pattern[str], str]] = [
+        (app_sources / 'LauncherActions.swift', re.compile(r'\bstruct\s+MoreActionRowLabel\s*:[^{]*\{'), 'MoreActionRowLabel'),
         (app_sources / 'LauncherActions.swift', re.compile(r'\bstruct\s+LauncherActionsMenu\s*:[^{]*\{'), 'LauncherActionsMenu'),
         (app_sources / 'ClipboardWindow.swift', re.compile(r'\bstruct\s+ClipboardActionsMenu\s*:[^{]*\{'), 'ClipboardActionsMenu'),
         (app_sources / 'Settings/Components/SettingsMoreMenu.swift', re.compile(r'\bstruct\s+SettingsMoreMenuRowView\s*:[^{]*\{'), 'SettingsMoreMenuRowView'),
@@ -834,6 +835,20 @@ def check_more_actions_menu_invariants(root: Path) -> list[str]:
                     errors.append(
                         f'{rel}:{line}: [E16] {label} row must render a leading LauncherActionIconView(...)'
                     )
+
+    for path, pattern, label in [
+        (app_sources / 'Launcher/LauncherForm.swift', r'\bstruct\s+LauncherFormLayout\b[^{]*\{', 'Form'),
+        (app_sources / 'LauncherActions.swift', r'\bswitch\s+model\.secondaryActionPresentation\s*\{', 'Right-side'),
+    ]:
+        if not path.exists():
+            continue
+        src = strip_swift_line_comments(path.read_text(encoding='utf-8'))
+        for _, body, start in _find_type_body(src, re.compile(pattern)):
+            for call in re.finditer(r'\b(?:LauncherActionLabel|actionButton)\s*\(', body):
+                end = _skip_balanced(body, call.end() - 1, '(', ')')
+                if re.search(r'\b(?:actionIcon|icon)\s*:|\bstyle\s*:\s*\.leading\b', body[call.end():end]):
+                    line = src.count('\n', 0, start + call.start()) + 1
+                    errors.append(f'{path.relative_to(root)}:{line}: [E16] {label} footer actions must be text-only')
     return errors
 
 
