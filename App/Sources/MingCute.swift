@@ -10,6 +10,7 @@ enum MingCute {
         "xmark.circle.fill": "MingCute-filled-close_circle",
         "checkmark": "MingCute-check",
         "checklist": "MingCute-list_check",
+        "list-check-3": "MingCute-list_check_3",
         "pin": "MingCute-pin",
         "pin.fill": "MingCute-filled-pin",
         "chevron.left": "MingCute-left",

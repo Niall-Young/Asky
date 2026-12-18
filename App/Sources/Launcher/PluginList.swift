@@ -29,6 +29,8 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
     let rows: [Row]
     var columns = 1
     var subtitle: ((Row) -> String?)? = nil
+    /// Clipboard-style leading artwork: a neutral box holding one MingCute glyph.
+    var iconBox: ((Row) -> String?)? = nil
     @ViewBuilder let menu: (Row) -> Menu
     @State private var hoveredID: String?
 
@@ -59,12 +61,20 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
     private func row(_ item: Row, at index: Int) -> some View {
         let selected = model.selection == index
         let stacked = columns > 1 && item.listIcon != nil
-        let layout = stacked ? AnyLayout(VStackLayout(spacing: 3)) : AnyLayout(HStackLayout())
+        let boxSymbol = item.listIcon == nil ? iconBox?(item) : nil
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 3))
+            : AnyLayout(HStackLayout(spacing: boxSymbol == nil ? nil : LauncherLayout.iconSpacing))
         return layout {
             if let icon = item.listIcon {
                 Image(mingCute: icon.symbol, size: 16)
                     .frame(width: 16, height: 16)
                     .foregroundStyle(ThemeColor.kIcon)
+                    .accessibilityHidden(true)
+            } else if let boxSymbol {
+                Image(mingCute: boxSymbol, size: 18)
+                    .foregroundStyle(ThemeColor.kIconSubtle)
+                    .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+                    .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 6))
                     .accessibilityHidden(true)
             }
             Text(item.listTitle).truncationMode(.middle)
