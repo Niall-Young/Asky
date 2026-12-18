@@ -32,6 +32,19 @@ struct ChatItem: Identifiable, Hashable {
     var generatedFiles: [GeneratedFileCard] = []
     var capabilityTags: [MessageCapabilityTag] = []
 
+    fileprivate mutating func applyToolResult(_ result: ExecutionResult, request: ActionRequest?) {
+        let tool = request?.tool ?? toolName ?? ""
+        kind = .tool(result.status)
+        text = text.replacingOccurrences(of: "…", with: "")
+        needsPermissionSettings = result.error?.code == .permissionDenied || result.error?.code == .sourceDisabled
+        toolError = result.error?.message
+        resultCard = ToolResultCard.from(tool: tool, arguments: request?.arguments, result: result,
+                                         intent: request?.intent ?? .aiSuggested)
+        generatedFiles = GeneratedFileCard.from(tool: tool, result: result)
+        let managedAttachments = generatedFiles.filter(\.managed).map(\.attachmentRef)
+        if !managedAttachments.isEmpty { attachments = managedAttachments }
+    }
+
     var canAnswerForm: Bool {
         kind == .assistant && conversationID != nil && submittedFormValues == nil
     }
@@ -1070,7 +1083,6 @@ final class AgentModel {
         let submittedAttachments = fromComposer ? attachments : []
         let submittedQuotes = fromComposer ? quotes : []
         let submittedPastedTexts = fromComposer ? pastedTexts : []
-        let submittedSegments: [MessageSegment]? = nil
         let input = submittedText.trimmingCharacters(in: .whitespacesAndNewlines)
         let submittedCapabilityTags = fromComposer ? capabilityTags.filter { $0.source != .plugins } : []
         guard (!input.isEmpty || !submittedAttachments.isEmpty || !submittedQuotes.isEmpty || !submittedPastedTexts.isEmpty),
@@ -1097,18 +1109,18 @@ final class AgentModel {
             return false
         }
 
+        let presentation: MessagePresentation? =
+            submittedQuotes.isEmpty && submittedPastedTexts.isEmpty && submittedCapabilityTags.isEmpty
+            ? nil
+            : MessagePresentation(
+                quotes: submittedQuotes.isEmpty ? nil : submittedQuotes,
+                pastedTexts: submittedPastedTexts.isEmpty ? nil : submittedPastedTexts,
+                capabilityTags: submittedCapabilityTags.isEmpty ? nil : submittedCapabilityTags
+            )
         if isRunning {
             guard let activeCID = conversationID else { return false }
             let message: StoredMessage
             do {
-                let presentation: MessagePresentation? = (submittedQuotes.isEmpty && submittedPastedTexts.isEmpty && submittedCapabilityTags.isEmpty && submittedSegments == nil)
-                    ? nil
-                    : MessagePresentation(
-                        quotes: submittedQuotes.isEmpty ? nil : submittedQuotes,
-                        pastedTexts: submittedPastedTexts.isEmpty ? nil : submittedPastedTexts,
-                        segments: submittedSegments,
-                        capabilityTags: submittedCapabilityTags.isEmpty ? nil : submittedCapabilityTags
-                    )
                 message = try store.append(conversationID: activeCID, role: "user", text: storedText,
                                            attachments: submittedAttachments, presentation: presentation)
                 appendTrimmed(Self.item(message))
@@ -1155,14 +1167,6 @@ final class AgentModel {
                     items[index].submittedFormValues = submission.values
                 }
             } else {
-                let presentation: MessagePresentation? = (submittedQuotes.isEmpty && submittedPastedTexts.isEmpty && submittedCapabilityTags.isEmpty && submittedSegments == nil)
-                    ? nil
-                    : MessagePresentation(
-                        quotes: submittedQuotes.isEmpty ? nil : submittedQuotes,
-                        pastedTexts: submittedPastedTexts.isEmpty ? nil : submittedPastedTexts,
-                        segments: submittedSegments,
-                        capabilityTags: submittedCapabilityTags.isEmpty ? nil : submittedCapabilityTags
-                    )
                 message = try store.append(conversationID: cid, role: "user", text: storedText, attachments: submittedAttachments,
                     presentation: presentation)
             }
@@ -1173,25 +1177,7 @@ final class AgentModel {
         }
         if fromComposer { clearComposerAfterSend() }
         let baseRequest = AgentRequest(sessionID: cid, text: text, attachments: submittedAttachments, context: built.snippets)
-        let pendingRelevantHistory = built.pendingRelevantHistory
-        beginResponse(taskID: baseRequest.taskID)
-        streamTask = Task {
-            // Keyword recall finishes off the main actor; the turn keeps its state and ordering.
-            var request = baseRequest
-            let recalled = await relevantHistorySnippets(pendingRelevantHistory)
-            if !recalled.isEmpty, let index = pendingRelevantHistory?.insertionIndex {
-                request.context.insert(contentsOf: recalled, at: min(index, request.context.count))
-            }
-            guard taskID == request.taskID else { return }
-            guard stoppedTaskID != request.taskID else {
-                state = .cancelled
-                finishTask(conversationID: cid)
-                return
-            }
-            let stream = await agent.submit(request)
-            for await event in stream { handle(event, conversationID: cid) }
-            finishTask(conversationID: cid)
-        }
+        launchStreamTask(baseRequest, agent: agent, pendingRelevantHistory: built.pendingRelevantHistory)
         return true
     }
 
@@ -1226,10 +1212,17 @@ final class AgentModel {
             text: "用户在你刚才回复上一条消息期间，又紧接着发来了\(targetHint)。你刚刚已经把上一条回复完了，现在紧接着处理\(targetHint)：先用一句极短、自然的真人聊天口吻说明你下面来回复/处理这件事，再查资料或作答；需要调用工具时把这句简短过渡写在工具调用前的文字里再调工具，无需工具时放在第一条独立气泡或开头，让对方清楚感知到你已经切到第二件事，不要用机械客服模板。"
         ))
         let baseRequest = AgentRequest(sessionID: cid, text: combinedText, attachments: combinedAttachments, context: context)
-        let pendingRelevantHistory = built.pendingRelevantHistory
-        let target = followUps.last.map { ($0.id, $0.conversationID) }
-        beginResponse(taskID: baseRequest.taskID, reactionTarget: target)
+        launchStreamTask(baseRequest, agent: agent, pendingRelevantHistory: built.pendingRelevantHistory,
+                         reactionTarget: followUps.last.map { ($0.id, $0.conversationID) })
+    }
+
+    private func launchStreamTask(_ baseRequest: AgentRequest, agent: AgentHost,
+                                  pendingRelevantHistory: PendingRelevantHistory?,
+                                  reactionTarget: (id: String, conversationID: String)? = nil) {
+        let cid = baseRequest.sessionID
+        beginResponse(taskID: baseRequest.taskID, reactionTarget: reactionTarget)
         streamTask = Task {
+            // Keyword recall finishes off the main actor; the turn keeps its state and ordering.
             var request = baseRequest
             let recalled = await relevantHistorySnippets(pendingRelevantHistory)
             if !recalled.isEmpty, let index = pendingRelevantHistory?.insertionIndex {
@@ -1339,45 +1332,20 @@ final class AgentModel {
             appendTrimmed(ChatItem(id: req.requestID, kind: .tool(nil), text: String(format: NSLocalizedString("调用 %@…", comment: ""), req.tool), toolName: req.tool))
         case .toolResult(_, let r):
             let request = pendingToolRequests.removeValue(forKey: r.requestID)
-            let intent = request?.intent ?? .aiSuggested
             if let i = items.lastIndex(where: { $0.id == r.requestID }) {
-                let toolName = request?.tool ?? items[i].toolName ?? ""
-                let card = ToolResultCard.from(tool: toolName, arguments: request?.arguments, result: r, intent: intent)
-                let files = GeneratedFileCard.from(tool: toolName, result: r)
-                items[i].needsPermissionSettings = r.error?.code == .permissionDenied || r.error?.code == .sourceDisabled
-                items[i].kind = .tool(r.status)
-                items[i].text = items[i].text.replacingOccurrences(of: "…", with: "")
-                items[i].toolError = r.error?.message
-                items[i].resultCard = card
-                items[i].generatedFiles = files
-                let managedAttachments = files.filter(\.managed).map(\.attachmentRef)
-                if !managedAttachments.isEmpty {
-                    items[i].attachments = managedAttachments
-                }
+                items[i].applyToolResult(r, request: request)
                 savePresentation(items[i], conversationID: cid)
             } else if let saved = store.message(r.requestID, conversationID: cid) {
                 // A long response may have evicted the original call from the visible window.
                 var item = Self.item(saved)
-                let toolName = request?.tool ?? item.toolName ?? ""
-                let card = ToolResultCard.from(tool: toolName, arguments: request?.arguments, result: r, intent: intent)
-                let files = GeneratedFileCard.from(tool: toolName, result: r)
-                item.kind = .tool(r.status)
-                item.text = item.text.replacingOccurrences(of: "…", with: "")
-                item.needsPermissionSettings = r.error?.code == .permissionDenied || r.error?.code == .sourceDisabled
-                item.toolError = r.error?.message
-                item.resultCard = card
-                item.generatedFiles = files
-                let managedAttachments = files.filter(\.managed).map(\.attachmentRef)
-                if !managedAttachments.isEmpty {
-                    item.attachments = managedAttachments
-                }
+                item.applyToolResult(r, request: request)
                 savePresentation(item, conversationID: cid)
             } else {
-                let toolName = request?.tool ?? ""
-                let card = ToolResultCard.from(tool: toolName, arguments: request?.arguments, result: r, intent: intent)
-                let files = GeneratedFileCard.from(tool: toolName, result: r)
-                let managedAttachments = files.filter(\.managed).map(\.attachmentRef)
-                appendTrimmed(ChatItem(id: r.requestID, kind: .tool(r.status), text: NSLocalizedString("工具调用", comment: ""), needsPermissionSettings: r.error?.code == .permissionDenied || r.error?.code == .sourceDisabled, toolName: toolName.isEmpty ? nil : toolName, toolError: r.error?.message, attachments: managedAttachments, resultCard: card, generatedFiles: files))
+                let name = request?.tool ?? ""
+                var item = ChatItem(id: r.requestID, kind: .tool(nil), text: NSLocalizedString("工具调用", comment: ""),
+                                    toolName: name.isEmpty ? nil : name)
+                item.applyToolResult(r, request: request)
+                appendTrimmed(item)
             }
         case .clarification(_, let q):
             pendingReply = q

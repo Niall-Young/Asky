@@ -160,6 +160,11 @@ struct ChatShareCardContent: View {
         isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.10)
     }
 
+    private var gallery: ChatGallerySnapshot {
+        ChatGallerySnapshot(images: images, isLoading: isLoadingImages, borderColor: borderColor,
+                            placeholderColor: codeBackgroundColor)
+    }
+
     private var formattedMarkdown: String {
         Self.formattedMarkdown(from: text)
     }
@@ -169,9 +174,7 @@ struct ChatShareCardContent: View {
         return parts.map { part in
             switch part.content {
             case .markdown(let body):
-                let mathPrepared = (body.contains("$") || body.contains("\\(") || body.contains("\\["))
-                    ? ChatMath.markdown(body) : body
-                return stripCitations(from: mathPrepared)
+                return ChatCitationStripper.stripCitations(from: ChatMarkdownView.prepareMath(body))
             case .form(let form):
                 var lines: [String] = []
                 if let title = form.title, !title.isEmpty { lines.append("**\(title)**") }
@@ -185,572 +188,6 @@ struct ChatShareCardContent: View {
         .joined(separator: "\n\n")
     }
 
-    private enum InlineToken {
-        case plain(String)
-        case protected(String)
-        case link(raw: String, label: String, url: URL)
-        case citation
-    }
-
-    private static let citationSeparators = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "、,，;；/"))
-    private static let trailingWrapperSet = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "、,，;；/()（）[]【】"))
-    private static let trailingPunctuation: Set<Character> = Set("。，、；：！？.,;:!?）)】]}》」』”’|")
-    private static let wrapperPairs: [(open: String, close: String)] = [
-        ("（", "）"), ("(", ")"), ("【", "】"), ("[", "]"),
-        ("**", "**"), ("__", "__"), ("*", "*"), ("_", "_")
-    ]
-
-    private struct FenceTracker {
-        private var current: (character: Character, count: Int)?
-
-        mutating func consumes(_ line: String) -> Bool {
-            if let open = current {
-                if let marker = ChatShareCardContent.fenceMarker(in: line),
-                   marker.character == open.character,
-                   marker.count >= open.count,
-                   marker.rest.trimmingCharacters(in: .whitespaces).isEmpty {
-                    current = nil
-                }
-                return true
-            }
-            if let marker = ChatShareCardContent.fenceMarker(in: line),
-               !(marker.character == "`" && marker.rest.contains("`")) {
-                current = (marker.character, marker.count)
-                return true
-            }
-            return false
-        }
-    }
-
-    /// Removes non-clickable source/citation links from share-card Markdown while preserving
-    /// normal descriptive links, images, inline code, fenced code blocks, and surrounding punctuation.
-    static func stripCitations(from markdown: String) -> String {
-        let canonical = MarkdownContent(ChatMarkdownView.escapeSingleTildes(markdown)).renderMarkdown()
-        let lines = canonical.components(separatedBy: "\n")
-        var output: [String] = []
-        var fence = FenceTracker()
-        var droppedAnyLine = false
-
-        for line in lines {
-            if fence.consumes(line) {
-                output.append(line)
-                continue
-            }
-
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed == "<!-- end list -->" || (!trimmed.isEmpty && ChatImageGalleryContent.source(in: trimmed) != nil) {
-                droppedAnyLine = true
-                continue
-            }
-
-            let (cleaned, removedAny) = stripInlineCitations(from: line)
-            if removedAny && isEmptyAfterCitationRemoval(cleaned) {
-                droppedAnyLine = true
-                continue
-            }
-            output.append(cleaned)
-        }
-
-        guard droppedAnyLine else {
-            return output.joined(separator: "\n")
-        }
-
-        // Collapse duplicate blank lines introduced by dropping standalone source lines.
-        var collapsed: [String] = []
-        var collapseFence = FenceTracker()
-        for line in output {
-            if collapseFence.consumes(line) {
-                collapsed.append(line)
-                continue
-            }
-            if line.trimmingCharacters(in: .whitespaces).isEmpty {
-                if collapsed.isEmpty || collapsed.last?.trimmingCharacters(in: .whitespaces).isEmpty == true {
-                    continue
-                }
-                collapsed.append("")
-            } else {
-                collapsed.append(line)
-            }
-        }
-        while collapsed.last?.trimmingCharacters(in: .whitespaces).isEmpty == true {
-            collapsed.removeLast()
-        }
-        return collapsed.joined(separator: "\n")
-    }
-
-    private static func fenceMarker(in line: String) -> (character: Character, count: Int, rest: Substring)? {
-        var rest = line[...]
-        while true {
-            var spaces = 0
-            while spaces < 3, rest.first == " " {
-                rest = rest.dropFirst()
-                spaces += 1
-            }
-            if rest.first == ">" {
-                rest = rest.dropFirst()
-                if rest.first == " " { rest = rest.dropFirst() }
-            } else {
-                break
-            }
-        }
-        guard let first = rest.first, first == "`" || first == "~" else { return nil }
-        let count = rest.prefix { $0 == first }.count
-        guard count >= 3 else { return nil }
-        return (first, count, rest.dropFirst(count))
-    }
-
-    private static func isEmptyAfterCitationRemoval(_ line: String) -> Bool {
-        let stripped = line.trimmingCharacters(in: .whitespaces)
-        if stripped.isEmpty { return true }
-        return stripped.allSatisfy { $0 == ">" || $0 == " " || $0 == "\t" }
-    }
-
-    private static func stripInlineCitations(from line: String) -> (String, Bool) {
-        var rawTokens = tokenizeLine(line)
-        promoteTrailingCitations(in: &rawTokens)
-        guard rawTokens.contains(where: { if case .citation = $0 { return true }; return false }) else {
-            return (line, false)
-        }
-
-        // 1 & 2. Merge adjacent citations (and citation-only separators) and strip empty enclosing wrappers
-        //        (e.g. （[来源](url)）, ([1](url), [2](url)), **[来源](url)**) until fixed point.
-        var tokens = rawTokens
-        var changed = true
-        while changed {
-            changed = false
-
-            var merged: [InlineToken] = []
-            var idx = 0
-            while idx < tokens.count {
-                if case .citation = tokens[idx] {
-                    if case .citation = merged.last {
-                        changed = true
-                        idx += 1
-                        continue
-                    }
-                    merged.append(.citation)
-                    idx += 1
-                    continue
-                }
-                if case .plain(let text) = tokens[idx],
-                   case .citation = merged.last,
-                   idx + 1 < tokens.count,
-                   case .citation = tokens[idx + 1],
-                   text.trimmingCharacters(in: citationSeparators).isEmpty {
-                    changed = true
-                    idx += 1
-                    continue
-                }
-                appendToken(tokens[idx], to: &merged)
-                idx += 1
-            }
-            tokens = merged
-
-            for i in tokens.indices {
-                guard case .citation = tokens[i],
-                      i > 0, i + 1 < tokens.count,
-                      case .plain(let before) = tokens[i - 1],
-                      case .plain(let after) = tokens[i + 1] else { continue }
-                let trimmedBefore = trimTrailingHorizontalSpace(before)
-                let trimmedAfter = trimLeadingHorizontalSpace(after)
-                for pair in wrapperPairs where trimmedBefore.hasSuffix(pair.open) && trimmedAfter.hasPrefix(pair.close) {
-                    tokens[i - 1] = .plain(String(trimmedBefore.dropLast(pair.open.count)))
-                    tokens[i + 1] = .plain(String(trimmedAfter.dropFirst(pair.close.count)))
-                    changed = true
-                    break
-                }
-            }
-            if changed {
-                tokens.removeAll { token in
-                    if case .plain(let text) = token { return text.isEmpty }
-                    return false
-                }
-            }
-        }
-
-        // 3. Rejoin tokens while cleaning boundary whitespace around each removed citation.
-        var result = ""
-        var i = 0
-        while i < tokens.count {
-            switch tokens[i] {
-            case .plain(let text), .protected(let text):
-                result.append(text)
-                i += 1
-            case .link(let raw, _, _):
-                result.append(raw)
-                i += 1
-            case .citation:
-                var nextPlainIndex: Int?
-                if i + 1 < tokens.count, case .plain = tokens[i + 1] {
-                    nextPlainIndex = i + 1
-                }
-                let nextChar = nextNonEmptyCharacter(in: tokens, startingAt: i + 1)
-                let isAtLineEnd = nextChar == nil
-                let isAtLineStart = result.trimmingCharacters(in: .whitespaces).isEmpty
-
-                if isAtLineEnd {
-                    result = trimTrailingHorizontalSpace(result)
-                    if let nextIdx = nextPlainIndex {
-                        tokens[nextIdx] = .plain("")
-                    }
-                } else if let nextChar, trailingPunctuation.contains(nextChar) {
-                    result = trimTrailingHorizontalSpace(result)
-                } else if isAtLineStart {
-                    if let nextIdx = nextPlainIndex, case .plain(let nextText) = tokens[nextIdx] {
-                        tokens[nextIdx] = .plain(trimLeadingHorizontalSpace(nextText))
-                    }
-                } else if endsWithHorizontalSpace(result),
-                          let nextIdx = nextPlainIndex,
-                          case .plain(let nextText) = tokens[nextIdx],
-                          startsWithHorizontalSpace(nextText) {
-                    tokens[nextIdx] = .plain(trimLeadingHorizontalSpace(nextText))
-                }
-                i += 1
-            }
-        }
-
-        return (result, true)
-    }
-
-    private static func appendToken(_ token: InlineToken, to tokens: inout [InlineToken]) {
-        if case .plain(let text) = token, case .plain(let previous) = tokens.last {
-            tokens[tokens.count - 1] = .plain(previous + text)
-        } else {
-            tokens.append(token)
-        }
-    }
-
-    private static func promoteTrailingCitations(in tokens: inout [InlineToken]) {
-        var trailingLinkIndices: [Int] = []
-        var allTrailingAreNamedCandidates = true
-        var idx = tokens.count - 1
-        var stopIndex: Int?
-        while idx >= 0 {
-            switch tokens[idx] {
-            case .citation:
-                trailingLinkIndices.append(idx)
-                idx -= 1
-                continue
-            case .link(_, let label, let url):
-                guard ChatImageService.supports(url) else { return }
-                if !ChatSourceTextView.isTrailingCitationCandidate(label: label, url: url) {
-                    allTrailingAreNamedCandidates = false
-                }
-                trailingLinkIndices.append(idx)
-                idx -= 1
-                continue
-            case .plain(let text):
-                if text.trimmingCharacters(in: trailingWrapperSet).isEmpty {
-                    idx -= 1
-                    continue
-                }
-                stopIndex = idx
-            case .protected:
-                return
-            }
-            if stopIndex != nil { break }
-        }
-        guard !trailingLinkIndices.isEmpty, let stopIndex, case .plain(let stopText) = tokens[stopIndex] else { return }
-        if let prefixUTF16Length = ChatSourceTextView.trailingCitationPrefixLength(in: stopText) {
-            for candidate in trailingLinkIndices {
-                tokens[candidate] = .citation
-            }
-            let ns = stopText as NSString
-            let remaining = ns.substring(to: max(0, ns.length - prefixUTF16Length))
-            tokens[stopIndex] = .plain(remaining)
-            return
-        }
-        guard allTrailingAreNamedCandidates else { return }
-        let prefixTextBeforeSuffix = ChatSourceTextView.trimTrailingCitationOpeners(stopText)
-        var earlier = ""
-        if stopIndex > 0 {
-            for token in tokens[0..<stopIndex] {
-                switch token {
-                case .plain(let text), .protected(let text): earlier.append(text)
-                case .link(_, let label, _): earlier.append(label)
-                case .citation: break
-                }
-            }
-        }
-        if ChatSourceTextView.endsWithSentenceTerminator(earlier + prefixTextBeforeSuffix) {
-            for candidate in trailingLinkIndices {
-                tokens[candidate] = .citation
-            }
-        }
-    }
-
-    private static func nextNonEmptyCharacter(in tokens: [InlineToken], startingAt start: Int) -> Character? {
-        for idx in start..<tokens.count {
-            switch tokens[idx] {
-            case .plain(let text), .protected(let text):
-                if let first = text.first { return first }
-            case .link(let raw, _, _):
-                if let first = raw.first { return first }
-            case .citation:
-                continue
-            }
-        }
-        return nil
-    }
-
-    private static func endsWithHorizontalSpace(_ text: String) -> Bool {
-        guard let last = text.last else { return false }
-        return last == " " || last == "\t"
-    }
-
-    private static func startsWithHorizontalSpace(_ text: String) -> Bool {
-        guard let first = text.first else { return false }
-        return first == " " || first == "\t"
-    }
-
-    private static func trimTrailingHorizontalSpace(_ text: String) -> String {
-        var end = text.endIndex
-        while end > text.startIndex {
-            let prev = text.index(before: end)
-            if text[prev] == " " || text[prev] == "\t" {
-                end = prev
-            } else {
-                break
-            }
-        }
-        return String(text[..<end])
-    }
-
-    private static func trimLeadingHorizontalSpace(_ text: String) -> String {
-        var start = text.startIndex
-        while start < text.endIndex, text[start] == " " || text[start] == "\t" {
-            start = text.index(after: start)
-        }
-        return String(text[start...])
-    }
-
-    private static func tokenizeLine(_ line: String) -> [InlineToken] {
-        var tokens: [InlineToken] = []
-        var plainBuffer = ""
-        var idx = line.startIndex
-
-        func flushPlain() {
-            guard !plainBuffer.isEmpty else { return }
-            appendToken(.plain(plainBuffer), to: &tokens)
-            plainBuffer.removeAll(keepingCapacity: true)
-        }
-
-        while idx < line.endIndex {
-            let ch = line[idx]
-
-            // Backslash escape: keep escaped characters verbatim.
-            if ch == "\\" {
-                let next = line.index(after: idx)
-                if next < line.endIndex {
-                    let after = line.index(after: next)
-                    flushPlain()
-                    tokens.append(.protected(String(line[idx..<after])))
-                    idx = after
-                    continue
-                }
-            }
-
-            // Inline code span: preserve verbatim.
-            if ch == "`" {
-                var endTicks = idx
-                while endTicks < line.endIndex, line[endTicks] == "`" {
-                    endTicks = line.index(after: endTicks)
-                }
-                let tickCount = line.distance(from: idx, to: endTicks)
-                if let closingEnd = findClosingBackticks(in: line, from: endTicks, count: tickCount) {
-                    flushPlain()
-                    tokens.append(.protected(String(line[idx..<closingEnd])))
-                    idx = closingEnd
-                    continue
-                }
-                plainBuffer.append(contentsOf: line[idx..<endTicks])
-                idx = endTicks
-                continue
-            }
-
-            // Image syntax `![alt](dest)`: never treat as a citation link.
-            if ch == "!" {
-                let next = line.index(after: idx)
-                if next < line.endIndex, line[next] == "[" {
-                    if let parsed = parseInlineLink(in: line, from: next) {
-                        flushPlain()
-                        tokens.append(.protected(String(line[idx..<parsed.end])))
-                        idx = parsed.end
-                        continue
-                    }
-                    plainBuffer.append("![")
-                    idx = line.index(after: next)
-                    continue
-                }
-            }
-
-            // Inline Markdown link `[label](destination)`.
-            if ch == "[", let parsed = parseInlineLink(in: line, from: idx) {
-                flushPlain()
-                let raw = String(line[idx..<parsed.end])
-                if isCitationLink(label: parsed.label, destination: parsed.destination) {
-                    tokens.append(.citation)
-                } else if let plainLabel = plainLinkLabel(parsed.label),
-                          let url = URL(string: parsed.destination.trimmingCharacters(in: .whitespacesAndNewlines)),
-                          ChatImageService.supports(url) {
-                    tokens.append(.link(raw: raw, label: plainLabel, url: url))
-                } else {
-                    tokens.append(.protected(raw))
-                }
-                idx = parsed.end
-                continue
-            }
-
-            plainBuffer.append(ch)
-            idx = line.index(after: idx)
-        }
-
-        flushPlain()
-        return tokens
-    }
-
-    private static func findClosingBackticks(in line: String, from start: String.Index, count: Int) -> String.Index? {
-        var idx = start
-        while idx < line.endIndex {
-            if line[idx] == "`" {
-                var end = idx
-                while end < line.endIndex, line[end] == "`" {
-                    end = line.index(after: end)
-                }
-                if line.distance(from: idx, to: end) == count {
-                    return end
-                }
-                idx = end
-            } else {
-                idx = line.index(after: idx)
-            }
-        }
-        return nil
-    }
-
-    private static func parseInlineLink(in line: String, from start: String.Index)
-        -> (label: String, destination: String, end: String.Index)? {
-        guard start < line.endIndex, line[start] == "[" else { return nil }
-        var idx = line.index(after: start)
-        var bracketDepth = 1
-        var labelEnd: String.Index?
-
-        while idx < line.endIndex {
-            let ch = line[idx]
-            if ch == "\\" {
-                let next = line.index(after: idx)
-                idx = next < line.endIndex ? line.index(after: next) : next
-                continue
-            }
-            if ch == "[" {
-                bracketDepth += 1
-            } else if ch == "]" {
-                bracketDepth -= 1
-                if bracketDepth == 0 {
-                    labelEnd = idx
-                    break
-                }
-            }
-            idx = line.index(after: idx)
-        }
-
-        guard let labelEnd else { return nil }
-        let openParen = line.index(after: labelEnd)
-        guard openParen < line.endIndex, line[openParen] == "(" else { return nil }
-
-        var j = line.index(after: openParen)
-        while j < line.endIndex, line[j] == " " || line[j] == "\t" {
-            j = line.index(after: j)
-        }
-
-        let destination: String
-        if j < line.endIndex, line[j] == "<" {
-            let destStart = line.index(after: j)
-            var scan = destStart
-            var foundClose = false
-            while scan < line.endIndex {
-                if line[scan] == "\\" {
-                    let next = line.index(after: scan)
-                    scan = next < line.endIndex ? line.index(after: next) : next
-                    continue
-                }
-                if line[scan] == ">" {
-                    foundClose = true
-                    break
-                }
-                scan = line.index(after: scan)
-            }
-            guard foundClose else { return nil }
-            destination = String(line[destStart..<scan])
-            j = line.index(after: scan)
-        } else {
-            let destStart = j
-            var parenDepth = 0
-            while j < line.endIndex {
-                let ch = line[j]
-                if ch == "\\" {
-                    let next = line.index(after: j)
-                    j = next < line.endIndex ? line.index(after: next) : next
-                    continue
-                }
-                if ch == "(" {
-                    parenDepth += 1
-                } else if ch == ")" {
-                    if parenDepth == 0 { break }
-                    parenDepth -= 1
-                } else if ch == " " || ch == "\t" {
-                    break
-                }
-                j = line.index(after: j)
-            }
-            destination = String(line[destStart..<j])
-        }
-
-        while j < line.endIndex, line[j] == " " || line[j] == "\t" {
-            j = line.index(after: j)
-        }
-
-        if j < line.endIndex, line[j] == "\"" || line[j] == "'" || line[j] == "(" {
-            let closing: Character = line[j] == "(" ? ")" : line[j]
-            j = line.index(after: j)
-            var closedTitle = false
-            while j < line.endIndex {
-                if line[j] == "\\" {
-                    let next = line.index(after: j)
-                    j = next < line.endIndex ? line.index(after: next) : next
-                    continue
-                }
-                if line[j] == closing {
-                    closedTitle = true
-                    j = line.index(after: j)
-                    break
-                }
-                j = line.index(after: j)
-            }
-            guard closedTitle else { return nil }
-            while j < line.endIndex, line[j] == " " || line[j] == "\t" {
-                j = line.index(after: j)
-            }
-        }
-
-        guard j < line.endIndex, line[j] == ")" else { return nil }
-        let label = String(line[line.index(after: start)..<labelEnd])
-        return (label, destination, line.index(after: j))
-    }
-
-    private static func plainLinkLabel(_ label: String) -> String? {
-        let parsed = ChatInlineText.parsed(label)
-        guard !parsed.runs.contains(where: { $0.imageURL != nil }) else { return nil }
-        return String(parsed.characters)
-    }
-
-    private static func isCitationLink(label: String, destination: String) -> Bool {
-        let trimmedDest = destination.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: trimmedDest), ChatImageService.supports(url),
-              let plain = plainLinkLabel(label) else { return false }
-        return ChatSourceTextView.isCitation(plain)
-    }
-
     /// Extracts all supported remote image URLs from share-card Markdown, ignoring fenced/inline code.
     static func imageURLs(in text: String) -> [URL] {
         imageURLs(inFormattedMarkdown: formattedMarkdown(from: text))
@@ -760,23 +197,8 @@ struct ChatShareCardContent: View {
         let lines = markdown.components(separatedBy: "\n")
         var urls: [URL] = []
         var seen: Set<URL> = []
-        var fence: (character: Character, count: Int)?
-
-        for line in lines {
-            if let current = fence {
-                if let marker = fenceMarker(in: line),
-                   marker.character == current.character,
-                   marker.count >= current.count,
-                   marker.rest.trimmingCharacters(in: .whitespaces).isEmpty {
-                    fence = nil
-                }
-                continue
-            }
-            if let marker = fenceMarker(in: line),
-               !(marker.character == "`" && marker.rest.contains("`")) {
-                fence = (marker.character, marker.count)
-                continue
-            }
+        var fence = ChatMarkdownFenceTracker(includesBlockquotes: true)
+        for line in lines where !fence.consumes(line) {
             guard line.contains("![") else { continue }
             let parsed = ChatInlineText.parsed(line)
             for run in parsed.runs {
@@ -819,28 +241,13 @@ struct ChatShareCardContent: View {
                 Spacer(minLength: 0)
             }
 
-            VStack(alignment: .leading, spacing: 12) {
-                ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
-                    switch part {
-                    case .markdown(let body):
-                        markdownBlock(body)
-                    case .images(let photos):
-                        ShareCardImageGrid(
-                            photos: photos,
-                            images: images,
-                            isLoading: isLoadingImages,
-                            borderColor: borderColor,
-                            placeholderColor: codeBackgroundColor
-                        )
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            ChatMarkdownView.blocks(parts, spacing: 12, snapshot: gallery, markdown: markdownBlock)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     private func markdownBlock(_ content: String) -> some View {
-        Markdown(ChatMarkdownView.escapeSingleTildes(content))
+        Markdown(ChatMarkdownView.parsedMarkdown(content))
             .markdownTextStyle {
                 FontSize(14)
                 FontWeight(.regular)
@@ -857,39 +264,17 @@ struct ChatShareCardContent: View {
             .markdownTextStyle(\.link) {
                 ForegroundColor(primaryTextColor)
             }
-            .markdownBlockStyle(\.heading1) { configuration in
-                let rendered = configuration.content.renderMarkdown()
-                Group {
-                    if rendered.contains("asky-math://") {
-                        ShareCardInlineText(
-                            markdown: ChatMarkdownView.stripHeadingPrefix(rendered),
-                            fontSize: 15.5,
-                            weight: .semibold,
-                            fallbackColor: primaryTextColor,
-                            codeBackgroundColor: codeBackgroundColor,
-                            images: images
-                        )
-                    } else {
-                        configuration.label
-                            .markdownTextStyle {
-                                FontSize(15.5)
-                                FontWeight(.semibold)
-                                ForegroundColor(primaryTextColor)
-                            }
-                    }
-                }
-                .markdownMargin(top: 14, bottom: 6)
-            }
-            .markdownBlockStyle(\.heading2, body: sectionHeading)
-            .markdownBlockStyle(\.heading3, body: sectionHeading)
-            .markdownBlockStyle(\.heading4, body: sectionHeading)
-            .markdownBlockStyle(\.heading5, body: sectionHeading)
-            .markdownBlockStyle(\.heading6, body: sectionHeading)
+            .markdownBlockStyle(\.heading1) { sectionHeading($0, size: 15.5) }
+            .markdownBlockStyle(\.heading2) { sectionHeading($0, size: 14) }
+            .markdownBlockStyle(\.heading3) { sectionHeading($0, size: 14) }
+            .markdownBlockStyle(\.heading4) { sectionHeading($0, size: 14) }
+            .markdownBlockStyle(\.heading5) { sectionHeading($0, size: 14) }
+            .markdownBlockStyle(\.heading6) { sectionHeading($0, size: 14) }
             .markdownBlockStyle(\.paragraph) { configuration in
                 let rendered = configuration.content.renderMarkdown()
                 Group {
                     if rendered.contains("asky-math://"), !ChatInlineText.isImageOnly(rendered) {
-                        ShareCardInlineText(
+                        ChatInlineText.Snapshot(
                             markdown: rendered,
                             fontSize: 14,
                             weight: .regular,
@@ -933,7 +318,7 @@ struct ChatShareCardContent: View {
                         .fill(subtleTextColor.opacity(0.45))
                         .frame(width: 3)
                     configuration.label
-                        .environment(\.shareCardTextColor, subtleTextColor)
+                        .environment(\.chatSnapshotTextColor, subtleTextColor)
                         .markdownTextStyle {
                             ForegroundColor(subtleTextColor)
                         }
@@ -960,7 +345,7 @@ struct ChatShareCardContent: View {
                 let rendered = configuration.content.renderMarkdown()
                 Group {
                     if rendered.contains("asky-math://") {
-                        ShareCardInlineText(
+                        ChatInlineText.Snapshot(
                             markdown: rendered,
                             fontSize: 12.5,
                             weight: configuration.row == 0 ? .semibold : .regular,
@@ -984,31 +369,18 @@ struct ChatShareCardContent: View {
                     .frame(height: 1)
                     .markdownMargin(top: 10, bottom: 10)
             }
-            .markdownImageProvider(
-                ShareCardMarkdownImageProvider(
-                    images: images,
-                    isLoading: isLoadingImages,
-                    textColor: primaryTextColor,
-                    borderColor: borderColor,
-                    placeholderColor: codeBackgroundColor
-                )
-            )
-            .markdownInlineImageProvider(
-                ShareCardInlineImageProvider(
-                    images: images,
-                    textColor: NSColor(primaryTextColor)
-                )
-            )
+            .markdownImageProvider(ChatImageProvider(snapshot: gallery, snapshotTextColor: primaryTextColor))
+            .markdownInlineImageProvider(ChatInlineImageProvider(color: NSColor(primaryTextColor), preloaded: images))
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func sectionHeading(_ configuration: BlockConfiguration) -> some View {
+    private func sectionHeading(_ configuration: BlockConfiguration, size: CGFloat) -> some View {
         let rendered = configuration.content.renderMarkdown()
         return Group {
             if rendered.contains("asky-math://") {
-                ShareCardInlineText(
+                ChatInlineText.Snapshot(
                     markdown: ChatMarkdownView.stripHeadingPrefix(rendered),
-                    fontSize: 14,
+                    fontSize: size,
                     weight: .semibold,
                     fallbackColor: primaryTextColor,
                     codeBackgroundColor: codeBackgroundColor,
@@ -1017,276 +389,13 @@ struct ChatShareCardContent: View {
             } else {
                 configuration.label
                     .markdownTextStyle {
-                        FontSize(14)
+                        FontSize(size)
                         FontWeight(.semibold)
                         ForegroundColor(primaryTextColor)
                     }
             }
         }
         .markdownMargin(top: 14, bottom: 6)
-    }
-}
-
-private struct ShareCardSingleImage: View {
-    let cgImage: CGImage
-    let maxHeight: CGFloat
-    let cornerRadius: CGFloat
-    let borderColor: Color
-
-    var body: some View {
-        let width = CGFloat(max(1, cgImage.width))
-        let height = CGFloat(max(1, cgImage.height))
-        let aspect = width / height
-        let maxWidth = min(width, maxHeight * aspect)
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-
-        Image(decorative: cgImage, scale: 1.0)
-            .resizable()
-            .aspectRatio(aspect, contentMode: .fit)
-            .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(borderColor, lineWidth: 0.5)
-            }
-            .frame(maxWidth: maxWidth, alignment: .leading)
-    }
-}
-
-private struct ShareCardImageGrid: View {
-    let photos: [ChatGalleryImage]
-    let images: [URL: CGImage]
-    let isLoading: Bool
-    let borderColor: Color
-    let placeholderColor: Color
-
-    var body: some View {
-        if photos.count == 1, let photo = photos.first {
-            if let cgImage = images[photo.url] {
-                ShareCardSingleImage(
-                    cgImage: cgImage,
-                    maxHeight: 360,
-                    cornerRadius: 12,
-                    borderColor: borderColor
-                )
-            } else if isLoading {
-                let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-                shape
-                    .fill(placeholderColor)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 168)
-                    .overlay {
-                        ProgressView().controlSize(.small)
-                    }
-                    .overlay {
-                        shape.strokeBorder(borderColor, lineWidth: 0.5)
-                    }
-            }
-        } else if photos.count >= 2 {
-            let columns = (photos.count == 2 || photos.count == 4) ? 2 : 3
-            let rows = stride(from: 0, to: photos.count, by: columns).map {
-                Array(photos[$0..<min($0 + columns, photos.count)])
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    HStack(spacing: 8) {
-                        ForEach(Array(row.enumerated()), id: \.offset) { _, photo in
-                            tile(for: photo)
-                        }
-                        if row.count < columns {
-                            ForEach(0..<(columns - row.count), id: \.self) { _ in
-                                Color.clear.aspectRatio(1, contentMode: .fit)
-                            }
-                        }
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    @ViewBuilder
-    private func tile(for photo: ChatGalleryImage) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        Color.clear
-            .aspectRatio(1, contentMode: .fit)
-            .overlay {
-                if let cgImage = images[photo.url] {
-                    Image(decorative: cgImage, scale: 1.0)
-                        .resizable()
-                        .scaledToFill()
-                } else if isLoading {
-                    shape
-                        .fill(placeholderColor)
-                        .overlay { ProgressView().controlSize(.small) }
-                }
-            }
-            .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(borderColor, lineWidth: 0.5)
-            }
-    }
-}
-
-private struct ShareCardTextColorKey: EnvironmentKey {
-    static let defaultValue: Color? = nil
-}
-
-private extension EnvironmentValues {
-    var shareCardTextColor: Color? {
-        get { self[ShareCardTextColorKey.self] }
-        set { self[ShareCardTextColorKey.self] = newValue }
-    }
-}
-
-private struct ShareCardMathBlock: View {
-    let formula: ChatMath.Formula
-    let fallbackColor: Color
-    @Environment(\.shareCardTextColor) private var envTextColor
-
-    var body: some View {
-        let color = envTextColor ?? fallbackColor
-        let fontSize: CGFloat = formula.display ? 17 : 14
-        if let rendered = ChatMathRenderer.render(formula, color: NSColor(color), fontSize: fontSize) {
-            Image(nsImage: rendered.image)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .frame(maxWidth: rendered.image.size.width, alignment: .leading)
-                .accessibilityLabel(formula.source)
-        } else {
-            Text(formula.source)
-                .font(.system(size: 13, design: .monospaced))
-                .foregroundStyle(color)
-        }
-    }
-}
-
-private struct ShareCardInlineText: View {
-    let markdown: String
-    let fontSize: CGFloat
-    let weight: Font.Weight
-    let fallbackColor: Color
-    let codeBackgroundColor: Color
-    let images: [URL: CGImage]
-    @Environment(\.shareCardTextColor) private var envTextColor
-
-    var body: some View {
-        let textColor = envTextColor ?? fallbackColor
-        let nsColor = NSColor(textColor)
-        let parsed = ChatInlineText.parsed(markdown)
-        let segments: [Text] = parsed.runs.compactMap { run in
-            if let url = run.imageURL {
-                if let formula = ChatMath.formula(url) {
-                    let mathFontSize: CGFloat = formula.display ? (fontSize + 2.5) : fontSize
-                    if let rendered = ChatMathRenderer.render(formula, color: nsColor, fontSize: mathFontSize) {
-                        return Text(Image(nsImage: rendered.image))
-                            .baselineOffset(-rendered.descent)
-                    }
-                    return Text(formula.source)
-                        .font(.system(size: fontSize, design: .monospaced))
-                        .foregroundStyle(textColor)
-                }
-                if let cgImage = images[url] {
-                    let width = CGFloat(max(1, cgImage.width))
-                    let height = CGFloat(max(1, cgImage.height))
-                    let nsImage = NSImage(cgImage: cgImage, size: NSSize(width: fontSize * width / height, height: fontSize))
-                    return Text(Image(nsImage: nsImage))
-                        .baselineOffset(-2)
-                }
-                return nil
-            }
-
-            let runText = String(parsed[run.range].characters)
-            guard !runText.isEmpty else { return nil }
-            let intent = run.inlinePresentationIntent ?? []
-            if intent.contains(.code) {
-                var attr = AttributedString(runText)
-                attr.font = .system(size: max(11, fontSize - 1.5), design: .monospaced)
-                attr.foregroundColor = textColor
-                attr.backgroundColor = codeBackgroundColor
-                return Text(attr)
-            }
-
-            let resolvedWeight: Font.Weight = intent.contains(.stronglyEmphasized) ? .semibold : weight
-            var segment = Text(runText)
-                .font(.system(size: fontSize, weight: resolvedWeight))
-                .foregroundStyle(textColor)
-            if intent.contains(.emphasized) {
-                segment = segment.italic()
-            }
-            if intent.contains(.strikethrough) {
-                segment = segment.strikethrough()
-            }
-            return segment
-        }
-        segments.reduce(Text("")) { combined, segment in
-            Text("\(combined)\(segment)")
-        }
-    }
-}
-
-private struct ShareCardMarkdownImageProvider: ImageProvider {
-    let images: [URL: CGImage]
-    let isLoading: Bool
-    let textColor: Color
-    let borderColor: Color
-    let placeholderColor: Color
-
-    @ViewBuilder
-    func makeImage(url: URL?) -> some View {
-        if let formula = ChatMath.formula(url) {
-            ShareCardMathBlock(formula: formula, fallbackColor: textColor)
-        } else if let url, let cgImage = images[url] {
-            ShareCardSingleImage(
-                cgImage: cgImage,
-                maxHeight: 320,
-                cornerRadius: 10,
-                borderColor: borderColor
-            )
-        } else if isLoading {
-            let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-            shape
-                .fill(placeholderColor)
-                .frame(maxWidth: .infinity)
-                .frame(height: 140)
-                .overlay { ProgressView().controlSize(.small) }
-                .overlay { shape.strokeBorder(borderColor, lineWidth: 0.5) }
-        } else {
-            EmptyView()
-        }
-    }
-}
-
-private struct ShareCardInlineImageProvider: InlineImageProvider {
-    let images: [URL: CGImage]
-    let textColor: NSColor
-
-    func image(with url: URL, label: String) async throws -> Image {
-        if let formula = ChatMath.formula(url) {
-            let mathSize: CGFloat = formula.display ? 16.5 : 14
-            return await MainActor.run {
-                if let rendered = ChatMathRenderer.render(formula, color: textColor, fontSize: mathSize) {
-                    return Image(nsImage: rendered.image)
-                }
-                return Image(nsImage: ChatMathRenderer.sourceImage(formula.source, color: textColor))
-            }
-        }
-        if let cgImage = images[url] {
-            return await MainActor.run {
-                let width = CGFloat(max(1, cgImage.width))
-                let height = CGFloat(max(1, cgImage.height))
-                let nsImage = NSImage(cgImage: cgImage, size: NSSize(width: 14 * width / height, height: 14))
-                return Image(nsImage: nsImage)
-            }
-        }
-        let data = try await ChatImageService.shared.imageData(from: url)
-        guard let cgImage = ChatShareCardRenderer.decodeCGImage(from: data) else {
-            throw URLError(.cannotDecodeContentData)
-        }
-        return await MainActor.run {
-            let width = CGFloat(max(1, cgImage.width))
-            let height = CGFloat(max(1, cgImage.height))
-            let nsImage = NSImage(cgImage: cgImage, size: NSSize(width: 14 * width / height, height: 14))
-            return Image(nsImage: nsImage)
-        }
     }
 }
 
