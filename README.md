@@ -127,7 +127,9 @@ brew install --cask niall-young/asky/asky
 3. **快捷键**：在「设置 › 快捷键」录制自定义组合键或双击修饰键（`⌃` / `⌥` / `⇧` / `⌘`）。录制时会提示冲突并保留原绑定。窗口管理预设会跳过冲突项并显示数量。
 4. **AI 模型（可选）** 在「设置 › 智能 › 模型配置」中添加兼容 OpenAI 的 API 服务，或在「本机 AI」中连接已配置的 Codex、Claude Code、Cursor 或 OpenCode 2。「已配置供应商」按名称列出连接，点行末的「更多操作」可编辑 API 配置或移除连接。
 
-添加或编辑 API 供应商时，填好 API 地址和 API Key，展开模型选择框即可从兼容 OpenAI 的 `/models` 接口拉取模型。可以搜索并勾选多个模型，已选模型以标签显示，放不下的用 `+N` 表示。选择「完全自定义」时，还可以在搜索框输入模型名，点「添加」。
+添加或编辑 API 供应商时，填好 API 地址和 API Key，展开模型选择框即可从兼容 OpenAI 的 `/models` 接口拉取模型。拉取失败时，菜单会保留已选模型和供应商预设模型，不显示接口报错。
+
+可以搜索并勾选多个模型，已选模型以标签显示，放不下的用 `+N` 表示。选择「完全自定义」时，还可以在搜索框输入模型名，点「添加」。
 
 在任意供应商行末选择「更多操作 › 检查模型能力」，可检查文本、工具调用和图像输入，不会切换当前模型。三项能力均可用时，浮动提示只显示一句确认。否则，提示会指出不支持的能力或检查失败的原因。
 
@@ -391,7 +393,9 @@ Once launched, Asky lives in the menu bar:
 3. **Shortcuts**: Customize key combinations or modifier double-taps (`⌃` / `⌥` / `⇧` / `⌘`) in Settings › Shortcuts. If a shortcut conflicts, Asky shows which action uses it and keeps the previous binding. Window Management presets skip conflicting shortcuts and report how many were skipped.
 4. **AI model (optional)** In Settings › Intelligence › Model Configuration, add an OpenAI-compatible API service or connect Codex, Claude Code, Cursor, or OpenCode 2 under Local AI. Configured Providers lists each connection by name. Open More Actions at the end of a row to edit an API configuration or remove the connection.
 
-When adding or editing an API provider, enter the API URL and key. Opening the model picker automatically fetches models from the provider’s OpenAI-compatible `/models` endpoint. Search and select multiple models to see them as tags, with `+N` showing how many more are selected. With **Fully custom**, you can also type a model name in the search field and click **Add**.
+When adding or editing an API provider, enter the API URL and key. Opening the model picker automatically fetches models from the provider’s OpenAI-compatible `/models` endpoint. If the request fails, the picker keeps your selections and the provider’s preset models without showing the API error.
+
+Search and select multiple models to see them as tags, with `+N` showing how many more are selected. With **Fully custom**, you can also type a model name in the search field and click **Add**.
 
 Choose **More Actions › Check Model Capabilities** on any provider row to check text, tool calls, and image input without switching the active model. A toast confirms that all three checks passed, lists unsupported capabilities, or explains why the check failed.
 

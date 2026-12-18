@@ -55,6 +55,9 @@ struct SettingsSearchField: View {
             TextField(placeholder, text: $query)
                 .textFieldStyle(.plain)
                 .foregroundStyle(ThemeColor.kText)
+                .background {
+                    if case .menu = surface { ActionArrowCursor(cursor: .iBeam) }
+                }
                 .focused(focus)
                 .accessibilityLabel(accessibilityLabel ?? placeholder)
                 .accessibilityIdentifier(identifier)

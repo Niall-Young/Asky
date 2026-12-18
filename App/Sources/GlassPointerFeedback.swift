@@ -290,7 +290,7 @@ struct ActionArrowCursor: NSViewRepresentable {
         override func mouseMoved(with event: NSEvent) { Self.refreshCursor() }
         override func mouseExited(with event: NSEvent) { Self.refreshCursor() }
 
-        static func cursor(at location: NSPoint, in window: NSWindow) -> NSCursor? {
+        static func cursor(at location: NSPoint, in window: NSWindow, above overlay: NSView? = nil) -> NSCursor? {
             regions.removeAll { $0.view == nil }
             var best: CursorView?
             for entry in regions {
@@ -306,6 +306,7 @@ struct ActionArrowCursor: NSViewRepresentable {
                     best = view
                 }
             }
+            if let overlay, let best, !isInFront(best, of: overlay) { return nil }
             return best?.cursor
         }
 

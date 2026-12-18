@@ -398,15 +398,18 @@ final class SettingsDialogOverlay: NSView {
     }
 
     private func updateCursor(at locationInWindow: NSPoint) {
-        guard let window, let content = window.contentView else { return }
-        guard bounds.contains(convert(locationInWindow, from: nil)) else { return }
-        guard let hit = content.hitTest(locationInWindow),
-              hit === self || hit.isDescendant(of: self) else { return }
-        if isTextCursorTarget(hit) {
-            NSCursor.iBeam.set()
-        } else {
-            NSCursor.arrow.set()
+        cursor(at: locationInWindow)?.set()
+    }
+
+    func cursor(at locationInWindow: NSPoint) -> NSCursor? {
+        guard let window, let content = window.contentView,
+              bounds.contains(convert(locationInWindow, from: nil)) else { return nil }
+        if let cursor = ActionArrowCursor.CursorView.cursor(at: locationInWindow, in: window, above: self) {
+            return cursor
         }
+        guard let hit = content.hitTest(locationInWindow),
+              hit === self || hit.isDescendant(of: self) else { return nil }
+        return isTextCursorTarget(hit) ? .iBeam : .arrow
     }
 
     private func isTextCursorTarget(_ view: NSView) -> Bool {

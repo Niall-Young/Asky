@@ -3150,7 +3150,7 @@ enum SettingsRegression {
             fatalError("Missing model search field")
         }
         let searchPoint = search.convert(CGPoint(x: search.bounds.midX, y: search.bounds.midY), to: nil)
-        precondition(ActionArrowCursor.CursorView.cursor(at: searchPoint, in: window) == nil)
+        precondition(ActionArrowCursor.CursorView.cursor(at: searchPoint, in: window) == .iBeam)
         let rect = overlay.rootView.geometry.menuRect
         let rowY = rect.minY + SettingsChoiceLayout.searchHeaderTotalHeight + SettingsChoiceLayout.rowHeight / 2
         let rowPoint = overlay.convert(CGPoint(x: rect.midX, y: rowY), to: nil)
@@ -3177,14 +3177,48 @@ enum SettingsRegression {
         precondition(calls == 2)
         anchor.closeMenu()
         try await settle()
-        let preset = ModelPickerMenu(selected: [], preset: ModelProviderPreset.find("deepseek"), apply: { _ in })
-        await preset.refresh { throw ModelDiscovery.Failure.missingKey }
-        precondition(!preset.loading && preset.failure == nil && !preset.results.isEmpty)
-        let fallback = ModelPickerMenu(selected: [], preset: ModelProviderPreset.find("openai"), apply: { _ in })
-        await fallback.refresh { throw ModelDiscovery.Failure.http(404) }
-        precondition(fallback.failure != nil && !fallback.results.isEmpty)
-        fallback.query = "not-a-preset"
-        precondition(fallback.results.isEmpty)
+        for failure in [ModelDiscovery.Failure.missingKey, .http(404)] {
+            let preset = ModelPickerMenu(selected: [], preset: ModelProviderPreset.find("openai"), apply: { _ in })
+            await preset.refresh { throw failure }
+            precondition(!preset.loading && !preset.results.isEmpty)
+            preset.query = "not-a-preset"
+            precondition(preset.results.isEmpty)
+        }
+
+        let flash = "MiniMax-M3.1-Flash"
+        selected = [flash]
+        let dialog = SettingsDialogOverlay(content: AnyView(VStack(spacing: 16) {
+            SecureField("API Key", text: .constant("")).frame(width: 260)
+            ModelPicker(title: L10n.text("模型"), names: Binding(get: { selected }, set: { selected = $0 }),
+                        preset: ModelProviderPreset.find("minimax")) { throw ModelDiscovery.Failure.http(401) }
+        }))
+        dialog.frame = host.bounds
+        host.addSubview(dialog)
+        try await settle()
+        guard let field = descendants(dialog).compactMap({ $0 as? NSTextField }).first,
+              let trigger = descendants(dialog).compactMap({ $0 as? SettingsChoiceAnchorView }).first else {
+            fatalError("Missing provider dialog controls")
+        }
+        let keyPoint = field.convert(CGPoint(x: field.bounds.midX, y: field.bounds.midY), to: nil)
+        precondition(dialog.cursor(at: keyPoint) == .iBeam)
+        trigger.openMenu()
+        try await settle()
+        guard let popup = descendants(host).compactMap({ $0 as? NSHostingView<ModelPickerOverlay> }).first,
+              let input = descendants(popup).compactMap({ $0 as? NSTextField }).first else {
+            fatalError("Missing provider model menu")
+        }
+        let fallback = popup.rootView.menu
+        precondition(!fallback.loading && fallback.results == [flash, "MiniMax-M4"])
+        precondition(!popup.containsSettingsMenuWindowPoint(keyPoint, menuRect: popup.rootView.geometry.menuRect))
+        let inputPoint = input.convert(CGPoint(x: input.bounds.midX, y: input.bounds.midY), to: nil)
+        precondition(dialog.cursor(at: inputPoint) == .iBeam)
+        precondition(dialog.cursor(at: keyPoint) == .arrow)
+        precondition(dialog.cursor(at: CGPoint(x: 12, y: 12)) == .arrow)
+        fallback.choose("MiniMax-M4")
+        precondition(selected == [flash, "MiniMax-M4"])
+        trigger.closeMenu()
+        try await settle()
+        precondition(dialog.cursor(at: keyPoint) == .iBeam)
     }
 
     private static func assertModelProfileRows() async throws {

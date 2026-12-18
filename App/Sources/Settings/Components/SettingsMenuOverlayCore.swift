@@ -206,10 +206,12 @@ extension NSView {
 
 @MainActor
 final class SettingsMenuSessionController<Overlay: NSView> {
+    @MainActor
     final class Session {
         let id: UUID
         weak var window: NSWindow?
         let overlay: Overlay
+        let backdropCursor = ActionArrowCursor.CursorView()
         let isClosing: () -> Bool
         let setClosing: (Bool) -> Void
         let setExpanded: (Bool) -> Void
@@ -261,7 +263,12 @@ final class SettingsMenuSessionController<Overlay: NSView> {
         let overlay = session.overlay
         overlay.frame = contentView.bounds
         overlay.autoresizingMask = [.width, .height]
+        // Keep the dismissal area above the dialog's editors and below the menu's
+        // search field, independent of SwiftUI's material-specific subview order.
+        session.backdropCursor.frame = contentView.bounds
+        session.backdropCursor.autoresizingMask = [.width, .height]
         contentView.addSubview(overlay, positioned: .above, relativeTo: nil)
+        contentView.addSubview(session.backdropCursor, positioned: .below, relativeTo: overlay)
         contentView.layoutSubtreeIfNeeded()
         overlay.displayIfNeeded()
         CATransaction.flush()
@@ -314,6 +321,7 @@ final class SettingsMenuSessionController<Overlay: NSView> {
         activeSession = nil
         removeMonitors(for: session)
         session.overlay.removeFromSuperview()
+        session.backdropCursor.removeFromSuperview()
         session.onDismissed()
     }
 

@@ -115,7 +115,6 @@ final class ModelPickerMenu {
     var highlighted: String?
     private(set) var selection: ModelSelection
     private(set) var loading = true
-    private(set) var failure: String?
     private let custom: Bool
     private let apply: ([String]) -> Void
 
@@ -141,19 +140,10 @@ final class ModelPickerMenu {
 
     func refresh(_ load: @MainActor () async throws -> [String]) async {
         defer { loading = false }
-        do {
-            let names = try await load()
-            guard !Task.isCancelled, !closing else { return }
-            selection.replaceAvailable(names)
-            if let highlighted, !results.contains(highlighted) { self.highlighted = results.first }
-        } catch {
-            guard !Task.isCancelled, !closing else { return }
-            if let reason = error as? ModelDiscovery.Failure {
-                failure = reason == .missingKey ? nil : reason.errorDescription
-            } else {
-                failure = L10n.text("拉取模型失败")
-            }
-        }
+        // Discovery is optional. Keep saved and preset choices when it fails.
+        guard let names = try? await load(), !Task.isCancelled, !closing else { return }
+        selection.replaceAvailable(names)
+        if let highlighted, !results.contains(highlighted) { self.highlighted = results.first }
     }
 
     func move(_ delta: Int) {
@@ -207,13 +197,12 @@ struct ModelPickerOverlay: View {
         return ScrollViewReader { reader in
             SearchResultsScrollView {
                 LazyVStack(spacing: SettingsChoiceLayout.rowSpacing) {
-                    if menu.loading {
+                    if names.isEmpty && menu.loading {
                         SettingsActivityIndicator().frame(height: SettingsChoiceLayout.rowHeight)
-                    } else if let failure = menu.failure {
-                        Text(failure).font(.callout).foregroundStyle(ThemeColor.kTextSubtle)
-                            .padding(.horizontal, 10).frame(minHeight: SettingsChoiceLayout.rowHeight)
                     } else if names.isEmpty && !menu.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         Text(L10n.text("无匹配结果")).foregroundStyle(ThemeColor.kTextSubtlest)
+                            .padding(.horizontal, SettingsChoiceLayout.rowHorizontalPadding)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .frame(height: SettingsChoiceLayout.rowHeight)
                     }
                     ForEach(names, id: \.self) { name in
