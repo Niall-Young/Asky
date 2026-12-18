@@ -828,6 +828,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         action: @escaping () -> Void
     ) -> Bool {
         self[keyPath: slot]?.unregister()
+        if code == LauncherActionShortcut.unassignedGlobal.code {
+            self[keyPath: slot] = nil
+            model[keyPath: status] = ""
+            return true
+        }
         do {
             let registered = try HotKey(keyCode: code, modifiers: modifiers, action: action)
             if hotKeysPausedForRecording {
@@ -848,7 +853,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         if !hotKeysPausedForRecording {
-            if restoreAlways || code != previousCode || modifiers != previousModifiers {
+            if previousCode != LauncherActionShortcut.unassignedGlobal.code,
+               restoreAlways || code != previousCode || modifiers != previousModifiers {
                 self[keyPath: slot] = try? HotKey(keyCode: previousCode, modifiers: previousModifiers, action: action)
             } else {
                 self[keyPath: slot] = nil

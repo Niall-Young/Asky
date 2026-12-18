@@ -114,9 +114,7 @@ private struct PluginSettingsCommandRow: View {
     private var shortcut: LauncherActionShortcut? { app.preferences.pluginHotKeys[id] }
 
     var body: some View {
-        SettingsCommandRow(title: command.title, actions: [
-            .action(L10n.text("清除快捷键"), icon: "delete-3", disabled: shortcut == nil, clear)
-        ], editing: focused) {
+        SettingsCommandRow(title: command.title, editing: focused) {
             HStack(spacing: 8) {
                 LauncherFunctionIcon(kind: .plugin).accessibilityHidden(true)
                 Text(command.title).lineLimit(1)

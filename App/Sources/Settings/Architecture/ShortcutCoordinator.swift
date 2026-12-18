@@ -307,7 +307,8 @@ struct ShortcutCoordinator {
         // 1. Check global shortcuts
         for slot in GlobalHotKeySlot.allCases {
             if case .global(let current) = target, current == slot { continue }
-            if slot.shortcut(in: preferences).hasSameKeys(as: candidate) {
+            let binding = slot.shortcut(in: preferences)
+            if binding != .unassignedGlobal && binding.hasSameKeys(as: candidate) {
                 return slot.localizedTitle
             }
         }
@@ -435,18 +436,27 @@ struct ShortcutCoordinator {
         if let conflict = conflictMessage(for: .global(slot), code: code, modifiers: modifiers) {
             return .rejected(conflict)
         }
-        let registered: Bool
-        switch slot {
-        case .launcher: registered = app.onHotKeyChange?(code, modifiers) == true
-        case .windowSearch: registered = app.onWindowSearchHotKeyChange?(code, modifiers) == true
-        case .clipboard: registered = app.onClipboardHotKeyChange?(code, modifiers) == true
-        case .agent: registered = app.onAgentHotKeyChange?(code, modifiers) == true
-        }
-        guard registered else {
+        guard registerGlobal(slot, code: code, modifiers: modifiers) else {
             return .rejected(NSLocalizedString("组合键已被占用，请换一个", comment: ""))
         }
         slot.write(.init(code: code, modifiers: modifiers, label: label), into: &app.preferences)
         return .accepted
+    }
+
+    private func registerGlobal(_ slot: GlobalHotKeySlot, code: UInt32, modifiers: UInt32) -> Bool {
+        switch slot {
+        case .launcher: app.onHotKeyChange?(code, modifiers) == true
+        case .windowSearch: app.onWindowSearchHotKeyChange?(code, modifiers) == true
+        case .clipboard: app.onClipboardHotKeyChange?(code, modifiers) == true
+        case .agent: app.onAgentHotKeyChange?(code, modifiers) == true
+        }
+    }
+
+    func clearGlobal(_ slot: GlobalHotKeySlot) {
+        guard slot != .launcher else { return }
+        let empty = LauncherActionShortcut.unassignedGlobal
+        _ = registerGlobal(slot, code: empty.code, modifiers: empty.modifiers)
+        slot.write(empty, into: &app.preferences)
     }
 
     @discardableResult

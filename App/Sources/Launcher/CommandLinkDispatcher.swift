@@ -238,6 +238,12 @@ struct CommandLinkDispatcher {
                     launcher.showClipboard(query: text.isEmpty ? nil : text, scope: .all, openedDirectly: true)
                 }
             }
+            if id == "tabs" || id == "bookmark" {
+                return Command(title) {
+                    showLauncher()
+                    model.enterBrowserSearch(id, query: text)
+                }
+            }
             if let filter = LauncherFilter(commandID: id) {
                 return Command(title) {
                     if filter == .windows {

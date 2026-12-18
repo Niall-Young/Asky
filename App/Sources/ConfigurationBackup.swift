@@ -617,9 +617,12 @@ enum ConfigurationBackupCodec {
         }
         try validateShortString(preferences.provider, field: "preferences.provider", allowEmpty: false)
         try validateShortString(preferences.hotKeyLabel, field: "preferences.hotKeyLabel", allowEmpty: false)
-        try validateShortString(preferences.windowSearchHotKeyLabel, field: "preferences.windowSearchHotKeyLabel", allowEmpty: false)
-        try validateShortString(preferences.clipboardHotKeyLabel, field: "preferences.clipboardHotKeyLabel", allowEmpty: false)
-        try validateShortString(preferences.agentHotKeyLabel, field: "preferences.agentHotKeyLabel", allowEmpty: false)
+        try validateShortString(preferences.windowSearchHotKeyLabel, field: "preferences.windowSearchHotKeyLabel",
+                                allowEmpty: preferences.windowSearchHotKey == .unassignedGlobal)
+        try validateShortString(preferences.clipboardHotKeyLabel, field: "preferences.clipboardHotKeyLabel",
+                                allowEmpty: preferences.clipboardHotKey == .unassignedGlobal)
+        try validateShortString(preferences.agentHotKeyLabel, field: "preferences.agentHotKeyLabel",
+                                allowEmpty: preferences.agentHotKey == .unassignedGlobal)
         try validateShortString(preferences.revealInFinderHotKey.label, field: "preferences.revealInFinderHotKey.label", allowEmpty: false)
         try validateShortString(preferences.copyPathHotKey.label, field: "preferences.copyPathHotKey.label", allowEmpty: false)
         func validateCommandShortcut(_ shortcut: LauncherActionShortcut, _ field: String) throws {

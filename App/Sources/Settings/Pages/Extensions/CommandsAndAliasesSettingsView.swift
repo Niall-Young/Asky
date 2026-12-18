@@ -462,10 +462,9 @@ struct CommandsAndAliasesSettingsView: View {
     private func quicklinkActions(_ item: Quicklink, shortcut: CommandShortcut) -> [SettingsMoreMenuItem] {
         [
             .action(loc("编辑"), icon: "edit-3") { quicklinkEditor = QuicklinkDraft(item) },
-            shortcut.menuItem,
             .divider,
             .action(loc("删除"), icon: "trash", destructive: true) {
-                shortcut.clear?()
+                shortcut.clear()
                 app.preferences.quicklinks.removeAll { $0.id == item.id }
                 app.settingsToast.showSuccess(loc("已删除"))
             },
@@ -491,7 +490,6 @@ struct CommandsAndAliasesSettingsView: View {
         let enabled = Binding(get: { item.enabled }, set: { item.setEnabled($0, in: &app.preferences) })
         return VStack(alignment: .leading, spacing: 4) {
             SettingsCommandRow(title: item.title,
-                               actions: item.kind == .app ? applicationActions(item) : [],
                                editing: focusedCommand == item.id) {
                 AliasTargetIcon(kind: item.kind.rawValue, target: item.target)
                 Text(item.title).fileNameLineLimit(1).help(item.target)
@@ -514,17 +512,6 @@ struct CommandsAndAliasesSettingsView: View {
         }
         .commandLinkMenu(app, url: item.kind == .shortcut ? AskyCommandLink(.shortcut, item.target).url : nil)
         .settingsHighlightTarget("alias-" + item.aliasID.uuidString, router: app.settingsRouter)
-    }
-
-    private func applicationActions(_ item: LauncherCatalogItem) -> [SettingsMoreMenuItem] {
-        [
-            .action(cmdLoc("清除别名"), icon: "xmark", disabled: item.alias?.alias.isEmpty != false) {
-                _ = item.saveAlias("", in: app)
-            },
-            .action(loc("清除快捷键"), icon: "delete-3", disabled: item.hotKey == nil) {
-                app.preferences.setApplicationHotKey(nil, forPath: item.target)
-            }
-        ]
     }
 
     private func applicationRecorder(path: String, label: String) -> some View {
@@ -663,11 +650,6 @@ private struct AppHotKeyEditor: View {
                                     }
                                     draft.shortcut = LauncherActionShortcut(code: code, modifiers: modifiers, label: label)
                                     return .accepted
-                                }
-                                if draft.shortcut != nil {
-                                    SettingsButton(loc("清除")) {
-                                        draft.shortcut = nil
-                                    }
                                 }
                             }
                         }

@@ -154,6 +154,12 @@ struct CommandCoordinator {
     @discardableResult
     func saveLauncherKeyword(_ raw: String, for id: String) -> Result<String, CommandValidationError> {
         let value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // An explicit empty string unbinds the trigger. Removing the override restores it.
+        if value.isEmpty, id == "menuItems" || GlobalHotKeySlot.allCases.contains(where: { $0.commandID == id })
+            || PanelCommand.tools.contains(where: { $0.id == id }) || SystemPlugin.owner(of: id) != nil {
+            app.preferences.commandKeywords[id] = ""
+            return .success("")
+        }
         if let problem = launcherKeywordProblem(value, excludingCommandID: id) {
             return .failure(.invalid(problem))
         }

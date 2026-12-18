@@ -754,14 +754,9 @@ private enum PluginSettingsRegression {
         try require(controls(emptyWindow).filter { $0.title == L10n.text("添加功能插件", table: .plugins) }.count == 1,
                     "empty catalog must retain the single add function plugin button")
 
-        // Verify Liquid Glass SettingsMoreMenu on both Plugins and Aliases pages.
+        // Verify Liquid Glass menus on Plugins and Shortcuts.
         store.setCodableSetting("plugins.installed", [function])
         let menuApp = try AppModel(root: root)
-        menuApp.preferences.aliases = [
-            LauncherAlias(alias: "ig", kind: "app", target: "/System/Applications/Notes.app")
-        ]
-        menuApp.preferences.setApplicationHotKey(.init(code: 3, modifiers: 4608, label: "⌃⇧ F"),
-                                                 forPath: "/System/Applications/Notes.app")
         menuApp.settingsTab = SettingsPage.plugins.rawValue
         let menuWindow = SettingsWindow.make(app: menuApp)
         menuWindow.isReleasedWhenClosed = false
@@ -793,38 +788,38 @@ private enum PluginSettingsRegression {
             try require(SettingsMoreMenuPresenter.shared.activeOverlay == nil, "Closing plugin more menu must remove overlay")
         }
 
-        menuApp.settingsTab = SettingsPage.aliases.rawValue
-        let clearTitles = [L10n.text("清除别名", table: .commands), L10n.text("清除快捷键")]
+        menuApp.settingsTab = SettingsTab.shortcuts.rawValue
+        let resetTitles = [L10n.text("恢复默认指令"), L10n.text("恢复默认快捷键")]
         try await until {
             descendants(menuWindow.contentView!)
                 .compactMap { $0 as? SettingsMoreMenuAnchorView }
-                .contains { $0.itemTitles == clearTitles }
+                .contains { $0.itemTitles == resetTitles }
         }
-        guard let aliasMoreAnchor = descendants(menuWindow.contentView!)
+        guard let shortcutMoreAnchor = descendants(menuWindow.contentView!)
             .compactMap({ $0 as? SettingsMoreMenuAnchorView })
-            .first(where: { $0.itemTitles == clearTitles }) else {
-            throw NSError(domain: "PluginSettings", code: 6, userInfo: [NSLocalizedDescriptionKey: "Missing alias SettingsMoreMenu anchor"])
+            .first(where: { $0.itemTitles == resetTitles }) else {
+            throw NSError(domain: "PluginSettings", code: 6, userInfo: [NSLocalizedDescriptionKey: "Missing shortcut SettingsMoreMenu anchor"])
         }
         for appearance in ["light", "dark"] {
             menuApp.preferences.appearance = appearance
             try await Task.sleep(for: .milliseconds(350))
-            aliasMoreAnchor.openMenu()
+            shortcutMoreAnchor.openMenu()
             try await Task.sleep(for: .milliseconds(350))
             guard let overlay = SettingsMoreMenuPresenter.shared.activeOverlay else {
-                throw NSError(domain: "PluginSettings", code: 7, userInfo: [NSLocalizedDescriptionKey: "Opening alias SettingsMoreMenu must mount overlay"])
+                throw NSError(domain: "PluginSettings", code: 7, userInfo: [NSLocalizedDescriptionKey: "Opening shortcut SettingsMoreMenu must mount overlay"])
             }
-            try require(overlay.superview === menuWindow.contentView, "Alias more menu overlay must mount on window.contentView")
-            try require(overlay.model.isExpanded, "Alias more menu overlay must expand")
-            try require(aliasMoreAnchor.isMenuOpen, "Alias more menu anchor must report open state")
+            try require(overlay.superview === menuWindow.contentView, "Shortcut more menu overlay must mount on window.contentView")
+            try require(overlay.model.isExpanded, "Shortcut more menu overlay must expand")
+            try require(shortcutMoreAnchor.isMenuOpen, "Shortcut more menu anchor must report open state")
             let shot = Process()
             shot.executableURL = URL(filePath: "/usr/sbin/screencapture")
-            shot.arguments = ["-x", "-l", String(menuWindow.windowNumber), "build/settings-more-menu-alias-\(appearance).png"]
+            shot.arguments = ["-x", "-l", String(menuWindow.windowNumber), "build/settings-more-menu-shortcut-\(appearance).png"]
             try shot.run()
             shot.waitUntilExit()
-            try require(shot.terminationStatus == 0, "native alias more menu capture must succeed")
-            aliasMoreAnchor.closeMenu()
+            try require(shot.terminationStatus == 0, "native shortcut more menu capture must succeed")
+            shortcutMoreAnchor.closeMenu()
             try await Task.sleep(for: .milliseconds(320))
-            try require(SettingsMoreMenuPresenter.shared.activeOverlay == nil, "Closing alias more menu must remove overlay")
+            try require(SettingsMoreMenuPresenter.shared.activeOverlay == nil, "Closing shortcut more menu must remove overlay")
         }
 
     }

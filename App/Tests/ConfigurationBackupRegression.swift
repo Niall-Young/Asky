@@ -116,7 +116,8 @@ enum ConfigurationBackupRegression {
                 keyword: "gh"
             ),
         ]
-        srcPrefs.commandKeywords = ["go": "gg", "ai": "ask"]
+        srcPrefs.commandKeywords = ["go": "gg", "ai": "ask", "clipboard": ""]
+        GlobalHotKeySlot.clipboard.write(.unassignedGlobal, into: &srcPrefs)
         srcPrefs.searchCommandHotKeys?["go"] = .init(code: 20, modifiers: 4608, label: "⌃⇧ 3")
         srcPrefs.searchCommandHotKeys?["ai"] = .init(code: 21, modifiers: 4608, label: "⌃⇧ 4")
         srcPrefs.quicklinkHotKeys = [srcPrefs.quicklinks[0].id.uuidString: .init(code: 23, modifiers: 4608, label: "⌃⇧ 5")]
@@ -295,6 +296,8 @@ enum ConfigurationBackupRegression {
         let reopenedTarget = try AppModel(root: targetRoot)
         try require(reopenedTarget.settings.chromeBookmarkFolderAccess == localBookmarkSentinel, "bookmark must persist across restart")
         try require(reopenedTarget.settings.calculatorHistoryRetention == .ninetyDays, "calculator retention must persist across restart")
+        try require(reopenedTarget.preferences.clipboardHotKey == .unassignedGlobal && reopenedTarget.commandKeyword("clipboard").isEmpty,
+                    "Explicitly cleared shortcuts and command keywords must survive backup and restart")
         try require(reopenedTarget.preferences.quicklinkHotKeys == srcPrefs.quicklinkHotKeys, "quicklink shortcuts mismatch")
         try require(reopenedTarget.preferences.terminalHotKey == srcPrefs.terminalHotKey, "terminal shortcut mismatch")
         try require(reopenedTarget.preferences.systemActionHotKeys == srcPrefs.systemActionHotKeys, "system action shortcuts mismatch")

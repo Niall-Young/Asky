@@ -47,6 +47,10 @@ enum SettingsMetrics {
 
 // MARK: - Unified Row & Label Primitives
 
+extension EnvironmentValues {
+    @Entry var isShortcutsSettingsPage = false
+}
+
 /// Reserve the action slot while hidden so hovering never shifts the input columns.
 /// Only single-line callers opt into compact spacing. Rows with a preview use the full card insets.
 struct SettingsCommandRow<Label: View, Controls: View>: View {
@@ -57,6 +61,13 @@ struct SettingsCommandRow<Label: View, Controls: View>: View {
     @ViewBuilder var controls: Controls
     @State private var hovered = false
     @FocusState private var actionFocused: Bool
+    @Environment(\.isShortcutsSettingsPage) private var shortcutsPage
+
+    private var rowActions: some View {
+        SettingsRowActions(items: actions, rowTitle: title)
+            .focused($actionFocused)
+            .opacity(hovered || editing || actionFocused ? 1 : 0)
+    }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -64,10 +75,9 @@ struct SettingsCommandRow<Label: View, Controls: View>: View {
                 label
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            SettingsRowActions(items: actions, rowTitle: title)
-                .focused($actionFocused)
-                .opacity(hovered || editing || actionFocused ? 1 : 0)
+            if !shortcutsPage { rowActions }
             controls
+            if shortcutsPage { rowActions.settingsTrailingIcon() }
         }
         .environment(\.settingsInputStyle, .solid)
         .contentShape(Rectangle())
@@ -260,7 +270,6 @@ struct SettingsKeywordField<FocusID: Hashable>: View {
     let initialValue: String
     let width: CGFloat
     var onErrorChange: ((String?) -> Void)? = nil
-    var showsReset: Bool = true
     var resetRequest: Int? = nil
     var focus: FocusState<FocusID?>.Binding
     let focusValue: FocusID
@@ -276,14 +285,7 @@ struct SettingsKeywordField<FocusID: Hashable>: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
-            HStack(spacing: 8) {
-                field
-                if showsReset, onReset != nil {
-                    SettingsButton(NSLocalizedString("恢复默认", comment: "")) {
-                        performReset()
-                    }
-                }
-            }
+            field
             if let error, onErrorChange == nil {
                 Text(error)
                     .font(.system(size: SettingsMetrics.errorTextSize))

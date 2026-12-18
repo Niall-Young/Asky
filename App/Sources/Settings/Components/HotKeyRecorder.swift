@@ -21,11 +21,12 @@ struct SettingsShortcutRow: View {
     let apply: (UInt32, UInt32, String) -> HotKeyApplyResult
     let reset: () -> HotKeyApplyResult
 
+    @Environment(\.isShortcutsSettingsPage) private var shortcutsPage
     @Environment(SettingsToastModel.self) private var settingsToast: SettingsToastModel?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            SettingsCommandRow(title: title, actions: [
+            SettingsCommandRow(title: title, actions: shortcutsPage ? [
                 .action(L10n.text("恢复默认快捷键"), icon: "arrow.counterclockwise") {
                     switch reset() {
                     case .accepted:
@@ -35,7 +36,7 @@ struct SettingsShortcutRow: View {
                         settingsToast?.showError(message.isEmpty ? fallback : message)
                     }
                 }
-            ]) {
+            ] : []) {
                 SettingsRowLabel(title: title, subtitle: subtitle)
             } controls: {
                 HotKeyRecorder(

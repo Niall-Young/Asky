@@ -439,6 +439,10 @@ struct LauncherActionShortcut: Codable, Equatable, Sendable {
     var modifiers: UInt32
     var label: String
 
+    // The original global slots store a nonoptional code. Missing keys load the factory
+    // binding, so an explicitly cleared slot needs a code outside the hardware key range.
+    static let unassignedGlobal = Self(code: .max, modifiers: 0, label: "")
+
     static let revealInFinder = Self(code: UInt32(kVK_ANSI_F), modifiers: UInt32(cmdKey), label: "⌘ F")
     static let copyPath = Self(code: UInt32(kVK_ANSI_C), modifiers: UInt32(optionKey | cmdKey), label: "⌥⌘ C")
 

@@ -1719,26 +1719,24 @@ enum SettingsRegression {
             model.preferences = preferences
             model.settings = settings
             model.preferences.disabledBuiltInCommands = []
-            let id = scenario == "search-command" ? "ai" : "go"
-            let custom = id == "ai" ? "ask" : "g2"
+            let id = "clipboard"
+            let custom = "c2"
             model.preferences.commandKeywords = [id: custom]
-            // Keep a second action available to exercise reset from the menu.
-            model.preferences.searchCommandHotKeys = [id: .init(code: 3, modifiers: 4608, label: "⌃⇧ F")]
             model.preferences.aliases = []
             switch scenario {
-            case "website": model.preferences.commandKeywords["yt"] = "go"
-            case "category": model.preferences.commandKeywords["ai"] = "go"
-            case "alias": model.preferences.aliases = [LauncherAlias(alias: "GO", kind: "shortcut", target: "Daily")]
-            case "terminal": model.settings.terminalKeyword = "go"
-            case "search-command": model.preferences.commandKeywords["go"] = "ai"
+            case "website": model.preferences.commandKeywords["yt"] = "cb"
+            case "category": model.preferences.commandKeywords["calculator"] = "cb"
+            case "alias": model.preferences.aliases = [LauncherAlias(alias: "CB", kind: "shortcut", target: "Daily")]
+            case "terminal": model.settings.terminalKeyword = "cb"
+            case "search-command": model.preferences.commandKeywords["ai"] = "cb"
             default: break
             }
             let before = model.preferences.commandKeywords
-            model.settingsRouter.selectTab(id == "go" ? .builtIn : .commands)
+            model.settingsRouter.selectTab(.shortcuts)
             let size = NSSize(width: SettingsMetrics.detailMinimumWidth, height: 680)
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                                   backing: .buffered, defer: false)
-            let host = NSHostingView(rootView: CommandsAndAliasesSettingsView(app: model, selectedTab: model.settingsRouter.commandsTab)
+            let host = NSHostingView(rootView: ShortcutsSettingsView(app: model)
                 .frame(width: size.width, height: size.height))
             window.contentView = host
             try await Task.sleep(for: .milliseconds(200))
@@ -1762,14 +1760,14 @@ enum SettingsRegression {
             try await Task.sleep(for: .milliseconds(150))
             let restored = try AppModel(root: root)
             if scenario == "available" {
-                precondition(model.preferences.commandKeywords[id] == nil && restored.commandKeyword(id) == "go")
-                precondition(field.stringValue == "go", "Successful reset must update the editor")
+                precondition(model.preferences.commandKeywords[id] == nil && restored.commandKeyword(id) == "cb")
+                precondition(field.stringValue == "cb", "Successful reset must update the editor")
             } else {
                 precondition(model.preferences.commandKeywords == before && restored.preferences.commandKeywords == before,
                              "Conflicting reset must preserve both persisted command assignments: \(scenario)")
                 precondition(field.stringValue == custom, "Rejected reset must preserve the editable trigger")
                 if scenario == "website" {
-                    precondition(model.keywords.match("go cats")?.0.url(for: "cats")?.host == "www.youtube.com")
+                    precondition(model.keywords.match("cb cats")?.0.url(for: "cats")?.host == "www.youtube.com")
                     let view = window.contentView!
                     let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
                     view.cacheDisplay(in: view.bounds, to: bitmap)
@@ -2138,6 +2136,27 @@ enum SettingsRegression {
         try await installCommandPlugin(.chrome, in: app)
         try await assertCommandPages(app)
         try await assertSnippetRows()
+        app.settings.enabledSources.insert(.chrome)
+        let launcher = LauncherModel(app: app, searchProviders: [])
+        _ = try app.commandCoordinator.saveLauncherKeyword("", for: "tabs").get()
+        launcher.query = "st example"
+        precondition(!launcher.isTabScope)
+        launcher.enterBrowserSearch("tabs", query: "example")
+        precondition(launcher.isTabScope && launcher.inputText == "example")
+        for slot in [GlobalHotKeySlot.windowSearch, .clipboard, .agent] {
+            let id = slot.commandID!
+            let previous = slot.shortcut(in: app.preferences)
+            let saved = try app.commandCoordinator.saveLauncherKeyword(" ", for: id).get()
+            precondition(saved.isEmpty && app.commandKeyword(id).isEmpty && slot.shortcut(in: app.preferences) == previous)
+            app.shortcutCoordinator.clearGlobal(slot)
+            let reopened = try AppModel(root: root)
+            precondition(reopened.commandKeyword(id).isEmpty && reopened.isSearchCommandEnabled(id))
+            precondition(slot.shortcut(in: reopened.preferences) == .unassignedGlobal)
+            precondition(slot.shortcut(in: reopened.preferences).menuKeyEquivalent.isEmpty)
+            let restored = try reopened.commandCoordinator.resetLauncherKeyword(for: id).get()
+            precondition(restored.changed && !restored.value.isEmpty)
+            precondition(slot.shortcut(in: reopened.preferences) == .unassignedGlobal)
+        }
         print("Offscreen command keyword and shortcut alignment passed in both appearances")
     }
 
@@ -2222,10 +2241,10 @@ enum SettingsRegression {
                     if keyword.hasPrefix(";") {
                         snippetCenters.append(frame.midY)
                         precondition(menu?.itemTitles == [L10n.text("编辑片段", table: .snippets),
-                            L10n.text("清除快捷键", table: .windowManagement), L10n.text("删除片段", table: .snippets)])
+                            L10n.text("删除片段", table: .snippets)])
                         precondition(!recorder.allowsDoubleTapModifier && !recorder.allowsPlainKey)
                     } else {
-                        precondition(menu == nil, "An unbound command only has a reset action")
+                        precondition(menu == nil, "Feature pages must not offer command resets")
                     }
                 }
                 let minimumHeight = SettingsMetrics.rowMinHeight + 2 * SettingsMetrics.rowVerticalPadding
@@ -2284,26 +2303,35 @@ enum SettingsRegression {
                     let menu = views.compactMap { $0 as? SettingsMoreMenuAnchorView }.first(where: aligned)
                     precondition(recorder.bounds.width == SettingsMetrics.hotkeyRecorderWidth && recorder.allowsDoubleTapModifier && !recorder.allowsPlainKey)
                     precondition(rect.maxX < recorder.convert(recorder.bounds, to: host).minX)
-                    let required = ["cb", "sw", "newchat"].contains(keyword)
-                    let action = required ? L10n.text("恢复默认快捷键") : L10n.text("清除快捷键", table: .windowManagement)
-                    if required || !recorder.label.isEmpty {
-                        precondition(menu?.itemTitles == [L10n.text("恢复默认指令"), action])
+                    let hasDefault = ["cb", "sw", "newchat"].contains(keyword)
+                    let action = hasDefault ? L10n.text("恢复默认快捷键") : L10n.text("清除快捷键", table: .windowManagement)
+                    if tab == .shortcuts && (hasDefault || !recorder.label.isEmpty) {
+                        guard let menu else { fatalError("Missing reset menu for \(keyword)") }
+                        precondition(menu.itemTitles == [L10n.text("恢复默认指令"), action])
+                        let menuFrame = menu.convert(menu.bounds, to: host)
+                        precondition(menuFrame.minX > recorder.convert(recorder.bounds, to: host).maxX)
                     } else {
-                        precondition(menu == nil, "No shortcut to clear for \(keyword) on \(name)")
+                        precondition(menu == nil, "Unexpected menu for \(keyword) on \(name)")
                     }
-                    precondition((recorder.onClear == nil) == required)
+                    precondition(recorder.onClear != nil)
                     if keyword == "sw" { precondition(recorder.label == app.preferences.windowSearchHotKey.label) }
-                    if tab == .clipboard {
+                    if keyword == "cb" {
                         app.onClipboardHotKeyChange = { _, _ in true }
                         precondition(recorder.label == app.preferences.clipboardHotKey.label)
-                        precondition(recorder.apply(18, 6656, "⌃⌥⇧ 1") == .accepted)
-                        precondition(app.preferences.clipboardHotKey.code == 18)
-                        menu?.openMenu()
-                        guard let overlay = SettingsMoreMenuPresenter.shared.activeOverlay?.model,
-                              let entry = overlay.entries.first(where: { $0.title == action && $0.isSelectable })
-                        else { fatalError("Missing clipboard shortcut reset") }
-                        overlay.onInvoke(entry.id)
-                        precondition(app.preferences.clipboardHotKey == GlobalHotKeySlot.clipboard.defaultShortcut)
+                        if tab == .clipboard {
+                            precondition(recorder.apply(18, 6656, "⌃⌥⇧ 1") == .accepted)
+                            precondition(app.preferences.clipboardHotKey.code == 18)
+                            recorder.onClear?()
+                            precondition(app.preferences.clipboardHotKey == .unassignedGlobal)
+                        } else if tab == .shortcuts {
+                            precondition(recorder.label.isEmpty)
+                            menu?.openMenu()
+                            guard let overlay = SettingsMoreMenuPresenter.shared.activeOverlay?.model,
+                                  let entry = overlay.entries.first(where: { $0.title == action && $0.isSelectable })
+                            else { fatalError("Missing clipboard shortcut reset") }
+                            overlay.onInvoke(entry.id)
+                            precondition(app.preferences.clipboardHotKey == GlobalHotKeySlot.clipboard.defaultShortcut)
+                        }
                     }
                     if ["co", "prev", "next", "st", "bm", "link", "ai", "go"].contains(keyword) {
                         let id = AppModel.searchCommands.first { $0.2 == keyword }?.0 ?? keyword
@@ -2342,7 +2370,7 @@ enum SettingsRegression {
         app.preferences.setApplicationHotKey(.init(code: 3, modifiers: 4608, label: "⌃⇧ F"), forPath: path)
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
 
-        // A description is a tooltip, so binding a shortcut only adds More to configurable actions.
+        // A bound shortcut must not add a menu, even on an action with its own settings.
         struct ActionRows: View {
             let app: AppModel
             @FocusState private var focus: SystemActionID?
@@ -2367,8 +2395,9 @@ enum SettingsRegression {
         rows.layoutSubtreeIfNeeded()
         precondition(!panel.isVisible && !NSApp.isActive)
         let actionMenus = descendants(rows).compactMap { $0 as? SettingsMoreMenuAnchorView }
-        precondition(actionMenus.map(\.itemTitles) == [[L10n.text("动作设置…", table: .systemActions),
-                                                       L10n.text("清除快捷键", table: .windowManagement)]])
+        precondition(actionMenus.isEmpty)
+        let actionRecorders = descendants(rows).compactMap { $0 as? HotKeyRecorderField }
+        precondition(actionRecorders.count == 2 && actionRecorders.allSatisfy { !$0.label.isEmpty && $0.onClear != nil })
 
         let inset = SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding
         // A non-overlay scrollbar must not move the right edge of rows on longer pages.
@@ -2414,19 +2443,12 @@ enum SettingsRegression {
                 try bitmap.representation(using: .png, properties: [:])!.write(
                     to: URL(filePath: "build/settings-insets-\(scheme)-\(Int(width)).png"))
                 let menus = descendants(host).compactMap { $0 as? SettingsMoreMenuAnchorView }
-                guard let anchor = menus.first(where: { $0.itemTitles.contains(L10n.text("清除别名", table: .commands)) }) else {
-                    fatalError("Missing application clear actions")
-                }
-                precondition(anchor.itemTitles == [L10n.text("清除别名", table: .commands), L10n.text("清除快捷键")])
-                let rect = anchor.convert(anchor.bounds, to: host)
-                precondition(rect.size == NSSize(width: 28, height: 28))
+                precondition(menus.isEmpty, "App bindings are edited directly in the fields")
                 let recorders = descendants(host).compactMap { $0 as? HotKeyRecorderField }
                 precondition(recorders.count >= 4, "Unconfigured applications must appear automatically")
                 let frames = recorders.map { $0.convert($0.bounds, to: host) }
                 precondition(frames.allSatisfy { abs($0.maxX - frames[0].maxX) <= 0.5 })
-                let aliasStart = frames[0].minX - SettingsMetrics.keywordInputWidth - 8
-                precondition(abs(aliasStart - rect.maxX - 8) <= 0.5,
-                             "More must sit immediately before the alias: \(rect)")
+                precondition(recorders.contains { $0.label == "⌃⇧ F" && $0.onClear != nil })
             }
         }
         app.settingsRouter.selectedTab = .shortcutAliases
@@ -2456,7 +2478,7 @@ enum SettingsRegression {
             precondition(frames.allSatisfy { abs($0.maxX - frames[0].maxX) <= 0.5 })
         }
         try await assertSettingsScrolling(app)
-        print("Offscreen Settings card insets, alias hit area and scrolling passed")
+        print("Offscreen Settings card insets, inline bindings and scrolling passed")
     }
 
     private static func assertKeywordFocus() async throws {

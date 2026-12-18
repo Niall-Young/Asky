@@ -88,6 +88,7 @@ extension LauncherModel {
         guard !isClipboardScope, quicklinkScope == nil, pluginScope == nil, filter == .all, folderScope == nil, !inputState.hasScope,
               let separator = value.firstIndex(where: \.isWhitespace) else { return false }
         let token = String(value[..<separator])
+        guard !token.isEmpty else { return false }
         let remainder = String(value[value.index(after: separator)...])
         if app.isSearchCommandEnabled("clipboard"),
            app.commandKeyword("clipboard").caseInsensitiveCompare(token) == .orderedSame {
@@ -244,7 +245,8 @@ extension LauncherModel {
             return nil
         }
         if result.target.kind == "search-command", SnippetCommand(rawValue: result.target.identifier) != nil {
-            return app.commandKeyword(result.target.identifier)
+            let keyword = app.commandKeyword(result.target.identifier)
+            return keyword.isEmpty ? nil : keyword
         }
         if result.target.kind == "snippet" {
             let keyword = app.snippets.first(where: { $0.id == result.target.identifier })?.normalizedKeyword ?? ""
@@ -287,7 +289,7 @@ extension LauncherModel {
         var exactTitleMatches: [SearchResult] = []
         var nameMatches: [SearchResult] = []
         for command in Self.preparedSearchCommands where app.isSearchCommandEnabled(command.id) {
-            let exact = app.commandKeyword(command.id).caseInsensitiveCompare(trimmed) == .orderedSame
+            let exact = !trimmed.isEmpty && app.commandKeyword(command.id).caseInsensitiveCompare(trimmed) == .orderedSame
             // Keep explicit display keywords usable even when the plugin owns discovery.
             if windowMgmtInLauncher, !exact,
                (command.id == "windowPreviousDisplay" && app.preferences.isWindowCommandVisibleInLauncher(.previousDisplay))
@@ -459,8 +461,22 @@ extension LauncherModel {
             setFilter(category, query: "")
             return
         }
+        if r.target.identifier == "tabs" || r.target.identifier == "bookmark" {
+            enterBrowserSearch(r.target.identifier, query: "")
+            return
+        }
         inputState.replaceRawQuery(app.commandKeyword(r.target.identifier) + " ", keywords: app.keywords,
                                    bookmarksEnabled: canSearchBookmarks)
+        update()
+    }
+
+    // Explicit launches must still enter the requested scope after its keyword is cleared.
+    func enterBrowserSearch(_ id: String, query: String) {
+        switch id {
+        case "tabs" where canSearchTabs: inputState.enterTabs(query)
+        case "bookmark" where canSearchBookmarks: inputState.enterBookmarks(query)
+        default: return
+        }
         update()
     }
 

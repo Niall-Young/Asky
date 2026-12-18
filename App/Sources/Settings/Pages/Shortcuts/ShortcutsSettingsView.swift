@@ -71,6 +71,7 @@ struct ShortcutsSettingsView: View {
                 }
             }
         }
+        .environment(\.isShortcutsSettingsPage, true)
     }
 
     @ViewBuilder private var globalSection: some View {
@@ -205,13 +206,13 @@ struct PanelShortcutRow: View {
     }
 }
 
-/// A command can use a required global shortcut or an optional panel/menu shortcut.
+/// Command shortcuts with factory bindings can be restored after clearing.
 @MainActor
 struct CommandShortcut {
     let label: String
     let status: String
     let apply: (UInt32, UInt32, String) -> HotKeyApplyResult
-    let clear: (() -> Void)?
+    let clear: () -> Void
     let menuItem: SettingsMoreMenuItem
 
     init(app: AppModel, panel: PanelCommand) {
@@ -253,7 +254,7 @@ struct CommandShortcut {
             label = slot.shortcut(in: app.preferences).label
             status = coordinator.status(for: slot)
             apply = { coordinator.applyGlobal(slot, code: $0, modifiers: $1, label: $2) }
-            clear = nil
+            clear = { coordinator.clearGlobal(slot) }
             menuItem = .action(L10n.text("恢复默认快捷键"), icon: "arrow.counterclockwise") {
                 switch coordinator.resetGlobal(slot) {
                 case .accepted: app.settingsToast.showSuccess(L10n.text("已恢复默认"))
@@ -284,6 +285,7 @@ struct LauncherSearchCommandRow: View {
     @FocusState private var localFocus: String?
     @State private var keywordError: String?
     @State private var resetRequest = 0
+    @Environment(\.isShortcutsSettingsPage) private var shortcutsPage
 
     private var displayTitle: String {
         L10n.text(titleKey ?? AppModel.searchCommands.first(where: { $0.0 == commandID })?.1 ?? commandID)
@@ -315,7 +317,6 @@ struct LauncherSearchCommandRow: View {
             initialValue: app.commandKeyword(commandID),
             width: SettingsMetrics.keywordInputWidth,
             onErrorChange: { keywordError = $0 },
-            showsReset: false,
             resetRequest: resetRequest,
             focus: focus ?? $localFocus,
             focusValue: commandID,
@@ -330,7 +331,7 @@ struct LauncherSearchCommandRow: View {
         let shortcut = CommandShortcut.launcher(app, commandID: commandID)
         let checkboxID = builtIn ? "command-enabled-" : "search-command-enabled-"
         VStack(alignment: .leading, spacing: 4) {
-            SettingsCommandRow(title: displayTitle, actions: menuItems(for: shortcut),
+            SettingsCommandRow(title: displayTitle, actions: shortcutsPage ? menuItems(for: shortcut) : [],
                                editing: (focus ?? $localFocus).wrappedValue == commandID) {
                 Group {
                     if builtIn {
@@ -346,9 +347,11 @@ struct LauncherSearchCommandRow: View {
             } controls: {
                 keywordField
                 shortcut.recorder(app)
-                Toggle(displayTitle, isOn: enabled)
-                    .toggleStyle(SettingsCheckboxStyle())
-                    .accessibilityIdentifier(commandID == "clipboard" ? "clipboard-launcher-command-enabled" : checkboxID + commandID)
+                if !shortcutsPage {
+                    Toggle(displayTitle, isOn: enabled)
+                        .toggleStyle(SettingsCheckboxStyle())
+                        .accessibilityIdentifier(commandID == "clipboard" ? "clipboard-launcher-command-enabled" : checkboxID + commandID)
+                }
             }
             if let keywordError {
                 Text(keywordError)
