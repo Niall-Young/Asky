@@ -2060,6 +2060,29 @@ enum SettingsRegression {
             precondition(host.fittingSize.width == (count == 0 ? 0 : SettingsMetrics.rowActionSize),
                          "Unexpected action width for \(count) enabled items: \(host.fittingSize)")
         }
+
+        // Only the action can paint in this row. Both types must be invisible at rest.
+        func render(_ items: [SettingsMoreMenuItem], editing: Bool) async throws -> Data {
+            let row = SettingsCommandRow(title: "Test", actions: items, editing: editing) {
+                Color.clear
+            } controls: {
+                Color.clear.frame(width: 8)
+            }
+            let view = NSHostingView(rootView: row.frame(width: 80, height: 40).background(Color.white))
+            window.contentView = view
+            try await Task.sleep(for: .milliseconds(50))
+            view.layoutSubtreeIfNeeded()
+            precondition(!window.isVisible && !NSApp.isActive)
+            let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            return bitmap.representation(using: .png, properties: [:])!
+        }
+        let empty = try await render([], editing: false)
+        for items in [[edit, clear], [edit, delete]] {
+            let idle = try await render(items, editing: false)
+            let editing = try await render(items, editing: true)
+            precondition(idle == empty && editing != empty, "Command row actions must follow row visibility")
+        }
     }
 
     private static func assertCommandRows() async throws {

@@ -153,7 +153,7 @@ brew install --cask niall-young/asky/asky
 | 图片缩放 | 底栏中央显示当前倍率。点击「−」缩小（`⌘-`）或「+」放大（`⌘+`）。在「更多」中选择「重置缩放」或按 `⌘0` 恢复到 100% |
 | 分类检索 / 文件夹浏览 | `app ` / `file ` / `ql ` / `sc ` · 主搜索默认由本地内存映射索引实时同步展示文件结果（可在「设置 › 文件搜索」关闭以切换为「搜索文件」二级入口，或手动重建索引）· 选中文件夹按 `Tab` |
 | 网页搜索 / 终端命令 | `go 关键词`、`gh 关键词` / `> pwd` |
-| 计算 / 单位换算 / 汇率 / 历史 | `math 12+1`、`unit 2 km to m`、`fx 10 USD`、`calc`。在「设置 › 计算与换算」中，每行可修改指令、绑定全局快捷键（默认留空）。未绑定快捷键时，点行内的逆时针圆形箭头即可恢复默认指令。绑定后，将指针移到该行，点「更多操作」可恢复默认指令或清除快捷键。 |
+| 计算 / 单位换算 / 汇率 / 历史 | `math 12+1`、`unit 2 km to m`、`fx 10 USD`、`calc`。在「设置 › 计算与换算」中，每行可修改指令、绑定全局快捷键（默认留空）。将指针移到该行。未绑定快捷键时，点逆时针圆形箭头恢复默认指令。绑定后，点「更多操作」可恢复默认指令或清除快捷键。 |
 | 屏幕取色插件 | `co` 后回车取色，`coh` 打开历史，或输入 `coh ff9317` 搜索。选中后回车复制，在「更多」中可按其他格式复制或删除记录 |
 | Google Chrome 插件 | `bm` 加空格搜索书签，`st` 加空格搜索已打开的标签页 |
 | 切屏 | `prev`、`next` 后回车 |
@@ -166,9 +166,9 @@ brew install --cask niall-young/asky/asky
 | 应用操作 | 选中应用后支持复制 Bundle ID（`⌃⌘C`）、显示包内容（`⌥⌘I`）、设置应用别名（`⇧⌘,`）与单应用全局快捷键（`⌥⌘,`）、运行态隐藏（`⌃⇧H`）/ 退出（`⌃⇧Q`）/ 强制退出（`⌃⌥⇧Q`）/ 重启应用（`⌘R`），以及在搜索中隐藏（`⌃⇧⌘D`，可在「设置 › 应用」恢复） |
 | 设置 | `⌘,`（窗口获焦时） |
 
-> 在应用 `app`、文件搜索 `file`、快速链接 `ql` 和快捷指令 `sc` 的设置页，点击指令词可直接编辑，点击「录制快捷键」可绑定全局快捷键（默认留空）。行尾的勾选框控制指令词是否启用。未绑定快捷键时，点行内的逆时针圆形箭头即可恢复默认指令。绑定后，将指针移到该行，点「更多操作」可恢复默认指令或清除快捷键。
+> 在应用 `app`、文件搜索 `file`、快速链接 `ql` 和快捷指令 `sc` 的设置页，点击指令词可直接编辑，点击「录制快捷键」可绑定全局快捷键（默认留空）。行尾的勾选框控制指令词是否启用。将指针移到该行。未绑定快捷键时，点逆时针圆形箭头恢复默认指令。绑定后，点「更多操作」可恢复默认指令或清除快捷键。
 >
-> 剪贴板历史 `cb`、文本片段 `sn` / `snc` / `snm`、窗口管理 `wm` / `sw`、系统动作 `sa` 和系统设置 `ss` 都可在各自设置页的同一行编辑指令词和全局快捷键。搜索应用菜单 `menu` 在「设置 › 启动器 › 搜索指令」中配置。每行只有一个可用操作时直接显示按钮，有多个时显示「更多操作」，没有时隐藏入口。指令词可单独重置。剪贴板历史和搜索窗口的快捷键可恢复默认，其他可选快捷键可清除。
+> 剪贴板历史 `cb`、文本片段 `sn` / `snc` / `snm`、窗口管理 `wm` / `sw`、系统动作 `sa` 和系统设置 `ss` 都可在各自设置页的同一行编辑指令词和全局快捷键。搜索应用菜单 `menu` 在「设置 › 启动器 › 搜索指令」中配置。悬停在指令行上时，只有一个可用操作就显示对应按钮，有多个就显示「更多操作」，没有则不显示。指令词可单独重置。剪贴板历史和搜索窗口的快捷键可恢复默认，其他可选快捷键可清除。
 
 > 在「设置 › 启动器」的「搜索指令」和「内置指令」中，每个指令词右侧都可以录制全局快捷键。默认输入 `ai` 进入提问模式，输入 `newchat` 打开新的 AI 对话。两者可以分别设置快捷键。「唤起启动器」只设置快捷键。
 
@@ -382,7 +382,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Image Zoom | The center of the preview bar shows the current zoom level. Click − (`⌘-`) to zoom out or + (`⌘+`) to zoom in. Choose More › Reset Zoom or press `⌘0` to return to 100%. |
 | Category Filters / Folder Browsing | `app ` / `file ` / `ql ` / `sc ` · Root search shows live memory-mapped local file results inline by default (toggle off for a **Search Files** entry row or rebuild the index in Settings › File Search) · `Tab` on a selected folder |
 | Web Search / Terminal Command | `go keyword`, `gh keyword` / `> pwd` |
-| Calculator / Units / Currency / History | Try `math 12+1`, `unit 2 km to m`, `fx 10 USD` or `calc`. In Settings › Calculations and Conversions, each row pairs a keyword with a global shortcut (unset by default). Click the counterclockwise arrow to restore the default keyword. Once a shortcut is set, hover over the row and open More Actions to reset the keyword or clear the shortcut. |
+| Calculator / Units / Currency / History | Try `math 12+1`, `unit 2 km to m`, `fx 10 USD` or `calc`. In Settings › Calculations and Conversions, each row pairs a keyword with a global shortcut (unset by default). Hover over the row to reveal the counterclockwise arrow. Click it to restore the default keyword. Once a shortcut is set, hover over the row and open More Actions to reset the keyword or clear the shortcut. |
 | Pick Screen Color plugin | Type `co` and press Return to pick a color. Use `coh` to browse history or `coh ff9317` to search. Press Return to copy the selection or use More to copy in another format or delete the entry. |
 | Google Chrome plugin | `bm` then Space for bookmarks, `st` then Space for open tabs |
 | Switch displays | `prev` or `next`, then `Return` |
@@ -395,9 +395,9 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | App Actions | On a selected app, copy Bundle ID (`⌃⌘C`), show package contents (`⌥⌘I`), set an app alias (`⇧⌘,`) or per-app global hotkey (`⌥⌘,`), hide (`⌃⇧H`), quit (`⌃⇧Q`), force quit (`⌃⌥⇧Q`), or restart (`⌘R`) running apps, or hide an app from search (`⌃⇧⌘D`, restorable in Settings › Apps). |
 | Settings | `⌘,` (when focused) |
 
-> In Apps `app`, File Search `file`, Quicklinks `ql`, and Shortcuts `sc`, click the keyword to edit it or click Record shortcut to assign a global shortcut (unset by default). The checkbox on the right enables or disables the keyword. Click the counterclockwise arrow to restore the default keyword. Once a shortcut is set, hover over the row and open More Actions to reset the keyword or clear the shortcut.
+> In Apps `app`, File Search `file`, Quicklinks `ql`, and Shortcuts `sc`, click the keyword to edit it or click Record shortcut to assign a global shortcut (unset by default). The checkbox on the right enables or disables the keyword. Hover over the row to reveal the counterclockwise arrow. Click it to restore the default keyword. Once a shortcut is set, hover over the row and open More Actions to reset the keyword or clear the shortcut.
 >
-> Edit the keyword and global shortcut in the same row on the settings page for Clipboard History `cb`, Snippets `sn` / `snc` / `snm`, Window Management `wm` / `sw`, System Actions `sa`, or System Settings `ss`. Configure Search App Menus `menu` in Settings › Launcher › Search Commands. Rows show a button for one available action, More Actions for several, and no button for none. You can reset the keyword independently, restore the default shortcut for Clipboard History or Search Windows, or clear an optional shortcut.
+> Edit the keyword and global shortcut in the same row on the settings page for Clipboard History `cb`, Snippets `sn` / `snc` / `snm`, Window Management `wm` / `sw`, System Actions `sa`, or System Settings `ss`. Configure Search App Menus `menu` in Settings › Launcher › Search Commands. Hover over a command row to reveal a single action or More Actions. Rows with no available actions show no button. You can reset the keyword independently, restore the default shortcut for Clipboard History or Search Windows, or clear an optional shortcut.
 
 > In Settings › Launcher, both Search Commands and Built-in Commands let you record a global shortcut beside each keyword. By default, `ai` opens Ask AI and `newchat` starts a new AI chat. You can assign each its own shortcut. Open Launcher takes only a shortcut.
 

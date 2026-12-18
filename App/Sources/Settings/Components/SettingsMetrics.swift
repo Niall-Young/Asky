@@ -47,7 +47,7 @@ enum SettingsMetrics {
 
 // MARK: - Unified Row & Label Primitives
 
-/// Commands keep the menu slot when idle so hovering never shifts the input columns.
+/// Reserve the action slot while hidden so hovering never shifts the input columns.
 /// Only single-line callers opt into compact spacing. Rows with a preview use the full card insets.
 struct SettingsCommandRow<Label: View, Controls: View>: View {
     let title: String
@@ -56,6 +56,7 @@ struct SettingsCommandRow<Label: View, Controls: View>: View {
     @ViewBuilder var label: Label
     @ViewBuilder var controls: Controls
     @State private var hovered = false
+    @FocusState private var actionFocused: Bool
 
     var body: some View {
         HStack(spacing: 8) {
@@ -63,7 +64,9 @@ struct SettingsCommandRow<Label: View, Controls: View>: View {
                 label
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            SettingsRowActions(items: actions, rowTitle: title, showMenuTrigger: hovered || editing)
+            SettingsRowActions(items: actions, rowTitle: title)
+                .focused($actionFocused)
+                .opacity(hovered || editing || actionFocused ? 1 : 0)
             controls
         }
         .environment(\.settingsInputStyle, .solid)

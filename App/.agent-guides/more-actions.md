@@ -6,7 +6,7 @@ Use `SearchableActionsMenu` only in the Launcher, including its secondary pages,
 
 Keep Settings and AI chat “更多操作” menus compact and free of search fields. Fit Settings menus to their actions and use `AgentMenuLayout` for chat bubbles. In the shared preview window, enable action search only for previews opened from the Launcher.
 
-Use `SettingsRowActions` throughout Settings. Count only enabled actions, ignoring dividers. Show no control for zero actions, a direct icon button for one, and “更多操作” for two or more. Rows that need no row action (快捷指令, 系统设置, Asky 设置) pass no actions at all.
+Use `SettingsRowActions` throughout Settings. Count only enabled actions, ignoring dividers. Show no control for zero actions, a direct icon button for one, and “更多操作” for two or more. In command rows, reveal either control only on row hover, while editing, or when the control has keyboard focus. Reserve its space while hidden. Rows that need no row action (快捷指令, 系统设置, Asky 设置) pass no actions at all.
 
 Use `LauncherActionLabel` with its default text and shortcut for form buttons (including Cancel), right-side direct actions and the collapsed “更多” trigger. Reserve `.leading(...)` for left-side actions such as Open, Reveal in Finder and Full Screen.
 

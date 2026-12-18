@@ -166,8 +166,6 @@ private struct SettingsMoreMenuAnchorReader: NSViewRepresentable {
 struct SettingsRowActions: View {
     let items: [SettingsMoreMenuItem]
     var rowTitle: String? = nil
-    var showMenuTrigger = true
-    @FocusState private var menuFocused: Bool
 
     var body: some View {
         let available = items.filter { item in
@@ -179,10 +177,8 @@ struct SettingsRowActions: View {
         } else if available.count > 1 {
             let more = L10n.text("更多操作")
             SettingsMoreMenu(items: items)
-                .focused($menuFocused)
                 .accessibilityLabel(rowTitle.map { more + " " + $0 } ?? more)
                 .help(more)
-                .opacity(showMenuTrigger || menuFocused ? 1 : 0)
         }
     }
 }
