@@ -47,6 +47,11 @@ private final class ComposerLineLayoutDelegate: NSObject, NSLayoutManagerDelegat
 }
 
 private final class ComposerScrollView: NSScrollView {
+    override func flashScrollers() {
+        super.flashScrollers()
+        flashAskyScrollIndicator()
+    }
+
     override func setFrameOrigin(_ newOrigin: NSPoint) {
         let changed = frame.origin != newOrigin
         super.setFrameOrigin(newOrigin)
@@ -1151,6 +1156,7 @@ struct ComposerTextEditor: NSViewRepresentable {
         scroll.hasVerticalScroller = false
         scroll.hasHorizontalScroller = false
         scroll.documentView = editor
+        scroll.installAskyScrollIndicator(axes: .vertical)
         context.coordinator.editor = editor
         capabilityEditor?.editor = editor
         if resetRevision == 0, !capabilityTags.isEmpty { editor.resetDraft(tags: capabilityTags) }
@@ -1235,6 +1241,7 @@ struct ComposerTextEditor: NSViewRepresentable {
         var lastMarkedText = false
         var lastSingleLineWidth: CGFloat = -1
         var lastHasNewline = false
+        var lastNeedsScroll = false
         var pendingResign = false
         var appliedInsertionIDs: Set<UUID> = []
 
@@ -1308,18 +1315,12 @@ struct ComposerTextEditor: NSViewRepresentable {
             guard let editor, let scroll = editor.enclosingScrollView else { return }
             syncLayoutMetrics(for: editor, in: scroll)
             if parent.isCompact {
-                if scroll.hasVerticalScroller {
-                    scroll.hasVerticalScroller = false
-                    scroll.tile()
-                }
+                lastNeedsScroll = false
                 editor.pinScrollToTop()
                 return
             }
             if parent.isSingleLine {
-                if scroll.hasVerticalScroller {
-                    scroll.hasVerticalScroller = false
-                    scroll.tile()
-                }
+                lastNeedsScroll = false
                 if !editor.hasMarkedText() { editor.pinScrollToTop() }
                 if abs(parent.height - ComposerTextView.minEditorHeight) > 1 {
                     DispatchQueue.main.async { [weak self] in
@@ -1330,23 +1331,22 @@ struct ComposerTextEditor: NSViewRepresentable {
             }
             let natural = editor.naturalContentHeight()
             let needsScroll = natural > ComposerTextView.maxEditorHeight
-            let scrollerChanged = scroll.hasVerticalScroller != needsScroll
-            if scrollerChanged {
-                scroll.hasVerticalScroller = needsScroll
-                scroll.tile()
+            let scrollableChanged = lastNeedsScroll != needsScroll
+            lastNeedsScroll = needsScroll
+            if scrollableChanged {
                 if let width = parent.expandedWidth {
                     editor.layoutForExpandedWidth(width, in: scroll)
                 }
             }
             if needsScroll {
-                if editor.frame.height < natural {
+                let grew = editor.frame.height < natural
+                if grew {
                     editor.setFrameSize(NSSize(width: editor.frame.width, height: natural))
                 }
                 scroll.reflectScrolledClipView(scroll.contentView)
-                if scrollerChanged {
+                if scrollableChanged {
                     DispatchQueue.main.async { [weak scroll, weak editor] in
                         guard let scroll else { return }
-                        scroll.tile()
                         scroll.reflectScrolledClipView(scroll.contentView)
                         if let editor {
                             editor.scrollRangeToVisible(editor.selectedRange())
@@ -1356,8 +1356,9 @@ struct ComposerTextEditor: NSViewRepresentable {
                         }
                         scroll.flashScrollers()
                     }
-                } else if editor.hasMarkedText() {
+                } else if editor.hasMarkedText() || grew {
                     editor.scrollRangeToVisible(editor.selectedRange())
+                    scroll.flashAskyScrollIndicator()
                 }
             } else {
                 editor.pinScrollToTop()

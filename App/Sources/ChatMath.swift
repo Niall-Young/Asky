@@ -312,7 +312,7 @@ struct ChatMathBlock: View {
     var body: some View {
         let color = NSColor(foreground.color(for: colorScheme))
         if scrollable {
-            ScrollView(.horizontal) {
+            AskyScrollView(.horizontal) {
                 mathContent(color: color)
             }
         } else {

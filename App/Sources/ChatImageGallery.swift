@@ -24,7 +24,7 @@ struct ChatImageGallery: View {
     private var scrollingGallery: some View {
         GeometryReader { viewport in
             ScrollViewReader { proxy in
-                ScrollView(.horizontal) {
+                AskyScrollView(.horizontal) {
                     HStack(spacing: spacing) {
                         ForEach(Array(images.enumerated()), id: \.offset) { index, photo in
                             ChatImageTile(photo: photo).frame(width: tileSize, height: tileSize).id(index)
@@ -37,7 +37,6 @@ struct ChatImageGallery: View {
                         }
                     }
                 }
-                .scrollIndicators(.hidden)
                 .onPreferenceChange(ChatGalleryOffsetKey.self) {
                     if SurfaceCompatibility.useMacOS14Compatibility { contentOffset = $0 }
                 }

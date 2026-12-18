@@ -253,7 +253,7 @@ struct AgentAvatarPicker: View {
 
     private var gallery: some View {
         ScrollViewReader { proxy in
-            ScrollView {
+            AskyScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 4),
                           spacing: Self.rowSpacing) {
                     ForEach(Self.lineup) { preset in

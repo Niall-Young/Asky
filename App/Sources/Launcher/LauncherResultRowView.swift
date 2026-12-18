@@ -597,13 +597,12 @@ struct SnippetPreviewCard: View {
             Text(L10n.text("片段预览", table: .launcher, comment: "Snippet preview header"))
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(ThemeColor.kTextSubtlest)
-            ScrollView {
+            AskyScrollView {
                 Text(text.isEmpty ? " " : text)
                     .font(.system(size: 12.5))
                     .foregroundStyle(ThemeColor.kText)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .scrollIndicators(.hidden)
         }
         .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
         .padding(.vertical, 8)

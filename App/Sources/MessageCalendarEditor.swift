@@ -322,7 +322,7 @@ struct MessageCalendarEditorView: View {
                 .offset(y: revealed ? 0 : 6)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: revealed)
 
-            ScrollView {
+            AskyScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     CalendarFormField(title: NSLocalizedString("日程标题", comment: ""), required: true, error: titleError) {
                         SettingsInputField(NSLocalizedString("日程标题", comment: ""), text: $model.title)
@@ -397,7 +397,6 @@ struct MessageCalendarEditorView: View {
                 .padding(.top, 4)
                 .padding(.bottom, 12)
             }
-            .scrollIndicators(.hidden)
             .opacity(revealed ? 1 : 0)
             .offset(y: revealed ? 0 : 10)
             .animation(

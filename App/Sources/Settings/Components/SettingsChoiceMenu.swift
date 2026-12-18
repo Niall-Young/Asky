@@ -747,13 +747,12 @@ struct SettingsChoiceMenuContent: View {
             .accessibilityIdentifier("settings-choice-menu")
         } else if placement.isScrollable {
             ScrollViewReader { proxy in
-                ScrollView {
+                AskyScrollView(.vertical) {
                     LazyVStack(alignment: .leading, spacing: SettingsChoiceLayout.rowSpacing) {
                         optionRows(model.options)
                     }
                     .padding(SettingsChoiceLayout.menuPadding)
                 }
-                .scrollIndicators(.hidden)
                 .actionArrowCursor()
                 .frame(width: placement.menuRect.width, height: placement.menuRect.height)
                 .onAppear {
@@ -808,7 +807,6 @@ struct SettingsChoiceMenuContent: View {
                     .padding(.top, 4)
                     .padding(.bottom, SettingsChoiceLayout.menuPadding)
                 }
-                .scrollIndicators(.hidden)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onAppear {
                     if model.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,

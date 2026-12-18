@@ -233,7 +233,6 @@ struct LauncherTypeMenuOverlay<Option: LauncherTypeOption>: View {
                     }
                     .padding(SettingsChoiceLayout.dividerInset)
                 }
-                .scrollIndicators(.never)
                 .frame(height: listHeight)
                 .onChange(of: menu.highlighted, initial: true) { _, option in
                     guard let option else { return }

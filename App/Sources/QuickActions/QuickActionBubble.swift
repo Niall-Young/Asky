@@ -97,7 +97,7 @@ struct QuickActionBubble: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             text.lineLimit(9).fixedSize(horizontal: false, vertical: true).hidden()
                 .overlay {
-                    ScrollView {
+                    AskyScrollView {
                         text.textSelection(.enabled)
                     }
                     .scrollBounceBehavior(.basedOnSize)

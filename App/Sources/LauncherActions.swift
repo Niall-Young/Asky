@@ -629,8 +629,6 @@ struct SearchableActionsMenu<Rows: View>: View {
                 } else {
                     ScrollViewReader { proxy in
                         SearchResultsScrollView(bottomFade: 14) { rows() }
-                            // .hidden still reserves a gutter with “Always show scroll bars”.
-                            .scrollIndicators(.never)
                             .focusable(false)
                             .onChange(of: selection) { _, selected in
                                 guard let selected else { return }

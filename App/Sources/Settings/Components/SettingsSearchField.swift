@@ -132,7 +132,11 @@ struct SettingsPageSearch: View {
             }
         }
         .onChange(of: !focused && !hasFilter) { _, idle in
-            if idle && expanded { collapse() }
+            // A Settings dialog covers the page and returns focus to this field when it closes.
+            let dialogPresented = owner.view?.window?.contentView?.subviews.contains {
+                $0 is SettingsDialogOverlay
+            } == true
+            if idle && expanded && !dialogPresented { collapse() }
         }
     }
 
@@ -193,6 +197,8 @@ struct SearchResultsScrollView<Content: View>: View {
     var bottomFade: CGFloat = 0
     @ViewBuilder var content: () -> Content
     @State private var fades = EdgeInsets()
+    @State private var contentFrame: CGRect = .zero
+    @State private var indicatorTarget = ScrollIndicatorTarget()
 
     var body: some View {
         let topLimit = topFade
@@ -206,7 +212,12 @@ struct SearchResultsScrollView<Content: View>: View {
                         bottom: min(bottomLimit, max(0, content.size.height - viewport.maxY)), trailing: 0
                     )
                 } action: { fades = $0 }
+                .onGeometryChange(for: CGRect.self) { content in
+                    content.frame(in: .scrollView)
+                } action: { contentFrame = $0 }
+                .background(ScrollIndicatorProbe(target: indicatorTarget))
         }
+        .scrollIndicators(.never)
         .mask {
             VStack(spacing: 0) {
                 LinearGradient(colors: [.clear, .black.opacity(0.2), .black.opacity(0.8), .black],
@@ -221,6 +232,18 @@ struct SearchResultsScrollView<Content: View>: View {
                 ], startPoint: .top, endPoint: .bottom)
                 .frame(height: fades.bottom)
             }
+        }
+        .overlay {
+            GeometryReader { viewport in
+                let size = viewport.size
+                let total = contentFrame.height
+                if ScrollIndicatorStyle.isScrollable(viewport: size.height, total: total) {
+                    FadingScrollIndicator(offset: -contentFrame.minY, viewport: size.height,
+                                          total: total, axis: .vertical, target: indicatorTarget)
+                        .frame(width: size.width, height: size.height)
+                }
+            }
+            .accessibilityHidden(true)
         }
         // Cover the entire viewport, including empty space above underlying text fields.
         .actionArrowCursor()

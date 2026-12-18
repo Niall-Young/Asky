@@ -461,6 +461,7 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
     @ViewBuilder var content: Content
 
     @State private var bottomState = TranscriptBottomState()
+    @State private var indicatorTarget = ScrollIndicatorTarget()
     @State private var bottomTask: Task<Void, Never>?
     @State private var submissionTask: Task<Void, Never>?
     @State private var replyTask: Task<Void, Never>?
@@ -509,6 +510,7 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
                                        onNearBottom: onNearBottom)
                 }
             }
+            .background(ScrollIndicatorProbe(target: indicatorTarget))
             .anchorPreference(key: TranscriptBoundsKey.self, value: .bounds) { $0 }
         }
         .coordinateSpace(name: "transcriptScroll")
@@ -522,12 +524,14 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
                     let covered = AgentLayout.headerHeight + bottom
                     let height = geometry.size.height - covered
                     if height > 0, frame.height > geometry.size.height + 1 {
-                        FadingScrollIndicator(offset: -frame.minY, viewport: height, total: frame.height - covered)
+                        FadingScrollIndicator(offset: -frame.minY, viewport: height,
+                                              total: frame.height - covered,
+                                              axis: .vertical, target: indicatorTarget)
+                            .frame(width: geometry.size.width, height: height)
                             .offset(y: AgentLayout.headerHeight)
                     }
                 }
             }
-            .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
         .onDisappear { cancelAlignmentTasks(); viewport.followsLatestContent = false; viewport.cancelReadingAnchor(); scrollActivity.reset(); composerCompact.expand() }

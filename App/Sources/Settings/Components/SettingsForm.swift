@@ -28,7 +28,8 @@ extension View {
         anchorPreference(key: SettingsScrollBounds.self, value: .bounds) { $0 }
     }
 
-    func settingsScrollIndicator(topInset: CGFloat = 0) -> some View {
+    func settingsScrollIndicator(topInset: CGFloat = 0,
+                                 target: ScrollIndicatorTarget) -> some View {
         scrollIndicators(.never)
             .overlayPreferenceValue(SettingsScrollBounds.self) { anchor in
                 GeometryReader { geometry in
@@ -36,12 +37,14 @@ extension View {
                         let frame = geometry[anchor]
                         let height = geometry.size.height - topInset
                         if height > 0, frame.height > geometry.size.height + 0.5 {
-                            FadingScrollIndicator(offset: -frame.minY, viewport: height, total: frame.height - topInset)
+                            FadingScrollIndicator(offset: -frame.minY, viewport: height,
+                                                  total: frame.height - topInset,
+                                                  axis: .vertical, target: target)
+                                .frame(width: geometry.size.width, height: height)
                                 .offset(y: topInset)
                         }
                     }
                 }
-                .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
             // An embedded list must not supply the outer page's scroll bounds.
@@ -52,12 +55,15 @@ extension View {
 struct SettingsScrollView<Content: View>: View {
     var topInset: CGFloat = 0
     @ViewBuilder var content: () -> Content
+    @State private var indicatorTarget = ScrollIndicatorTarget()
 
     var body: some View {
         ScrollView {
-            content().settingsScrollContent()
+            content()
+                .settingsScrollContent()
+                .background(ScrollIndicatorProbe(target: indicatorTarget))
         }
-        .settingsScrollIndicator(topInset: topInset)
+        .settingsScrollIndicator(topInset: topInset, target: indicatorTarget)
     }
 }
 

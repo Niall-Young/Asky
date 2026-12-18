@@ -1201,8 +1201,10 @@ private struct PreviewPlainText: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = PreviewCursorGuardedTextView.scrollableTextView()
         scroll.drawsBackground = false
-        scroll.hasHorizontalScroller = true
+        scroll.hasVerticalScroller = false
+        scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
+        scroll.installAskyScrollIndicator(axes: [.vertical, .horizontal])
         let view = scroll.documentView as! NSTextView
         view.drawsBackground = false
         view.isEditable = false
@@ -1274,7 +1276,7 @@ private struct PreviewMarkdown: View {
 
     var body: some View {
         // Same Markdown styling as AI chat replies; the directory scopes relative images.
-        ScrollView {
+        AskyScrollView {
             ChatMarkdownView(text: text, fileDirectory: directory)
                 .environment(\.chatMarkdownSurface, .glass)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1326,8 +1328,10 @@ private struct PreviewWrappedText: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = PreviewCursorGuardedTextView.scrollableTextView()
         scroll.drawsBackground = false
+        scroll.hasVerticalScroller = false
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
+        scroll.installAskyScrollIndicator(axes: .vertical)
         let view = scroll.documentView as! NSTextView
         view.drawsBackground = false
         view.isEditable = false
@@ -1586,8 +1590,10 @@ private struct PreviewRichDocument: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = PreviewCursorGuardedTextView.scrollableTextView()
         scroll.drawsBackground = false
+        scroll.hasVerticalScroller = false
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
+        scroll.installAskyScrollIndicator(axes: .vertical)
         let view = scroll.documentView as! NSTextView
         view.drawsBackground = false
         view.isEditable = false

@@ -525,7 +525,7 @@ struct ComposerCapabilityMentionMenu: View {
         let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius, style: .continuous)
 
         ScrollViewReader { proxy in
-            ScrollView(.vertical) {
+            AskyScrollView(.vertical) {
                 VStack(spacing: Layout.rowSpacing) {
                     ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
                         Button {
@@ -557,7 +557,6 @@ struct ComposerCapabilityMentionMenu: View {
                     }
                 }
             }
-            .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
             .onChange(of: selectedIndex) { _, index in
                 if options.indices.contains(index) { proxy.scrollTo(options[index].id) }

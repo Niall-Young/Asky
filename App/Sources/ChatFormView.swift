@@ -1557,6 +1557,7 @@ private struct ChatFormTimeScrollList: NSViewRepresentable {
             scrollView.horizontalScrollElasticity = .none
             scrollView.documentView = documentView
             scrollView.contentView.postsBoundsChangedNotifications = true
+            scrollView.installAskyScrollIndicator(axes: .vertical)
             addSubview(scrollView)
 
             maskLayer.colors = [

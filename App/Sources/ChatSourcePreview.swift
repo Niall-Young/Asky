@@ -542,7 +542,7 @@ final class ChatSourcePopover {
         let maxHeight = min(460, available - 32)
         let size = NSSize(width: ChatSourcePreview.width, height: min(measured.height, maxHeight))
         isScrollable = measured.height > maxHeight + 1
-        let view = ScrollView { rows }.frame(width: size.width, height: size.height)
+        let view = AskyScrollView { rows }.frame(width: size.width, height: size.height)
             .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: ChatSourcePreview.cornerRadius))
         if let host {
             // Preserve ScrollView identity and its offset as individual source metadata arrives.

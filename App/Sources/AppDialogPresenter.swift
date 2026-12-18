@@ -72,7 +72,7 @@ struct AppDialogCard: View {
             if !trimmedMessage.isEmpty {
                 Group {
                     if needsScrollableMessage {
-                        ScrollView {
+                        AskyScrollView {
                             messageText
                         }
                         .frame(maxHeight: AppDialogLayout.maxBodyHeight)

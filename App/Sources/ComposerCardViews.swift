@@ -845,10 +845,9 @@ struct ComposerQuoteBanner: View {
         let bannerHeight = ComposerCardMetrics.quoteBannerHeight(count: quotes.count)
         let needsScroll = quotes.count > 2
         let quoteIDs = quotes.map(\.id)
-        ScrollView(.vertical) {
+        AskyScrollView(.vertical) {
             rows
         }
-        .scrollIndicators(.hidden)
         .scrollDisabled(!needsScroll)
         .frame(height: bannerHeight, alignment: .top)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -974,7 +973,7 @@ struct ComposerMediaTray: View {
     }
 
     var body: some View {
-        ScrollView(.horizontal) {
+        AskyScrollView(.horizontal) {
             HStack(spacing: 8) {
                 ForEach(items) { item in
                     switch item {
@@ -1001,7 +1000,6 @@ struct ComposerMediaTray: View {
                 }
             }
         }
-        .scrollIndicators(.hidden)
         .frame(height: ComposerCardMetrics.mediaCardHeight)
     }
 }
@@ -1298,7 +1296,7 @@ private struct PastedTextPreviewPopover: View {
                 .buttonStyle(SolidActionButtonStyle(radius: 6, horizontalPadding: 8, minHeight: 24))
             }
             .font(.system(size: 12))
-            ScrollView {
+            AskyScrollView {
                 Text(snippet.text)
                     .font(.system(size: 13))
                     .foregroundStyle(ThemeColor.kText.color(for: colorScheme))
@@ -1478,7 +1476,7 @@ struct SentQuoteBubbleCard: View {
                 Text(NSLocalizedString("引用内容", comment: ""))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(ThemeColor.kTextSubtle)
-                ScrollView {
+                AskyScrollView {
                     Text(quote.text)
                         .font(.system(size: 13))
                         .foregroundStyle(ThemeColor.kText)

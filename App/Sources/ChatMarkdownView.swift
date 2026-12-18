@@ -815,6 +815,8 @@ private struct ChatMarkdownTable<Content: View>: View {
     var nonInteractive = false
     @ViewBuilder let content: () -> Content
     @State private var fadeState = ChatTableScrollFadeState()
+    @State private var contentFrame: CGRect = .zero
+    @State private var indicatorTarget = ScrollIndicatorTarget()
 
     var body: some View {
         if nonInteractive {
@@ -839,14 +841,31 @@ private struct ChatMarkdownTable<Content: View>: View {
                     .fixedSize(horizontal: true, vertical: true)
                 ScrollView(.horizontal) {
                     content()
+                        .onGeometryChange(for: CGRect.self) { content in
+                            content.frame(in: .scrollView)
+                        } action: { contentFrame = $0 }
                         .background {
                             ChatTableScrollObserver { updated in
                                 fadeState.update(updated)
                             }
                         }
+                        .background(ScrollIndicatorProbe(target: indicatorTarget))
                 }
+                .scrollIndicators(.never)
                 .mask {
                     ChatTableScrollFadeMask(state: fadeState)
+                }
+                .overlay {
+                    GeometryReader { viewport in
+                        let size = viewport.size
+                        let total = contentFrame.width
+                        if ScrollIndicatorStyle.isScrollable(viewport: size.width, total: total) {
+                            FadingScrollIndicator(offset: -contentFrame.minX, viewport: size.width,
+                                                  total: total, axis: .horizontal, target: indicatorTarget)
+                                .frame(width: size.width, height: size.height)
+                        }
+                    }
+                    .accessibilityHidden(true)
                 }
             }
         }

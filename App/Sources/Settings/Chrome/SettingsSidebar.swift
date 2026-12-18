@@ -13,6 +13,7 @@ struct SettingsSidebar: View {
 
     @State private var plugins: [InstalledPlugin] = []
     @State private var hoveredTab: String?
+    @State private var indicatorTarget = ScrollIndicatorTarget()
     @FocusState private var searchFocused: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -47,10 +48,11 @@ struct SettingsSidebar: View {
                     .padding(.horizontal, 10)
                     .padding(.top, Self.headerInset)
                     .padding(.bottom, 14)
+                    .background(ScrollIndicatorProbe(target: indicatorTarget))
                     .settingsScrollContent()
                 }
                 .mask { headerFade }
-                .settingsScrollIndicator(topInset: Self.headerInset)
+                .settingsScrollIndicator(topInset: Self.headerInset, target: indicatorTarget)
                 .id(isSearching)
             }
         }

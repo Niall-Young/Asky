@@ -213,7 +213,6 @@ struct ModelPickerOverlay: View {
                 .padding(.top, 4)
                 .padding(.bottom, SettingsChoiceLayout.menuPadding)
             }
-            .scrollIndicators(.hidden)
             .onChange(of: menu.highlighted) { _, name in
                 if let name { reader.scrollTo(name) }
             }

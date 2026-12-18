@@ -12,6 +12,7 @@ struct LauncherScrollView<Content: View>: View {
     var continuousText = false
     @ViewBuilder let content: Content
     @State private var contentFrame: CGRect = .zero
+    @State private var indicatorTarget = ScrollIndicatorTarget()
 
     private var travel: CGFloat {
         min(LauncherLayout.rowHeight, max(0, -contentFrame.minY))
@@ -25,6 +26,7 @@ struct LauncherScrollView<Content: View>: View {
                 .overlay(alignment: .top) {
                     if let origin { Color.clear.frame(height: 0).id(origin) }
                 }
+                .background(ScrollIndicatorProbe(target: indicatorTarget))
                 .onGeometryChange(for: CGRect.self) { geometry in
                     geometry.frame(in: .scrollView)
                 } action: { contentFrame = $0 }
@@ -69,11 +71,12 @@ struct LauncherScrollView<Content: View>: View {
                 let height = viewport.size.height
                 let total = contentFrame.height - overlap - footerHeight
                 if height > 0, total > height {
-                    FadingScrollIndicator(offset: -contentFrame.minY, viewport: height, total: total)
+                    FadingScrollIndicator(offset: -contentFrame.minY, viewport: height, total: total,
+                                          axis: .vertical, target: indicatorTarget)
+                        .frame(width: viewport.size.width, height: height)
                 }
             }
             .padding(.bottom, footerHeight)
-            .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
     }
