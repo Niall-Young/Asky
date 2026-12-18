@@ -4,14 +4,17 @@ export type CommandIcon = { icon?: PluginIcon; iconColor?: PluginIconColor };
 
 export type Values = Record<string, string>;
 export type Context = {
-  command: string; background: boolean; recordID?: string; query: string; settings: Record<string, string | boolean>;
+  command: string; background: boolean; recordID?: string; query: string; settings: Record<string, string | boolean | undefined>;
   locale: string; selection: number; values: Values;
 };
-type ActionProps = {
-  title: string; shortcut?: string; cursor?: number; confirm?: string;
-  type?: "copy" | "open" | "paste" | "clipboard.read" | "selection.read" | "clipboard.history" | "application.read"; offset?: number; value?: string;
-  onAction?: (values: Values) => void;
-};
+type HistoryOffset = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20;
+type Callback = (values: Values) => void;
+export type ActionProps = { title: string; shortcut?: string; confirm?: string } & (
+  | { type: "copy" | "open"; value: string; onAction?: never; offset?: never; cursor?: never }
+  | { type: "paste"; value: string; onAction?: never; offset?: never; cursor?: number }
+  | { type?: "callback" | "clipboard.read" | "selection.read" | "application.read"; onAction: Callback; value?: never; offset?: never; cursor?: never }
+  | { type: "clipboard.history"; offset: HistoryOffset; onAction: Callback; value?: never; cursor?: never }
+);
 export type Metadata = { label: string; value: string; keycap?: boolean };
 type ItemProps = { icon?: PluginIcon; metadata?: Metadata[]; id: string; title: string; subtitle?: string; section?: string; detail?: string };
 type FieldProps = {
@@ -120,7 +123,7 @@ export function runtime(root: Page) {
     if (event.type === "back") Navigation.pop();
     if (event.type === "action") {
       inAction = true;
-      try { callbacks[Number(event.value)](event.values); }
+      try { callbacks[Number(event.value)]({ ...current().values, ...event.capability }); }
       finally { inAction = false; }
     }
     const frame = current();

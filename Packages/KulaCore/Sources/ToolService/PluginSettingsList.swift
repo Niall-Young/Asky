@@ -8,13 +8,8 @@ extension PluginSettingsList {
         return fields.allSatisfy { field in
             let required = field.required == true && (field.visibleWhen.map { values[$0]?.boolValue == true } ?? true)
             guard let value = values[field.key] else { return !required }
-            switch field.type {
-            case "boolean": return value.boolValue != nil
-            case "enum": return field.options?.contains(value.stringValue ?? "") == true
-            default:
-                guard let text = value.stringValue else { return false }
-                return !required || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            }
+            guard field.isValid(value) else { return false }
+            return !required || value.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != true
         }
     }
 }

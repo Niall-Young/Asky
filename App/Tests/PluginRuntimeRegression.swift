@@ -9,7 +9,7 @@ struct PluginRuntimeRegression {
         return connection
     }
 
-    static func request(_ client: NSXPCConnection, _ source: Data?, _ event: [String: Any]) throws -> [String: Any]? {
+    static func envelope(_ client: NSXPCConnection, _ source: Data?, _ event: [String: Any]) throws -> [String: String] {
         let semaphore = DispatchSemaphore(value: 0)
         var response: Data?
         let proxy = client.remoteObjectProxyWithErrorHandler { error in print("Runtime:", error); semaphore.signal() } as! PluginRuntimeProtocol
@@ -18,8 +18,17 @@ struct PluginRuntimeRegression {
             semaphore.signal()
         }
         guard semaphore.wait(timeout: .now() + 16) == .success else { throw CocoaError(.xpcConnectionInterrupted) }
-        guard let response else { return nil }
-        return try JSONSerialization.jsonObject(with: response) as? [String: Any]
+        guard let response else { throw CocoaError(.xpcConnectionInterrupted) }
+        return try JSONDecoder().decode([String: String].self, from: response)
+    }
+
+    static func request(_ client: NSXPCConnection, _ source: Data?, _ event: [String: Any]) throws -> [String: Any]? {
+        let result = try envelope(client, source, event)
+        guard result["status"] == "ok", let page = result["page"] else {
+            print(result)
+            throw CocoaError(.executableLoad)
+        }
+        return try JSONSerialization.jsonObject(with: Data(page.utf8)) as? [String: Any]
     }
 
     static func main() {
@@ -44,13 +53,24 @@ struct PluginRuntimeRegression {
               let rows = saved["items"] as? [[String: Any]], rows.first?["title"] as? String == "Example" else {
             throw CocoaError(.coderReadCorrupt)
         }
-        client.invalidate()
-        print("Saved entry. Running watchdog")
+        let errors = connection()
+        let script = Data(#"let first = true; function askyRender(){ if(first){first=false; throw Error('once')} return '{"type":"detail"}' }"#.utf8)
+        guard try envelope(errors, nil, initial)["status"] == "notLoaded",
+              try envelope(errors, Data(count: 2_097_153), initial)["status"] == "tooLarge",
+              try envelope(errors, script, initial)["message"]?.contains("once") == true,
+              try request(errors, nil, initial)?["type"] as? String == "detail" else {
+            throw CocoaError(.executableLoad)
+        }
+        errors.invalidate()
+        print("Saved entry and recovered from JS exception. Running watchdog")
         let loop = connection()
-        guard try request(loop, Data("function askyRender(){while(true){}}".utf8), initial) == nil else {
+        guard try envelope(loop, Data("function askyRender(){while(true){}}".utf8), initial)["message"] == "Execution timed out",
+              let same = try request(client, nil, initial)?["items"] as? [[String: Any]],
+              same.first?["title"] as? String == "Example" else {
             throw CocoaError(.executableLoad)
         }
         loop.invalidate()
+        client.invalidate()
         print("Reconnecting")
         let recovered = connection()
         guard try request(recovered, program, initial)?["type"] as? String == "list" else { throw CocoaError(.executableLoad) }
