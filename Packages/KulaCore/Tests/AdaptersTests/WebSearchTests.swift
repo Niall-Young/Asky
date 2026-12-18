@@ -148,8 +148,10 @@ import ToolService
             do { _ = try await WebSearchTool(call: never).execute(args); Issue.record("Invalid arguments accepted") }
             catch let error as ToolError { #expect(error.code == .invalidArguments) }
         }
-        for url in ["file:///etc/passwd", "https://user:pass@example.com", "http://127.0.0.1", "http://localhost", "http://host.local", "http://[::1]"] {
-            #expect(FreeWebMCP.publicURL(url) == nil)
+        for url in ["file:///etc/passwd", "https://user:pass@example.com", "http://127.0.0.1", "http://localhost", "http://host.local", "http://[::1]",
+                    "http://0x7f.0.0.1/", "http://0x7f.0.0.0x1/", "http://0177.0.0.1/", "http://2130706433/",
+                    "https://example.123/", "https://example.3com./"] {
+            #expect(PublicFetchPolicy.publicURL(url) == nil)
             do { _ = try await WebReadPageTool(call: never).execute(["url": .string(url)]); Issue.record("Unsafe URL accepted") }
             catch let error as ToolError { #expect(error.code == .invalidArguments) }
         }

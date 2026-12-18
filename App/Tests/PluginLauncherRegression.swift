@@ -16,7 +16,7 @@ private enum PluginLauncherRegression {
         throw NSError(domain: "PluginLauncher", code: 2, userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for plugin state at line \(line)"])
     }
     static func main() {
-        NSApplication.shared.setActivationPolicy(.accessory)
+        NSApplication.shared.setActivationPolicy(CommandLine.arguments.contains("--offscreen") ? .prohibited : .accessory)
         // This regression drives the model; discard physical events from concurrent UI regressions.
         let eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged,
             .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp, .mouseMoved]) { _ in nil }
@@ -175,14 +175,22 @@ private enum PluginLauncherRegression {
         let record: JSONValue = ["manifest": manifest, "repository": "https://github.com/example/text-tools", "commit": "fixture", "enabled": true, "configuration": [:]]
         let plugin = try JSONDecoder().decode(InstalledPlugin.self, from: record.canonicalData())
         store.setCodableSetting("plugins.installed", [plugin])
-        let entry = directory.appending(path: "index.mjs")
-        var code = try String(contentsOf: entry, encoding: .utf8)
-        code = code.replacingOccurrences(of: "if (!text)", with: "if (text === 'slow') await new Promise(r => setTimeout(r, 800));\n        if (!text)")
-        try code.write(to: entry, atomically: true, encoding: .utf8)
+        // The fixture ships a native v2 worker. Delay only the stale-query case.
+        let entry = directory.appending(path: "text-tools")
+        try FileManager.default.moveItem(at: entry, to: directory.appending(path: "worker"))
+        let wrapper = #"""
+        #!/bin/sh
+        IFS= read -r request
+        case "$request" in *'"slow"'*) sleep 0.8 ;; esac
+        printf '%s\n' "$request" | "$(dirname "$0")/worker"
+        """#
+        try wrapper.write(to: entry, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: entry.path)
         let app = try AppModel(root: root)
         let model = LauncherModel(app: app, searchProviders: [])
         var askedAI = false
         model.onAskAI = { _ in askedAI = true }
+        model.prepareForPresentation()
         model.query = "Tools"
         try await until { model.results.contains { $0.target.kind == "plugin-command" } }
         model.selection = model.results.firstIndex { $0.target.identifier == "text_tools/text" }!
@@ -192,31 +200,39 @@ private enum PluginLauncherRegression {
         try await until { !model.isSearching && model.results.count == 2 }
         try require(model.results[0].title == "%E4%BD%A0%E5%A5%BD%20world", "query must execute via worker without a model")
         try require(model.inputText == "你好 world" && model.hasScope, "plugin input must stay in its scope")
-        let controller = LauncherController(model: model)
-        controller.show()
-        defer { controller.hide() }
-        guard let panel = NSApp.windows.first(where: { $0 is LauncherPanel && $0.isVisible }) as? LauncherPanel else {
-            throw NSError(domain: "PluginLauncher", code: 3)
-        }
-        let blur = panel.onBlur
-        panel.onBlur = {}
-        var copiedText: String?
+        let offscreen = CommandLine.arguments.contains("--offscreen")
+        let controller = offscreen ? nil : LauncherController(model: model)
+        defer { controller?.hide() }
+        var blur: (() -> Void)?
         var copyCount = 0
-        model.onHide = {
-            copiedText = NSPasteboard.general.string(forType: .string)
-            copyCount += 1
+        model.onHide = { copyCount += 1 }
+        if let controller {
+            controller.show()
+            guard let panel = NSApp.windows.first(where: { $0 is LauncherPanel && $0.isVisible }) as? LauncherPanel else {
+                throw NSError(domain: "PluginLauncher", code: 3)
+            }
+            blur = panel.onBlur
+            panel.onBlur = {}
+            var copiedText: String?
+            model.onHide = {
+                copiedText = NSPasteboard.general.string(forType: .string)
+                copyCount += 1
+            }
+            try await until { !model.isSearching && model.results.count == 2 }
+            try await Task.sleep(for: .milliseconds(400))
+            let capture = Process()
+            capture.executableURL = URL(filePath: "/usr/sbin/screencapture")
+            capture.arguments = ["-x", "-l", String(panel.windowNumber), "build/plugin-launcher-\(appearance.rawValue).png"]
+            try capture.run()
+            capture.waitUntilExit()
+            try require(capture.terminationStatus == 0, "native capture must succeed")
+            model.selection = 0
+            model.submit(.executeSelection)
+            try await until { copiedText == "%E4%BD%A0%E5%A5%BD%20world" }
+        } else {
+            try require(NSApp.windows.allSatisfy { !$0.isVisible }, "Offscreen regression must stay hidden")
+            try require(model.results[0].actions.contains(.copy("%E4%BD%A0%E5%A5%BD%20world")), "Copy payload must match")
         }
-        try await until { !model.isSearching && model.results.count == 2 }
-        try await Task.sleep(for: .milliseconds(400))
-        let capture = Process()
-        capture.executableURL = URL(filePath: "/usr/sbin/screencapture")
-        capture.arguments = ["-x", "-l", String(panel.windowNumber), "build/plugin-launcher-\(appearance.rawValue).png"]
-        try capture.run()
-        capture.waitUntilExit()
-        try require(capture.terminationStatus == 0, "native capture must succeed")
-        model.selection = 0
-        model.submit(.executeSelection)
-        try await until { copiedText == "%E4%BD%A0%E5%A5%BD%20world" }
         model.inputText = "slow"
         try await Task.sleep(for: .milliseconds(220))
         model.inputText = "new"
@@ -235,14 +251,19 @@ private enum PluginLauncherRegression {
         try require(UUID(uuidString: model.results.first?.title ?? "") != nil, "action command must run immediately")
         model.leaveCommand()
         model.query = "Confirm Action"
-        model.submit(.executeSelection)
-        try await until { !app.confirmations.queue.isEmpty }
-        try require(model.isConfirmingPluginCommand, "launcher must retain pending confirmation state")
-        blur()
-        try require(controller.isVisible && model.pluginScope?.id == "text_tools/write", "confirmation focus change must not hide or cancel launcher")
-        app.confirmations.rejectAll()
-        try await until { !model.isSearching }
-        try require(model.status != nil, "rejected write must report a result")
+        if offscreen {
+            // ConfirmationCenter activates the process when presenting this dialog.
+            try require(model.results.first?.target.identifier == "text_tools/write", "Write command must be searchable")
+        } else {
+            model.submit(.executeSelection)
+            try await until { !app.confirmations.queue.isEmpty }
+            try require(model.isConfirmingPluginCommand, "launcher must retain pending confirmation state")
+            blur?()
+            try require(controller?.isVisible != false && model.pluginScope?.id == "text_tools/write", "confirmation focus change must not hide or cancel launcher")
+            app.confirmations.rejectAll()
+            try await until { !model.isSearching }
+            try require(model.status != nil, "rejected write must report a result")
+        }
         model.leaveCommand()
         model.query = "Generate UUID"
         model.submit(.executeSelection)
@@ -254,9 +275,10 @@ private enum PluginLauncherRegression {
         try require(copyCount == before, "disabled plugin results must not act")
         model.reset()
         try require(model.results.isEmpty && model.pluginScope == nil, "reset must clear plugin state")
+        model.prepareForPresentation()
         model.query = "Tools"
         model.rebuildProviders()
-        try await Task.sleep(for: .milliseconds(150))
+        try await until { model.pluginCommands.isEmpty && !model.isSearching }
         try require(!model.results.contains { $0.target.kind == "plugin-command" }, "disabled commands must disappear after refresh")
         try require(!askedAI, "functional plugin must never invoke AI")
     }

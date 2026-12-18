@@ -706,12 +706,14 @@ enum PublicFetchExchange {
                             onResponse: @escaping @Sendable (HTTPURLResponse) -> Void,
                             onBody: @escaping @Sendable (Data) -> Void) async throws -> PublicHTTPResult {
         guard let url = request.url else { throw URLError(.badURL) }
-        let decision = stamp.policy.decision(for: url)
+        // Resolve once per hop. A second PAC lookup could change the approved route to DIRECT.
+        lazy var route = stamp.proxyResolver.route(for: url)
+        let decision = stamp.policy.decision(for: url, route: route)
         guard decision.isAllowed, !decision.addresses.isEmpty else {
             throw URLError(decision.denial == .unresolvedHost ? .cannotFindHost : .unsupportedURL)
         }
         let proxyHops: [PublicFetchProxyHop?]
-        switch stamp.proxyResolver.route(for: url) {
+        switch route {
         case .direct:
             proxyHops = [nil]
         case .unsupported(let reason):

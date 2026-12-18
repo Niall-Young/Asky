@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile the actual chat model and window against the products of the documented Debug build."""
+"""Run the parser and provider suites independently or before the default Debug app regression."""
 import os
 import platform
 from pathlib import Path
@@ -8,8 +8,32 @@ import subprocess
 import sys
 import plistlib
 import shutil
+import tempfile
 
 root = Path(__file__).resolve().parents[2]
+environment = os.environ.copy()
+environment.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
+
+# These Foundation-only suites also run without a Debug app or a window server.
+standalone = {
+    "--chat-form-parser": ("ChatForm.swift", "ChatFormParserRegression.swift"),
+    "--model-provider": ("ModelProviderPreset.swift", "ModelProviderRegression.swift"),
+}
+selected = standalone.keys() & set(sys.argv[1:])
+if selected and set(sys.argv[1:]) - selected:
+    sys.exit("Run --chat-form-parser and --model-provider separately from app regression modes.")
+for flag, (source, suite) in standalone.items():
+    if sys.argv[1:] and flag not in selected:
+        continue
+    with tempfile.TemporaryDirectory() as directory:
+        binary = Path(directory) / Path(suite).stem
+        subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-swift-version", "6", "-D", "DEBUG",
+                        root / "App/Sources" / source, root / "App/Tests" / suite, "-o", binary],
+                       env=environment, cwd=root, check=True)
+        subprocess.run([binary], env=environment, cwd=root, check=True)
+if selected:
+    sys.exit(0)
+
 derived_data = Path(os.environ.get("ASKY_DERIVED_DATA", root / "build/DerivedData"))
 products = derived_data / "Build/Products/Debug"
 if not (products / "Search.o").exists():
@@ -46,8 +70,6 @@ artifacts = derived_data / "AgentReplyRegression" if "ASKY_DERIVED_DATA" in os.e
 artifacts.mkdir(parents=True, exist_ok=True)
 binary = artifacts / "agent-reply-regression"
 command += ["-lsqlite3", "-lcurl", "-o", str(binary)]
-environment = os.environ.copy()
-environment.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
 sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], env=environment, text=True).strip()
 command += ["-sdk", sdk]
 subprocess.run(command, env=environment, cwd=root, check=True)

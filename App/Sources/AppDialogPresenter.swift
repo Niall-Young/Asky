@@ -585,7 +585,8 @@ final class AppDialogPresenter: AppDialogPresenting {
     }
 
     private final class Session {
-        let alertID: ObjectIdentifier
+        let id = UUID()
+        let alert: NSAlert
         weak var ownerWindow: NSWindow?
         var overlay: AppDialogOverlay?
         var overlayModel: AppDialogOverlayModel?
@@ -598,18 +599,18 @@ final class AppDialogPresenter: AppDialogPresenting {
         var finished = false
         var cancelResponse: NSApplication.ModalResponse
 
-        init(alertID: ObjectIdentifier, ownerWindow: NSWindow?, cancelResponse: NSApplication.ModalResponse) {
-            self.alertID = alertID
+        init(alert: NSAlert, ownerWindow: NSWindow?, cancelResponse: NSApplication.ModalResponse) {
+            self.alert = alert
             self.ownerWindow = ownerWindow
             self.cancelResponse = cancelResponse
         }
     }
 
-    private var sessions: [ObjectIdentifier: Session] = [:]
+    private var sessions: [UUID: Session] = [:]
 
     func isPresenting(in window: NSWindow?) -> Bool {
         guard let window else { return false }
-        return sessions.values.contains { !$0.finished && $0.ownerWindow === window }
+        return sessions.values.contains { $0.ownerWindow === window }
     }
 
     func activeOverlay(in window: NSWindow) -> AppDialogOverlay? {
@@ -617,7 +618,7 @@ final class AppDialogPresenter: AppDialogPresenting {
     }
 
     func present(_ alert: NSAlert, for owner: NSWindow?) async -> NSApplication.ModalResponse {
-        let alertID = ObjectIdentifier(alert)
+        guard !sessions.values.contains(where: { $0.alert === alert }) else { return .abort }
         let title = alert.messageText
         let message = alert.informativeText
         let rawButtons = alert.buttons
@@ -635,9 +636,9 @@ final class AppDialogPresenter: AppDialogPresenting {
         let parent = resolveParentWindow(owner: owner)
 
         return await withCheckedContinuation { continuation in
-            let session = Session(alertID: alertID, ownerWindow: parent, cancelResponse: cancelResponse)
+            let session = Session(alert: alert, ownerWindow: parent, cancelResponse: cancelResponse)
             session.continuation = continuation
-            sessions[alertID] = session
+            sessions[session.id] = session
 
             let finish: @MainActor (NSApplication.ModalResponse, Bool) -> Void = { [weak self] result, animated in
                 self?.complete(session: session, response: result, animated: animated)
@@ -657,7 +658,7 @@ final class AppDialogPresenter: AppDialogPresenting {
             }
 
             let preferredWidth = preferredCardWidth(title: title, message: message, buttonTitles: rawButtons.map(\.title))
-            let buttonSpecs = makeButtonSpecs(from: rawButtons) { index in
+            let buttonSpecs = Self.makeButtonSpecs(from: rawButtons) { index in
                 finish(Self.response(forIndex: index), true)
             }
 
@@ -687,22 +688,34 @@ final class AppDialogPresenter: AppDialogPresenting {
     }
 
     func dismiss(_ alert: NSAlert) {
-        guard let session = sessions[ObjectIdentifier(alert)] else { return }
+        guard let session = sessions.values.first(where: { $0.alert === alert }) else { return }
         complete(session: session, response: .abort, animated: false)
     }
 
     private func observeParentClose(_ parent: NSWindow, session: Session) {
-        let alertID = session.alertID
+        let sessionID = session.id
         session.closeObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification,
             object: parent,
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, let active = self.sessions[alertID] else { return }
+                guard let self, let active = self.sessions[sessionID] else { return }
                 self.complete(session: active, response: active.cancelResponse, animated: false)
             }
         }
+    }
+
+    static func returnResponse(
+        buttons: [AppDialogButtonSpec], responder: NSResponder?, button: (Int) -> NSButton?
+    ) -> NSApplication.ModalResponse? {
+        let enabled = buttons.filter { !$0.isDisabled && button($0.id)?.isEnabled != false }
+        if let focused = responder as? NSButton,
+           let match = enabled.first(where: { button($0.id) === focused }) {
+            return response(forIndex: match.id)
+        }
+        guard let match = enabled.first(where: { $0.keyEquivalent == "\r" }) else { return nil }
+        return response(forIndex: match.id)
     }
 
     private func presentInWindow(
@@ -733,12 +746,15 @@ final class AppDialogPresenter: AppDialogPresenting {
         session.overlayModel = model
 
         observeParentClose(parent, session: session)
-        let alertID = session.alertID
+        let sessionID = session.id
         session.monitor = NSEvent.addLocalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]
         ) { [weak self, weak parent, weak overlay] event in
             let swallow: Bool = MainActor.assumeIsolated {
                 guard let parent, let overlay, event.window === parent else { return false }
+                guard let self, let active = self.sessions[sessionID] else { return false }
+                guard overlay.superview?.subviews.last(where: { $0 is AppDialogOverlay }) === overlay else { return false }
+                if active.finished { return true }
                 switch event.type {
                 case .scrollWheel:
                     if let cardView = overlay.cardBox.view,
@@ -754,21 +770,17 @@ final class AppDialogPresenter: AppDialogPresenting {
                        cardView.bounds.contains(cardView.convert(event.locationInWindow, from: nil)) {
                         return false
                     }
-                    if let self, let active = self.sessions[alertID] {
-                        self.complete(session: active, response: active.cancelResponse, animated: true)
-                    }
+                    self.complete(session: active, response: active.cancelResponse, animated: true)
                     return true
                 case .keyDown:
-                    let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                    let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
                     if event.keyCode == 53 {
-                        if let self, let active = self.sessions[alertID] {
-                            self.complete(session: active, response: active.cancelResponse, animated: true)
-                        }
+                        self.complete(session: active, response: active.cancelResponse, animated: true)
                         return true
                     }
                     if (event.keyCode == 36 || event.keyCode == 76) && flags.isEmpty {
-                        if let self, let active = self.sessions[alertID] {
-                            self.complete(session: active, response: .alertFirstButtonReturn, animated: true)
+                        if let response = Self.returnResponse(buttons: buttons, responder: parent.firstResponder, button: overlay.button) {
+                            self.complete(session: active, response: response, animated: true)
                         }
                         return true
                     }
@@ -790,9 +802,8 @@ final class AppDialogPresenter: AppDialogPresenting {
             return swallow ? nil : event
         }
 
-        DispatchQueue.main.async { [weak parent, weak session] in
+        DispatchQueue.main.async { [weak session] in
             guard let session, !session.finished else { return }
-            if let parent { parent.makeFirstResponder(nil) }
             session.overlayModel?.isPresented = true
         }
     }
@@ -828,14 +839,14 @@ final class AppDialogPresenter: AppDialogPresenting {
         panel.setFrameOrigin(origin)
         session.panel = panel
 
-        let alertID = session.alertID
+        let sessionID = session.id
         session.closeObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification,
             object: panel,
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, let active = self.sessions[alertID] else { return }
+                guard let self, let active = self.sessions[sessionID] else { return }
                 self.complete(session: active, response: active.cancelResponse, animated: false)
             }
         }
@@ -843,16 +854,17 @@ final class AppDialogPresenter: AppDialogPresenting {
         session.monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self, weak panel] event in
             let swallow: Bool = MainActor.assumeIsolated {
                 guard let panel, event.window === panel else { return false }
-                let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
                 if event.keyCode == 53 {
-                    if let self, let active = self.sessions[alertID] {
+                    if let self, let active = self.sessions[sessionID] {
                         self.complete(session: active, response: active.cancelResponse, animated: false)
                     }
                     return true
                 }
                 if (event.keyCode == 36 || event.keyCode == 76) && flags.isEmpty {
-                    if let self, let active = self.sessions[alertID] {
-                        self.complete(session: active, response: .alertFirstButtonReturn, animated: false)
+                    if let self, let active = self.sessions[sessionID],
+                       let response = Self.returnResponse(buttons: buttons, responder: panel.firstResponder, button: panel.button) {
+                        self.complete(session: active, response: response, animated: false)
                     }
                     return true
                 }
@@ -873,18 +885,26 @@ final class AppDialogPresenter: AppDialogPresenting {
             session.ownerWindow?.endSheet(sheet, returnCode: response)
             session.sheet = nil
         }
-        if let monitor = session.monitor {
-            NSEvent.removeMonitor(monitor)
-            session.monitor = nil
-        }
         if let observer = session.closeObserver {
             NotificationCenter.default.removeObserver(observer)
             session.closeObserver = nil
         }
 
         let cleanupAndResume: @MainActor () -> Void = { [weak self] in
+            if let monitor = session.monitor {
+                NSEvent.removeMonitor(monitor)
+                session.monitor = nil
+            }
             if let overlay = session.overlay {
+                let owner = session.ownerWindow
+                let focus = owner?.firstResponder
+                let ownsFocus = focus == nil || focus === owner || (focus as? NSView)?.isDescendant(of: overlay) == true
                 overlay.removeFromSuperview()
+                if let owner, ownsFocus, owner.isKeyWindow, owner.attachedSheet == nil,
+                   self?.sessions.values.contains(where: { $0 !== session && $0.ownerWindow === owner }) == false,
+                   let responder = session.previousResponder as? NSView, responder.window === owner {
+                    owner.makeFirstResponder(responder)
+                }
                 session.overlay = nil
             }
             session.overlayModel = nil
@@ -892,13 +912,8 @@ final class AppDialogPresenter: AppDialogPresenting {
                 panel.orderOut(nil)
                 session.panel = nil
             }
-            if let owner = session.ownerWindow {
-                if let responder = session.previousResponder as? NSView, responder.window === owner {
-                    owner.makeFirstResponder(responder)
-                }
-            }
             session.previousResponder = nil
-            self?.sessions.removeValue(forKey: session.alertID)
+            self?.sessions.removeValue(forKey: session.id)
             let continuation = session.continuation
             session.continuation = nil
             continuation?.resume(returning: response)
@@ -969,7 +984,7 @@ final class AppDialogPresenter: AppDialogPresenting {
         return AppDialogLayout.standardWidth
     }
 
-    private func makeButtonSpecs(
+    static func makeButtonSpecs(
         from rawButtons: [NSButton],
         onSelect: @escaping @MainActor (Int) -> Void
     ) -> [AppDialogButtonSpec] {
@@ -998,8 +1013,6 @@ final class AppDialogPresenter: AppDialogPresenting {
             let keyEquivalent: String
             if !button.keyEquivalent.isEmpty {
                 keyEquivalent = button.keyEquivalent
-            } else if index == 0 {
-                keyEquivalent = "\r"
             } else if index == rawButtons.count - 1 && rawButtons.count > 1 {
                 keyEquivalent = "\u{1b}"
             } else {
@@ -1010,6 +1023,7 @@ final class AppDialogPresenter: AppDialogPresenting {
                 title: button.title,
                 role: role,
                 keyEquivalent: keyEquivalent,
+                isDisabled: !button.isEnabled,
                 accessibilityID: "app-dialog-button-\(index)",
                 action: { onSelect(index) }
             )

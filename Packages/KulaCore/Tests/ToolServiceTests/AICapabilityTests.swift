@@ -82,6 +82,59 @@ import LocalStore
         #expect(guidance.contains("- demo：Demo") && guidance.contains("skill_read"))
     }
 
+    @Test func defaultSkillFileCannotLinkOutsideSkillDirectory() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let skills = root.appending(path: "skills")
+        let directory = skills.appending(path: "demo")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let link = directory.appending(path: "SKILL.md")
+        let secret = root.appending(path: "secret")
+        try "secret".write(to: secret, atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: secret)
+        let service = try makeService(root)
+        await service.capabilities.update(.init(skillDirectories: [skills.path]))
+        #expect(await service.capabilities.skills().isEmpty)
+        await #expect(throws: ToolError.self) { try await service.capabilities.readSkill(name: "demo", file: nil) }
+        try FileManager.default.removeItem(at: link)
+        let local = directory.appending(path: "guide.md")
+        try "local".write(to: local, atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: local)
+        let value = try await service.capabilities.readSkill(name: "demo", file: nil)
+        #expect(value["content"] == "local")
+    }
+
+    @Test func extremeCLITimeoutsAreBounded() throws {
+        let definition = AICapabilityManager.cliDefinition("cli_echo", .init(command: "echo", policy: .confirm))
+        let adapter = CLIAdapter(definition: definition, command: "echo")
+        for n in [1e30, -1e30, Double.nan, .infinity, -.infinity] {
+            let call = try adapter.invocation(["args": [], "timeoutSeconds": .number(n)])
+            #expect(call.timeout == (n.isFinite ? (n > 0 ? AICapabilityManager.maxTimeout : 1) : AICapabilityManager.defaultTimeout))
+        }
+    }
+
+    @Test func cancelTerminalRequestsIncludesDynamicallyResolvedCLI() async throws {
+        let store = try LocalStore(inMemoryWithRoot: FileManager.default.temporaryDirectory)
+        let (prompt, prompts) = AsyncStream<Void>.makeStream()
+        let (resume, decisions) = AsyncStream<Void>.makeStream()
+        let service = ToolService(store: store, policy: { PolicySnapshot(enabledSources: []) }, presenter: { _ in
+            prompts.yield(())
+            for await _ in resume { break }
+            return .approved
+        })
+        await service.capabilities.update(.init(skillDirectories: [], clis: [.init(command: "echo", policy: .confirm)]))
+        let pending = Task {
+            defer { prompts.finish() }
+            return await service.submit(req("cli_echo", ["args": ["hello"]], origin: .agent(sessionID: "s")))
+        }
+        for await _ in prompt { break }
+        await service.cancelRequests(for: .terminal)
+        decisions.finish()
+        let result = await pending.value
+        #expect(result.status == .cancelled)
+        #expect(result.output == nil)
+    }
+
     @Test func cliDefinitionsFollowTheApprovalPolicy() {
         let confirm = AICapabilityManager.cliDefinition("cli_lark_cli", .init(command: "lark-cli", policy: .confirm))
         #expect(confirm.effect == .write && confirm.confirmation == .always && !confirm.externallyExposable)

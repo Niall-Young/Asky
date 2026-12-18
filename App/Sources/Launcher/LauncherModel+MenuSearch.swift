@@ -50,7 +50,7 @@ extension LauncherModel {
     func enterMenuSearch(directly: Bool = false) {
         let ownWindow = behindLauncherOwnWindow
         let externalPID = behindLauncherExternalPID
-        reset()
+        reset(preservingPresentation: true)
         behindLauncherOwnWindow = ownWindow
         behindLauncherExternalPID = externalPID
         menuSearchOpenedDirectly = directly
@@ -205,14 +205,9 @@ extension LauncherModel {
             do {
                 try await executor(itemID, snapshot)
             } catch ApplicationMenuSearchError.accessibility {
-                let alert = AppDialog.make()
-                alert.messageText = L10n.text("执行应用菜单需要辅助功能权限，请在系统设置中允许 Asky", table: .launcher)
-                alert.addButton(withTitle: L10n.text("前往系统权限"))
-                alert.addButton(withTitle: L10n.text("好")).keyEquivalent = "\u{1b}"
-                NSApp.activate()
-                if await AppDialog.present(alert) == .alertFirstButtonReturn {
-                    appModel.openSettings(.permissions)
-                }
+                await AccessibilityAlertPresenter.present(
+                    for: appModel, message: L10n.text("执行应用菜单需要辅助功能权限，请在系统设置中允许 Asky", table: .launcher)
+                )
             } catch {
                 // Target app closed or menu item became unavailable after snapshot.
             }

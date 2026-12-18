@@ -89,10 +89,38 @@ final class ChatLinkServiceTests: XCTestCase {
         let encoding = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(
             CFStringConvertIANACharSetNameToEncoding("gb18030" as CFString)))
         let data = raw.data(using: encoding)!
-        let decoded = ChatLinkService.decodeHTML(data, textEncodingName: nil)
+        let decoded = WebHTMLCharset.decode(data, headerCharset: nil)
         let preview = ChatLinkService.metadata(in: decoded)
         XCTAssertEqual(preview.title, "中文财经标题 - 新浪财经")
         XCTAssertEqual(preview.siteName, "新浪财经")
+    }
+
+    func testCancellationOnlyStopsLastPreviewWaiter() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [LinkFixtureProtocol.self]
+        config.timeoutIntervalForResource = 3
+        let service = ChatLinkService(configuration: config, policy: PublicFetchFixture.allowing(shapeAllows: { _ in true }))
+        let url = try XCTUnwrap(URL(string: "https://slow.example.test/article"))
+        let first = Task { try await service.preview(for: url) }
+        for _ in 0..<200 where LinkFixtureProtocol.count(for: url) == 0 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(LinkFixtureProtocol.count(for: url), 1)
+        let second = Task { try await service.preview(for: url) }
+        try await Task.sleep(for: .milliseconds(25))
+        first.cancel()
+        do { _ = try await first.value; XCTFail("cancelled waiter succeeded") }
+        catch { XCTAssertTrue(error is CancellationError) }
+        XCTAssertFalse(LinkFixtureProtocol.stopped.withLock { $0.contains(url) })
+        second.cancel()
+        do { _ = try await second.value; XCTFail("cancelled waiter succeeded") }
+        catch { XCTAssertTrue(error is CancellationError) }
+        for _ in 0..<200 where !LinkFixtureProtocol.stopped.withLock({ $0.contains(url) }) {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertTrue(LinkFixtureProtocol.stopped.withLock { $0.contains(url) })
+        XCTAssertEqual(LinkFixtureProtocol.count(for: url), 1)
+        XCTAssertNil(service.cachedPreview(for: url))
     }
 
     func testHeadEarlyStopAndFaviconCaching() async throws {
@@ -242,14 +270,14 @@ final class ChatLinkServiceTests: XCTestCase {
 
     func testXStatusTargetAndSyndicationParsing() throws {
         let tweetURL = URL(string: "https://x.com/poteto/status/2130046873268334977?s=46")!
-        let target = try XCTUnwrap(ChatLinkService.xStatusTarget(for: tweetURL))
+        let target = try XCTUnwrap(WebXClient.target(for: tweetURL))
         XCTAssertEqual(target.handle, "poteto")
         XCTAssertEqual(target.id, "2130046873268334977")
         XCTAssertFalse(target.isArticlePath)
 
         let articleURL = URL(string: "https://x.com/poteto/article/2130046873268334977")!
-        XCTAssertEqual(ChatLinkService.xStatusTarget(for: articleURL)?.isArticlePath, true)
-        XCTAssertNil(ChatLinkService.xStatusTarget(for: URL(string: "https://x.com/search?q=swift")!))
+        XCTAssertEqual(WebXClient.target(for: articleURL)?.isArticlePath, true)
+        XCTAssertNil(WebXClient.target(for: URL(string: "https://x.com/search?q=swift")!))
 
         let json = """
         {
@@ -708,6 +736,7 @@ final class ChatLinkServiceTests: XCTestCase {
 }
 
 private final class LinkFixtureProtocol: URLProtocol, @unchecked Sendable {
+    static let stopped = OSAllocatedUnfairLock(initialState: Set<URL>())
     private static let counts = OSAllocatedUnfairLock(initialState: [URL: Int]())
     private static let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jhV8AAAAASUVORK5CYII=")!
 
@@ -723,6 +752,7 @@ private final class LinkFixtureProtocol: URLProtocol, @unchecked Sendable {
         let host = url.host?.lowercased() ?? ""
         let path = url.path
 
+        if host == "slow.example.test" { return }
         if host == "fast.example.test" {
             if path == "/favicon.ico" {
                 respond(url: url, status: 200, mime: "image/png", body: Self.png)
@@ -922,7 +952,11 @@ private final class LinkFixtureProtocol: URLProtocol, @unchecked Sendable {
         respond(url: url, status: 404, mime: "text/plain", body: Data())
     }
 
-    override func stopLoading() {}
+    override func stopLoading() {
+        if let url = request.url, url.host == "slow.example.test" {
+            _ = Self.stopped.withLock { $0.insert(url) }
+        }
+    }
 
     private func respond(url: URL, status: Int, mime: String, body: Data) {
         let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": mime])!

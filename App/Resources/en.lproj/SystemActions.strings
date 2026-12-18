@@ -1,6 +1,5 @@
 // System Actions localization strings.
 
-"系统动作" = "System Actions";
 "搜索系统动作或关键词" = "Search system actions or keywords";
 "启用系统动作" = "Enable System Actions";
 "部分开关需要辅助功能权限" = "Some toggles require Accessibility permission";
@@ -60,7 +59,6 @@
 "永久删除废纸篓中的全部项目" = "Permanently remove all items in Trash";
 "将下载文件夹中的全部内容移入废纸篓" = "Move all contents of Downloads to Trash";
 "将 Xcode DerivedData 目录移入废纸篓" = "Move Xcode DerivedData contents to Trash";
-"退出其他普通应用，保留当前应用、Asky 与访达" = "Quit other regular apps while keeping the active app, Asky, and Finder";
 "推出所有外置磁盘？" = "Eject all external disks?";
 "将安全推出当前挂载的所有可移除外置磁盘，未保存的文件可能会受影响" = "All mounted removable disks will be ejected; unsaved files on them may be affected";
 "推出磁盘" = "Eject Disks";
@@ -73,7 +71,6 @@
 "将把 ~/Library/Developer/Xcode/DerivedData 中的内容移入废纸篓" = "Contents of ~/Library/Developer/Xcode/DerivedData will be moved to Trash";
 "清理缓存" = "Clean Cache";
 "关闭其他应用？" = "Quit other apps?";
-"将退出除当前应用、Asky 与访达外的其他已打开应用" = "All open regular apps except the current app, Asky, and Finder will be quit";
 "屏幕清洁" = "Clean Screen";
 
 "显示桌面" = "Show Desktop";
@@ -157,5 +154,4 @@
 "添加应用…" = "Add App…";
 "关闭或退出应用时始终保留以下应用" = "Always keep these applications open when quitting apps";
 "未添加额外排除应用（默认保留访达与 Asky）" = "No extra excluded apps (Finder and Asky are always kept)";
-"完成" = "Done";
 "移除" = "Remove";

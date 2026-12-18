@@ -6,6 +6,8 @@ import ToolService
 
 struct TerminalExtensionSettingsView: View {
     @Bindable var app: AppModel
+    @FocusState private var focus: String?
+    @State private var keywordError: String?
     @State private var terminals: [LauncherTerminalApplication] = []
 
     var body: some View {
@@ -15,24 +17,27 @@ struct TerminalExtensionSettingsView: View {
             SettingsForm {
                 Section(NSLocalizedString("终端指令", comment: "")) {
                     let shortcut = CommandShortcut(app: app, panel: .terminal)
-                    SettingsCommandRow(title: L10n.text("终端指令")) {
+                    SettingsCommandRow(title: L10n.text("终端指令"), error: keywordError ?? shortcut.error) {
                         CommandIcon(terminalIcon: ToolService.launcherTerminalIcon(selectedTerminal))
                             .accessibilityHidden(true)
                         Text(NSLocalizedString("触发指令", comment: ""))
                     } controls: {
-                        SettingsInputField(NSLocalizedString("触发指令", comment: ""), text: keyword,
-                                           prompt: Text(LauncherInputState.defaultTerminalKeyword))
-                            .font(.system(size: 13.5, design: .monospaced))
-                            .frame(width: SettingsMetrics.keywordInputWidth)
+                        SettingsKeywordField(
+                            placeholder: LauncherInputState.defaultTerminalKeyword, accessibilityLabel: L10n.text("触发指令"),
+                            identifier: "terminal-keyword", initialValue: app.settings.terminalCommandKeyword,
+                            width: SettingsMetrics.keywordInputWidth, onErrorChange: { keywordError = $0 },
+                            focus: $focus, focusValue: "terminal"
+                        ) { raw in
+                            let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if let problem = app.commandCoordinator.terminalKeywordProblem(value) {
+                                return .failure(.invalid(problem))
+                            }
+                            app.settings.terminalKeyword = value
+                            return .success(value)
+                        }
                         shortcut.recorder(app)
                     }
                     .compactCommandRow()
-                    shortcut.errorMessage
-                    if let keywordProblem {
-                        Text(keywordProblem)
-                            .font(.system(size: SettingsMetrics.errorTextSize))
-                            .foregroundStyle(ThemeColor.kTextNegative)
-                    }
                 }
                 Section(NSLocalizedString("终端", comment: "")) {
                     LabeledContent(NSLocalizedString("执行命令的终端", comment: "")) {
@@ -57,16 +62,6 @@ struct TerminalExtensionSettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             terminals = ToolService.installedLauncherTerminals()
         }
-    }
-
-    private var keyword: Binding<String> {
-        Binding(get: { app.settings.terminalKeyword ?? LauncherInputState.defaultTerminalKeyword },
-                set: { app.settings.terminalKeyword = $0.trimmingCharacters(in: .whitespaces) })
-    }
-
-    private var keywordProblem: String? {
-        let value = app.settings.terminalKeyword ?? LauncherInputState.defaultTerminalKeyword
-        return app.commandCoordinator.terminalKeywordProblem(value)
     }
 
     private var selectedTerminal: LauncherTerminalApplication {

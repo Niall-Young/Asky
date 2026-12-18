@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import Router
 import SwiftUI
 import Contracts
@@ -62,7 +63,12 @@ struct PluginExtensionSettingsView: View {
     @State private var operationInProgress: Operation?
     private var busy: Bool { operationInProgress != nil }
     @State private var editing: InstalledPlugin?
-    @State private var icons: [String: CGImage] = [:]
+    private struct Icon {
+        let id, commit, path: String
+        let artwork: CGImage?
+    }
+    @State private var icons: [String: Icon] = [:]
+    @State private var reloadID = UUID()
     @State private var availableUpdates: [String: PluginRelease] = [:]
     @State private var checkingUpdates = false
     @State private var updateCheckTask: Task<Void, Never>?
@@ -266,7 +272,7 @@ struct PluginExtensionSettingsView: View {
             HStack(alignment: .top, spacing: 10) {
                 HStack(spacing: 10) {
                     PluginIconPlate(plugin: installed?.systemPlugin ?? SystemPlugin.official(source),
-                                    customIcon: icons[source])
+                                    customIcon: icons[source]?.artwork)
                     VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
                         HStack(spacing: 6) {
                             Text(entry.title).fontWeight(.medium).lineLimit(1).help(entry.title)
@@ -475,7 +481,7 @@ struct PluginExtensionSettingsView: View {
                 }
             })
         }
-        if let releaseURL = availableUpdate?.pageURL ?? plugin.releasePageURL {
+        if let releaseURL = availableUpdate?.pageURL ?? plugin.releasePageURL, PluginRelease.validPageURL(releaseURL) {
             items.append(.action(label("查看发布说明"), icon: "doc.text") { _ = ToolService.openLauncherURL(releaseURL) })
         }
         items.append(.action(label("回退"), icon: "arrow.uturn.backward", disabled: plugin.previousCommit == nil) {
@@ -499,14 +505,27 @@ struct PluginExtensionSettingsView: View {
         return SettingsRowActions(items: items).disabled(busy)
     }
     private func reload() async {
+        let id = UUID()
+        reloadID = id
         let installed = await manager.installed()
-        var artwork: [String: CGImage] = [:]
+        var current: [String: Icon] = [:]
         for plugin in installed {
-            if let data = await manager.iconData(for: plugin.id), let image = NSImage(data: data), image.isValid {
-                artwork[plugin.repository] = PluginIconPlate.visibleArtwork(image)
+            guard let path = plugin.manifest.icon else { continue }
+            if let cached = icons[plugin.repository], cached.id == plugin.id,
+               cached.commit == plugin.commit, cached.path == path {
+                current[plugin.repository] = cached
+                continue
             }
+            let data = await manager.iconData(for: plugin.id)
+            let artwork = await Task.detached(priority: .utility) { () -> CGImage? in
+                guard let data, let source = CGImageSourceCreateWithData(data as CFData, nil),
+                      let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+                return PluginIconPlate.visibleArtwork(image)
+            }.value
+            current[plugin.repository] = Icon(id: plugin.id, commit: plugin.commit, path: path, artwork: artwork)
         }
-        icons = artwork
+        guard reloadID == id else { return }
+        icons = current
         plugins = installed
     }
     private func startUpdateCheck(manual: Bool) {
@@ -605,7 +624,7 @@ struct PluginConfigurationEditor: View {
     @State private var values: [String: JSONValue]
     @State private var error = ""
     private let app: AppModel?
-    enum Mode {
+    enum Mode: Hashable {
         case configuration
         case item(PluginSettingsList, original: JSONValue?)
     }
@@ -626,7 +645,8 @@ struct PluginConfigurationEditor: View {
         case .item(let list, let original):
             var draft = original?.objectValue ?? [:]
             for field in list.fields where draft[field.key] == nil {
-                draft[field.key] = field.defaultValue ?? field.options?.first.map(JSONValue.string)
+                draft[field.key] = field.defaultValue.flatMap { field.isValid($0) ? $0 : nil }
+                    ?? (field.type == "enum" ? field.options?.first.map(JSONValue.string) : nil)
                     ?? (field.type == "boolean" ? .bool(false) : .string(""))
             }
             _values = State(initialValue: draft)

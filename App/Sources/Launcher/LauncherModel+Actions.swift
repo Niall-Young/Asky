@@ -456,9 +456,10 @@ extension LauncherModel {
 
     /// ⌥⌘C copies the selected file/app path, like Finder's "Copy as Pathname".
     func copySelectedPath() -> Bool {
-        guard currencyConversion == nil, timeZoneConversion == nil, unitConversion == nil, results.indices.contains(selection),
-              results[selection].actions.contains(.revealInFinder) else { return false }
-        guard ToolService.copyPluginText(results[selection].target.identifier) else { return false }
+        guard currencyConversion == nil, timeZoneConversion == nil, unitConversion == nil,
+              let result = selectedActionResult, isPermitted(result),
+              result.actions.contains(.revealInFinder) else { return false }
+        guard ToolService.copyPluginText(result.target.identifier) else { return false }
         onHide()
         showToast(L10n.text("已拷贝路径"), kind: .success)
         return true
@@ -515,9 +516,10 @@ extension LauncherModel {
 
     /// ⌘F reveals the selected file/app in Finder.
     func revealSelectionInFinder() -> Bool {
-        guard currencyConversion == nil, timeZoneConversion == nil, unitConversion == nil, results.indices.contains(selection),
-              results[selection].actions.contains(.revealInFinder) else { return false }
-        execute(results[selection], action: .revealInFinder)
+        guard currencyConversion == nil, timeZoneConversion == nil, unitConversion == nil,
+              let result = selectedActionResult, isPermitted(result),
+              result.actions.contains(.revealInFinder) else { return false }
+        execute(result, action: .revealInFinder)
         return true
     }
 

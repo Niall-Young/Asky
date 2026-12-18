@@ -50,7 +50,7 @@ extension ToolAdapter {
     public func prepare(requestID: String) async throws {}
     public func finish(requestID: String) async {}
     public var executionTimeout: Duration? { nil }
-    public var deduplicatesArguments: Bool { true }
+    public var deduplicatesArguments: Bool { false }
     public func execute(_ arguments: JSONValue, requestID: String) async throws -> AdapterOutput { try await execute(arguments) }
     public func execute(_ arguments: JSONValue, requestID: String, origin: CallerOrigin) async throws -> AdapterOutput {
         try await execute(arguments, requestID: requestID)
@@ -99,7 +99,7 @@ public actor ToolService {
     private let authorize: @Sendable (DataSourceID, CallerOrigin) async throws -> Void
     private let timeout: Duration
     private var writeLocks: [String: AsyncLock] = [:]
-    private var inFlight: [String: Task<ExecutionResult, Never>] = [:]
+    private var inFlight: [String: (request: ActionRequest, task: Task<ExecutionResult, Never>)] = [:]
     private var inFlightSources: [String: DataSourceID] = [:]
     private var inFlightSessions: [String: String] = [:]
     public var activeAgentSessionIDs: Set<String> { Set(inFlightSessions.values) }
@@ -131,18 +131,26 @@ public actor ToolService {
 
     public func cancelRequests(for source: DataSourceID) {
         for (id, activeSource) in inFlightSources where activeSource == source {
-            inFlight[id]?.cancel()
+            inFlight[id]?.task.cancel()
         }
     }
 
     public func submit(_ request: ActionRequest) async -> ExecutionResult {
-        if let prior = executions.record(requestID: request.requestID), let result = prior.result,
-           prior.status != .awaitingConfirmation {
-            return result
+        // An idempotency key belongs only to the original caller and arguments.
+        func conflict() -> ExecutionResult {
+            .failure(request.requestID, .invalidArguments, CoreLocalization.text("请求标识已被使用"), status: .rejected)
         }
-        if let running = inFlight[request.requestID] { return await running.value }
+        if let running = inFlight[request.requestID] {
+            guard running.request == request else { return conflict() }
+            return await running.task.value
+        }
+        if let prior = executions.record(requestID: request.requestID) {
+            guard prior.origin == Self.originTag(request.origin), prior.tool == request.tool,
+                  prior.argumentsDigest == request.argumentsDigest else { return conflict() }
+            if let result = prior.result, prior.status != .awaitingConfirmation { return result }
+        }
         let task = Task { await self.process(request) }
-        inFlight[request.requestID] = task
+        inFlight[request.requestID] = (request, task)
         inFlightSources[request.requestID] = adapters[request.tool]?.definition.source
         if case .agent(let id) = request.origin { inFlightSessions[request.requestID] = id }
         let result = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
@@ -163,9 +171,10 @@ public actor ToolService {
         guard let adapter = candidate else {
             return .failure(request.requestID, .unknownTool, CoreLocalization.format("未知工具：%@", String(describing: request.tool)))
         }
+        let def = adapter.definition
+        if inFlight[request.requestID] != nil { inFlightSources[request.requestID] = def.source }
         do { try await adapter.prepare(requestID: request.requestID) } catch { return failure(request, error) }
         defer { Task { await adapter.finish(requestID: request.requestID) } }
-        let def = adapter.definition
         let p = policy()
         if let err = exposureError(def, origin: request.origin, policy: p) {
             return .failure(request.requestID, err.code, err.message, status: .rejected)
@@ -199,12 +208,6 @@ public actor ToolService {
 
         if def.confirmation != .never && request.intent == .aiSuggested && !fullAccess {
             return ExecutionResult(requestID: request.requestID, status: .suggestion, confirmation: confirmation)
-        }
-
-        if adapter.deduplicatesArguments, let dup = executions.recent(digest: request.argumentsDigest, within: Self.dedupeWindow),
-           dup.requestID != request.requestID, var prior = dup.result {
-            prior.requestID = request.requestID
-            return prior
         }
 
         if !fullAccess && needsConfirmation(def, request) {
@@ -299,6 +302,15 @@ public actor ToolService {
         if Task.isCancelled { return failure(request, CancellationError()) }
         if let error = exposureError(adapter.definition, origin: request.origin, policy: policy()) {
             return record(request, .failure(request.requestID, error.code, error.message, status: .rejected))
+        }
+        // Only explicitly idempotent adapters may reuse a result, after confirmation and
+        // policy revalidation, under the same lock as the write.
+        if adapter.deduplicatesArguments,
+           let dup = executions.recent(digest: request.argumentsDigest, origin: Self.originTag(request.origin),
+                                       within: Self.dedupeWindow),
+           dup.requestID != request.requestID, var prior = dup.result {
+            prior.requestID = request.requestID
+            return record(request, prior)
         }
         persist(request, status: .pendingVerification, result: nil)
         do {

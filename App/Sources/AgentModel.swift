@@ -32,6 +32,23 @@ struct ChatItem: Identifiable, Hashable {
     var generatedFiles: [GeneratedFileCard] = []
     var capabilityTags: [MessageCapabilityTag] = []
 
+    fileprivate mutating func applyToolResult(_ result: ExecutionResult, request: ActionRequest?) {
+        let tool = request?.tool ?? toolName ?? ""
+        kind = .tool(result.status)
+        text = text.replacingOccurrences(of: "…", with: "")
+        needsPermissionSettings = result.error?.code == .permissionDenied || result.error?.code == .sourceDisabled
+        toolError = result.error?.message
+        resultCard = ToolResultCard.from(tool: tool, arguments: request?.arguments, result: result,
+                                         intent: request?.intent ?? .aiSuggested)
+        generatedFiles = GeneratedFileCard.from(tool: tool, result: result)
+        let managedAttachments = generatedFiles.filter(\.managed).map(\.attachmentRef)
+        if !managedAttachments.isEmpty { attachments = managedAttachments }
+    }
+
+    var canAnswerForm: Bool {
+        kind == .assistant && conversationID != nil && submittedFormValues == nil
+    }
+
     var isToolCard: Bool {
         if case .tool = kind {
             return resultCard != nil || !generatedFiles.isEmpty
@@ -145,6 +162,7 @@ final class AgentModel {
     func switchModel(to id: String) async {
         guard canSwitchModel, app.modelProfileCatalog.activeID != id,
               await app.agent?.state != .busy else { return }
+        guard canSwitchModel, app.modelProfileCatalog.activeID != id else { return }
         app.selectModelProfile(id: id)
         await app.agent?.shutdown()
     }
@@ -195,37 +213,6 @@ final class AgentModel {
     private(set) var items: [ChatItem] = []
     @ObservationIgnored private var pendingReply: String?
     @ObservationIgnored private(set) var streaming = ""
-    @ObservationIgnored private var streamBuffer = ""
-    @ObservationIgnored private var streamFlushTask: Task<Void, Never>?
-
-    private func resetStreaming() {
-        streamFlushTask?.cancel()
-        streamFlushTask = nil
-        streamBuffer = ""
-        if !streaming.isEmpty { streaming = "" }
-    }
-
-    private func flushStreaming() {
-        streamFlushTask?.cancel()
-        streamFlushTask = nil
-        guard !streamBuffer.isEmpty else { return }
-        streaming += streamBuffer
-        streamBuffer = ""
-    }
-
-    private func enqueueStreamDelta(_ text: String) {
-        guard !text.isEmpty else { return }
-        streamBuffer += text
-        if streaming.isEmpty {
-            flushStreaming()
-            return
-        }
-        guard streamFlushTask == nil else { return }
-        streamFlushTask = Task { @MainActor [weak self] in
-            do { try await Task.sleep(for: .milliseconds(33)) } catch { return }
-            self?.flushStreaming()
-        }
-    }
     private(set) var taskID: String?
     private(set) var taskStartedAt: Date?
     private struct PendingFollowUp {
@@ -238,7 +225,6 @@ final class AgentModel {
         let capabilityTags: [MessageCapabilityTag]
     }
 
-    private var responseStartIndex = 0
     private var reactionTarget: (id: String, conversationID: String)?
     @ObservationIgnored private var pendingFollowUps: [PendingFollowUp] = []
     @ObservationIgnored private var pendingToolRequests: [String: ActionRequest] = [:]
@@ -667,6 +653,7 @@ final class AgentModel {
         defer { startingNewConversation = false }
         pendingFollowUps.removeAll()
         if let id = taskID, let agent = app.agent {
+            stoppedTaskID = id
             let previousStream = streamTask
             await agent.cancel(taskID: id)
             await previousStream?.value
@@ -682,7 +669,7 @@ final class AgentModel {
         attachmentThumbnails = [:]
         composerResetRevision += 1
         pendingReply = nil
-        resetStreaming()
+        streaming = ""
         state = nil
         newConversationRevision += 1
         extractMemories()
@@ -916,7 +903,6 @@ final class AgentModel {
         if items.count > Self.window {
             let removed = items.count - Self.window
             items.removeFirst(removed)
-            responseStartIndex = max(0, responseStartIndex - removed)
             hasOlder = true
             pruneFormValues()
         }
@@ -925,20 +911,15 @@ final class AgentModel {
     // MARK: Submit (explicit only)
 
     func formIsActive(_ messageID: String) -> Bool {
-        guard !isRunning,
-              let item = items.first(where: { $0.id == messageID && $0.kind == .assistant }),
-              item.submittedFormValues == nil,
-              item.text.contains("asky-form"),
-              let cid = item.conversationID,
-              let stored = store.message(messageID, conversationID: cid) else { return false }
-        return stored.presentation?.submittedFormValues == nil
+        guard !isRunning, let item = items.first(where: { $0.id == messageID }) else { return false }
+        return item.canAnswerForm && ChatReplyContent.resolve(item.text).form != nil
     }
 
     func formAnswers(_ messageID: String) -> [String: [String]] {
         guard let item = items.first(where: { $0.id == messageID }) else { return [:] }
         if let submitted = item.submittedFormValues { return submitted }
         let draft = formValues[messageID] ?? [:]
-        return ChatFormParser.form(in: item.text)?.prefilling(draft) ?? draft
+        return ChatReplyContent.resolve(item.text).form?.prefilling(draft) ?? draft
     }
 
     func setFormAnswers(_ values: [String: [String]], for messageID: String) {
@@ -953,7 +934,8 @@ final class AgentModel {
               let item = items.first(where: { $0.id == messageID }),
               let cid = item.conversationID,
               let stored = store.message(messageID, conversationID: cid),
-              let form = ChatFormParser.form(in: stored.text) else { return false }
+              stored.presentation?.submittedFormValues == nil,
+              let form = ChatReplyContent.resolve(stored.text).form else { return false }
         let values = form.prefilling(formValues[messageID] ?? [:])
         guard form.accepts(values) else { return false }
         return sendInput(form.reply(values), fromComposer: false, formSubmission: (messageID, cid, values))
@@ -1101,7 +1083,6 @@ final class AgentModel {
         let submittedAttachments = fromComposer ? attachments : []
         let submittedQuotes = fromComposer ? quotes : []
         let submittedPastedTexts = fromComposer ? pastedTexts : []
-        let submittedSegments: [MessageSegment]? = nil
         let input = submittedText.trimmingCharacters(in: .whitespacesAndNewlines)
         let submittedCapabilityTags = fromComposer ? capabilityTags.filter { $0.source != .plugins } : []
         guard (!input.isEmpty || !submittedAttachments.isEmpty || !submittedQuotes.isEmpty || !submittedPastedTexts.isEmpty),
@@ -1128,18 +1109,18 @@ final class AgentModel {
             return false
         }
 
+        let presentation: MessagePresentation? =
+            submittedQuotes.isEmpty && submittedPastedTexts.isEmpty && submittedCapabilityTags.isEmpty
+            ? nil
+            : MessagePresentation(
+                quotes: submittedQuotes.isEmpty ? nil : submittedQuotes,
+                pastedTexts: submittedPastedTexts.isEmpty ? nil : submittedPastedTexts,
+                capabilityTags: submittedCapabilityTags.isEmpty ? nil : submittedCapabilityTags
+            )
         if isRunning {
             guard let activeCID = conversationID else { return false }
             let message: StoredMessage
             do {
-                let presentation: MessagePresentation? = (submittedQuotes.isEmpty && submittedPastedTexts.isEmpty && submittedCapabilityTags.isEmpty && submittedSegments == nil)
-                    ? nil
-                    : MessagePresentation(
-                        quotes: submittedQuotes.isEmpty ? nil : submittedQuotes,
-                        pastedTexts: submittedPastedTexts.isEmpty ? nil : submittedPastedTexts,
-                        segments: submittedSegments,
-                        capabilityTags: submittedCapabilityTags.isEmpty ? nil : submittedCapabilityTags
-                    )
                 message = try store.append(conversationID: activeCID, role: "user", text: storedText,
                                            attachments: submittedAttachments, presentation: presentation)
                 appendTrimmed(Self.item(message))
@@ -1186,14 +1167,6 @@ final class AgentModel {
                     items[index].submittedFormValues = submission.values
                 }
             } else {
-                let presentation: MessagePresentation? = (submittedQuotes.isEmpty && submittedPastedTexts.isEmpty && submittedCapabilityTags.isEmpty && submittedSegments == nil)
-                    ? nil
-                    : MessagePresentation(
-                        quotes: submittedQuotes.isEmpty ? nil : submittedQuotes,
-                        pastedTexts: submittedPastedTexts.isEmpty ? nil : submittedPastedTexts,
-                        segments: submittedSegments,
-                        capabilityTags: submittedCapabilityTags.isEmpty ? nil : submittedCapabilityTags
-                    )
                 message = try store.append(conversationID: cid, role: "user", text: storedText, attachments: submittedAttachments,
                     presentation: presentation)
             }
@@ -1204,25 +1177,7 @@ final class AgentModel {
         }
         if fromComposer { clearComposerAfterSend() }
         let baseRequest = AgentRequest(sessionID: cid, text: text, attachments: submittedAttachments, context: built.snippets)
-        let pendingRelevantHistory = built.pendingRelevantHistory
-        beginResponse(taskID: baseRequest.taskID)
-        streamTask = Task {
-            // Keyword recall finishes off the main actor; the turn keeps its state and ordering.
-            var request = baseRequest
-            let recalled = await relevantHistorySnippets(pendingRelevantHistory)
-            if !recalled.isEmpty, let index = pendingRelevantHistory?.insertionIndex {
-                request.context.insert(contentsOf: recalled, at: min(index, request.context.count))
-            }
-            guard taskID == request.taskID else { return }
-            guard stoppedTaskID != request.taskID else {
-                state = .cancelled
-                finishTask(conversationID: cid)
-                return
-            }
-            let stream = await agent.submit(request)
-            for await event in stream { handle(event, conversationID: cid) }
-            finishTask(conversationID: cid)
-        }
+        launchStreamTask(baseRequest, agent: agent, pendingRelevantHistory: built.pendingRelevantHistory)
         return true
     }
 
@@ -1257,10 +1212,17 @@ final class AgentModel {
             text: "用户在你刚才回复上一条消息期间，又紧接着发来了\(targetHint)。你刚刚已经把上一条回复完了，现在紧接着处理\(targetHint)：先用一句极短、自然的真人聊天口吻说明你下面来回复/处理这件事，再查资料或作答；需要调用工具时把这句简短过渡写在工具调用前的文字里再调工具，无需工具时放在第一条独立气泡或开头，让对方清楚感知到你已经切到第二件事，不要用机械客服模板。"
         ))
         let baseRequest = AgentRequest(sessionID: cid, text: combinedText, attachments: combinedAttachments, context: context)
-        let pendingRelevantHistory = built.pendingRelevantHistory
-        let target = followUps.last.map { ($0.id, $0.conversationID) }
-        beginResponse(taskID: baseRequest.taskID, reactionTarget: target)
+        launchStreamTask(baseRequest, agent: agent, pendingRelevantHistory: built.pendingRelevantHistory,
+                         reactionTarget: followUps.last.map { ($0.id, $0.conversationID) })
+    }
+
+    private func launchStreamTask(_ baseRequest: AgentRequest, agent: AgentHost,
+                                  pendingRelevantHistory: PendingRelevantHistory?,
+                                  reactionTarget: (id: String, conversationID: String)? = nil) {
+        let cid = baseRequest.sessionID
+        beginResponse(taskID: baseRequest.taskID, reactionTarget: reactionTarget)
         streamTask = Task {
+            // Keyword recall finishes off the main actor; the turn keeps its state and ordering.
             var request = baseRequest
             let recalled = await relevantHistorySnippets(pendingRelevantHistory)
             if !recalled.isEmpty, let index = pendingRelevantHistory?.insertionIndex {
@@ -1297,7 +1259,6 @@ final class AgentModel {
         self.taskID = taskID
         if let conversationID { app.activeConversationIDs.insert(conversationID) }
         taskStartedAt = now
-        responseStartIndex = items.count
         if let overrideTarget {
             reactionTarget = overrideTarget
         } else if let lastUser = items.last(where: { $0.kind == .user && $0.conversationID == conversationID }),
@@ -1309,7 +1270,7 @@ final class AgentModel {
         pendingToolRequests.removeAll()
         state = .starting
         pendingReply = nil
-        resetStreaming()
+        streaming = ""
     }
 
     private func appendAssistant(_ text: String, conversationID: String) {
@@ -1355,69 +1316,40 @@ final class AgentModel {
         case .taskState(_, let s):
             state = s
         case .textDelta(_, let text):
-            enqueueStreamDelta(text)
+            streaming += text
         case .message(_, let text):
-            streamFlushTask?.cancel()
-            streamFlushTask = nil
-            streamBuffer = ""
             pendingReply = text
             streaming = text
         case .toolCall(_, let req):
             // Retain text already shown to the user as a visible pre-tool bubble.
-            flushStreaming()
             let narration = AgentMessageSplit.strippingMarkers(streaming)
             if !narration.isEmpty {
                 appendTrimmed(ChatItem(id: UUID().uuidString, kind: .toolNarration, text: narration))
             }
             pendingReply = nil
-            resetStreaming()
+            streaming = ""
             pendingToolRequests[req.requestID] = req
             appendTrimmed(ChatItem(id: req.requestID, kind: .tool(nil), text: String(format: NSLocalizedString("调用 %@…", comment: ""), req.tool), toolName: req.tool))
         case .toolResult(_, let r):
             let request = pendingToolRequests.removeValue(forKey: r.requestID)
-            let intent = request?.intent ?? .aiSuggested
             if let i = items.lastIndex(where: { $0.id == r.requestID }) {
-                let toolName = request?.tool ?? items[i].toolName ?? ""
-                let card = ToolResultCard.from(tool: toolName, arguments: request?.arguments, result: r, intent: intent)
-                let files = GeneratedFileCard.from(tool: toolName, result: r)
-                items[i].needsPermissionSettings = r.error?.code == .permissionDenied || r.error?.code == .sourceDisabled
-                items[i].kind = .tool(r.status)
-                items[i].text = items[i].text.replacingOccurrences(of: "…", with: "")
-                items[i].toolError = r.error?.message
-                items[i].resultCard = card
-                items[i].generatedFiles = files
-                let managedAttachments = files.filter(\.managed).map(\.attachmentRef)
-                if !managedAttachments.isEmpty {
-                    items[i].attachments = managedAttachments
-                }
+                items[i].applyToolResult(r, request: request)
                 savePresentation(items[i], conversationID: cid)
             } else if let saved = store.message(r.requestID, conversationID: cid) {
                 // A long response may have evicted the original call from the visible window.
                 var item = Self.item(saved)
-                let toolName = request?.tool ?? item.toolName ?? ""
-                let card = ToolResultCard.from(tool: toolName, arguments: request?.arguments, result: r, intent: intent)
-                let files = GeneratedFileCard.from(tool: toolName, result: r)
-                item.kind = .tool(r.status)
-                item.text = item.text.replacingOccurrences(of: "…", with: "")
-                item.needsPermissionSettings = r.error?.code == .permissionDenied || r.error?.code == .sourceDisabled
-                item.toolError = r.error?.message
-                item.resultCard = card
-                item.generatedFiles = files
-                let managedAttachments = files.filter(\.managed).map(\.attachmentRef)
-                if !managedAttachments.isEmpty {
-                    item.attachments = managedAttachments
-                }
+                item.applyToolResult(r, request: request)
                 savePresentation(item, conversationID: cid)
             } else {
-                let toolName = request?.tool ?? ""
-                let card = ToolResultCard.from(tool: toolName, arguments: request?.arguments, result: r, intent: intent)
-                let files = GeneratedFileCard.from(tool: toolName, result: r)
-                let managedAttachments = files.filter(\.managed).map(\.attachmentRef)
-                appendTrimmed(ChatItem(id: r.requestID, kind: .tool(r.status), text: NSLocalizedString("工具调用", comment: ""), needsPermissionSettings: r.error?.code == .permissionDenied || r.error?.code == .sourceDisabled, toolName: toolName.isEmpty ? nil : toolName, toolError: r.error?.message, attachments: managedAttachments, resultCard: card, generatedFiles: files))
+                let name = request?.tool ?? ""
+                var item = ChatItem(id: r.requestID, kind: .tool(nil), text: NSLocalizedString("工具调用", comment: ""),
+                                    toolName: name.isEmpty ? nil : name)
+                item.applyToolResult(r, request: request)
+                appendTrimmed(item)
             }
         case .clarification(_, let q):
             pendingReply = q
-            resetStreaming()
+            streaming = ""
         case .confirmationRequired:
             state = .awaitingConfirmation
         case .error(_, let msg):
@@ -1435,13 +1367,13 @@ final class AgentModel {
             appendTrimmed(ChatItem(id: UUID().uuidString, kind: .notice, text: NSLocalizedString("已停止", comment: "")))
         }
         pendingReply = nil
-        resetStreaming()
+        streaming = ""
         if state == .pendingVerification {
             appendTrimmed(ChatItem(id: UUID().uuidString, kind: .notice, text: NSLocalizedString("任务中断，涉及写入的结果待核实；请勿假定已完成。", comment: "")))
         }
-        if let started = taskStartedAt,
-           let index = items.indices.last(where: { $0 >= responseStartIndex && items[$0].kind == .assistant })
-                ?? items.indices.last(where: { $0 >= responseStartIndex }) {
+        if let started = taskStartedAt, let taskID,
+           let index = items.indices.last(where: { items[$0].responseID == taskID && items[$0].kind == .assistant })
+                ?? items.indices.last(where: { items[$0].responseID == taskID && items[$0].kind != .user }) {
             items[index].workSeconds = max(0, Int(now.timeIntervalSince(started)))
         }
         for index in items.indices where items[index].responseID == taskID && items[index].kind == .assistant {

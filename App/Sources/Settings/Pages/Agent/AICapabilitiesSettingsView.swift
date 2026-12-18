@@ -3,6 +3,23 @@ import SwiftUI
 import Theme
 import ToolService
 
+/// Keep writes ordered across page changes. A reload waits for edits already queued.
+@MainActor
+final class CapabilitySettingsWrites {
+    private(set) var revision = 0
+    private(set) var pending: Task<Void, Never>?
+
+    func enqueue(_ write: @escaping @MainActor () async -> Void) {
+        revision &+= 1
+        let previous = pending
+        pending = Task { [revision] in
+            await previous?.value
+            await write()
+            if self.revision == revision { self.pending = nil }
+        }
+    }
+}
+
 /// Skills and command-line tools that Asky's own AI may use, reusing what is already on this Mac.
 struct AICapabilitiesSettingsView: View {
     @Bindable var app: AppModel
@@ -12,6 +29,7 @@ struct AICapabilitiesSettingsView: View {
     @State private var suggestions: [String] = []
     @State private var addingCLI = false
     @State private var loaded = false
+    @State private var refreshRevision = 0
 
     private var manager: AICapabilityManager { app.tools.capabilities }
 
@@ -201,20 +219,21 @@ struct AICapabilitiesSettingsView: View {
 
     private func save() {
         let snapshot = settings
-        Task {
-            await manager.update(snapshot)
-            await refreshDerived()
-        }
+        let writes = app.capabilitySettingsWrites
+        writes.enqueue { [manager] in await manager.update(snapshot) }
+        Task { await reload() }
     }
 
     private func reload() async {
-        settings = await manager.settings()
-        await refreshDerived()
+        refreshRevision &+= 1
+        let refresh = refreshRevision
+        let writes = app.capabilitySettingsWrites
+        let saveRevision = writes.revision
+        await writes.pending?.value
+        let snapshot = await manager.settings()
+        guard !Task.isCancelled, saveRevision == writes.revision, refresh == refreshRevision else { return }
+        settings = snapshot
         loaded = true
-    }
-
-    private func refreshDerived() async {
-        let snapshot = settings
         let found = await manager.skills()
         let resolved = await Task.detached { () -> ([String: String], [String]) in
             var map: [String: String] = [:]
@@ -225,6 +244,7 @@ struct AICapabilitiesSettingsView: View {
             }
             return (map, installed)
         }.value
+        guard !Task.isCancelled, saveRevision == writes.revision, refresh == refreshRevision else { return }
         skills = found
         paths = resolved.0
         suggestions = resolved.1

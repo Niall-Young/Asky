@@ -9,6 +9,24 @@ import Testing
         (0..<5).reduce(URL(filePath: #filePath)) { url, _ in url.deletingLastPathComponent() }
     }
 
+    @Test func sharedSDKValidationCases() throws {
+        struct Fixture: Decodable {
+            let name: String
+            let valid: Bool
+            let manifest: PluginManifest
+            let page: JSONValue
+        }
+        let cases = try JSONDecoder().decode([Fixture].self, from: Data(contentsOf: repository.appending(path: "PluginSDK/test/parity.json")))
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        for sample in cases {
+            try sample.page.canonicalData().write(to: directory.appending(path: sample.manifest.entry))
+            let accepted = (try? sample.manifest.validate(at: directory)) != nil
+            #expect(accepted == sample.valid, "\(sample.name)")
+        }
+    }
+
     @Test func formPickerComponentsAreBounded() {
         let kinds = ["date", "time", "datetime", "duration", "date_range", "time_range", "datetime_range"]
         #expect(PluginPage.validFields(kinds.map { .init($0, $0, $0) }))
@@ -111,6 +129,9 @@ import Testing
         await #expect(throws: Error.self) {
             try await manager.validateSession(sourceInfo.plugin, saving: [:], expectedState: [:])
         }
+        for invalid: [String: JSONValue] in [["$disabled.list":"true"], ["$keyword.list":false], ["$background.list":1]] {
+            await #expect(throws: Error.self) { try await manager.configure("indexed", values: invalid) }
+        }
         try await manager.configure("indexed", values: ["$disabled.list":true])
         #expect(await manager.launcherCommands().isEmpty)
         await #expect(throws: Error.self) { try await manager.uiSource(entry) }
@@ -166,7 +187,10 @@ import Testing
         }
         let restarted = PluginManager(store: store)
         let rows = try #require(try await restarted.uiSource(command).state["projects"]?.arrayValue)
+        let overrides = ["$keyword.projects.shoot1": JSONValue.string("shoot"), "$disabled.projects.shoot1":true]
+        try await restarted.configure("studio", values: plugin.configuration.merging(overrides) { _, new in new })
         for row in rows { try await restarted.updateSettingsItem(for: plugin, original: row, values: nil) }
+        #expect(await restarted.installed().first?.configuration == plugin.configuration)
         #expect(try await restarted.uiSource(command).state["projects"] == [])
         #expect(await restarted.launcherCommands().allSatisfy { $0.command.indexedID == nil })
         await #expect(throws: Error.self) { try await restarted.uiSource(created) }

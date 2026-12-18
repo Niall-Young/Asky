@@ -34,6 +34,7 @@ struct PluginUIRegression {
         try await checkEditorScrolling()
         let app = try AppModel(root: root)
         let model = LauncherModel(app: app, searchProviders: [])
+        try await checkSessionRecovery(app, model: model, root: root)
         try await checkStudio(app, model: model)
         let manager = app.tools.plugins
         for id in ["symbols", "bookmarks"] {
@@ -148,6 +149,82 @@ struct PluginUIRegression {
             try await checkCatalog(URL(fileURLWithPath: path), app: app, model: model, root: root)
         }
         precondition(NSApp.windows.allSatisfy { !$0.isVisible })
+    }
+
+    private final class CancelDialog: AppDialogPresenting {
+        var calls = 0
+        func present(_ alert: NSAlert, for owner: NSWindow?) async -> NSApplication.ModalResponse {
+            precondition(owner == nil)
+            calls += 1
+            return .alertSecondButtonReturn
+        }
+        func dismiss(_ alert: NSAlert) {}
+    }
+
+    static func checkSessionRecovery(_ app: AppModel, model: LauncherModel, root: URL) async throws {
+        let manager = app.tools.plugins
+        let folder = root.appending(path: "session")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let manifest: JSONValue = ["apiVersion":4, "id":"session", "name":"Session", "version":"1",
+            "entry":"main.js", "tools":[], "commands":[
+                ["name":"view", "mode":"view", "title":"Session", "tool":"ui"],
+                ["name":"loop", "mode":"no-view", "title":"Loop", "tool":"ui"]]]
+        try manifest.canonicalData().write(to: folder.appending(path: "asky-plugin.json"))
+        let program = """
+        let state, first = true;
+        function askyRender(input) {
+          const event = JSON.parse(input);
+          if (event.command === "loop") { while(true) {} }
+          state ??= event.state;
+          if (first && !state.saved) { first = false; throw Error("session-once"); }
+          if (event.type === "action") state.saved = "saved";
+          return JSON.stringify({type:"form", text:state.saved ?? "initial", title:event.type,
+              fields:[{type:"text", id:"required", label:"Required", required:true}],
+              actions:[{type:"copy", value:"unused", title:"Copy", confirm:"Confirm"}],
+              query:event.query, state, toast:event.type === "action" ? "queued" : undefined});
+        }
+        """
+        try Data(program.utf8).write(to: folder.appending(path: "main.js"))
+        try await manager.install(localDirectory: folder.path)
+        await manager.setEnabled("session", true)
+        model.rebuildProviders()
+        try await wait(model, { model.pluginCommands.count == 2 })
+        guard let view = model.pluginCommands.first(where: { $0.id == "session/view" }),
+              let loop = model.pluginCommands.first(where: { $0.id == "session/loop" }) else { throw CocoaError(.coderReadCorrupt) }
+        model.enterPlugin(view, text: "")
+        try await wait(model, { model.status?.contains("session-once") == true })
+        guard let session = model.pluginUI else { throw CocoaError(.coderReadCorrupt) }
+        session.send("search")
+        try await wait(model, { session.page?.text == "initial" })
+        let dialogs = CancelDialog()
+        let previous = AppDialog.presenter
+        AppDialog.presenter = dialogs
+        defer { AppDialog.presenter = previous }
+        session.invoke(0)
+        session.invoke(0)
+        try await wait(model, { dialogs.calls > 0 })
+        precondition(dialogs.calls == 1 && session.validation == nil)
+        session.send("action")
+        model.pluginText = "latest"
+        session.send("search")
+        try await wait(model, { !session.busy && session.page?.query == "latest" })
+        precondition(model.toast?.message == "queued")
+        session.connection?.invalidate()
+        try await wait(model, { session.connection == nil })
+        session.send("search")
+        session.send("back")
+        try await wait(model, { !session.busy && session.page?.title == "back" })
+        precondition(session.page?.text == "saved")
+        let headless = PluginUISession(loop, model: model)
+        let work = Task { try await headless.runHeadless() }
+        try await wait(model, { headless.connection != nil })
+        let start = ContinuousClock.now
+        work.cancel()
+        do { _ = try await work.value; throw CocoaError(.coderReadCorrupt) } catch is CancellationError {}
+        precondition(start.duration(to: .now) < .seconds(1) && headless.connection == nil)
+        model.reset()
+        try await manager.uninstall("session")
+        print("Queued action, idle XPC invalidation, saved state, back and headless cancellation passed")
     }
 
     static func checkStudio(_ app: AppModel, model: LauncherModel) async throws {
@@ -306,6 +383,9 @@ struct PluginUIRegression {
 
     static func checkFormControls() async throws {
         typealias Field = PluginPage.Field
+        for value in ["nan", "inf", "-Infinity", "1e999"] {
+            precondition(!Field("n", "number", "Number").acceptsFormValue(value))
+        }
         for (kind, valid, invalid) in [
             ("date", "2026-12-18", "2026-02-30"), ("time", "14:30", "24:30"),
             ("datetime", "2026-12-18 14:30", "2026-12-18 24:30"), ("duration", "90:15", "00:60"),

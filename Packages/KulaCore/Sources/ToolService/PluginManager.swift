@@ -22,10 +22,14 @@ public actor PluginManager {
     }
     private var releaseLookupCustomized = false
     private var releaseDownloader: @Sendable (URL, URL) async throws -> Void = { url, destination in
-        _ = try await AppUpdate.downloadFile(for: AppUpdate.request(url), to: destination, onProgress: { _, _ in })
+        let (data, response) = try await PluginPackage.fetch(AppUpdate.request(url), limit: PluginPackage.downloadLimit)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        try data.write(to: destination, options: .withoutOverwriting)
     }
     private var releaseFetcher: @Sendable (URLRequest) async throws -> (Data, URLResponse) = { request in
-        try await AppUpdate.fetchData(for: request)
+        try await PluginPackage.fetch(request, limit: 128 * 1024)
     }
     // Test seams for deterministic clone/release install failure and recovery coverage.
     func setInstallationCommand(_ command: @escaping @Sendable (String, [String], URL?, Double) async throws -> PluginCommandResult) {
@@ -45,7 +49,7 @@ public actor PluginManager {
         releaseFetcher = fetcher
     }
     private var active: [String: Int] = [:]
-    private var changing = false
+    private var changing = Set<String>()
     private var leases: [String: InstalledPlugin] = [:]
     private(set) var records: [InstalledPlugin]
     public init(store: LocalStore, runtime: PluginRuntimeConfiguration = .init()) {
@@ -57,8 +61,8 @@ public actor PluginManager {
         if installed.contains(where: { $0.id == retiredID && $0.manifest.apiVersion == 3 }) {
             installed.removeAll { $0.id == retiredID && $0.manifest.apiVersion == 3 }
             store.setCodableSetting("plugins.installed", installed)
-            try? FileManager.default.removeItem(at: root.appending(path: retiredID))
-            try? FileManager.default.removeItem(at: root.appending(path: retiredID + ".previous"))
+            try? FileManager.default.removeItem(at: Self.directory(retiredID, in: root))
+            try? FileManager.default.removeItem(at: Self.directory(retiredID, in: root, previous: true))
         }
         records = installed
         initialSystemPlugins = SystemPluginState(records.map { Self.project($0, store: store) }, root: root)
@@ -76,10 +80,7 @@ public actor PluginManager {
     public func iconData(for id: String) -> Data? {
         guard let plugin = records.first(where: { $0.id == id }), let path = plugin.manifest.icon,
               path.range(of: #"^assets/[A-Za-z0-9_-]+\.png\z"#, options: .regularExpression) != nil,
-              let file = try? PluginManifest.resource(path, at: root.appending(path: plugin.id)),
-              let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-              size <= 2 * 1024 * 1024,
-              let data = try? Data(contentsOf: file), data.count <= 2 * 1024 * 1024,
+              let data = try? PluginManifest.read(path, at: Self.directory(id, in: root), limit: 2 * 1024 * 1024),
               let source = CGImageSourceCreateWithData(data as CFData, nil),
               CGImageSourceGetType(source) as String? == UTType.png.identifier,
               CGImageSourceGetStatus(source) == .statusComplete,
@@ -169,13 +170,25 @@ public actor PluginManager {
         }
         return url.path
     }
-    private func beginChange() throws {
-        guard !changing else { throw ToolError(.conflict, CoreLocalization.text("已有插件安装或更新正在进行")) }
-        changing = true
+    // Validate both names before changing either. Never follow an alias to another plugin.
+    static func directory(_ id: String, in root: URL, previous: Bool = false) throws -> URL {
+        guard PluginManifest.validID(id) else { throw PluginManifest.invalidUI }
+        let name = previous ? id + ".previous" : id
+        let target = root.appending(path: name)
+        let base = root.resolvingSymlinksInPath().standardizedFileURL
+        guard (try? FileManager.default.destinationOfSymbolicLink(atPath: root.path)) == nil,
+              (try? FileManager.default.destinationOfSymbolicLink(atPath: target.path)) == nil,
+              target.resolvingSymlinksInPath().standardizedFileURL.path == base.path + "/" + name
+        else { throw PluginManifest.invalidUI }
+        return target
     }
-    private func withChangeLock<T>(_ body: () async throws -> T) async throws -> T {
-        try beginChange()
-        defer { changing = false }
+
+    private func beginChange(_ id: String) throws {
+        guard changing.insert(id).inserted else { throw ToolError(.conflict, CoreLocalization.text("已有插件安装或更新正在进行")) }
+    }
+    private func withChangeLock<T>(_ id: String, _ body: () async throws -> T) async throws -> T {
+        try beginChange(id)
+        defer { changing.remove(id) }
         return try await body()
     }
     private func waitUntilIdle(_ id: String) async throws {
@@ -186,8 +199,7 @@ public actor PluginManager {
         return r.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
     }
     private func manifest(at directory: URL) throws -> PluginManifest {
-        let data = try Data(contentsOf: directory.appending(path: "asky-plugin.json"))
-        guard data.count <= 128 * 1024 else { throw ToolError(.invalidArguments, CoreLocalization.text("插件清单过大")) }
+        let data = try PluginManifest.read("asky-plugin.json", at: directory)
         let manifest = try JSONDecoder().decode(PluginManifest.self, from: data)
         try manifest.validate(at: directory)
         return manifest
@@ -196,6 +208,8 @@ public actor PluginManager {
         let fm = FileManager.default
         try fm.createDirectory(at: staging, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let ignored: Set<String> = [".git", ".DS_Store", "__MACOSX"]
+        _ = try PluginManifest.boundedResource("asky-plugin.json", at: source)
+        try PluginPackage.validateTree(source, ignoring: ignored)
         let items = try fm.contentsOfDirectory(at: source, includingPropertiesForKeys: nil)
         for item in items where !ignored.contains(item.lastPathComponent) {
             try fm.copyItem(at: item, to: staging.appending(path: item.lastPathComponent))
@@ -228,6 +242,7 @@ public actor PluginManager {
         let archive = work.appending(path: "plugin.zip")
         do {
             try await releaseDownloader(archiveURL, archive)
+            _ = try PluginManifest.boundedResource("plugin.zip", at: work, limit: PluginPackage.downloadLimit)
         } catch let error as ToolError {
             throw error
         } catch where AppUpdate.isCancellation(error) {
@@ -261,8 +276,8 @@ public actor PluginManager {
         }
 
         let extracted = work.appending(path: "extracted")
-        _ = try checked(await PluginProcess.command("/usr/bin/ditto", ["-x", "-k", archive.path, extracted.path], cwd: nil, seconds: 120))
         try await Task.detached {
+            try PluginPackage.extract(archive, to: extracted)
             let pluginRoot = try Self.locatePluginRoot(in: extracted)
             try Self.copyDirectoryContents(pluginRoot, to: staging)
         }.value
@@ -285,8 +300,8 @@ public actor PluginManager {
                 try await self.populateFromArchive(remote, checksumURL: nil, to: staging)
             } revision: { staging in
                 let manifest = try self.manifest(at: staging)
-                let rules = try PluginManifest.resource(manifest.entry, at: staging)
-                let hash = try AppUpdate.sha256(of: staging.appending(path: "asky-plugin.json"))
+                let rules = try PluginManifest.boundedResource(manifest.entry, at: staging)
+                let hash = try AppUpdate.sha256(of: PluginManifest.boundedResource("asky-plugin.json", at: staging))
                 return try "rules:" + hash + ":" + AppUpdate.sha256(of: rules)
             }
         }
@@ -324,10 +339,8 @@ public actor PluginManager {
     }
     public func install(repository: String) async throws {
         let source = try Self.repositoryURL(repository)
-        _ = try await withChangeLock {
-            let release = try await releaseLookup(source)
-            return try await installRepositoryLocked(source: source, release: release)
-        }
+        let release = try await releaseLookup(source)
+        _ = try await installRepositoryLocked(source: source, release: release)
     }
     public func install(localDirectory: String) async throws {
         let source = try Self.localDirectoryPath(localDirectory)
@@ -335,13 +348,11 @@ public actor PluginManager {
         if source == resolvedRoot || source.hasPrefix(resolvedRoot + "/") || resolvedRoot.hasPrefix(source + "/") {
             throw ToolError(.invalidArguments, CoreLocalization.text("不能从 Asky 插件安装目录内安装插件"))
         }
-        _ = try await withChangeLock {
-            try await installLocalLocked(source: source)
-        }
+        _ = try await installLocalLocked(source: source)
     }
     @discardableResult
     public func update(_ id: String, release preferredRelease: PluginRelease? = nil) async throws -> PluginUpdateOutcome {
-        try await withChangeLock {
+        try await withChangeLock(id) {
             guard let plugin = records.first(where: { $0.id == id }) else {
                 throw ToolError(.targetNotFound, CoreLocalization.text("插件未安装"))
             }
@@ -411,15 +422,21 @@ public actor PluginManager {
     private func installPreparedLocked(source: String, release: PluginRelease?, expectedID: String?, skipIfSameCommit: String?,
                                        populate: (URL) async throws -> Void,
                                        revision: (URL) async throws -> String) async throws -> PluginUpdateOutcome {
+        guard (try? FileManager.default.destinationOfSymbolicLink(atPath: root.path)) == nil,
+              release.map({ PluginRelease.validPageURL($0.pageURL) }) ?? true else { throw PluginManifest.invalidUI }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let staging = root.appending(path: ".install-" + UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: staging) }
         try await populate(staging)
+        try await Task.detached { try PluginPackage.validateTree(staging) }.value
         let m = try manifest(at: staging)
         try SystemPlugin.checkSource(source, manifest: m)
         if let expectedID, m.id != expectedID {
             throw ToolError(.invalidArguments, CoreLocalization.text("插件清单无效或 API 版本不兼容"))
         }
+        // Updates already own this id. Fresh installs only know it after parsing the manifest.
+        if expectedID == nil { try beginChange(m.id) }
+        defer { if expectedID == nil { changing.remove(m.id) } }
         if let existing = records.first(where: { $0.id == m.id }) {
             let sameSource = existing.isLocal ? existing.repository == source : existing.repository.lowercased() == source.lowercased()
             guard sameSource else { throw ToolError(.conflict, CoreLocalization.text("插件 ID 已被另一个仓库占用")) }
@@ -427,10 +444,12 @@ public actor PluginManager {
         }
         let package = staging.appending(path: "package.json")
         if m.apiVersion == 1 && FileManager.default.fileExists(atPath: package.path) {
-            let value = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: package))
+            let value = try JSONDecoder().decode(JSONValue.self, from: PluginManifest.read("package.json", at: staging, limit: 2_097_152))
             if !(value["dependencies"]?.objectValue ?? [:]).isEmpty {
                 guard FileManager.default.fileExists(atPath: staging.appending(path: "package-lock.json").path) else { throw ToolError(.invalidArguments, CoreLocalization.text("插件依赖需要 package-lock.json")) }
+                _ = try PluginManifest.boundedResource("package-lock.json", at: staging, limit: 16 * 1024 * 1024)
                 _ = try checked(await installationCommand("npm", ["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], staging, 120))
+                try await Task.detached { try PluginPackage.validateTree(staging) }.value
             }
         }
         // Revalidate after installing dependencies; do not execute plugin code during installation.
@@ -439,7 +458,8 @@ public actor PluginManager {
         if let skipIfSameCommit, commit == skipIfSameCommit {
             return .upToDate
         }
-        let destination = root.appending(path: m.id), previous = root.appending(path: m.id + ".previous")
+        let destination = try Self.directory(m.id, in: root)
+        let previous = try Self.directory(m.id, in: root, previous: true)
         let old = records.first { $0.id == m.id }
         let hasPrevious = old != nil && FileManager.default.fileExists(atPath: destination.path)
         if hasPrevious {
@@ -466,17 +486,18 @@ public actor PluginManager {
         return .updated(installed)
     }
     public func rollback(_ id: String) async throws {
-        try await withChangeLock {
+        try await withChangeLock(id) {
             try await waitUntilIdle(id)
             guard let index = records.firstIndex(where: { $0.id == id }), let commit = records[index].previousCommit else { throw ToolError(.unavailable, CoreLocalization.text("没有可回退的版本")) }
-            let current = root.appending(path: id), previous = root.appending(path: id + ".previous"), temporary = root.appending(path: ".rollback-" + UUID().uuidString)
+            let current = try Self.directory(id, in: root)
+            let previous = try Self.directory(id, in: root, previous: true)
             let m = try manifest(at: previous)
             try SystemPlugin.checkSource(records[index].repository, manifest: m)
             guard m.id == id else { throw ToolError(.invalidArguments, CoreLocalization.text("旧版插件 ID 不匹配")) }
-            try FileManager.default.moveItem(at: current, to: temporary)
-            do { try FileManager.default.moveItem(at: previous, to: current) }
-            catch { try? FileManager.default.moveItem(at: temporary, to: current); throw error }
-            try FileManager.default.moveItem(at: temporary, to: previous)
+            // Both directories are siblings. Atomically exchange them or leave both untouched.
+            guard renameatx_np(AT_FDCWD, current.path, AT_FDCWD, previous.path, UInt32(RENAME_SWAP)) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
             let restoredReleaseTag = records[index].previousReleaseTag
             let restoredReleasePageURL = records[index].previousReleasePageURL
             records[index].previousCommit = records[index].commit
@@ -491,11 +512,17 @@ public actor PluginManager {
         }
     }
     public func uninstall(_ id: String) async throws {
-        try await withChangeLock {
+        try await withChangeLock(id) {
             try await waitUntilIdle(id)
-            let directory = root.appending(path: id)
-            if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
-            try? FileManager.default.removeItem(at: root.appending(path: id + ".previous"))
+            guard PluginManifest.validID(id), records.contains(where: { $0.id == id }) else {
+                throw ToolError(.targetNotFound, CoreLocalization.text("插件未安装"))
+            }
+            let directory = try Self.directory(id, in: root)
+            let previous = try Self.directory(id, in: root, previous: true)
+            for path in [previous, directory] where FileManager.default.fileExists(atPath: path.path) {
+                try FileManager.default.removeItem(at: path)
+            }
+            store.setSetting("plugins.state.\(id)", nil)
             store.setSetting("plugin.ui.\(id)", nil)
             records.removeAll { $0.id == id }; save()
             // Handoff state and execution history deliberately remain in LocalStore.
@@ -523,15 +550,14 @@ public actor PluginManager {
                       keywords.insert(value.lowercased()).inserted else { throw PluginManifest.invalidUI }
             }
         }
+        for (key, value) in values {
+            if key.hasPrefix("$keyword."), value.stringValue == nil { throw PluginManifest.invalidUI }
+            if key.hasPrefix("$disabled.") || key.hasPrefix("$background."), value.boolValue == nil { throw PluginManifest.invalidUI }
+        }
         for field in records[index].manifest.configuration ?? [] {
-            guard let value = values[field.key] else { continue }
-            let valid: Bool
-            switch field.type {
-            case "boolean": valid = value.boolValue != nil
-            case "enum": valid = (field.options ?? []).contains(value.stringValue ?? "")
-            default: valid = value.stringValue != nil
-            }
-            guard valid else { throw ToolError(.invalidArguments, CoreLocalization.format("配置值类型错误：%@", String(describing: field.label))) }
+            // A legacy invalid default must not lock the user out of editing unrelated settings.
+            guard let value = values[field.key], value != records[index].configuration[field.key] else { continue }
+            guard field.isValid(value) else { throw ToolError(.invalidArguments, CoreLocalization.format("配置值类型错误：%@", field.label)) }
         }
         records[index].configuration = values; save()
     }
@@ -559,7 +585,7 @@ public actor PluginManager {
             try Task.checkCancellation()
             try await Task.sleep(for: .milliseconds(50))
         }
-        guard !changing, let p = records.first(where: { $0.id == id }), p.enabled && !p.needsConfiguration else {
+        guard !changing.contains(id), let p = records.first(where: { $0.id == id }), p.enabled && !p.needsConfiguration else {
             throw ToolError(.sourceDisabled, CoreLocalization.text("插件已停用或正在更新"))
         }
         active[id, default: 0] += 1; leases[requestID] = p
@@ -570,7 +596,7 @@ public actor PluginManager {
     func invoke(pluginID: String, tool: String, arguments: JSONValue, requestID: String, readback: Bool, output: JSONValue?) async throws -> JSONValue {
         guard let p = leases[requestID], p.id == pluginID,
               readback || records.first(where: { $0.id == pluginID })?.enabled == true else { throw ToolError(.sourceDisabled, CoreLocalization.text("插件已停用或正在更新")) }
-        let directory = root.appending(path: pluginID)
+        let directory = try Self.directory(pluginID, in: root)
         let entry = try PluginManifest.resource(p.manifest.entry, at: directory)
         let stateKey = "plugins.state.\(pluginID)"
         let currentState = store.codableSetting(stateKey, as: JSONValue.self) ?? [:]

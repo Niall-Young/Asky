@@ -63,14 +63,6 @@ struct ClipboardExtensionDescriptor: SettingsExtensionDescriptor {
         let crumb = moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb)
         return [
             SettingsSearchItem(
-                id: "clipboard-launcher-command",
-                title: L10n.text("剪贴板历史"),
-                breadcrumb: crumb,
-                iconAsset: iconAsset,
-                keywords: ["clipboard", "cb", app.commandKeyword("clipboard"), "剪贴板历史", "触发指令"],
-                destination: .extensionModule(.clipboard, highlightID: "clipboard-launcher-command")
-            ),
-            SettingsSearchItem(
                 id: "clipboard-retention",
                 title: L10n.text("历史保留时间"),
                 breadcrumb: crumb,

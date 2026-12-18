@@ -616,3 +616,5 @@
 "工作目录：%@" = "Diretório de trabalho: %@";
 "运行 %@" = "Executar %@";
 "命令退出码 %d：%@" = "O comando terminou com o código %d: %@";
+"请求标识已被使用" = "Este ID de solicitação já está em uso.";
+"连接已断开，工具执行结果未知，请先核实执行状态" = "Conexão perdida. Verifique se a ferramenta foi executada antes de tentar novamente.";

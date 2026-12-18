@@ -1,0 +1,132 @@
+import Foundation
+import ToolService
+
+/// Owns all system registrations. The delegate supplies the action for each stable binding ID.
+@MainActor
+final class HotKeyManager {
+    private unowned let app: AppModel
+    private let perform: (ShortcutBindingID) -> Void
+    private var registered: [ShortcutBindingID: HotKey] = [:]
+    private(set) var isPaused = false
+
+    init(app: AppModel, perform: @escaping (ShortcutBindingID) -> Void) {
+        self.app = app
+        self.perform = perform
+    }
+
+    func setPaused(_ paused: Bool) {
+        guard isPaused != paused else { return }
+        isPaused = paused
+        if paused { unregisterAll() } else { syncAll() }
+    }
+
+    func unregisterAll() {
+        for hotKey in registered.values { hotKey.unregister() }
+        registered.removeAll()
+    }
+
+    /// A failed edit must leave the previous binding live. A move can reuse an owned key.
+    func canRegister(code: UInt32, modifiers: UInt32) -> Bool {
+        if registered.values.contains(where: { $0.keyCode == code && $0.modifiers == modifiers }) { return true }
+        do {
+            let probe = try HotKey(keyCode: code, modifiers: modifiers) {}
+            probe.unregister()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func syncAll() {
+        guard !isPaused else { return }
+        let coordinator = app.shortcutCoordinator
+        let active = coordinator.activePreferences
+        let bindings = Self.bindings(in: active)
+        var errors: [ShortcutBindingID: String] = [:]
+        for (id, key) in bindings {
+            errors[id] = coordinator.localConflictMessage(code: key.code, modifiers: key.modifiers)
+                ?? coordinator.conflictMessage(for: id, code: key.code, modifiers: key.modifiers, in: active)
+        }
+        // Release changed and conflicting keys before registering either side of a swap.
+        for (id, hotKey) in registered {
+            guard let key = bindings[id], errors[id] == nil,
+                  hotKey.keyCode == key.code, hotKey.modifiers == key.modifiers else {
+                registered.removeValue(forKey: id)?.unregister()
+                continue
+            }
+        }
+        for (id, key) in bindings where errors[id] == nil && registered[id] == nil {
+            do {
+                registered[id] = try HotKey(keyCode: key.code, modifiers: key.modifiers) { [weak self] in
+                    self?.perform(id)
+                }
+            } catch {
+                errors[id] = L10n.text("组合键已被占用，请换一个")
+            }
+        }
+        publish(errors)
+    }
+
+    static func bindings(in active: SettingsPreferences) -> [ShortcutBindingID: LauncherActionShortcut] {
+        var result: [ShortcutBindingID: LauncherActionShortcut] = [:]
+        for slot in GlobalHotKeySlot.allCases {
+            let key = slot.shortcut(in: active)
+            if key != .unassignedGlobal { result[.global(slot)] = key }
+        }
+        result[.menuSearch] = active.menuSearchHotKey
+        for panel in PanelCommand.bindings(in: active) { result[.panel(panel)] = panel.hotKey(in: active) }
+        if active.windowManagementEnabled {
+            for command in WindowTilingCommandID.allCases { result[.windowCommand(command)] = active.windowHotKey(for: command) }
+            for room in active.windowRooms {
+                if let key = room.hotKey {
+                    result[.windowRoom(room.id)] = .init(code: key.code, modifiers: key.modifiers, label: key.label)
+                }
+            }
+        }
+        for action in active.quickActions.actions { result[.quickAction(action.id)] = action.shortcut }
+        for (id, key) in active.pluginHotKeys { result[.pluginCommand(id)] = key }
+        for (id, key) in active.snippetHotKeys { result[.snippet(id)] = key }
+        for (path, key) in active.applicationHotKeys { result[.applicationHotKey(path)] = key }
+        for (id, key) in active.settingsPageHotKeys { result[.settingsPage(id)] = key }
+        for (id, key) in active.systemSettingHotKeys {
+            if let pane = SystemSettingID(rawValue: id) { result[.systemSetting(pane)] = key }
+        }
+        return result
+    }
+
+    private func publish(_ errors: [ShortcutBindingID: String]) {
+        func status(_ id: ShortcutBindingID) -> String {
+            errors[id] ?? (registered[id] == nil ? "" : L10n.text("已注册"))
+        }
+        app.hotKeyStatus = status(.global(.launcher))
+        app.windowSearchHotKeyStatus = status(.global(.windowSearch))
+        app.clipboardHotKeyStatus = status(.global(.clipboard))
+        app.agentHotKeyStatus = status(.global(.agent))
+        app.menuSearchHotKeyStatus = status(.menuSearch)
+        var panels: [PanelCommand: String] = [:]
+        for case .panel(let panel) in registered.keys { panels[panel] = L10n.text("已注册") }
+        app.windowCommandHotKeyErrors = [:]
+        app.windowRoomHotKeyErrors = [:]
+        app.quickActionHotKeyErrors = [:]
+        app.pluginHotKeyErrors = [:]
+        app.snippetHotKeyErrors = [:]
+        app.applicationHotKeyErrors = [:]
+        app.settingsPageHotKeyErrors = [:]
+        app.systemSettingHotKeyErrors = [:]
+        for (id, error) in errors {
+            switch id {
+            case .panel(let panel): panels[panel] = error
+            case .windowCommand(let command): app.windowCommandHotKeyErrors[command] = error
+            case .windowRoom(let room): app.windowRoomHotKeyErrors[room] = error
+            case .quickAction(let action): app.quickActionHotKeyErrors[action] = error
+            case .pluginCommand(let command): app.pluginHotKeyErrors[command] = error
+            case .snippet(let snippet): app.snippetHotKeyErrors[snippet] = error
+            case .applicationHotKey(let path): app.applicationHotKeyErrors[path] = error
+            case .settingsPage(let page): app.settingsPageHotKeyErrors[page] = error
+            case .systemSetting(let pane): app.systemSettingHotKeyErrors[pane] = error
+            case .global, .menuSearch, .local: break
+            }
+        }
+        app.panelHotKeyStatuses = panels
+    }
+}

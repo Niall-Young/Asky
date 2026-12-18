@@ -44,6 +44,36 @@ private actor RecordedGitCalls {
 }
 
 @Suite struct PluginReleaseTests {
+    @Test func rejectsUnsafeOrUnpublishedReleasePages() {
+        let base = #"{"tag_name":"v1","html_url":"https://github.com/a/b/releases/tag/v1","assets":[]}"#
+        for host in ["http://github.com", "https://other.org", "https://user@github.com", "file://github.com"] {
+            let payload = base.replacingOccurrences(of: "https://github.com", with: host)
+            #expect(throws: Error.self) { try PluginReleaseLookup.parseRelease(Data(payload.utf8)) }
+        }
+        for flag in ["draft", "prerelease"] {
+            let payload = base.dropLast() + ",\"\(flag)\":true}"
+            #expect(throws: Error.self) { try PluginReleaseLookup.parseRelease(Data(payload.utf8)) }
+        }
+    }
+
+    @Test func zipBudgetIsCumulativeAndRejectsLinks() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let source = root.appending(path: "source")
+        try fm.createDirectory(at: source, withIntermediateDirectories: true)
+        for name in ["one", "two"] { try Data(count: 1024).write(to: source.appending(path: name)) }
+        let zip = root.appending(path: "package.zip")
+        let result = try await PluginProcess.command("/usr/bin/zip", ["-q", "-X", zip.path, "one", "two"], cwd: source, seconds: 30)
+        #expect(result.exitCode == 0)
+        #expect(throws: Error.self) { try PluginPackage.extract(zip, to: root.appending(path: "short"), limit: 2047) }
+        try PluginPackage.extract(zip, to: root.appending(path: "ok"), limit: 2048)
+        try fm.createSymbolicLink(at: source.appending(path: "escape"), withDestinationURL: root)
+        let links = root.appending(path: "links.zip")
+        try await makeZip(from: source, to: links, wrapParent: false)
+        #expect(throws: Error.self) { try PluginPackage.extract(links, to: root.appending(path: "bad")) }
+    }
+
     @Test func parsesReleaseAssetsPrefersMacArchiveAndAllowsTagOnlyReleases() throws {
         let withAssets = """
         {"tag_name":"v1.2.3","name":"Release 1.2.3",

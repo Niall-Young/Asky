@@ -21,11 +21,6 @@ import Testing
         #expect(Palette.values["white0"]?.alpha == 0)
     }
 
-    @Test func capsuleRadius() {
-        #expect(Radius.isCapsule("radius99999"))
-        #expect(!Radius.isCapsule("radius8"))
-    }
-
     @Test func warningAndNegativeTokensUseAppearanceAdaptivePalette() {
         #expect(SemanticColors.color(native: "textWarning", .light) == RGBA(hex: 0xAD690B, alpha: 1))
         #expect(SemanticColors.color(native: "textWarning", .dark) == RGBA(hex: 0xE8AD52, alpha: 1))

@@ -66,6 +66,8 @@ public enum MCPLinkError: Error, Equatable, CustomStringConvertible {
     case appUnavailable
     case denied(String)
     case closed
+    /// A complete call frame was sent, but its reply was lost. Replaying may duplicate a write.
+    case outcomeUnknown
     case protocolError(String)
 
     public var description: String {
@@ -73,6 +75,7 @@ public enum MCPLinkError: Error, Equatable, CustomStringConvertible {
         case .appUnavailable: CoreLocalization.text("Asky 未运行或未开启外部 MCP。请启动 Asky 后重试。")
         case .denied(let m): CoreLocalization.format("接入被拒绝：%@", String(describing: m))
         case .closed: CoreLocalization.text("与 Asky 的连接已断开。请重试。")
+        case .outcomeUnknown: CoreLocalization.text("连接已断开，工具执行结果未知，请先核实执行状态")
         case .protocolError(let m): CoreLocalization.format("协议错误：%@", String(describing: m))
         }
     }
@@ -124,8 +127,15 @@ public final class MCPLinkClient: @unchecked Sendable {
         try lock.withLock {
             nextID += 1
             let id = nextID
+            // A Unix socket may still accept a write after the peer has shut down.
+            // An EOF already visible before sending is safe to reconnect through.
+            var byte: UInt8 = 0
+            if recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT) == 0 { throw MCPLinkError.closed }
             try send(.call(id: id, tool: tool, arguments: arguments))
-            switch try receive() {
+            let response: MCPLink.ServerFrame
+            do { response = try receive() }
+            catch MCPLinkError.closed { throw MCPLinkError.outcomeUnknown }
+            switch response {
             case .result(id, let r): return r
             case .failure(id, let m): throw MCPLinkError.protocolError(m)
             case .denied(let m): throw MCPLinkError.denied(m)
@@ -137,6 +147,7 @@ public final class MCPLinkClient: @unchecked Sendable {
     private func send(_ f: MCPLink.ClientFrame) throws {
         let data = try MCPLink.encode(f)
         guard data.count - 1 <= MCPLink.maxFrameBytes else { throw MCPLinkError.protocolError(CoreLocalization.text("模型响应超过大小上限")) }
+        // A failed write cannot have delivered the final newline, so no call can be dispatched.
         guard writeAll(fd, data) else { throw MCPLinkError.closed }
     }
 
@@ -166,6 +177,7 @@ public func writeAll(_ fd: Int32, _ data: Data) -> Bool {
         while off < buf.count {
             let n = Darwin.write(fd, buf.baseAddress! + off, buf.count - off)
             if n < 0 { if errno == EINTR { continue }; return false }
+            guard n > 0 else { return false }
             off += n
         }
         return true

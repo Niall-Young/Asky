@@ -211,6 +211,27 @@ func finalState(_ events: [AgentEvent]) -> AgentTaskState? {
         #expect(await host.runningPID == nil)
     }
 
+    @Test func submitDuringStopWaitsForExitAndKeepsNewReader() async throws {
+        let (host, launches) = makeHost(exitOnShutdown: false)
+        _ = await collect(await host.submit(AgentRequest(sessionID: "s", text: "first")))
+        let old = try #require(launches.last)
+        let stop = Task { await host.shutdown() }
+        for _ in 0..<100 where !old.seenTypes.contains("shutdown") {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        try #require(old.seenTypes.contains("shutdown"))
+        let stream = await host.submit(AgentRequest(sessionID: "s", text: "second"))
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(launches.count == 1)
+        old.exit(0)
+        await stop.value
+        #expect(finalState(await collect(stream)) == .completed)
+        #expect(launches.count == 2)
+        #expect(await host.runningPID == launches.last?.pid)
+        launches.last?.exit(0)
+        await host.shutdown()
+    }
+
     @Test func oneTaskPerSession() async {
         let (host, _) = makeHost(script: { _, _, _ in })  // never completes
         let first = await host.submit(AgentRequest(sessionID: "s", text: "a"))

@@ -92,6 +92,7 @@ HOTSPOT_RULES: tuple[HotspotRule, ...] = (
         patterns=(
             r'^App/Sources/ComposerTextEditor\.swift$',
             r'^App/Sources/AgentView\.swift$',
+            r'^App/Sources/Agent/.*\.swift$',
             r'^App/Sources/ComposerCardViews\.swift$',
             r'^App/Sources/ChatMarkdownView\.swift$',
             r'^App/Sources/ChatTextSelection\.swift$',
@@ -115,7 +116,7 @@ HOTSPOT_RULES: tuple[HotspotRule, ...] = (
             r'^App/Sources/AskyApp\.swift$',
             r'^App/Sources/HotKey\.swift$',
             r'^App/Sources/Settings/Pages/Extensions/WindowManagementSettingsView\.swift$',
-            r'^App/Sources/Settings/Pages/Extensions/WindowRoomSettingsViews\.swift$',
+            r'^App/Sources/Settings/Pages/Extensions/(?:WindowRoomsSubpage|WindowRoomCaptureDialog|WindowRoomEditorDialog)\.swift$',
             r'^Packages/KulaCore/Sources/ToolService/WindowTilingCommand\.swift$',
         ),
         history='8e60e942, 98c8fc15, d8af9f25, 4900c83b, 07ca271a',
@@ -159,6 +160,7 @@ HOTSPOT_RULES: tuple[HotspotRule, ...] = (
             r'^App/Sources/ChatBubbleMenu\.swift$',
             r'^App/Sources/Settings/Components/SettingsChoiceMenu\.swift$',
             r'^App/Sources/Settings/Components/SettingsMoreMenu\.swift$',
+            r'^App/Sources/Settings/Components/SettingsMenuOverlayCore\.swift$',
             r'^App/Sources/LauncherActions\.swift$',
         ),
         history='1922a561, 648651ef, 321c10d9, c7684fe3, d16245b4, dc772741',
@@ -416,6 +418,10 @@ def collect_required_tests(matched_hotspots: list[tuple[HotspotRule, list[str]]]
 
     if any(f.endswith('.swift') or f.endswith('.strings') or f == 'project.yml' for f in changed_files):
         add('./scripts/check.sh')
+    if any(f in {'App/Sources/ChatForm.swift', 'App/Sources/ModelProviderPreset.swift',
+                 'App/Tests/ChatFormParserRegression.swift', 'App/Tests/ModelProviderRegression.swift',
+                 'App/Tests/run-agent-reply-regression.py'} for f in changed_files):
+        add('python3 App/Tests/run-agent-reply-regression.py --chat-form-parser --model-provider')
     for rule, _ in matched_hotspots:
         for cmd in rule.tests:
             add(cmd)

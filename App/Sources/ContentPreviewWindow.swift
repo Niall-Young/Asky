@@ -1487,9 +1487,7 @@ struct NativeVideoPreview: NSViewRepresentable {
         let view = AlignedPlayerView()
         view.controlsStyle = .floating
         view.videoGravity = .resizeAspect
-        let player = AVPlayer(url: url)
-        view.player = player
-        if autoPlay { player.play() }
+        view.player = AVPlayer()
         return view
     }
 
@@ -1501,9 +1499,27 @@ struct NativeVideoPreview: NSViewRepresentable {
         return CGSize(width: width, height: height)
     }
 
-    func updateNSView(_ view: AVPlayerView, context: Context) {}
+    @MainActor
+    final class Coordinator {
+        private(set) var loadedURL: URL?
 
-    static func dismantleNSView(_ view: AVPlayerView, coordinator: ()) {
+        func load(_ url: URL, into player: AVPlayer, autoPlay: Bool) {
+            guard loadedURL != url else { return }
+            loadedURL = url
+            player.pause()
+            player.replaceCurrentItem(with: AVPlayerItem(url: url))
+            if autoPlay { player.play() }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func updateNSView(_ view: AVPlayerView, context: Context) {
+        guard let player = view.player else { return }
+        context.coordinator.load(url, into: player, autoPlay: autoPlay)
+    }
+
+    static func dismantleNSView(_ view: AVPlayerView, coordinator: Coordinator) {
         view.player?.pause()
         view.player?.replaceCurrentItem(with: nil)
         view.player = nil
@@ -1520,15 +1536,19 @@ private struct NativeHTMLPreview: NSViewRepresentable {
         let view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = context.coordinator
         view.setValue(true, forKey: "drawsBackground")
-        context.coordinator.loadedURL = url
-        view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
         return view
     }
 
     func updateNSView(_ view: WKWebView, context: Context) {
         guard context.coordinator.loadedURL != url else { return }
         context.coordinator.loadedURL = url
-        view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        view.loadFileURL(url, allowingReadAccessTo: url)
+    }
+
+    static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
+        view.stopLoading()
+        view.navigationDelegate = nil
+        coordinator.loadedURL = nil
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -1546,7 +1566,9 @@ private struct NativeHTMLPreview: NSViewRepresentable {
                 return
             }
             let scheme = targetURL.scheme?.lowercased() ?? ""
-            if scheme == "file" || scheme == "about" || scheme == "data" || scheme == "blob" {
+            if scheme == "file" {
+                decisionHandler(targetURL.standardizedFileURL.path == loadedURL?.standardizedFileURL.path ? .allow : .cancel)
+            } else if scheme == "about" || scheme == "data" || scheme == "blob" {
                 decisionHandler(.allow)
             } else if navigationAction.navigationType == .linkActivated,
                       ["http", "https", "mailto"].contains(scheme) {

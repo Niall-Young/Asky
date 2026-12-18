@@ -26,26 +26,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var launcherModel: LauncherModel!
     private var agentWindow: AgentWindowController!
     private var clipboard: ClipboardMonitor!
-    private var clipboardHotKey: HotKey?
-    private var quickActionHotKeys: [String: HotKey] = [:]
     private let pluginBackground = PluginBackground()
-    private var pluginHotKeys: [String: HotKey] = [:]
-    private var snippetHotKeys: [String: HotKey] = [:]
     private var snippetExpander: SnippetExpansionService?
-    private var menuSearchHotKey: HotKey?
-    private var panelHotKeys: [PanelCommand: HotKey] = [:]
     private var reminders: ProactiveReminders!
-    private var hotKey: HotKey?
-    private var windowSearchHotKey: HotKey?
-    private var newAgentHotKey: HotKey?
-    private var windowCommandHotKeys: [WindowTilingCommandID: HotKey] = [:]
-    private var windowRoomHotKeys: [UUID: HotKey] = [:]
-    private var applicationHotKeys: [String: HotKey] = [:]
-    private var settingsPageHotKeys: [String: HotKey] = [:]
-    private var systemSettingHotKeys: [SystemSettingID: HotKey] = [:]
     private var activeWindowRoomRestoreTask: Task<Void, Never>?
-    private var lastWindowAccessibilityPromptAt: ContinuousClock.Instant?
-    private var hotKeysPausedForRecording = false
     private var statusItem: NSStatusItem?
     private var settingsWindow: SettingsWindowController!
     private var pressure: MemoryPressureMonitor?
@@ -195,75 +179,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.agentWindow.show(handoff: handoff)
         }
 
-        model.onHotKeyChange = { [weak self] code, modifiers in self?.registerHotKey(code: code, modifiers: modifiers) ?? false }
-        _ = registerHotKey(code: model.preferences.hotKeyCode, modifiers: model.preferences.hotKeyModifiers)
-        model.onWindowSearchHotKeyChange = { [weak self] code, modifiers in self?.registerWindowSearchHotKey(code: code, modifiers: modifiers) ?? false }
-        _ = registerWindowSearchHotKey(code: model.preferences.windowSearchHotKeyCode, modifiers: model.preferences.windowSearchHotKeyModifiers)
-
-        model.onClipboardHotKeyChange = { [weak self] code, modifiers in self?.registerClipboardHotKey(code: code, modifiers: modifiers) ?? false }
-        _ = registerClipboardHotKey(code: model.preferences.clipboardHotKeyCode, modifiers: model.preferences.clipboardHotKeyModifiers)
-        model.onAgentHotKeyChange = { [weak self] code, modifiers in self?.registerAgentHotKey(code: code, modifiers: modifiers) ?? false }
-        _ = registerAgentHotKey(code: model.preferences.agentHotKeyCode, modifiers: model.preferences.agentHotKeyModifiers)
-        model.onMenuSearchHotKeyChange = { [weak self] code, modifiers in
-            self?.registerMenuSearchHotKey(code: code, modifiers: modifiers) ?? false
-        }
-        model.onMenuSearchHotKeyClear = { [weak self] in
-            self?.menuSearchHotKey?.unregister()
-            self?.menuSearchHotKey = nil
-        }
-        model.onMenuSearchHotKeySync = { [weak self] in self?.syncMenuSearchHotKey() }
-        syncMenuSearchHotKey()
-        model.onPanelHotKeyChange = { [weak self] panel, code, modifiers in
-            self?.registerPanelHotKey(panel, code: code, modifiers: modifiers) ?? false
-        }
-        model.onPanelHotKeyClear = { [weak self] panel in
-            self?.panelHotKeys.removeValue(forKey: panel)?.unregister()
-        }
+        model.hotKeyManager = HotKeyManager(app: model) { [weak self] in self?.performHotKey($0) }
+        model.hotKeyManager?.syncAll()
         model.onChromeConfigurationChange = { [weak self] in
             guard let self else { return }
             launcherModel.chromeConfigurationChanged()
         }
-        model.onPanelHotKeysSync = { [weak self] in self?.syncPanelHotKeys() }
-        syncPanelHotKeys()
-        model.onWindowCommandHotKeyChange = { [weak self] command, code, modifiers in
-            self?.registerWindowCommandHotKey(command, code: code, modifiers: modifiers) ?? false
-        }
-        model.onWindowCommandHotKeysSync = { [weak self] in self?.syncWindowCommandHotKeys() }
-        syncWindowCommandHotKeys()
-        model.onWindowRoomHotKeyChange = { [weak self] roomID, code, modifiers in
-            self?.registerWindowRoomHotKey(roomID, code: code, modifiers: modifiers) ?? false
-        }
-        model.onHotKeyProbe = { [weak self] code, modifiers in
-            self?.probeHotKeyAvailable(code: code, modifiers: modifiers) ?? false
-        }
-        model.onWindowRoomHotKeysSync = { [weak self] in self?.syncWindowRoomHotKeys() }
         model.onRestoreWindowRoom = { [weak self] room in
             self?.restoreWindowRoom(room)
         }
-        syncWindowRoomHotKeys()
-        // Resetting a local binding can free a key without going through the recorder.
-        model.onLocalShortcutChange = { [weak self] in
-            guard let self, !self.hotKeysPausedForRecording else { return }
-            if self.menuSearchHotKey == nil, self.model.preferences.menuSearchHotKey != nil { self.syncMenuSearchHotKey() }
-            self.syncPanelHotKeys()
-            if !self.model.windowCommandHotKeyErrors.isEmpty { self.syncWindowCommandHotKeys() }
-            if !self.model.windowRoomHotKeyErrors.isEmpty { self.syncWindowRoomHotKeys() }
-            if !self.model.quickActionHotKeyErrors.isEmpty { self.syncQuickActionHotKeys() }
-            self.syncPluginHotKeys()
-            if !self.model.snippetHotKeyErrors.isEmpty, self.model.systemPlugins.active(.snippets) { self.syncSnippetHotKeys() }
-            if !self.model.applicationHotKeyErrors.isEmpty { self.syncApplicationHotKeys() }
-            if !self.model.settingsPageHotKeyErrors.isEmpty { self.syncSettingsPageHotKeys() }
-            if !self.model.systemSettingHotKeyErrors.isEmpty { self.syncSystemSettingHotKeys() }
+        model.onHotKeyRecordingChange = { [weak self] recording in
+            self?.model.hotKeyManager?.setPaused(recording)
+            self?.snippetExpander?.setPaused(recording)
         }
-        model.onHotKeyRecordingChange = { [weak self] recording in self?.setHotKeysPausedForRecording(recording) }
         installStatusItem()
         model.onMenuBarIconVisibilityChange = { [weak self] visible in
             self?.statusItem?.isVisible = visible
         }
         clipboard = ClipboardMonitor(app: model)
         clipboard.start()
-        model.onPluginHotKeysChange = { [weak self] in self?.syncPluginHotKeys() }
-        syncPluginHotKeys()
         syncPluginBackground()
         model.onSystemPluginsChange = { [weak self] in
             guard let self else { return }
@@ -275,7 +209,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             launcherModel.systemActionProbeTask?.cancel()
             launcherModel.systemActionStates = [:]
-            syncPanelHotKeys()
             if (launcherModel.filter == .colorHistory && !model.systemPlugins.active(.colorPicker))
                 || (launcherModel.filter == .snippets && !model.systemPlugins.active(.snippets))
                 || (launcherModel.filter == .windowManagement && !model.systemPlugins.active(.windows))
@@ -298,14 +231,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         model.onQuickActionsChange = { [weak self] in
             guard let self else { return }
             self.model.quickActionRunner.dismiss()
-            self.syncQuickActionHotKeys()
             if self.launcher.isVisible { self.launcherModel.update() }
         }
-        self.syncQuickActionHotKeys()
-        model.onApplicationHotKeysSync = { [weak self] in self?.syncApplicationHotKeys() }
-        model.onSettingsPageHotKeysSync = { [weak self] in self?.syncSettingsPageHotKeys() }
-        syncSettingsPageHotKeys()
-        model.onSystemSettingHotKeysSync = { [weak self] in self?.syncSystemSettingHotKeys() }
         model.onSystemSettingsEnabledChange = { [weak self] in
             guard let self else { return }
             if self.launcherModel.filter == .systemSettings && !self.model.preferences.systemSettingsEnabled {
@@ -314,14 +241,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.launcherModel.update()
             }
         }
-        syncSystemSettingHotKeys()
         model.onLauncherVisibilityChange = { [weak self] in
             guard let self else { return }
             self.launcherModel.apps.setHiddenPaths(self.model.preferences.hiddenApplicationPaths)
             self.launcherModel.shortcuts.setHiddenNames(self.model.preferences.hiddenShortcutNames)
             if self.launcher.isVisible { self.launcherModel.update() }
         }
-        self.syncApplicationHotKeys()
         model.onSnippetsConfigChange = { [weak self] in self?.syncSnippetExpander() }
         NotificationCenter.default.addObserver(forName: .askySnippetsDidChangeFromTool, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -381,6 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ChatMathRenderer.purgeCache()
         ChatLinkCard.purgeImageCache()
         GeneratedFilePreviewCache.shared.purge()
+        LauncherActionAppIconCache.purge()
         if critical {
             ChatMarkdownCaches.purge()
             Task { await ChatImageService.shared.purgeDataCache() }
@@ -474,69 +400,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             appearanceObserver?.stop()
             appearanceObserver = nil
             clipboard?.stop()
-            unregisterQuickActionHotKeys()
-            unregisterApplicationHotKeys()
-            unregisterSettingsPageHotKeys()
+            model.hotKeyManager?.unregisterAll()
+            model.hotKeyManager = nil
+            activeWindowRoomRestoreTask?.cancel()
+            activeWindowRoomRestoreTask = nil
+            pressure = nil // MemoryPressureMonitor cancels the dispatch source in deinit.
             model.quickActionRunner.dismiss()
-            unregisterSnippetHotKeys()
             snippetExpander?.stop()
             launcher?.hide()
-            clipboardHotKey?.unregister()
-            menuSearchHotKey?.unregister()
-            unregisterPanelHotKeys()
             reminders?.stop()
-            newAgentHotKey?.unregister()
-            windowSearchHotKey?.unregister()
-            unregisterAllWindowCommandHotKeys()
-            unregisterSystemSettingHotKeys()
-            hotKey?.unregister()
             model.confirmations.rejectAll()
             // Pi and its process group must be gone before the app exits (no orphans).
             await model.shutdown()
-        }
-    }
-
-    private func setHotKeysPausedForRecording(_ paused: Bool) {
-        guard hotKeysPausedForRecording != paused else { return }
-        hotKeysPausedForRecording = paused
-        if paused { syncPluginHotKeys() }
-        if paused {
-            unregisterQuickActionHotKeys()
-            unregisterApplicationHotKeys()
-            unregisterSettingsPageHotKeys()
-            unregisterSystemSettingHotKeys()
-            unregisterSnippetHotKeys()
-            snippetExpander?.setPaused(true)
-            hotKey?.unregister()
-            hotKey = nil
-            windowSearchHotKey?.unregister()
-            windowSearchHotKey = nil
-            clipboardHotKey?.unregister()
-            clipboardHotKey = nil
-            newAgentHotKey?.unregister()
-            newAgentHotKey = nil
-            menuSearchHotKey?.unregister()
-            menuSearchHotKey = nil
-            unregisterPanelHotKeys()
-            unregisterAllWindowCommandHotKeys()
-            unregisterAllWindowRoomHotKeys()
-        } else {
-            let p = model.preferences
-            _ = registerHotKey(code: p.hotKeyCode, modifiers: p.hotKeyModifiers)
-            _ = registerWindowSearchHotKey(code: p.windowSearchHotKeyCode, modifiers: p.windowSearchHotKeyModifiers)
-            _ = registerClipboardHotKey(code: p.clipboardHotKeyCode, modifiers: p.clipboardHotKeyModifiers)
-            _ = registerAgentHotKey(code: p.agentHotKeyCode, modifiers: p.agentHotKeyModifiers)
-            syncMenuSearchHotKey()
-            syncPanelHotKeys()
-            syncWindowCommandHotKeys()
-            snippetExpander?.setPaused(false)
-            syncSnippetExpander()
-            syncPluginHotKeys()
-            syncQuickActionHotKeys()
-            syncApplicationHotKeys()
-            syncSettingsPageHotKeys()
-            syncSystemSettingHotKeys()
-            syncWindowRoomHotKeys()
         }
     }
 
@@ -544,126 +419,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         snippetExpander?.refreshPermissionState()
     }
 
-    private func unregisterQuickActionHotKeys() {
-        for key in quickActionHotKeys.values { key.unregister() }
-        quickActionHotKeys.removeAll()
-    }
-
-    private func unregisterApplicationHotKeys() {
-        for key in applicationHotKeys.values { key.unregister() }
-        applicationHotKeys.removeAll()
-    }
-
-    private func unregisterSettingsPageHotKeys() {
-        for key in settingsPageHotKeys.values { key.unregister() }
-        settingsPageHotKeys.removeAll()
-    }
-
-    private func unregisterSystemSettingHotKeys() {
-        for key in systemSettingHotKeys.values { key.unregister() }
-        systemSettingHotKeys.removeAll()
-    }
-
-    private func syncSystemSettingHotKeys() {
-        unregisterSystemSettingHotKeys()
-        model.systemSettingHotKeyErrors = [:]
-        guard !hotKeysPausedForRecording, model.preferences.systemSettingsEnabled else { return }
-        for (raw, shortcut) in model.preferences.systemSettingHotKeys.sorted(by: { $0.key < $1.key }) {
-            guard let id = SystemSettingID(rawValue: raw), shortcut.code <= 127, !shortcut.modifierFlags.isEmpty else { continue }
-            if let conflict = model.shortcutCoordinator.localConflictMessage(code: shortcut.code, modifiers: shortcut.modifiers) {
-                model.systemSettingHotKeyErrors[id] = conflict
-                continue
+    private func performHotKey(_ id: ShortcutBindingID) {
+        switch id {
+        case .global(.launcher): launcher.toggle()
+        case .global(.windowSearch): launcher.toggleWindowSearch()
+        case .global(.clipboard): launcher.toggleClipboard()
+        case .global(.agent): openNewAgentConversation()
+        case .menuSearch: openMenuSearch()
+        case .panel(let panel): openPanel(panel)
+        case .windowCommand(let command): handleWindowCommandHotKey(command)
+        case .windowRoom(let room): handleWindowRoomHotKey(room)
+        case .systemSetting(let pane):
+            guard launcherModel.activeForm == nil, model.preferences.systemSettingsEnabled,
+                  model.preferences.isSystemSettingEnabled(pane) else { return }
+            if launcher.isVisible { launcher.hide() }
+            if !ToolService.openSystemSetting(pane) {
+                WindowRoomHUD.shared.show(L10n.text("无法打开此系统设置项", table: .systemSettings), kind: .error)
             }
-            do {
-                systemSettingHotKeys[id] = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
-                    guard let self, !self.hotKeysPausedForRecording, self.launcherModel.activeForm == nil,
-                          self.model.preferences.systemSettingsEnabled else { return }
-                    if self.launcher.isVisible {
-                        self.launcher.hide()
-                    }
-                    if !ToolService.openSystemSetting(id) {
-                        WindowRoomHUD.shared.show(L10n.text("无法打开此系统设置项", table: .systemSettings), kind: .error)
-                    }
-                }
-            } catch {
-                model.systemSettingHotKeyErrors[id] = L10n.text("组合键已被占用，请换一个")
+        case .settingsPage(let raw):
+            guard launcherModel.activeForm == nil, let tab = SettingsTab(rawValue: raw),
+                  SettingsPageCommands.isAvailable(tab, in: model), model.preferences.isSettingsPageCommandVisible(tab) else { return }
+            launcher.hide()
+            SettingsPageCommands.open(tab, in: model)
+        case .applicationHotKey(let path):
+            guard launcherModel.activeForm == nil, !model.preferences.isApplicationHidden(path: path) else { return }
+            if launcher.isVisible { launcher.hide() }
+            Task { try? await ToolService.toggleOrLaunchApplication(at: URL(fileURLWithPath: path)) }
+        case .quickAction(let id):
+            guard launcherModel.activeForm == nil else { return }
+            model.quickActionRunner.dismiss()
+            let target = launcher.isVisible ? launcherModel.snippetPasteTarget : ClipboardPasteTarget.capture()
+            launcherModel.runQuickAction(id: id, target: target)
+        case .pluginCommand(let id):
+            guard launcherModel.activeForm == nil, !launcherModel.isConfirmingPluginCommand,
+                  let entry = model.systemPlugins.uiPlugins.lazy.flatMap(\.availableCommands).first(where: { $0.id == id }) else { return }
+            if entry.command.mode != .noView {
+                launcher.show()
+                launcherModel.setFilter(.all, query: "")
             }
-        }
-    }
-
-    private func syncSettingsPageHotKeys() {
-        unregisterSettingsPageHotKeys()
-        model.settingsPageHotKeyErrors = [:]
-        guard !hotKeysPausedForRecording else { return }
-        for (id, shortcut) in model.preferences.settingsPageHotKeys.sorted(by: { $0.key < $1.key }) {
-            guard let tab = SettingsTab(rawValue: id), shortcut.code <= 127, !shortcut.modifierFlags.isEmpty else { continue }
-            if let conflict = model.shortcutCoordinator.localConflictMessage(code: shortcut.code, modifiers: shortcut.modifiers) {
-                model.settingsPageHotKeyErrors[id] = conflict
-                continue
-            }
-            do {
-                settingsPageHotKeys[id] = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
-                    guard let self, !self.hotKeysPausedForRecording, self.launcherModel.activeForm == nil else { return }
-                    self.launcher.hide()
-                    SettingsPageCommands.open(tab, in: self.model)
-                }
-            } catch {
-                model.settingsPageHotKeyErrors[id] = L10n.text("组合键已被占用，请换一个")
-            }
-        }
-    }
-
-    private func syncApplicationHotKeys() {
-        unregisterApplicationHotKeys()
-        model.applicationHotKeyErrors = [:]
-        guard !hotKeysPausedForRecording else { return }
-        for (path, shortcut) in model.preferences.applicationHotKeys.sorted(by: { $0.key < $1.key }) {
-            guard !model.preferences.isApplicationHidden(path: path) else { continue }
-            guard shortcut.code <= 127, !shortcut.modifierFlags.isEmpty else { continue }
-            if let conflict = model.shortcutCoordinator.localConflictMessage(code: shortcut.code, modifiers: shortcut.modifiers) {
-                model.applicationHotKeyErrors[path] = conflict
-                continue
-            }
-            do {
-                applicationHotKeys[path] = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
-                    guard let self, !self.hotKeysPausedForRecording, self.launcherModel.activeForm == nil else { return }
-                    guard !self.model.preferences.isApplicationHidden(path: path) else { return }
-                    if self.launcher.isVisible {
-                        self.launcher.hide()
-                    }
-                    let url = URL(fileURLWithPath: path)
-                    Task { @MainActor in
-                        try? await ToolService.toggleOrLaunchApplication(at: url)
-                    }
-                }
-            } catch {
-                model.applicationHotKeyErrors[path] = L10n.text("组合键已被占用，请换一个")
-            }
-        }
-    }
-
-    private func syncQuickActionHotKeys() {
-        unregisterQuickActionHotKeys()
-        model.quickActionHotKeyErrors = [:]
-        let settings = model.preferences.quickActions
-        guard !hotKeysPausedForRecording, settings.enabled else { return }
-        for item in settings.actions where item.enabled && item.isValid {
-            guard let key = item.shortcut, key.code <= 127, !key.modifierFlags.isEmpty else { continue }
-            let id = item.id
-            if let conflict = model.shortcutCoordinator.localConflictMessage(code: key.code, modifiers: key.modifiers) {
-                model.quickActionHotKeyErrors[id] = conflict
-                continue
-            }
-            do {
-                quickActionHotKeys[id] = try HotKey(keyCode: key.code, modifiers: key.modifiers) { [weak self] in
-                    guard let self, !self.hotKeysPausedForRecording, self.launcherModel.activeForm == nil else { return }
-                    self.model.quickActionRunner.dismiss()
-                    let target = self.launcher.isVisible ? self.launcherModel.snippetPasteTarget : ClipboardPasteTarget.capture()
-                    self.launcherModel.runQuickAction(id: id, target: target)
-                }
-            } catch {
-                model.quickActionHotKeyErrors[id] = L10n.text("组合键已被占用，请换一个")
-            }
+            launcherModel.enterPlugin(entry, text: "")
+        case .snippet(let id):
+            guard launcherModel.activeForm == nil, model.systemPlugins.active(.snippets),
+                  let item = model.snippets.first(where: { $0.id == id && $0.enabled }) else { return }
+            if !launcher.isVisible { launcherModel.capturePasteTarget(ClipboardPasteTarget.capture()) }
+            launcherModel.runSnippet(item, direct: !launcher.isVisible)
+            if launcherModel.snippetForm != nil { launcher.show() }
+        case .local: break
         }
     }
 
@@ -676,79 +477,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func syncPluginHotKeys() {
-        for key in pluginHotKeys.values { key.unregister() }
-        pluginHotKeys.removeAll()
-        model.pluginHotKeyErrors.removeAll()
-        guard !hotKeysPausedForRecording else { return }
-        for entry in model.systemPlugins.uiPlugins.flatMap(\.availableCommands) {
-            let id = entry.id
-            guard let shortcut = model.preferences.pluginHotKeys[id], shortcut.code <= 127, shortcut.modifiers != 0 else { continue }
-            if let conflict = model.shortcutCoordinator.localConflictMessage(code: shortcut.code, modifiers: shortcut.modifiers)
-                ?? model.shortcutCoordinator.conflictMessage(for: .pluginCommand(id), code: shortcut.code, modifiers: shortcut.modifiers) {
-                model.pluginHotKeyErrors[id] = conflict
-                continue
-            }
-            do {
-                pluginHotKeys[id] = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
-                    guard let self, !self.hotKeysPausedForRecording, self.launcherModel.activeForm == nil,
-                          !self.launcherModel.isConfirmingPluginCommand,
-                          self.model.systemPlugins.uiPlugins.contains(where: { $0.availableCommands.contains(entry) }) else { return }
-                    if entry.command.mode != .noView {
-                        self.launcher.show()
-                        self.launcherModel.setFilter(.all, query: "")
-                    }
-                    self.launcherModel.enterPlugin(entry, text: "")
-                }
-            } catch {
-                model.pluginHotKeyErrors[id] = L10n.text("组合键已被占用，请换一个")
-            }
-        }
-    }
-
-    private func unregisterSnippetHotKeys() {
-        for key in snippetHotKeys.values { key.unregister() }
-        snippetHotKeys.removeAll()
-    }
-
-    private func syncSnippetHotKeys() {
-        unregisterSnippetHotKeys()
-        model.snippetHotKeyErrors = [:]
-        guard !hotKeysPausedForRecording else { return }
-        for snippet in model.snippets where snippet.enabled {
-            let id = snippet.id
-            guard let shortcut = model.preferences.snippetHotKeys[id], shortcut.code <= 127,
-                  shortcut.modifiers != 0 else { continue }
-            if let conflict = model.shortcutCoordinator.localConflictMessage(code: shortcut.code, modifiers: shortcut.modifiers) {
-                model.snippetHotKeyErrors[id] = conflict
-                continue
-            }
-            do {
-                snippetHotKeys[id] = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
-                    guard let self, !self.hotKeysPausedForRecording, self.launcherModel.activeForm == nil,
-                          self.model.systemPlugins.active(.snippets),
-                          let item = self.model.snippets.first(where: { $0.id == id && $0.enabled }) else { return }
-                    if !self.launcher.isVisible {
-                        self.launcherModel.capturePasteTarget(ClipboardPasteTarget.capture())
-                    }
-                    self.launcherModel.runSnippet(item, direct: !self.launcher.isVisible)
-                    if self.launcherModel.snippetForm != nil { self.launcher.show() }
-                }
-            } catch {
-                model.snippetHotKeyErrors[id] = L10n.text("组合键已被占用，请换一个")
-            }
-        }
-    }
-
     private func syncSnippetExpander() {
         guard let model else { return }
         guard model.systemPlugins.active(.snippets), let rules = model.systemPlugins.snippets else {
-            unregisterSnippetHotKeys()
             snippetExpander?.stop()
             snippetExpander = nil
             return
         }
-        syncSnippetHotKeys()
         if snippetExpander == nil {
             let expander = SnippetExpansionService()
             expander.shouldSkipFrontmostContext = { [weak self] in
@@ -763,7 +498,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.launcher.show()
                 self.launcherModel.snippetForm = SnippetForm(name: name, arguments: arguments, direct: true, completion: submit)
             }
-            expander.setPaused(hotKeysPausedForRecording)
+            expander.setPaused(model.hotKeyManager?.isPaused == true)
             snippetExpander = expander
         }
         snippetExpander?.configure(
@@ -776,208 +511,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func resyncAfterConfigurationImport() {
         guard let model else { return }
-        unregisterQuickActionHotKeys()
-        unregisterApplicationHotKeys()
-        unregisterSettingsPageHotKeys()
-        unregisterSystemSettingHotKeys()
-        // Unregister first so swapped hotkeys never collide with our own prior registrations.
-        hotKey?.unregister()
-        hotKey = nil
-        windowSearchHotKey?.unregister()
-        windowSearchHotKey = nil
-        clipboardHotKey?.unregister()
-        clipboardHotKey = nil
-        newAgentHotKey?.unregister()
-        newAgentHotKey = nil
-        menuSearchHotKey?.unregister()
-        menuSearchHotKey = nil
-        unregisterPanelHotKeys()
-        unregisterAllWindowCommandHotKeys()
-        unregisterAllWindowRoomHotKeys()
-        if !hotKeysPausedForRecording {
-            let p = model.preferences
-            _ = registerHotKey(code: p.hotKeyCode, modifiers: p.hotKeyModifiers)
-            _ = registerWindowSearchHotKey(code: p.windowSearchHotKeyCode, modifiers: p.windowSearchHotKeyModifiers)
-            _ = registerClipboardHotKey(code: p.clipboardHotKeyCode, modifiers: p.clipboardHotKeyModifiers)
-            _ = registerAgentHotKey(code: p.agentHotKeyCode, modifiers: p.agentHotKeyModifiers)
-            syncMenuSearchHotKey()
-            syncPanelHotKeys()
-            syncWindowCommandHotKeys()
-            syncWindowRoomHotKeys()
-        }
-        syncSnippetExpander()
-        syncQuickActionHotKeys()
-        syncApplicationHotKeys()
-        syncSettingsPageHotKeys()
-        syncSystemSettingHotKeys()
         AppAppearance.apply(model.preferences.appearance)
         settingsWindow?.refreshAppearanceIfLoaded()
         reminders?.schedule()
-    }
-
-    private func registerHotKeySlot(
-        slot: ReferenceWritableKeyPath<AppDelegate, HotKey?>,
-        status: ReferenceWritableKeyPath<AppModel, String>,
-        previousCode: UInt32,
-        previousModifiers: UInt32,
-        code: UInt32,
-        modifiers: UInt32,
-        inUseMessage: String,
-        failedFormat: String? = nil,
-        restoreAlways: Bool = false,
-        action: @escaping () -> Void
-    ) -> Bool {
-        self[keyPath: slot]?.unregister()
-        if code == LauncherActionShortcut.unassignedGlobal.code {
-            self[keyPath: slot] = nil
-            model[keyPath: status] = ""
-            return true
-        }
-        do {
-            let registered = try HotKey(keyCode: code, modifiers: modifiers, action: action)
-            if hotKeysPausedForRecording {
-                registered.unregister()
-                self[keyPath: slot] = nil
-            } else {
-                self[keyPath: slot] = registered
-            }
-            model[keyPath: status] = NSLocalizedString("已注册", comment: "")
-            return true
-        } catch HotKey.Failure.alreadyInUse where failedFormat != nil {
-            if !hotKeysPausedForRecording {
-                model[keyPath: status] = inUseMessage
-            }
-        } catch {
-            if !hotKeysPausedForRecording {
-                model[keyPath: status] = failedFormat.map { String(format: $0, String(describing: error)) } ?? inUseMessage
-            }
-        }
-        if !hotKeysPausedForRecording {
-            if previousCode != LauncherActionShortcut.unassignedGlobal.code,
-               restoreAlways || code != previousCode || modifiers != previousModifiers {
-                self[keyPath: slot] = try? HotKey(keyCode: previousCode, modifiers: previousModifiers, action: action)
-            } else {
-                self[keyPath: slot] = nil
-            }
-        }
-        return false
-    }
-
-    private func registerHotKey(code: UInt32, modifiers: UInt32) -> Bool {
-        let p = model.preferences
-        return registerHotKeySlot(
-            slot: \.hotKey, status: \.hotKeyStatus,
-            previousCode: p.hotKeyCode, previousModifiers: p.hotKeyModifiers,
-            code: code, modifiers: modifiers,
-            inUseMessage: NSLocalizedString("组合键已被占用或无法注册，请选择其他快捷键。", comment: ""),
-            restoreAlways: true
-        ) { [weak self] in
-            self?.launcher.toggle()
-        }
-    }
-
-    private func registerWindowSearchHotKey(code: UInt32, modifiers: UInt32) -> Bool {
-        let p = model.preferences
-        return registerHotKeySlot(
-            slot: \.windowSearchHotKey, status: \.windowSearchHotKeyStatus,
-            previousCode: p.windowSearchHotKeyCode, previousModifiers: p.windowSearchHotKeyModifiers,
-            code: code, modifiers: modifiers,
-            inUseMessage: NSLocalizedString("组合键已被占用，请选择其他快捷键，或从菜单栏打开搜索窗口。", comment: ""),
-            failedFormat: NSLocalizedString("快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开搜索窗口。", comment: "")
-        ) { [weak self] in
-            self?.launcher.toggleWindowSearch()
-        }
-    }
-
-    private func registerClipboardHotKey(code: UInt32, modifiers: UInt32) -> Bool {
-        let p = model.preferences
-        return registerHotKeySlot(
-            slot: \.clipboardHotKey, status: \.clipboardHotKeyStatus,
-            previousCode: p.clipboardHotKeyCode, previousModifiers: p.clipboardHotKeyModifiers,
-            code: code, modifiers: modifiers,
-            inUseMessage: NSLocalizedString("组合键已被占用，请选择其他快捷键，或从菜单栏打开剪贴板。", comment: ""),
-            failedFormat: NSLocalizedString("快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开剪贴板。", comment: "")
-        ) { [weak self] in
-            self?.launcher.toggleClipboard()
-        }
-    }
-
-    private func registerAgentHotKey(code: UInt32, modifiers: UInt32) -> Bool {
-        let p = model.preferences
-        return registerHotKeySlot(
-            slot: \.newAgentHotKey, status: \.agentHotKeyStatus,
-            previousCode: p.agentHotKeyCode, previousModifiers: p.agentHotKeyModifiers,
-            code: code, modifiers: modifiers,
-            inUseMessage: NSLocalizedString("组合键已被占用，请选择其他快捷键，或从菜单栏打开 AI 对话。", comment: ""),
-            failedFormat: NSLocalizedString("快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开 AI 对话。", comment: "")
-        ) { [weak self] in
-            self?.openNewAgentConversation()
-        }
-    }
-
-    private func syncMenuSearchHotKey() {
-        menuSearchHotKey?.unregister()
-        menuSearchHotKey = nil
-        guard !hotKeysPausedForRecording,
-              model.isSearchCommandEnabled("menuItems"),
-              let shortcut = model.preferences.menuSearchHotKey else {
-            model.menuSearchHotKeyStatus = ""
-            return
-        }
-        if let conflict = model.shortcutCoordinator.localConflictMessage(code: shortcut.code, modifiers: shortcut.modifiers) {
-            model.menuSearchHotKeyStatus = conflict
-            return
-        }
-        do {
-            menuSearchHotKey = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
-                self?.openMenuSearch()
-            }
-            model.menuSearchHotKeyStatus = NSLocalizedString("已注册", comment: "")
-        } catch HotKey.Failure.alreadyInUse {
-            model.menuSearchHotKeyStatus = NSLocalizedString("组合键已被占用，请选择其他快捷键", comment: "")
-        } catch {
-            model.menuSearchHotKeyStatus = String(
-                format: NSLocalizedString("快捷键注册失败：%@", comment: ""),
-                String(describing: error)
-            )
-        }
-    }
-
-    private func registerMenuSearchHotKey(code: UInt32, modifiers: UInt32) -> Bool {
-        if !model.isSearchCommandEnabled("menuItems") || hotKeysPausedForRecording {
-            do {
-                let probe = try HotKey(keyCode: code, modifiers: modifiers, action: {})
-                probe.unregister()
-                model.menuSearchHotKeyStatus = ""
-                return true
-            } catch {
-                return false
-            }
-        }
-        menuSearchHotKey?.unregister()
-        menuSearchHotKey = nil
-        do {
-            menuSearchHotKey = try HotKey(keyCode: code, modifiers: modifiers) { [weak self] in
-                self?.openMenuSearch()
-            }
-            model.menuSearchHotKeyStatus = NSLocalizedString("已注册", comment: "")
-            return true
-        } catch {
-            if let existing = model.preferences.menuSearchHotKey {
-                menuSearchHotKey = try? HotKey(keyCode: existing.code, modifiers: existing.modifiers) { [weak self] in
-                    self?.openMenuSearch()
-                }
-            }
-            model.menuSearchHotKeyStatus = NSLocalizedString("组合键已被占用，请选择其他快捷键", comment: "")
-            return false
-        }
-    }
-
-    private func unregisterPanelHotKeys() {
-        for (_, hk) in panelHotKeys {
-            hk.unregister()
-        }
-        panelHotKeys.removeAll()
     }
 
     private func openPanel(_ panel: PanelCommand) {
@@ -1012,126 +548,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func syncPanelHotKeys() {
-        unregisterPanelHotKeys()
-        model.panelHotKeyStatuses.removeAll()
-        for panel in PanelCommand.bindings(in: model.preferences) {
-            guard !hotKeysPausedForRecording,
-                  let shortcut = panel.hotKey(in: model.preferences),
-                  panel.isAvailable(in: model) else { continue }
-            if let conflict = model.shortcutCoordinator.localConflictMessage(code: shortcut.code, modifiers: shortcut.modifiers)
-                ?? model.shortcutCoordinator.conflictMessage(
-                    for: .panel(panel),
-                    code: shortcut.code,
-                    modifiers: shortcut.modifiers
-                ) {
-                model.panelHotKeyStatuses[panel] = conflict
-                continue
-            }
-            do {
-                panelHotKeys[panel] = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
-                    self?.openPanel(panel)
-                }
-                model.panelHotKeyStatuses[panel] = NSLocalizedString("已注册", comment: "")
-            } catch HotKey.Failure.alreadyInUse {
-                model.panelHotKeyStatuses[panel] = NSLocalizedString("组合键已被占用，请选择其他快捷键", comment: "")
-            } catch {
-                model.panelHotKeyStatuses[panel] = String(
-                    format: NSLocalizedString("快捷键注册失败：%@", comment: ""),
-                    String(describing: error)
-                )
-            }
-        }
-    }
-
-    private func registerPanelHotKey(_ panel: PanelCommand, code: UInt32, modifiers: UInt32) -> Bool {
-        if !panel.isAvailable(in: model) || hotKeysPausedForRecording {
-            do {
-                let probe = try HotKey(keyCode: code, modifiers: modifiers, action: {})
-                probe.unregister()
-                model.panelHotKeyStatuses.removeValue(forKey: panel)
-                return true
-            } catch {
-                return false
-            }
-        }
-        panelHotKeys.removeValue(forKey: panel)?.unregister()
-        do {
-            panelHotKeys[panel] = try HotKey(keyCode: code, modifiers: modifiers) { [weak self] in
-                self?.openPanel(panel)
-            }
-            model.panelHotKeyStatuses[panel] = NSLocalizedString("已注册", comment: "")
-            return true
-        } catch {
-            if let existing = panel.hotKey(in: model.preferences) {
-                panelHotKeys[panel] = try? HotKey(keyCode: existing.code, modifiers: existing.modifiers) { [weak self] in
-                    self?.openPanel(panel)
-                }
-            }
-            model.panelHotKeyStatuses[panel] = NSLocalizedString("组合键已被占用，请选择其他快捷键", comment: "")
-            return false
-        }
-    }
-
     // MARK: Window Management HotKeys
-
-    private func unregisterAllWindowCommandHotKeys() {
-        for (_, hk) in windowCommandHotKeys {
-            hk.unregister()
-        }
-        windowCommandHotKeys.removeAll()
-    }
-
-    private func syncWindowCommandHotKeys() {
-        unregisterAllWindowCommandHotKeys()
-        model.windowCommandHotKeyErrors = [:]
-        guard !hotKeysPausedForRecording, model.systemPlugins.active(.windows) else { return }
-        for command in WindowTilingCommandID.allCases {
-            guard let shortcut = model.preferences.windowHotKey(for: command) else { continue }
-            if let conflict = model.shortcutCoordinator.localConflictMessage(code: shortcut.code, modifiers: shortcut.modifiers) {
-                model.windowCommandHotKeyErrors[command] = conflict
-                continue
-            }
-            do {
-                windowCommandHotKeys[command] = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
-                    self?.handleWindowCommandHotKey(command)
-                }
-            } catch {
-                model.windowCommandHotKeyErrors[command] = NSLocalizedString("组合键已被其他应用占用", comment: "")
-            }
-        }
-    }
-
-    private func registerWindowCommandHotKey(_ command: WindowTilingCommandID, code: UInt32, modifiers: UInt32) -> Bool {
-        if !model.systemPlugins.active(.windows) || hotKeysPausedForRecording {
-            // Validate registration against system hotkeys even while paused, then immediately release.
-            do {
-                let probe = try HotKey(keyCode: code, modifiers: modifiers, action: {})
-                probe.unregister()
-                model.windowCommandHotKeyErrors.removeValue(forKey: command)
-                return true
-            } catch {
-                return false
-            }
-        }
-        windowCommandHotKeys[command]?.unregister()
-        windowCommandHotKeys.removeValue(forKey: command)
-        do {
-            windowCommandHotKeys[command] = try HotKey(keyCode: code, modifiers: modifiers) { [weak self] in
-                self?.handleWindowCommandHotKey(command)
-            }
-            model.windowCommandHotKeyErrors.removeValue(forKey: command)
-            return true
-        } catch {
-            // Restore previous registration if any.
-            if let existing = model.preferences.windowHotKey(for: command) {
-                windowCommandHotKeys[command] = try? HotKey(keyCode: existing.code, modifiers: existing.modifiers) { [weak self] in
-                    self?.handleWindowCommandHotKey(command)
-                }
-            }
-            return false
-        }
-    }
 
     private func handleWindowCommandHotKey(_ command: WindowTilingCommandID) {
         guard model.systemPlugins.active(.windows) else { return }
@@ -1174,68 +591,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Window Room HotKeys & Restoration
 
-    private func probeHotKeyAvailable(code: UInt32, modifiers: UInt32) -> Bool {
-        do {
-            let probe = try HotKey(keyCode: code, modifiers: modifiers, action: {})
-            probe.unregister()
-            return true
-        } catch {
-            return false
-        }
-    }
-
-    private func unregisterAllWindowRoomHotKeys() {
-        for (_, hk) in windowRoomHotKeys {
-            hk.unregister()
-        }
-        windowRoomHotKeys.removeAll()
-    }
-
-    private func syncWindowRoomHotKeys() {
-        unregisterAllWindowRoomHotKeys()
-        model.windowRoomHotKeyErrors = [:]
-        guard !hotKeysPausedForRecording, model.systemPlugins.active(.windows) else { return }
-        for room in model.preferences.windowRooms {
-            guard let shortcut = room.hotKey else { continue }
-            let roomID = room.id
-            if let conflict = model.shortcutCoordinator.localConflictMessage(code: shortcut.code, modifiers: shortcut.modifiers) {
-                model.windowRoomHotKeyErrors[roomID] = conflict
-                continue
-            }
-            do {
-                windowRoomHotKeys[roomID] = try HotKey(keyCode: shortcut.code, modifiers: shortcut.modifiers) { [weak self] in
-                    self?.handleWindowRoomHotKey(roomID)
-                }
-            } catch {
-                model.windowRoomHotKeyErrors[roomID] = NSLocalizedString("组合键已被其他应用占用", comment: "")
-            }
-        }
-    }
-
-    private func registerWindowRoomHotKey(_ roomID: UUID, code: UInt32, modifiers: UInt32) -> Bool {
-        if !model.systemPlugins.active(.windows) || hotKeysPausedForRecording {
-            guard probeHotKeyAvailable(code: code, modifiers: modifiers) else { return false }
-            model.windowRoomHotKeyErrors.removeValue(forKey: roomID)
-            return true
-        }
-        windowRoomHotKeys[roomID]?.unregister()
-        windowRoomHotKeys.removeValue(forKey: roomID)
-        do {
-            windowRoomHotKeys[roomID] = try HotKey(keyCode: code, modifiers: modifiers) { [weak self] in
-                self?.handleWindowRoomHotKey(roomID)
-            }
-            model.windowRoomHotKeyErrors.removeValue(forKey: roomID)
-            return true
-        } catch {
-            if let existing = model.preferences.windowRoomHotKey(for: roomID) {
-                windowRoomHotKeys[roomID] = try? HotKey(keyCode: existing.code, modifiers: existing.modifiers) { [weak self] in
-                    self?.handleWindowRoomHotKey(roomID)
-                }
-            }
-            return false
-        }
-    }
-
     private func handleWindowRoomHotKey(_ roomID: UUID) {
         guard model.systemPlugins.active(.windows),
               let room = model.preferences.windowRoom(id: roomID) else { return }
@@ -1276,17 +631,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func presentWindowAccessibilityAlertIfNeeded() async {
-        let now = ContinuousClock.now
-        if let last = lastWindowAccessibilityPromptAt, last.duration(to: now) < .seconds(3) { return }
-        lastWindowAccessibilityPromptAt = now
-        let alert = AppDialog.make()
-        alert.messageText = NSLocalizedString("窗口操作需要辅助功能权限，请在系统设置中允许 Asky", comment: "")
-        alert.addButton(withTitle: NSLocalizedString("前往系统权限", comment: ""))
-        alert.addButton(withTitle: NSLocalizedString("好", comment: "")).keyEquivalent = "\u{1b}"
-        NSApp.activate()
-        if await AppDialog.present(alert) == .alertFirstButtonReturn {
-            model.openSettings(.permissions)
-        }
+        await AccessibilityAlertPresenter.present(for: model)
     }
 
     // MARK: Menu bar

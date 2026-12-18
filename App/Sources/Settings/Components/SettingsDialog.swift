@@ -259,7 +259,8 @@ private struct SettingsDialogAnchor: NSViewRepresentable {
 
     func makeNSView(context: Context) -> Anchor { Anchor() }
     func updateNSView(_ view: Anchor, context: Context) {
-        view.dialog = content
+        // The separate hosting view otherwise loses the presenter's toast model and input styling.
+        view.dialog = content.map { AnyView($0.environment(\.self, context.environment)) }
         view.updateDialog()
     }
     static func dismantleNSView(_ view: Anchor, coordinator: ()) { view.removeDialog() }

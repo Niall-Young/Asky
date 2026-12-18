@@ -10,7 +10,6 @@ struct ChatDeleteConfirmPresentation: ViewModifier {
     let onCancel: () -> Void
     let onConfirm: () -> Void
 
-    @State private var monitor: Any?
     @State private var anchorBox = AppDialogWeakViewBox()
     @State private var cardBox = AppDialogWeakViewBox()
     @State private var previousResponderBox = AppDialogWeakResponderBox()
@@ -41,6 +40,11 @@ struct ChatDeleteConfirmPresentation: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(AppDialogViewReader(box: anchorBox).allowsHitTesting(false))
+            .background {
+                ChatLocalEventMonitor(enabled: isPresented, surface: .modal(owner: { anchorBox.view?.window }),
+                                      contentView: { cardBox.view }, dismiss: { onCancel() }, onKeyDown: handleKeyDown)
+                    .allowsHitTesting(false)
+            }
             .overlay {
                 if isPresented {
                     ZStack {
@@ -83,15 +87,12 @@ struct ChatDeleteConfirmPresentation: ViewModifier {
             .onAppear {
                 if isPresented {
                     suspendWindowFocus()
-                    startMonitoring()
                 }
             }
             .onChange(of: isPresented) { _, presented in
                 if presented {
                     suspendWindowFocus()
-                    startMonitoring()
                 } else {
-                    stopMonitoring()
                     restoreWindowFocus()
                 }
             }
@@ -101,7 +102,6 @@ struct ChatDeleteConfirmPresentation: ViewModifier {
                 }
             }
             .onDisappear {
-                stopMonitoring()
                 previousResponderBox.responder = nil
             }
     }
@@ -135,53 +135,92 @@ struct ChatDeleteConfirmPresentation: ViewModifier {
         previousResponderBox.responder = nil
     }
 
-    private func startMonitoring() {
-        stopMonitoring()
-        let anchorBox = self.anchorBox
-        let cardBox = self.cardBox
-        let confirmDisabled = { self.confirmDisabled }
-        let onCancel = self.onCancel
-        let onConfirm = self.onConfirm
+    private func handleKeyDown(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if event.keyCode == 53 {
+            onCancel()
+        } else if (event.keyCode == 36 || event.keyCode == 76) && flags.isEmpty {
+            if !confirmDisabled { onConfirm() }
+        } else if flags.contains(.command) {
+            return false
+        }
+        return true
+    }
+}
 
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]) { event in
-            let ownerWindow = MainActor.assumeIsolated { anchorBox.view?.window }
-            guard let ownerWindow, event.window === ownerWindow else { return event }
+/// The coordinator owns the monitors. SwiftUI replaces the callbacks on every update so
+/// keyboard actions always see the current menu items and confirmation permissions.
+struct ChatLocalEventMonitor: NSViewRepresentable {
+    enum Surface {
+        case popover
+        case modal(owner: @MainActor () -> NSWindow?)
+    }
 
-            switch event.type {
-            case .scrollWheel:
-                return nil
-            case .leftMouseDown, .rightMouseDown:
-                let insideCard = MainActor.assumeIsolated {
-                    guard let cardView = cardBox.view, cardView.window === ownerWindow else { return false }
-                    return cardView.bounds.contains(cardView.convert(event.locationInWindow, from: nil))
+    let enabled: Bool
+    let surface: Surface
+    let contentView: @MainActor () -> NSView?
+    let dismiss: @MainActor () -> Void
+    let onKeyDown: @MainActor (NSEvent) -> Bool
+
+    @MainActor
+    final class Coordinator {
+        private let popover = LocalPopoverDismissMonitor()
+        private var globalPress: Any?
+        private var modalMonitor: Any?
+        private var current: ChatLocalEventMonitor?
+
+        func update(_ configuration: ChatLocalEventMonitor) {
+            guard configuration.enabled else { stop(); return }
+            let installed = current != nil
+            current = configuration
+            guard !installed else { return }
+            switch configuration.surface {
+            case .popover:
+                popover.start(views: { [weak self] in [self?.current?.contentView()] },
+                              onKeyDown: { [weak self] in self?.current?.onKeyDown($0) ?? false },
+                              dismiss: { [weak self] in self?.current?.dismiss() })
+                globalPress = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+                    Task { @MainActor in self?.current?.dismiss() }
                 }
-                if insideCard { return event }
-                MainActor.assumeIsolated { onCancel() }
-                return nil
-            case .keyDown:
-                let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-                if event.keyCode == 53 {
-                    MainActor.assumeIsolated { onCancel() }
-                    return nil
+            case .modal:
+                // A modal consumes scrolling and ignores other windows, unlike a popover.
+                modalMonitor = NSEvent.addLocalMonitorForEvents(
+                    matching: [.leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]
+                ) { [weak self] event in
+                    let consumed = MainActor.assumeIsolated { self?.current?.handleModalEvent(event) == true }
+                    return consumed ? nil : event
                 }
-                if (event.keyCode == 36 || event.keyCode == 76) && flags.isEmpty {
-                    MainActor.assumeIsolated {
-                        if !confirmDisabled() { onConfirm() }
-                    }
-                    return nil
-                }
-                if flags.contains(.command) {
-                    return event
-                }
-                return nil
-            default:
-                return event
             }
+        }
+
+        func stop() {
+            popover.stop()
+            if let globalPress { NSEvent.removeMonitor(globalPress) }
+            if let modalMonitor { NSEvent.removeMonitor(modalMonitor) }
+            globalPress = nil
+            modalMonitor = nil
+            current = nil
+        }
+
+        isolated deinit { stop() }
+    }
+
+    private func handleModalEvent(_ event: NSEvent) -> Bool {
+        guard case .modal(let owner) = surface, let window = owner(), event.window === window else { return false }
+        switch event.type {
+        case .scrollWheel: return true
+        case .keyDown: return onKeyDown(event)
+        case .leftMouseDown, .rightMouseDown:
+            guard !LocalPopoverDismissMonitor.contains(point: event.locationInWindow, in: window,
+                                                       views: [contentView()]) else { return false }
+            dismiss()
+            return true
+        default: return false
         }
     }
 
-    private func stopMonitoring() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
-    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ view: NSView, context: Context) { context.coordinator.update(self) }
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) { coordinator.stop() }
 }

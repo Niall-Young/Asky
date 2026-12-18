@@ -6,7 +6,7 @@ import ToolService
 /// Candidates are source metadata, not proof that an image depicts the requested subject.
 enum WebPageImages {
     static func candidates(in markdown: String, sourceURL: String) -> [JSONValue] {
-        guard let base = FreeWebMCP.publicURL(sourceURL),
+        guard let base = PublicFetchPolicy.publicURL(sourceURL),
               let content = try? AttributedString(markdown: markdown,
                 options: .init(interpretedSyntax: .full), baseURL: base) else { return [] }
         var seen = Set<String>()
@@ -15,7 +15,7 @@ enum WebPageImages {
             guard let image = run.imageURL,
                   let url = URL(string: image.relativeString, relativeTo: base)?.absoluteURL,
                   url.absoluteString.count <= 4096,
-                  FreeWebMCP.publicURL(url.absoluteString) != nil,
+                  PublicFetchPolicy.publicURL(url.absoluteString) != nil,
                   !["svg", "ico"].contains(url.pathExtension.lowercased()),
                   !WebPageImageService.isLikelyTrackerOrNoise(url),
                   seen.insert(url.absoluteString).inserted else { continue }

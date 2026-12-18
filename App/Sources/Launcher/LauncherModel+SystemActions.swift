@@ -134,18 +134,25 @@ extension LauncherModel {
         let action = SystemActionCatalog.action(for: actionID)
         let localizedTitle = L10n.text(action.titleKey, table: .systemActions)
         let options = app.preferences.systemActionExecutionOptions()
-        Task { @MainActor [weak self] in
+        let revision = inputRevision
+        nowPlayingProbeTask?.cancel()
+        nowPlayingTransportTask?.cancel()
+        nowPlayingTransportTask = Task { @MainActor [weak self] in
+            guard let self, self.isCurrentAction(revision) else { return }
             do {
                 _ = try await ToolService.executeSystemAction(
                     actionID,
                     localizedTitle: localizedTitle,
                     options: options
                 )
-                try? await Task.sleep(for: .milliseconds(180))
+                try await Task.sleep(for: .milliseconds(180))
+                guard self.isCurrentAction(revision) else { return }
                 let updated = await ToolService.probeNowPlaying()
-                self?.nowPlayingSnapshot = updated
-                self?.publish()
+                guard self.isCurrentAction(revision) else { return }
+                self.nowPlayingSnapshot = updated
+                self.publish()
             } catch {
+                guard self.isCurrentAction(revision) else { return }
                 WindowRoomHUD.shared.show(error.localizedDescription, kind: .error)
             }
         }
@@ -300,9 +307,14 @@ extension LauncherModel {
         let frontPID = behindLauncherExternalPID
         let requiresConfirmation = app.preferences.systemActionRequiresConfirmation(action)
         let execOptions = app.preferences.systemActionExecutionOptions(volumePercent: resolvedVolume)
+        guard !isConfirmingAction else { return }
+        if requiresConfirmation { isConfirmingAction = true }
+        let revision = inputRevision
         let app = self.app
         Task { @MainActor [weak self] in
             if requiresConfirmation {
+                defer { self?.isConfirmingAction = false }
+                guard fromLink || self?.isCurrentAction(revision) == true else { return }
                 let alert = AppDialog.make()
                 alert.messageText = L10n.text(action.confirmTitleKey ?? action.titleKey, table: .systemActions)
                 alert.informativeText = L10n.text(action.confirmMessageKey ?? action.detailKey, table: .systemActions)
@@ -314,6 +326,7 @@ extension LauncherModel {
                 guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return }
             }
             if !fromLink {
+                guard self?.isCurrentAction(revision) == true else { return }
                 self?.onHide()
             }
             if action.hidesLauncherBeforeExecution {
@@ -333,12 +346,12 @@ extension LauncherModel {
                     localizedTitle: localizedTitle,
                     options: execOptions
                 )
-                self?.systemActionStates[action.id] = execution.state
+                if self?.isCurrentAction(revision) == true { self?.systemActionStates[action.id] = execution.state }
                 if !Self.suppressesCompletionHUD(for: action.id, state: execution.state) {
                     WindowRoomHUD.shared.show(execution.feedbackMessage, kind: .success)
                 }
             } catch {
-                if let sysError = error as? SystemActionError, sysError.code == .unavailable {
+                if self?.isCurrentAction(revision) == true, let sysError = error as? SystemActionError, sysError.code == .unavailable {
                     self?.systemActionStates[action.id] = SystemActionState(enabled: false, available: false, known: true)
                 }
                 if !Self.isUserCanceledSystemAction(error) {

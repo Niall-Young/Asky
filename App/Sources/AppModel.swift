@@ -224,11 +224,9 @@ final class AppModel {
                     return parts.last?.contains(".") != true || live.contains(entry.key)
                 }
                 if updated != preferences.pluginHotKeys { preferences.pluginHotKeys = updated }
-                onPluginHotKeysChange?()
-            }
-            if oldValue.active(.windows) != systemPlugins.active(.windows) {
-                onWindowCommandHotKeysSync?()
-                onWindowRoomHotKeysSync?()
+                else { syncHotKeys() }
+            } else {
+                syncHotKeys()
             }
             if oldValue.active(.chrome) != systemPlugins.active(.chrome) {
                 chromeConfigurationChanged()
@@ -381,18 +379,28 @@ final class AppModel {
     var windowCommandHotKeyErrors: [WindowTilingCommandID: String] = [:]
     var windowRoomHotKeyErrors: [UUID: String] = [:]
     var pendingWindowRoomCapture = false
+    @ObservationIgnored let capabilitySettingsWrites = CapabilitySettingsWrites()
+    @ObservationIgnored var hotKeyManager: HotKeyManager?
+
+    private func syncHotKeys() {
+        guard !isApplyingImportedConfiguration else { return }
+        hotKeyManager?.syncAll()
+    }
+
+    // Standalone regression harnesses inject fake registrations without starting AppDelegate.
+    #if DEBUG
     @ObservationIgnored var onHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onWindowSearchHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onClipboardHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onAgentHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onMenuSearchHotKeyChange: ((UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onMenuSearchHotKeyClear: (() -> Void)?
-    @ObservationIgnored var onMenuSearchHotKeySync: (() -> Void)?
     @ObservationIgnored var onPanelHotKeyChange: ((PanelCommand, UInt32, UInt32) -> Bool)?
     @ObservationIgnored var onPanelHotKeyClear: ((PanelCommand) -> Void)?
-    @ObservationIgnored var onPanelHotKeysSync: (() -> Void)?
     @ObservationIgnored var onWindowCommandHotKeyChange: ((WindowTilingCommandID, UInt32, UInt32) -> Bool)?
-    @ObservationIgnored var onWindowCommandHotKeysSync: (() -> Void)?
+    @ObservationIgnored var onApplicationHotKeysSync: (() -> Void)?
+    @ObservationIgnored var onLocalShortcutChange: (() -> Void)?
+    #endif
     @ObservationIgnored var onEditQuickAction: ((QuickAction?) -> Void)?
     @ObservationIgnored var onEditSnippet: ((Snippet?) -> Void)?
     @ObservationIgnored let quickActionRunner = QuickActionRunner()
@@ -400,22 +408,15 @@ final class AppModel {
     var quickActionHotKeyErrors: [String: String] = [:]
     var snippetHotKeyErrors: [String: String] = [:]
     var applicationHotKeyErrors: [String: String] = [:]
-    @ObservationIgnored var onApplicationHotKeysSync: (() -> Void)?
     var settingsPageHotKeyErrors: [String: String] = [:]
-    @ObservationIgnored var onSettingsPageHotKeysSync: (() -> Void)?
     var systemSettingHotKeyErrors: [SystemSettingID: String] = [:]
-    @ObservationIgnored var onSystemSettingHotKeysSync: (() -> Void)?
     @ObservationIgnored var onSystemSettingsEnabledChange: (() -> Void)?
     @ObservationIgnored lazy var launcherApps = AppsProvider(cacheURL: store.root.appendingPathComponent("Caches/app-index.json"))
     let launcherShortcuts = ShortcutsProvider()
     var applicationIndexRevision = 0
     @ObservationIgnored var onLauncherVisibilityChange: (() -> Void)?
     @ObservationIgnored var onSnippetsConfigChange: (() -> Void)?
-    @ObservationIgnored var onWindowRoomHotKeyChange: ((UUID, UInt32, UInt32) -> Bool)?
-    @ObservationIgnored var onHotKeyProbe: ((UInt32, UInt32) -> Bool)?
-    @ObservationIgnored var onWindowRoomHotKeysSync: (() -> Void)?
     @ObservationIgnored var onRestoreWindowRoom: ((WindowRoom) -> Void)?
-    @ObservationIgnored var onLocalShortcutChange: (() -> Void)?
     @ObservationIgnored var onHotKeyRecordingChange: ((Bool) -> Void)?
     @ObservationIgnored var onMenuBarIconVisibilityChange: ((Bool) -> Void)?
     @ObservationIgnored var onDockIconVisibilityChange: ((Bool) -> Void)?
@@ -423,10 +424,8 @@ final class AppModel {
     @ObservationIgnored var onConfigurationImported: (() -> Void)?
     @ObservationIgnored private var isApplyingImportedConfiguration = false
     var pluginHotKeyErrors: [String: String] = [:]
-    @ObservationIgnored var onPluginHotKeysChange: (() -> Void)?
     var preferences: SettingsPreferences {
         didSet {
-            if preferences.pluginHotKeys != oldValue.pluginHotKeys { onPluginHotKeysChange?() }
             if preferences.showMenuBarIcon != oldValue.showMenuBarIcon {
                 onMenuBarIconVisibilityChange?(preferences.showMenuBarIcon)
             }
@@ -446,42 +445,46 @@ final class AppModel {
                 ToolService.setApplicationLanguage(preferences.language)
                 rebuildSystemSettingMatcher()
             }
-            if preferences.windowCommandHotKeys != oldValue.windowCommandHotKeys {
-                onWindowCommandHotKeysSync?()
-            }
             if preferences.quickActions != oldValue.quickActions {
                 onQuickActionsChange?()
             }
-            if preferences.snippetAutoExpandEnabled != oldValue.snippetAutoExpandEnabled || preferences.snippetHotKeys != oldValue.snippetHotKeys {
+            if !isApplyingImportedConfiguration, preferences.snippetAutoExpandEnabled != oldValue.snippetAutoExpandEnabled {
                 onSnippetsConfigChange?()
             }
-            if preferences.windowRooms != oldValue.windowRooms {
-                onWindowRoomHotKeysSync?()
+            if preferences.systemSettingsEnabled != oldValue.systemSettingsEnabled {
+                rebuildSystemSettingMatcher()
+                onSystemSettingsEnabledChange?()
             }
-            if preferences.applicationHotKeys != oldValue.applicationHotKeys
+            #if DEBUG
+            if !isApplyingImportedConfiguration, preferences.applicationHotKeys != oldValue.applicationHotKeys
                 || preferences.hiddenApplicationPaths != oldValue.hiddenApplicationPaths {
                 onApplicationHotKeysSync?()
             }
-            if preferences.settingsPageHotKeys != oldValue.settingsPageHotKeys {
-                onSettingsPageHotKeysSync?()
-            }
-            if preferences.systemSettingHotKeys != oldValue.systemSettingHotKeys
-                || preferences.systemSettingsEnabled != oldValue.systemSettingsEnabled {
-                if preferences.systemSettingsEnabled != oldValue.systemSettingsEnabled {
-                    rebuildSystemSettingMatcher()
-                    onSystemSettingsEnabledChange?()
-                }
-                onSystemSettingHotKeysSync?()
-            }
+            #endif
             if preferences.hiddenApplicationPaths != oldValue.hiddenApplicationPaths
                 || preferences.hiddenShortcutNames != oldValue.hiddenShortcutNames {
                 onLauncherVisibilityChange?()
             }
             if preferences.menuSearchHotKey != oldValue.menuSearchHotKey
-                || preferences.disabledSearchCommands.contains("menuItems") != oldValue.disabledSearchCommands.contains("menuItems") {
-                onMenuSearchHotKeySync?()
-            }
-            if preferences.searchCommandHotKeys != oldValue.searchCommandHotKeys
+                || preferences.launcherHotKey != oldValue.launcherHotKey
+                || preferences.agentHotKey != oldValue.agentHotKey
+                || preferences.windowSearchHotKey != oldValue.windowSearchHotKey
+                || preferences.clipboardHotKey != oldValue.clipboardHotKey
+                || preferences.windowCommandHotKeys != oldValue.windowCommandHotKeys
+                || preferences.windowRooms != oldValue.windowRooms
+                || preferences.quickActions != oldValue.quickActions
+                || preferences.pluginHotKeys != oldValue.pluginHotKeys
+                || preferences.snippetHotKeys != oldValue.snippetHotKeys
+                || preferences.applicationHotKeys != oldValue.applicationHotKeys
+                || preferences.hiddenApplicationPaths != oldValue.hiddenApplicationPaths
+                || preferences.settingsPageHotKeys != oldValue.settingsPageHotKeys
+                || preferences.disabledSettingsPageCommands != oldValue.disabledSettingsPageCommands
+                || preferences.systemSettingHotKeys != oldValue.systemSettingHotKeys
+                || preferences.disabledSystemSettings != oldValue.disabledSystemSettings
+                || preferences.localShortcuts != oldValue.localShortcuts
+                || preferences.copyPathHotKey != oldValue.copyPathHotKey
+                || preferences.revealInFinderHotKey != oldValue.revealInFinderHotKey
+                || preferences.searchCommandHotKeys != oldValue.searchCommandHotKeys
                 || preferences.disabledSearchCommands != oldValue.disabledSearchCommands
                 || preferences.disabledBuiltInCommands != oldValue.disabledBuiltInCommands
                 || preferences.terminalHotKey != oldValue.terminalHotKey
@@ -499,7 +502,7 @@ final class AppModel {
                 || preferences.systemActionsHotKey != oldValue.systemActionsHotKey
                 || preferences.systemSettingsHotKey != oldValue.systemSettingsHotKey
                 || preferences.systemSettingsEnabled != oldValue.systemSettingsEnabled {
-                onPanelHotKeysSync?()
+                syncHotKeys()
             }
             if !isApplyingImportedConfiguration {
                 store.setCodableSetting(SettingsPreferences.key, preferences)
@@ -582,7 +585,7 @@ final class AppModel {
         }
         if chromeBookmarkAccessState != state {
             chromeBookmarkAccessState = state
-            onPanelHotKeysSync?()
+            syncHotKeys()
         }
         return state
     }
@@ -603,7 +606,7 @@ final class AppModel {
                 || settings.chromeBookmarkFolderAccess != oldValue.chromeBookmarkFolderAccess {
                 chromeConfigurationChanged()
             }
-            if settings.enabledSources != oldValue.enabledSources { onPanelHotKeysSync?() }
+            if settings.enabledSources != oldValue.enabledSources { syncHotKeys() }
             if settings.calculatorHistoryRetention != oldValue.calculatorHistoryRetention {
                 maintainCalculatorHistory(previous: oldValue.calculatorHistoryRetention)
             }
@@ -618,7 +621,7 @@ final class AppModel {
                 try? memory.syncSoulFromSettings(style: settings.agentPromptStyle.rawValue,
                                                  customInstructions: settings.agentCustomInstructions)
             }
-            if settings.clipboardExcludedApps != oldValue.clipboardExcludedApps {
+            if !isApplyingImportedConfiguration, settings.clipboardExcludedApps != oldValue.clipboardExcludedApps {
                 onSnippetsConfigChange?()
             }
             onSettingsChange?()
@@ -632,11 +635,13 @@ final class AppModel {
         activeModelChanged: Bool = false
     ) {
         isApplyingImportedConfiguration = true
-        defer { isApplyingImportedConfiguration = false }
         settings = newSettings
         preferences = newPreferences
         snippetsRevision &+= 1
         modelConfigurationRevision &+= 1
+        isApplyingImportedConfiguration = false
+        hotKeyManager?.unregisterAll()
+        hotKeyManager?.syncAll()
         onSnippetsConfigChange?()
         onSettingsChange?()
         onConfigurationImported?()
@@ -788,7 +793,7 @@ final class AppModel {
 
     var clipboardStore: ClipboardStore { ClipboardStore(store, retention: settings.clipboardRetention) }
     var snippetStore: SnippetStore { SnippetStore(store) }
-    private(set) var snippetsRevision = 0
+    private(set) var snippetsRevision = 0 { didSet { syncHotKeys() } }
 
     var snippets: [Snippet] {
         _ = snippetsRevision
@@ -823,10 +828,7 @@ final class AppModel {
         if trimmed.count > SnippetKeywordBuffer.maxAllowedLength {
             return String(format: NSLocalizedString("关键词不能超过 %d 个字符", comment: ""), SnippetKeywordBuffer.maxAllowedLength)
         }
-        if snippets.contains(where: { $0.id != id && $0.hasKeyword && $0.normalizedKeyword == trimmed }) {
-            return NSLocalizedString("该关键词已被其他文本片段使用", comment: "")
-        }
-        return nil
+        return commandCoordinator.validateKeyword(trimmed, for: .snippet(id))
     }
     @ObservationIgnored var onSettingsChange: (() -> Void)?
     @ObservationIgnored var onModelAuthenticationFinished: (() -> Void)?

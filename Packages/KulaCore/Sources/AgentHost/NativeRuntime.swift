@@ -139,7 +139,7 @@ private actor NativeAgentEngine {
                 let effort = value["reasoningEffort"]?.stringValue.flatMap(ReasoningEffort.init(rawValue:))
                 config = RuntimeLaunchConfig(baseURL: url, model: model, apiKey: key, reasoningEffort: effort,
                     localProvider: value["localProvider"]?.stringValue.flatMap(LocalAIProvider.init(rawValue:)))
-                maxToolCalls = max(1, Int(value["maxToolRounds"]?.numberValue ?? 50))
+                maxToolCalls = value["maxToolRounds"]?.clampedInt(in: 1...Int.max) ?? 50
                 try resources(value)
             case "reasoningEffort":
                 config?.reasoningEffort = value["reasoningEffort"]?.stringValue.flatMap(ReasoningEffort.init(rawValue:))

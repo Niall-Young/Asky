@@ -5,6 +5,23 @@ import ToolService
 @testable import Adapters
 
 @Suite struct WebLocalAndFallbackTests {
+    @Test func extremeNumbersAreBoundedAndInvalidOffsetsRejectedBeforeFetch() async throws {
+        let tool = WebReadPageTool(call: { _, _, _ in throw CancellationError() },
+                                   localFetch: { _ in
+                                       Issue.record("invalid offset reached fetch")
+                                       return .fallbackNeeded(fallback: nil, reason: "invalid offset")
+                                   })
+        for n in [1e30, -1e30, Double.nan, .infinity, -.infinity, Double(Int.max)] {
+            let value = JSONValue.number(n)
+            #expect(Args.int(value, default: 8, max: 20) == (n.isFinite ? (n > 0 ? 20 : 1) : 8))
+            #expect(value.clampedInt(in: 1...Int.max) == (n.isFinite ? (n > 0 ? Int.max : 1) : nil))
+            await #expect(throws: ToolError.self) {
+                try await tool.execute(["url": "https://example.com", "offset": value])
+            }
+        }
+        #expect(JSONValue.number(42.5).clampedInt(in: 0...100, rounding: .toNearestOrAwayFromZero) == 43)
+    }
+
     @Test func localSuccessSkipsRemoteProvidersAndReturnsMetadata() async throws {
         let tool = WebReadPageTool(
             call: { _, _, _ in

@@ -43,11 +43,7 @@ public enum SystemPlugin: String, CaseIterable, Sendable {
                   (manifest.minimumHostAPI ?? 4) <= 4), !manifest.name.isEmpty,
               !manifest.version.isEmpty, manifest.tools.isEmpty, manifest.commands == nil,
               manifest.configuration == nil, manifest.instructions == nil else { throw Self.invalid }
-        let file = try PluginManifest.resource(manifest.entry, at: directory)
-        guard let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 128 * 1024 else {
-            throw Self.invalid
-        }
-        let data = try Data(contentsOf: file)
+        let data = try PluginManifest.read(manifest.entry, at: directory)
         let decoder = JSONDecoder()
         switch self {
         case .chrome, .colorPicker:
@@ -219,7 +215,7 @@ public struct SystemPluginState: Equatable, Sendable {
         uiPlugins = records.filter { $0.manifest.apiVersion == 4 && !$0.manifest.isBoundCatalog }
         for record in records {
             guard let plugin = record.systemPlugin,
-                  let loaded = try? plugin.load(record.manifest, in: root.appending(path: record.id)) else { continue }
+                  let loaded = try? plugin.load(record.manifest, in: PluginManager.directory(record.id, in: root)) else { continue }
             rules[plugin] = loaded
             if record.enabled { enabled.insert(plugin) }
         }

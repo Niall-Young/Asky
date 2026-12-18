@@ -24,6 +24,8 @@ final class Link: @unchecked Sendable {
                     client = c
                     return try body(c)
                 } catch MCPLinkError.closed where attempt == 0 {
+                    // Only an incomplete send or a retryable handshake/list can reach here.
+                    // A lost tools/call reply is outcomeUnknown and must propagate.
                     client = nil
                 } catch {
                     client = nil

@@ -31,10 +31,10 @@ for path in sorted(maps.glob("*.modulemap")):
 for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
     command += ["-I", str(derived_data / "SourcePackages/checkouts" / relative)]
 command += [str(path) for path in sources]
-command += [str(root / "App/Tests/ApplicationLanguageRegression.swift")]
+command += [str(root / "App/Tests/CommandPluginFixture.swift"), str(root / "App/Tests/ApplicationLanguageRegression.swift")]
 command += [str(path) for path in sorted(products.glob("*.o"))]
 binary = root / "build/application-language-regression"
-command += ["-lsqlite3", "-o", str(binary)]
+command += ["-lsqlite3", "-lcurl", "-o", str(binary)]
 subprocess.run(command, env=environment, cwd=root, check=True)
 bundle = root / "build/ApplicationLanguageRegression.app/Contents"
 (bundle / "MacOS").mkdir(parents=True, exist_ok=True)

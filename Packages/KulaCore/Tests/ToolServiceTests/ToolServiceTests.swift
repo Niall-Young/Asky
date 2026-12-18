@@ -32,6 +32,13 @@ final class FakeAdapter: ToolAdapter, @unchecked Sendable {
     func readback(_ a: JSONValue, output: AdapterOutput?) async -> JSONValue? { verify ? ["ok": true] : nil }
 }
 
+private struct IdempotentCreate: ToolAdapter {
+    let base: FakeAdapter
+    var definition: ToolDefinition { base.definition }
+    var deduplicatesArguments: Bool { true }
+    func execute(_ arguments: JSONValue) async throws -> AdapterOutput { try await base.execute(arguments) }
+}
+
 final class Presenter: @unchecked Sendable {
     let calls = OSAllocatedUnfairLock<[ConfirmationRequest]>(initialState: [])
     let decision: ConfirmationDecision
@@ -61,6 +68,16 @@ func req(_ tool: String, _ args: JSONValue = ["title": "x"], origin: CallerOrigi
 }
 
 @Suite struct ToolServiceTests {
+    @Test func displayClientConsumesRetainedNewResult() {
+        weak var weakClient: NSObject?
+        autoreleasepool {
+            let client = DisplayFeatureBridge.makeClient(NSObject.self)
+            weakClient = client
+            #expect(weakClient != nil)
+        }
+        #expect(weakClient == nil)
+    }
+
     @Test func explicitCreateRunsWithoutConfirmation() async throws {
         let pres = Presenter(.approved)
         let svc = try makeService(pres)
@@ -186,13 +203,39 @@ func req(_ tool: String, _ args: JSONValue = ["title": "x"], origin: CallerOrigi
     @Test func dedupesSameRequestIDAndSameDigest() async throws {
         let svc = try makeService(Presenter(.approved))
         let a = FakeAdapter("create")
-        await svc.register(a)
+        await svc.register(IdempotentCreate(base: a))
         let r1 = await svc.submit(req("create", id: "same"))
         let r2 = await svc.submit(req("create", id: "same"))
         let r3 = await svc.submit(req("create", id: "other"))
         #expect(r1.status == .completed && r2 == r1)
         #expect(r3.status == .completed && r3.requestID == "other")
         #expect(a.count == 1)
+    }
+
+    @Test func repeatsStatefulWritesByDefault() async throws {
+        let svc = try makeService(Presenter(.approved))
+        let toggle = FakeAdapter("toggle", kind: .modify)
+        await svc.register(toggle)
+        for _ in 0..<2 {
+            #expect(await svc.submit(req("toggle")).status == .completed)
+        }
+        #expect(toggle.count == 2)
+    }
+
+    @Test func cachedCreatesRequireConfirmationAndAreScopedToTheCaller() async throws {
+        let presenter = Presenter(.approved)
+        let instance = MCPInstance(id: "i", name: "c", enabled: true, readOnly: false, sources: [.calendar])
+        let svc = try makeService(presenter, policy: PolicyBox(.init(enabledSources: [.calendar], mcpInstances: ["i": instance])))
+        let create = FakeAdapter("create")
+        await svc.register(IdempotentCreate(base: create))
+        let external = CallerOrigin.mcp(instanceID: "i")
+        #expect(await svc.submit(req("create", id: "local")).status == .completed)
+        #expect(await svc.submit(req("create", origin: external, id: "local")).status == .rejected)
+        for _ in 0..<2 {
+            #expect(await svc.submit(req("create", origin: external)).status == .completed)
+        }
+        #expect(presenter.count == 2)
+        #expect(create.count == 2)
     }
 
     @Test func previewErrorSurfacesWithoutExecuting() async throws {

@@ -62,6 +62,11 @@ final class LauncherModel {
     var systemActionStates: [SystemActionID: SystemActionState] = [:]
     var systemActionProbeTask: Task<Void, Never>?
     var nowPlayingSnapshot: NowPlayingSnapshot?
+    @ObservationIgnored var nowPlayingTransportTask: Task<Void, Never>?
+    @ObservationIgnored var windowActionTasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored var isPresented = false
+    @ObservationIgnored private var needsProviderRefresh = false
+    var isConfirmingAction = false
     var nowPlayingProbeTask: Task<Void, Never>?
 
     @ObservationIgnored var ownSearchWindows: @MainActor () -> [LauncherWindowSnapshot.OwnWindow] = { [] }
@@ -251,7 +256,7 @@ final class LauncherModel {
                     self.app.applicationIndexRevision &+= 1
                     let hasQuery = !self.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     guard hasQuery || self.isShowingDefaultExpandedResults || self.filter == .applications else { return }
-                    self.update()
+                    self.refreshProvidersIfPresented()
                 }
             }
             files.onIndexChanged = { [weak self] in
@@ -265,12 +270,16 @@ final class LauncherModel {
                     guard self.filter == .files || (self.filter == .all && self.app.preferences.showFilesInRootSearch && hasQuery) else {
                         return
                     }
-                    self.update()
+                    self.refreshProvidersIfPresented()
                 }
             }
         }
         rebuildProviders()
         if searchProviders == nil { prewarm() }
+    }
+
+    isolated deinit {
+        stopObservingWindowTerminations()
     }
 
     /// Pays every per-process first-use cost in the background so the first search after
@@ -306,6 +315,7 @@ final class LauncherModel {
                 self.pluginScope = nil
                 self.pluginText = ""
             }
+            guard self.isPresented else { self.needsProviderRefresh = true; return }
             if self.pluginUI != nil { return }
             if self.pluginRunID == nil, !self.enterPluginCommand(self.query) { self.update() }
         }
@@ -328,6 +338,11 @@ final class LauncherModel {
         if (isTabScope && !canSearchTabs) || (isBookmarkScope && !canSearchBookmarks) {
             inputState.replaceRawQuery("", keywords: app.keywords, bookmarksEnabled: false)
         }
+        refreshProvidersIfPresented()
+    }
+
+    private func refreshProvidersIfPresented() {
+        guard isPresented else { needsProviderRefresh = true; return }
         update()
     }
 
@@ -350,7 +365,7 @@ final class LauncherModel {
                 self.inputState.replaceRawQuery(rawQuery, keywords: self.app.keywords,
                                                 bookmarksEnabled: self.canSearchBookmarks)
             }
-            self.update()
+            self.refreshProvidersIfPresented()
         }
     }
 
@@ -400,7 +415,7 @@ final class LauncherModel {
                     self.chromeBookmarkAccessAllowed = false
                     self.configureProviders()
                     self.inputState.replaceRawQuery(self.query, keywords: self.app.keywords, bookmarksEnabled: false)
-                    self.update()
+                    self.refreshProvidersIfPresented()
                 }
             })], perProviderLimit: LauncherFilter.categoryLimit)
         } else {
@@ -412,8 +427,24 @@ final class LauncherModel {
         coordinator = SearchCoordinator(providers: providers, perProviderLimit: filter.providerLimit)
     }
 
-    /// Panel hidden: cancel work and drop result payloads (resource scope = panel).
-    func reset() {
+    func suspendActions() {
+        isPresented = false
+        chromeSwitchTask?.cancel()
+        chromeSwitchTask = nil
+        terminalTask?.cancel()
+        terminalTask = nil
+        nowPlayingTransportTask?.cancel()
+        nowPlayingTransportTask = nil
+        for task in windowActionTasks.values { task.cancel() }
+        windowActionTasks.removeAll()
+    }
+
+    /// Switching scopes also clears transient state, but keeps the visible panel active.
+    func reset(preservingPresentation: Bool = false) {
+        let wasPresented = isPresented
+        suspendActions()
+        isPresented = preservingPresentation && wasPresented
+        needsProviderRefresh = false
         typeMenu.close()
         fileType = .all
         inputRevision += 1
@@ -475,9 +506,16 @@ final class LauncherModel {
         inputState.replaceRawQuery("", keywords: app.keywords, bookmarksEnabled: canSearchBookmarks)
     }
 
-    func prepareForPresentation() {
-        guard launcherWindowMode == .expanded else { return }
-        update()
+    func isCurrentAction(_ revision: Int) -> Bool {
+        !Task.isCancelled && inputRevision == revision
+    }
+
+    func prepareForPresentation(resuming: Bool = false) {
+        isPresented = true
+        let refresh = needsProviderRefresh
+        needsProviderRefresh = false
+        if refresh, pluginUI == nil, pluginRunID == nil, enterPluginCommand(query) { return }
+        if refresh || (!resuming && launcherWindowMode == .expanded) { update() }
     }
 
     func refreshForWindowModeChange() {
@@ -1112,16 +1150,19 @@ final class LauncherModel {
             onHide()
         case .switchTo:
             if r.target.kind == "application-window", let snapshot = windowSnapshot {
-                Task {
+                runWindowAction { model, revision in
                     do {
                         try await ToolService.activateLauncherWindow(r.target.identifier, in: snapshot)
-                        onHide()
-                    } catch WindowSearchError.accessibility {
-                        windowSnapshot = nil
-                        status = L10n.text("窗口操作需要辅助功能权限，请在系统设置中允许 Asky")
+                        guard model.isCurrentAction(revision) else { return }
+                        model.onHide()
                     } catch {
-                        windowSnapshot = nil
-                        status = L10n.text("窗口已关闭或无法切换，请重新搜索")
+                        guard model.isCurrentAction(revision) else { return }
+                        model.windowSnapshot = nil
+                        if case WindowSearchError.accessibility = error {
+                            model.status = L10n.text("窗口操作需要辅助功能权限，请在系统设置中允许 Asky")
+                        } else {
+                            model.status = L10n.text("窗口已关闭或无法切换，请重新搜索")
+                        }
                     }
                 }
             } else { switchChromeTab(r) }

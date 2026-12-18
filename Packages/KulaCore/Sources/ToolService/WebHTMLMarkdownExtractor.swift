@@ -61,33 +61,6 @@ public enum WebHTMLMarkdownExtractor {
         "yml", "zig", "zsh"
     ]
 
-    private static let blockedMarkers: [String] = [
-        "just a moment",
-        "attention required! | cloudflare",
-        "checking your browser before accessing",
-        "verifying you are human",
-        "enable javascript and cookies to continue",
-        "please enable javascript to view this page",
-        "access denied",
-        "captcha",
-        "环境异常",
-        "当前环境异常",
-        "完成验证后即可继续访问",
-        "去验证",
-        "安全验证",
-        "访问过于频繁",
-        "请开启javascript",
-        "请开启 javascript"
-    ]
-
-    private struct SchemaOrgInfo {
-        var title = ""
-        var author = ""
-        var publishedAt = ""
-        var image = ""
-        var articleBody = ""
-    }
-
     public static func extract(html rawHTML: String, baseURL: String) -> ExtractedWebDocument {
         let utf8 = Array(rawHTML.utf8)
         guard !utf8.isEmpty else {
@@ -107,13 +80,13 @@ public enum WebHTMLMarkdownExtractor {
         var citationAuthors: [String] = []
         extractMeta(from: root, into: &doc, citationAuthors: &citationAuthors)
 
-        if doc.title.isEmpty { doc.title = schema.title }
+        if doc.title.isEmpty { doc.title = schema.title ?? "" }
         if doc.author.isEmpty && !citationAuthors.isEmpty {
             doc.author = citationAuthors.joined(separator: ", ")
         }
-        if doc.author.isEmpty { doc.author = schema.author }
-        if doc.publishedAt.isEmpty { doc.publishedAt = schema.publishedAt }
-        if doc.coverImage.isEmpty { doc.coverImage = schema.image }
+        if doc.author.isEmpty { doc.author = schema.authorName ?? "" }
+        if doc.publishedAt.isEmpty { doc.publishedAt = schema.publishedAt ?? "" }
+        if doc.coverImage.isEmpty { doc.coverImage = schema.image ?? "" }
         if !doc.coverImage.isEmpty {
             doc.coverImage = resolveHref(base: base, raw: doc.coverImage)
         }
@@ -148,18 +121,7 @@ public enum WebHTMLMarkdownExtractor {
 
     /// Detects anti-bot challenge pages, WeChat verification walls, JS-only shells, or thin extractions.
     public static func looksBlockedOrThin(title: String, content: String) -> Bool {
-        let trimmedContent = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmedContent.count < 120 {
-            return true
-        }
-        let lowTitle = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let lowContent = trimmedContent.lowercased()
-        for marker in blockedMarkers {
-            if lowTitle.contains(marker) || (lowContent.count < 1200 && lowContent.contains(marker)) {
-                return true
-            }
-        }
-        return false
+        WebInterstitial.looksBlockedOrThin(title: title, content: content)
     }
 
     // MARK: - DOM Helpers (shared internally with WebMathMLToLaTeX)
@@ -309,102 +271,17 @@ public enum WebHTMLMarkdownExtractor {
 
     // MARK: - JSON-LD / Schema.org
 
-    private static func extractSchemaOrg(from root: xmlNodePtr) -> SchemaOrgInfo {
-        var info = SchemaOrgInfo()
-        var nodes: [Any] = []
-
+    private static func extractSchemaOrg(from root: xmlNodePtr) -> WebJSONLDMetadata {
+        var metadata = WebJSONLDMetadata()
         func walk(_ node: xmlNodePtr) {
             if isElement(node), tagName(node) == "script",
                attribute(node, "type").lowercased().contains("ld+json") {
-                var raw = collectRawText(node).trimmingCharacters(in: .whitespacesAndNewlines)
-                if raw.hasPrefix("<![CDATA[") {
-                    raw = String(raw.dropFirst("<![CDATA[".count))
-                    if let end = raw.range(of: "]]>", options: .backwards) {
-                        raw = String(raw[..<end.lowerBound])
-                    }
-                }
-                raw = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                if let data = raw.data(using: .utf8),
-                   let parsed = try? JSONSerialization.jsonObject(with: data) {
-                    collectSchemaObjects(parsed, into: &nodes)
-                }
+                metadata.readScript(collectRawText(node))
             }
             forEachChild(of: node, walk)
         }
         walk(root)
-
-        for item in nodes {
-            guard let dict = item as? [String: Any] else { continue }
-            if info.title.isEmpty, let headline = cleanSchemaString(dict["headline"] ?? dict["name"]) {
-                info.title = headline
-            }
-            if info.author.isEmpty, let author = extractSchemaAuthor(dict["author"]) {
-                info.author = author
-            }
-            if info.publishedAt.isEmpty,
-               let pub = cleanSchemaString(dict["datePublished"] ?? dict["dateCreated"]) {
-                info.publishedAt = pub
-            }
-            if info.image.isEmpty, let img = extractSchemaImage(dict["image"]) {
-                info.image = img
-            }
-            if let body = cleanSchemaString(dict["articleBody"] ?? dict["text"]),
-               body.count > info.articleBody.count {
-                info.articleBody = body
-            }
-        }
-        return info
-    }
-
-    private static func collectSchemaObjects(_ value: Any, into out: inout [Any], depth: Int = 0) {
-        guard depth < 8 else { return }
-        if let arr = value as? [Any] {
-            for item in arr { collectSchemaObjects(item, into: &out, depth: depth + 1) }
-        } else if let dict = value as? [String: Any] {
-            out.append(dict)
-            if let graph = dict["@graph"] {
-                collectSchemaObjects(graph, into: &out, depth: depth + 1)
-            }
-            if let main = dict["mainEntity"] {
-                collectSchemaObjects(main, into: &out, depth: depth + 1)
-            }
-        }
-    }
-
-    private static func cleanSchemaString(_ value: Any?) -> String? {
-        guard let raw = value as? String else { return nil }
-        let decoded = ChatLinkService.decode(raw).trimmingCharacters(in: .whitespacesAndNewlines)
-        return decoded.isEmpty ? nil : decoded
-    }
-
-    private static func extractSchemaAuthor(_ value: Any?) -> String? {
-        if let s = cleanSchemaString(value) { return s }
-        if let dict = value as? [String: Any] {
-            return cleanSchemaString(dict["name"])
-        }
-        if let arr = value as? [Any] {
-            var names: [String] = []
-            for entry in arr {
-                if let name = extractSchemaAuthor(entry), !names.contains(name) {
-                    names.append(name)
-                }
-            }
-            return names.isEmpty ? nil : names.prefix(10).joined(separator: ", ")
-        }
-        return nil
-    }
-
-    private static func extractSchemaImage(_ value: Any?) -> String? {
-        if let s = cleanSchemaString(value) { return s }
-        if let dict = value as? [String: Any] {
-            return cleanSchemaString(dict["url"] ?? dict["contentUrl"])
-        }
-        if let arr = value as? [Any] {
-            for entry in arr {
-                if let img = extractSchemaImage(entry) { return img }
-            }
-        }
-        return nil
+        return metadata
     }
 
     private static func renderSchemaBody(_ raw: String, baseURL: String, base: URL?) -> String {

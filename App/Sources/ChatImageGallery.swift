@@ -5,6 +5,7 @@ import ToolService
 
 struct ChatImageGallery: View {
     let images: [ChatGalleryImage]
+    var snapshot: ChatGallerySnapshot? = nil
     @Namespace private var scrollSpace
     @State private var contentOffset: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -13,6 +14,14 @@ struct ChatImageGallery: View {
     private let spacing: CGFloat = 8
 
     var body: some View {
+        if let snapshot {
+            snapshot.grid(images)
+        } else {
+            scrollingGallery
+        }
+    }
+
+    private var scrollingGallery: some View {
         GeometryReader { viewport in
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
@@ -67,6 +76,96 @@ struct ChatImageGallery: View {
     }
 }
 
+/// A static gallery uses preloaded images and expands into rows instead of scrolling.
+struct ChatGallerySnapshot {
+    let images: [URL: CGImage]
+    let isLoading: Bool
+    let borderColor: Color
+    let placeholderColor: Color
+
+    @ViewBuilder
+    func singleImage(_ url: URL?, maxHeight: CGFloat, cornerRadius: CGFloat, placeholderHeight: CGFloat) -> some View {
+        if let url, let cgImage = images[url] {
+            let width = CGFloat(max(1, cgImage.width))
+            let height = CGFloat(max(1, cgImage.height))
+            let aspect = width / height
+            let maxWidth = min(width, maxHeight * aspect)
+            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+
+            Image(decorative: cgImage, scale: 1.0)
+                .resizable()
+                .aspectRatio(aspect, contentMode: .fit)
+                .clipShape(shape)
+                .overlay {
+                    shape.strokeBorder(borderColor, lineWidth: 0.5)
+                }
+                .frame(maxWidth: maxWidth, alignment: .leading)
+        } else if isLoading {
+            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            shape.fill(placeholderColor)
+                .frame(maxWidth: .infinity)
+                .frame(height: placeholderHeight)
+                .overlay { ProgressView().controlSize(.small) }
+                .overlay { shape.strokeBorder(borderColor, lineWidth: 0.5) }
+        }
+    }
+
+    @MainActor @ViewBuilder
+    fileprivate func grid(_ photos: [ChatGalleryImage]) -> some View {
+        if photos.count == 1, let photo = photos.first {
+            singleImage(photo.url, maxHeight: 360, cornerRadius: 12, placeholderHeight: 168)
+        } else if photos.count >= 2 {
+            let columns = (photos.count == 2 || photos.count == 4) ? 2 : 3
+            let rows = stride(from: 0, to: photos.count, by: columns).map {
+                Array(photos[$0..<min($0 + columns, photos.count)])
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    HStack(spacing: 8) {
+                        ForEach(Array(row.enumerated()), id: \.offset) { _, photo in
+                            tile(for: photo)
+                        }
+                        if row.count < columns {
+                            ForEach(0..<(columns - row.count), id: \.self) { _ in
+                                Color.clear.aspectRatio(1, contentMode: .fit)
+                            }
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @MainActor @ViewBuilder
+    private func tile(for photo: ChatGalleryImage) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        ChatGalleryTile {
+            if let cgImage = images[photo.url] {
+                Image(decorative: cgImage, scale: 1.0)
+                    .resizable()
+                    .scaledToFill()
+            } else if isLoading {
+                shape
+                    .fill(placeholderColor)
+                    .overlay { ProgressView().controlSize(.small) }
+            }
+        }
+        .clipShape(shape)
+        .overlay {
+            shape.strokeBorder(borderColor, lineWidth: 0.5)
+        }
+    }
+}
+
+private struct ChatGalleryTile<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        Color.clear.aspectRatio(1, contentMode: .fit).overlay(content: content)
+    }
+}
+
 private struct ChatGalleryScrollOffset: ViewModifier {
     @Binding var offset: CGFloat
     func body(content: Content) -> some View {
@@ -92,64 +191,62 @@ private struct ChatImageTile: View {
     @State private var sourceError = false
 
     var body: some View {
-        Color.clear
-            .aspectRatio(1, contentMode: .fit)
-            .overlay {
-                if let image {
-                    GeometryReader { geometry in
-                        Button {
-                            ContentPreviewWindow.shared.show(image: image, label: photo.label)
-                        } label: {
-                            Image(nsImage: image).resizable().scaledToFill()
-                                .frame(width: geometry.size.width, height: geometry.size.height)
-                                .clipped().contentShape(Rectangle())
-                        }
-                        .buttonStyle(.pressless)
-                        .accessibilityLabel(photo.label.isEmpty ? NSLocalizedString("预览图片", comment: "") : photo.label)
-                        .help("预览图片")
-                    }
-                } else {
-                    VStack(spacing: 8) {
-                        if failed {
-                            Image(mingCute: "photo", size: 24)
-                            Text("图片加载失败").font(.system(size: 12))
-                            Button("重试") { retry += 1 }.buttonStyle(.pressless).underline()
-                        } else { ProgressView().controlSize(.small) }
-                    }
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                }
-            }
-            .background(SolidWindowPalette.chatCodeBlock(scheme))
-            .clipShape(.rect(cornerRadius: 12))
-            .overlay(alignment: .bottomTrailing) {
-                if let source = photo.sourceURL {
+        ChatGalleryTile {
+            if let image {
+                GeometryReader { geometry in
                     Button {
-                        sourceError = !ToolService.openLauncherURL(source)
-                    } label: { ChatImageActionIcon(name: "link") }
-                        .buttonStyle(ChatImageActionButtonStyle())
-                        .help("图片来源")
-                        .accessibilityLabel("图片来源")
-                        .padding(8)
+                        ContentPreviewWindow.shared.show(image: image, label: photo.label)
+                    } label: {
+                        Image(nsImage: image).resizable().scaledToFill()
+                            .frame(width: geometry.size.width, height: geometry.size.height)
+                            .clipped().contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressless)
+                    .accessibilityLabel(photo.label.isEmpty ? NSLocalizedString("预览图片", comment: "") : photo.label)
+                    .help("预览图片")
                 }
-            }
-            .overlay(alignment: .bottomLeading) {
-                if image != nil { ChatImageDownloadButton(url: photo.url).padding(8) }
-            }
-            .appDialog(NSLocalizedString("无法打开链接", comment: ""), isPresented: $sourceError,
-                       message: NSLocalizedString("无法打开链接，请检查网址或默认浏览器。", comment: ""),
-                       buttons: [NSLocalizedString("好", comment: "")])
-            .task(id: "\(photo.url.absoluteString)-\(retry)") {
-                image = nil
-                failed = false
-                do {
-                    let data = try await ChatImageService.shared.imageData(from: photo.url)
-                    try Task.checkCancellation()
-                    guard let decoded = NSImage(data: data) else { throw URLError(.cannotDecodeContentData) }
-                    image = decoded
-                } catch {
-                    if !Task.isCancelled { failed = true }
+            } else {
+                VStack(spacing: 8) {
+                    if failed {
+                        Image(mingCute: "photo", size: 24)
+                        Text("图片加载失败").font(.system(size: 12))
+                        Button("重试") { retry += 1 }.buttonStyle(.pressless).underline()
+                    } else { ProgressView().controlSize(.small) }
                 }
+                .foregroundStyle(ThemeColor.kTextSubtle)
             }
+        }
+        .background(SolidWindowPalette.chatCodeBlock(scheme))
+        .clipShape(.rect(cornerRadius: 12))
+        .overlay(alignment: .bottomTrailing) {
+            if let source = photo.sourceURL {
+                Button {
+                    sourceError = !ToolService.openLauncherURL(source)
+                } label: { ChatImageActionIcon(name: "link") }
+                    .buttonStyle(ChatImageActionButtonStyle())
+                    .help("图片来源")
+                    .accessibilityLabel("图片来源")
+                    .padding(8)
+            }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if image != nil { ChatImageDownloadButton(url: photo.url).padding(8) }
+        }
+        .appDialog(NSLocalizedString("无法打开链接", comment: ""), isPresented: $sourceError,
+                   message: NSLocalizedString("无法打开链接，请检查网址或默认浏览器。", comment: ""),
+                   buttons: [NSLocalizedString("好", comment: "")])
+        .task(id: "\(photo.url.absoluteString)-\(retry)") {
+            image = nil
+            failed = false
+            do {
+                let data = try await ChatImageService.shared.imageData(from: photo.url)
+                try Task.checkCancellation()
+                guard let decoded = NSImage(data: data) else { throw URLError(.cannotDecodeContentData) }
+                image = decoded
+            } catch {
+                if !Task.isCancelled { failed = true }
+            }
+        }
     }
 }
 

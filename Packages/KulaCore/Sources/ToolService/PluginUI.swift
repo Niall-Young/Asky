@@ -8,11 +8,11 @@ extension PluginManifest {
     }
 
     func validateUI(at root: URL) throws {
-        let valid: (String) -> Bool = { $0.range(of: "^[a-z][a-z0-9_-]{0,63}$", options: .regularExpression) != nil }
+        let valid = Self.validID
         func validFields(_ fields: [PluginConfigurationField]) -> Bool {
             fields.count <= 64 && Set(fields.map(\.key)).count == fields.count &&
                 fields.allSatisfy { field in
-                    valid(field.key) && !field.label.isEmpty && ["text", "boolean", "enum"].contains(field.type) &&
+                    (field.defaultValue.map(field.isValid) ?? true) && valid(field.key) && !field.label.isEmpty && ["text", "boolean", "enum"].contains(field.type) &&
                     (field.type != "enum" || field.options?.isEmpty == false) &&
                     (field.visibleWhen.map { key in fields.contains { $0.key == key && $0.type == "boolean" && $0.visibleWhen == nil } } ?? true)
                 }
@@ -50,10 +50,7 @@ extension PluginManifest {
     }
 
     func uiData(_ root: URL) throws -> Data {
-        let url = try Self.resource(entry, at: root)
-        guard let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-              (1...2_097_152).contains(size) else { throw Self.invalidUI }
-        let data = try Data(contentsOf: url)
+        let data = try Self.read(entry, at: root, limit: 2_097_152)
         guard data.count <= 2_097_152, String(data: data, encoding: .utf8) != nil else { throw Self.invalidUI }
         return data
     }
@@ -235,7 +232,7 @@ extension PluginManager {
         guard let plugin = records.first(where: { $0.id == command.pluginID && $0.enabled }),
               plugin.manifest.apiVersion == 4, !plugin.needsConfiguration, plugin.commit == command.revision,
               !plugin.manifest.isBoundCatalog, projected(plugin).availableCommands.contains(command) else { throw PluginManifest.invalidUI }
-        return PluginUISource(plugin: plugin, data: try plugin.manifest.uiData(root.appending(path: plugin.id)),
+        return PluginUISource(plugin: plugin, data: try plugin.manifest.uiData(Self.directory(plugin.id, in: root)),
                               state: Self.uiState(plugin, store: store))
     }
 

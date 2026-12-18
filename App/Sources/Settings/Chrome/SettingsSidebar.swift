@@ -13,7 +13,6 @@ struct SettingsSidebar: View {
 
     @State private var plugins: [InstalledPlugin] = []
     @State private var hoveredTab: String?
-    @State private var hoveredSearchID: String?
     @FocusState private var searchFocused: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -266,49 +265,52 @@ struct SettingsSidebar: View {
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(results) { item in
-                    let isHovered = hoveredSearchID == item.id
-                    Button {
-                        openResult(item)
-                    } label: {
-                        HStack(alignment: .center, spacing: 9) {
-                            sidebarIcon(item.iconAsset, size: 15)
-                                .foregroundStyle(ThemeColor.kIconSubtle)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(item.title)
-                                    .font(.system(size: 13.5))
-                                    .foregroundStyle(ThemeColor.kText)
-                                    .lineLimit(2)
-                                    .truncationMode(.middle)
-                                Text(item.breadcrumb)
-                                    .font(.system(size: 11.5))
-                                    .foregroundStyle(ThemeColor.kTextSubtlest)
-                                    .lineLimit(2)
-                                    .truncationMode(.middle)
+                    SearchResultHover {
+                        Button {
+                            openResult(item)
+                        } label: {
+                            HStack(alignment: .center, spacing: 9) {
+                                sidebarIcon(item.iconAsset, size: 15)
+                                    .foregroundStyle(ThemeColor.kIconSubtle)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(item.title)
+                                        .font(.system(size: 13.5))
+                                        .foregroundStyle(ThemeColor.kText)
+                                        .lineLimit(2)
+                                        .truncationMode(.middle)
+                                    Text(item.breadcrumb)
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(ThemeColor.kTextSubtlest)
+                                        .lineLimit(2)
+                                        .truncationMode(.middle)
+                                }
+                                Spacer(minLength: 0)
                             }
-                            Spacer(minLength: 0)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .contentShape(Rectangle())
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(
-                            isHovered ? SolidWindowPalette.sidebarHover(scheme) : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        )
-                        .contentShape(Rectangle())
+                        .buttonStyle(.pressless)
                     }
-                    .buttonStyle(.pressless)
                     .sidebarHeaderBlur(inset: Self.headerInset)
-                    .onHover { hovering in
-                        if hovering {
-                            hoveredSearchID = item.id
-                        } else if hoveredSearchID == item.id {
-                            hoveredSearchID = nil
-                        }
-                    }
                     .accessibilityIdentifier("settings-search-result-\(item.id)")
                 }
             }
             .padding(.top, 4)
         }
+    }
+}
+
+private struct SearchResultHover<Content: View>: View {
+    @ViewBuilder var content: Content
+    @State private var hovered = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        content
+            .background(hovered ? SolidWindowPalette.sidebarHover(scheme) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .onHover { hovered = $0 }
     }
 }
 

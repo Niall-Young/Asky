@@ -1153,6 +1153,17 @@ class SurfacePanel: NSPanel {
 /// the display link and reports the progress (which may overshoot 1).
 @MainActor
 final class SurfaceSpring: NSObject {
+    @MainActor private final class Target: NSObject {
+        weak var spring: SurfaceSpring?
+
+        @objc func tick(_ link: CADisplayLink) {
+            guard let spring else { link.invalidate(); return }
+            spring.step(link)
+        }
+    }
+
+    isolated deinit { link?.invalidate() }
+
     private var link: CADisplayLink?
     private var startTime: CFTimeInterval?
     private var from = 0.0
@@ -1170,13 +1181,16 @@ final class SurfaceSpring: NSObject {
     }
 
     func animate(to target: Double, response: Double, damping: Double, in window: NSWindow) {
+        guard response.isFinite, response > 0 else { set(target); return }
         guard target != self.target || link != nil else { return }
         stop()
         from = value
         self.target = target
         self.response = response
         self.damping = damping
-        let link = window.displayLink(target: self, selector: #selector(step(_:)))
+        let proxy = Target()
+        proxy.spring = self
+        let link = window.displayLink(target: proxy, selector: #selector(Target.tick(_:)))
         link.add(to: .main, forMode: .common)
         self.link = link
     }
@@ -1187,11 +1201,12 @@ final class SurfaceSpring: NSObject {
         startTime = nil
     }
 
-    @objc private func step(_ link: CADisplayLink) {
+    private func step(_ link: CADisplayLink) {
+        guard link === self.link else { return }
         let now = link.targetTimestamp
         let start = startTime ?? link.timestamp
         startTime = start
-        let t = now - start
+        let t = max(0, now - start)
         let omega = 2 * Double.pi / response
         let progress: Double
         if damping >= 1 {
@@ -1204,8 +1219,8 @@ final class SurfaceSpring: NSObject {
         // Settled once the remaining motion is below a hundredth of a point.
         let settled = t > 2 || (t > response && abs(1 - progress) * abs(target - from) * 150 < 0.01)
         value = settled ? target : from + (target - from) * progress
-        onStep(value)
         if settled { stop() }
+        onStep(value)
     }
 }
 

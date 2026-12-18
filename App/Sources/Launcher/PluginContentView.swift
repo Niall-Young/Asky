@@ -10,7 +10,7 @@ struct PluginContentView: View {
     var body: some View {
         Group {
             if page.type == "detail" {
-                PluginDetail(text: page.text ?? "", metadata: page.metadata ?? [], markdown: true)
+                PluginDetail(title: page.title, text: page.text ?? "", metadata: page.metadata ?? [], markdown: true)
             } else if session.rows.isEmpty {
                 SearchEmptyState(title: page.empty ?? L10n.text("没有匹配结果", table: .plugins))
             } else {
@@ -72,6 +72,7 @@ struct PluginFormView: View {
 }
 
 struct PluginDetail: View {
+    var title: String? = nil
     let text: String
     var metadata: [PluginPage.Metadata] = []
     var markdown = false
@@ -86,6 +87,12 @@ struct PluginDetail: View {
     var body: some View {
         VStack(spacing: 20) {
             LauncherScrollView(topInset: GlassWindowLayout.contentInset, continuousText: true) {
+                if let title, !title.isEmpty {
+                    Text(verbatim: title).font(.headline).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, GlassWindowLayout.contentInset)
+                        .padding(.bottom, 8)
+                }
                 content.textStyle(.resultPrimary).textSelection(.enabled)
                     .environment(\.openURL, OpenURLAction { _ in .discarded })
                     .frame(maxWidth: .infinity, alignment: .topLeading)

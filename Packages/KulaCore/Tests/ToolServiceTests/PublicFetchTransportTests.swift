@@ -86,7 +86,7 @@ private final class CountingHostResolver: PublicHostResolving, @unchecked Sendab
     var consulted: [String] { lock.withLock { hosts } }
 }
 
-private struct FixedRouteProxyResolver: PublicFetchProxyResolving {
+struct FixedRouteProxyResolver: PublicFetchProxyResolving {
     let route: PublicFetchProxyRoute
     func route(for url: URL) -> PublicFetchProxyRoute { route }
 }
@@ -912,6 +912,34 @@ private func headerValue(_ head: String, _ name: String) -> String? {
         #expect(route == PublicFetchProxyRoute.direct, "an excepted host keeps its direct route")
     }
 
+    @Test func proxyExceptionsAndDirectHopsNeverInheritFakeIPAllowance() async throws {
+        let resolver = SystemProxyResolver(settings: [
+            kCFNetworkProxiesHTTPEnable as String: true,
+            kCFNetworkProxiesHTTPProxy as String: "127.0.0.1",
+            kCFNetworkProxiesHTTPPort as String: 8080,
+            kCFNetworkProxiesExceptionsList as String: ["except.example.com"]
+        ])
+        let transfer = RecordingTransfer { attempt, _ in stubResult(200, url: attempt.url) }
+        let request = try Self.request("http://page.example.com/a")
+        let excepted = try #require(URL(string: "http://except.example.com/a"))
+        for ip in ["127.0.0.1", "10.0.1.2", "169.254.169.254", "198.18.0.1"] {
+            let address = try #require(ResolvedAddress(literal: ip))
+            let policy = PublicFetchPolicy(resolver: FixedResolver(values: [address]), proxyResolver: resolver)
+            #expect(!policy.allows(excepted))
+            #expect(!PublicPageRedirects(policy: policy).allowsRedirect(to: URLRequest(url: excepted)))
+            // The exchange must use its actual route, even when the policy alone would see a proxy.
+            let direct = Self.stamp(policy, transfer, proxy: .direct)
+            await #expect(throws: URLError.self) { try await PublicFetchExchange.perform(request, stamp: direct) }
+        }
+        #expect(transfer.recordedAttempts.isEmpty)
+        let fake = try #require(ResolvedAddress(literal: "198.18.0.1"))
+        let proxy = resolver.route(for: try #require(request.url))
+        let stamp = Self.stamp(Self.policy(["page.example.com": [fake]]), transfer, proxy: proxy)
+        _ = try await PublicFetchExchange.perform(request, stamp: stamp)
+        #expect(transfer.recordedAttempts.first?.address == fake)
+        #expect(transfer.recordedAttempts.first?.proxy != nil)
+    }
+
     // MARK: Wire level
 
     @Test func wirePinnedAddressKeepsTheOriginalHostAndTheEncodedPath() async throws {
@@ -1181,17 +1209,18 @@ private func headerValue(_ head: String, _ name: String) -> String? {
 
     @Test func wireHeadersSurviveCRLFAndRedirectsFollowLocation() async throws {
         let server = try LoopbackServer { _, head in
-            if head.hasPrefix("GET /old ") {
+            if head.contains("/old HTTP/") {
                 return httpResponse(301, headers: ["Location": "/new", "Content-Type": "text/html; charset=utf-8"], body: "")
             }
             return httpResponse(200, headers: ["Content-Type": "text/html; charset=utf-8"],
                                 body: "<html><head><title>Redirected</title></head></html>")
         }
         let loopback = try #require(ResolvedAddress(literal: "127.0.0.1"))
-        let policy = PublicFetchPolicy(resolver: HostTableResolver(table: ["page.example.com": [loopback]]),
-                                       proxyState: EnabledProxy())
+        // The loopback fixture acts as a real HTTP proxy, never a direct target.
+        let policy = Self.policy(["page.example.com": [Self.approved]])
+        let route = PublicFetchProxyRoute.proxy(.init(kind: .http, addresses: [loopback], port: UInt16(server.port)))
         let stamp = PublicFetchStamp(policy: policy, transfer: SystemFetchTransfer(),
-                                     proxyResolver: FixedRouteProxyResolver(route: .direct),
+                                     proxyResolver: FixedRouteProxyResolver(route: route),
                                      maxBodyBytes: 64 * 1024, timeout: .seconds(10))
         let request = URLRequest(url: try #require(URL(string: "http://page.example.com:\(server.port)/old")))
 

@@ -24,6 +24,8 @@ final class OutsideClickDismissal {
         }
     }
 
+    isolated deinit { hide() }
+
     func hide() {
         if let localMonitor { NSEvent.removeMonitor(localMonitor) }
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
@@ -85,6 +87,8 @@ final class LocalPopoverDismissMonitor {
             return consumed ? nil : event
         }
     }
+
+    isolated deinit { stop() }
 
     func stop() {
         if let monitor { NSEvent.removeMonitor(monitor) }

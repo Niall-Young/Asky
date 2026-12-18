@@ -74,7 +74,7 @@ public struct WebReadPageTool: ToolAdapter {
 
     public func execute(_ arguments: JSONValue) async throws -> AdapterOutput {
         let url = try Args.requiredString(arguments, "url")
-        guard url.count <= 4096, FreeWebMCP.publicURL(url) != nil else {
+        guard PublicFetchPolicy.publicURL(url) != nil else {
             throw ToolError(.invalidArguments, CoreLocalization.text("需要公开 HTTP/HTTPS 网页 URL，不接受本地地址或带账号密码的链接"))
         }
         if let value = arguments["includeImages"], value.boolValue == nil {
@@ -96,10 +96,10 @@ public struct WebReadPageTool: ToolAdapter {
         }
         var offset = 0
         if let value = arguments["offset"], value != .null {
-            guard let n = value.numberValue, n.isFinite, n.rounded() == n, n >= 0 else {
+            guard let n = value.numberValue.flatMap(Int.init(exactly:)), n >= 0 else {
                 throw ToolError(.invalidArguments, "offset must be a non-negative integer")
             }
-            offset = Int(n)
+            offset = n
         }
 
         if arguments["imagesOnly"] == true {

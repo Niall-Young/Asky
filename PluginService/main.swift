@@ -6,23 +6,56 @@ final class Runtime: NSObject, PluginRuntimeProtocol {
     private let context = JSContext()!
     private let queue = DispatchQueue(label: "asky.plugin.javascript")
 
+    // JavaScriptCore exports these C functions on macOS without Swift declarations.
+    // Fail closed if unavailable. Each connection has its own JSContextGroup.
+    private typealias Timeout = @convention(c) (JSContextRef?, UnsafeMutableRawPointer?) -> Bool
+    private typealias SetLimit = @convention(c) (JSContextGroupRef, Double, Timeout?, UnsafeMutableRawPointer?) -> Void
+    private typealias ClearLimit = @convention(c) (JSContextGroupRef) -> Void
+    private static let setLimit = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "JSContextGroupSetExecutionTimeLimit")
+        .map { unsafeBitCast($0, to: SetLimit.self) }
+    private static let clearLimit = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "JSContextGroupClearExecutionTimeLimit")
+        .map { unsafeBitCast($0, to: ClearLimit.self) }
+
     func render(_ source: Data?, event: Data, reply: @escaping (Data?) -> Void) {
         queue.async { [self] in
-            // An infinite loop cannot service a cancellation message on this queue.
-            let timeout = DispatchWorkItem { _exit(70) }
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 2, execute: timeout)
-            defer { timeout.cancel() }
-            if let source {
-                guard source.count <= 2_097_152, let code = String(data: source, encoding: .utf8) else { reply(nil); return }
-                context.evaluateScript(code)
+            func respond(_ status: String, _ message: String = "", page: String = "") {
+                reply(try? JSONSerialization.data(withJSONObject: ["status": status, "message": message, "page": page]))
             }
-            guard context.exception == nil, event.count <= 1_048_576,
-                  let input = String(data: event, encoding: .utf8),
-                  let render = context.objectForKeyedSubscript("askyRender"),
-                  let value = render.call(withArguments: [input]), context.exception == nil,
-                  value.isString, let output = value.toString()?.data(using: .utf8),
-                  output.count <= 1_048_576 else { reply(nil); return }
-            reply(output)
+            context.exception = nil
+            guard event.count <= 1_048_576, (source?.count ?? 0) <= 2_097_152 else { return respond("tooLarge") }
+            guard let group = JSContextGetGroup(context.jsGlobalContextRef),
+                  let setLimit = Self.setLimit, let clearLimit = Self.clearLimit else {
+                return respond("jsError", "Execution limit unavailable")
+            }
+            let expired = UnsafeMutablePointer<Bool>.allocate(capacity: 1)
+            expired.initialize(to: false)
+            setLimit(group, 2, { _, flag in
+                flag?.assumingMemoryBound(to: Bool.self).pointee = true
+                return true
+            }, expired)
+            defer {
+                clearLimit(group)
+                expired.deinitialize(count: 1)
+                expired.deallocate()
+            }
+            func failure() {
+                if expired.pointee { return respond("jsError", "Execution timed out") }
+                let message = context.exception?.toString() ?? "Invalid JavaScript result"
+                respond("jsError", String(message.prefix(512)))
+            }
+            if let source {
+                guard let code = String(data: source, encoding: .utf8) else { return respond("jsError", "Invalid UTF-8") }
+                context.evaluateScript(code)
+                guard !expired.pointee, context.exception == nil else { return failure() }
+            }
+            guard let render = context.objectForKeyedSubscript("askyRender"), !render.isUndefined else {
+                return respond("notLoaded")
+            }
+            guard let input = String(data: event, encoding: .utf8),
+                  let value = render.call(withArguments: [input]), !expired.pointee, context.exception == nil,
+                  value.isString, let output = value.toString() else { return failure() }
+            guard output.utf8.count <= 1_048_576 else { return respond("tooLarge") }
+            respond("ok", page: output)
         }
     }
 }

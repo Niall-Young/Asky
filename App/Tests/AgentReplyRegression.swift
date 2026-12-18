@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import AgentHost
 import LocalStore
 import SwiftUI
@@ -3012,6 +3013,8 @@ enum AgentReplyRegression {
         precondition(!model.formIsActive(messageID) && !model.submitForm(messageID),
                      "a submitted XML form must never unlock again")
         precondition(model.formAnswers(messageID) == answers)
+        model.open(cid)
+        precondition(!model.formIsActive(messageID) && model.formAnswers(messageID) == answers)
         print("XML form passed: terminator preserved, binding gate, answers, submit, double-submit rejection and invalid fallback")
     }
 
@@ -4041,7 +4044,7 @@ enum AgentReplyRegression {
         let controller = capture ? AgentWindowController(model: model, presentation: WindowPresentation()) : nil
         if let controller { controller.show() }
         func group() -> ChatResponseGroup {
-            ChatResponseGroup(id: "complete-reply", items: model.items.filter { $0.responseID == "complete-reply" }, isRunning: model.isRunning, state: model.state, streaming: model.streaming)
+            ChatResponseGroup(id: "complete-reply", items: model.items.filter { $0.responseID == "complete-reply" }, isRunning: model.isRunning, state: model.state)
         }
         func snapshot(_ name: String, delay: Duration = .milliseconds(300)) async throws {
             guard capture else { return }
@@ -4055,7 +4058,8 @@ enum AgentReplyRegression {
         precondition(group().activityLabel == NSLocalizedString("思考中…", comment: ""))
         try await snapshot("thinking")
         try await snapshot("thinking-pulse", delay: .milliseconds(150))
-        for (index, text) in ["先查看项目。", "已找到项目，继续查看工作区。"].enumerated() {
+        let narration = ["先查看项目。", "已找到项目，继续查看工作区。"]
+        for (index, text) in narration.enumerated() {
             let midpoint = text.count / 2
             model.handle(.textDelta(taskID: "complete-reply", String(text.prefix(midpoint))), conversationID: cid)
             model.handle(.textDelta(taskID: "complete-reply", String(text.dropFirst(midpoint))), conversationID: cid)
@@ -4066,12 +4070,13 @@ enum AgentReplyRegression {
             let request = ActionRequest(requestID: "activity-tool-\(index)", tool: index == 0 ? "plugin_orca__cli_query" : "web_search", arguments: [:], origin: .agent(sessionID: cid), intent: .explicitRequest)
             model.handle(.toolCall(taskID: "complete-reply", request), conversationID: cid)
             precondition(group().tools.last?.kind == .tool(nil))
-            precondition(group().showsThinkingIndicator && group().content.isEmpty, "Tool execution must retain only the typing bubble")
+            precondition(group().showsThinkingIndicator && group().content.allSatisfy { $0.kind == .toolNarration })
             precondition(model.streaming.isEmpty, "The next model completion must start with an empty stream")
             precondition(model.items.last(where: { $0.kind == .toolNarration })?.text == text,
                          "Pre-tool text remains stored without becoming visible dialogue")
             precondition(group().steps.filter { $0.kind == .toolNarration }.count == index + 1)
-            precondition(!group().content.contains { $0.text == text }, "Progress belongs to the tool timeline, not the final answer")
+            precondition(group().content.map(\.text) == Array(narration.prefix(index + 1)),
+                         "Each pre-tool bubble must display exactly once, including consecutive deltas")
             if index == 0 { try await snapshot("tool") }
             if index == 1 { try await snapshot("tool-states") }
             let result = index == 0 ? ExecutionResult(requestID: request.requestID, status: .completed)
@@ -4092,14 +4097,15 @@ enum AgentReplyRegression {
         model.handle(.message(taskID: "complete-reply", final), conversationID: cid)
         precondition(!model.items.contains { $0.kind == .assistant })
         precondition(model.streaming == final, "The complete answer remains buffered until completion")
-        precondition(group().showsThinkingIndicator && group().content.isEmpty, "Partial text must stay hidden behind the typing bubble")
+        precondition(group().showsThinkingIndicator && group().content.map(\.text) == narration,
+                     "Pre-tool bubbles stay visible while the final reply streams")
         try await snapshot("streaming-result")
         model.handle(.taskState(taskID: "complete-reply", .completed), conversationID: cid)
         model.finishTask(conversationID: cid)
         precondition(!model.isRunning)
         precondition(model.items.filter { $0.kind == .assistant }.count == 1)
         precondition(model.items.last?.text == final)
-        precondition(!group().showsThinkingIndicator && group().content.map(\.text) == [final])
+        precondition(!group().showsThinkingIndicator && group().content.map(\.text) == narration + [final])
         try await snapshot("transition", delay: .milliseconds(70))
         try await snapshot("completed")
         model.open(cid)
@@ -6114,9 +6120,109 @@ enum AgentReplyRegression {
         print("First open stability passed: short-rich and long-rich (inactive and active) aligned with 0 drift")
     }
 
+    private static func turnIsolationRegression() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let store = ConversationStore(app.store)
+        let host = AgentHost(
+            launcher: { preconditionFailure("Cancelled recall must never start the runtime") },
+            configProvider: { RuntimeLaunchConfig(baseURL: "https://example.test", model: "mock", apiKey: "mock") },
+            toolsProvider: { [] }, toolHandler: { _ in preconditionFailure("Unexpected tool") })
+        app.replaceAgentForTesting(host)
+        app.modelConfiguration = ModelConfiguration(baseURL: URL(string: "https://example.test")!,
+                                                    modelName: "mock", credentialRef: "mock")
+        let model = AgentModel(app: app)
+        let attachment = AttachmentRef(id: "draft", kind: .file, path: "/draft", mimeType: "text/plain",
+                                       byteSize: 0, temporary: false)
+        let quote = MessageQuote(sourceMessageID: "draft", text: "quote", kind: .selection)
+        let pasted = MessagePastedText(id: "draft", text: "paste")
+        let tag = MessageCapabilityTag(id: "draft", source: .askySettings, title: "settings")
+        model.draft = "unfinished"
+        model.attachments = [attachment]
+        model.quotes = [quote]
+        model.pastedTexts = [pasted]
+        model.capabilityTags = [tag]
+        model.submitPrompt("external prompt")
+        let cid = model.conversationID!
+        let sent = model.items.last!
+        precondition(sent.text == "external prompt" && sent.kind == .user)
+        precondition(sent.attachments.isEmpty && sent.quotes.isEmpty && sent.pastedTexts.isEmpty && sent.capabilityTags.isEmpty)
+        precondition(model.draft == "unfinished" && model.attachments == [attachment] && model.quotes == [quote])
+        precondition(model.pastedTexts == [pasted] && model.capabilityTags == [tag])
+        // Stay on the main actor until reset has marked the pending turn as stopped.
+        await model.startNewConversation()
+        precondition(!model.isRunning && model.conversationID == nil && model.items.isEmpty)
+        precondition(store.messages(conversationID: cid, limit: 10).map(\.role) == ["user", "notice"])
+
+        for _ in 0..<100 where model.isCleaningHistory { try await Task.sleep(for: .milliseconds(10)) }
+        model.open(cid)
+        let start = Date()
+        model.beginResponse(taskID: "failed", now: start)
+        model.handle(.error(taskID: "failed", "error"), conversationID: cid)
+        model.submitPrompt("queued follow-up")
+        model.handle(.taskState(taskID: "failed", .failed), conversationID: cid)
+        model.finishTask(conversationID: cid, now: start.addingTimeInterval(7))
+        precondition(model.items.last?.kind == .user && model.items.last?.text == "queued follow-up")
+        precondition(model.items.last?.workSeconds == nil)
+        precondition(model.items.last(where: { $0.responseID == "failed" })?.workSeconds == 7)
+
+        let player = AVPlayer()
+        let coordinator = NativeVideoPreview.Coordinator()
+        let first = root.appending(path: "one.mov")
+        let second = root.appending(path: "two.mov")
+        coordinator.load(first, into: player, autoPlay: false)
+        let item = player.currentItem
+        coordinator.load(first, into: player, autoPlay: false)
+        precondition(item != nil && player.currentItem === item)
+        coordinator.load(second, into: player, autoPlay: false)
+        precondition(player.currentItem !== item && (player.currentItem?.asset as? AVURLAsset)?.url == second)
+        player.replaceCurrentItem(with: nil)
+        print("Turn isolation passed: external draft, early cancellation, follow-up timing and video replacement")
+    }
+
+    private static func shareRecoveryRegression() async throws {
+        let service = NSSharingService(title: "Test", image: NSImage(size: NSSize(width: 1, height: 1)),
+                                       alternateImage: nil, handler: { preconditionFailure("No UI expected") })
+        var completions = 0
+        var coordinator: SystemShareCoordinator? = SystemShareCoordinator(
+            sourceWindow: nil, recoveryDelay: .milliseconds(10)
+        ) { _, _ in completions += 1 }
+        weak var released = coordinator
+        coordinator?.sharingService(service, willShareItems: [])
+        for _ in 0..<100 where completions == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(completions == 1, "A missing extension callback must resume dismissal")
+        coordinator?.sharingService(service, didShareItems: [])
+        coordinator?.cancel()
+        precondition(completions == 1, "A late callback must not resume dismissal twice")
+        coordinator = nil
+        precondition(released == nil)
+        print("Share recovery passed: missing callback, late completion and release")
+    }
+
     static func main() async throws {
         let application = NSApplication.shared
-        application.setActivationPolicy(CommandLine.arguments.contains("--composer-ime-wrap") ? .prohibited : .accessory)
+        let offscreen = CommandLine.arguments.contains("--offscreen")
+        application.setActivationPolicy(offscreen || CommandLine.arguments.contains("--composer-ime-wrap") ? .prohibited : .accessory)
+        if offscreen || CommandLine.arguments.count == 1 {
+            try await turnIsolationRegression()
+            try await shareRecoveryRegression()
+        }
+        if offscreen {
+            let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let app = try AppModel(root: root)
+            try await reactionRegression(app: app, capture: false)
+            try await toolRepliesRegression(app: app)
+            try await formLifecycleRegression(app: app)
+            app.replaceAgentForTesting(AgentHost(
+                launcher: { throw AgentHostError.notConfigured }, configProvider: { nil },
+                toolsProvider: { [] }, toolHandler: { _ in preconditionFailure("Unexpected tool") }))
+            try await xmlFormRegression(app: app)
+            try pagingRegression(app: app)
+            precondition(!application.isActive && !application.windows.contains(where: \.isVisible))
+            return
+        }
         if CommandLine.arguments.contains("--window-presentation") || CommandLine.arguments.contains("--first-open-stability") || CommandLine.arguments.contains("--header-cursor-preview") || CommandLine.arguments.contains("--header-drag") || CommandLine.arguments.contains("--action-cursor-preview") || CommandLine.arguments.contains("--user-bubble-hover") || CommandLine.arguments.contains("--approval-menu-hover") || CommandLine.arguments.contains("--bubble-menu-preview") || CommandLine.arguments.contains("--reaction-swap-preview") || CommandLine.arguments.contains("--delete-dialog-preview") || CommandLine.arguments.contains("--copy-toast-preview") || CommandLine.arguments.contains("--selection-copy-toast") {
             var completed = false
             Task { @MainActor in

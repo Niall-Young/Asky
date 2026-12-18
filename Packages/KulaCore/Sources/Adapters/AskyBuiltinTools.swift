@@ -538,7 +538,7 @@ public struct QuicklinksOpenTool: ToolAdapter {
         )
     }
 
-    private func resolveQuicklink(_ a: JSONValue, clipboardText: String) throws -> (Quicklink, QuicklinkResolution) {
+    private func resolveQuicklink(_ a: JSONValue) async throws -> (Quicklink, QuicklinkResolution) {
         let id = try Args.string(a["id"], "id", required: false)
         let name = try Args.string(a["name"], "name", required: false)
         let query = (try Args.string(a["query"], "query", required: false)) ?? ""
@@ -559,7 +559,8 @@ public struct QuicklinksOpenTool: ToolAdapter {
         guard let item else {
             throw ToolError(.targetNotFound, CoreLocalization.text("未找到匹配的快速链接"))
         }
-        switch item.resolve(with: QuicklinkContext(query: query, clipboard: clipboardText)) {
+        let clipboard = item.usesClipboard ? await MainActor.run { ClipboardAccess.currentPlainText() } : ""
+        switch item.resolve(with: QuicklinkContext(query: query, clipboard: clipboard)) {
         case .success(let resolution):
             return (item, resolution)
         case .failure:
@@ -568,14 +569,12 @@ public struct QuicklinksOpenTool: ToolAdapter {
     }
 
     public func preview(_ a: JSONValue) async throws -> ConfirmationPreview {
-        let clipboard = await MainActor.run { ClipboardAccess.currentPlainText() }
-        let (item, resolution) = try resolveQuicklink(a, clipboardText: clipboard)
+        let (item, resolution) = try await resolveQuicklink(a)
         return ConfirmationPreview(target: item.name, changes: [resolution.displayTarget])
     }
 
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
-        let clipboard = await MainActor.run { ClipboardAccess.currentPlainText() }
-        let (item, resolution) = try resolveQuicklink(a, clipboardText: clipboard)
+        let (item, resolution) = try await resolveQuicklink(a)
         let opened = await MainActor.run { opener(resolution.url, item.normalizedApplicationPath) }
         guard opened else {
             throw ToolError(.adapterFailure, CoreLocalization.text("无法打开该快速链接"))
@@ -957,7 +956,7 @@ public struct SystemActionsRunTool: ToolAdapter {
         let title = CoreLocalization.text(action.titleKey)
         let frontPID = await MainActor.run { ToolService.frontmostExternalApplicationPID() }
         let currentState = await ToolService.probeSystemActionStates(for: [action.id])[action.id]
-        let volumePercent = a["volume"]?.numberValue.flatMap { $0.isFinite ? Int($0.rounded()) : nil }
+        let volumePercent = a["volume"]?.clampedInt(in: 0...100, rounding: .toNearestOrAwayFromZero)
         do {
             let result = try await ToolService.executeSystemAction(
                 action.id,

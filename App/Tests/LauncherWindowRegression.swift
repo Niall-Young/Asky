@@ -43,11 +43,12 @@ enum LauncherWindowRegression {
         let secondaryActionsOnly = CommandLine.arguments.contains("--secondary-actions")
         let unifiedClipboardOnly = CommandLine.arguments.contains("--unified-clipboard")
         let searchEdgeOnly = CommandLine.arguments.contains("--search-edge")
+        let lifecycleOnly = CommandLine.arguments.contains("--lifecycle-offscreen")
         let selectionOnly = CommandLine.arguments.contains("--stale-selection")
         let offscreenRouting = CommandLine.arguments.contains("--ai-routing") && CommandLine.arguments.contains("--offscreen")
         let offscreenBookmarks = CommandLine.arguments.contains("--bookmarks") && CommandLine.arguments.contains("--offscreen")
         let offscreen = actionsLayoutOnly || secondaryActionsOnly || unifiedClipboardOnly || searchEdgeOnly
-            || selectionOnly || offscreenRouting || offscreenBookmarks
+            || lifecycleOnly || selectionOnly || offscreenRouting || offscreenBookmarks
         application.setActivationPolicy(offscreen ? .prohibited : .accessory)
         Task { @MainActor in
             do {
@@ -55,7 +56,10 @@ enum LauncherWindowRegression {
                     ? [.darkAqua] : [.aqua, .darkAqua]
                 for appearance in appearances {
                     application.appearance = NSAppearance(named: appearance)
-                    if actionsLayoutOnly {
+                    if lifecycleOnly {
+                        try checkShortcutKeyCaps()
+                        try await checkLifecycle()
+                    } else if actionsLayoutOnly {
                         try await checkActionsLayout()
                     } else if secondaryActionsOnly {
                         try checkSecondaryActions()
@@ -604,6 +608,90 @@ enum LauncherWindowRegression {
             settings = nil
         }
         print("command actions: default/custom trigger, negative Disable, settings focus/repeat focus, scoped disable and persistence passed")
+    }
+
+    private static func checkLifecycle() async throws {
+        let panel = LauncherPanel()
+        let presenter = WindowPresentation()
+        panel.alphaValue = 0.8
+        try require(presenter.prepareForActivation(panel, reveal: nil) && panel.alphaValue == 0,
+                    "a pending activation must start transparent")
+        try await Task.sleep(for: .milliseconds(550))
+        try require(abs(panel.alphaValue - 0.8) < 0.01 && !panel.isVisible,
+                    "a denied activation must release transparency without ordering the panel")
+        try require(presenter.prepareForActivation(panel, reveal: nil), "the watchdog must release the pending slot")
+        presenter.yieldToAuthentication()
+        try require(abs(panel.alphaValue - 0.8) < 0.01, "cancelling must restore the original alpha")
+
+        let buttons = [NSButton(), NSButton(), NSButton()]
+        buttons[1].keyEquivalent = "\r"
+        buttons[2].keyEquivalent = "\u{1b}"
+        func response(_ focus: NSButton?) -> NSApplication.ModalResponse? {
+            let specs = AppDialogPresenter.makeButtonSpecs(from: buttons) { _ in }
+            return AppDialogPresenter.returnResponse(buttons: specs, responder: focus) { buttons[$0] }
+        }
+        try require(response(nil) == .alertSecondButtonReturn, "Return must honor a non-first default")
+        try require(response(buttons[2]) == .alertThirdButtonReturn, "a focused cancel button must win")
+        buttons[2].isEnabled = false
+        try require(response(buttons[2]) == .alertSecondButtonReturn, "disabled focus must fall back to the default")
+        buttons[1].isEnabled = false
+        try require(response(nil) == nil, "Return must never execute a disabled default")
+        buttons[0].keyEquivalent = "\r"
+        try require(response(nil) == .alertFirstButtonReturn, "the ordinary default must still work")
+
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-lifecycle-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let model = LauncherModel(app: app, searchProviders: [])
+        model.results = [SearchResult(source: .file, target: TargetRef(kind: "file", identifier: root.path),
+                                      title: "Fixture", actions: [.open, .revealInFinder], score: 1)]
+        model.inputRevision += 1
+        try require(!model.copySelectedPath() && !model.revealSelectionInFinder(), "reject stale paths")
+        model.publishedRevision = model.inputRevision
+        model.results = [SearchResult(source: .keyword, target: TargetRef(kind: "launcher-alias", identifier: root.path),
+                                      title: "Removed alias", actions: [.open, .revealInFinder], score: 1)]
+        try require(!model.copySelectedPath() && !model.revealSelectionInFinder(), "reject revoked aliases")
+        let before = model.inputRevision
+        model.chromeConfigurationChanged()
+        try require(model.inputRevision == before, "provider notifications must not restart hidden search")
+        model.prepareForPresentation()
+        try require(model.inputRevision > before, "presenting must pick up deferred changes")
+        model.menuAccessibilityChecker = { false }
+        model.enterMenuSearch(directly: true)
+        try require(model.isPresented, "a scope change must keep a presented launcher active")
+        let actionRevision = model.inputRevision
+        let chrome = Task<Void, Never> {}
+        let transport = Task<Void, Never> {}
+        let terminal = Task<Void, Never> {}
+        model.chromeSwitchTask = chrome
+        model.nowPlayingTransportTask = transport
+        model.terminalTask = terminal
+        var ran = false
+        model.runWindowAction { _, _ in ran = true }
+        let windowTask = model.windowActionTasks.values.first
+        model.observeWindowTerminations()
+        model.reset()
+        await windowTask?.value
+        try require(!ran && windowTask?.isCancelled == true && chrome.isCancelled && terminal.isCancelled && transport.isCancelled,
+                    "reset must cancel pending actions")
+        try require(!model.isCurrentAction(actionRevision) && model.windowTerminationObserver == nil && model.windowSpaceObserver == nil,
+                    "reset must invalidate action revisions and remove observers")
+
+        weak var released: SurfaceSpring?
+        do {
+            let spring = SurfaceSpring()
+            spring.animate(to: 10, response: 0, damping: 1, in: panel)
+            try require(spring.value == 10, "zero response must snap to the target")
+            spring.animate(to: 20, response: 0.25, damping: 1, in: panel)
+            released = spring
+        }
+        try require(released == nil, "display link must not retain a spring for a hidden window")
+        let icon = NSImage(size: NSSize(width: 16, height: 16))
+        let cached = LauncherActionAppIconCache.rasterized(icon)
+        try require(LauncherActionAppIconCache.rasterized(icon) === cached, "a live image must reuse its bitmap")
+        LauncherActionAppIconCache.purge()
+        try require(LauncherActionAppIconCache.rasterized(icon) !== cached, "purge must release bitmaps")
+        try require(!panel.isVisible && !NSApp.isActive, "lifecycle checks must stay offscreen")
     }
 
     private static func checkShortcutKeyCaps() throws {
@@ -3413,6 +3501,9 @@ enum LauncherWindowRegression {
             actions: [.openURL(URL(string: "https://example.com")!)],
             score: 100
         )
+        // Without Chrome access, only a URL explicitly entered in the link scope may execute.
+        actionModel.query = "link https://example.com"
+        try require(actionModel.isLinkScope && actionModel.isPermitted(urlResult), "typed URL must be actionable")
         actionModel.execute(urlResult, action: .openURL(URL(string: "https://example.com")!))
         try require(hideCallCount == 2 && WindowRoomHUD.shared.current == nil,
                     "opening a URL must dismiss silently without showing a HUD toast")

@@ -103,6 +103,7 @@ struct PluginSettingsPage: View {
                 PluginConfigurationEditor(plugin: plugin, manager: app.tools.plugins, app: app, mode: editor,
                                           saved: { app.settingsToast.showSuccess(L10n.text("已保存")) },
                                           close: { self.editor = nil })
+                    .id(editor)
             }
         }
     }
@@ -137,7 +138,7 @@ struct PluginSettingsPage: View {
                 alert.informativeText = item.title
                 alert.addButton(withTitle: L10n.text("删除")).hasDestructiveAction = true
                 alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
-                guard let window, await AppDialog.present(alert, for: window) == .alertFirstButtonReturn else { return }
+                guard await AppDialog.present(alert, for: window) == .alertFirstButtonReturn else { return }
                 try await app.tools.plugins.updateSettingsItem(for: plugin, original: original, values: nil)
                 app.preferences.pluginHotKeys.removeValue(forKey: plugin.id + "/" + item.name)
                 app.settingsToast.showSuccess(L10n.text("已删除"))
@@ -173,9 +174,8 @@ private struct PluginSettingsCommandRow: View {
     let plugin: InstalledPlugin
     let command: PluginCommand
     let actions: [SettingsMoreMenuItem]
-    @State private var draft = ""
-    @FocusState private var focused: Bool
-    @Environment(\.colorScheme) private var scheme
+    @State private var resetRevision = 0
+    @FocusState private var focused: String?
 
     private var id: String { plugin.id + "/" + command.name }
     private var isRecord: Bool {
@@ -184,11 +184,14 @@ private struct PluginSettingsCommandRow: View {
     private var keywordKey: String { "$keyword." + command.name }
     private var keyword: String { plugin.configuration[keywordKey]?.stringValue ?? command.keyword ?? "" }
     private var disabledKey: String { "$disabled." + command.name }
-    private var visible: Bool { plugin.configuration[disabledKey]?.boolValue != true }
+    private var parentDisabled: Bool {
+        command.indexedID != nil && plugin.configuration["$disabled." + command.entryName]?.boolValue == true
+    }
+    private var visible: Bool { !parentDisabled && plugin.configuration[disabledKey]?.boolValue != true }
     private var shortcut: LauncherActionShortcut? { app.preferences.pluginHotKeys[id] }
 
     var body: some View {
-        SettingsCommandRow(title: command.title, actions: actions, editing: focused) {
+        SettingsCommandRow(title: command.title, actions: actions, editing: focused == id, error: app.pluginHotKeyErrors[id]) {
             if isRecord {
                 VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
                     Text(command.title).lineLimit(1)
@@ -208,25 +211,17 @@ private struct PluginSettingsCommandRow: View {
                 .help(command.subtitle ?? command.title)
             }
         } controls: {
-            TextField(L10n.text("关键词"), text: $draft)
-                .labelsHidden().textFieldStyle(.plain)
-                .font(.system(size: 13.5, design: .monospaced))
-                .focused($focused)
-                .settingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: 8)
-                .frame(width: SettingsMetrics.keywordInputWidth)
-                .onChange(of: keyword, initial: true) { _, value in if !focused { draft = value } }
-                .onSubmit { focused = false }
-                .onChange(of: focused) { _, value in if !value { commitKeyword() } }
+            SettingsKeywordField(
+                placeholder: L10n.text("关键词"), accessibilityLabel: command.title + " " + L10n.text("关键词"),
+                identifier: "plugin-keyword-" + id, initialValue: keyword,
+                width: SettingsMetrics.keywordInputWidth, focus: $focused, focusValue: id,
+                onCommit: commitKeyword
+            )
+                .id(resetRevision)
                 .disabled(!visible).opacity(visible ? 1 : 0.45)
             HotKeyRecorder(label: shortcut?.label ?? "", allowsPlainKey: false, onClear: clear,
                            onRecordingChange: { app.onHotKeyRecordingChange?($0) }) { code, modifiers, label in
-                if let name = ShortcutCoordinator.conflictingTitle(in: app.preferences, for: .pluginCommand(id),
-                                                                    code: code, modifiers: modifiers) {
-                    return .rejected(name)
-                }
-                guard app.onHotKeyProbe?(code, modifiers) != false else { return .rejected(L10n.text("组合键已被占用，请换一个")) }
-                app.preferences.pluginHotKeys[id] = LauncherActionShortcut(code: code, modifiers: modifiers, label: label)
-                return .accepted
+                app.shortcutCoordinator.applyPluginHotKey(id, code: code, modifiers: modifiers, label: label)
             }
             .help(app.pluginHotKeyErrors[id] ?? L10n.text("快捷键"))
             .disabled(!visible).opacity(visible ? 1 : 0.45)
@@ -234,18 +229,19 @@ private struct PluginSettingsCommandRow: View {
                 app.setPluginValue(.bool(!$0), key: disabledKey, plugin: plugin)
             }))
             .toggleStyle(SettingsCheckboxStyle())
+            .disabled(parentDisabled)
         }
         .compactCommandRow(!isRecord)
-        if let message = app.pluginHotKeyErrors[id] {
-            Text(message).font(.system(size: SettingsMetrics.errorTextSize)).foregroundStyle(ThemeColor.kTextNegative)
-        }
     }
 
-    private func clear() { app.preferences.pluginHotKeys[id] = nil }
+    private func clear() { app.shortcutCoordinator.clearPluginHotKey(id) }
 
-    private func commitKeyword() {
-        draft = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard draft != keyword else { return }
-        app.setPluginValue(.string(draft), key: keywordKey, plugin: plugin) { draft = keyword }
+    private func commitKeyword(_ raw: String) -> Result<String, CommandValidationError> {
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let problem = app.commandCoordinator.validateKeyword(value, for: .plugin(id)) {
+            return .failure(.invalid(problem))
+        }
+        app.setPluginValue(.string(value), key: keywordKey, plugin: plugin) { resetRevision &+= 1 }
+        return .success(value)
     }
 }

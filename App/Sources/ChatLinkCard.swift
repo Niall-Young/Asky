@@ -1,5 +1,6 @@
 import AppKit
 import ImageIO
+import os
 import SwiftUI
 import Theme
 import ToolService
@@ -1409,7 +1410,16 @@ struct ChatLinkCard: View {
         }
     }
 
+    // Partial updates are dispatched independently of the view task and can arrive
+    // after cancellation or even after the final preview has already been applied.
+    final class PreviewUpdates: Sendable {
+        private let active = OSAllocatedUnfairLock(initialState: true)
+        var isActive: Bool { active.withLock { $0 } }
+        func invalidate() { active.withLock { $0 = false } }
+    }
+
     private func loadPreview() async {
+        guard !Task.isCancelled else { return }
         let targetURL = url
         let cached = ChatLinkService.shared.cachedPreview(for: targetURL)
         let skipsCover = cached?.post?.prefersOverCoverImage == true
@@ -1436,32 +1446,38 @@ struct ChatLinkCard: View {
                let pendingCoverURL = cached.image,
                !Self.isCoverSettled(for: pendingCoverURL) {
                 let settled = await Self.waitForCoverSettlement(from: pendingCoverURL, budget: Self.initialCoverSettleBudget)
-                guard !Task.isCancelled, url == targetURL else { return }
+                guard !Task.isCancelled else { return }
                 apply(cached, completed: true, allowUnresolvedCover: !settled)
             }
             return
         }
-        let fetched = try? await ChatLinkService.shared.preview(for: targetURL, onUpdate: { partial in
-            Task { @MainActor in
-                guard url == targetURL else { return }
-                if partial.post?.prefersOverCoverImage != true,
-                   let partialCoverURL = partial.image,
-                   !Self.isCoverSettled(for: partialCoverURL) {
-                    // Warm the cover immediately while favicon lookup finishes instead of flashing a shorter intermediate stage.
-                    Task { @MainActor in _ = await Self.resolveCover(from: partialCoverURL) }
-                } else {
-                    apply(partial, completed: false, allowUnresolvedCover: false)
+        let updates = PreviewUpdates()
+        let fetched = await withTaskCancellationHandler {
+            try? await ChatLinkService.shared.preview(for: targetURL, onUpdate: { partial in
+                Task { @MainActor in
+                    guard updates.isActive else { return }
+                    if partial.post?.prefersOverCoverImage != true,
+                       let partialCoverURL = partial.image,
+                       !Self.isCoverSettled(for: partialCoverURL) {
+                        // Warm the cover immediately while favicon lookup finishes instead of flashing a shorter intermediate stage.
+                        _ = await Self.resolveCover(from: partialCoverURL)
+                    } else {
+                        apply(partial, completed: false, allowUnresolvedCover: false)
+                    }
                 }
-            }
-        })
-        guard !Task.isCancelled, url == targetURL else { return }
+            })
+        } onCancel: {
+            updates.invalidate()
+        }
+        updates.invalidate()
+        guard !Task.isCancelled else { return }
         if let fetched {
             var allowUnresolved = true
             if fetched.post?.prefersOverCoverImage != true,
                let coverURL = fetched.image,
                !Self.isCoverSettled(for: coverURL) {
                 let settled = await Self.waitForCoverSettlement(from: coverURL, budget: Self.initialCoverSettleBudget)
-                guard !Task.isCancelled, url == targetURL else { return }
+                guard !Task.isCancelled else { return }
                 allowUnresolved = !settled
             }
             ChatLinkCoverCache.shared.markCompletedCard(for: targetURL)

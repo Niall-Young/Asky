@@ -38,6 +38,10 @@ struct PluginIconPlate: View {
     /// Measure once at load time. Bound the alpha scan and keep translucent plugin artwork intact.
     static func visibleArtwork(_ image: NSImage, minimumAlpha: UInt8 = 1) -> CGImage? {
         guard let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        return visibleArtwork(source, minimumAlpha: minimumAlpha)
+    }
+
+    nonisolated static func visibleArtwork(_ source: CGImage, minimumAlpha: UInt8 = 1) -> CGImage? {
         let width = min(512, source.width), height = min(512, source.height)
         guard let mask = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
                                    bytesPerRow: width, space: nil,

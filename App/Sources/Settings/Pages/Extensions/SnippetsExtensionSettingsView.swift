@@ -49,15 +49,11 @@ struct SnippetsExtensionSettingsView: View {
                 }
             }
         }
-        .task {
-            await refreshAccessibility()
-        }
-        .onChange(of: app.preferences.snippetAutoExpandEnabled) { _, _ in
-            Task { await refreshAccessibility() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await refreshAccessibility() }
-        }
+        .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
+        .modifier(AccessibilityPermissionObserver(
+            state: $accessibilityState,
+            refreshOnChange: app.preferences.snippetAutoExpandEnabled
+        ))
     }
 
     private var sections: [SystemPlugin.SnippetInterface.Section] {
@@ -168,12 +164,8 @@ struct SnippetsExtensionSettingsView: View {
                 onClear: { app.preferences.snippetHotKeys.removeValue(forKey: snippet.id) },
                 onRecordingChange: { app.onHotKeyRecordingChange?($0) }
             ) { code, modifiers, label in
-                if let message = app.shortcutCoordinator.conflictMessage(for: .snippet(snippet.id), code: code, modifiers: modifiers) {
-                    return .rejected(message)
-                }
-                guard app.onHotKeyProbe?(code, modifiers) != false else {
-                    return .rejected(L10n.text("组合键已被占用，请换一个"))
-                }
+                let result = app.shortcutCoordinator.validateHotKey(.snippet(snippet.id), code: code, modifiers: modifiers)
+                guard result == .accepted else { return result }
                 app.preferences.snippetHotKeys[snippet.id] = LauncherActionShortcut(code: code, modifiers: modifiers, label: label)
                 return .accepted
             }
@@ -205,13 +197,6 @@ struct SnippetsExtensionSettingsView: View {
                 }
             }
         ]
-    }
-
-    private func refreshAccessibility() async {
-        let granted = await Task.detached(priority: .utility) {
-            AXIsProcessTrusted()
-        }.value
-        accessibilityState = granted ? .authorized : .denied
     }
 }
 

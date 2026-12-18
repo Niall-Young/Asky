@@ -28,7 +28,7 @@ import Testing
         let base = try #require(URL(string: "https://example.com/article"))
         #expect(WebPageImageService.candidates(in: html, sourceURL: base).count == 8)
         for value in ["file:///photo.jpg", "http://127.0.0.1/p", "http://[::1]/p", "https://a.local/p", "https://user:pass@example.com"] {
-            #expect(WebPageImageService.publicURL(value) == nil)
+            #expect(PublicFetchPolicy.publicURL(value) == nil)
         }
     }
 

@@ -88,6 +88,12 @@ enum DocumentInline: Equatable {
     case code(String)
     case strikethrough(String)
     case link(label: String, url: String)
+
+    static func allowedLink(_ raw: String) -> URL? {
+        guard let url = URL(string: raw), let scheme = url.scheme?.lowercased(),
+              ["http", "https", "mailto"].contains(scheme) else { return nil }
+        return url
+    }
 }
 
 enum MarkdownDocumentParser {
@@ -910,11 +916,12 @@ enum DocumentPDFRenderer {
             case .link(let label, let url):
                 var attrs: [NSAttributedString.Key: Any] = [
                     .font: baseFont,
-                    .foregroundColor: linkColor,
-                    .underlineStyle: NSUnderlineStyle.single.rawValue,
+                    .foregroundColor: color,
                     .paragraphStyle: style
                 ]
-                if let parsed = URL(string: url) {
+                if let parsed = DocumentInline.allowedLink(url) {
+                    attrs[.foregroundColor] = linkColor
+                    attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
                     attrs[.link] = parsed
                 }
                 result.append(NSAttributedString(string: label.isEmpty ? url : label, attributes: attrs))
@@ -1146,7 +1153,11 @@ enum HTMLDocumentRenderer {
             case .code(let s): "<code>\(escape(s))</code>"
             case .strikethrough(let s): "<del>\(escape(s))</del>"
             case .link(let label, let url):
-                "<a href=\"\(escape(url))\" rel=\"noopener noreferrer\">\(escape(label.isEmpty ? url : label))</a>"
+                if let parsed = DocumentInline.allowedLink(url) {
+                    "<a href=\"\(escape(parsed.absoluteString))\" rel=\"noopener noreferrer\">\(escape(label.isEmpty ? url : label))</a>"
+                } else {
+                    escape(label.isEmpty ? url : label)
+                }
             }
         }.joined()
     }

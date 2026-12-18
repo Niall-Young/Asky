@@ -34,7 +34,8 @@ final class WindowPresentation: NSObject {
     private static var suppressedPromotionWindowIDs: Set<ObjectIdentifier> = []
     /// Tracks windows managed by this `WindowPresentation` instance so bystander instances
     /// never handle global `willCloseNotification` / `didBecomeKeyNotification` for foreign windows.
-    private var managedWindowIDs: Set<ObjectIdentifier> = []
+    private let managedWindows = NSHashTable<NSWindow>.weakObjects()
+    private var activationWatchdog: Task<Void, Never>?
     /// Window presented while downgrading `.regular -> .accessory`. macOS asynchronously
     /// deactivates the app when removing the Dock icon and hands focus back to the previous
     /// regular app; reassert once if that happens without a new user click.
@@ -57,6 +58,12 @@ final class WindowPresentation: NSObject {
                                                name: NSWindow.didBecomeKeyNotification, object: nil)
     }
 
+    isolated deinit {
+        NotificationCenter.default.removeObserver(self)
+        activationWatchdog?.cancel()
+        if let pendingAlpha { pendingWindow?.alphaValue = pendingAlpha }
+    }
+
     static func allowsAutomaticKeyPromotion(for window: NSWindow) -> Bool {
         !suppressedPromotionWindowIDs.contains(ObjectIdentifier(window))
     }
@@ -69,7 +76,7 @@ final class WindowPresentation: NSObject {
 
     func show(_ window: NSWindow, level: NSWindow.Level = .normal, reveal: ((NSWindow, CGFloat) -> Void)? = nil) {
         let windowID = ObjectIdentifier(window)
-        managedWindowIDs.insert(windowID)
+        managedWindows.add(window)
         Self.suppressedPromotionWindowIDs.remove(windowID)
         if pendingWindow !== window { cancelPending() }
         // Only snapshot background windows when transitioning from another app; when Asky is
@@ -101,15 +108,7 @@ final class WindowPresentation: NSObject {
         window.level = level
         window.hidesOnDeactivate = false
         if window.isMiniaturized { window.deminiaturize(nil) }
-        pendingWindow = window
-        // Accessory-app activation needs an ordered window. Keep a newly opened
-        // glass surface transparent until it has the active key appearance.
-        if !window.isVisible && pendingAlpha == nil {
-            pendingAlpha = window.alphaValue
-            pendingReveal = reveal
-            window.alphaValue = 0
-            window.orderFrontRegardless()
-        } else if afterPolicyDowngrade {
+        if prepareForActivation(window, reveal: reveal) || afterPolicyDowngrade {
             window.orderFrontRegardless()
         }
         WindowDiagnostics.shared.record("wp-show", window: window, extra: [
@@ -121,6 +120,31 @@ final class WindowPresentation: NSObject {
         // An explicit foreground request must also work from accessory mode.
         NSApp.activate(ignoringOtherApps: true)
         if NSApp.isActive { didBecomeActive() }
+    }
+
+    /// Returns whether the new surface needs ordering before the activation request.
+    func prepareForActivation(_ window: NSWindow, reveal: ((NSWindow, CGFloat) -> Void)?) -> Bool {
+        awaitActivation(of: window)
+        guard !window.isVisible, pendingAlpha == nil else { return false }
+        pendingAlpha = window.alphaValue
+        pendingReveal = reveal
+        window.alphaValue = 0
+        return true
+    }
+
+    // macOS can deny activation without sending either application notification.
+    // Release the pending request without making a late attempt to take key focus.
+    private func awaitActivation(of window: NSWindow) {
+        pendingWindow = window
+        guard activationWatchdog == nil else { return }
+        activationWatchdog = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+            guard let self else { return }
+            self.clearPolicyReassertion()
+            self.presentedFromExternalAppWindow = nil
+            self.previousExternalApp = nil
+            self.cancelPending(orderOut: false)
+        }
     }
 
     func yieldToAuthentication() {
@@ -137,6 +161,8 @@ final class WindowPresentation: NSObject {
         let alpha = pendingAlpha
         let reveal = pendingReveal
         let anchors = pendingBackgroundAnchors
+        activationWatchdog?.cancel()
+        activationWatchdog = nil
         pendingWindow = nil
         pendingAlpha = nil
         pendingReveal = nil
@@ -172,9 +198,7 @@ final class WindowPresentation: NSObject {
            !Self.hadMouseDown(after: reassertArmedAt, now: now) {
             clearPolicyReassertion()
             WindowDiagnostics.shared.record("wp-reassert-after-policy", window: window)
-            if pendingWindow !== window {
-                pendingWindow = window
-            }
+            awaitActivation(of: window)
             if pendingBackgroundAnchors.isEmpty {
                 pendingBackgroundAnchors = captureBackgroundWindowAnchors(excluding: window)
             }
@@ -189,9 +213,11 @@ final class WindowPresentation: NSObject {
         cancelPending()
     }
 
-    @objc private func cancelPending() {
+    private func cancelPending(orderOut: Bool = true) {
         let window = pendingWindow
         let alpha = pendingAlpha
+        activationWatchdog?.cancel()
+        activationWatchdog = nil
         pendingWindow = nil
         pendingAlpha = nil
         pendingReveal = nil
@@ -202,7 +228,7 @@ final class WindowPresentation: NSObject {
             ])
         }
         if let window, let alpha {
-            window.orderOut(nil)
+            if orderOut { window.orderOut(nil) }
             window.alphaValue = alpha
         }
     }
@@ -210,7 +236,7 @@ final class WindowPresentation: NSObject {
     @objc private func windowDidBecomeKey(_ notification: Notification) {
         guard pendingWindow == nil,
               let keyWindow = notification.object as? NSWindow,
-              managedWindowIDs.contains(ObjectIdentifier(keyWindow)),
+              managedWindows.contains(keyWindow),
               keyWindow !== presentedFromExternalAppWindow,
               keyWindow.level == .normal,
               keyWindow.parent == nil,
@@ -221,7 +247,8 @@ final class WindowPresentation: NSObject {
 
     @objc private func windowDismissed(_ notification: Notification) {
         guard let dismissed = notification.object as? NSWindow,
-              managedWindowIDs.contains(ObjectIdentifier(dismissed)) else { return }
+              managedWindows.contains(dismissed) else { return }
+        if notification.name == NSWindow.willCloseNotification { managedWindows.remove(dismissed) }
         if dismissed === reassertWindow {
             clearPolicyReassertion()
         }
@@ -411,14 +438,5 @@ final class WindowPresentation: NSObject {
             }
         }
         return false
-    }
-}
-
-/// Handle settings before a non-activating panel forwards keys to its field editor.
-enum SettingsShortcut {
-    static func matches(_ event: NSEvent) -> Bool {
-        event.type == .keyDown
-            && event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command
-            && event.charactersIgnoringModifiers == ","
     }
 }
