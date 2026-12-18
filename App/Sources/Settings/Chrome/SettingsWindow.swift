@@ -21,6 +21,7 @@ enum SettingsWindow {
         window.backgroundColor = .clear
         window.contentViewController = controller
         window.contentMinSize = minimumSize
+        window.contentMaxSize.width = SettingsMetrics.windowWidth
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         hideStandardWindowButtons(on: window)
@@ -59,7 +60,8 @@ final class SettingsWindowController {
         made.level = .normal
         made.collectionBehavior = [.moveToActiveSpace, .primary]
         made.isReleasedWhenClosed = false
-        if let lastFrame, NSScreen.screens.contains(where: { $0.visibleFrame.intersects(lastFrame) }) {
+        if var lastFrame, NSScreen.screens.contains(where: { $0.visibleFrame.intersects(lastFrame) }) {
+            lastFrame.size.width = made.frame.width
             made.setFrame(lastFrame, display: false)
         } else {
             made.center()

@@ -411,7 +411,6 @@
 "终端指令" = "Terminal Command";
 "触发指令" = "Trigger";
 "执行命令的终端" = "Terminal for commands";
-"指令不能为空、包含空格或使用 bm，当前仍使用 %@。" = "The trigger can't be empty, contain spaces, or be bm; %@ is used for now.";
 "主动提醒" = "Proactive Reminders";
 "AI 审批模式" = "AI Approval Mode";
 "无法更改登录时启动" = "Couldn't Change Launch at Login";
@@ -457,7 +456,6 @@
 "搜索指令" = "Search Commands";
 "搜索链接" = "Search links";
 "指令不能为空或包含空格。" = "Commands cannot be empty or contain whitespace.";
-"该指令与已有指令或别名重名。" = "This command conflicts with an existing command or alias.";
 
 "搜索开启的标签页" = "Search Open Tabs";
 

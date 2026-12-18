@@ -10,7 +10,7 @@ struct PluginsLauncherDomain: LauncherDomainHandler {
         }
         if result.target.kind == "plugin-command" {
             guard let entry = model.pluginCommands.first(where: { $0.id == result.target.identifier }) else { return true }
-            model.enterPlugin(entry, text: "")
+            model.enterPlugin(entry, text: model.pendingCommandArgument)
             if entry.command.mode == .action && entry.command.queryArgument == nil { model.runPlugin(entry) }
             return true
         }

@@ -90,8 +90,8 @@ private enum ColorPickerRegression {
         try require(ColorHistory(store: app.store).entries.isEmpty, "clear history")
         let legacy = Data(#"{"commandKeywords":{"files":"coh"}}"#.utf8)
         let migrated = try JSONDecoder().decode(SettingsPreferences.self, from: legacy)
-        try require(migrated.screenColorFormat == .hex && migrated.commandKeywords["colorHistory"] != nil,
-                    "preserve existing trigger ownership")
+        try require(migrated.screenColorFormat == .hex && migrated.commandKeywords == ["files": "coh"],
+                    "preserve shared triggers without renaming color history")
         print("Screen color sampling, formats, history, clipboard preview and offscreen launcher checks passed")
     }
 

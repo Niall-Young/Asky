@@ -411,7 +411,6 @@
 "终端指令" = "Comando do Terminal";
 "触发指令" = "Gatilho";
 "执行命令的终端" = "Terminal para comandos";
-"指令不能为空、包含空格或使用 bm，当前仍使用 %@。" = "O gatilho não pode ficar vazio, conter espaços ou ser bm; %@ continua em uso por enquanto.";
 "主动提醒" = "Lembretes Proativos";
 "AI 审批模式" = "Modo de Aprovação da IA";
 "无法更改登录时启动" = "Não Foi Possível Alterar Abrir ao Iniciar Sessão";
@@ -457,7 +456,6 @@
 "搜索指令" = "Buscar Comandos";
 "搜索链接" = "Buscar links";
 "指令不能为空或包含空格。" = "Os comandos não podem ficar vazios ou conter espaços.";
-"该指令与已有指令或别名重名。" = "Este comando entra em conflito com um comando ou apelido existente.";
 
 "搜索开启的标签页" = "Buscar Abas Abertas";
 

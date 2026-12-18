@@ -6,10 +6,11 @@ import Theme
 /// Preserves Asky's existing control visuals while making layout and interactions uniform across every page.
 enum SettingsMetrics {
     // MARK: Window & Split Panes
-    static let windowInitialSize = NSSize(width: 940, height: 720)
-    static let windowMinimumSize = NSSize(width: 840, height: 580)
+    static let windowWidth: CGFloat = 800
+    static let windowInitialSize = NSSize(width: windowWidth, height: 760)
+    static let windowMinimumSize = NSSize(width: windowWidth, height: 580)
     static let sidebarWidth: CGFloat = 232
-    static let detailMinimumWidth: CGFloat = 580
+    static let detailMinimumWidth = windowWidth - sidebarWidth - 1 // Thin split divider
 
     // MARK: Page & Card Layout
     static let headerHeight: CGFloat = 52
@@ -30,8 +31,12 @@ enum SettingsMetrics {
     // MARK: Controls
     static let controlHeight: CGFloat = 32
     static let standardInputWidth: CGFloat = 260
-    static let keywordInputWidth: CGFloat = 88
-    static let hotkeyRecorderWidth: CGFloat = 172
+    static let keywordInputWidth: CGFloat = 84
+    // Keep the shortcut leading edge fixed, leaving the remaining space before the checkbox.
+    static var hotkeyColumnMinWidth: CGFloat {
+        let prompt = L10n.text("录制快捷键") as NSString
+        return max(114, ceil(prompt.size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width) + 10)
+    }
     static let searchFieldWidth: CGFloat = 220
     static let dialogWidthCompact: CGFloat = 480
     static let dialogWidthStandard: CGFloat = 520
@@ -49,6 +54,7 @@ enum SettingsMetrics {
 
 extension EnvironmentValues {
     @Entry var isShortcutsSettingsPage = false
+    @Entry var isSettingsCommandRow = false
 }
 
 /// Reserve the action slot while hidden so hovering never shifts the input columns.
@@ -88,6 +94,7 @@ struct SettingsCommandRow<Label: View, Controls: View>: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .environment(\.isSettingsCommandRow, true)
         .environment(\.settingsInputStyle, .solid)
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
@@ -318,8 +325,11 @@ struct SettingsKeywordField<FocusID: Hashable>: View {
             .font(.system(size: 13.5, design: .monospaced))
             .focused(focus, equals: focusValue)
             // Leave room for eight monospaced characters and the caret without scrolling on focus.
-            .settingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: 8)
+            .settingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: 6)
+            .environment(\.settingsInputStyle, .inline)
             .frame(width: width)
+            // Keep a 3pt gap to the recorder inside the row's standard 8pt spacing.
+            .padding(.trailing, -5)
             .onSubmit(commit)
         if let identifier {
             base.accessibilityIdentifier(identifier)

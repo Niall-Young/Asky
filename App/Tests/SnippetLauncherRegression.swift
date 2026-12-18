@@ -144,7 +144,7 @@ private enum SnippetLauncherRegression {
         let coordinator = app.commandCoordinator
         _ = try coordinator.saveLauncherKeyword("scnew", for: "snippet-create").get()
         precondition(commands("scnew").first?.target.identifier == "snippet-create" && commands("snc").isEmpty)
-        precondition(coordinator.launcherKeywordProblem("scnew", excludingCommandID: "snippet-manage") != nil)
+        precondition(coordinator.launcherKeywordProblem("scnew", excludingCommandID: "snippet-manage") == nil)
         _ = try coordinator.resetLauncherKeyword(for: "snippet-create").get()
         app.onPanelHotKeyChange = { _, _, _ in true }
         let modifiers = UInt32(controlKey | optionKey | shiftKey)
@@ -154,7 +154,7 @@ private enum SnippetLauncherRegression {
         var legacy = SettingsPreferences()
         legacy.commandKeywords["files"] = "snc"
         let migrated = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(legacy))
-        precondition(migrated.commandKeywords["files"] == "snc" && migrated.commandKeywords["snippet-create"] == "snippet-create")
+        precondition(migrated.commandKeywords["files"] == "snc" && migrated.commandKeywords["snippet-create"] == nil)
         let saved = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(app.preferences))
         precondition(PanelCommand.snippetCommands.map { $0.hotKey(in: saved)?.code } == [0, 1, 2])
         precondition(app.shortcutCoordinator.conflictMessage(for: .panel(.snippetManage), code: 1, modifiers: modifiers) != nil)

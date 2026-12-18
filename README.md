@@ -187,6 +187,8 @@ brew install --cask niall-young/asky/asky
 
 > 在应用 `app`、文件搜索 `file`、快速链接 `ql` 和快捷指令 `sc` 的设置页，点击指令词可直接编辑，点击「录制快捷键」可绑定全局快捷键（默认留空）。行尾的勾选框控制指令词是否启用。
 >
+> 多个命令可以共用一个指令词。例如，把应用和文件搜索都设为 `s`，输入 `s report` 后可以从列表中选择搜索应用或文件，搜索词 `report` 会保留。
+>
 > 剪贴板历史 `cb`、文本片段 `sn` / `snc` / `snm`、窗口管理 `wm` / `sw`、系统动作 `sa` 和系统设置 `ss` 都可在各自设置页的同一行编辑指令词和全局快捷键。搜索应用菜单 `menu` 在「设置 › 启动器 › 搜索指令」中配置。点击快捷键录制框后按 `Delete` 即可清空快捷键。
 
 > 只有在「设置 › 快捷键」中才能重置指令词和快捷键。在「指令与快捷键」中，指令词和快捷键都可以留空。将指针移到该行，最右侧会显示重置按钮或「更多操作」，可分别恢复默认指令和默认快捷键，或清除没有默认值的快捷键。
@@ -438,6 +440,8 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Settings | `⌘,` (when focused) |
 
 > In Apps `app`, File Search `file`, Quicklinks `ql`, and Shortcuts `sc`, click the keyword to edit it or click Record shortcut to assign a global shortcut (unset by default). The checkbox on the right enables or disables the keyword.
+>
+> Commands can share a keyword. For example, assign `s` to both Apps and File Search, then type `s report`. Choose either command from the list to search for `report`.
 >
 > Edit the keyword and global shortcut in the same row on the settings page for Clipboard History `cb`, Snippets `sn` / `snc` / `snm`, Window Management `wm` / `sw`, System Actions `sa`, or System Settings `ss`. Configure Search App Menus `menu` in Settings › Launcher › Search Commands. To clear a shortcut, click its recorder and press `Delete`.
 

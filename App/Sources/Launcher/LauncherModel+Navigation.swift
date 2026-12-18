@@ -421,7 +421,7 @@ extension LauncherModel {
             return
         }
         if r.target.identifier == "clipboard" {
-            enterClipboardScope(query: "")
+            enterClipboardScope(query: pendingCommandArgument)
             return
         }
         if r.target.identifier == "colorPicker" {
@@ -455,15 +455,26 @@ extension LauncherModel {
             return
         }
         if let category = LauncherFilter(commandID: r.target.identifier) {
-            setFilter(category, query: "")
+            setFilter(category, query: pendingCommandArgument)
             return
         }
         if r.target.identifier == "tabs" || r.target.identifier == "bookmark" {
-            enterBrowserSearch(r.target.identifier, query: "")
+            enterBrowserSearch(r.target.identifier, query: pendingCommandArgument)
             return
         }
-        inputState.replaceRawQuery(app.commandKeyword(r.target.identifier) + " ", keywords: app.keywords,
-                                   bookmarksEnabled: canSearchBookmarks)
+        enterScopedCommand(r.target.identifier, query: pendingCommandArgument)
+    }
+
+    /// Use the selected identity, since multiple commands can share their typed prefix.
+    func enterScopedCommand(_ id: String, query: String) {
+        switch id {
+        case "ai": inputState.enterAI(query)
+        case "link": inputState.enterLinks(query)
+        default:
+            guard let preset = KeywordCommand.builtIn.first(where: { $0.keyword == id }),
+                  let command = app.keywords.commands.first(where: { $0.urlTemplate == preset.urlTemplate }) else { return }
+            inputState.enterWebsite(command, query: query)
+        }
         update()
     }
 

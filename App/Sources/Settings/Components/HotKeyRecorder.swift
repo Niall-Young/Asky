@@ -65,24 +65,48 @@ struct HotKeyRecorder: View {
     var onRecordingChange: ((Bool) -> Void)? = nil
     let apply: (UInt32, UInt32, String) -> HotKeyApplyResult
 
+    @Environment(\.isSettingsCommandRow) private var inCommandRow
     @State private var recording = false
     @State private var rejected = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HotKeyRecorderControl(label: label, allowsPlainKey: allowsPlainKey,
-                              allowsDoubleTapModifier: allowsDoubleTapModifier,
-                              onClear: onClear,
-                              onRecordingChange: onRecordingChange,
-                              onVisualStateChange: { isRecording, isRejected in
-                                  recording = isRecording
-                                  rejected = isRejected
-                              },
-                              apply: apply)
-            .frame(width: SettingsMetrics.hotkeyRecorderWidth,
-                   height: SettingsMetrics.controlHeight)
-            .settingsInputChrome(scheme: scheme, focused: recording, error: recording && rejected,
-                                 cornerRadius: 10)
+        let tokens = HotKeyRecorderField.keyCaps(for: label)
+        HStack(spacing: 2) {
+            if tokens.isEmpty {
+                Text(L10n.text("录制快捷键"))
+                    .font(.system(size: 13))
+                    .foregroundStyle(ThemeColor.kTextSubtlest)
+            } else {
+                ForEach(Array(tokens.enumerated()), id: \.offset) { _, token in
+                    Text(token)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(ThemeColor.kText)
+                        .padding(.horizontal, token.count > 1 ? 5 : 2)
+                        .frame(minWidth: 18, minHeight: 18)
+                        .background(scheme == .dark ? Color.white.opacity(0.13) : Color.black.opacity(0.09),
+                                    in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+            }
+        }
+        .fixedSize()
+        .padding(.horizontal, 5)
+        .frame(minWidth: SettingsMetrics.controlHeight, minHeight: SettingsMetrics.controlHeight, alignment: .leading)
+        .accessibilityHidden(true)
+        .overlay {
+            HotKeyRecorderControl(label: label, allowsPlainKey: allowsPlainKey,
+                                  allowsDoubleTapModifier: allowsDoubleTapModifier,
+                                  onClear: onClear,
+                                  onRecordingChange: onRecordingChange,
+                                  onVisualStateChange: { isRecording, isRejected in
+                                      recording = isRecording
+                                      rejected = isRejected
+                                  },
+                                  apply: apply)
+        }
+        .settingsInputChrome(scheme: scheme, focused: recording, error: recording && rejected)
+        .environment(\.settingsInputStyle, .inline)
+        .frame(minWidth: inCommandRow ? SettingsMetrics.hotkeyColumnMinWidth : nil, alignment: .leading)
     }
 }
 
@@ -114,7 +138,6 @@ private struct HotKeyRecorderControl: NSViewRepresentable {
         view.onVisualStateChange = onVisualStateChange
         let spoken = label.isEmpty ? view.placeholder : label
         view.setAccessibilityLabel(String(format: NSLocalizedString("快捷键 %@，点击录制", comment: ""), spoken))
-        view.needsDisplay = true
     }
 }
 
@@ -258,7 +281,7 @@ private struct HotKeyRecorderPopoverView: View {
     }
 }
 
-/// Fixed-slot modifier recorder (`⌃ ⌥ ⇧ ⌘  Key`): live modifier highlight, popover feedback, auto-exits on input or outside click.
+/// The transparent AppKit control handles input. Its popover previews the live shortcut.
 final class HotKeyRecorderField: NSView {
     var label: String
     var apply: (UInt32, UInt32, String) -> HotKeyApplyResult
@@ -270,8 +293,6 @@ final class HotKeyRecorderField: NSView {
     var onVisualStateChange: ((Bool, Bool) -> Void)?
     private(set) var recording = false
     private(set) var rejectedMessage: String?
-    private var liveFlags: NSEvent.ModifierFlags = []
-    private var rejected = false
     private var presentingPopover = false
     private var armedForRecording = false
     private var doubleTapDetector = ModifierDoubleTapDetector(maxHoldDuration: 0.45, maxInterval: 0.50)
@@ -281,10 +302,6 @@ final class HotKeyRecorderField: NSView {
 
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
-    override var intrinsicContentSize: NSSize {
-        NSSize(width: SettingsMetrics.hotkeyRecorderWidth,
-               height: SettingsMetrics.controlHeight)
-    }
 
     init(label: String, allowsPlainKey: Bool, allowsDoubleTapModifier: Bool = false,
          onClear: (() -> Void)? = nil,
@@ -325,28 +342,21 @@ final class HotKeyRecorderField: NSView {
     }
 
     override func becomeFirstResponder() -> Bool {
-        if recording {
-            guard super.becomeFirstResponder() else { return false }
-            needsDisplay = true
-            return true
-        }
+        if recording { return super.becomeFirstResponder() }
         guard armedForRecording else { return false }
         let accepted = super.becomeFirstResponder()
         guard accepted else { return false }
         recording = true
-        rejected = false
         rejectedMessage = nil
         clearDoubleTapState()
-        liveFlags = NSEvent.modifierFlags.intersection([.control, .option, .shift, .command])
         popoverState.allowsPlainKey = allowsPlainKey
         popoverState.allowsDoubleTapModifier = allowsDoubleTapModifier
-        popoverState.liveModifiers = Self.modifierSymbols(for: liveFlags)
+        popoverState.liveModifiers = Self.modifierSymbols(for: NSEvent.modifierFlags)
         popoverState.rejectedTokens = []
         popoverState.errorMessage = nil
         onRecordingChange?(true)
         onVisualStateChange?(true, false)
         showPopover()
-        needsDisplay = true
         return true
     }
 
@@ -361,8 +371,6 @@ final class HotKeyRecorderField: NSView {
     private func endRecording() {
         let wasRecording = recording
         recording = false
-        liveFlags = []
-        rejected = false
         rejectedMessage = nil
         clearDoubleTapState()
         popoverState.liveModifiers = []
@@ -373,7 +381,6 @@ final class HotKeyRecorderField: NSView {
             onRecordingChange?(false)
         }
         onVisualStateChange?(false, false)
-        needsDisplay = true
     }
 
     private func clearDoubleTapState() {
@@ -392,7 +399,6 @@ final class HotKeyRecorderField: NSView {
                 self.doubleTapDetector.cancel()
                 self.popoverState.pendingDoubleTapModifier = nil
                 self.popoverState.isSecondPress = false
-                self.needsDisplay = true
             }
         }
         pendingTapResetWorkItem = item
@@ -431,9 +437,7 @@ final class HotKeyRecorderField: NSView {
     override func flagsChanged(with event: NSEvent) {
         guard recording else { super.flagsChanged(with: event); return }
         let nextFlags = event.modifierFlags.intersection([.control, .option, .shift, .command])
-        liveFlags = nextFlags
         if !nextFlags.isEmpty {
-            rejected = false
             rejectedMessage = nil
             popoverState.rejectedTokens = []
             popoverState.errorMessage = nil
@@ -470,7 +474,6 @@ final class HotKeyRecorderField: NSView {
         }
 
         popoverState.liveModifiers = Self.modifierSymbols(for: nextFlags)
-        needsDisplay = true
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -521,12 +524,10 @@ final class HotKeyRecorderField: NSView {
     }
 
     private func showRejection(tokens: [String], message: String) {
-        rejected = true
         rejectedMessage = message
         popoverState.rejectedTokens = tokens
         popoverState.errorMessage = message
         onVisualStateChange?(recording, true)
-        needsDisplay = true
         NSSound.beep()
     }
 
@@ -539,46 +540,9 @@ final class HotKeyRecorderField: NSView {
         return result
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        let ink = ThemeColor.kText.nsColor(for: effectiveAppearance, opaque: true)
-        let parsed = Self.parse(label)
-        let activeFlags: NSEvent.ModifierFlags = recording ? liveFlags : parsed.flags
-        let keyText: String = recording ? "" : parsed.key
-
-        let accent = ink
-        let muted = ThemeColor.kTextDisabled.nsColor(for: effectiveAppearance)
-        let font = NSFont.systemFont(ofSize: 13.5, weight: .medium)
-
-        if !recording, label.isEmpty {
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 13),
-                .foregroundColor: ThemeColor.kTextSubtlest.nsColor(for: effectiveAppearance),
-            ]
-            let size = (placeholder as NSString).size(withAttributes: attrs)
-            let drawPoint = NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2)
-            (placeholder as NSString).draw(at: drawPoint, withAttributes: attrs)
-            return
-        }
-
-        var x = bounds.minX + 14
-        let slots: [(NSEvent.ModifierFlags, String)] = [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
-        for (flag, symbol) in slots {
-            let color = activeFlags.contains(flag) ? accent : muted
-            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
-            let size = (symbol as NSString).size(withAttributes: attrs)
-            let slotWidth: CGFloat = 16
-            let drawPoint = NSPoint(x: x + (slotWidth - size.width) / 2, y: bounds.midY - size.height / 2)
-            (symbol as NSString).draw(at: drawPoint, withAttributes: attrs)
-            x += slotWidth + 1
-        }
-
-        if !keyText.isEmpty {
-            x += 6
-            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: accent]
-            let size = (keyText as NSString).size(withAttributes: attrs)
-            let drawPoint = NSPoint(x: x, y: bounds.midY - size.height / 2)
-            (keyText as NSString).draw(at: drawPoint, withAttributes: attrs)
-        }
+    static func keyCaps(for label: String) -> [String] {
+        let (flags, key) = parse(label)
+        return modifierSymbols(for: flags) + (key.isEmpty ? [] : [key])
     }
 
     static func parse(_ label: String) -> (flags: NSEvent.ModifierFlags, key: String) {

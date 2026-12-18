@@ -125,6 +125,7 @@ enum SettingsInputStyle {
     case glass
     case solid
     case borderlessSolid
+    case inline
 }
 
 private struct SettingsInputStyleKey: EnvironmentKey {
@@ -195,8 +196,9 @@ private struct SettingsInputChrome: ViewModifier {
                                        lineWidth: focused || error ? 1 : borderWidth)
                         .allowsHitTesting(false)
                 }
-        case .borderlessSolid:
-            content.background(fill ?? SolidWindowPalette.settingsInputBackground(scheme), in: shape)
+        case .borderlessSolid, .inline:
+            let background = fill ?? SolidWindowPalette.settingsInputBackground(scheme)
+            content.background(style == .inline && !focused && !error ? Color.clear : background, in: shape)
                 .overlay {
                     shape.strokeBorder(activeBorder, lineWidth: 1)
                         .opacity(focused || error ? 1 : 0)

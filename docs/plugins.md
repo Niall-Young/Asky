@@ -225,7 +225,7 @@ API v2 与 API v1 共用同一套清单结构。完整示例：
 | `subtitle` | 否 | 辅助描述 |
 | `commands[].icon` | 否 | [MingCute 公开名](plugin-icons.md)，例如 `bookmark`。命令不能指定图片路径 |
 | `commands[].iconColor` | 否 | 命令底色，默认 `blue`。也可用 `orange`、`cyan`、`green`、`teal`、`pink`、`indigo`、`purple`、`red`。仅对命令图标生效 |
-| `keyword` | 否 | 快捷触发词（同 `id` 命名规则）；仅在唯一且不与内置指令/网页指令/别名冲突时支持 `触发词 + 空格` 直入，否则仍可按标题搜索 |
+| `keyword` | 否 | 快捷触发词（同 `id` 命名规则）。多个命令可共用一个触发词。输入 `触发词 + 空格` 时，单个匹配直接进入，多个匹配保留候选列表供选择 |
 | `tool` | 是 | 引用同一清单中某个工具的 `name` |
 | `mode` | 是 | `"search"` 或 `"action"` |
 | `queryArgument` | 否 | 接收启动器输入文本的字符串参数名；省略时传 `{}`。工具不得声明除此参数外的其他 `required` 字段，也不得使用宿主保留确认字段名 |

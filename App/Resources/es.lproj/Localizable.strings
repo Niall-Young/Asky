@@ -411,7 +411,6 @@
 "终端指令" = "Comando de terminal";
 "触发指令" = "Activador";
 "执行命令的终端" = "Terminal para comandos";
-"指令不能为空、包含空格或使用 bm，当前仍使用 %@。" = "El activador no puede estar vacío, contener espacios ni ser bm; por ahora se usa %@.";
 "主动提醒" = "Recordatorios proactivos";
 "AI 审批模式" = "Modo de aprobación de IA";
 "无法更改登录时启动" = "No se pudo cambiar «Abrir al iniciar sesión»";
@@ -457,7 +456,6 @@
 "搜索指令" = "Buscar comandos";
 "搜索链接" = "Buscar enlaces";
 "指令不能为空或包含空格。" = "Los comandos no pueden estar vacíos ni contener espacios.";
-"该指令与已有指令或别名重名。" = "Este comando entra en conflicto con un comando o alias existente.";
 
 "搜索开启的标签页" = "Buscar pestañas abiertas";
 

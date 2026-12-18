@@ -378,35 +378,6 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         snippetsHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .snippetsHotKey) ?? d.snippetsHotKey
         windowManagementHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .windowManagementHotKey) ?? d.windowManagementHotKey
         systemActionsHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .systemActionsHotKey) ?? d.systemActionsHotKey
-        // Older installations could already use the new triggers for custom commands or aliases.
-        var defaultsToCheck = [SnippetCommand.create.entry, SnippetCommand.manage.entry]
-        defaultsToCheck += LauncherFilter.commands.filter { $0.0 == "colorHistory" }
-        if !c.contains(.calculationHotKeys) {
-            defaultsToCheck += LauncherFilter.commands.filter { ["calculator", "conversion", "currency"].contains($0.0) }
-        }
-        if !c.contains(.systemSettingsEnabled) {
-            defaultsToCheck += LauncherFilter.commands.filter { $0.0 == "systemSettings" }
-        }
-        if defaultsToCheck.contains(where: { commandKeywords[$0.0] == nil }) {
-            var taken = Set(commandKeywords.values.map { $0.lowercased() })
-            taken.formUnion(aliases.map { $0.alias.lowercased() })
-            taken.formUnion(quicklinks.compactMap(\.normalizedKeyword))
-            taken.formUnion(quickActions.actions.map { $0.alias.lowercased() })
-            taken.formUnion(windowCommandAliases.values.map { $0.lowercased() })
-            taken.formUnion(systemActionAliases.values.map { $0.lowercased() })
-            taken.formUnion(systemSettingAliases.values.map { $0.lowercased() })
-            taken.formUnion(settingsPageAliases.values.map { $0.lowercased() })
-            for (id, _, trigger) in defaultsToCheck where commandKeywords[id] == nil && taken.contains(trigger) {
-                var alternative = id
-                var suffix = 2
-                while taken.contains(alternative) {
-                    alternative = id + String(suffix)
-                    suffix += 1
-                }
-                commandKeywords[id] = alternative
-                taken.insert(alternative)
-            }
-        }
         // Move saved legacy defaults without overwriting custom bindings or creating conflicts.
         if let saved = localShortcuts[LocalShortcutAction.askAI.rawValue],
            saved.code == 36, [UInt32(256), UInt32(4096)].contains(saved.modifiers) {

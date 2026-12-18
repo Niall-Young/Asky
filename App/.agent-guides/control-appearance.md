@@ -6,7 +6,9 @@ Use the small native macOS switch through `.settingsSwitch` in Settings and for 
 
 Use `SettingsCommandRow` for command and shortcut lists. Keep the icon and title on the left. In Settings › Shortcuts, put row actions after the recorder in place of the enable checkbox. Only this page offers command and shortcut resets or a clear shortcut action. On feature pages, keep existing enable checkboxes and place any other actions before the fields. Clear a shortcut with Delete in its recorder.
 
-Individual text snippets and custom Quicklinks start with the name and preview, with no icon or reserved icon space, and end with the same enable checkbox; user-added rows must not invent their own layout. Keep the rounded input borders visible at rest. Use the neutral outlined `SettingsCheckboxStyle` for Settings checkboxes.
+Individual text snippets and custom Quicklinks start with the name and preview, with no icon or reserved icon space, and end with the same enable checkbox. Use this layout for user-added rows. Use the neutral outlined `SettingsCheckboxStyle` for Settings checkboxes.
+
+Keep rounded input borders visible at rest except for inline command keywords and shortcut recorders. Show their background and border only during editing or validation. Align the first bound keycap with the start of the empty recorder prompt.
 
 Match labeled buttons to the surface behind them. Use Liquid Glass buttons only on glass windows or glass dialogs. On solid surfaces such as Settings and AI chat, use solid rounded rectangles like the Settings buttons, with height suited to the layout. Avoid capsules there.
 

@@ -84,8 +84,8 @@ private enum CalculatorHistoryRegression {
         try require(model.backspaceOnEmptyInput() && !model.hasScope, "empty backspace must leave history")
         let old = Data(#"{"commandKeywords":{"calculatorHistory":"math","files":"fx","tabs":"currency"}}"#.utf8)
         let migrated = try JSONDecoder().decode(SettingsPreferences.self, from: old)
-        try require(migrated.commandKeywords["calculatorHistory"] == "math" && migrated.commandKeywords["calculator"] == "calculator"
-                    && migrated.commandKeywords["currency"] == "currency2", "preserve existing trigger ownership")
+        try require(migrated.commandKeywords == ["calculatorHistory": "math", "files": "fx", "tabs": "currency"],
+                    "decoding must preserve shared triggers without inventing new overrides")
         var rates = Dictionary(uniqueKeysWithValues: CurrencyPresentation.allCodes.map { ($0, 1.0) })
         rates["CNY"] = 7
         let snapshot = ExchangeRates(date: "2026-10-08", perEUR: rates, fetchedAt: Date())

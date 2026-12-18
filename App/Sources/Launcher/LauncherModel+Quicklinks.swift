@@ -9,7 +9,7 @@ struct QuicklinksLauncherDomain: LauncherDomainHandler {
         guard LauncherModel.isQuicklinkKind(result.target.kind), action == .open else { return false }
         guard let item = model.quicklink(for: result) else { return true }
         if result.target.kind != "quicklink-expanded", item.supportsQuery {
-            model.enterQuicklink(item, text: "")
+            model.enterQuicklink(item, text: model.pendingCommandArgument)
             return true
         }
         model.openQuicklink(item, query: model.quicklinkScope?.id == item.id ? model.quicklinkText : "")
@@ -88,7 +88,7 @@ struct QuicklinksLauncherDomain: LauncherDomainHandler {
         case .openQuicklink(let id):
             guard let item = model.quicklink(id: id) else { return true }
             if item.supportsQuery, model.quicklinkScope?.id != id {
-                model.enterQuicklink(item, text: "")
+                model.enterQuicklink(item, text: model.pendingCommandArgument)
             } else {
                 model.openQuicklink(item, query: model.quicklinkScope?.id == id ? model.quicklinkText : "")
             }

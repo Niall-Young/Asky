@@ -9,6 +9,7 @@ public struct LauncherInputState: Equatable {
 
     public private(set) var text = ""
     public private(set) var command: KeywordCommand?
+    public private(set) var pendingKeyword: String?
     public private(set) var tabs = false
     public var tabToken = "st"
     public private(set) var bookmarks = false
@@ -34,6 +35,7 @@ public struct LauncherInputState: Equatable {
     }
 
     public mutating func edit(_ value: String, keywords: KeywordRegistry, bookmarksEnabled: Bool = true) {
+        pendingKeyword = nil
         if !hasScope, let query = Self.matchTerminal(value, keyword: terminalKeyword) {
             terminal = true
             text = query
@@ -75,7 +77,33 @@ public struct LauncherInputState: Equatable {
         text = query
     }
 
+    /// Keep the input editable until the user picks a command sharing this keyword.
+    public mutating func showChoices(for keyword: String, input: String) {
+        leaveCommand()
+        pendingKeyword = keyword
+        text = input
+    }
+
+    public mutating func enterWebsite(_ website: KeywordCommand, query: String) {
+        leaveCommand()
+        command = website
+        text = query
+    }
+
+    public mutating func enterAI(_ query: String) {
+        leaveCommand()
+        ai = true
+        text = query
+    }
+
+    public mutating func enterLinks(_ query: String) {
+        leaveCommand()
+        links = true
+        text = query
+    }
+
     public mutating func leaveCommand() {
+        pendingKeyword = nil
         tabs = false
         command = nil
         bookmarks = false
@@ -100,10 +128,9 @@ public struct LauncherInputState: Equatable {
         return String(trimmed[space...].drop(while: { $0.isWhitespace }))
     }
 
-    /// A terminal keyword is a single non-empty token that does not collide with the bookmark scope.
+    /// A terminal keyword is a single non-empty token.
     public static func isValidTerminalKeyword(_ keyword: String) -> Bool {
         !keyword.isEmpty && !keyword.contains(where: \.isWhitespace)
-            && keyword.caseInsensitiveCompare(bookmarkKeyword) != .orderedSame
     }
 
 }

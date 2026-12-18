@@ -66,11 +66,11 @@ private enum MenuSearchRegression {
                     "Chinese command name must discover menuItems")
         model.reset()
 
-        // 2. Custom trigger word, conflict check, reset, and disable toggle.
+        // 2. Custom trigger word, shared keyword, reset, and disable toggle.
         let saveResult = app.commandCoordinator.saveLauncherKeyword("mbar", for: "menuItems")
         try require(saveResult == .success("mbar"), "Custom trigger save must succeed")
-        try require(app.commandCoordinator.launcherKeywordProblem("mbar", excludingCommandID: "ai") != nil,
-                    "Custom trigger must participate in conflict checks")
+        try require(app.commandCoordinator.launcherKeywordProblem("mbar", excludingCommandID: "ai") == nil,
+                    "Custom menu triggers can be shared")
         model.inputText = "mbar pdf"
         try require(model.filter == .menuItems && model.inputText == "pdf", "Custom trigger must enter menu search")
         model.reset()

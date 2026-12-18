@@ -411,7 +411,6 @@
 "终端指令" = "Commande Terminal";
 "触发指令" = "Déclencheur";
 "执行命令的终端" = "Terminal pour les commandes";
-"指令不能为空、包含空格或使用 bm，当前仍使用 %@。" = "Le déclencheur ne peut pas être vide, contenir d’espaces ou être bm ; %@ reste utilisé pour l’instant.";
 "主动提醒" = "Rappels proactifs";
 "AI 审批模式" = "Mode d’approbation IA";
 "无法更改登录时启动" = "Impossible de modifier l’ouverture à la session";
@@ -457,7 +456,6 @@
 "搜索指令" = "Commandes de recherche";
 "搜索链接" = "Rechercher des liens";
 "指令不能为空或包含空格。" = "Les commandes ne peuvent pas être vides ni contenir d’espaces.";
-"该指令与已有指令或别名重名。" = "Cette commande entre en conflit avec une commande ou un alias existant.";
 
 "搜索开启的标签页" = "Rechercher dans les onglets ouverts";
 

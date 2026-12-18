@@ -273,11 +273,10 @@ struct CommandLinkDispatcher {
 
     private func scopedCommand(_ id: String, _ title: String, _ text: String) -> Command? {
         let token = app.commandKeyword(id)
-        guard !token.isEmpty, !token.contains(where: \.isWhitespace),
-              token.caseInsensitiveCompare(app.settings.terminalCommandKeyword) != .orderedSame else { return nil }
+        guard !token.isEmpty, !token.contains(where: \.isWhitespace) else { return nil }
         return Command(title) {
             showLauncher()
-            model.setFilter(.all, query: token + " " + text)
+            model.enterScopedCommand(id, query: text)
         }
     }
 }

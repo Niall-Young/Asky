@@ -126,10 +126,52 @@ final class LauncherModel {
         set { storedInputState = newValue }
     }
 
+    /// A space may enter a unique scope. Shared triggers stay in the result list until selected.
+    private func enterRootCommand(_ value: String) -> Bool {
+        guard !hasScope else { return false }
+        if prepareCommandChoices(value) {
+            update()
+            return true
+        }
+        return enterQuicklinkCommand(value) || enterPluginCommand(value) || enterCategoryCommand(value)
+    }
+
+    private func prepareCommandChoices(_ value: String) -> Bool {
+        let input = value.drop(while: \.isWhitespace)
+        guard let separator = input.firstIndex(where: \.isWhitespace) else { return false }
+        let token = String(input[..<separator])
+        // Reuse the rows already displayed when the user presses Space. Pasted input
+        // needs a fresh lookup, but ordinary typing after the first space does not.
+        if inputState.pendingKeyword != token {
+            if !hasScope, !hasStaleResults, case .search = cachedRoute {
+                if inputState.text == token {
+                    guard results.lazy.filter({ self.isExactTrigger($0, query: token) }).prefix(2).count == 2 else { return false }
+                } else if inputState.text.hasPrefix(token + " ") {
+                    return false
+                } else if commandChoices(for: token).count < 2 { return false }
+            } else if commandChoices(for: token).count < 2 { return false }
+        }
+        inputState.showChoices(for: token, input: String(input))
+        return true
+    }
+
+    private func commandChoices(for token: String) -> [SearchResult] {
+        let matches = commandResults(for: token).filter { isExactTrigger($0, query: token) && isPermitted($0) }
+        return matches + pluginCommands.compactMap {
+            $0.command.keyword?.caseInsensitiveCompare(token) == .orderedSame ? pluginEntry($0, kind: "plugin-command") : nil
+        }
+    }
+
+    var pendingCommandArgument: String {
+        guard let token = inputState.pendingKeyword else { return "" }
+        return String(inputState.text.dropFirst(token.count + 1))
+    }
+
     var query: String {
         get { isClipboardScope ? clipboardScopeText : quicklinkScope != nil ? quicklinkText : pluginScope != nil ? pluginText : folderScope != nil ? folderText : filter == .all ? inputState.rawQuery : filterText }
         set {
-            if !isClipboardScope, enterQuicklinkCommand(newValue) || enterPluginCommand(newValue) || enterCategoryCommand(newValue) { return }
+            if inputState.hasScope { inputState.leaveCommand() }
+            if enterRootCommand(newValue) { return }
             if isClipboardScope { clipboardScopeText = newValue }
             else if quicklinkScope != nil { quicklinkText = newValue }
             else if pluginScope != nil { pluginText = newValue }
@@ -317,7 +359,7 @@ final class LauncherModel {
             }
             guard self.isPresented else { self.needsProviderRefresh = true; return }
             if self.pluginUI != nil { return }
-            if self.pluginRunID == nil, !self.enterPluginCommand(self.query) { self.update() }
+            if self.pluginRunID == nil, !self.enterRootCommand(self.query) { self.update() }
         }
         if searchProviders == nil {
             apps.prewarm()
@@ -516,7 +558,7 @@ final class LauncherModel {
         isPresented = true
         let refresh = needsProviderRefresh
         needsProviderRefresh = false
-        if refresh, pluginUI == nil, pluginRunID == nil, enterPluginCommand(query) { return }
+        if refresh, pluginUI == nil, pluginRunID == nil, enterRootCommand(query) { return }
         if refresh || (!resuming && launcherWindowMode == .expanded) { update() }
     }
 
@@ -615,7 +657,7 @@ final class LauncherModel {
     var inputText: String {
         get { isClipboardScope ? clipboardScopeText : quicklinkScope != nil ? quicklinkText : pluginScope != nil ? pluginText : folderScope != nil ? folderText : filter == .all ? inputState.text : filterText }
         set {
-            if !isClipboardScope, enterQuicklinkCommand(newValue) || enterPluginCommand(newValue) || enterCategoryCommand(newValue) { return }
+            if enterRootCommand(newValue) { return }
             if isClipboardScope { clipboardScopeText = newValue }
             else if quicklinkScope != nil { quicklinkText = newValue }
             else if pluginScope != nil { pluginText = newValue }
@@ -681,6 +723,15 @@ final class LauncherModel {
         let emptyInput = inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if filter == .calculatorHistory || (emptyInput && [.calculator, .conversion, .currency].contains(filter)) {
             searchCalculatorHistory()
+            return
+        }
+
+        if filter == .all, let token = inputState.pendingKeyword {
+            batches = []
+            isSearching = false
+            remainingSearchProviders = 0
+            direct = commandChoices(for: token)
+            publish()
             return
         }
 
@@ -867,7 +918,8 @@ final class LauncherModel {
         }
     }
 
-    private func populateSearchRouteDirectResults(for text: String) {
+    private func commandResults(for text: String) -> [SearchResult] {
+        var direct: [SearchResult] = []
         if filter == .all, QuitAskyCommand.matches(text) { direct.append(QuitAskyCommand.result) }
         if filter == .all || filter == .quickLinks {
             direct += quicklinkSearchResults(for: text, includeAllWhenEmpty: false)
@@ -888,6 +940,19 @@ final class LauncherModel {
                 direct += handler.rootSearchResults(for: trimmed, pinyinQuery: pinyinQuery, in: self)
             }
         }
+        if filter == .all, app.settings.terminalCommandKeyword.caseInsensitiveCompare(trimmed) == .orderedSame,
+           direct.contains(where: { isExactTrigger($0, query: trimmed) }) || pluginCommands.contains(where: {
+               $0.command.keyword?.caseInsensitiveCompare(trimmed) == .orderedSame
+           }) {
+            direct.append(SearchResult(source: .keyword, target: TargetRef(kind: "terminal-command", identifier: trimmed),
+                                       title: L10n.text("终端指令"), actions: [.open], score: 100))
+        }
+        return direct
+    }
+
+    private func populateSearchRouteDirectResults(for text: String) {
+        direct += commandResults(for: text)
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let hasExactSearchCommand = direct.contains { $0.target.kind == "search-command" }
         if filter == .all, !hasExactSearchCommand, !trimmed.isEmpty,
            searchProviders == nil, !searchSources.contains(.file),
@@ -921,7 +986,7 @@ final class LauncherModel {
         let id = result.target.identifier
         let trigger: String?
         switch result.target.kind {
-        case "keyword-match", "quicklink-keyword-match", "launcher-alias": return true
+        case "keyword-match", "quicklink-keyword-match", "launcher-alias", "terminal-command": return true
         case "snippet": return result.score >= 1000
         case SettingsPageCommands.resultKind: trigger = app.preferences.settingsPageAliases[id]
         case "search-command": trigger = app.commandKeyword(id)
@@ -963,7 +1028,7 @@ final class LauncherModel {
             if preferAI && isSearching { merged = [] }
         }
         // An empty result is not a confirmed no-match while search or currency work is pending.
-        if filter == .all, !hasScope, !merged.contains(where: { $0.source == .askAI }),
+        if filter == .all, !hasScope, inputState.pendingKeyword == nil, !merged.contains(where: { $0.source == .askAI }),
            (!isSearching || !merged.isEmpty),
            var ask = router.askAIResult(for: query) {
             ask.title = L10n.format("询问 AI：%@", query)
@@ -1089,12 +1154,19 @@ final class LauncherModel {
         closeActionsMenu()
         guard let action else { return }
         guard isPermitted(r) else { return }
+        if r.target.kind == "terminal-command", action == .open {
+            guard r.target.identifier.caseInsensitiveCompare(app.settings.terminalCommandKeyword) == .orderedSame else { return }
+            inputState.replaceRawQuery(app.settings.terminalCommandKeyword + " " + pendingCommandArgument, keywords: app.keywords)
+            update()
+            return
+        }
         if r.target.kind == "keyword-match", action == .open {
             guard let command = app.keywords.commands.first(where: {
-                $0.keyword.caseInsensitiveCompare(query.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame &&
+                $0.keyword.caseInsensitiveCompare(inputState.pendingKeyword ?? query.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame &&
                     $0.url(for: "")?.absoluteString == r.target.identifier
             }) else { return }
-            setFilter(.all, query: command.keyword + " ")
+            inputState.enterWebsite(command, query: pendingCommandArgument)
+            update()
             return
         }
         for handler in Self.domainHandlers {

@@ -58,17 +58,15 @@ enum QuicklinksRegression {
         try require(reopened.preferences.quicklinks == [webLink, clipLink, localLink, deeplink],
                     "quicklinks must persist intact across restart")
 
-        // 3. Conflict detection across built-in, search, terminal, alias, and quicklinks.
+        // 3. Shared triggers are valid across domains. Only the keyword format is checked.
         let coord = reopened.commandCoordinator
-        try require(coord.quicklinkKeywordProblem("go", excludingQuicklinkID: UUID()) != nil, "must reject built-in conflict")
-        try require(coord.quicklinkKeywordProblem("ql", excludingQuicklinkID: UUID()) != nil, "must reject search-command conflict")
-        try require(coord.quicklinkKeywordProblem(">", excludingQuicklinkID: UUID()) != nil, "must reject terminal conflict")
-        try require(coord.quicklinkKeywordProblem("LIN", excludingQuicklinkID: UUID()) != nil, "must reject duplicate quicklink keyword")
-        try require(coord.quicklinkKeywordProblem("lin", excludingQuicklinkID: webLink.id) == nil, "must allow keeping own keyword")
+        for keyword in ["go", "ql", ">", "LIN", "lin"] {
+            try require(coord.quicklinkKeywordProblem(keyword, excludingQuicklinkID: UUID()) == nil, "allow shared trigger \(keyword)")
+        }
         try require(coord.quicklinkKeywordProblem("bad key", excludingQuicklinkID: UUID()) != nil, "must reject whitespace in keyword")
-        try require(coord.launcherKeywordProblem("lin", excludingCommandID: "go") != nil, "built-in edit must detect quicklink conflict")
-        try require(coord.aliasProblem("lin", excludingAliasID: UUID()) != nil, "alias edit must detect quicklink conflict")
-        try require(coord.terminalKeywordProblem("lin") != nil, "terminal keyword must warn on quicklink conflict")
+        try require(coord.launcherKeywordProblem("lin", excludingCommandID: "go") == nil, "built-in may share a quicklink trigger")
+        try require(coord.aliasProblem("lin", excludingAliasID: UUID()) == nil, "aliases may share a quicklink trigger")
+        try require(coord.terminalKeywordProblem("lin") == nil, "terminal may share a quicklink trigger")
 
         // 3b. A disabled quicklink stays saved but never matches keywords, search, hotkeys, or command links.
         let disabledLink = Quicklink(name: "停用链接", template: "https://disabled.example.com/?q={query}",
@@ -176,11 +174,10 @@ enum QuicklinksRegression {
         // Resolve commands without presenting windows, running actions or writing to the system clipboard.
         let dispatch = CommandLinkDispatcher(app: reopened, model: model, launcher: LauncherController(model: model),
                                              performWindowCommand: { _ in preconditionFailure("unexpected execution") })
-        for (id, _, _) in AppModel.searchCommands where !["bookmark", "tabs", "snippets", "snippet-create", "snippet-manage", "windowManagement", "systemActions"].contains(id) {
-            try require(await dispatch.resolve(.init(.command, id)) != nil, "missing search command " + id)
-        }
-        for id in ["snippets", "snippet-create", "snippet-manage", "windowManagement", "systemActions"] {
-            try require(await dispatch.resolve(.init(.command, id)) == nil, "inactive system plugin command must not resolve: " + id)
+        for (id, _, _) in AppModel.searchCommands {
+            let command = await dispatch.resolve(.init(.command, id))
+            try require((command != nil) == (SystemPlugin.owner(of: id) == nil),
+                        "Only installed commands should resolve: " + id)
         }
         for preset in KeywordCommand.builtIn {
             let enabled = !reopened.preferences.disabledBuiltInCommands.contains(preset.keyword)

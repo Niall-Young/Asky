@@ -82,7 +82,7 @@ import DirectActions
         #expect(state.terminal && state.text == "pwd")
         #expect(state.rawQuery == "sh pwd")
         #expect(IntentRouter(terminalKeyword: "sh").route(state.rawQuery) == .terminal(command: "pwd"))
-        #expect(!LauncherInputState.isValidTerminalKeyword("bm"))
+        #expect(LauncherInputState.isValidTerminalKeyword("bm"))
         #expect(!LauncherInputState.isValidTerminalKeyword("a b"))
     }
 

@@ -15,10 +15,7 @@ struct CommandCoordinator {
 
     func validateKeyword(_ value: String, for owner: KeywordOwner) -> String? {
         if owner == .terminal, !LauncherInputState.isValidTerminalKeyword(value) {
-            return String(
-                format: NSLocalizedString("指令不能为空、包含空格或使用 bm，当前仍使用 %@。", comment: ""),
-                LauncherInputState.defaultTerminalKeyword
-            )
+            return NSLocalizedString("指令不能为空或包含空格。", comment: "")
         }
         if value.isEmpty {
             if case .launcher = owner { return NSLocalizedString("指令不能为空或包含空格。", comment: "") }
@@ -27,32 +24,10 @@ struct CommandCoordinator {
         guard !value.contains(where: \.isWhitespace) else {
             return NSLocalizedString("指令不能为空或包含空格。", comment: "")
         }
-        func matches(_ id: KeywordOwner, _ keyword: String?) -> Bool {
-            id != owner && keyword?.caseInsensitiveCompare(value) == .orderedSame
-        }
-        let p = app.preferences
-        let commands = KeywordCommand.builtIn.map(\.keyword) + app.availableSearchCommands.map { $0.0 }
-        if matches(.terminal, app.settings.terminalCommandKeyword)
-            || commands.contains(where: { matches(.launcher($0), app.commandKeyword($0)) })
-            || p.windowRooms.contains(where: { matches(.room($0.id), $0.keyword) })
-            || p.quickActions.actions.contains(where: { matches(.quickAction($0.id), $0.alias) })
-            || p.aliases.contains(where: { matches(.alias($0.id), $0.alias) })
-            || p.quicklinks.contains(where: { matches(.quicklink($0.id), $0.normalizedKeyword) })
-            || p.windowCommandAliases.contains(where: { matches(.windowCommand($0.key), $0.value) })
-            || p.systemActionAliases.contains(where: { matches(.systemAction($0.key), $0.value) })
-            || p.systemSettingAliases.contains(where: { matches(.systemSetting($0.key), $0.value) })
-            || p.settingsPageAliases.contains(where: { matches(.settingsPage($0.key), $0.value) }) {
-            return NSLocalizedString("该指令与已有指令或别名重名。", comment: "")
-        }
-        for plugin in app.systemPlugins.uiPlugins {
-            for command in plugin.manifest.commands ?? [] {
-                let keyword = plugin.configuration["$keyword." + command.name]?.stringValue ?? command.keyword
-                if matches(.plugin(plugin.id + "/" + command.name), keyword) {
-                    return NSLocalizedString("该指令与已有指令或别名重名。", comment: "")
-                }
-            }
-        }
-        if app.snippets.contains(where: { matches(.snippet($0.id), $0.normalizedKeyword) }) {
+        // Text expansion runs without a result picker, so only snippets compete with each other.
+        if case .snippet(let id) = owner, app.snippets.contains(where: {
+            $0.id != id && $0.normalizedKeyword.caseInsensitiveCompare(value) == .orderedSame
+        }) {
             return NSLocalizedString("该关键词已被其他文本片段使用", comment: "")
         }
         return nil

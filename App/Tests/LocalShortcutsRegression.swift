@@ -460,12 +460,14 @@ enum LocalShortcutsRegression {
         app.shortcutCoordinator.clearSettingsPageHotKey(.shortcuts)
         precondition(app.preferences.settingsPageHotKeys.isEmpty)
 
-        // Aliases are trimmed, reject whitespace and duplicates across pages.
+        // Aliases are trimmed, reject whitespace and may be shared across pages.
         precondition(app.setSettingsPageAlias("  kbd ", for: .shortcuts) == nil)
         precondition(app.preferences.settingsPageAlias(.shortcuts) == "kbd")
-        precondition(app.setSettingsPageAlias("kbd", for: .model) != nil)
+        precondition(app.setSettingsPageAlias("kbd", for: .model) == nil)
         precondition(app.setSettingsPageAlias("a b", for: .model) != nil)
         precondition(app.setSettingsPageAlias("", for: .shortcuts) == nil)
+        precondition(app.preferences.settingsPageAlias(.model) == "kbd")
+        precondition(app.setSettingsPageAlias("", for: .model) == nil)
         precondition(app.preferences.settingsPageAliases.isEmpty)
 
         // Older saved preferences without the new fields still decode.
@@ -568,11 +570,11 @@ enum LocalShortcutsRegression {
         app.shortcutCoordinator.clearSystemSettingHotKey(.trackpad)
         precondition(app.preferences.systemSettingHotKeys.isEmpty)
 
-        // Alias validation checks cross-domain uniqueness and Launcher search matching.
+        // System panes and Asky settings pages can share an alias.
         precondition(app.commandCoordinator.systemSettingAliasProblem("tp", excluding: .trackpad) == nil)
         app.preferences.systemSettingAliases[SystemSettingID.trackpad.rawValue] = "tp"
-        precondition(app.commandCoordinator.systemSettingAliasProblem("tp", excluding: .keyboard) != nil)
-        precondition(app.setSettingsPageAlias("tp", for: .shortcuts) != nil)
+        precondition(app.commandCoordinator.systemSettingAliasProblem("tp", excluding: .keyboard) == nil)
+        precondition(app.setSettingsPageAlias("tp", for: .shortcuts) == nil)
         let launcher = LauncherModel(app: app)
         let hits = launcher.matchSystemSettings(for: "tp")
         precondition(hits.first?.target.identifier == SystemSettingID.trackpad.rawValue)
