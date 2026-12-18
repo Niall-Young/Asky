@@ -635,15 +635,12 @@ struct ShortcutCoordinator {
     }
 
     func windowPresetPlan(_ preset: WindowShortcutPreset) -> WindowShortcutPresetPlan {
-        Self.windowPresetPlan(preset, in: activePreferences)
-    }
-
-    static func windowPresetPlan(_ preset: WindowShortcutPreset, in preferences: SettingsPreferences) -> WindowShortcutPresetPlan {
         // The plan handles swaps and confirmed displacements within the window commands.
-        var otherBindings = preferences
+        var otherBindings = activePreferences
+        let current = otherBindings.windowShortcutSpecs
         otherBindings.windowCommandHotKeys = [:]
-        return WindowShortcutPresetPlan(preset: preset, current: preferences.windowShortcutSpecs) { command, spec in
-            conflictingTitle(in: otherBindings, for: .windowCommand(command), code: spec.code, modifiers: spec.modifiers) != nil
+        return WindowShortcutPresetPlan(preset: preset, current: current) { command, spec in
+            Self.conflictingTitle(in: otherBindings, for: .windowCommand(command), code: spec.code, modifiers: spec.modifiers) != nil
         }
     }
 

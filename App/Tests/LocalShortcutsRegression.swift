@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import Contracts
 import DirectActions
 import SwiftUI
 import LocalStore
@@ -96,7 +97,45 @@ enum LocalShortcutsRegression {
         }
     }
 
-    static func checkPluginShortcutConflicts() throws {
+    /// Exercise the real plugin loader without downloading packages or using the user's plugin store.
+    private static func installShortcutPlugins(in app: AppModel) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func install(_ id: String, contents: JSONValue, commands: [JSONValue]? = nil) async throws {
+            let directory = root.appending(path: id)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let entry = commands == nil ? "rules.json" : "page.json"
+            var manifest: [String: JSONValue] = [
+                "id": .string(id), "name": "Fixture", "version": "1", "apiVersion": commands == nil ? 3 : 4,
+                "entry": .string(entry), "tools": []
+            ]
+            if let commands { manifest["commands"] = .array(commands) }
+            try JSONValue.object(manifest).canonicalData().write(to: directory.appending(path: "asky-plugin.json"))
+            try contents.canonicalData().write(to: directory.appending(path: entry))
+            try await app.tools.plugins.install(localDirectory: directory.path)
+            await app.tools.plugins.setEnabled(id, true)
+        }
+
+        let actions = Dictionary(uniqueKeysWithValues: WindowTilingCommandID.allCases.map { ($0.rawValue, JSONValue.array([])) })
+        try await install(SystemPlugin.windows.id, contents: ["actions": .object(actions), "menu": [], "discovery": []])
+        try await install(SystemPlugin.snippets.id, contents: [
+            "resultLimit": 10, "formats": ["date": "yyyy-MM-dd", "time": "HH:mm", "datetime": "yyyy-MM-dd HH:mm"]
+        ])
+        try await install(SystemPlugin.systemActions.id, contents: [
+            "actions": [SystemActionID.darkMode.rawValue: []], "discovery": []
+        ])
+        try await install("demo", contents: ["type": "list", "items": []], commands: [
+            ["name": "main", "title": "Main", "tool": "ui", "mode": "view"]
+        ])
+        for _ in 0..<100 {
+            if app.systemPlugins.active(.windows), app.systemPlugins.active(.snippets), app.systemPlugins.active(.systemActions),
+               app.systemPlugins.uiPlugins.flatMap(\.availableCommands).contains(where: { $0.id == "demo/main" }) { return }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        preconditionFailure("Shortcut fixture plugins did not become active")
+    }
+
+    static func checkPluginShortcutConflicts() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
@@ -126,12 +165,13 @@ enum LocalShortcutsRegression {
             state.shortcut = app.preferences.shortcut
             precondition(state.action(for: shiftedEvent) == nil)
             precondition(coordinator.conflictMessage(for: .windowCommand(.leftHalf), code: key.code, modifiers: shifted) == nil)
-            app.preferences.snippetHotKeys["test"] = .init(code: key.code, modifiers: shifted, label: "key")
+            let path = "/System/Applications/Notes.app"
+            app.preferences.setApplicationHotKey(.init(code: key.code, modifiers: shifted, label: "key"), forPath: path)
             var retried = false
             app.onLocalShortcutChange = { retried = true }
             guard case .rejected = coordinator.resetLocal(action) else { preconditionFailure("Reset must check Shift") }
             precondition(!retried && app.preferences.shortcut(action).code == 38)
-            app.preferences.snippetHotKeys = [:]
+            app.preferences.setApplicationHotKey(nil, forPath: path)
             precondition(coordinator.resetLocal(action) == .accepted && retried)
             app.onLocalShortcutChange = nil
         }
@@ -139,12 +179,12 @@ enum LocalShortcutsRegression {
         app.preferences = SettingsPreferences()
         let old = LauncherActionShortcut(code: 38, modifiers: 4096, label: "⌃ J")
         app.preferences.windowCommandHotKeys[WindowTilingCommandID.center.rawValue] = old
-        let spectacle = ShortcutCoordinator.windowPresetPlan(.spectacle, in: app.preferences)
+        let spectacle = coordinator.windowPresetPlan(.spectacle)
         precondition(spectacle.skipped == [.center] && !spectacle.overwritten.contains(.center))
         precondition(coordinator.applyWindowPreset(.spectacle, confirming: spectacle))
         precondition(app.preferences.windowHotKey(for: .center) == old)
         precondition(app.preferences.windowHotKey(for: .leftHalf) != nil)
-        let repeatPlan = ShortcutCoordinator.windowPresetPlan(.spectacle, in: app.preferences)
+        let repeatPlan = coordinator.windowPresetPlan(.spectacle)
         precondition(repeatPlan.assignments.isEmpty && repeatPlan.skipped == [.center])
 
         app.preferences = SettingsPreferences()
@@ -153,10 +193,13 @@ enum LocalShortcutsRegression {
             let spec = bindings[command]!
             return .init(code: spec.code, modifiers: spec.modifiers, label: spec.label)
         }
-        let stale = ShortcutCoordinator.windowPresetPlan(.rectangle, in: app.preferences)
+        let stale = coordinator.windowPresetPlan(.rectangle)
         precondition(stale.skipped.isEmpty)
         app.preferences.quickActions.actions[0].shortcut = shortcut(.leftHalf)
-        app.preferences.snippetHotKeys["test"] = shortcut(.rightHalf)
+        let snippet = Snippet(name: "Signature", content: "Regards", keyword: ";sig")
+        app.upsertSnippet(snippet)
+        app.preferences.snippetHotKeys[snippet.id] = shortcut(.rightHalf)
+        app.preferences.pluginHotKeys["demo/main"] = shortcut(.bottomRightQuarter)
         app.preferences.windowRooms = [WindowRoom(name: "Test", hotKey: bindings[.topHalf])]
         app.preferences.menuSearchHotKey = shortcut(.bottomHalf)
         app.preferences.snippetsHotKey = shortcut(.topLeftQuarter)
@@ -166,9 +209,15 @@ enum LocalShortcutsRegression {
         precondition(app.preferences.setShortcut(.previewZoomIn, shortcut(.makeLarger)))
         precondition(!coordinator.applyWindowPreset(.rectangle, confirming: stale))
         precondition(app.preferences.windowCommandHotKeys.isEmpty)
-        let plan = ShortcutCoordinator.windowPresetPlan(.rectangle, in: app.preferences)
+        // Stored shortcuts are dormant until their plugins are enabled. Activation invalidates the preview.
+        let inactive = coordinator.windowPresetPlan(.rectangle)
+        precondition(inactive.skipped == [.leftHalf, .topHalf, .bottomHalf, .maximize, .makeLarger])
+        try await installShortcutPlugins(in: app)
+        precondition(!coordinator.applyWindowPreset(.rectangle, confirming: inactive))
+        precondition(app.preferences.windowCommandHotKeys.isEmpty)
+        let plan = coordinator.windowPresetPlan(.rectangle)
         precondition(plan.skipped == [.leftHalf, .rightHalf, .topHalf, .bottomHalf,
-                                      .topLeftQuarter, .topRightQuarter, .bottomLeftQuarter,
+                                      .topLeftQuarter, .topRightQuarter, .bottomLeftQuarter, .bottomRightQuarter,
                                       .maximize, .makeLarger])
         precondition(coordinator.applyWindowPreset(.rectangle, confirming: plan))
         precondition(app.preferences.windowCommandHotKeys.count == bindings.count - plan.skipped.count)
@@ -217,8 +266,13 @@ enum LocalShortcutsRegression {
             precondition(coordinator.applyPanelHotKey(panel, code: code, modifiers: modifiers, label: label) == .accepted)
             precondition(panel.hotKey(in: app.preferences)?.label == label)
             precondition(coordinator.conflictMessage(for: .panel(panel), code: code, modifiers: modifiers) == nil)
-            guard case .rejected = coordinator.applyPanelHotKey(.calculator, code: code, modifiers: modifiers, label: label)
-            else { preconditionFailure("Search shortcut must block a duplicate shortcut") }
+            if panel.id == "bookmark" && !panel.isAvailable(in: app) {
+                // Installing Chrome does not grant access to the user's bookmarks.
+                precondition(coordinator.conflictMessage(for: .panel(.calculator), code: code, modifiers: modifiers) == nil)
+            } else {
+                guard case .rejected = coordinator.applyPanelHotKey(.calculator, code: code, modifiers: modifiers, label: label)
+                else { preconditionFailure("Search shortcut must block a duplicate shortcut") }
+            }
             let prefix = PanelCommand.websites.contains(panel) ? "cmd-builtin-" : "cmd-search-"
             let matches = SettingsSearchIndex.search(label, app: app).filter { $0.id == prefix + panel.id }
             precondition(matches.count == 1 && matches[0].destination == app.searchCommandDestination(panel.id))
@@ -445,13 +499,16 @@ enum LocalShortcutsRegression {
         precondition(app.shortcutCoordinator.conflictMessage(for: .settingsPage(SettingsTab.shortcuts.rawValue),
                                                              code: binding.code, modifiers: binding.modifiers) != nil)
 
-        // Disabling the System Settings module frees the binding for other scopes, while keeping internal conflict checks.
+        // Disabled bindings stay saved and stop claiming the key, even within System Settings.
         app.preferences.systemSettingsEnabled = false
         precondition(app.shortcutCoordinator.conflictMessage(for: .settingsPage(SettingsTab.shortcuts.rawValue),
                                                              code: binding.code, modifiers: binding.modifiers) == nil)
         precondition(app.shortcutCoordinator.conflictMessage(for: .systemSetting(.keyboard),
-                                                             code: binding.code, modifiers: binding.modifiers) != nil)
+                                                             code: binding.code, modifiers: binding.modifiers) == nil)
+        precondition(app.preferences.systemSettingHotKey(.trackpad) == binding)
         app.preferences.systemSettingsEnabled = true
+        precondition(app.shortcutCoordinator.conflictMessage(for: .systemSetting(.keyboard),
+                                                             code: binding.code, modifiers: binding.modifiers) == paneConflict)
         app.shortcutCoordinator.clearSystemSettingHotKey(.trackpad)
         precondition(app.preferences.systemSettingHotKeys.isEmpty)
 
@@ -472,7 +529,7 @@ enum LocalShortcutsRegression {
     static func main() async throws {
         if CommandLine.arguments.contains("--shortcut-conflicts") {
             NSApplication.shared.setActivationPolicy(.prohibited)
-            try checkPluginShortcutConflicts()
+            try await checkPluginShortcutConflicts()
             try checkCalculationBindings()
             try await checkSearchBindings()
             try checkLauncherCatalog()
