@@ -191,6 +191,7 @@ final class AgentWindowController {
         ChatMarkdownCaches.purge()
         ChatLinkCard.purgeImageCache()
         ChatEmojiGlyphCache.shared.purge()
+        ShareCardBackdropCache.shared.purge()
         ChatMathRenderer.purgeCache()
         GeneratedFilePreviewCache.shared.purge()
     }
@@ -231,14 +232,7 @@ final class AgentWindowController {
             window?.requestComposerFocus()
         }
         bringToFront()
-        if let prompt {
-            if model.isRunning {
-                model.submitPrompt(prompt)
-            } else {
-                model.draft = prompt
-                model.send()
-            }
-        }
+        if let prompt { model.submitPrompt(prompt) }
     }
 
     var isVisible: Bool { window?.isVisible == true }
@@ -1504,11 +1498,11 @@ private struct Transcript: View {
                             isStagingPrepend: pacer.isStaging
                         )
                         let formStates = group.items.compactMap { item -> ResponseGroupView.FormSnapshot? in
-                            guard item.kind == .assistant, ChatFormParser.hasForm(in: item.text) else { return nil }
+                            guard item.kind == .assistant, ChatReplyContent.resolve(item.text).form != nil else { return nil }
                             return ResponseGroupView.FormSnapshot(
                                 id: item.id,
                                 answers: model.formAnswers(item.id),
-                                active: model.formIsActive(item.id)
+                                active: !isRunning && item.canAnswerForm
                             )
                         }
                         let linkURLs = group.content.compactMap(ChatLinkCardCandidate.firstLink(for:))
@@ -2906,7 +2900,7 @@ private final class TranscriptMarkerNSView: NSView {
     private var registeredID: NSUserInterfaceItemIdentifier?
 
     func configure(id: NSUserInterfaceItemIdentifier, viewport: TranscriptViewport?) {
-        if let old = registeredID, old != id {
+        if let old = registeredID, old != id || self.viewport !== viewport {
             self.viewport?.unregisterMarker(self, id: old)
             registeredID = nil
         }
@@ -2923,16 +2917,15 @@ private final class TranscriptMarkerNSView: NSView {
         if window != nil, let id = identifier {
             viewport?.registerMarker(self, id: id)
             registeredID = id
-        } else if let old = registeredID {
-            viewport?.unregisterMarker(self, id: old)
-            registeredID = nil
         }
     }
 
-    deinit {
-        if let old = registeredID {
-            MainActor.assumeIsolated { viewport?.unregisterMarker(self, id: old) }
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil, let old = registeredID {
+            viewport?.unregisterMarker(self, id: old)
+            registeredID = nil
         }
+        super.viewWillMove(toWindow: newWindow)
     }
 }
 
@@ -4258,7 +4251,7 @@ private struct ChatBubble: View {
                 connectsBelow: grouping.connectsBelow && linkCardReaction == nil
             )
             let bubbleShape = textGrouping.shape(for: .leading)
-            let hasForm = ChatFormParser.hasForm(in: item.text)
+            let hasForm = ChatReplyContent.resolve(item.text).form != nil
             let linkTopSpacing: CGFloat = item.userReaction == nil
                 ? AgentLayout.linkedBubbleSpacing
                 : AgentLayout.groupInternalSpacing
@@ -4268,7 +4261,7 @@ private struct ChatBubble: View {
                         ChatReplyView(text: item.text, isStreaming: item.id == "streaming",
                             values: hasForm ? Binding(get: { model.formAnswers(item.id) },
                                                       set: { model.setFormAnswers($0, for: item.id) }) : .constant([:]),
-                            active: hasForm && model.formIsActive(item.id), submit: { model.submitForm(item.id) })
+                            active: hasForm && !model.isRunning && item.canAnswerForm, submit: { model.submitForm(item.id) })
                             .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
                             .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
                             .environment(\.chatBubbleContextActions, contextActions)

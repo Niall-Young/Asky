@@ -44,6 +44,36 @@ enum ChatFormPalette {
     }
 }
 
+/// Reuse the same parsed schema for transcript snapshots, bindings and rendering.
+/// Streaming prefixes change continuously and must never replace a completed parse.
+@MainActor
+struct ChatReplyContent {
+    private static let cache = ChatRenderCache<String, ChatReplyContent>(limit: AgentModel.window)
+    let parts: [ChatReplyPart]
+    let form: ChatForm?
+    let hasProse: Bool
+
+    static func purge() { cache.removeAll() }
+
+    static func resolve(_ text: String, streaming: Bool = false) -> ChatReplyContent {
+        if !streaming, let hit = cache[text] { return hit }
+        let parts = ChatFormParser.parse(text, streaming: streaming)
+        let form = parts.compactMap { part -> ChatForm? in
+            if case .form(let form) = part.content { return form }
+            return nil
+        }.first
+        let hasProse = form != nil && parts.contains { part in
+            if case .markdown(let body) = part.content {
+                return !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+            return false
+        }
+        let result = ChatReplyContent(parts: parts, form: form, hasProse: hasProse)
+        if !streaming { cache[text] = result }
+        return result
+    }
+}
+
 struct ChatReplyView: View {
     let text: String
     var isStreaming = false
@@ -52,13 +82,8 @@ struct ChatReplyView: View {
     var submit: () -> Void = {}
 
     var body: some View {
-        let parts = ChatFormParser.parse(text, streaming: isStreaming)
-        let hasProse = parts.contains { part in
-            if case .markdown(let body) = part.content {
-                return !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            }
-            return false
-        }
+        let reply = ChatReplyContent.resolve(text, streaming: isStreaming)
+        let parts = reply.parts
         let lastPartID = parts.last?.id
         VStack(alignment: .leading, spacing: ChatFormMetrics.replyPartSpacing) {
             ForEach(parts) { part in
@@ -71,7 +96,7 @@ struct ChatReplyView: View {
                             isTrailingPart: part.id == lastPartID,
                             values: values,
                             active: active,
-                            hasProse: hasProse,
+                            hasProse: reply.hasProse,
                             submit: submit
                         )
                     }

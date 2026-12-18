@@ -72,7 +72,7 @@ final class ShareCardBackdropCache {
     }
 
     private var cache: [ShareCardAppearance: Pair] = [:]
-    private let ciContext = CIContext(options: [.useSoftwareRenderer: false])
+    private lazy var ciContext = CIContext(options: [.useSoftwareRenderer: false])
 
     func backdrop(for appearance: ShareCardAppearance) -> Pair {
         if let cached = cache[appearance] { return cached }
@@ -81,6 +81,12 @@ final class ShareCardBackdropCache {
         let pair = Pair(sharp: sharp, blurred: blurred)
         cache[appearance] = pair
         return pair
+    }
+
+    func purge() {
+        guard !cache.isEmpty else { return }
+        cache.removeAll()
+        ciContext.clearCaches()
     }
 
     private func blur(_ image: NSImage, radius: Double, isDark: Bool) -> NSImage? {
@@ -1630,6 +1636,7 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
         shareCoordinator?.cancel()
         shareCoordinator = nil
         autoDismissSuspensionCount = 0
+        ShareCardBackdropCache.shared.purge()
         guard let window else { return }
         let shouldClose = window.isVisible || window.contentView != nil
         window.orderOut(nil)
@@ -1671,6 +1678,7 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
         shareCoordinator?.cancel()
         shareCoordinator = nil
         autoDismissSuspensionCount = 0
+        ShareCardBackdropCache.shared.purge()
         window?.alphaValue = 1
         window?.contentView = nil
     }
@@ -1692,10 +1700,9 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
     private func presentSystemShare(url: URL, anchor: NSView) {
         shareCoordinator?.cancel()
         let resume = suspendAutoDismiss()
-        var coordinator: SystemShareCoordinator?
         let created = SystemShareCoordinator(
             sourceWindow: window,
-            onFinish: { [weak self] cancelled in
+            onFinish: { [weak self] coordinator, cancelled in
                 resume()
                 guard let self else { return }
                 if self.shareCoordinator === coordinator {
@@ -1710,7 +1717,6 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
                 }
             }
         )
-        coordinator = created
         shareCoordinator = created
         created.present(items: [url], relativeTo: anchor.bounds, of: anchor)
     }
@@ -1737,20 +1743,25 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
 }
 
 @MainActor
-private final class SystemShareCoordinator: NSObject, @MainActor NSSharingServicePickerDelegate, NSSharingServiceDelegate {
+final class SystemShareCoordinator: NSObject, @MainActor NSSharingServicePickerDelegate, NSSharingServiceDelegate {
     private weak var sourceWindow: NSWindow?
-    private var onFinish: ((_ cancelled: Bool) -> Void)?
+    private var onFinish: ((SystemShareCoordinator, _ cancelled: Bool) -> Void)?
     private var fallbackTask: Task<Void, Never>?
     private var isPresentingService = false
 
-    init(sourceWindow: NSWindow?, onFinish: @escaping (_ cancelled: Bool) -> Void) {
+    private let recoveryDelay: Duration
+
+    init(sourceWindow: NSWindow?, recoveryDelay: Duration = .seconds(120),
+         onFinish: @escaping (SystemShareCoordinator, _ cancelled: Bool) -> Void) {
         self.sourceWindow = sourceWindow
+        self.recoveryDelay = recoveryDelay
         self.onFinish = onFinish
     }
 
     func present(items: [Any], relativeTo rect: NSRect, of view: NSView) {
         let picker = NSSharingServicePicker(items: items)
         picker.delegate = self
+        scheduleRecovery(after: recoveryDelay)
         picker.show(relativeTo: rect, of: view, preferredEdge: .minY)
     }
 
@@ -1764,7 +1775,7 @@ private final class SystemShareCoordinator: NSObject, @MainActor NSSharingServic
         isPresentingService = false
         let finish = onFinish
         onFinish = nil
-        finish?(cancelled)
+        finish?(self, cancelled)
     }
 
     nonisolated func sharingServicePicker(_ sharingServicePicker: NSSharingServicePicker,
@@ -1780,12 +1791,7 @@ private final class SystemShareCoordinator: NSObject, @MainActor NSSharingServic
                 complete(cancelled: true)
                 return
             }
-            fallbackTask?.cancel()
-            fallbackTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(800))
-                guard let self, !Task.isCancelled, !self.isPresentingService else { return }
-                self.complete(cancelled: false)
-            }
+            if !isPresentingService { scheduleRecovery(after: .milliseconds(800)) }
         }
     }
 
@@ -1797,8 +1803,17 @@ private final class SystemShareCoordinator: NSObject, @MainActor NSSharingServic
 
     func sharingService(_ sharingService: NSSharingService, willShareItems items: [Any]) {
         isPresentingService = true
+        // Some extensions close without reporting either completion or failure.
+        scheduleRecovery(after: recoveryDelay)
+    }
+
+    private func scheduleRecovery(after delay: Duration) {
+        guard onFinish != nil else { return }
         fallbackTask?.cancel()
-        fallbackTask = nil
+        fallbackTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: delay) } catch { return }
+            self?.complete(cancelled: false)
+        }
     }
 
     func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) {

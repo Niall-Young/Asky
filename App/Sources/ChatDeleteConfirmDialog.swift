@@ -10,7 +10,6 @@ struct ChatDeleteConfirmPresentation: ViewModifier {
     let onCancel: () -> Void
     let onConfirm: () -> Void
 
-    @State private var monitor: Any?
     @State private var anchorBox = AppDialogWeakViewBox()
     @State private var cardBox = AppDialogWeakViewBox()
     @State private var previousResponderBox = AppDialogWeakResponderBox()
@@ -41,6 +40,12 @@ struct ChatDeleteConfirmPresentation: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background(AppDialogViewReader(box: anchorBox).allowsHitTesting(false))
+            .background {
+                ChatLocalEventMonitor(enabled: isPresented,
+                    mask: [.leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown],
+                    handle: handleEvent)
+                    .allowsHitTesting(false)
+            }
             .overlay {
                 if isPresented {
                     ZStack {
@@ -83,15 +88,12 @@ struct ChatDeleteConfirmPresentation: ViewModifier {
             .onAppear {
                 if isPresented {
                     suspendWindowFocus()
-                    startMonitoring()
                 }
             }
             .onChange(of: isPresented) { _, presented in
                 if presented {
                     suspendWindowFocus()
-                    startMonitoring()
                 } else {
-                    stopMonitoring()
                     restoreWindowFocus()
                 }
             }
@@ -101,7 +103,6 @@ struct ChatDeleteConfirmPresentation: ViewModifier {
                 }
             }
             .onDisappear {
-                stopMonitoring()
                 previousResponderBox.responder = nil
             }
     }
@@ -135,53 +136,65 @@ struct ChatDeleteConfirmPresentation: ViewModifier {
         previousResponderBox.responder = nil
     }
 
-    private func startMonitoring() {
-        stopMonitoring()
-        let anchorBox = self.anchorBox
-        let cardBox = self.cardBox
-        let confirmDisabled = { self.confirmDisabled }
-        let onCancel = self.onCancel
-        let onConfirm = self.onConfirm
-
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]) { event in
-            let ownerWindow = MainActor.assumeIsolated { anchorBox.view?.window }
-            guard let ownerWindow, event.window === ownerWindow else { return event }
-
-            switch event.type {
-            case .scrollWheel:
-                return nil
-            case .leftMouseDown, .rightMouseDown:
-                let insideCard = MainActor.assumeIsolated {
-                    guard let cardView = cardBox.view, cardView.window === ownerWindow else { return false }
-                    return cardView.bounds.contains(cardView.convert(event.locationInWindow, from: nil))
-                }
-                if insideCard { return event }
-                MainActor.assumeIsolated { onCancel() }
-                return nil
-            case .keyDown:
-                let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-                if event.keyCode == 53 {
-                    MainActor.assumeIsolated { onCancel() }
-                    return nil
-                }
-                if (event.keyCode == 36 || event.keyCode == 76) && flags.isEmpty {
-                    MainActor.assumeIsolated {
-                        if !confirmDisabled() { onConfirm() }
-                    }
-                    return nil
-                }
-                if flags.contains(.command) {
-                    return event
-                }
-                return nil
-            default:
-                return event
+    private func handleEvent(_ event: NSEvent) -> Bool {
+        guard let owner = anchorBox.view?.window, event.window === owner else { return false }
+        switch event.type {
+        case .scrollWheel:
+            return true
+        case .leftMouseDown, .rightMouseDown:
+            if let card = cardBox.view, card.window === owner,
+               card.bounds.contains(card.convert(event.locationInWindow, from: nil)) { return false }
+            onCancel()
+            return true
+        case .keyDown:
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if event.keyCode == 53 {
+                onCancel()
+            } else if (event.keyCode == 36 || event.keyCode == 76) && flags.isEmpty {
+                if !confirmDisabled { onConfirm() }
+            } else if flags.contains(.command) {
+                return false
             }
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+/// Keep one AppKit monitor installed while SwiftUI refreshes its handler and action state.
+struct ChatLocalEventMonitor: NSViewRepresentable {
+    let enabled: Bool
+    let mask: NSEvent.EventTypeMask
+    let handle: @MainActor (NSEvent) -> Bool
+
+    @MainActor
+    final class Coordinator {
+        var handle: (@MainActor (NSEvent) -> Bool)?
+        var monitor: Any?
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            handle = nil
         }
     }
 
-    private func stopMonitoring() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        let coordinator = context.coordinator
+        guard enabled else { coordinator.stop(); return }
+        coordinator.handle = handle
+        guard coordinator.monitor == nil else { return }
+        coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak coordinator] event in
+            let consumed = MainActor.assumeIsolated { coordinator?.handle?(event) == true }
+            return consumed ? nil : event
+        }
+    }
+
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
+        coordinator.stop()
     }
 }
