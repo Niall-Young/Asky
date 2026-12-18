@@ -1,3 +1,4 @@
+import Combine
 import Observation
 import SwiftUI
 import Theme
@@ -51,7 +52,6 @@ struct PermissionSettingsView: View {
     @State private var refreshing = false
     @State private var model = PermissionSettingsModel()
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.scenePhase) private var scenePhase
 
     private var showsChrome: Bool {
         app.chromeEnabled && app.browserSearch.enabled.contains(.chrome)
@@ -137,13 +137,18 @@ struct PermissionSettingsView: View {
                 }
             }
         }
-        .task(id: scenePhase) {
-            guard scenePhase == .active else { return }
+        // The Settings window is hosted in AppKit, where scenePhase stays `.background`, so the
+        // auto-refresh must not depend on it. Poll while the page is mounted and refresh as soon
+        // as the app becomes active again (for example, after returning from System Settings).
+        .task {
             while !Task.isCancelled {
                 if !requestingChrome && model.requesting == nil { await refresh() }
                 do { try await Task.sleep(for: .seconds(2)) }
                 catch { return }
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await refresh() }
         }
     }
 
