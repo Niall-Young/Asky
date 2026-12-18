@@ -71,8 +71,12 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var windowCommandHotKeys: [String: LauncherActionShortcut] = [:]
     var disabledWindowCommands: Set<String> = []
     var windowCommandAliases: [String: String] = [:]
+    /// Master switch for all installed plugins.
+    var pluginsEnabled = true
     /// Plugin command shortcuts keyed by plugin ID and command name.
     var pluginHotKeys: [String: LauncherActionShortcut] = [:]
+    /// Optional global hotkey for the launcher plugin search panel.
+    var pluginsHotKey: LauncherActionShortcut? = nil
     var snippetsEnabled = true
     var snippetPreviewEnabled: Bool {
         get { snippetLayoutSettings["show_preview"] != "false" }
@@ -152,6 +156,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         if !snippetsEnabled { sources.insert(.snippets) }
         if !windowManagementEnabled { sources.insert(.windowManagement) }
         if !systemActionsEnabled { sources.insert(.systemActions) }
+        if !pluginsEnabled { sources.insert(.plugins) }
         return sources
     }
 
@@ -362,7 +367,9 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         windowCommandHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .windowCommandHotKeys) ?? [:]
         disabledWindowCommands = try c.decodeIfPresent(Set<String>.self, forKey: .disabledWindowCommands) ?? []
         windowCommandAliases = try c.decodeIfPresent([String: String].self, forKey: .windowCommandAliases) ?? [:]
+        pluginsEnabled = try c.decodeIfPresent(Bool.self, forKey: .pluginsEnabled) ?? d.pluginsEnabled
         pluginHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .pluginHotKeys) ?? [:]
+        pluginsHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .pluginsHotKey) ?? d.pluginsHotKey
         snippetsEnabled = try c.decodeIfPresent(Bool.self, forKey: .snippetsEnabled) ?? d.snippetsEnabled
         snippetLayoutSettings = try c.decodeIfPresent([String: String].self, forKey: .snippetLayoutSettings) ?? [:]
         snippetHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .snippetHotKeys) ?? [:]

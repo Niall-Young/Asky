@@ -267,7 +267,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
              "clipboardHotKeyLabel", "agentHotKeyCode", "agentHotKeyModifiers", "agentHotKeyLabel", "revealInFinderHotKey",
              "copyPathHotKey", "localShortcuts", "menuSearchHotKey"]
         case .commands:
-            ["aliases", "pluginHotKeys", "applicationHotKeys", "hiddenApplicationPaths", "hiddenShortcutNames", "commandKeywords", "searchCommandHotKeys",
+            ["aliases", "pluginHotKeys", "pluginsEnabled", "pluginsHotKey", "applicationHotKeys", "hiddenApplicationPaths", "hiddenShortcutNames", "commandKeywords", "searchCommandHotKeys",
              "disabledBuiltInCommands", "disabledSearchCommands", "screenColorFormat", "colorPickerEnabled", "browserSearchEnabled",
              "systemActionsEnabled", "disabledSystemActions", "systemActionAliases", "systemActionsHotKey", "systemActionHotKeys",
              "systemActionConfirmationOverrides", "systemActionVolumeStep", "systemActionExcludedApps", "systemActionEjectScope", "systemActionsNowPlayingEnabled",
@@ -304,6 +304,7 @@ struct AskyConfigurationBackup: Codable, Equatable, Sendable {
     // In older exports the window and action flags were dormant plugin-era preferences.
     var includesBuiltInSwitches: Bool? = true
     var includesSearchFeatureSwitches: Bool? = true
+    var includesPluginFeatureSwitch: Bool? = true
     // Version 1 is the original complete backup. Older builds must reject partial files.
     var sections: Set<BackupSection>?
     var availableSections: Set<BackupSection> { sections ?? BackupSection.all }
@@ -336,6 +337,7 @@ struct AskyConfigurationBackup: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         includesSearchFeatureSwitches = try c.decodeIfPresent(Bool.self, forKey: .includesSearchFeatureSwitches)
         includesBuiltInSwitches = try c.decodeIfPresent(Bool.self, forKey: .includesBuiltInSwitches)
+        includesPluginFeatureSwitch = try c.decodeIfPresent(Bool.self, forKey: .includesPluginFeatureSwitch)
         schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
         if schemaVersion == 2 {
             let list = try c.decode([BackupSection].self, forKey: .sections)
@@ -527,9 +529,11 @@ enum ConfigurationBackupCodec {
             let encoder = JSONEncoder()
             let requiredSettings = try object(encoder.encode(BackupAppSettings(from: AppSettings()))).keys
             // Early v2 command exports omitted plugin shortcuts.
-            var requiredPrefs = Set(try object(encoder.encode(SettingsPreferences())).keys).subtracting(["pluginHotKeys"])
+            var requiredPrefs = Set(try object(encoder.encode(SettingsPreferences())).keys)
+                .subtracting(["pluginHotKeys", "pluginsHotKey"])
             if backup.includesSearchFeatureSwitches != true { requiredPrefs.subtract(["colorPickerEnabled", "browserSearchEnabled"]) }
             if backup.includesBuiltInSwitches != true { requiredPrefs.remove("snippetsEnabled") }
+            if backup.includesPluginFeatureSwitch != true { requiredPrefs.remove("pluginsEnabled") }
             for key in sections.settingsKeys.intersection(requiredSettings) where settings[key] == nil || settings[key] is NSNull {
                 throw ConfigurationBackupError.missingRequiredField("appSettings." + key)
             }
@@ -714,6 +718,12 @@ enum ConfigurationBackupCodec {
         }
         if let systemSettingsHotKey = preferences.systemSettingsHotKey {
             try validateShortString(systemSettingsHotKey.label, field: "preferences.systemSettingsHotKey.label", allowEmpty: false)
+        }
+        if let pluginsHotKey = preferences.pluginsHotKey {
+            guard pluginsHotKey.code <= 127, !pluginsHotKey.modifierFlags.isEmpty else {
+                throw ConfigurationBackupError.invalidValue("preferences.pluginsHotKey")
+            }
+            try validateShortString(pluginsHotKey.label, field: "preferences.pluginsHotKey.label", allowEmpty: false)
         }
 
         try validateCollectionCount(preferences.localShortcuts.count, field: "preferences.localShortcuts")
@@ -1195,6 +1205,9 @@ enum ConfigurationBackupService {
             targetPreferences.windowManagementEnabled = currentPreferences.windowManagementEnabled
             targetPreferences.systemActionsEnabled = currentPreferences.systemActionsEnabled
         }
+        if backup.includesPluginFeatureSwitch != true {
+            targetPreferences.pluginsEnabled = currentPreferences.pluginsEnabled
+        }
         targetPreferences.hasInitializedLoginItem = currentPreferences.hasInitializedLoginItem
 
         let targetSnippets: [Snippet]
@@ -1223,6 +1236,7 @@ enum ConfigurationBackupService {
             targetPreferences.windowManagementHotKey = targetPreferences.windowManagementHotKey ?? currentPreferences.windowManagementHotKey
             targetPreferences.systemActionsHotKey = targetPreferences.systemActionsHotKey ?? currentPreferences.systemActionsHotKey
             targetPreferences.systemSettingsHotKey = targetPreferences.systemSettingsHotKey ?? currentPreferences.systemSettingsHotKey
+            targetPreferences.pluginsHotKey = targetPreferences.pluginsHotKey ?? currentPreferences.pluginsHotKey
             targetPreferences.disabledBuiltInCommands.formUnion(currentPreferences.disabledBuiltInCommands)
             targetPreferences.disabledSearchCommands.formUnion(currentPreferences.disabledSearchCommands)
             targetPreferences.disabledWindowCommands.formUnion(currentPreferences.disabledWindowCommands)

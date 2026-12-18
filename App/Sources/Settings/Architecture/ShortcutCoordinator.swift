@@ -97,14 +97,14 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
     case shortcutAlias(UUID, String)
     case applications, files, quickLinks, shortcuts
     case calculator, conversion, currency, calculatorHistory
-    case snippets, windowManagement, systemActions
+    case snippets, windowManagement, systemActions, plugins
     case systemSettings
     case snippetCreate, snippetManage
 
     static let searches: [Self] = [.applications, .files, .quickLinks, .shortcuts]
     static let calculations: [Self] = [.calculator, .conversion, .currency, .calculatorHistory]
     static let snippetCommands: [Self] = [.snippets, .snippetCreate, .snippetManage]
-    static let featurePanels: [Self] = [.snippets, .windowManagement, .systemActions]
+    static let featurePanels: [Self] = [.snippets, .windowManagement, .systemActions, .plugins]
     static let tools = calculations + [.systemSettings] + featurePanels + [.snippetCreate, .snippetManage]
     static let standalone = (AppModel.standaloneCommands + LauncherFilter.commands.filter {
         BuiltInSearchFeature.owner(of: $0.0) != nil
@@ -161,6 +161,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .snippets, .snippetCreate, .snippetManage: .snippets
         case .windowManagement: .windowManagement
         case .systemActions: .systemActions
+        case .plugins: .plugins
         case .systemSettings: .systemSettings
         }
     }
@@ -193,6 +194,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .snippetManage: L10n.text(SnippetCommand.manage.entry.1)
         case .windowManagement: L10n.text("打开窗口分屏与场景")
         case .systemActions: L10n.text("打开系统动作")
+        case .plugins: L10n.text("搜索插件")
         case .systemSettings: L10n.text("打开系统设置面板", table: .systemSettings)
         case .applications: L10n.text("搜索应用")
         case .files: L10n.text("搜索文件")
@@ -212,6 +214,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .snippetCreate: preferences.snippetCreateHotKey
         case .windowManagement: preferences.windowManagementHotKey
         case .systemActions: preferences.systemActionsHotKey
+        case .plugins: preferences.pluginsHotKey
         case .systemSettings: preferences.systemSettingsHotKey
         case .terminal: preferences.terminalHotKey
         case .systemAction: preferences.systemActionHotKeys?[id]
@@ -229,6 +232,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .snippetCreate: preferences.snippetCreateHotKey = shortcut
         case .windowManagement: preferences.windowManagementHotKey = shortcut
         case .systemActions: preferences.systemActionsHotKey = shortcut
+        case .plugins: preferences.pluginsHotKey = shortcut
         case .systemSettings: preferences.systemSettingsHotKey = shortcut
         case .terminal: preferences.terminalHotKey = shortcut
         case .systemAction: update(&preferences.systemActionHotKeys)
@@ -332,8 +336,10 @@ struct ShortcutCoordinator {
         for item in preferences.quickActions.actions {
             if target != .quickAction(item.id), item.shortcut?.hasSameKeys(as: candidate) == true { return item.title }
         }
-        for (id, shortcut) in preferences.pluginHotKeys {
-            if target != .pluginCommand(id), shortcut.hasSameKeys(as: candidate) { return L10n.text("插件") }
+        if preferences.pluginsEnabled {
+            for (id, shortcut) in preferences.pluginHotKeys {
+                if target != .pluginCommand(id), shortcut.hasSameKeys(as: candidate) { return L10n.text("插件") }
+            }
         }
         for (id, shortcut) in preferences.snippetHotKeys {
             if target != .snippet(id), shortcut.hasSameKeys(as: candidate) { return L10n.text("文本片段") }
@@ -401,7 +407,7 @@ struct ShortcutCoordinator {
             valid($0.value) && !app.preferences.isApplicationHidden(path: $0.key)
         }
         if !result.pluginHotKeys.isEmpty {
-            let commands = Set(app.uiPlugins.flatMap(\.availableCommands).map(\.id))
+            let commands = result.pluginsEnabled ? Set(app.uiPlugins.flatMap(\.availableCommands).map(\.id)) : []
             result.pluginHotKeys = result.pluginHotKeys.filter { commands.contains($0.key) && valid($0.value) }
         }
         if !result.snippetHotKeys.isEmpty {

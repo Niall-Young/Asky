@@ -346,7 +346,8 @@ final class LauncherModel {
         pluginCatalogTask?.cancel()
         pluginCatalogTask = Task { [weak self] in
             guard let self else { return }
-            let commands = await self.app.tools.plugins.launcherCommands()
+            let loaded = await self.app.tools.plugins.launcherCommands()
+            let commands = self.app.preferences.pluginsEnabled ? loaded : []
             guard !Task.isCancelled, commands != self.pluginCommands else { return }
             self.pluginCommands = commands
             self.preparedPluginCommands = commands.map { entry in
@@ -738,6 +739,7 @@ final class LauncherModel {
         if filter == .windowManagement { searchWindowManagement(); return }
         if filter == .systemActions { searchSystemActions(); return }
         if filter == .systemSettings { searchSystemSettings(); return }
+        if filter == .plugins { searchPlugins(); return }
         let emptyInput = inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if filter == .calculatorHistory || (emptyInput && [.calculator, .conversion, .currency].contains(filter)) {
             searchCalculatorHistory()
@@ -1448,7 +1450,7 @@ final class LauncherModel {
                 }
                 return nil
             }
-        case .applications, .files, .menuItems, .systemSettings:
+        case .applications, .files, .menuItems, .systemSettings, .plugins:
             return nil
         }
     }

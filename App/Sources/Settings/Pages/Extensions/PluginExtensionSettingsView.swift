@@ -71,6 +71,7 @@ struct PluginExtensionSettingsView: View {
     private var manager: PluginManager { app.tools.plugins }
     private func label(_ key: String) -> String { NSLocalizedString(key, comment: "") }
     private func pluginLabel(_ key: String) -> String { NSLocalizedString(key, tableName: "Plugins", comment: "") }
+    private var featureEnabled: Bool { app.preferences.pluginsEnabled }
     private var isSearching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var trimmedRepository: String { repository.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var trimmedLocalDirectory: String { localDirectory.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -109,10 +110,20 @@ struct PluginExtensionSettingsView: View {
         SettingsPageScaffold(tab: .extensions,
             search: .init(query: $query, prompt: L10n.text("搜索插件或命令"),
                           identifier: "plugin-search")) {
-            // Keep the page and its loading task mounted before the first catalog arrives.
-            ZStack { catalogContent }
+            ScrollViewReader { proxy in
+                SettingsPageScrollView {
+                    if !featureEnabled {
+                        SettingsStatusBadge(title: label("已停用"), tone: .warning)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    featureSection
+                    commandSection
+                    catalogContent(proxy)
+                }
+                .environment(\.settingsScrollProxy, proxy)
                 .font(.system(size: SettingsMetrics.rowTitleSize))
                 .foregroundStyle(ThemeColor.kText)
+            }
         }
         .onChange(of: app.settingsRouter.extensionPath.isEmpty) { _, atRoot in
             if atRoot { Task { await reload() } }
@@ -154,41 +165,73 @@ struct PluginExtensionSettingsView: View {
         }
     }
 
-    @ViewBuilder private var catalogContent: some View {
+    private var featureSection: some View {
+        VStack(spacing: 0) {
+            Toggle(L10n.text("启用插件", table: .plugins), isOn: $app.preferences.pluginsEnabled)
+                .settingsHighlightTarget("plugins-enabled", router: app.settingsRouter)
+                .settingsCardRow()
+        }
+        .settingsCardSurface()
+        .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
+    }
+
+    private var commandSection: some View {
+        VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
+            Text(L10n.text("指令与快捷键"))
+                .padding(.leading, SettingsMetrics.rowHorizontalPadding)
+                .font(.system(size: SettingsMetrics.sectionHeaderSize, weight: .medium))
+                .foregroundStyle(ThemeColor.kTextSubtle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(spacing: 0) {
+                PanelShortcutRow(app: app, panel: .plugins)
+                    .settingsCardRow(compact: true)
+            }
+            .settingsCardSurface()
+            .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
+        }
+        .disabled(!featureEnabled)
+        .opacity(featureEnabled ? 1 : 0.5)
+    }
+
+    @ViewBuilder private func catalogContent(_ proxy: ScrollViewProxy) -> some View {
         let entries = entries()
         if entries.isEmpty && !isSearching {
-            if hasLoaded { emptyCatalog }
+            if hasLoaded {
+                emptyCatalog
+                    .disabled(!featureEnabled)
+                    .opacity(featureEnabled ? 1 : 0.5)
+            }
         } else {
-            ScrollViewReader { proxy in
-                SettingsPageScrollView {
-                    toolbar
-                    if entries.isEmpty {
-                        Text(pluginLabel("未找到匹配的插件"))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(SettingsMetrics.rowHorizontalPadding)
-                            .settingsCardSurface()
-                            .accessibilityIdentifier("plugin-no-results")
-                    } else {
-                        let highlight = app.settingsRouter.highlightTargetID ?? ""
-                        let target = entries.first { $0.id == highlight }
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 12)], spacing: 12) {
-                            ForEach(entries) { entry in
-                                pluginCard(entry)
-                                    .contextMenu { commandLinks(entry) }
-                            }
-                        }
-                        // A search destination can be outside the mounted grid until plugins load.
-                        .task(id: target == nil ? nil : app.settingsRouter.highlightNonce) {
-                            guard let target else { return }
-                            await Task.yield()
-                            guard !Task.isCancelled else { return }
-                            proxy.scrollTo(target.id, anchor: .center)
+            VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+                toolbar
+                if entries.isEmpty {
+                    Text(pluginLabel("未找到匹配的插件"))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(SettingsMetrics.rowHorizontalPadding)
+                        .settingsCardSurface()
+                        .accessibilityIdentifier("plugin-no-results")
+                } else {
+                    let highlight = app.settingsRouter.highlightTargetID ?? ""
+                    let target = entries.first { $0.id == highlight }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 12)], spacing: 12) {
+                        ForEach(entries) { entry in
+                            pluginCard(entry)
+                                .contextMenu { commandLinks(entry) }
                         }
                     }
-                    if !isSearching { addRow }
+                    // A search destination can be outside the mounted grid until plugins load.
+                    .task(id: target == nil ? nil : app.settingsRouter.highlightNonce) {
+                        guard let target else { return }
+                        await Task.yield()
+                        guard !Task.isCancelled else { return }
+                        proxy.scrollTo(target.id, anchor: .center)
+                    }
                 }
+                if !isSearching { addRow }
             }
+            .disabled(!featureEnabled)
+            .opacity(featureEnabled ? 1 : 0.5)
         }
     }
 
@@ -213,7 +256,8 @@ struct PluginExtensionSettingsView: View {
             }
         }
         .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 40)
     }
 
     private var toolbar: some View {
@@ -697,4 +741,15 @@ struct PluginExtensionDescriptor: SettingsExtensionDescriptor {
     let subtitleKey = "功能插件的安装、更新与配置"
     let iconAsset = "Settings-plugins"
     let isBuiltIn = false
+
+    func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
+        [SettingsSearchItem(
+            id: "plugins-enabled",
+            title: L10n.text("启用插件", table: .plugins),
+            breadcrumb: moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb),
+            iconAsset: iconAsset,
+            keywords: ["插件", "plugin", "enable", "disable", "启用", "停用"],
+            destination: .extensionModule(.plugins, highlightID: "plugins-enabled")
+        )]
+    }
 }

@@ -182,11 +182,15 @@ enum SettingsSearchIndex {
             case .systemSettings:
                 tab = .systemSettings
                 destination = .extensionModule(.systemSettings, highlightID: panel.highlightID)
+            case .plugins:
+                tab = .extensions
+                destination = .extensionModule(.plugins, highlightID: panel.highlightID)
             default:
                 tab = .calculator
                 destination = .tab(tab, highlightID: panel.highlightID)
             }
-            let group: SettingsSidebarGroup = tab == .systemSettings || tab == .systemActions ? .launcher : .features
+            let group: SettingsSidebarGroup = tab == .systemSettings || tab == .systemActions
+                ? .launcher : (tab == .extensions ? .system : .features)
             items.append(SettingsSearchItem(
                 id: panel.highlightID,
                 title: panel.localizedTitle,

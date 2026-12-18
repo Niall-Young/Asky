@@ -167,8 +167,10 @@ private enum PluginSettingsRegression {
         content.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(300))
         content.layoutSubtreeIfNeeded()
-        try require(!descendants(content).contains { $0 is SettingsMoreMenuAnchorView || $0 is NSSwitch },
+        try require(!descendants(content).contains { $0 is SettingsMoreMenuAnchorView },
                     "Fresh plugin page must have no plugin cards")
+        try require(descendants(content).compactMap { $0 as? NSSwitch }.count == 1,
+                    "Fresh plugin page must only show the master plugin switch")
         try require(chromePageAvailable(), "Disabled feature must remain configurable")
         for feature in features {
             app.preferences[keyPath: feature.enabledKey] = true
@@ -377,8 +379,10 @@ private enum PluginSettingsRegression {
             try await Task.sleep(for: .milliseconds(450))
             content.layoutSubtreeIfNeeded()
             try require(!window.isVisible && !window.isKeyWindow, "Empty catalog must stay offscreen")
-            try require(!descendants(content).contains { $0 is SettingsMoreMenuAnchorView || $0 is NSSwitch },
+            try require(!descendants(content).contains { $0 is SettingsMoreMenuAnchorView },
                         "Empty catalog must not offer installed plugin controls")
+            try require(descendants(content).compactMap { $0 as? NSSwitch }.count == 1,
+                        "Empty catalog must only show the master plugin switch")
             let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
             content.cacheDisplay(in: content.bounds, to: bitmap)
             try bitmap.representation(using: .png, properties: [:])!.write(
@@ -428,6 +432,40 @@ private enum PluginSettingsRegression {
         launcher.pluginScope = await app.tools.plugins.launcherCommands().first
         try require(launcher.pluginScope != nil && launcher.currentAICapabilityTag(includingSelection: true) == nil,
                     "A plugin command must not attach an AI tag")
+        let pluginSearchLauncher = LauncherModel(app: app, searchProviders: [])
+        pluginSearchLauncher.prepareForPresentation()
+        try require(app.isCommandAvailable("plugins") && app.commandKeyword("plugins").isEmpty,
+                    "Plugin search command must exist without a default trigger")
+        app.preferences.commandKeywords["plugins"] = "PLS"
+        pluginSearchLauncher.query = "PLS"
+        try await until { pluginSearchLauncher.results.first?.target == TargetRef(kind: "search-command", identifier: "plugins") }
+        pluginSearchLauncher.submit(.executeSelection)
+        try require(pluginSearchLauncher.filter == .plugins && pluginSearchLauncher.hasScope,
+                    "PLS must enter the plugin search page")
+        try await until { pluginSearchLauncher.results.contains {
+            $0.target.kind == "plugin-command" && $0.target.identifier == "studio/main"
+        } }
+        try require(!pluginSearchLauncher.results.contains { $0.target.identifier.hasPrefix("symbols/") },
+                    "Disabled plugins must stay out of plugin search")
+        pluginSearchLauncher.inputText = "邀请函"
+        try await until { !pluginSearchLauncher.results.isEmpty && pluginSearchLauncher.results.allSatisfy {
+            $0.target.identifier.hasPrefix("studio/")
+        } }
+        try require(pluginSearchLauncher.results.contains { $0.target.identifier == "studio/letter" },
+                    "Plugin search must match command subtitles")
+        pluginSearchLauncher.leaveCommand()
+        app.preferences.pluginsEnabled = false
+        try require(!app.isSearchCommandEnabled("plugins") && !app.isCommandAvailable("plugins"),
+                    "Disabling plugin feature must disable its search command")
+        pluginSearchLauncher.rebuildProviders()
+        pluginSearchLauncher.query = "PLS"
+        try await Task.sleep(for: .milliseconds(150))
+        try require(!pluginSearchLauncher.results.contains {
+            $0.target.kind == "search-command" && $0.target.identifier == "plugins"
+        }, "Disabled plugin feature must hide the plugin search command")
+        app.preferences.pluginsEnabled = true
+        app.preferences.commandKeywords.removeValue(forKey: "plugins")
+        pluginSearchLauncher.rebuildProviders()
         var updateTitles: [String: String] = [:]
         PluginExtensionSettingsView.onUpdateButton = { updateTitles[$0] = $1 }
         defer { PluginExtensionSettingsView.onUpdateButton = nil }
@@ -460,8 +498,8 @@ private enum PluginSettingsRegression {
                 let views = descendants(content)
                 try require(!window.isVisible && !window.isKeyWindow, "Window must remain offscreen")
                 let toggles = views.compactMap { $0 as? NSSwitch }
-                try require(toggles.count == 2 && toggles.allSatisfy { $0.controlSize == .small }
-                            && toggles.filter { $0.state == .on }.count == 1,
+                try require(toggles.count == 3 && toggles.allSatisfy { $0.controlSize == .small }
+                            && toggles.filter { $0.state == .on }.count == 2,
                             "Installed cards need small native switches reflecting plugin enablement")
                 try require(views.compactMap { $0 as? NSTextField }.contains {
                     ($0.placeholderString ?? $0.placeholderAttributedString?.string) == L10n.text("搜索插件或命令")
@@ -588,7 +626,11 @@ private enum PluginSettingsRegression {
         let buttons = controls(window)
         try require(buttons.filter { $0.title == NSLocalizedString("安装", comment: "") }.isEmpty,
                     "No bundled plugin offers")
-        guard let add = buttons.first(where: { $0.title == NSLocalizedString("添加", comment: "") }) else {
+        guard let add = buttons.first(where: {
+            $0.id == "plugin-add"
+                || $0.title == NSLocalizedString("添加", comment: "")
+                || $0.title == L10n.text("添加功能插件", table: .plugins)
+        }) else {
             throw NSError(domain: "PluginSettings", code: 4, userInfo: [NSLocalizedDescriptionKey: "Missing add plugin button"])
         }
         add.performClick()
@@ -697,7 +739,10 @@ private enum PluginSettingsRegression {
         try require(window.contentView?.subviews.contains(where: { $0 is SettingsDialogOverlay }) == false,
                     "cancel must remove the full-window blocker")
         try require(search.currentEditor() != nil, "cancel must restore the previous search focus")
-        controls(window).first { $0.id == "plugin-add" }?.performClick()
+        controls(window).first {
+            $0.id == "plugin-add" || $0.title == NSLocalizedString("添加", comment: "")
+                || $0.title == L10n.text("添加功能插件", table: .plugins)
+        }?.performClick()
         try await until { repositoryField()?.currentEditor() != nil }
         let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
                                      windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
@@ -757,8 +802,11 @@ private enum PluginSettingsRegression {
             $0.title == NSLocalizedString("安装", comment: "")
         }.isEmpty, "No installation offers in an empty catalog")
         try capture("function-catalog", in: emptyWindow)
-        try require(controls(emptyWindow).filter { $0.title == NSLocalizedString("添加", comment: "") }.count == 1,
-                    "empty catalog must retain the single add function plugin button")
+        try require(controls(emptyWindow).filter {
+            $0.id == "plugin-add"
+                || $0.title == NSLocalizedString("添加", comment: "")
+                || $0.title == L10n.text("添加功能插件", table: .plugins)
+        }.count == 1, "empty catalog must retain the single add function plugin button")
 
         // Verify Liquid Glass menus on Plugins and Shortcuts.
         store.setCodableSetting("plugins.installed", [function])

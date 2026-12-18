@@ -1020,6 +1020,8 @@ enum SettingsRegression {
                 for command in model.availableSearchCommands {
                     for customized in [false, true] {
                         let token = customized ? "custom" + command.0 : command.2
+                        // The plugin search command ships without a default trigger keyword.
+                        if !customized && token.isEmpty { continue }
                         if customized { model.preferences.commandKeywords[command.0] = token }
                         searchLauncher.query = token.uppercased()
                         try await Task.sleep(for: .milliseconds(300))

@@ -22,6 +22,8 @@ struct PluginSettingsPage: View {
             }
         }
     }
+    private var featureEnabled: Bool { app.preferences.pluginsEnabled }
+    private var rowsActive: Bool { plugin.enabled && featureEnabled }
 
     var body: some View {
         SettingsPageScaffold(
@@ -36,6 +38,7 @@ struct PluginSettingsPage: View {
                     SettingsButton(L10n.text("配置"), systemImage: "gearshape") { configuring = true }
                         .accessibilityIdentifier("plugin-configure")
                         .frame(maxWidth: .infinity, alignment: .trailing)
+                        .disabled(!featureEnabled)
                 }
             } content: {
                 Section {
@@ -43,6 +46,7 @@ struct PluginSettingsPage: View {
                         get: { plugin.enabled },
                         set: { enabled in Task { await app.tools.plugins.setEnabled(plugin.id, enabled) } }
                     ))
+                    .disabled(!featureEnabled)
                 }
                 if let list = plugin.manifest.settingsList {
                     let items = filtered.filter { $0.indexedID != nil && $0.entryName == list.command }
@@ -59,8 +63,8 @@ struct PluginSettingsPage: View {
                             }
                             SettingsListAddRow(identifier: "plugin-create-item") { openEditor(list) }
                         }
-                        .disabled(!plugin.enabled)
-                        .opacity(plugin.enabled ? 1 : 0.5)
+                        .disabled(!rowsActive)
+                        .opacity(rowsActive ? 1 : 0.5)
                     }
                 }
                 let standard = filtered.filter { $0.indexedID == nil || $0.entryName != plugin.manifest.settingsList?.command }
@@ -79,8 +83,8 @@ struct PluginSettingsPage: View {
                             }
                         }
                     }
-                    .disabled(!plugin.enabled)
-                    .opacity(plugin.enabled ? 1 : 0.5)
+                    .disabled(!rowsActive)
+                    .opacity(rowsActive ? 1 : 0.5)
                 }
             }
             .lazyCommandSections(router: app.settingsRouter, lazyRows: true)

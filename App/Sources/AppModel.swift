@@ -297,6 +297,8 @@ final class AppModel {
             return .extensionModule(.systemActions, highlightID: "command-systemActions")
         case "systemSettings":
             return .extensionModule(.systemSettings, highlightID: "command-systemSettings")
+        case "plugins":
+            return .extensionModule(.plugins, highlightID: "command-plugins")
         case "applications":
             return .commands(tab: .app, editCommandID: id)
         case "quickLinks":
@@ -312,7 +314,7 @@ final class AppModel {
     func isStandaloneSearchCommand(_ id: String) -> Bool {
         if BuiltInSearchFeature.owner(of: id) != nil { return false }
         switch id {
-        case "newChat", "clipboard", "files", "calculator", "conversion", "currency", "calculatorHistory", "snippets", "snippet-create", "snippet-manage", "windowManagement", "systemActions", "systemSettings",
+        case "newChat", "clipboard", "files", "calculator", "conversion", "currency", "calculatorHistory", "snippets", "snippet-create", "snippet-manage", "windowManagement", "systemActions", "systemSettings", "plugins",
              "applications", "quickLinks", "shortcuts":
             return false
         case "windows": return false
@@ -431,6 +433,7 @@ final class AppModel {
                 || preferences.snippetsEnabled != oldValue.snippetsEnabled
                 || preferences.windowManagementEnabled != oldValue.windowManagementEnabled
                 || preferences.systemActionsEnabled != oldValue.systemActionsEnabled
+                || preferences.pluginsEnabled != oldValue.pluginsEnabled
             if featuresChanged {
                 let disabled = preferences.disabledFeatureSources
                 disabledFeatureSources.withLock { $0 = disabled }
@@ -471,6 +474,7 @@ final class AppModel {
                 || preferences.windowRooms != oldValue.windowRooms
                 || preferences.quickActions != oldValue.quickActions
                 || preferences.pluginHotKeys != oldValue.pluginHotKeys
+                || preferences.pluginsHotKey != oldValue.pluginsHotKey
                 || preferences.snippetHotKeys != oldValue.snippetHotKeys
                 || preferences.applicationHotKeys != oldValue.applicationHotKeys
                 || preferences.hiddenApplicationPaths != oldValue.hiddenApplicationPaths
@@ -902,6 +906,7 @@ final class AppModel {
         case "windowManagement": preferences.windowManagementEnabled
         case "systemActions": preferences.systemActionsEnabled
         case "systemSettings": preferences.systemSettingsEnabled
+        case "plugins": preferences.pluginsEnabled
         default: true
         }
     }

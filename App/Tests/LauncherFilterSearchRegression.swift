@@ -153,7 +153,8 @@ private enum LauncherFilterSearchRegression {
         try await settle(model)
         try require(model.results.filter { $0.source == .file }.count == 8 && model.inputText == "report",
                     "returning to All must restore compact results and preserve query")
-        for (id, name, trigger) in LauncherFilter.commands where id != "windows" && app.isCommandAvailable(id) {
+        for (id, name, trigger) in LauncherFilter.commands
+            where id != "windows" && !trigger.isEmpty && app.isCommandAvailable(id) {
             let category = LauncherFilter(commandID: id)!
             model.setFilter(.all, query: "")
             model.inputText = trigger.uppercased()

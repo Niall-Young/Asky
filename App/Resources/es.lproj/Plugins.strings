@@ -33,3 +33,5 @@
 "「%@」已关闭" = "«%@» está desactivado";
 "打开数据来源" = "Abrir fuentes de datos";
 "启用浏览器搜索" = "Activar búsqueda en navegadores";
+"启用插件" = "Activar plugins";
+"暂无已启用的插件" = "No hay plugins activados";

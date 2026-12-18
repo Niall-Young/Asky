@@ -33,3 +33,5 @@
 "「%@」已关闭" = "“%@” is off";
 "打开数据来源" = "Open Data Sources";
 "启用浏览器搜索" = "Enable Browser Search";
+"启用插件" = "Enable Plugins";
+"暂无已启用的插件" = "No enabled plugins";

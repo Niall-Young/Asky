@@ -124,6 +124,7 @@ struct LauncherFunctionIcon: View {
             case "windowManagement": .windowManagement
             case "systemActions": .systemActions
             case "systemSettings": .systemSettings
+            case "plugins": .plugin
             case "files": .files
             case "applications": .applications
             case "shortcuts": .shortcuts

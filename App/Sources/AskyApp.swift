@@ -232,10 +232,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if (launcherModel.filter == .colorHistory && !model.preferences.colorPickerEnabled)
                 || (launcherModel.filter == .snippets && !model.preferences.snippetsEnabled)
                 || (launcherModel.filter == .windowManagement && !model.preferences.windowManagementEnabled)
-                || (launcherModel.filter == .systemActions && !model.preferences.systemActionsEnabled) {
+                || (launcherModel.filter == .systemActions && !model.preferences.systemActionsEnabled)
+                || (launcherModel.filter == .plugins && !model.preferences.pluginsEnabled) {
                 launcherModel.setFilter(.all, query: "")
             } else if launcher.isVisible, launcherModel.pluginUI == nil {
                 launcherModel.update()
+            }
+            if !model.preferences.pluginsEnabled {
+                launcherModel.pluginTask?.cancel()
+                launcherModel.pluginRunID = nil
+                launcherModel.pluginScope = nil
+                launcherModel.pluginText = ""
             }
         }
         model.onOpenLauncherForm = { [weak self] form in
@@ -469,6 +476,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             launcherModel.runQuickAction(id: id, target: target)
         case .pluginCommand(let id):
             guard launcherModel.activeForm == nil, !launcherModel.isConfirmingPluginCommand,
+                  model.preferences.pluginsEnabled,
                   let entry = model.uiPlugins.lazy.flatMap(\.availableCommands).first(where: { $0.id == id }) else { return }
             if entry.command.mode != .noView {
                 launcher.showCommand()
@@ -486,8 +494,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func syncPluginBackground() {
-        pluginBackground.sync(model: launcherModel, plugins: model.uiPlugins) { [weak self] entry in
-            guard let self, self.launcherModel.activeForm == nil, !self.launcherModel.isConfirmingPluginCommand else { return }
+        let plugins = model.preferences.pluginsEnabled ? model.uiPlugins : []
+        pluginBackground.sync(model: launcherModel, plugins: plugins) { [weak self] entry in
+            guard let self, self.model.preferences.pluginsEnabled,
+                  self.launcherModel.activeForm == nil, !self.launcherModel.isConfirmingPluginCommand else { return }
             self.launcher.showCommand()
             self.launcherModel.setFilter(.all, query: "")
             self.launcherModel.enterPlugin(entry, text: "")

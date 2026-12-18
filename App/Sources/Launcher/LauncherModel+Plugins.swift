@@ -1,9 +1,11 @@
 import Contracts
 import Foundation
+import Search
 import ToolService
 
 struct PluginsLauncherDomain: LauncherDomainHandler {
     func execute(_ result: SearchResult, action: ResultAction, in model: LauncherModel) -> Bool {
+        guard model.app.preferences.pluginsEnabled else { return false }
         if result.target.kind == "plugin-page" {
             model.pluginUI?.invoke(0)
             return true
@@ -21,7 +23,8 @@ struct PluginsLauncherDomain: LauncherDomainHandler {
         if result.target.kind == "plugin-result" {
             guard let scope = model.pluginScope else { return true }
             Task { [weak model] in
-                guard let model, await model.app.tools.plugins.launcherCommands().contains(scope), model.pluginScope == scope else { return }
+                guard let model, model.app.preferences.pluginsEnabled,
+                      await model.app.tools.plugins.launcherCommands().contains(scope), model.pluginScope == scope else { return }
                 switch action {
                 case .copy(let text):
                     if ToolService.copyPluginText(text) {
@@ -48,6 +51,39 @@ struct PluginsLauncherDomain: LauncherDomainHandler {
 }
 
 extension LauncherModel {
+    func searchPlugins() {
+        batches = []
+        isSearching = false
+        remainingSearchProviders = 0
+        guard app.preferences.pluginsEnabled else {
+            setFilter(.all, query: "")
+            return
+        }
+        let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            direct = pluginCommands.prefix(LauncherFilter.categoryLimit).map {
+                pluginEntry($0, kind: "plugin-command")
+            }
+        } else {
+            let normalized = FuzzyMatch.normalize(trimmed)
+            let pinyin = PinyinMatcher.normalizeQuery(trimmed)
+            let ranked = pluginCommands.compactMap { entry -> (entry: PluginLauncherCommand, score: Double)? in
+                let text = [entry.command.title, entry.command.subtitle ?? "", entry.command.keyword ?? "", entry.pluginName]
+                    .joined(separator: " ")
+                let candidate = FuzzyMatch.PreparedCandidate(text)
+                guard let score = FuzzyMatch.score(normalizedQuery: normalized, pinyinQuery: pinyin, in: candidate) else { return nil }
+                return (entry, score)
+            }.sorted { lhs, rhs in
+                if lhs.score != rhs.score { return lhs.score > rhs.score }
+                return lhs.entry.command.title.localizedStandardCompare(rhs.entry.command.title) == .orderedAscending
+            }
+            direct = ranked.prefix(LauncherFilter.categoryLimit).map {
+                pluginEntry($0.entry, kind: "plugin-command")
+            }
+        }
+        publish()
+    }
+
     func pluginIcon(_ entry: PluginLauncherCommand) -> LauncherFunctionIcon.Kind {
         .pluginCommand(entry.command, logo: app.pluginLogo(entry.pluginID))
     }
@@ -93,6 +129,7 @@ extension LauncherModel {
     }
 
     func enterPlugin(_ entry: PluginLauncherCommand, text: String) {
+        guard app.preferences.pluginsEnabled else { return }
         if entry.command.mode == .noView {
             guard headlessPlugin == nil else { return }
             let session = PluginUISession(entry, model: self)
@@ -117,6 +154,12 @@ extension LauncherModel {
         batches = []
         remainingSearchProviders = 0
         isSearching = false
+        guard app.preferences.pluginsEnabled else {
+            pluginScope = nil
+            pluginText = ""
+            setFilter(.all, query: "")
+            return
+        }
         if [.view,.menuBar].contains(entry.command.mode) {
             if pluginUI == nil {
                 direct = []
@@ -133,7 +176,7 @@ extension LauncherModel {
     }
 
     func runPlugin(_ entry: PluginLauncherCommand, debounce: Bool = false) {
-        guard pluginRunID == nil else { return }
+        guard app.preferences.pluginsEnabled, pluginRunID == nil else { return }
         let text = pluginText
         let runID = UUID()
         let revision = inputRevision

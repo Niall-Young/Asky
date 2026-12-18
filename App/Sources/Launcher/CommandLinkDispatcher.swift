@@ -180,7 +180,8 @@ struct CommandLinkDispatcher {
                 else { model.openQuicklink(item, query: text) }
             }
         case .plugin:
-            guard let entry = await app.tools.plugins.launcherCommands().first(where: { $0.id == id }),
+            guard app.preferences.pluginsEnabled,
+                  let entry = await app.tools.plugins.launcherCommands().first(where: { $0.id == id }),
                   [.view,.menuBar].contains(entry.command.mode) || entry.command.queryArgument != nil || text.isEmpty,
                   let plugin = await app.tools.plugins.installed().first(where: { $0.id == entry.pluginID && $0.enabled })
             else { return nil }

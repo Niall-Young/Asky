@@ -30,6 +30,8 @@ extension LauncherModel {
             return hasQuery ? L10n.text("未找到匹配的系统动作", table: .systemActions) : L10n.text("暂无启用的系统动作")
         case .systemSettings:
             return hasQuery ? L10n.text("未找到匹配的系统设置项", table: .systemSettings) : L10n.text("暂无启用的系统设置项", table: .systemSettings)
+        case .plugins:
+            return hasQuery ? L10n.text("未找到匹配的插件", table: .plugins) : L10n.text("暂无已启用的插件", table: .plugins)
         case .files:
             if !hasQuery && fileType == .all { return L10n.text("暂无最近项目", table: .launcher) }
         case .applications:
