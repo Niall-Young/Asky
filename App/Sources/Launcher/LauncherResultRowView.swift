@@ -327,7 +327,8 @@ struct ResultRow: View {
     }
 
     private func browserText(detail: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        let isTab = result.source == .chromeTab
+        return HStack(alignment: .firstTextBaseline, spacing: isTab ? 24 : 12) {
             Text(result.title)
                 .font(.system(size: 14))
                 .foregroundStyle(ThemeColor.kText)
@@ -335,7 +336,7 @@ struct ResultRow: View {
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if !detail.isEmpty, result.title != detail {
-                CappedWidthLayout(maxWidth: 300) {
+                CappedWidthLayout(maxWidth: isTab ? 140 : 300) {
                     Text(detail)
                         .font(.system(size: 12))
                         .foregroundStyle(ThemeColor.kTextSubtle)
