@@ -109,41 +109,10 @@ struct PluginExtensionSettingsView: View {
         SettingsPageScaffold(tab: .extensions,
             search: .init(query: $query, prompt: L10n.text("搜索插件或命令"),
                           identifier: "plugin-search")) {
-            ScrollViewReader { proxy in
-                SettingsPageScrollView {
-                    toolbar
-                    let entries = entries()
-                    if entries.isEmpty && isSearching {
-                        Text(pluginLabel("未找到匹配的插件"))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(SettingsMetrics.rowHorizontalPadding)
-                            .settingsCardSurface()
-                            .accessibilityIdentifier("plugin-no-results")
-                    } else if entries.isEmpty {
-                        if hasLoaded { emptyCatalog }
-                    } else {
-                        let highlight = app.settingsRouter.highlightTargetID ?? ""
-                        let target = entries.first { $0.id == highlight }
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 12)], spacing: 12) {
-                            ForEach(entries) { entry in
-                                pluginCard(entry)
-                                    .contextMenu { commandLinks(entry) }
-                            }
-                        }
-                        // A search destination can be outside the mounted grid until plugins load.
-                        .task(id: target == nil ? nil : app.settingsRouter.highlightNonce) {
-                            guard let target else { return }
-                            await Task.yield()
-                            guard !Task.isCancelled else { return }
-                            proxy.scrollTo(target.id, anchor: .center)
-                        }
-                    }
-                    if !isSearching && !entries.isEmpty { addRow }
-                }
+            // Keep the page and its loading task mounted before the first catalog arrives.
+            ZStack { catalogContent }
                 .font(.system(size: SettingsMetrics.rowTitleSize))
                 .foregroundStyle(ThemeColor.kText)
-            }
         }
         .onChange(of: app.settingsRouter.extensionPath.isEmpty) { _, atRoot in
             if atRoot { Task { await reload() } }
@@ -184,6 +153,45 @@ struct PluginExtensionSettingsView: View {
             }
         }
     }
+
+    @ViewBuilder private var catalogContent: some View {
+        let entries = entries()
+        if entries.isEmpty && !isSearching {
+            if hasLoaded { emptyCatalog }
+        } else {
+            ScrollViewReader { proxy in
+                SettingsPageScrollView {
+                    toolbar
+                    if entries.isEmpty {
+                        Text(pluginLabel("未找到匹配的插件"))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(SettingsMetrics.rowHorizontalPadding)
+                            .settingsCardSurface()
+                            .accessibilityIdentifier("plugin-no-results")
+                    } else {
+                        let highlight = app.settingsRouter.highlightTargetID ?? ""
+                        let target = entries.first { $0.id == highlight }
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 12)], spacing: 12) {
+                            ForEach(entries) { entry in
+                                pluginCard(entry)
+                                    .contextMenu { commandLinks(entry) }
+                            }
+                        }
+                        // A search destination can be outside the mounted grid until plugins load.
+                        .task(id: target == nil ? nil : app.settingsRouter.highlightNonce) {
+                            guard let target else { return }
+                            await Task.yield()
+                            guard !Task.isCancelled else { return }
+                            proxy.scrollTo(target.id, anchor: .center)
+                        }
+                    }
+                    if !isSearching { addRow }
+                }
+            }
+        }
+    }
+
     private var emptyCatalog: some View {
         VStack(spacing: 16) {
             LauncherIllustration(symbol: .plugin)
@@ -205,8 +213,7 @@ struct PluginExtensionSettingsView: View {
             }
         }
         .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var toolbar: some View {
