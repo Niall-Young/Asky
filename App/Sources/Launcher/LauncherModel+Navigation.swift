@@ -705,7 +705,7 @@ extension LauncherModel {
         chromeSwitchTask = Task {
             guard app.isSearchCommandEnabled("tabs"), isCurrentAction(revision) else { return }
             do {
-                try await LauncherChromeBridge(browsers: app.browserSearch.enabled).activate(target, expectedURL: expected)
+                try await LauncherChromeBridge(browsers: app.browserSearch.tabSources).activate(target, expectedURL: expected)
                 guard isCurrentAction(revision) else { return }
                 onHide()
             } catch {

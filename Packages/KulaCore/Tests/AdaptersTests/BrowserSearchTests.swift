@@ -1,10 +1,61 @@
 import Foundation
 import Testing
 import Contracts
-import ToolService
-import Adapters
+@testable import ToolService
+@testable import Adapters
 
 struct BrowserSearchTests {
+    @Test func safariAutomationRequiresSeparateConsentAfterUpgrade() throws {
+        var settings = BrowserSearchSettings()
+        #expect(!settings.safariTabsEnabled)
+        settings.enabled = [.safari, .dia]
+        settings.folders[.safari] = Data("bookmark".utf8)
+        let data = try JSONEncoder().encode(settings)
+        var legacy = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        legacy.removeValue(forKey: "safariTabsEnabled")
+        var migrated = try JSONDecoder().decode(BrowserSearchSettings.self, from: JSONSerialization.data(withJSONObject: legacy))
+        #expect(migrated == settings)
+        #expect(migrated.tabSources == [.dia])
+        migrated.safariTabsEnabled = true
+        #expect(migrated.tabSources == [.safari, .dia])
+        #expect(try JSONDecoder().decode(BrowserSearchSettings.self, from: JSONEncoder().encode(migrated)) == migrated)
+        migrated.enabled.remove(.safari)
+        #expect(migrated.tabSources == [.dia])
+    }
+
+    @Test func safariTabsKeepWindowAndOriginalIndexAndStayOutOfLinks() throws {
+        let url = "https://example.org/page"
+        let tabs = try SafariTabs.tabs(windowID: 9, count: 5, titles: ["A", "B", "C", "A", ""],
+            urls: [url, "file:///private", "javascript:void(0)", url, "http://example.org"]) { _ in
+            Issue.record("Aligned batches should not read individual tabs")
+            return ("", "")
+        }
+        #expect(tabs.map { $0.ref.identifier } == ["safari:9:1", "safari:9:4", "safari:9:5"])
+        let target = try #require(BrowserTabTarget(tabs[1].ref.identifier))
+        #expect(SafariTabs.matches(target, expectedURL: url, windowID: 9, index: 4, url: url))
+        #expect(!SafariTabs.matches(target, expectedURL: url, windowID: 8, index: 4, url: url))
+        #expect(!SafariTabs.matches(target, expectedURL: url, windowID: 9, index: 1, url: url))
+        #expect(!SafariTabs.matches(target, expectedURL: url, windowID: 9, index: 4, url: url + "/changed"))
+        let provider = ChromeTabsProvider()
+        var ordinary = tabs[0]
+        ordinary.browser = .chrome
+        ordinary.url = "https://public.example"
+        provider.cache.tabs = tabs + [ordinary]
+        #expect(provider.cachedURLs.map(\.absoluteString) == [ordinary.url])
+        provider.invalidate()
+        #expect(provider.cache.tabs.isEmpty)
+    }
+
+    @Test func incompleteSafariBatchesCannotMisalignTitlesAndURLs() throws {
+        let tabs = try SafariTabs.tabs(windowID: 8, count: 2, titles: ["Second"],
+                                       urls: ["", "https://second.example"]) { offset in
+            offset == 0 ? ("Start", "") : ("Second", "https://second.example")
+        }
+        #expect(tabs.count == 1)
+        #expect(tabs.first?.title == "Second")
+        #expect(tabs.first?.ref.identifier == "safari:8:2")
+    }
+
     @Test func bookmarkFoldersAreIndependentAndResultsKeepBrowserIdentity() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

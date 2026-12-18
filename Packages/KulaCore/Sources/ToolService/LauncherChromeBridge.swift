@@ -1,7 +1,7 @@
 import AppKit
 import Contracts
 
-/// Launcher tab search uses normal Chromium windows or a browser extension with explicit private-tab filtering.
+/// Safari automation may include private tabs. Only pass explicitly opted-in tab sources.
 public struct LauncherChromeBridge: Sendable {
     public static let bundleID = "com.google.Chrome"
     let browsers: Set<SearchBrowser>
@@ -34,7 +34,8 @@ public struct LauncherChromeBridge: Sendable {
                 group.addTask {
                     switch browser {
                     case .chrome, .ego: return (try? await chromiumTabs(browser)) ?? []
-                    case .dia, .safari: return (try? await BrowserExtension.request(browser)) ?? []
+                    case .dia: return (try? await BrowserExtension.requestDia()) ?? []
+                    case .safari: return (try? await SafariTabs.shared.list()) ?? []
                     }
                 }
             }
@@ -78,8 +79,10 @@ public struct LauncherChromeBridge: Sendable {
         switch target.browser {
         case .chrome, .ego:
             _ = try await activateChromium(target.browser, windowID: target.windowID, tabID: target.tabID, expectedURL: expectedURL)
-        case .safari, .dia:
-            let items = try await BrowserExtension.request(target.browser, target: target, url: expectedURL)
+        case .safari:
+            try await SafariTabs.shared.activate(target, expectedURL: expectedURL)
+        case .dia:
+            let items = try await BrowserExtension.requestDia(target: target, url: expectedURL)
             guard items.contains(where: { $0.windowID == target.windowID && $0.tabID == target.tabID && $0.url == expectedURL })
             else { throw ToolError(.targetNotFound, CoreLocalization.text("找不到该标签页")) }
         }

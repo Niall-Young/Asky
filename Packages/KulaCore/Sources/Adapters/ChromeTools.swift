@@ -87,8 +87,10 @@ public final class ChromeTabsProvider: SearchProvider, @unchecked Sendable {
         }.sorted { $0.score > $1.score }.prefix(limit).map { $0 }
     }
 
-    /// URLs from the last tab snapshot; never queries Chrome.
-    public var cachedURLs: [URL] { cache.lock.withLock { cache.tabs.compactMap { URL(string: $0.url) } } }
+    /// Link suggestions must not inherit possibly private Safari URLs.
+    public var cachedURLs: [URL] {
+        cache.lock.withLock { cache.tabs.compactMap { $0.browser == .safari ? nil : URL(string: $0.url) } }
+    }
 
     public func invalidate() {
         cache.lock.withLock {
@@ -131,7 +133,7 @@ public struct ChromeListTabsTool: ToolAdapter {
         let q = try Args.string(a["query"], "query", required: false)?.lowercased()
         let limit = Args.int(a["limit"], default: 50, max: 200)
         let tabs = try await bridge.tabs()
-            .filter { q == nil || $0.title.lowercased().contains(q!) || $0.url.lowercased().contains(q!) }
+            .filter { $0.browser == .chrome && (q == nil || $0.title.lowercased().contains(q!) || $0.url.lowercased().contains(q!)) }
             .prefix(limit)
         return AdapterOutput(output: .array(tabs.map { ["windowID": .string($0.windowID), "tabID": .string($0.tabID),
                                                          "title": .string($0.title), "url": .string($0.url)] }),
@@ -153,7 +155,7 @@ public struct ChromeActivateTabTool: ToolAdapter {
 
     public func preview(_ a: JSONValue) async throws -> ConfirmationPreview {
         let w = try Args.requiredString(a, "windowID"), t = try Args.requiredString(a, "tabID")
-        guard let tab = try await bridge.tabs().first(where: { $0.windowID == w && $0.tabID == t }) else {
+        guard let tab = try await bridge.tabs().first(where: { $0.browser == .chrome && $0.windowID == w && $0.tabID == t }) else {
             throw ToolError(.targetNotFound, CoreLocalization.text("该标签页已关闭或不可访问"))
         }
         return ConfirmationPreview(target: "Chrome 标签页", changes: ["切换到「\(tab.title)」", tab.url])

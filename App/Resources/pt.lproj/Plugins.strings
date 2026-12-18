@@ -25,10 +25,10 @@
 "允许读取书签…" = "Permitir leitura";
 "更改文件夹…" = "Alterar pasta";
 "首次搜索时授权" = "Autorizar ao buscar";
-"前往 Safari 启用…" = "Ativar no Safari";
-"打开扩展设置…" = "Ajustes da extensão";
+"开启 Safari 标签页搜索？" = "Ativar a busca nas abas do Safari?";
+"Safari 可能会将无痕浏览中的标签页一并提供给 Asky。标签页信息仅用于本机搜索，不会保存到历史记录或提供给 AI" = "O Safari pode incluir abas de navegação privada. O Asky usa os dados das abas apenas para buscas locais, sem salvá-los no histórico nem compartilhá-los com a IA.";
 "显示扩展文件夹…" = "Mostrar pasta";
-"在 Safari 扩展设置中启用 Asky Browser Search" = "Ative Asky Browser Search nos ajustes de extensões do Safari";
+"请先打开 Safari，再授权" = "Abra o Safari antes de permitir o acesso";
 "在 Dia 扩展管理页打开开发者模式，加载此文件夹" = "Ative o modo de desenvolvedor na página de extensões do Dia e carregue esta pasta";
 "「%@」已关闭" = "“%@” está desativado";
 "打开数据来源" = "Abrir fontes de dados";

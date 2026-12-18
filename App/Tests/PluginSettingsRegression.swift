@@ -221,6 +221,20 @@ private enum PluginSettingsRegression {
         try require(app.commandKeyword("colorPicker") == "pick", "Existing trigger was reset")
         let reopened = try AppModel(root: root)
         try require(reopened.browserSearch.enabled == Set(SearchBrowser.allCases), "Persistence")
+        app.browserSearch.enabled = [.safari]
+        try require(launcher.canSearchBookmarks && !launcher.canSearchTabs, "Safari needs separate tab consent")
+        let safari = SearchResult(source: .chromeTab, target: TargetRef(kind: "chromeTab", identifier: "safari:4:2"),
+                                  title: "Private", subtitle: "https://private.example", actions: [.switchTo])
+        try require(!launcher.isPermitted(safari), "Safari results visible before consent")
+        app.browserSearch.safariTabsEnabled = true
+        try require(launcher.isPermitted(safari), "Opted-in Safari search unavailable")
+        launcher.results = [safari]
+        launcher.selection = 0
+        launcher.publishedRevision = launcher.inputRevision
+        try require(launcher.selectedActionResult == safari, "Safari fixture selection")
+        try require(launcher.currentAICapabilityTag(includingSelection: true) == nil, "Safari leaked into AI")
+        app.browserSearch.safariTabsEnabled = false
+        try require(launcher.results.isEmpty && !launcher.isPermitted(safari), "Revoked Safari selection retained")
         app.browserSearch.enabled = []
         try require(!launcher.canSearchBookmarks && !launcher.canSearchTabs, "No browser selected")
         app.browserSearch.enabled = [.dia]

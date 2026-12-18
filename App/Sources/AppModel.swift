@@ -890,6 +890,7 @@ final class AppModel {
 
     func isSearchCommandEnabled(_ id: String) -> Bool {
         guard !preferences.disabledSearchCommands.contains(id) else { return false }
+        if id == "tabs" { return chromeEnabled && !browserSearch.tabSources.isEmpty }
         if BuiltInSearchFeature.owner(of: id) == .browserSearch { return chromeEnabled && !browserSearch.enabled.isEmpty }
         return isCommandAvailable(id)
     }

@@ -20,6 +20,10 @@ if [[ "${1:-}" == "--verify" ]]; then
 fi
 
 if [[ "${1:-}" == "--build" || ! -d "$APP" ]]; then
+    # A pre-migration project still builds and signs the retired Safari target.
+    if [[ ! -f "$ROOT/Asky.xcodeproj/project.pbxproj" || "$ROOT/project.yml" -nt "$ROOT/Asky.xcodeproj/project.pbxproj" ]]; then
+        (cd "$ROOT" && xcodegen generate)
+    fi
     DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}" xcodebuild \
         -project "$ROOT/Asky.xcodeproj" \
         -scheme Asky \

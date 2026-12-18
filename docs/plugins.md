@@ -54,18 +54,20 @@ Asky 的官方功能随应用提供。需要其他启动器命令或界面时，
 
 ### 浏览器搜索
 
-启用「浏览器搜索」和「数据来源 › Chrome 标签与书签」后，在「设置 › 功能 › 浏览器搜索」选择浏览器。默认只选中 Chrome。主搜索匹配普通窗口中的标签页，`st` 加空格可单独搜索标签页，`bm` 加空格可搜索书签。结果显示来源浏览器，回车在原浏览器打开书签或切换标签页。
+启用「浏览器搜索」和「数据来源 › Chrome 标签与书签」后，在「设置 › 功能 › 浏览器搜索」选择浏览器。默认只选中 Chrome。主搜索匹配已启用的浏览器标签页，`st` 加空格可单独搜索标签页，`bm` 加空格可搜索书签。结果显示来源浏览器，回车在原浏览器打开书签或切换标签页。
 
 开启浏览器右侧的开关，点击图标或名称展开设置。点「允许读取书签」选择对应目录。已授权后，可点「更改文件夹」重新选择。授权与浏览器选择仅保存在本机。书签和标签页可分别使用。
 
 | 浏览器 | 书签目录 | 标签页 |
 | --- | --- | --- |
 | Chrome | `~/Library/Application Support/Google/Chrome` | 首次使用时允许 macOS 自动化 |
-| Safari | `~/Library/Safari` 中的 `Bookmarks.plist` | 扩展随 Asky 安装。点「标签页搜索」打开 Safari 的「设置 › 扩展」，勾选「Asky Browser Search」 |
+| Safari | `~/Library/Safari` 中的 `Bookmarks.plist` | 打开 Safari，开启「标签页搜索」，确认无痕浏览提示并允许 macOS 自动化 |
 | Dia | `~/Library/Application Support/Dia/User Data` | 点「显示扩展文件夹」注册本机通信程序。在 Dia 的扩展管理页打开开发者模式，选择加载已解压的扩展，选取访达中显示的 `DiaExtension` 文件夹 |
 | ego(lite) | `~/Library/Application Support/Citro Labs/ego lite` | 首次使用时允许 macOS 自动化 |
 
-Safari 和 Dia 扩展仅返回普通网页标签页，排除隐私窗口。扩展通过本机通信响应查询和切换请求。AI 和 MCP 的浏览器工具仍限 Chrome。
+Safari 标签页搜索默认关闭，升级后也需要单独开启。Safari 的自动化接口可能返回无痕窗口中的网页。Asky 仅在本机搜索时临时使用这些标签的标题和网址，不用于链接补全，不写入历史记录，也不提供给 AI 或 MCP。若之前拒绝了自动化权限，点「重新授权」，在系统设置中允许 Asky 控制 Safari。书签授权独立保留。
+
+Chrome、Dia 和 ego(lite) 仍排除无痕窗口。Dia 扩展通过本机通信响应查询和切换请求。AI 和 MCP 的浏览器工具仍限 Chrome。
 
 点击「显示扩展文件夹」时，Asky 会在 Dia 的 `NativeMessagingHosts` 目录中写入 `app.asky.browser_search.json`。部分 Dia 环境会从 Chrome 的同名目录查找通信程序。如果该目录已存在且可写，Asky 也会在那里更新这份注册文件。移动 Asky 后请重新点击「显示扩展文件夹」以更新程序路径。
 

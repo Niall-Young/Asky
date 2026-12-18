@@ -110,7 +110,8 @@ private struct BrowserSearchRow: View {
     let browser: SearchBrowser
     @Binding var expandedBrowser: SearchBrowser?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var safariEnabled: Bool?
+    @State private var safariPermission: PermissionState?
+    @State private var requestingSafari = false
 
     private var disclosureAnimation: Animation? {
         reduceMotion ? nil : .easeInOut(duration: 0.16)
@@ -178,14 +179,6 @@ private struct BrowserSearchRow: View {
         .clipped()
     }
 
-    private var safariAction: String {
-        switch safariEnabled {
-        case true: L10n.text("已启用")
-        case false: L10n.text("前往 Safari 启用…", table: .plugins)
-        case nil: L10n.text("打开扩展设置…", table: .plugins)
-        }
-    }
-
     @ViewBuilder private var tabAccess: some View {
         let title = L10n.text("标签页搜索", table: .plugins)
         switch browser {
@@ -196,24 +189,64 @@ private struct BrowserSearchRow: View {
             }
             .frame(minHeight: 29)
         case .safari:
-            SettingsNavigationRow(title, value: safariAction, action: configureExtension)
-                .help(L10n.text("在 Safari 扩展设置中启用 Asky Browser Search", table: .plugins))
-                .task {
-                    safariEnabled = await BrowserExtension.safariEnabled()
-                    for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
-                        safariEnabled = await BrowserExtension.safariEnabled()
+            LabeledContent(title) {
+                if app.browserSearch.safariTabsEnabled, let permission = safariPermission, permission != .authorized {
+                    SettingsButton(L10n.text(permission == .denied ? "重新授权" : "去授权")) {
+                        Task { await authorizeSafari() }
                     }
                 }
+                Toggle(title, isOn: Binding(
+                    get: { app.browserSearch.safariTabsEnabled },
+                    set: { enabled in
+                        if enabled { Task { await confirmSafariTabs() } }
+                        else { app.browserSearch.safariTabsEnabled = false }
+                    }
+                ))
+                .toggleStyle(.settingsSwitch(showsLabel: false))
+                .accessibilityIdentifier("browser-tabs-safari")
+            }
+            .frame(minHeight: 29)
+            .disabled(requestingSafari)
+            .task {
+                safariPermission = await SafariTabs.shared.permission()
+                for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
+                    safariPermission = await SafariTabs.shared.permission()
+                }
+            }
         case .dia:
-            SettingsNavigationRow(title, value: L10n.text("显示扩展文件夹…", table: .plugins), action: configureExtension)
-                .help(L10n.text("在 Dia 扩展管理页打开开发者模式，加载此文件夹", table: .plugins))
+            SettingsNavigationRow(title, value: L10n.text("显示扩展文件夹…", table: .plugins)) {
+                do { try BrowserExtension.configureDia() }
+                catch { app.settingsToast.showError(L10n.text("操作未完成", table: .plugins)) }
+            }
+            .help(L10n.text("在 Dia 扩展管理页打开开发者模式，加载此文件夹", table: .plugins))
         }
     }
 
-    private func configureExtension() {
-        Task {
-            do { try await BrowserExtension.configure(browser) }
-            catch { app.settingsToast.showError(L10n.text("操作未完成", table: .plugins)) }
+    private func confirmSafariTabs() async {
+        guard !requestingSafari else { return }
+        requestingSafari = true
+        defer { requestingSafari = false }
+        let alert = AppDialog.make()
+        alert.messageText = L10n.text("开启 Safari 标签页搜索？", table: .plugins)
+        alert.informativeText = L10n.text("Safari 可能会将无痕浏览中的标签页一并提供给 Asky。标签页信息仅用于本机搜索，不会保存到历史记录或提供给 AI", table: .plugins)
+        alert.addButton(withTitle: L10n.text("开启", table: .launcher))
+        alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
+        guard await AppDialog.present(alert) == .alertFirstButtonReturn, selected, app.chromeEnabled else { return }
+        app.browserSearch.safariTabsEnabled = true
+        if safariPermission != .denied { await authorizeSafari() }
+    }
+
+    private func authorizeSafari() async {
+        guard SearchBrowser.safari.isRunning else {
+            safariPermission = .notDetermined
+            app.settingsToast.showError(L10n.text("请先打开 Safari，再授权", table: .plugins))
+            return
         }
+        if safariPermission == .denied {
+            do { try SystemPermissions.openSettings(.automation) }
+            catch { app.settingsToast.showError(L10n.text("操作未完成", table: .plugins)) }
+            return
+        }
+        safariPermission = await SafariTabs.shared.permission(request: true)
     }
 }

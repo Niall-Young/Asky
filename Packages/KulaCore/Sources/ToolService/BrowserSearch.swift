@@ -50,6 +50,10 @@ public enum SearchBrowser: String, CaseIterable, Codable, Sendable {
     }
 }
 
+public extension SearchResult {
+    var isSafariTab: Bool { source == .chromeTab && SearchBrowser.source(for: self) == .safari }
+}
+
 public struct BrowserTabTarget: Sendable, Equatable {
     public let browser: SearchBrowser
     public let windowID: String
@@ -70,7 +74,23 @@ public struct BrowserSearchSettings: Codable, Equatable, Sendable {
     public static let key = "launcher.browserSearch"
     public var enabled: Set<SearchBrowser> = [.chrome]
     public var folders: [SearchBrowser: Data] = [:]
+    public var safariTabsEnabled = false
+
+    public var tabSources: Set<SearchBrowser> {
+        safariTabsEnabled ? enabled : enabled.subtracting([.safari])
+    }
+
     public init() {}
+
+    private enum CodingKeys: CodingKey { case enabled, folders, safariTabsEnabled }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try values.decode(Set<SearchBrowser>.self, forKey: .enabled)
+        folders = try values.decode([SearchBrowser: Data].self, forKey: .folders)
+        // Earlier versions only opted in to the extension's non-private tabs.
+        safariTabsEnabled = try values.decodeIfPresent(Bool.self, forKey: .safariTabsEnabled) ?? false
+    }
 
     public func bookmarks(chromeAccess: Data?) throws -> [ChromeBookmark] {
         var results = [ChromeBookmark]()

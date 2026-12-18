@@ -62,7 +62,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
 - **窗口管理**支持分屏、快捷键预设和多窗口场景。
 - **系统动作**可控制音量、外观和媒体播放，也可为单项动作设置快捷键与确认选项。
 - **屏幕取色**按所选格式复制色值，在本机保留最近 200 种颜色。
-- **浏览器搜索**支持 Chrome、Safari、Dia 和 ego(lite) 的普通标签页与书签。
+- **浏览器搜索**支持 Chrome、Safari、Dia 和 ego(lite) 的标签页与书签。
 
 全新安装默认开启这五项功能。从插件版升级时保留原有开关、关键词、快捷键和数据。未安装或已卸载的功能保持关闭，可在各自的设置页开启。
 
@@ -72,7 +72,9 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
 
 点已启用浏览器的图标或名称展开设置。点「允许读取书签」选择书签文件夹。
 
-Chrome 和 ego(lite) 的标签页搜索使用 macOS 自动化。Safari 扩展随 Asky 安装。点「标签页搜索」，在 Safari 的「设置 › 扩展」中勾选「Asky Browser Search」。
+Chrome、Safari 和 ego(lite) 的标签页搜索使用 macOS 自动化。打开 Safari，在 Asky 的 Safari 设置中单独开启「标签页搜索」并授权，无需安装浏览器扩展。
+
+Safari 标签页搜索默认关闭，升级后也需要手动开启。搜索结果可能包含无痕窗口的标签页。Asky 仅在本机搜索时临时使用这些信息，不写入历史记录，也不提供给 AI 或 MCP。
 
 Dia 点「显示扩展文件夹」，在扩展管理页开启开发者模式，加载访达中显示的 `DiaExtension` 文件夹。详见[浏览器搜索设置](docs/plugins.md#浏览器搜索)。
 
@@ -258,7 +260,7 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 ./scripts/open-debug.sh
 ```
 
-Debug 主程序使用 Developer ID Application 签名，Safari 扩展使用同一团队的 Apple Development 证书。Release 版本的主程序和扩展都使用 Developer ID Application 签名，并在分发前完成公证。
+Debug 和 Release 均使用 Developer ID Application 签名。Release 版本在分发前完成公证。
 
 启动脚本会核对主程序的 Developer ID 签名。只检查签名可运行 `./scripts/open-debug.sh --verify`。未签名或临时签名的测试构建请使用独立的 DerivedData 目录，避免覆盖日常使用的 Debug 应用。
 
@@ -328,7 +330,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 - **Window Management** includes tiling, shortcut presets, and multi-window scenes.
 - **System Actions** controls volume, appearance, and media playback. Each action has its own shortcut and confirmation settings.
 - **Pick Screen Color** copies colors in your preferred format and keeps the last 200 distinct colors on this Mac.
-- **Browser Search** finds regular tabs and bookmarks in Chrome, Safari, Dia and ego(lite).
+- **Browser Search** finds tabs and bookmarks in Chrome, Safari, Dia and ego(lite).
 
 All five features are on for new installations. Upgrades preserve the previous switches, keywords, shortcuts and data. Features you removed or never installed stay off until you enable them in Settings.
 
@@ -338,7 +340,9 @@ Enable **Settings › Data Sources › Chrome tabs and bookmarks**, then choose 
 
 Click an enabled browser’s icon or name to expand its settings. Select **Allow Bookmarks** to choose its bookmark folder.
 
-Chrome and ego(lite) use macOS Automation for tabs. The Safari extension comes with Asky. Select **Tab Search**, then enable **Asky Browser Search** in **Safari › Settings › Extensions**.
+Chrome, Safari and ego(lite) use macOS Automation for tabs. Open Safari, turn on **Tab Search** under Safari in Asky and grant access. No Safari extension is required.
+
+Safari tab search is off by default, including after an upgrade. Results may include tabs from Private Browsing. Asky uses these details temporarily for local search only. It never saves them to history or shares them with AI or MCP.
 
 For Dia, select **Show Folder in Finder**, enable developer mode in Dia’s extensions page and load the revealed **DiaExtension** folder as an unpacked extension. See [Browser Search settings](docs/plugins.md#浏览器搜索).
 
@@ -524,7 +528,7 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 ./scripts/open-debug.sh
 ```
 
-Debug builds sign the app with Developer ID Application and the Safari extension with Apple Development from the same team. Release builds use Developer ID Application for both and go through notarization before distribution.
+Both Debug and Release builds use Developer ID Application signing. Release builds are notarized before distribution.
 
 The launch script checks the app’s Developer ID signature. Run `./scripts/open-debug.sh --verify` to check without launching. Use a separate DerivedData directory for unsigned or ad-hoc test builds to avoid replacing your regular Debug app.
 

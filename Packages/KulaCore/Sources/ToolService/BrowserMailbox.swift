@@ -1,12 +1,8 @@
 import Foundation
 
 // The extension can answer only a live, unguessable request. No URL index or
-// browsing history is retained. Safari's sandbox requires a shared container.
+// browsing history is retained.
 enum BrowserMailbox {
-    static var safari: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "V8GVW783CK.app.asky.browser")
-    }
-
     static var dia: URL {
         FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/Asky/DiaTabs")
     }

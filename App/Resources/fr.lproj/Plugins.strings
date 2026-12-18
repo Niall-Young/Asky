@@ -25,10 +25,10 @@
 "允许读取书签…" = "Autoriser";
 "更改文件夹…" = "Modifier";
 "首次搜索时授权" = "Autoriser à la recherche";
-"前往 Safari 启用…" = "Activer dans Safari";
-"打开扩展设置…" = "Gérer l’extension";
+"开启 Safari 标签页搜索？" = "Activer la recherche dans les onglets de Safari ?";
+"Safari 可能会将无痕浏览中的标签页一并提供给 Asky。标签页信息仅用于本机搜索，不会保存到历史记录或提供给 AI" = "Safari peut inclure les onglets de navigation privée. Asky utilise les données des onglets uniquement pour la recherche locale, sans les enregistrer dans l’historique ni les transmettre à l’IA.";
 "显示扩展文件夹…" = "Afficher le dossier";
-"在 Safari 扩展设置中启用 Asky Browser Search" = "Activez Asky Browser Search dans les réglages des extensions de Safari";
+"请先打开 Safari，再授权" = "Ouvrez Safari avant d’autoriser l’accès";
 "在 Dia 扩展管理页打开开发者模式，加载此文件夹" = "Activez le mode développeur dans les extensions de Dia et chargez ce dossier";
 "「%@」已关闭" = "« %@ » est désactivé";
 "打开数据来源" = "Ouvrir les sources";

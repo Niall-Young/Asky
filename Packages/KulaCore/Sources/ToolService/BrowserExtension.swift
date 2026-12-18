@@ -1,22 +1,10 @@
 import AppKit
 import Foundation
-import SafariServices
 
 public enum BrowserExtension {
-    private static let safariID = "app.kulahere.KulaHere.BrowserSearch"
-
     @MainActor
-    public static func safariEnabled() async -> Bool? {
-        try? await SFSafariExtensionManager.stateOfSafariExtension(withIdentifier: safariID).isEnabled
-    }
-
-    @MainActor
-    public static func configure(_ browser: SearchBrowser) async throws {
-        if browser == .safari {
-            try await SFSafariApplication.showPreferencesForExtension(withIdentifier: safariID)
-            return
-        }
-        guard browser == .dia, let executable = Bundle.main.url(forAuxiliaryExecutable: "asky-dia"),
+    public static func configureDia() throws {
+        guard let executable = Bundle.main.url(forAuxiliaryExecutable: "asky-dia"),
               let resources = Bundle.main.resourceURL else { throw CocoaError(.fileNoSuchFile) }
         let fm = FileManager.default
         let package = BrowserMailbox.dia.deletingLastPathComponent().appending(path: "DiaExtension")
@@ -58,9 +46,9 @@ public enum BrowserExtension {
         let url: String
     }
 
-    static func request(_ browser: SearchBrowser, target: BrowserTabTarget? = nil, url: String? = nil) async throws -> [LauncherChromeBridge.Tab] {
-        guard browser.isRunning, let base = browser == .safari ? BrowserMailbox.safari : BrowserMailbox.dia else { return [] }
-        if browser == .dia && !BrowserMailbox.hasDiaConnection { return [] }
+    static func requestDia(target: BrowserTabTarget? = nil, url: String? = nil) async throws -> [LauncherChromeBridge.Tab] {
+        guard SearchBrowser.dia.isRunning, BrowserMailbox.hasDiaConnection else { return [] }
+        let base = BrowserMailbox.dia
         let token = UUID().uuidString
         let fm = FileManager.default
         let staging = base.appending(path: "." + token)
@@ -82,16 +70,13 @@ public enum BrowserExtension {
         try JSONSerialization.data(withJSONObject: request).write(to: staging.appending(path: "ready"))
         try Task.checkCancellation()
         try fm.moveItem(at: staging, to: folder)
-        if browser == .safari {
-            try await SFSafariApplication.dispatchMessage(withName: "search", toExtensionWithIdentifier: safariID, userInfo: request)
-        }
         while Date() < timeout {
             try Task.checkCancellation()
             if let data = try? Data(contentsOf: folder.appending(path: "response")) {
                 return try JSONDecoder().decode([Item].self, from: data).compactMap { item in
                     guard item.url.hasPrefix("http://") || item.url.hasPrefix("https://") else { return nil }
                     return LauncherChromeBridge.Tab(windowID: String(item.windowID), tabID: String(item.tabID),
-                                                    title: item.title, url: item.url, browser: browser)
+                                                    title: item.title, url: item.url, browser: .dia)
                 }
             }
             try await Task.sleep(for: .milliseconds(30))
