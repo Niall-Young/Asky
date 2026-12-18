@@ -85,7 +85,6 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .general: "Settings-advanced"
         case .colorPicker: "MingCute-color_picker"
-        case .chrome: "MingCute-earth"
         case .apps: SettingsPage.aliases.iconAsset
         case .commands: "MingCute-list_check"
         case .builtIn: SettingsPage.keywords.iconAsset
@@ -95,7 +94,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .backup: "MingCute-transfer_vertical"
         case .settingsPages: "MingCute-settings_3"
         case .systemSettings: "MingCute-tool"
-        case .systemActions, .snippets, .windows, .mcp, .search, .clipboard, .terminal: "Settings-" + rawValue
+        case .systemActions, .snippets, .windows, .mcp, .search, .chrome, .clipboard, .terminal: "Settings-" + rawValue
         case .extensions: "Settings-plugins"
         case .shortcuts: "Settings-hotkey"
         case .model: "Settings-model"
