@@ -43,6 +43,7 @@ enum LauncherCommandArtworkRegression {
         precondition(Kind.searchCommand("snippets").assetName == "Launcher-snippets")
         precondition(Kind.searchCommand("snippet-create").assetName == "Launcher-snippet-create")
         precondition(Kind.searchCommand("snippet-manage").assetName == "Launcher-snippet-manage")
+        precondition(Kind.searchCommand("plugins").assetName == "Launcher-plugins")
         for panel in PanelCommand.calculations {
             precondition(Kind.searchCommand(panel.id).assetName == "Launcher-\(panel.id)")
         }

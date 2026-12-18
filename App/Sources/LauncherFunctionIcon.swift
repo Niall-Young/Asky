@@ -68,6 +68,7 @@ struct LauncherFunctionIcon: View {
         static let systemActions = Kind("systemActions", "tool", ToolIconPalette.orange)
         static let systemSettings = Kind("systemSettings", "gearshape", ToolIconPalette.blue)
         static let plugin = Kind("plugin", "tool", ToolIconPalette.blue)
+        static let plugins = Kind("plugins", "puzzlepiece.extension", ToolIconPalette.purple)
         static let quit = Kind("quit-asky", "power", ToolIconPalette.red)
         static let colorPicker = Kind("colorPicker", "eyedropper", ToolIconPalette.pink)
         static let colorHistory = Kind("colorHistory", "eyedropper", ToolIconPalette.pink)
@@ -124,7 +125,7 @@ struct LauncherFunctionIcon: View {
             case "windowManagement": .windowManagement
             case "systemActions": .systemActions
             case "systemSettings": .systemSettings
-            case "plugins": .plugin
+            case "plugins": .plugins
             case "files": .files
             case "applications": .applications
             case "shortcuts": .shortcuts
