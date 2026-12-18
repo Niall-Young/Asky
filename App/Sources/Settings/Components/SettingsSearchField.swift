@@ -5,12 +5,11 @@ import Theme
 struct SettingsSearchField: View {
     enum Surface {
         case settings
+        case page
         case menu(horizontalInset: CGFloat)
     }
 
     nonisolated static let menuHeight: CGFloat = 44
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
     @Binding var query: String
     let focus: FocusState<Bool>.Binding
     let placeholder: String
@@ -26,12 +25,12 @@ struct SettingsSearchField: View {
                     .padding(.horizontal, 12)
                     .frame(height: SettingsMetrics.controlHeight)
                     .nativeGlassBackground(in: Capsule())
-                    .overlay {
-                        if focus.wrappedValue {
-                            Capsule().strokeBorder(SettingsPalette.focusBorder(scheme, contrast: contrast))
-                                .allowsHitTesting(false)
-                        }
-                    }
+            case .page:
+                // The expanding surface owns the glass and the moving magnifier.
+                field(clearIconSize: 16, showsMagnifier: false)
+                    .padding(.leading, 36)
+                    .padding(.trailing, 12)
+                    .frame(height: SettingsMetrics.controlHeight)
             case .menu(let inset):
                 field(clearIconSize: 14)
                     .padding(.horizontal, inset)
@@ -43,12 +42,16 @@ struct SettingsSearchField: View {
         }
     }
 
-    private func field(clearIconSize: CGFloat) -> some View {
+    static var magnifier: some View {
+        Image(mingCute: "magnifyingglass", size: 16)
+            .foregroundStyle(ThemeColor.kIconSubtle)
+            .accessibilityHidden(true)
+            .allowsHitTesting(false)
+    }
+
+    private func field(clearIconSize: CGFloat, showsMagnifier: Bool = true) -> some View {
         HStack(spacing: 8) {
-            Image(mingCute: "magnifyingglass", size: 16)
-                .foregroundStyle(ThemeColor.kIconSubtle)
-                .accessibilityHidden(true)
-                .allowsHitTesting(false)
+            if showsMagnifier { Self.magnifier }
             TextField(placeholder, text: $query)
                 .textFieldStyle(.plain)
                 .foregroundStyle(ThemeColor.kText)
@@ -86,6 +89,7 @@ struct SettingsPageSearch: View {
     let prompt: String
     let identifier: String
     @State private var expanded = false
+    @State private var owner = AppDialogWeakViewBox()
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -96,43 +100,87 @@ struct SettingsPageSearch: View {
         return max(SettingsMetrics.searchFieldWidth, ceil(width) + 60)
     }
 
-    private func expand() { expanded = true }
+    private func expand() { setExpanded(true) }
+
+    private func setExpanded(_ value: Bool) {
+        guard expanded != value else { return }
+        let animation: Animation? = reduceMotion ? nil : .snappy(duration: 0.25)
+        withAnimation(animation) { expanded = value }
+    }
+
+    private func collapse() {
+        query = ""
+        focused = false
+        setExpanded(false)
+    }
+
+    private var hasFilter: Bool {
+        !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     var body: some View {
-        let open = expanded || !query.isEmpty
-        let size = SettingsMetrics.controlHeight
-        ZStack(alignment: .trailing) {
-            if open {
-                SettingsSearchField(query: $query, focus: $focused, placeholder: prompt,
-                                    identifier: identifier, surface: .settings)
-                    .onAppear { focused = true }
-                    .onExitCommand {
-                        query = ""
-                        focused = false
-                        expanded = false
-                    }
+        Group {
+            if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
+                GlassEffectContainer {
+                    surface.glassEffect(.identity)
+                }
             } else {
-                Button(action: expand) {
-                    Image(mingCute: "magnifyingglass", size: 16)
-                        .foregroundStyle(ThemeColor.kIconSubtle)
-                        .frame(width: size, height: size)
-                }
-                .buttonStyle(GlassCircleButtonStyle())
-                .help(prompt)
-                .accessibilityLabel(prompt)
-                .accessibilityIdentifier(identifier + "-open")
-                #if DEBUG
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                    Self.onSearchButton?(identifier, frame, expand)
-                }
-                #endif
+                surface
             }
         }
-        .frame(width: open ? fieldWidth : size, height: size, alignment: .trailing)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: open)
-        .onChange(of: query.isEmpty && !focused) { _, idle in
-            if idle { expanded = false }
+        .onChange(of: !focused && !hasFilter) { _, idle in
+            if idle && expanded { collapse() }
         }
+    }
+
+    // Keep the same glass surface alive in both states. The trailing edge stays
+    // beside Close while the leading edge carries the magnifier into the field.
+    private var surface: some View {
+        let size = SettingsMetrics.controlHeight
+        return Capsule()
+            .fill(.clear)
+            .frame(width: expanded ? fieldWidth : size, height: size)
+            .nativeGlassBackground(in: Capsule())
+            .overlay {
+                ZStack(alignment: .leading) {
+                    if expanded {
+                        SettingsSearchField(query: $query, focus: $focused, placeholder: prompt,
+                                            identifier: identifier, surface: .page)
+                            .frame(width: fieldWidth)
+                            .background(AppDialogViewReader(box: owner).allowsHitTesting(false))
+                            .onAppear { focused = true }
+                            .onExitCommand(perform: collapse)
+                            // AppKit keeps the editor as first responder when its window resigns key.
+                            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in
+                                if let window = owner.view?.window, event.object as? NSWindow === window, !hasFilter {
+                                    collapse()
+                                }
+                            }
+                            .transition(.opacity)
+                    } else {
+                        trigger.frame(width: size, height: size)
+                    }
+                    SettingsSearchField.magnifier.padding(.leading, expanded ? 12 : 8)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .clipShape(Capsule())
+            }
+    }
+
+    private var trigger: some View {
+        Button(action: expand) {
+            Color.clear.contentShape(Circle())
+        }
+        .buttonStyle(.pressless)
+        .glassHoverFeedback(in: Circle())
+        .help(prompt)
+        .accessibilityLabel(prompt)
+        .accessibilityIdentifier(identifier + "-open")
+        #if DEBUG
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            Self.onSearchButton?(identifier, frame, expand)
+        }
+        #endif
     }
 }
 

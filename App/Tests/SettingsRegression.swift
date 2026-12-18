@@ -3919,21 +3919,41 @@ enum SettingsRegression {
             .systemSettings: ("system-setting-search", L10n.text("搜索系统设置项或关键词", table: .systemSettings)),
             .systemActions: ("system-action-search", L10n.text("搜索系统动作或关键词", table: .systemActions))
         ]
-        func checkSearch(_ id: String, prompt: String) async throws {
-            func field(_ text: String) -> NSTextField? {
-                descendants(content).compactMap { $0 as? NSTextField }.first {
-                    ($0.placeholderString ?? $0.placeholderAttributedString?.string) == text
-                }
+        // The field is mounted before the glass finishes moving. Check the
+        // actual layout rather than relying on a fixed animation duration.
+        func waitForSearch(_ description: String, until ready: () -> Bool) async throws {
+            for _ in 0..<30 {
+                try await Task.sleep(for: .milliseconds(40))
+                content.layoutSubtreeIfNeeded()
+                if ready() { return }
             }
-            precondition(field(prompt) == nil, "Page search must start collapsed for \(id)")
+            preconditionFailure("Timed out waiting for \(description)")
+        }
+        func field(_ text: String) -> NSTextField? {
+            descendants(content).compactMap { $0 as? NSTextField }.first {
+                ($0.placeholderString ?? $0.placeholderAttributedString?.string) == text
+            }
+        }
+        func checkSearch(_ id: String, prompt: String) async throws {
+            try await waitForSearch("search button \(id)") {
+                guard let button = searchButton, button.id == id else { return false }
+                return abs(content.bounds.width - button.frame.maxX - 52) <= 1 && field(prompt) == nil
+            }
             guard let button = searchButton, button.id == id else { preconditionFailure("Missing search button \(id)") }
             precondition(button.frame.size == NSSize(width: 32, height: 32)
-                         && abs(button.frame.midY - SettingsPageLayout.headerHeight / 2) <= 1
-                         && abs(content.bounds.width - button.frame.maxX - 52) <= 1, "Unexpected search frame \(button.frame)")
-            searchButton = nil
-            button.expand()
-            try await Task.sleep(for: .milliseconds(220))
-            content.layoutSubtreeIfNeeded()
+                         && abs(button.frame.midY - SettingsPageLayout.headerHeight / 2) <= 1,
+                         "Unexpected search frame \(button.frame)")
+            func openSearch() async throws {
+                button.expand()
+                try await waitForSearch("expanded search \(id)") {
+                    guard let local = field(prompt), local.currentEditor() != nil else { return false }
+                    return local.convert(local.bounds, to: content).maxX <= content.bounds.width - 52
+                }
+            }
+            func waitForCollapse() async throws {
+                try await waitForSearch("collapsed search \(id)") { field(prompt) == nil }
+            }
+            try await openSearch()
             guard let local = field(prompt), let sidebar = field(L10n.text("搜索设置…")) else {
                 preconditionFailure("Missing page or global search for \(id)")
             }
@@ -3951,6 +3971,7 @@ enum SettingsRegression {
                 guard let editor = local.currentEditor() else { preconditionFailure("Search did not gain focus") }
                 editor.insertText("no-page-matches-84729")
                 try await Task.sleep(for: .milliseconds(100))
+                NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
                 precondition(window.makeFirstResponder(sidebar))
                 try await Task.sleep(for: .milliseconds(200))
                 precondition(field(prompt) === local && !local.stringValue.isEmpty && router.searchQuery.isEmpty)
@@ -3960,11 +3981,15 @@ enum SettingsRegression {
                 input.deleteBackward(nil)
                 try await Task.sleep(for: .milliseconds(100))
                 precondition(field(prompt) === local && local.stringValue.isEmpty)
-                precondition(window.makeFirstResponder(sidebar))
-                try await Task.sleep(for: .milliseconds(200))
-                precondition(field(prompt) == nil && searchButton?.id == id)
-                searchButton?.expand()
-                try await Task.sleep(for: .milliseconds(220))
+                let outside = NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 300, y: 300),
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+                window.endEditingIfOutsideClick(outside)
+                try await waitForCollapse()
+                try await openSearch()
+                NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+                try await waitForCollapse()
+                try await openSearch()
                 guard let reopened = field(prompt)?.currentEditor() else { preconditionFailure("Search did not reopen") }
                 reopened.insertText("askg")
                 try await Task.sleep(for: .milliseconds(80))
@@ -3973,13 +3998,10 @@ enum SettingsRegression {
                     context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
                     isARepeat: false, keyCode: 53)!
                 window.sendEvent(escape)
-                for _ in 0..<20 {
-                    try await Task.sleep(for: .milliseconds(50))
-                    content.layoutSubtreeIfNeeded()
-                    if field(prompt) == nil { break }
-                }
-                precondition(field(prompt) == nil, "Search still mounted after Escape, value: \(field(prompt)?.stringValue ?? "")")
+            } else {
+                precondition(window.makeFirstResponder(nil))
             }
+            try await waitForCollapse()
             precondition(!window.isVisible && !window.isKeyWindow)
         }
         let snapshots = CommandLine.arguments.contains("--snapshots")
@@ -4022,10 +4044,9 @@ enum SettingsRegression {
                 try await Task.sleep(for: .milliseconds(300))
                 try await checkSearch(id, prompt: L10n.text(prompt, table: .windowManagement))
                 router.selectTab(.windows)
-                try await Task.sleep(for: .milliseconds(300))
-                precondition(!descendants(content).compactMap { $0 as? NSTextField }.contains {
-                    ($0.placeholderString ?? $0.placeholderAttributedString?.string) == L10n.text(prompt, table: .windowManagement)
-                })
+                try await waitForSearch("leaving \(route)") {
+                    field(L10n.text(prompt, table: .windowManagement)) == nil
+                }
             }
             for ext in SettingsExtensionID.allCases {
                 router.navigate(to: .extensionModule(ext))
