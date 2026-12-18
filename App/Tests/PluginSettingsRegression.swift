@@ -357,7 +357,44 @@ private enum PluginSettingsRegression {
         }
     }
 
+    static func checkCatalogIcons() throws {
+        let padded = NSImage(size: NSSize(width: 80, height: 80), flipped: false) { _ in
+            NSColor.systemBlue.setFill()
+            NSRect(x: 10, y: 6, width: 40, height: 20).fill()
+            return true
+        }
+        let custom = PluginIconPlate.visibleArtwork(padded)
+        try require(custom != nil, "A padded plugin logo must retain its artwork")
+        for scheme in [ColorScheme.light, .dark] {
+            for scale in [1, 2] {
+                func check(_ plate: PluginIconPlate, height: Int = 28) throws {
+                    let renderer = ImageRenderer(content: plate.environment(\.colorScheme, scheme)
+                        .environment(\.displayScale, CGFloat(scale)))
+                    renderer.scale = CGFloat(scale)
+                    let bitmap = NSBitmapImageRep(cgImage: renderer.cgImage!)
+                    let side = 28 * scale
+                    try require(bitmap.pixelsWide == side && bitmap.pixelsHigh == side, "Expected a 28 pt icon slot")
+                    var visible = CGRect.null
+                    for y in 0..<side {
+                        for x in 0..<side where bitmap.colorAt(x: x, y: y)!.alphaComponent >= 0.5 {
+                            visible = visible.union(CGRect(x: x, y: y, width: 1, height: 1))
+                        }
+                    }
+                    let expectedHeight = height * scale
+                    let expected = CGRect(x: 0, y: (side - expectedHeight) / 2, width: side, height: expectedHeight)
+                    try require(visible == expected, "Plugin logo bounds \(visible), expected \(expected)")
+                }
+                for plugin in SystemPlugin.allCases {
+                    try check(PluginIconPlate(plugin: plugin, customIcon: nil))
+                }
+                try check(PluginIconPlate(plugin: nil, customIcon: nil))
+                try check(PluginIconPlate(plugin: nil, customIcon: custom), height: 14)
+            }
+        }
+    }
+
     static func checkCatalogOffscreen() async throws {
+        try checkCatalogIcons()
         try checkFormSwitch()
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-catalog-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }

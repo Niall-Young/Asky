@@ -1,8 +1,10 @@
 ---
-description: Use when changing API v4 plugin pages, native rendering, capabilities, or the TypeScript SDK.
+description: Use when changing plugin catalog cards, API v4 plugin pages, native rendering, capabilities, or the TypeScript SDK.
 ---
 
 Follow the [API v4 guide](../docs/plugin-ui.md) for the shared component contract, package format, and offscreen regression commands.
+
+Use `PluginIconPlate` for all Settings catalog logos. Check the [manifest icon sizing](../docs/plugins.md#顶层字段与校验规则) against the visible artwork in the 28 × 28 pt slot, including the default icon.
 
 Compare existing components and rendered states before choosing a shared style. Basic forms use the Settings card rows and inset dividers. Two-column forms use the Snippets editor layout. Reuse the AI form calendar, time wheels and range pickers through `FormTemporalInput` and keep the launcher footer clear when a picker opens.
 
