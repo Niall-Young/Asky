@@ -213,7 +213,7 @@ import Adapters
             origin: .agent(sessionID: "s1"),
             intent: .explicitRequest
         ))
-        #expect(openQL.status == .completed)
+        #expect(openQL.status == .completed, "quicklinks_open error: \(String(describing: openQL.error))")
         #expect(opened.withLock { $0.first?.absoluteString } == "https://github.com/search?q=Asky")
     }
 
