@@ -130,7 +130,8 @@ final class ClipboardController {
     }
 
     private let app: AppModel
-    private let panel: ClipboardPanel
+    @ObservationIgnored private lazy var panel = makePanel()
+    @ObservationIgnored private var panelObservers: [NSObjectProtocol] = []
     private weak var hostPanelOverride: NSPanel?
     private var hostCallbacks: HostCallbacks?
     private let dragSource = ClipboardDragSource()
@@ -221,7 +222,7 @@ final class ClipboardController {
 
     func updateLayout() {
         isActionsMenuPresented = false
-        resizePanel()
+        if !isHostedInLauncher { resizePanel() }
     }
 
     private func resizePanel() {
@@ -345,17 +346,26 @@ final class ClipboardController {
         self.app = app
         self.pasteTargetProvider = pasteTargetProvider
         self.revealInFinder = revealInFinder
-        panel = ClipboardPanel(contentRect: NSRect(x: 0, y: 0, width: WindowMetrics.launcherWidth, height: LauncherLayout.expandedHeight),
+    }
+
+    isolated deinit {
+        for observer in panelObservers { NotificationCenter.default.removeObserver(observer) }
+        refreshTimer?.invalidate()
+        searchTask?.cancel()
+        searchWorker?.cancel()
+        toastDismissTask?.cancel()
+        pasteTask?.cancel()
+    }
+
+    private func makePanel() -> ClipboardPanel {
+        let panel = ClipboardPanel(contentRect: NSRect(x: 0, y: 0, width: WindowMetrics.launcherWidth, height: LauncherLayout.expandedHeight),
                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        for window in [panel] {
-            window.isOpaque = false
-            window.backgroundColor = .clear
-            window.hasShadow = true
-            window.level = .floating
-            window.hidesOnDeactivate = false
-            window.isReleasedWhenClosed = false
-            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        }
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.level = .normal
         panel.title = NSLocalizedString("剪贴板历史", comment: "")
         panel.dismiss = { [weak self] in
@@ -370,14 +380,14 @@ final class ClipboardController {
         panel.onOpenSettings = { [weak app] in app?.openSettings() }
         panel.shortcuts = { [weak app] in app?.preferences ?? SettingsPreferences() }
         // Keyboard application switching must also remove outside-click observation.
-        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
+        let resigned = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 ContentPreviewWindow.quick.releaseShortcut(in: self.panel)
                 self.handleBlur()
             }
         }
-        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: panel, queue: .main) { [weak self] _ in
+        let becameKey = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: panel, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.panel.level = .floating
@@ -386,6 +396,8 @@ final class ClipboardController {
                 }
             }
         }
+        panelObservers = [resigned, becameKey]
+        return panel
     }
 
     /// The panel frame is exactly the glass shell, so the system shadow follows it.
@@ -464,6 +476,17 @@ final class ClipboardController {
         status = nil
         refreshTimer?.invalidate()
         refreshTimer = nil
+        cancelSearch()
+    }
+
+    private func cancelSearch() {
+        searchTask?.cancel()
+        searchTask = nil
+        searchWorker?.cancel()
+        searchWorker = nil
+        searchGeneration += 1
+        if isLoading { searchRevision = nil }
+        isLoading = false
     }
 
     func endHostedSession() {
@@ -475,10 +498,7 @@ final class ClipboardController {
         status = nil
         refreshTimer?.invalidate()
         refreshTimer = nil
-        searchTask?.cancel()
-        searchWorker?.cancel()
-        searchGeneration += 1
-        isLoading = false
+        cancelSearch()
         hasLoadedOnce = false
         scope = .all
         updatingQueryInternally = true
@@ -561,10 +581,7 @@ final class ClipboardController {
         status = nil
         refreshTimer?.invalidate()
         refreshTimer = nil
-        searchTask?.cancel()
-        searchWorker?.cancel()
-        searchGeneration += 1
-        isLoading = false
+        cancelSearch()
         hasLoadedOnce = false
         panel.orderOut(nil)
         panel.contentView = nil
@@ -783,16 +800,20 @@ final class ClipboardController {
             if debounce {
                 do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
             }
-            guard !Task.isCancelled, let self else { return }
+            // An earlier delete or clear may still be pending behind thumbnail generation.
+            await ClipboardWrites.finishPending()
+            guard !Task.isCancelled, self != nil else { return }
             let worker = Task.detached(priority: .userInitiated) {
                 let revision = store.changeRevision
                 if revision == previousRevision { return (SearchOutcome.unchanged, revision) }
                 return (.page(ClipboardAccess.searchPage(in: store, query: value, scope: activeScope,
                     limit: limit, before: cursor)), revision)
             }
-            self.searchWorker = worker
+            self?.searchWorker = worker
             let (outcome, revision) = await worker.value
-            guard !Task.isCancelled, generation == self.searchGeneration else { return }
+            guard let self, !Task.isCancelled, generation == self.searchGeneration else { return }
+            self.searchWorker = nil
+            self.searchTask = nil
             self.isLoading = false
             self.hasLoadedOnce = true
             switch outcome {
@@ -995,8 +1016,10 @@ final class ClipboardController {
         }
         guard await AppDialog.present(Self.makeClearAllAlert(), for: hostPanel) == .alertFirstButtonReturn else { return }
         do {
-            let paths = try app.clipboardStore.clearAll()
-            ClipboardMonitor.removeFiles(paths)
+            cancelSearch()
+            let generation = searchGeneration
+            try await ClipboardWrites.clear(app.clipboardStore)
+            guard generation == searchGeneration else { return }
             items = []
             selection = 0
             pageCursor = nil
@@ -1008,19 +1031,30 @@ final class ClipboardController {
     }
 
     func delete(_ item: ClipboardItem) {
-        do {
-            let paths = try app.clipboardStore.delete(ids: [item.id])
-            ClipboardMonitor.removeFiles(paths)
-            let selectedID = selectedItem?.id
-            items.removeAll { $0.id == item.id }
-            if let selectedID, let index = items.firstIndex(where: { $0.id == selectedID }) {
-                selection = index
-            } else {
-                selection = min(selection, max(0, items.count - 1))
-            }
-            isActionsMenuPresented = false
-            refresh()
-        } catch { status = StatusToast(message: NSLocalizedString("无法删除这条记录", comment: ""), kind: .error) }
+        cancelSearch()
+        let generation = searchGeneration
+        let store = app.clipboardStore
+        let selectedID = selectedItem?.id
+        items.removeAll { $0.id == item.id }
+        if let selectedID, let index = items.firstIndex(where: { $0.id == selectedID }) {
+            selection = index
+        } else {
+            selection = min(selection, max(0, items.count - 1))
+        }
+        isActionsMenuPresented = false
+        ClipboardWrites.enqueue { [weak self] in
+            let paths = try? store.delete(ids: [item.id])
+            ClipboardAccess.removeFiles(paths ?? [])
+            await self?.finishDeletion(succeeded: paths != nil, generation: generation)
+        }
+    }
+
+    private func finishDeletion(succeeded: Bool, generation: Int) {
+        guard generation == searchGeneration else { return }
+        if !succeeded {
+            status = StatusToast(message: NSLocalizedString("无法删除这条记录", comment: ""), kind: .error)
+        }
+        refresh()
     }
 }
 

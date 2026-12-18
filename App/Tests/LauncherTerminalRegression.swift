@@ -5,11 +5,12 @@ import ToolService
 @main @MainActor
 enum LauncherTerminalRegression {
     static func main() {
-        NSApplication.shared.setActivationPolicy(.accessory)
+        let offscreen = CommandLine.arguments.contains("--offscreen")
+        NSApplication.shared.setActivationPolicy(offscreen ? .prohibited : .accessory)
         Task { @MainActor in
             do {
                 try await check()
-                try await checkThirdPartyHandoff()
+                if !offscreen { try await checkThirdPartyHandoff() }
                 print("Launcher terminal native regression passed")
                 exit(0)
             } catch {
@@ -63,6 +64,17 @@ enum LauncherTerminalRegression {
         try require(model.terminalApplication == .iTerm, "selection changes launcher terminal")
         try require(SettingsReader(store: app.store).load().terminalApplicationID == LauncherTerminalApplication.iTerm.rawValue, "terminal selection persists")
         app.settings.terminalApplicationID = nil
+        if CommandLine.arguments.contains("--offscreen") {
+            model.query = "> pwd"
+            try require(model.isTerminalScope && model.inputText == "pwd", "command prefix must select terminal mode")
+            model.runTerminal("pwd")
+            let pending = model.terminalTask
+            model.reset()
+            await pending?.value
+            try require(pending?.isCancelled == true && model.terminalTask == nil && model.status == nil,
+                        "reset must cancel the handoff before any terminal is opened")
+            return
+        }
         let controller = LauncherController(model: model)
         controller.show()
         defer { controller.hide() }

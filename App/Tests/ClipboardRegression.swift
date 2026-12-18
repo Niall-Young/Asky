@@ -13,7 +13,8 @@ enum ClipboardRegression {
 
     static func main() {
         let application = NSApplication.shared
-        application.setActivationPolicy(CommandLine.arguments.contains("--toast-surfaces") ? .prohibited : .accessory)
+        let offscreen = ["--toast-surfaces", "--read-gate", "--lifecycle-offscreen"].contains(where: CommandLine.arguments.contains)
+        application.setActivationPolicy(offscreen ? .prohibited : .accessory)
         if let index = CommandLine.arguments.firstIndex(of: "--paste-receiver") {
             startPasteReceiver(at: URL(filePath: CommandLine.arguments[index + 1]))
             application.run()
@@ -21,6 +22,11 @@ enum ClipboardRegression {
         }
         Task { @MainActor in
             do {
+                if CommandLine.arguments.contains("--lifecycle-offscreen") {
+                    try await verifyClipboardReadGate()
+                    try await verifyLifecycle()
+                    exit(0)
+                }
                 if CommandLine.arguments.contains("--pagination") {
                     try await verifyPagination()
                     exit(0)
@@ -924,6 +930,7 @@ enum ClipboardRegression {
         precondition(!controller.handleActionKey(key([.command, .shift])), "extra modifiers must not delete")
         let firstID = controller.selectedItem!.id
         panel.sendEvent(key(.command))
+        await ClipboardWrites.finishPending()
         precondition(!store.recent(limit: 10).contains { $0.id == firstID }, "Cmd Backspace deletes selected record")
         precondition(controller.items.count == 2 && controller.query == "delete fixture" && controller.isVisible)
         panel.sendEvent(key(.command, repeatKey: true))
@@ -931,6 +938,7 @@ enum ClipboardRegression {
         controller.toggleActionsMenu()
         let nextID = controller.selectedItem!.id
         panel.sendEvent(key(.command))
+        await ClipboardWrites.finishPending()
         precondition(!controller.isActionsMenuPresented && controller.items.count == 1)
         precondition(!store.recent(limit: 10).contains { $0.id == nextID })
         panel.sendEvent(key(.command))
@@ -1721,6 +1729,74 @@ enum ClipboardRegression {
 
     /// Recording-off, excluded-source, concealed and history-restore changes must be decided from cheap
     /// metadata, never materialise clipboard content, and never be backfilled after a setting change.
+    private static func verifyLifecycle() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-clipboard-lifecycle-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let store = app.clipboardStore
+        let monitor = ClipboardMonitor(app: app)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 48, pixelsHigh: 48,
+                                      bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                      colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let png = bitmap.representation(using: .png, properties: [:])!
+        func capture() {
+            board.clearContents()
+            precondition(board.setData(png, forType: .png))
+            monitor.poll(pasteboard: board)
+        }
+        func assertEmpty() throws {
+            precondition(store.recent(limit: 10).isEmpty, "a cancelled write must not resurrect a row")
+            let directory = app.store.clipboardDirectory
+            if FileManager.default.fileExists(atPath: directory.path) {
+                let paths = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+                precondition(paths.isEmpty, "a cancelled write must not leak assets: \(paths)")
+            }
+        }
+
+        // The first gate of each queued write runs on the main actor after this turn.
+        capture()
+        app.settings.clipboardEnabled = false
+        await ClipboardWrites.finishPending()
+        try assertEmpty()
+        app.settings.clipboardEnabled = true
+        capture()
+        monitor.stop()
+        await ClipboardWrites.finishPending()
+        try assertEmpty()
+        capture()
+        try await ClipboardWrites.clear(store)
+        try assertEmpty()
+        capture()
+        await ClipboardWrites.finishPending()
+        guard let image = store.recent(limit: 1).first, let original = image.filePath else {
+            preconditionFailure("a subsequent image must still record")
+        }
+        capture()
+        await ClipboardWrites.finishPending()
+        precondition(store.recent(limit: 10).count == 1 && FileManager.default.fileExists(atPath: original))
+        let controller = ClipboardController(app: app, pasteTargetProvider: { .unavailable })
+        controller.startHostedSession(pasteTarget: .unavailable, openedDirectly: true)
+        try await waitForSearch(controller)
+        precondition(controller.items.first?.id == image.id)
+        controller.query = "different"
+        precondition(controller.isLoading)
+        controller.suspendHostedSession()
+        try await Task.sleep(for: .milliseconds(120))
+        precondition(!controller.isLoading && controller.items.first?.id == image.id, "suspended search must not publish")
+        controller.resumeHostedSession(openedDirectly: true)
+        try await waitForSearch(controller)
+        precondition(controller.items.isEmpty, "resume must reissue the interrupted query")
+        controller.delete(image)
+        await ClipboardWrites.finishPending()
+        try assertEmpty()
+        controller.endHostedSession()
+        monitor.stop()
+        precondition(!NSApp.isActive)
+        print("PASS: private clipboard clear, disable, stop, deduplication, deletion and hosted search suspension")
+    }
+
     private static func verifyClipboardReadGate() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-clipboard-gate-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

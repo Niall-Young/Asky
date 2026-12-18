@@ -27,7 +27,7 @@ command += [str(path) for path in sources]
 command += [str(root / "App/Tests/LauncherTerminalRegression.swift")]
 command += [str(path) for path in sorted(products.glob("*.o"))]
 binary = root / "build/launcher-terminal-regression"
-command += ["-lsqlite3", "-o", str(binary)]
+command += ["-lsqlite3", "-lcurl", "-o", str(binary)]
 copy_core_resources(products, binary.parent)
 environment = os.environ.copy()
 environment.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")

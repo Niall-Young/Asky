@@ -112,7 +112,7 @@ extension LauncherModel {
     }
 
     func enterWindowSearch(query: String = "") {
-        reset()
+        reset(preservingPresentation: true)
         setFilter(.windows, query: query)
     }
 
@@ -206,12 +206,13 @@ extension LauncherModel {
     func scheduleSilentWindowSnapshotRefresh(delay: Duration = .milliseconds(150)) {
         guard filter == .windows else { return }
         windowRefreshTask?.cancel()
+        let revision = inputRevision
         windowRefreshTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: delay) } catch { return }
-            guard let self, self.filter == .windows else { return }
+            guard let self, self.isCurrentAction(revision), self.filter == .windows else { return }
             do {
                 let snapshot = try await ToolService.launcherWindows(ownWindows: self.ownSearchWindows())
-                guard !Task.isCancelled, self.filter == .windows else { return }
+                guard self.isCurrentAction(revision), self.filter == .windows else { return }
                 self.windowSnapshot = snapshot
                 self.direct = self.windowSearchResults(from: snapshot.entries, query: self.inputText)
                 self.status = nil
@@ -425,14 +426,7 @@ extension LauncherModel {
                         duration: WindowRoomHUD.summaryDuration
                     )
                 } catch WindowSearchError.accessibility {
-                    let alert = AppDialog.make()
-                    alert.messageText = L10n.text("窗口操作需要辅助功能权限，请在系统设置中允许 Asky")
-                    alert.addButton(withTitle: L10n.text("前往系统权限"))
-                    alert.addButton(withTitle: L10n.text("好")).keyEquivalent = "\u{1b}"
-                    NSApp.activate()
-                    if await AppDialog.present(alert) == .alertFirstButtonReturn {
-                        app.openSettings(.permissions)
-                    }
+                    await AccessibilityAlertPresenter.present(for: app)
                 } catch {
                     WindowRoomHUD.shared.show(
                         L10n.format("无法恢复场景「%@」", room.name),
@@ -471,13 +465,22 @@ extension LauncherModel {
                     externalPID: externalPID
                 )
             } catch WindowSearchError.accessibility {
-                let alert = AppDialog.make()
-                alert.messageText = L10n.text("窗口操作需要辅助功能权限，请在系统设置中允许 Asky")
-                alert.addButton(withTitle: L10n.text("好"))
-                _ = await AppDialog.present(alert)
+                await AccessibilityAlertPresenter.present(for: app)
             } catch {
                 // Ignore when no movable/resizable window is available behind the launcher.
             }
+        }
+    }
+
+    /// Close confirmations may overlap. Each operation owns its cancellation handle.
+    func runWindowAction(_ operation: @escaping @MainActor (LauncherModel, Int) async -> Void) {
+        let id = UUID()
+        let revision = inputRevision
+        windowActionTasks[id] = Task { [weak self] in
+            guard let self else { return }
+            defer { self.windowActionTasks[id] = nil }
+            guard self.isCurrentAction(revision) else { return }
+            await operation(self, revision)
         }
     }
 
@@ -491,68 +494,71 @@ extension LauncherModel {
             }
         }
         let tilingOptions = app.preferences.windowTilingOptions
-        Task { @MainActor [weak self] in
-            guard let self else { return }
+        runWindowAction { model, revision in
             do {
                 switch action.kind {
                 case .tileWindow(let command):
-                    guard self.app.systemPlugins.active(.windows) else { return }
+                    guard model.app.systemPlugins.active(.windows) else { return }
                     try await ToolService.applyWindowTilingCommand(
                         command,
                         options: tilingOptions,
                         forWindowID: result.target.identifier,
                         in: snapshot
                     )
-                    self.windowSnapshot = nil
-                    self.onHide()
+                    guard model.isCurrentAction(revision) else { return }
+                    model.windowSnapshot = nil
+                    model.onHide()
                 case .closeWindow:
                     let closedID = result.target.identifier
                     try ToolService.closeLauncherWindow(closedID, in: snapshot)
-                    let updated = snapshot.removing(id: closedID)
-                    self.windowSnapshot = updated
-                    if self.filter == .windows {
-                        self.direct = self.windowSearchResults(from: updated.entries, query: self.inputText)
-                        self.status = nil
-                        self.publish()
+                    guard let updated = model.windowSnapshot?.removing(id: closedID) else { return }
+                    model.windowSnapshot = updated
+                    if model.filter == .windows {
+                        model.direct = model.windowSearchResults(from: updated.entries, query: model.inputText)
+                        model.status = nil
+                        model.publish()
                     }
-                    Task { @MainActor [weak self] in
-                        let disappeared = await ToolService.waitForLauncherWindowClosed(closedID, in: snapshot)
-                        guard let self, self.filter == .windows else { return }
-                        if !disappeared {
-                            self.scheduleSilentWindowSnapshotRefresh(delay: .zero)
-                        }
-                    }
+                    let disappeared = await ToolService.waitForLauncherWindowClosed(closedID, in: snapshot)
+                    guard model.isCurrentAction(revision), model.filter == .windows else { return }
+                    if !disappeared { model.scheduleSilentWindowSnapshotRefresh(delay: .zero) }
                 case .moveWindowDisplay(let direction):
                     try await ToolService.moveLauncherWindowDisplay(direction, for: result.target.identifier, in: snapshot)
-                    self.windowSnapshot = nil
-                    self.onHide()
+                    guard model.isCurrentAction(revision) else { return }
+                    model.windowSnapshot = nil
+                    model.onHide()
                 case .minimizeWindow:
-                    let updated = try ToolService.minimizeLauncherWindow(result.target.identifier, in: snapshot)
-                    self.windowSnapshot = updated
-                    if self.filter == .windows {
-                        self.direct = self.windowSearchResults(from: updated.entries, query: self.inputText)
-                        self.status = nil
-                        self.publish()
+                    _ = try ToolService.minimizeLauncherWindow(result.target.identifier, in: snapshot)
+                    guard let updated = model.windowSnapshot?.markingMinimized(result.target.identifier) else { return }
+                    model.windowSnapshot = updated
+                    if model.filter == .windows {
+                        model.direct = model.windowSearchResults(from: updated.entries, query: model.inputText)
+                        model.status = nil
+                        model.publish()
                     }
                 case .hideWindowApplication:
                     try ToolService.hideLauncherWindowApplication(result.target.identifier, in: snapshot)
-                    self.windowSnapshot = nil
-                    self.onHide()
+                    guard model.isCurrentAction(revision) else { return }
+                    model.windowSnapshot = nil
+                    model.onHide()
                 case .quitWindowApplication:
                     try ToolService.quitLauncherWindowApplication(result.target.identifier, in: snapshot)
                 default:
                     break
                 }
             } catch WindowSearchError.targetDisplayFullScreen {
-                self.status = L10n.text("目标屏幕当前处于全屏状态，无法移入")
+                guard model.isCurrentAction(revision) else { return }
+                model.status = L10n.text("目标屏幕当前处于全屏状态，无法移入")
             } catch WindowSearchError.fullScreenDisplayMove {
-                self.status = L10n.text("请先退出全屏，再切换屏幕")
+                guard model.isCurrentAction(revision) else { return }
+                model.status = L10n.text("请先退出全屏，再切换屏幕")
             } catch WindowSearchError.accessibility {
-                self.windowSnapshot = nil
-                self.status = L10n.text("窗口操作需要辅助功能权限，请在系统设置中允许 Asky")
+                guard model.isCurrentAction(revision) else { return }
+                model.windowSnapshot = nil
+                model.status = L10n.text("窗口操作需要辅助功能权限，请在系统设置中允许 Asky")
             } catch {
-                self.windowSnapshot = nil
-                self.status = L10n.text("窗口已关闭或无法操作，请重新搜索")
+                guard model.isCurrentAction(revision) else { return }
+                model.windowSnapshot = nil
+                model.status = L10n.text("窗口已关闭或无法操作，请重新搜索")
             }
         }
     }

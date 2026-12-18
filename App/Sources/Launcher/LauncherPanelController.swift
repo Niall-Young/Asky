@@ -19,8 +19,6 @@ final class LauncherPanel: NSPanel {
     var onClipboardMouseDown: (NSEvent) -> Void = { _ in }
     var typeMenuPresented: () -> Bool = { false }
     var usesNativeScrolling: (NSPoint) -> Bool = { _ in false }
-    var onCopyPath: () -> Bool = { false }
-    var onRevealInFinder: () -> Bool = { false }
     var actionPreferences: () -> SettingsPreferences = { SettingsPreferences() }
 
     init() {
@@ -65,13 +63,6 @@ final class LauncherPanel: NSPanel {
         if actionPreferences().shortcut(.settings).matches(event) { onOpenSettings(); return }
         if actionPreferences().shortcut(.launcherEscape).matches(event),
            (firstResponder as? NSTextView)?.hasMarkedText() != true { onEscape(); return }
-        // Intercept before SwiftUI/field editor routing so ⌥⌘C never degrades to ⌘C.
-        if actionPreferences().copyPathHotKey.matches(event),
-           (firstResponder as? NSTextView)?.hasMarkedText() != true,
-           onCopyPath() { return }
-        if actionPreferences().revealInFinderHotKey.matches(event),
-           (firstResponder as? NSTextView)?.hasMarkedText() != true,
-           onRevealInFinder() { return }
         if event.type == .scrollWheel, !usesNativeScrolling(event.locationInWindow),
            routeScrollWheel(event, at: event.locationInWindow) { return }
         super.sendEvent(event)
@@ -189,7 +180,7 @@ final class LauncherController {
                 return
             }
             self.model.closeActionsMenu()
-            guard !self.model.isConfirmingQuit,
+            guard !self.model.isConfirmingQuit, !self.model.isConfirmingAction,
                   !self.model.isConfirmingPluginCommand,
                   !AppDialogPresenter.shared.isPresenting(in: self.panel) else { return }
             self.hide()
@@ -237,8 +228,6 @@ final class LauncherController {
             return self.model.isActionsMenuPresented && self.model.actionsMenuFrame.contains(point)
         }
         panel.actionPreferences = { [weak model] in model?.actionPreferences ?? SettingsPreferences() }
-        panel.onCopyPath = { [weak model] in model?.copySelectedPath() ?? false }
-        panel.onRevealInFinder = { [weak model] in model?.revealSelectionInFinder() ?? false }
         model.onFormChange = { [weak self] editing in
             guard let self else { return }
             self.panel.editingForm = editing
@@ -435,6 +424,7 @@ final class LauncherController {
     }
 
     private func leaveClipboardState() {
+        if searchInitializedInSession { model.prepareForPresentation(resuming: true) }
         if model.isClipboardScope {
             model.isClipboardScope = false
             model.clipboardScopeText = ""
@@ -469,6 +459,7 @@ final class LauncherController {
                 openedDirectly: openedDirectly
             )
         }
+        model.suspendActions()
         presentation.isClipboard = true
         panel.showingClipboard = true
         panel.title = NSLocalizedString("剪贴板历史", comment: "")
@@ -655,6 +646,7 @@ final class LauncherController {
         presentation.isClipboard = startsInClipboard
         presentation.hasExpanded = startsExpanded
         presentation.statusHeight = 0
+        model.isPresented = !startsInClipboard
         presentation.isPresented = true
         panel.showingClipboard = startsInClipboard
         panel.title = startsInClipboard ? NSLocalizedString("剪贴板历史", comment: "") : ""
@@ -764,7 +756,7 @@ final class LauncherController {
         }
         outsideClickDismissal.show(contains: { [weak self] point in
             guard let self else { return false }
-            if self.model.isConfirmingQuit || self.model.isConfirmingPluginCommand
+            if self.model.isConfirmingQuit || self.model.isConfirmingAction || self.model.isConfirmingPluginCommand
                 || self.clipboard.isConfirmingClearAllDialog
                 || AppDialogPresenter.shared.isPresenting(in: self.panel) { return true }
             if ContentPreviewWindow.quick.contains(point, from: self.panel) { return true }
