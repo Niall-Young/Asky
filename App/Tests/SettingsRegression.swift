@@ -2929,7 +2929,10 @@ enum SettingsRegression {
         let api = ModelProfile(provider: "deepseek", configuration: ModelConfiguration(
             baseURL: URL(string: "https://api.deepseek.com")!, modelName: "deepseek-flash", credentialRef: "test"))
         let local = ModelProfile.local(.codex, model: LocalAIModel("local-model"))
-        let edit = L10n.text("编辑"), delete = L10n.text("删除")
+        let edit = L10n.text("编辑"), check = L10n.text("检查模型能力"), delete = L10n.text("删除")
+        let summary = ModelSettingsView.capabilitySummary(.init(text: .available, image: .unavailable, tools: .available))
+        precondition(summary.contains(L10n.text("文本") + " ✓") && summary.contains(L10n.text("工具调用") + " ✓"))
+        precondition(summary.contains(L10n.text("图像输入") + " " + L10n.text("不可用")))
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
 
         for profile in [api, local] {
@@ -2938,7 +2941,8 @@ enum SettingsRegression {
             var actions: [String] = []
             let row = ModelProfileRow(
                 profile: profile, isSelected: profile == api, names: names,
-                onSelect: { selected = $0 }, onEdit: { actions.append(edit) }, onDelete: { actions.append(delete) }
+                onSelect: { selected = $0 }, checking: false, onCheck: { actions.append(check) },
+                onEdit: { actions.append(edit) }, onDelete: { actions.append(delete) }
             )
             let host = NSHostingView(rootView: row.settingsCardRow().frame(width: 519, height: 200))
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize),
@@ -2948,7 +2952,7 @@ enum SettingsRegression {
             host.layoutSubtreeIfNeeded()
             let views = descendants(host)
             let anchors = views.compactMap { $0 as? SettingsMoreMenuAnchorView }
-            let expected = profile == api ? [edit, delete] : [delete]
+            let expected = profile == api ? [edit, check, delete] : [check, delete]
             precondition(anchors.count == 1 && anchors[0].itemTitles == expected)
             if profile == api {
                 guard let choice = views.compactMap({ $0 as? SettingsChoiceAnchorView }).first else {
@@ -2958,10 +2962,12 @@ enum SettingsRegression {
                 choice.selectItem(at: 1)
                 precondition(selected == names[1])
             }
+            let selectionBeforeActions = selected
             for title in expected {
                 invokeModelAction(title, from: anchors[0])
                 try await Task.sleep(for: .milliseconds(250))
             }
+            precondition(selected == selectionBeforeActions)
             precondition(actions == expected && !window.isVisible && !NSApp.isActive)
         }
     }

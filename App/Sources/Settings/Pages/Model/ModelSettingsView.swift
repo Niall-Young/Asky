@@ -14,7 +14,6 @@ struct ModelSettingsView: View {
     @State private var pendingDelete: ModelProfile?
     @State private var localCatalogs: [LocalAIProvider: LocalAICatalog] = [:]
     @State private var checks: [String: UUID] = [:]
-    @State private var activeCheckFailed = false
 
     private var catalog: ModelProfileCatalog {
         app.modelProfileCatalog
@@ -42,6 +41,8 @@ struct ModelSettingsView: View {
                                 isSelected: profile.id == catalog.activeID,
                                 names: catalog.modelNames(for: profile, localModels: localModels(for: profile)),
                                 onSelect: { name in Task { await selectProfile(profile, modelName: name) } },
+                                checking: checks[profile.id] != nil,
+                                onCheck: { Task { await probeCapabilities(for: profile, manual: true) } },
                                 onEdit: { editor = ModelProfileEditorTarget(profileID: profile.id) },
                                 onDelete: { pendingDelete = profile }
                             )
@@ -52,9 +53,6 @@ struct ModelSettingsView: View {
                         SettingsButton(NSLocalizedString("添加 API 供应商", comment: ""), systemImage: "plus") {
                             editor = ModelProfileEditorTarget(profileID: nil)
                         }
-                    }
-                    .onChange(of: [catalog.activeID, catalog.activeProfile?.configuration.modelName]) { _, _ in
-                        activeCheckFailed = false
                     }
                     .settingsDialog(isPresented: editor != nil) {
                         if let target = editor {
@@ -96,19 +94,6 @@ struct ModelSettingsView: View {
                         pendingDelete = nil
                         if response == 0, let target {
                             Task { await deleteProfile(target) }
-                        }
-                    }
-                }
-
-                if let active = catalog.activeProfile {
-                    Section(NSLocalizedString("模型能力", comment: "")) {
-                        ModelCapabilitiesRow(
-                            modelName: active.configuration.modelName,
-                            capabilities: active.configuration.capabilities,
-                            checking: checks[active.id] != nil,
-                            checkFailed: activeCheckFailed
-                        ) {
-                            Task { await probeCapabilities(for: active, announceSuccess: true) }
                         }
                     }
                 }
@@ -156,16 +141,30 @@ struct ModelSettingsView: View {
         app.settingsToast.showSuccess(NSLocalizedString("已删除", comment: ""))
     }
 
-    private func probeCapabilities(for profile: ModelProfile, announceSuccess: Bool = false) async {
+    private func probeCapabilities(for profile: ModelProfile, manual: Bool = false) async {
         let token = UUID()
         func currentProfile() -> ModelProfile? {
             guard checks[profile.id] == token else { return nil }
             return catalog.profiles.first { $0.matchesModel(of: profile) }
         }
         guard catalog.profiles.contains(where: { $0.matchesModel(of: profile) }) else { return }
+        guard !manual || checks[profile.id] == nil else { return }
         checks[profile.id] = token
-        defer { if checks[profile.id] == token { checks[profile.id] = nil } }
+        let name = profile.configuration.modelName
+        let loading = manual ? app.settingsToast.showLoading(name + " · " + L10n.text("检查中…")) : nil
+        defer {
+            if let loading { app.settingsToast.dismiss(id: loading) }
+            if checks[profile.id] == token { checks[profile.id] = nil }
+        }
+        func showError(_ message: String) {
+            if manual {
+                app.settingsToast.showError(name + "\n" + message)
+            } else if catalog.activeID == profile.id {
+                app.settingsToast.showError(message)
+            }
+        }
         do {
+            var updated: ModelProfile
             let failures: [String]
             if let provider = profile.configuration.localProvider {
                 let result = try await LocalAICatalog.connect(provider)
@@ -173,15 +172,13 @@ struct ModelSettingsView: View {
                 localCatalogs[provider] = result
                 guard let model = result.models.first(where: { $0.id == profile.configuration.modelName })
                 else { throw LocalAIError.unavailable }
-                app.upsertModelProfile(.local(provider, model: model, existing: current), activateIfNone: false)
+                updated = .local(provider, model: model, existing: current)
                 failures = []
             } else {
                 let key = try await app.readModelCredential(account: profile.configuration.credentialRef)
                 guard currentProfile() != nil else { return }
                 guard let key else {
-                    if catalog.activeID == profile.id {
-                        app.settingsToast.showError(NSLocalizedString("请先保存 API Key", comment: ""))
-                    }
+                    showError(L10n.text("请先保存 API Key"))
                     return
                 }
                 let report = await ModelCapabilityCheck.run(
@@ -189,23 +186,35 @@ struct ModelSettingsView: View {
                     model: profile.configuration.modelName,
                     apiKey: key
                 )
-                guard var updated = currentProfile() else { return }
+                guard let current = currentProfile() else { return }
+                updated = current
                 updated.configuration.capabilities = report.capabilities
-                app.upsertModelProfile(updated, activateIfNone: false)
                 failures = report.failures
             }
-            guard catalog.activeID == profile.id else { return }
-            activeCheckFailed = !failures.isEmpty
+            app.upsertModelProfile(updated, activateIfNone: false)
             if !failures.isEmpty {
-                app.settingsToast.showError(Self.summarizeCapabilityFailures(failures))
-            } else if announceSuccess {
-                app.settingsToast.showSuccess(NSLocalizedString("检查完成", comment: ""))
+                showError(Self.summarizeCapabilityFailures(failures))
+            } else if manual {
+                app.settingsToast.showSuccess(name + "\n" + Self.capabilitySummary(updated.configuration.capabilities))
             }
         } catch {
-            if currentProfile() != nil, catalog.activeID == profile.id {
-                app.settingsToast.showError(error.localizedDescription)
+            if currentProfile() != nil { showError(error.localizedDescription) }
+        }
+    }
+
+    static func capabilitySummary(_ capabilities: ModelCapabilities) -> String {
+        func status(_ title: String, _ value: CapabilityStatus) -> String {
+            switch value {
+            case .available: title + " ✓"
+            case .unavailable: title + " " + L10n.text("不可用")
+            case .unknown: title + " " + L10n.text("未检查")
             }
         }
+        return [
+            status(L10n.text("文本"), capabilities.text),
+            status(L10n.text("工具调用"), capabilities.tools),
+            status(L10n.text("图像输入"), capabilities.image),
+        ].joined(separator: " · ")
     }
 
     private static func summarizeCapabilityFailures(_ failures: [String]) -> String {
@@ -225,6 +234,8 @@ struct ModelProfileRow: View {
     let isSelected: Bool
     let names: [String]
     let onSelect: (String) -> Void
+    let checking: Bool
+    let onCheck: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
 
@@ -247,6 +258,7 @@ struct ModelProfileRow: View {
         if profile.configuration.localProvider == nil {
             items.append(.action(NSLocalizedString("编辑", comment: ""), icon: "edit-3", onEdit))
         }
+        items.append(.action(L10n.text("检查模型能力"), icon: "arrow.clockwise", disabled: checking, onCheck))
         items.append(.action(NSLocalizedString("删除", comment: ""), icon: "trash", destructive: true, onDelete))
         return items
     }
@@ -341,69 +353,5 @@ struct ModelProfileRow: View {
                 }
             }
             .accessibilityHidden(true)
-    }
-}
-
-private struct ModelCapabilitiesRow: View {
-    let modelName: String
-    let capabilities: ModelCapabilities
-    let checking: Bool
-    let checkFailed: Bool
-    let recheck: () -> Void
-
-    var body: some View {
-        HStack(spacing: SettingsMetrics.rowSpacing) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(modelName)
-                    .font(.system(size: SettingsMetrics.rowTitleSize))
-                    .foregroundStyle(ThemeColor.kText)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(modelName)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 16) { statuses }
-                    VStack(alignment: .leading, spacing: 6) { statuses }
-                }
-                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            SettingsButton(
-                NSLocalizedString("重新检查", comment: ""),
-                isLoading: checking,
-                loadingTitle: NSLocalizedString("检查中…", comment: ""),
-                action: recheck
-            )
-            .accessibilityLabel(NSLocalizedString(checking ? "检查中…" : "重新检查", comment: ""))
-        }
-    }
-
-    @ViewBuilder private var statuses: some View {
-        capability(NSLocalizedString("文本", comment: ""), capabilities.text)
-        capability(NSLocalizedString("工具调用", comment: ""), capabilities.tools)
-        capability(NSLocalizedString("图像输入", comment: ""), capabilities.image)
-    }
-
-    private func capability(_ title: String, _ status: CapabilityStatus) -> some View {
-        let appearance: (symbol: String, color: ThemeColor, label: String) = switch status {
-        case .available:
-            ("checkmark.circle.fill", .kTextPositive, NSLocalizedString("可用", comment: ""))
-        case .unavailable:
-            ("minus.circle", .kTextSubtle, NSLocalizedString("不可用", comment: ""))
-        case .unknown where checkFailed:
-            ("exclamationmark.circle.fill", .kTextNegative, NSLocalizedString("检查失败", comment: ""))
-        case .unknown:
-            ("questionmark.circle", .kTextSubtle, NSLocalizedString("未检查", comment: ""))
-        }
-        return HStack(spacing: 4) {
-            Image(systemName: appearance.symbol)
-                .foregroundStyle(appearance.color)
-            Text(title)
-        }
-        .help(appearance.label)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(appearance.label)
     }
 }
