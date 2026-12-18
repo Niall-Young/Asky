@@ -41,7 +41,7 @@ Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；
 | --- | --- | --- | --- |
 | **文本片段** | v3 | 在启动器中搜索、创建和编辑动态模板，支持关键词展开和单条片段快捷键 | [Niall-Young/asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
 | **屏幕取色** | v3 | 用 `co` 取色并复制色值，用 `coh` 搜索取色历史 | [Niall-Young/asky-plugin-color-picker](https://github.com/Niall-Young/asky-plugin-color-picker) |
-| **Google Chrome** | v3 | 搜索书签（`bm`）和已打开的标签页（`st`） | [Niall-Young/asky-plugin-chrome](https://github.com/Niall-Young/asky-plugin-chrome) |
+| **Browser Search** | v3 | 搜索 Chrome 书签（`bm`）和已打开的标签页（`st`） | [Niall-Young/asky-plugin-chrome](https://github.com/Niall-Young/asky-plugin-chrome) |
 | **窗口管理** | v3 | 37 项窗口分屏操作、默认别名与检索词、窗口菜单顺序及多窗口场景（Rooms） | [Niall-Young/asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
 | **系统动作** | v3 | macOS 常用系统动作清单、检索词与默认别名 | [Niall-Young/asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
 
@@ -53,7 +53,7 @@ Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；
 
 套用窗口管理预设时，Asky 会跳过冲突项并显示数量。例如，Spectacle 的「居中」和默认的「复制文件路径」都使用 `⌥⌘C`。保留默认设置时，套用预设会跳过「居中」。如果想用这个组合键居中窗口，可以先在「设置 › 快捷键」修改「复制文件路径」，再套用预设。
 
-### 屏幕取色与 Google Chrome
+### 屏幕取色与 Browser Search
 
 从内置版本升级后，请在「设置 › 插件」中安装并启用所需插件。原有关键词、快捷键和单条命令开关将继续生效。屏幕取色支持 `asky://color-picker`，取消时保留原剪贴板内容。
 
@@ -61,7 +61,7 @@ Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；
 
 输入 `coh` 后按回车，或直接输入 `coh ff9317`。历史只保存通过 Asky 取到的最近 200 种颜色，重复取色会更新排序。可用任一支持的格式搜索。选中颜色后按回车复制，或在「更多」中选择其他格式、删除记录。清空取色历史不会删除剪贴板记录。
 
-启用 Google Chrome 和「数据来源 › Chrome 标签与书签」后，主搜索会匹配普通窗口中的标签页。输入 `st` 加空格可单独搜索标签页，输入 `bm` 加空格可搜索书签。书签文件夹在「设置 › 系统权限」中授权，未授权不影响标签页搜索。Chrome 自动化权限由 macOS 按需请求。
+启用 Browser Search 和「数据来源 › Chrome 标签与书签」后，主搜索会匹配普通窗口中的标签页。输入 `st` 加空格可单独搜索标签页，输入 `bm` 加空格可搜索书签。书签文件夹在「设置 › 系统权限」中授权，未授权不影响标签页搜索。Chrome 自动化权限由 macOS 按需请求。
 
 停用插件或关闭数据来源后，Asky 停止 Chrome 搜索与链接补全，隐藏相关 AI 标签，并停止向 AI 和 MCP 提供 Chrome 工具。直接输入网址、`link` 和 Quicklinks 仍可使用。
 
@@ -416,7 +416,7 @@ python3 App/Tests/run-settings-regression.py --plugin-tabs --system-plugins-live
 python3 App/Tests/run-settings-regression.py --plugin-tabs --offscreen --command-plugins --live
 ```
 
-第二条命令通过离屏插件页安装屏幕取色和 Google Chrome。去掉 `--live` 可用本地测试包运行。
+第二条命令通过离屏插件页安装屏幕取色和 Browser Search。去掉 `--live` 可用本地测试包运行。
 
 旧版文本片段规则仍可使用。2.0.0 起可通过 [API v4 文本片段绑定](plugin-ui.md#文本片段绑定) 声明双栏表单、扩展字段、索引、预览、快捷键和附加设置。该入口只接受经过校验的 JSON。
 

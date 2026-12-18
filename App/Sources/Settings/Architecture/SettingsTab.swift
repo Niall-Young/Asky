@@ -61,7 +61,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .systemActions: SettingsPage.systemActions.title
         case .systemSettings: L10n.text("系统设置", table: .systemSettings)
         case .colorPicker: L10n.text("屏幕取色")
-        case .chrome: "Google Chrome"
+        case .chrome: "Browser Search"
         case .snippets: SettingsPage.snippets.title
         case .settingsPages: SettingsPageCommands.groupTitle
         case .calculator: L10n.text("计算与换算")
