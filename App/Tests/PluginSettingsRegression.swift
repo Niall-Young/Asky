@@ -283,6 +283,9 @@ private enum PluginSettingsRegression {
             if plugin == .chrome {
                 try require(app.browserSearch.enabled == [.chrome], "Default sources")
                 app.browserSearch.enabled = Set(SearchBrowser.allCases)
+                for browser in SearchBrowser.allCases {
+                    try require(NSImage(named: "Browser-" + browser.rawValue) != nil, "Missing app icon for \(browser.name)")
+                }
                 let title = L10n.text("浏览器搜索")
                 try require(SettingsTab.chrome.title == title && plugin.module.title == title, "Localized browser settings title")
                 for query in ["egolite", "Browser Search", title] {

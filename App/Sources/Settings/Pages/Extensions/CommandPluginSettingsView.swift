@@ -20,6 +20,7 @@ struct CommandPluginDescriptor: SettingsExtensionDescriptor {
 struct CommandPluginSettingsView: View {
     @Bindable var app: AppModel
     let plugin: SystemPlugin
+    @State private var expandedBrowser: SearchBrowser?
 
     var body: some View {
         let active = app.systemPlugins.active(plugin)
@@ -47,16 +48,19 @@ struct CommandPluginSettingsView: View {
                     }
                 }
                 if plugin == .chrome {
-                    Section {
+                    Section(L10n.text("浏览器", table: .plugins)) {
                         if active && !app.chromeEnabled {
-                            LabeledContent(L10n.format("「%@」已关闭", table: .plugins, L10n.text("Chrome 标签与书签"))) {
-                                SettingsButton(L10n.text("打开数据来源", table: .plugins)) {
-                                    app.settingsRouter.navigate(to: .dataAndMCP(.sources))
-                                }
+                            SettingsNavigationRow(
+                                L10n.format("「%@」已关闭", table: .plugins, L10n.text("Chrome 标签与书签")),
+                                value: L10n.text("打开数据来源", table: .plugins)
+                            ) {
+                                app.settingsRouter.navigate(to: .dataAndMCP(.sources))
                             }
                         }
-                        BrowserSearchSources(app: app)
-                            .disabled(!app.chromeEnabled)
+                        ForEach(SearchBrowser.allCases, id: \.self) { browser in
+                            BrowserSearchRow(app: app, browser: browser, expandedBrowser: $expandedBrowser)
+                                .disabled(!app.chromeEnabled)
+                        }
                     }
                 }
                 Section(L10n.text("指令与快捷键")) {
@@ -85,77 +89,85 @@ struct CommandPluginSettingsView: View {
     }
 }
 
-private struct BrowserSearchSources: View {
+private struct BrowserSearchRow: View {
     let app: AppModel
+    let browser: SearchBrowser
+    @Binding var expandedBrowser: SearchBrowser?
+
+    private var selected: Bool { app.browserSearch.enabled.contains(browser) }
+    private var expanded: Bool { selected && app.chromeEnabled && expandedBrowser == browser }
 
     var body: some View {
-        Grid(horizontalSpacing: SettingsMetrics.rowSpacing, verticalSpacing: 10) {
-            GridRow {
-                Text(L10n.text("浏览器", table: .plugins))
-                    .gridColumnAlignment(.leading)
-                Text(L10n.text("书签搜索", table: .plugins))
-                    .frame(minWidth: 140)
-                Text(L10n.text("标签页搜索", table: .plugins))
-                    .frame(minWidth: 154)
-                Text(L10n.text("启用"))
-            }
-            .font(.system(size: SettingsMetrics.sectionHeaderSize, weight: .medium))
-            .foregroundStyle(ThemeColor.kTextSubtle)
-
-            ForEach(SearchBrowser.allCases, id: \.self) { browser in
-                SettingsCardDivider()
-                    .padding(.horizontal, -SettingsMetrics.rowHorizontalPadding)
-                    .gridCellUnsizedAxes(.horizontal)
-                GridRow {
-                    Text(browser == .chrome ? "Chrome" : browser.name)
-                        .fixedSize()
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if app.browserSearch.enabled.contains(browser) {
-                        bookmarkButton(browser)
-                        tabAccess(browser)
-                    } else {
-                        Text("—").foregroundStyle(ThemeColor.kTextSubtlest)
-                        Text("—").foregroundStyle(ThemeColor.kTextSubtlest)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: SettingsMetrics.rowSpacing) {
+                Button {
+                    expandedBrowser = expanded ? nil : browser
+                } label: {
+                    HStack(spacing: 8) {
+                        Image("Browser-" + browser.rawValue)
+                            .renderingMode(.original)
+                            .resizable()
+                            .frame(width: 24, height: 24)
+                            .accessibilityHidden(true)
+                        Text(browser == .chrome ? "Chrome" : browser.name)
+                        if selected && app.chromeEnabled {
+                            Image(mingCute: expanded ? "chevron.down" : "chevron.right", size: 13)
+                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                                .accessibilityHidden(true)
+                        }
                     }
-                    Toggle(browser.name, isOn: Binding(get: {
-                        app.browserSearch.enabled.contains(browser)
-                    }, set: { value in
-                        if value { app.browserSearch.enabled.insert(browser) }
-                        else { app.browserSearch.enabled.remove(browser) }
-                    }))
-                    .toggleStyle(.settingsSwitch(showsLabel: false))
+                    .frame(maxWidth: .infinity, minHeight: SettingsMetrics.rowMinHeight, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .frame(minHeight: SettingsMetrics.rowMinHeight)
+                .buttonStyle(.pressless)
+                .disabled(!selected)
+                .accessibilityIdentifier("browser-details-" + browser.rawValue)
+
+                Toggle(browser.name, isOn: Binding(get: { selected }, set: { value in
+                    if value { app.browserSearch.enabled.insert(browser) }
+                    else {
+                        app.browserSearch.enabled.remove(browser)
+                        if expandedBrowser == browser { expandedBrowser = nil }
+                    }
+                }))
+                .toggleStyle(.settingsSwitch(showsLabel: false))
+            }
+            if expanded {
+                VStack(spacing: 6) {
+                    let authorized = app.browserBookmarkStates[browser] == .authorized
+                    SettingsNavigationRow(
+                        L10n.text("书签搜索", table: .plugins),
+                        value: L10n.text(authorized ? "更改文件夹…" : "允许读取书签…", table: .plugins)
+                    ) {
+                        Task { await app.authorizeChromeBookmarkFolder(browser) }
+                    }
+                    .accessibilityValue(authorized ? L10n.text("书签已授权", table: .plugins) : L10n.text("未授权"))
+                    .accessibilityIdentifier("browser-bookmarks-" + browser.rawValue)
+                    tabAccess
+                }
+                .padding(.leading, 32)
             }
         }
     }
 
-    private func bookmarkButton(_ browser: SearchBrowser) -> some View {
-        let authorized = app.browserBookmarkStates[browser] == .authorized
-        let action = L10n.text(authorized ? "更改文件夹…" : "允许读取书签…", table: .plugins)
-        return SettingsButton(action, systemImage: authorized ? "checkmark" : nil) {
-            Task { await app.authorizeChromeBookmarkFolder(browser) }
-        }
-        .accessibilityLabel(browser.name + " · " + action)
-        .accessibilityValue(authorized ? L10n.text("书签已授权", table: .plugins) : L10n.text("未授权"))
-    }
-
-    @ViewBuilder private func tabAccess(_ browser: SearchBrowser) -> some View {
+    @ViewBuilder private var tabAccess: some View {
+        let title = L10n.text("标签页搜索", table: .plugins)
         switch browser {
         case .chrome, .ego:
-            Text(L10n.text("首次搜索时授权", table: .plugins))
-                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                .foregroundStyle(ThemeColor.kTextSubtle)
+            LabeledContent(title) {
+                Text(L10n.text("首次搜索时授权", table: .plugins))
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+            }
+            .frame(minHeight: 29)
         case .safari, .dia:
             let safari = browser == .safari
             let action = L10n.text(safari ? "打开扩展设置…" : "显示扩展文件夹…", table: .plugins)
-            SettingsButton(action) {
+            SettingsNavigationRow(title, value: action) {
                 Task {
                     do { try await BrowserExtension.configure(browser) }
                     catch { app.settingsToast.showError(L10n.text("操作未完成", table: .plugins)) }
                 }
             }
-            .accessibilityLabel(browser.name + " · " + action)
             .help(L10n.text(safari ? "在 Safari 扩展设置中启用 Asky Browser Search" : "在 Dia 扩展管理页打开开发者模式，加载此文件夹", table: .plugins))
         }
     }

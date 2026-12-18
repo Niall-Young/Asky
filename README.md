@@ -84,7 +84,9 @@ Asky 主应用内置轻量插件宿主，可在 **设置 › 插件** 按需安�
 
 在「设置 › 数据来源」开启「Chrome 标签与书签」，然后在「设置 › 功能 › 浏览器搜索」选择浏览器。默认只选中 Chrome。
 
-在「书签搜索」列点「允许读取书签…」，为每个浏览器选择书签文件夹。Chrome 和 ego(lite) 的标签页使用 macOS 自动化，Safari 点「打开扩展设置…」，启用 Asky Browser Search。Dia 点「显示扩展文件夹…」，在扩展管理页开启开发者模式，加载访达中显示的 `DiaExtension` 文件夹。详见[浏览器搜索设置](docs/plugins.md#浏览器搜索)。
+点已启用浏览器的图标或名称展开设置。点「允许读取书签…」选择书签文件夹。
+
+Chrome 和 ego(lite) 的标签页使用 macOS 自动化，Safari 点「打开扩展设置…」，启用 Asky Browser Search。Dia 点「显示扩展文件夹…」，在扩展管理页开启开发者模式，加载访达中显示的 `DiaExtension` 文件夹。详见[浏览器搜索设置](docs/plugins.md#浏览器搜索)。
 
 AI 和 MCP 的浏览器工具仍只访问 Chrome。停用插件或关闭数据来源后，普通链接和 Quicklinks 仍可打开。
 
@@ -332,7 +334,9 @@ If you used the built-in versions, install and enable **Pick Screen Color** or *
 
 Enable **Settings › Data Sources › Chrome tabs and bookmarks**, then choose browsers in **Settings › Features › Browser Search**. Only Chrome is selected by default.
 
-Under **Bookmark Search**, select **Allow Bookmarks…** and choose each browser’s bookmark folder. Chrome and ego(lite) use macOS Automation for tabs. For Safari, select **Extension Settings…** and enable **Asky Browser Search**. For Dia, select **Show Folder in Finder…**, enable developer mode in Dia’s extensions page and load the revealed **DiaExtension** folder as an unpacked extension. See [Browser Search settings](docs/plugins.md#浏览器搜索).
+Click an enabled browser’s icon or name to expand its settings. Select **Allow Bookmarks…** to choose its bookmark folder.
+
+Chrome and ego(lite) use macOS Automation for tabs. For Safari, select **Extension Settings…** and enable **Asky Browser Search**. For Dia, select **Show Folder in Finder…**, enable developer mode in Dia’s extensions page and load the revealed **DiaExtension** folder as an unpacked extension. See [Browser Search settings](docs/plugins.md#浏览器搜索).
 
 AI and MCP browser tools still access Chrome only. Regular links and Quicklinks still work when the plugin or data source is off.
 
