@@ -292,7 +292,7 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
         }
     }
 
-    static func arrangeResults(_ merged: [SearchResult], explicitAIQuery: Bool) -> [SearchResult] {
+    static func arrangeResults(_ merged: [SearchResult], explicitAIQuery: Bool, exactTriggerCount: Int) -> [SearchResult] {
         guard !explicitAIQuery else { return merged }
         let aiRows = merged.filter { $0.target.kind == Self.targetKind }
         guard !aiRows.isEmpty else { return merged }
@@ -322,7 +322,7 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
                 }
                 return true
             } ?? arranged.endIndex
-            arranged.insert(contentsOf: unpaired, at: fallbackStart)
+            arranged.insert(contentsOf: unpaired, at: max(exactTriggerCount, fallbackStart))
         }
 
         return arranged

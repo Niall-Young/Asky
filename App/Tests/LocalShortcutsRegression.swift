@@ -427,6 +427,65 @@ enum LocalShortcutsRegression {
         precondition(decoded.settingsPageHotKeys.isEmpty && decoded.disabledSettingsPageCommands.isEmpty)
     }
 
+    private static func checkRootCommandResults() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-root-commands-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        try await installCommandPlugin(.windows, in: app)
+        precondition(app.setSettingsPageAlias("askyquick", for: .shortcuts) == nil)
+        app.preferences.systemSettingAliases[SystemSettingID.trackpad.rawValue] = "mytrackpad"
+        app.preferences.windowCommandAliases[WindowTilingCommandID.leftHalf.rawValue] = "tileleft"
+        let room = WindowRoom(name: "Research Desk", keyword: "mydesk")
+        app.preferences.windowRooms = [room]
+
+        // Check published rows during debounce and after providers finish.
+        let shortcuts = ShortcutsProvider()
+        shortcuts.replaceNames([])
+        let launcher = LauncherModel(app: app, searchProviders: [shortcuts])
+        func check(_ query: String, _ kind: String, _ id: String) async throws {
+            launcher.inputText = query
+            func checkFirst() {
+                let first = launcher.results.first?.target
+                precondition(first?.kind == kind && first?.identifier == id,
+                             "Unexpected first result for \(query): \(String(describing: first))")
+            }
+            precondition(launcher.isSearching)
+            checkFirst()
+            for _ in 0..<100 where launcher.isSearching { try await Task.sleep(for: .milliseconds(20)) }
+            precondition(!launcher.isSearching)
+            checkFirst()
+        }
+        try await check("askyqui", SettingsPageCommands.resultKind, SettingsTab.shortcuts.rawValue)
+        shortcuts.replaceNames(["askyquick test", "mytrackpad test", "tileleft test", "mydesk test"])
+        try await check("askyquick", SettingsPageCommands.resultKind, SettingsTab.shortcuts.rawValue)
+        precondition(launcher.results.contains { $0.source == .shortcut })
+        launcher.submit(.executeSelection)
+        precondition(app.settingsRouter.selectedTab == .shortcuts)
+        try await check("MYTRACKPAD", SystemSettingsLauncherDomain.resultKind, SystemSettingID.trackpad.rawValue)
+        try await check("tileleft", "window-command", WindowTilingCommandID.leftHalf.rawValue)
+        try await check("right-half", "window-command", WindowTilingCommandID.rightHalf.rawValue)
+        try await check("mydesk", "window-room", room.id.uuidString)
+        try await check("capture room", "window-room-capture", "capture")
+
+        // An exact alias must beat a fuzzy built-in command or AI extension.
+        precondition(app.setSettingsPageAlias("clipb", for: .shortcuts) == nil)
+        try await check("CLIPB", SettingsPageCommands.resultKind, SettingsTab.shortcuts.rawValue)
+        app.setSettingsPageCommandVisible(.shortcuts, false)
+        app.preferences.systemSettingsEnabled = false
+        app.preferences.windowManagementShowInLauncher = false
+        let settled = LauncherModel(app: app, searchProviders: [])
+        for query in ["mytrackpad", "tileleft", "mydesk", "capture room"] {
+            settled.inputText = query
+            precondition(settled.results.first?.source == .askAI)
+        }
+        settled.inputText = "clipb"
+        precondition(!settled.results.contains {
+            $0.target.kind == SettingsPageCommands.resultKind && $0.target.identifier == SettingsTab.shortcuts.rawValue
+        })
+        precondition(settled.results.contains { $0.target.kind == "search-command" && $0.target.identifier == "clipboard" })
+        print("Root command aliases, partial matches, settings navigation and hidden commands passed")
+    }
+
     @MainActor
     private static func checkSystemSettingsCommands() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-system-settings-\(UUID())")
@@ -478,6 +537,7 @@ enum LocalShortcutsRegression {
             try checkLauncherCatalog()
             try checkApplicationHotKeyConflicts()
             try checkSettingsPageCommands()
+            try await checkRootCommandResults()
             try checkSystemSettingsCommands()
             print("Plugin shortcut conflicts, zoom aliases, reset, preset preservation and revalidation passed")
             return

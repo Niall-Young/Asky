@@ -16,6 +16,10 @@ func installCommandPlugin(_ plugin: SystemPlugin, in app: AppModel, enable: Bool
         rules = #"{"commands":{"bookmark":{"keyword":"bm","aliases":["bookmark","书签"]},"tabs":{"keyword":"st","aliases":["tab","tabs","标签页"]}}}"#
     case .colorPicker:
         rules = #"{"commands":{"colorPicker":{"keyword":"co","aliases":["eyedropper","取色"]}}}"#
+    case .windows:
+        let actions = Dictionary(uniqueKeysWithValues: WindowTilingCommandID.allCases.map { ($0.rawValue, [$0.rawValue]) })
+        let data = try JSONSerialization.data(withJSONObject: ["actions": actions, "discovery": ["split"], "menu": ["left-half"]])
+        rules = String(decoding: data, as: UTF8.self)
     default:
         preconditionFailure("Expected a standalone command plugin")
     }

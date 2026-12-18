@@ -865,11 +865,52 @@ final class LauncherModel {
         }
     }
 
+    /// These rows offer to search elsewhere for any input. Every other root result
+    /// represents a match, including commands added by new launcher domains.
+    private static func isGenericSearch(_ result: SearchResult) -> Bool {
+        switch (result.source, result.target.kind) {
+        case (.keyword, "url"), (.bookmark, bookmarkSearchKind), (.chromeTab, "tab-search"), (.file, fileSearchKind):
+            true
+        default:
+            false
+        }
+    }
+
+    private func isExactTrigger(_ result: SearchResult, query: String) -> Bool {
+        guard result.source == .keyword else { return false }
+        let id = result.target.identifier
+        let trigger: String?
+        switch result.target.kind {
+        case "keyword-match", "quicklink-keyword-match", "launcher-alias": return true
+        case "snippet": return result.score >= 1000
+        case SettingsPageCommands.resultKind: trigger = app.preferences.settingsPageAliases[id]
+        case "search-command": trigger = app.commandKeyword(id)
+        case "plugin-command": trigger = pluginCommands.first { $0.id == id }?.command.keyword
+        case SystemSettingsLauncherDomain.resultKind: trigger = app.preferences.systemSettingAliases[id]
+        case "system-action", "window-command", "window-room", "quick-action": trigger = keyword(for: result)
+        default: return false
+        }
+        return trigger?.caseInsensitiveCompare(query) == .orderedSame
+    }
+
+    private func isPriorityMatch(_ result: SearchResult, query: String) -> Bool {
+        switch result.target.kind {
+        case "keyword-match", "quicklink-keyword-match", "launcher-alias": true
+        case "snippet", "quick-action": filter == .all && result.score >= 1000
+        case "window-room": keyword(for: result)?.caseInsensitiveCompare(query) == .orderedSame
+        case "system-action": result.score >= 100
+        case "window-command", SystemSettingsLauncherDomain.resultKind: filter == .all && result.score >= 100
+        default: false
+        }
+    }
+
     func publish() {
         publishedRevision = inputRevision
         let limit = isTabScope || isBookmarkScope ? LauncherFilter.categoryLimit : filter.displayLimit
         var merged = direct + ResultMerger.merge(batches, limit: limit)
+        merged.removeAll { !filter.includes($0.source) || !isPermitted($0) }
         var preferAI = false
+        var rootSearch = false
         if filter == .all, !hasScope, case .search(let text) = cachedRoute {
             let normalizedText = FuzzyMatch.normalize(text)
             let pinyinText = PinyinMatcher.normalizeQuery(text)
@@ -877,13 +918,8 @@ final class LauncherModel {
                 guard FuzzyMatch.score(normalizedQuery: normalizedText, pinyinQuery: pinyinText, in: prepared.candidate) != nil else { return nil }
                 return pluginEntry(prepared.entry, kind: "plugin-command")
             }
-            // Wait for a concrete match before showing generic shortcuts. If none
-            // arrives, keep the shortcuts available below the default AI action.
-            let hasLocalMatch = merged.contains {
-                if ["search-command", "plugin-command", "snippet", "quick-action", "system-action", AICapabilitiesLauncherDomain.targetKind].contains($0.target.kind) || Self.isQuicklinkKind($0.target.kind) { return true }
-                return ($0.source != .keyword || ($0.target.kind == "keyword-match" || $0.target.kind == "launcher-alias" || QuitAskyCommand.isResult($0))) && $0.source != .askAI && $0.target.kind != "bookmark-search" && $0.target.kind != "tab-search" && $0.target.kind != Self.fileSearchKind
-            }
-            preferAI = !hasLocalMatch
+            rootSearch = true
+            preferAI = !merged.contains { $0.source != .askAI && !Self.isGenericSearch($0) }
             if preferAI && isSearching { merged = [] }
         }
         // An empty result is not a confirmed no-match while search or currency work is pending.
@@ -905,26 +941,35 @@ final class LauncherModel {
                 score: 1
             ))
         }
-        merged = merged.filter { ($0.source == .askAI && $0.target.kind == "scoped-ask-ai") || (filter.includes($0.source) && isPermitted($0)) }
-        let order: [SearchSource] = [.app, .link, .bookmark, .file, .chromeTab, .shortcut, .keyword, .calculator, .conversion, .currency, .timeZone, .terminal, .askAI]
-        let isPriorityEntry: (SearchResult) -> Bool = { result in
-            if result.source == .askAI { return preferAI }
-            switch result.target.kind {
-            case "keyword-match", "quicklink-keyword-match", "launcher-alias": return true
-            case "snippet", "quick-action": return self.filter == .all && result.score >= 1000
-            case "window-room":
-                return self.keyword(for: result)?.caseInsensitiveCompare(self.query.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
-            case "system-action":
-                if result.score >= 100 { return true }
-                return self.keyword(for: result)?.caseInsensitiveCompare(self.query.trimmingCharacters(in: .whitespacesAndNewlines)) == .orderedSame
-            default: return false
+        let order: [SearchSource] = [.shortcut, .app, .link, .bookmark, .file, .chromeTab, .keyword, .calculator, .conversion, .currency, .timeZone, .terminal]
+        let explicitAIQuery = AICapabilitiesLauncherDomain.isExplicitAIQuery(query)
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Preserve the order within each group. In particular, exact triggers own
+        // Return even if a built-in command or AI extension also matches by prefix.
+        var triggers: [SearchResult] = []
+        var commands: [SearchResult] = []
+        var priority: [SearchResult] = []
+        var generic: [SearchSource: [SearchResult]] = [:]
+        var bySource: [SearchSource: [SearchResult]] = [:]
+        for result in merged {
+            let kind = result.target.kind
+            if rootSearch && Self.isGenericSearch(result) {
+                generic[result.source, default: []].append(result)
+            } else if rootSearch && !explicitAIQuery && isExactTrigger(result, query: trimmed) {
+                triggers.append(result)
+            } else if !isShowingDefaultExpandedResults && (kind == "search-command" || kind == "plugin-command"
+                        || (explicitAIQuery && kind == AICapabilitiesLauncherDomain.targetKind)) {
+                commands.append(result)
+            } else if isPriorityMatch(result, query: trimmed) {
+                priority.append(result)
+            } else {
+                bySource[result.source, default: []].append(result)
             }
         }
-        let priority = merged.filter { isPriorityEntry($0) || $0.source == .shortcut }
-        let remaining = merged.filter { !isPriorityEntry($0) && $0.source != .shortcut }
-        merged = priority.filter(isPriorityEntry)
-            + priority.filter { $0.source == .shortcut }
-            + order.flatMap { source in remaining.filter { $0.source == source } }
+        merged = triggers + commands + priority + order.flatMap { bySource[$0] ?? [] }
+        let searches = order.flatMap { generic[$0] ?? [] }
+        let ai = bySource[.askAI] ?? []
+        merged += preferAI ? ai + searches : searches + ai
         // An alias and its provider result open the same target. Keep the alias
         // in its priority position instead of listing that application/shortcut twice.
         let aliases = merged.filter { $0.target.kind == "launcher-alias" }
@@ -935,16 +980,10 @@ final class LauncherModel {
                     (result.source == .app ? alias.primaryAction == .open : alias.primaryAction == result.primaryAction)
             }
         }
-        // Exact command triggers must remain visible ahead of fuzzy app/shortcut matches,
-        // except in the expanded empty-input default list where recent/common apps come first.
         if !isShowingDefaultExpandedResults {
-            let explicitAIQuery = AICapabilitiesLauncherDomain.isExplicitAIQuery(query)
-            let topCommandKinds: Set<String> = explicitAIQuery
-                ? [AICapabilitiesLauncherDomain.targetKind, "search-command", "plugin-command"]
-                : ["search-command", "plugin-command"]
-            let exactEntries = merged.filter { topCommandKinds.contains($0.target.kind) }
-            merged = exactEntries + merged.filter { !topCommandKinds.contains($0.target.kind) }
-            merged = AICapabilitiesLauncherDomain.arrangeResults(merged, explicitAIQuery: explicitAIQuery)
+            merged = AICapabilitiesLauncherDomain.arrangeResults(
+                merged, explicitAIQuery: explicitAIQuery, exactTriggerCount: triggers.count
+            )
         }
         merged = merged.filter(QuitAskyCommand.isResult) + merged.filter { !QuitAskyCommand.isResult($0) }
         // Keep the answer first and Ask AI immediately below it, ahead of website searches.
