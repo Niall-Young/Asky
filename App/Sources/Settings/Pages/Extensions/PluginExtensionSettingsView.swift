@@ -186,16 +186,12 @@ struct PluginExtensionSettingsView: View {
     private var emptyCatalog: some View {
         VStack(spacing: 16) {
             LauncherIllustration(symbol: .plugin)
-            VStack(spacing: 8) {
+            VStack(spacing: 12) {
                 Text(pluginLabel("尚未安装插件"))
                     .foregroundStyle(ThemeColor.kTextSubtle)
-                Link(destination: URL(string: "https://github.com/Niall-Young/Asky/blob/main/docs/plugins.md")!) {
-                    HStack(spacing: 3) {
-                        Text(pluginLabel("阅读插件开发指南"))
-                        Image(mingCute: "arrow.up.right", size: 14).accessibilityHidden(true)
-                    }
+                SettingsButton(pluginLabel("阅读插件开发指南"), isProminent: true) {
+                    _ = ToolService.openLauncherURL(URL(string: "https://github.com/Niall-Young/Asky/blob/main/docs/plugins.md")!)
                 }
-                .buttonStyle(.pressless)
                 .accessibilityIdentifier("plugin-development-guide")
             }
         }
