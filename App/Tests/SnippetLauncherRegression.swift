@@ -236,6 +236,45 @@ private enum SnippetLauncherRegression {
         precondition(form.focusIndex == 3)
         press(kVK_Tab, flags: [])
         precondition(form.focusIndex == 0)
+        func allTextFields(_ view: NSView) -> [NSTextField] {
+            var result: [NSTextField] = []
+            if let field = view as? NSTextField { result.append(field) }
+            for child in view.subviews { result.append(contentsOf: allTextFields(child)) }
+            return result
+        }
+        let inputs = allTextFields(panel.contentView!).filter { $0.isEditable && $0.isEnabled }
+        precondition(inputs.count == 3, "Expected three snippet detail fields, got \(inputs.count)")
+        let nameField = inputs.first { ($0.placeholderAttributedString?.string ?? $0.placeholderString ?? "").contains("邮件签名") }!
+        let keywordField = inputs.first { ($0.placeholderAttributedString?.string ?? $0.placeholderString ?? "").contains(";sig") }!
+        let categoryField = inputs.first { $0 !== nameField && $0 !== keywordField }!
+        func click(_ point: NSPoint) {
+            let now = ProcessInfo.processInfo.systemUptime
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: now,
+                    windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                    pressure: type == .leftMouseDown ? 1 : 0)!
+                panel.sendEvent(event)
+            }
+        }
+        func click(_ field: NSTextField) {
+            click(field.convert(NSPoint(x: field.bounds.midX, y: field.bounds.midY), to: nil))
+        }
+        click(nameField)
+        try await Task.sleep(for: .milliseconds(150))
+        precondition(form.focusIndex == 1 && nameField.currentEditor() != nil, "Clicking the name field from the editor must focus it, got \(form.focusIndex)")
+        click(keywordField)
+        try await Task.sleep(for: .milliseconds(150))
+        precondition(form.focusIndex == 2 && keywordField.currentEditor() != nil, "Clicking the keyword field must focus it, got \(form.focusIndex)")
+        click(categoryField)
+        try await Task.sleep(for: .milliseconds(150))
+        precondition(form.focusIndex == 3 && categoryField.currentEditor() != nil, "Clicking the category field must focus it, got \(form.focusIndex)")
+        click(nameField)
+        try await Task.sleep(for: .milliseconds(150))
+        precondition(form.focusIndex == 1 && nameField.currentEditor() != nil, "Clicking an earlier field must focus it, got \(form.focusIndex)")
+        guard let editor = form.editor else { preconditionFailure("Missing editor") }
+        click(editor.convert(NSPoint(x: editor.bounds.midX, y: editor.bounds.midY), to: nil))
+        try await Task.sleep(for: .milliseconds(150))
+        precondition(form.focusIndex == 0 && panel.firstResponder === editor, "Clicking the editor must focus it, got \(form.focusIndex)")
         form.draft.name = "邮件签名"
         form.draft.keyword = ";sig"
         try await Task.sleep(for: .milliseconds(300))

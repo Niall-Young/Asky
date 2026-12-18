@@ -224,17 +224,24 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
         }
         if scrollsContent {
             context.coordinator.fitScrollableHeight(for: editor)
-            if isFocused, !editor.hasMarkedText(), editor.window?.firstResponder !== editor {
-                DispatchQueue.main.async { [weak editor] in
-                    guard let editor, editor.isEditable, let window = editor.window,
-                          window.firstResponder !== editor else { return }
-                    window.makeFirstResponder(editor)
-                }
-            } else if !isFocused, editor.window?.firstResponder === editor {
-                DispatchQueue.main.async { [weak editor] in
-                    guard let editor, let window = editor.window,
-                          window.firstResponder === editor else { return }
-                    window.makeFirstResponder(nil)
+            // Follow only changes of the SwiftUI focus state. Reasserting a stale
+            // `isFocused` on every update steals focus back while a click moves to
+            // another field.
+            let nowFocused = isFocused
+            if nowFocused != context.coordinator.wasFocused {
+                context.coordinator.wasFocused = nowFocused
+                if nowFocused, !editor.hasMarkedText(), editor.window?.firstResponder !== editor {
+                    DispatchQueue.main.async { [weak editor] in
+                        guard let editor, editor.isEditable, let window = editor.window,
+                              window.firstResponder !== editor else { return }
+                        window.makeFirstResponder(editor)
+                    }
+                } else if !nowFocused, editor.window?.firstResponder === editor {
+                    DispatchQueue.main.async { [weak editor] in
+                        guard let editor, let window = editor.window,
+                              window.firstResponder === editor else { return }
+                        window.makeFirstResponder(nil)
+                    }
                 }
             }
         }
@@ -345,6 +352,7 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
         var lastEditable: Bool?
         var lastPlaceholder: String?
         var lastStyleRuns: [SnippetTextStyleRun] = []
+        var wasFocused = false
         init(_ parent: SettingsMultilineTextEditor) { self.parent = parent }
         func textDidChange(_ notification: Notification) {
             guard let editor else { return }
