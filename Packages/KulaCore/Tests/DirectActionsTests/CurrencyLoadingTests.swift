@@ -21,9 +21,7 @@ import Testing
         #expect(value == 6 && date == old.date && cached)
         await gate.waitUntilStarted()
         // Launch prefetch joins the refresh already triggered by the stale conversion.
-        let warmup = Task { await service.prefetch() }
-        await gate.finish(Self.xml)
-        await warmup.value
+        await Self.joinRefresh(on: service, gate: gate) { await $0.prefetch() }
         #expect(await gate.count == 1)
         #expect(await service.cachedRates()?.date == "2026-10-12")
     }
@@ -36,16 +34,31 @@ import Testing
         let service = ExchangeRateService(cacheURL: url, fetcher: { _ in await gate.fetch() })
         let warmup = Task { await service.prefetch() }
         await gate.waitUntilStarted()
-        let conversion = Task { await service.convert(CurrencyQuery(amount: 1, from: "USD", to: "CNY")) }
-        await gate.finish(Self.xml)
+        let conversion = await Self.joinRefresh(on: service, gate: gate) {
+            await $0.convert(CurrencyQuery(amount: 1, from: "USD", to: "CNY"))
+        }
         await warmup.value
-        guard case .converted(let value, _, _, _, _) = await conversion.value else {
+        guard case .converted(let value, _, _, let fromCache, _) = conversion else {
             Issue.record("Expected prefetched rates"); return
         }
+        #expect(!fromCache)
         #expect(abs(value - 7) < 1e-9)
         #expect(await gate.count == 1)
         let offline = ExchangeRateService(cacheURL: url, fetcher: { _ in throw URLError(.notConnectedToInternet) })
         #expect(await offline.rates(allowNetwork: false)?.0.date == "2026-10-12")
+    }
+
+    private static func joinRefresh<T: Sendable>(
+        on service: isolated ExchangeRateService, gate: RateFetchGate,
+        _ join: @Sendable (isolated ExchangeRateService) async -> T
+    ) async -> T {
+        // Schedule release on the same actor. It cannot run until the second caller
+        // suspends on the in-flight refresh. A later call would upgrade the partial ECB cache.
+        Task {
+            service.assertIsolated()
+            await gate.finish(Self.xml)
+        }
+        return await join(service)
     }
 
     @Test func synchronousCachedConversionsReturnsWithoutActorHop() async throws {

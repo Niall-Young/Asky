@@ -127,6 +127,10 @@ public final class MCPLinkClient: @unchecked Sendable {
         try lock.withLock {
             nextID += 1
             let id = nextID
+            // A Unix socket may still accept a write after the peer has shut down.
+            // An EOF already visible before sending is safe to reconnect through.
+            var byte: UInt8 = 0
+            if recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT) == 0 { throw MCPLinkError.closed }
             try send(.call(id: id, tool: tool, arguments: arguments))
             let response: MCPLink.ServerFrame
             do { response = try receive() }

@@ -46,6 +46,19 @@ import Testing
         #expect(components.queryItems?.first(where: { $0.name == "q" })?.value == query)
     }
 
+    @Test func onlyReferencedURLArgumentsAreValidated() throws {
+        let search = Quicklink(name: "GitHub 搜索", template: "https://github.com/search?q={query}")
+        let multiline = "first\nsecond"
+        let result = try search.resolve(with: context(query: "Asky", clipboard: multiline)).get()
+        #expect(result.url.absoluteString == "https://github.com/search?q=Asky")
+        #expect(search.resolve(with: context(query: multiline)) == .failure(.invalidURL))
+
+        let paste = Quicklink(name: "Paste", template: "example://paste?text={clipboard}")
+        let link = try paste.resolve(with: context(query: multiline, clipboard: "Asky")).get()
+        #expect(link.url.absoluteString == "example://paste?text=Asky")
+        #expect(paste.resolve(with: context(clipboard: multiline)) == .failure(.invalidURL))
+    }
+
     @Test func expandsClipboardAndDateTimePlaceholdersInSinglePass() throws {
         let link = Quicklink(
             name: "翻译剪贴板",

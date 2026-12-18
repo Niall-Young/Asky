@@ -268,7 +268,7 @@ public struct Quicklink: Codable, Equatable, Hashable, Identifiable, Sendable {
         }
         let values = placeholderValues(for: context)
         var encodedValues: [String: String] = [:]
-        for (token, raw) in values {
+        for (token, raw) in values where template.contains(token) {
             guard !containsControlCharacters(raw),
                   let encoded = percentEncodeArgument(raw) else {
                 return .failure(.invalidURL)
