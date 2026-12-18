@@ -132,6 +132,7 @@ struct BackupModelProfile: Codable, Equatable, Identifiable, Sendable {
     var provider: String
     var baseURL: String
     var modelName: String
+    var selectedModels: [String]?
     var reasoningEffort: ReasoningEffort?
     var capabilities: ModelCapabilities
 
@@ -156,6 +157,7 @@ struct BackupModelProfile: Codable, Equatable, Identifiable, Sendable {
         provider = profile.provider
         baseURL = Self.sanitizedURLString(profile.configuration.baseURL)
         modelName = profile.configuration.modelName
+        selectedModels = profile.selectedModels
         reasoningEffort = profile.configuration.reasoningEffort
         capabilities = profile.configuration.capabilities
     }
@@ -166,6 +168,7 @@ struct BackupModelProfile: Codable, Equatable, Identifiable, Sendable {
         provider = try c.decode(String.self, forKey: .provider)
         baseURL = try c.decode(String.self, forKey: .baseURL)
         modelName = try c.decode(String.self, forKey: .modelName)
+        selectedModels = try c.decodeIfPresent([String].self, forKey: .selectedModels)
         reasoningEffort = try c.decodeIfPresent(ReasoningEffort.self, forKey: .reasoningEffort)
         capabilities = try c.decodeIfPresent(ModelCapabilities.self, forKey: .capabilities) ?? .init()
     }
@@ -914,6 +917,14 @@ enum ConfigurationBackupCodec {
             }
             try validateShortString(profile.provider, field: "modelProfiles.provider", allowEmpty: false)
             try validateShortString(profile.modelName, field: "modelProfiles.modelName", allowEmpty: false)
+            if let names = profile.selectedModels {
+                let field = "modelProfiles.selectedModels"
+                try validateCollectionCount(names.count, field: field)
+                for name in names { try validateShortString(name, field: field, allowEmpty: false) }
+                guard names.contains(profile.modelName), names == ModelSelection.unique(names) else {
+                    throw ConfigurationBackupError.invalidValue(field)
+                }
+            }
             try validateBoundedSingleLine(profile.baseURL, field: "modelProfiles.baseURL", maxLength: maxPathLength, allowEmpty: false)
             guard let components = URLComponents(string: profile.baseURL),
                   let scheme = components.scheme?.lowercased(),
@@ -1304,7 +1315,7 @@ enum ConfigurationBackupService {
                 capabilities: item.capabilities,
                 reasoningEffort: item.reasoningEffort
             )
-            return ModelProfile(id: resolvedID, provider: item.provider, configuration: config)
+            return ModelProfile(id: resolvedID, provider: item.provider, configuration: config, selectedModels: item.selectedModels)
         }
 
         let finalProfiles: [ModelProfile]

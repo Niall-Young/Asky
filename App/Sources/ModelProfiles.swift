@@ -11,10 +11,11 @@ struct ModelProfile: Identifiable, Hashable, Codable, Sendable {
     /// Model IDs saved by the provider editor. Older profiles use the preset or their custom model.
     var selectedModels: [String]?
 
-    init(id: String = UUID().uuidString, provider: String, configuration: ModelConfiguration) {
+    init(id: String = UUID().uuidString, provider: String, configuration: ModelConfiguration, selectedModels: [String]? = nil) {
         self.id = id
         self.provider = provider
         self.configuration = configuration
+        self.selectedModels = selectedModels
     }
 
     var resolvedProviderID: String {

@@ -126,6 +126,8 @@ brew install --cask niall-young/asky/asky
 3. **快捷键**：在「设置 › 快捷键」录制自定义组合键或双击修饰键（`⌃` / `⌥` / `⇧` / `⌘`）。录制时会提示冲突并保留原绑定。窗口管理预设会跳过冲突项并显示数量。
 4. **AI 模型（可选）** 在「设置 › 智能 › 模型配置」中添加兼容 OpenAI 的 API 服务，或在「本机 AI」中连接已配置的 Codex、Claude Code、Cursor 或 OpenCode 2。「已配置供应商」按名称列出连接，点行末的「更多操作」可编辑 API 配置或移除连接。
 
+添加或编辑 API 供应商时，填入 API Key，点模型名右侧的「拉取模型」。如果供应商支持兼容 OpenAI 的 `/models` 接口，就能搜索并勾选多个模型，点「完成」后保存。选择「完全自定义」时也可以手动输入模型名。
+
 在任意供应商行末选择「更多操作 › 检查模型能力」，可检查文本、工具调用和图像输入，不会切换当前模型。三项能力均可用时，浮动提示只显示一句确认。否则，提示会指出不支持的能力或检查失败的原因。
 
 刷新本机 AI 时，刷新图标会旋转，完成后会提示结果。
@@ -381,6 +383,8 @@ Once launched, Asky lives in the menu bar:
 2. **System Permissions**: Auto-paste, window search, app menu search, and window tiling require Accessibility permission; grant Full Disk Access if you want the local file index to include Desktop, Documents, and Downloads. Grant either in Settings › System Permissions (or Settings › File Search) by dragging `Asky.app` into System Settings.
 3. **Shortcuts**: Customize key combinations or modifier double-taps (`⌃` / `⌥` / `⇧` / `⌘`) in Settings › Shortcuts. If a shortcut conflicts, Asky shows which action uses it and keeps the previous binding. Window Management presets skip conflicting shortcuts and report how many were skipped.
 4. **AI model (optional)** In Settings › Intelligence › Model Configuration, add an OpenAI-compatible API service or connect Codex, Claude Code, Cursor, or OpenCode 2 under Local AI. Configured Providers lists each connection by name. Open More Actions at the end of a row to edit an API configuration or remove the connection.
+
+When adding or editing an API provider, enter the API key and click **Fetch Models** next to the model name. If the provider supports the OpenAI-compatible `/models` endpoint, you can search for and select multiple models. Click **Done**, then **Save**. With **Fully custom**, you can also type a model name.
 
 Choose **More Actions › Check Model Capabilities** on any provider row to check text, tool calls, and image input without switching the active model. A toast confirms that all three checks passed, lists unsupported capabilities, or explains why the check failed.
 

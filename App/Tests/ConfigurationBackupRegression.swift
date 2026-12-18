@@ -278,7 +278,8 @@ enum ConfigurationBackupRegression {
                 credentialRef: "model-api-key.prof-openai",
                 capabilities: ModelCapabilities(text: .available, image: .available, tools: .available),
                 reasoningEffort: .medium
-            )
+            ),
+            selectedModels: ["gpt-4.1", "future-model"]
         )
         let profile2 = ModelProfile(
             id: "prof-claude",
@@ -390,6 +391,7 @@ enum ConfigurationBackupRegression {
         try require(importedClaude?.configuration.credentialRef == "model-api-key",
                     "existing local credentialRef must be preserved for matching profile ID")
         let importedOpenAI = targetApp.modelProfileCatalog.profiles.first { $0.id == "prof-openai" }
+        try require(importedOpenAI?.selectedModels == profile1.selectedModels, "selected API models lost on import")
         try require(importedOpenAI?.configuration.credentialRef == ModelSettings.keyAccount(forProfileID: "prof-openai"),
                     "new imported profile must bind to deterministic Keychain account ref")
 

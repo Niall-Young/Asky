@@ -68,6 +68,7 @@ enum SettingsRegression {
                     exit(0)
                 }
                 try await assertModelCheckFailures()
+                try await assertModelDiscovery()
                 if buttonStates {
                     try await assertSettingsButtonStates()
                     print("Settings button state regression passed")
@@ -1377,6 +1378,43 @@ enum SettingsRegression {
         }
     }
 
+    private static func assertModelDiscovery() async throws {
+        let key = "test-key"
+        for address in ["https://example.com/v1/", "https://example.com/v1/chat/completions"] {
+            let names = try await ModelDiscovery.fetch(address: address, apiKey: key) { request in
+                precondition(request.url?.absoluteString == "https://example.com/v1/models")
+                precondition(request.httpMethod == "GET" && request.value(forHTTPHeaderField: "Authorization") == "Bearer " + key)
+                let json = #"{"data":[{"id":"z"},{"id":" a "},{"id":"a"},{},{"id":1},{"id":""},{"id":"test-key"}]}"#
+                return (Data(json.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+            precondition(names == ["a", "z"])
+        }
+        for address in ["http://example.com", "https://user@example.com", "https://example.com/v1?token=unsafe"] {
+            do {
+                _ = try await ModelDiscovery.fetch(address: address, apiKey: key) { _ in fatalError("unsafe request") }
+                fatalError("invalid address accepted")
+            } catch ModelDiscovery.Failure.invalidAddress {}
+        }
+        do {
+            _ = try await ModelDiscovery.fetch(address: "https://example.com", apiKey: " ") { _ in fatalError("key required") }
+            fatalError("empty credential accepted")
+        } catch ModelDiscovery.Failure.missingKey {}
+        let failures: [(Int, String, ModelDiscovery.Failure)] = [
+            (401, key, .http(401)), (302, key, .http(302)), (200, "{}", .invalidResponse), (200, #"{"data":[]}"#, .empty)
+        ]
+        for (code, body, expected) in failures {
+            do {
+                _ = try await ModelDiscovery.fetch(address: "http://localhost:8080", apiKey: key) { request in
+                    precondition(request.url?.absoluteString == "http://localhost:8080/models")
+                    return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
+                }
+                fatalError("invalid response accepted")
+            } catch let failure as ModelDiscovery.Failure {
+                precondition(failure == expected && !failure.localizedDescription.contains(key))
+            }
+        }
+    }
+
     private static func assertModelProfileCatalog() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-model-profiles-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -1441,6 +1479,17 @@ enum SettingsRegression {
               reloaded.modelProfileCatalog.profiles.count == 2 else {
             fatalError("inline model selection must persist across launches")
         }
+        var discovered = second
+        discovered.selectedModels = ["deepseek-flash", "future-model"]
+        var fetched = ModelProfileCatalog(profiles: [discovered], activeID: discovered.id)
+        precondition(fetched.modelNames(for: discovered, localModels: []) == discovered.selectedModels)
+        precondition(fetched.switchModel(in: discovered, to: "deepseek-v4-pro", localModels: []) == nil)
+        let chosen = fetched.switchModel(in: discovered, to: "future-model", localModels: [])
+        precondition(chosen?.id == second.id && chosen?.resolvedProviderID == "deepseek")
+        precondition(chosen?.configuration.credentialRef == second.configuration.credentialRef)
+        let restored = try JSONDecoder().decode(ModelProfileCatalog.self, from: JSONEncoder().encode(fetched))
+        precondition(restored == fetched && restored.profiles.count == 1)
+        precondition(restored.modelChoices(localCatalogs: [:]).map(\.configuration.modelName) == discovered.selectedModels)
         var custom = second
         custom.configuration.baseURL = URL(string: "https://proxy.example/v1")!
         var customCatalog = ModelProfileCatalog(profiles: [custom])

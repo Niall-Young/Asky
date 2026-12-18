@@ -40,9 +40,13 @@ struct ModelConfigurationDraft {
     var baseURL: String
     var model: String
     var reasoningEffortRaw: String?
-    private var custom: (baseURL: String, model: String)?
+    // nil keeps the original preset menu or free-form custom field.
+    private(set) var selectedModels: [String]?
+    private var custom: (baseURL: String, model: String, models: [String]?)?
 
-    init(provider: String, baseURL: String?, model: String?, reasoningEffortRaw: String? = nil) {
+    init(provider: String, baseURL: String?, model: String?, reasoningEffortRaw: String? = nil,
+         selectedModels: [String]? = nil) {
+        self.selectedModels = selectedModels
         self.reasoningEffortRaw = reasoningEffortRaw
         if let baseURL, let model {
             self.baseURL = baseURL
@@ -50,9 +54,9 @@ struct ModelConfigurationDraft {
             let preset = ModelProviderPreset.find(provider)
             self.provider = preset.map {
                 ModelProviderPreset.normalizedURL($0.baseURL) == ModelProviderPreset.normalizedURL(baseURL)
-                    && $0.models.contains(model) ? provider : "custom"
+                    && ($0.models.contains(model) || selectedModels?.contains(model) == true) ? provider : "custom"
             } ?? "custom"
-            custom = self.provider == "custom" ? (baseURL, model) : nil
+            custom = self.provider == "custom" ? (baseURL, model, selectedModels) : nil
         } else {
             let preset = ModelProviderPreset.all[0]
             self.provider = preset.id
@@ -63,7 +67,8 @@ struct ModelConfigurationDraft {
 
     mutating func select(_ id: String) {
         guard id != provider else { return }
-        if provider == "custom" { custom = (baseURL, model) }
+        if provider == "custom" { custom = (baseURL, model, selectedModels) }
+        selectedModels = nil
         provider = id
         if let preset = ModelProviderPreset.find(id) {
             baseURL = preset.baseURL
@@ -71,12 +76,63 @@ struct ModelConfigurationDraft {
         } else if let custom {
             baseURL = custom.baseURL
             model = custom.model
+            selectedModels = custom.models
         }
         // Without an earlier custom draft, keep the current preset as a starting point.
+    }
+
+    mutating func changeAddress(_ address: String) {
+        if ModelProviderPreset.normalizedURL(address) != ModelProviderPreset.normalizedURL(baseURL) {
+            selectedModels = nil
+        }
+        baseURL = address
+    }
+
+    mutating func setModels(_ names: [String]) {
+        guard let first = names.first else { return }
+        selectedModels = names
+        if !names.contains(model) { model = first }
+    }
+
+    mutating func editModel(_ name: String) {
+        if var names = selectedModels, let index = names.firstIndex(of: model) {
+            names[index] = name
+            selectedModels = names
+        }
+        model = name
+    }
+
+    var modelsToSave: [String]? {
+        selectedModels.map { ModelSelection.unique($0) }
     }
 
     func canReuseCredential(savedBaseURL: String?) -> Bool {
         guard let savedBaseURL else { return false }
         return ModelProviderPreset.normalizedURL(savedBaseURL) == ModelProviderPreset.normalizedURL(baseURL)
+    }
+}
+
+/// Checkmarks stay local to the picker until Done.
+struct ModelSelection {
+    let options: [String]
+    private(set) var selected: [String]
+
+    init(available: [String], selected: [String]) {
+        self.selected = Self.unique(selected)
+        options = Self.unique(self.selected + available)
+    }
+
+    mutating func toggle(_ name: String) {
+        if let index = selected.firstIndex(of: name) {
+            selected.remove(at: index)
+        } else if options.contains(name) {
+            selected.append(name)
+        }
+    }
+
+    static func unique(_ names: [String]) -> [String] {
+        var seen = Set<String>()
+        return names.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 }
