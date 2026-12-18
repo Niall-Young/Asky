@@ -51,7 +51,7 @@ enum SettingsMetrics {
     static let rowTitleSize: CGFloat = 14
     static let rowSubtitleSize: CGFloat = 12.5
     static let errorTextSize: CGFloat = 12.5
-    static let badgeTextSize: CGFloat = 12
+    static let badgeTextSize: CGFloat = 14
 }
 
 // MARK: - Unified Row & Label Primitives
@@ -221,8 +221,8 @@ struct SettingsStatusBadge: View {
         Text(title)
             .font(.system(size: SettingsMetrics.badgeTextSize, weight: .medium))
             .foregroundStyle(foreground)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 2)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
             .background(background, in: Capsule())
             .overlay {
                 if tone == .neutral {
