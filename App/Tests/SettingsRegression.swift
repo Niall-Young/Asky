@@ -57,6 +57,7 @@ enum SettingsRegression {
                 }
                 if keywordFocus {
                     try await assertKeywordFocus()
+                    try await assertCommandSearchFocus()
                     exit(0)
                 }
                 if CommandLine.arguments.contains("--authorization-only") {
@@ -1916,8 +1917,9 @@ enum SettingsRegression {
             fatalError("missing global command search")
         }
         precondition(fields().filter { $0.placeholderString == search.placeholderString }.count == 1)
-        window.makeFirstResponder(search)
-        let editor = search.currentEditor()!
+        guard let editor = search.currentEditor() else {
+            preconditionFailure("Opening command search must focus it without a second click")
+        }
         editor.selectAll(nil)
         editor.insertText("搜索")
         try await Task.sleep(for: .milliseconds(400))
@@ -2680,6 +2682,54 @@ enum SettingsRegression {
         }
         try await assertSettingsScrolling(app)
         print("Offscreen Settings card insets, inline bindings and scrolling passed")
+    }
+
+    private static func assertCommandSearchFocus() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = try AppModel(root: root)
+        model.settingsRouter.selectTab(.commands)
+        var openSearch: (() -> Void)?
+        SettingsPageSearch.onSearchButton = { id, _, expand in
+            if id == "command-search" { openSearch = expand }
+        }
+        defer { SettingsPageSearch.onSearchButton = nil }
+        let window = SettingsWindow.make(app: model)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let content = window.contentView!
+        func fields(in view: NSView) -> [NSTextField] {
+            if let field = view as? NSTextField, field.isEditable { return [field] }
+            return view.subviews.flatMap { fields(in: $0) }
+        }
+        func checkOpen() async throws {
+            for _ in 0..<60 {
+                content.layoutSubtreeIfNeeded()
+                if openSearch != nil { break }
+                try await Task.sleep(for: .milliseconds(16))
+            }
+            guard let expand = openSearch else { preconditionFailure("Missing command search button") }
+            expand()
+            try await Task.sleep(for: .milliseconds(350))
+            content.layoutSubtreeIfNeeded()
+            let search = fields(in: content).first {
+                ($0.placeholderString ?? $0.placeholderAttributedString?.string) == L10n.text("搜索指令或名称")
+            }
+            guard let editor = search?.currentEditor(), window.firstResponder === editor else {
+                preconditionFailure("Opening command search must focus the search field")
+            }
+        }
+        try await checkOpen()
+        guard let keyword = fields(in: content).first(where: { $0.stringValue == "prev" }) else {
+            preconditionFailure("Missing first command keyword")
+        }
+        // Reopen as soon as the button returns, while the outgoing field can still be mounted.
+        openSearch = nil
+        precondition(window.makeFirstResponder(keyword))
+        try await checkOpen()
+        precondition(keyword.currentEditor() == nil && keyword.stringValue == "prev")
+        precondition(!window.isVisible && !window.isKeyWindow && !NSApp.isActive)
+        print("Offscreen command search focus passed")
     }
 
     private static func assertKeywordFocus() async throws {
@@ -4089,7 +4139,12 @@ enum SettingsRegression {
                 }
             }
             func waitForCollapse() async throws {
-                try await waitForSearch("collapsed search \(id)") { field(prompt) == nil }
+                // The field can disappear before the button finishes moving. Wait for its
+                // final frame so a late geometry update cannot be attributed to the next tab.
+                try await waitForSearch("collapsed search \(id)") {
+                    guard let trigger = searchButton, trigger.id == id else { return false }
+                    return field(prompt) == nil && abs(content.bounds.width - trigger.frame.maxX - 52) < 0.01
+                }
             }
             try await openSearch()
             guard let local = field(prompt), let sidebar = field(L10n.text("搜索设置…")) else {
@@ -4164,7 +4219,7 @@ enum SettingsRegression {
                     if let (id, prompt) = searches[tab] {
                         try await checkSearch(id, prompt: prompt)
                     } else {
-                        precondition(searchButton == nil, "Unexpected page search")
+                        precondition(searchButton == nil, "Unexpected page search \(searchButton?.id ?? "") on \(tab)")
                     }
                     if snapshots {
                         let name = "build/settings-layout-\(appearance)-\(Int(size.width))x\(Int(size.height))-\(tab.rawValue).png"

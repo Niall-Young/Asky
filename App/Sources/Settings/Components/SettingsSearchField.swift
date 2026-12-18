@@ -131,6 +131,13 @@ struct SettingsPageSearch: View {
                 surface
             }
         }
+        // A quick reopen can reuse the fading field without another onAppear.
+        .task(id: expanded) {
+            guard expanded else { return }
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            focused = true
+        }
         .onChange(of: !focused && !hasFilter) { _, idle in
             // A Settings dialog covers the page and returns focus to this field when it closes.
             let dialogPresented = owner.view?.window?.contentView?.subviews.contains {
@@ -155,7 +162,6 @@ struct SettingsPageSearch: View {
                                             identifier: identifier, surface: .page)
                             .frame(width: fieldWidth)
                             .background(AppDialogViewReader(box: owner).allowsHitTesting(false))
-                            .onAppear { focused = true }
                             .onExitCommand(perform: collapse)
                             // AppKit keeps the editor as first responder when its window resigns key.
                             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in
