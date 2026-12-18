@@ -50,11 +50,13 @@ struct LauncherScrollView<Content: View>: View {
                 let bottomInset = footerHeight > 0 ? footerHeight + max(0, height - overlap) * 0.06 : 0
                 let bottom = max(0, height - bottomInset)
                 let fade = min(bottom, headerHeight) / height
+                // Keep content almost hidden beneath the header band, matching the
+                // settings sidebar fade so rows do not ghost through the search field.
                 LinearGradient(stops: [
-                    .init(color: .clear, location: fade * 0.20),
-                    .init(color: .black.opacity(0.07), location: fade * 0.36),
-                    .init(color: .black.opacity(0.20), location: fade * 0.52),
-                    .init(color: .black.opacity(0.65), location: fade * 0.75),
+                    .init(color: .clear, location: 0),
+                    .init(color: .black.opacity(0.12), location: fade * 0.30),
+                    .init(color: .black.opacity(0.22), location: fade * 0.80),
+                    .init(color: .black.opacity(0.32), location: fade * 0.90),
                     .init(color: .black, location: fade),
                     .init(color: .black, location: bottom / height),
                     .init(color: footerHeight > 0 ? .clear : .black,

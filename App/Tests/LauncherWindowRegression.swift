@@ -918,8 +918,8 @@ enum LauncherWindowRegression {
         let scrolled = try await sample(at: 40)
         try require(top[0] < 0.02 && top[1] < 0.02 && top[2] > 0.95,
                     "Resting launcher content below the header must stay opaque: \(top)")
-        try require((0.08...0.40).contains(scrolled[0]) && scrolled[1] > scrolled[0],
-                    "Scrolled launcher content must stay faintly visible beneath the header: \(scrolled)")
+        try require((0.08...0.40).contains(scrolled[0]) && scrolled[1] > scrolled[0] && scrolled[1] < 0.36,
+                    "Scrolled launcher content must stay faint beneath the header: \(scrolled)")
         try require(scrolled[2] > 0.95,
                     "Content leaving the header must reach full contrast at any scroll travel: \(scrolled)")
     }
