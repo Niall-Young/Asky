@@ -50,15 +50,10 @@ struct SnippetsExtensionSettingsView: View {
             }
         }
         .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
-        .task {
-            await refreshAccessibility()
-        }
-        .onChange(of: app.preferences.snippetAutoExpandEnabled) { _, _ in
-            Task { await refreshAccessibility() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await refreshAccessibility() }
-        }
+        .modifier(AccessibilityPermissionObserver(
+            state: $accessibilityState,
+            refreshOnChange: app.preferences.snippetAutoExpandEnabled
+        ))
     }
 
     private var sections: [SystemPlugin.SnippetInterface.Section] {
@@ -202,13 +197,6 @@ struct SnippetsExtensionSettingsView: View {
                 }
             }
         ]
-    }
-
-    private func refreshAccessibility() async {
-        let granted = await Task.detached(priority: .utility) {
-            AXIsProcessTrusted()
-        }.value
-        accessibilityState = granted ? .authorized : .denied
     }
 }
 

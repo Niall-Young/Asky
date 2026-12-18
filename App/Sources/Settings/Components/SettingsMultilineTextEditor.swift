@@ -1,0 +1,250 @@
+import AppKit
+import SwiftUI
+import Theme
+
+private final class SettingsPromptTextView: NSTextView {
+    var focusChanged: (Bool) -> Void = { _ in }
+    var placeholder: String = "" { didSet { if oldValue != placeholder { needsDisplay = true } } }
+    var placeholderColor: NSColor = .placeholderTextColor { didSet { if oldValue != placeholderColor { needsDisplay = true } } }
+
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted { focusChanged(true) }
+        return accepted
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let accepted = super.resignFirstResponder()
+        if accepted { focusChanged(false) }
+        return accepted
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
+        super.cursorUpdate(with: event)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
+        super.mouseMoved(with: event)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard string.isEmpty, !hasMarkedText(), !placeholder.isEmpty else { return }
+        let padding = textContainer?.lineFragmentPadding ?? 0
+        let origin = textContainerOrigin
+        let insetWidth = (textContainer?.containerSize.width ?? bounds.width) - padding * 2
+        let rect = NSRect(x: origin.x + padding,
+                          y: origin.y,
+                          width: max(0, insetWidth),
+                          height: max(0, bounds.height - origin.y * 2))
+        let paragraph = (defaultParagraphStyle?.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font ?? NSFont.systemFont(ofSize: 14),
+            .foregroundColor: placeholderColor,
+            .paragraphStyle: paragraph
+        ]
+        (placeholder as NSString).draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attributes)
+    }
+}
+
+/// Hosts the expanding prompt editor without scrolling itself; wheel events go to the Settings page.
+final class SettingsPassthroughScrollView: NSScrollView {
+    override func scrollWheel(with event: NSEvent) {
+        nextResponder?.scrollWheel(with: event)
+    }
+}
+
+/// Multi-line plain-text editor sharing the Settings translucent input surface.
+struct SettingsMultilineTextEditor: NSViewRepresentable {
+    @Binding var text: String
+    @Binding var isFocused: Bool
+    var placeholder: String = ""
+    var accessibilityLabel: String
+    var accessibilityIdentifier: String = ""
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var enabled
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    /// Shortest editor height; taller content expands the editor instead of scrolling inside it.
+    var minHeight: CGFloat = 120
+    var textInsets = NSSize(width: 12, height: 10)
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = SettingsPassthroughScrollView()
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.hasVerticalScroller = false
+        scroll.verticalScrollElasticity = .none
+        scroll.hasHorizontalScroller = false
+        scroll.autohidesScrollers = true
+
+        let editor = SettingsPromptTextView()
+        let canEdit = enabled
+        editor.isRichText = false
+        editor.isEditable = canEdit
+        editor.isSelectable = true
+        editor.allowsUndo = true
+        editor.importsGraphics = false
+        editor.drawsBackground = false
+        editor.isAutomaticQuoteSubstitutionEnabled = false
+        editor.isAutomaticDashSubstitutionEnabled = false
+        editor.isAutomaticTextReplacementEnabled = false
+        editor.isAutomaticSpellingCorrectionEnabled = false
+        editor.isAutomaticLinkDetectionEnabled = false
+        editor.isAutomaticDataDetectionEnabled = false
+        // TextKit adds line fragment padding inside the container inset.
+        let linePadding: CGFloat = 4
+        editor.textContainerInset = NSSize(width: textInsets.width - linePadding, height: textInsets.height)
+        editor.textContainer?.lineFragmentPadding = linePadding
+        editor.isVerticallyResizable = true
+        editor.isHorizontallyResizable = false
+        editor.autoresizingMask = [.width]
+        editor.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        editor.textContainer?.widthTracksTextView = true
+        editor.delegate = context.coordinator
+        editor.focusChanged = { [weak coordinator = context.coordinator] focused in
+            DispatchQueue.main.async { coordinator?.parent.isFocused = focused }
+        }
+        editor.setAccessibilityLabel(accessibilityLabel)
+        if !accessibilityIdentifier.isEmpty {
+            editor.setAccessibilityIdentifier(accessibilityIdentifier)
+        }
+
+        scroll.documentView = editor
+        context.coordinator.editor = editor
+        context.coordinator.lastColorScheme = colorScheme
+        context.coordinator.lastEditable = canEdit
+        context.coordinator.lastPlaceholder = placeholder
+        applyStyling(to: editor, replacingText: true, refreshStorageAttributes: true, updateTypography: true)
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let editor = scroll.documentView as? SettingsPromptTextView else { return }
+        context.coordinator.parent = self
+        let canEdit = enabled
+        let wasEditable = context.coordinator.lastEditable
+        if !canEdit, editor.hasMarkedText() {
+            editor.unmarkText()
+        }
+        editor.isEditable = canEdit
+        editor.isSelectable = true
+        context.coordinator.lastEditable = canEdit
+        if wasEditable != canEdit {
+            if canEdit {
+                DispatchQueue.main.async { [weak editor] in
+                    guard let editor, editor.isEditable, let window = editor.window else { return }
+                    if window.firstResponder !== editor {
+                        window.makeFirstResponder(editor)
+                    }
+                }
+            } else if editor.window?.firstResponder === editor {
+                editor.window?.makeFirstResponder(nil)
+            }
+        }
+        editor.setAccessibilityLabel(accessibilityLabel)
+        if !accessibilityIdentifier.isEmpty {
+            editor.setAccessibilityIdentifier(accessibilityIdentifier)
+        }
+        let width = scroll.contentSize.width
+        let height = scroll.contentSize.height
+        if height > 0 {
+            editor.minSize = NSSize(width: 0, height: height)
+        }
+        if width > 0, abs(editor.frame.width - width) > 0.5 {
+            editor.setFrameSize(NSSize(width: width, height: max(height, editor.frame.height)))
+        }
+        let shouldReplace = editor.string != text && !editor.hasMarkedText()
+        let schemeChanged = context.coordinator.lastColorScheme != colorScheme
+        let placeholderChanged = context.coordinator.lastPlaceholder != placeholder
+        if schemeChanged { context.coordinator.lastColorScheme = colorScheme }
+        if placeholderChanged { context.coordinator.lastPlaceholder = placeholder }
+        if shouldReplace || schemeChanged || placeholderChanged {
+            applyStyling(
+                to: editor,
+                replacingText: shouldReplace,
+                refreshStorageAttributes: shouldReplace || (schemeChanged && !editor.hasMarkedText()),
+                updateTypography: shouldReplace || schemeChanged
+            )
+        }
+    }
+
+    /// Sizes the editor to its full text height so the surrounding Settings page owns scrolling.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView scroll: NSScrollView, context: Context) -> CGSize? {
+        guard let editor = scroll.documentView as? SettingsPromptTextView,
+              let container = editor.textContainer,
+              let layout = editor.layoutManager else { return nil }
+        let width = proposal.width ?? scroll.frame.width
+        guard width.isFinite, width > 0 else { return nil }
+        if editor.string != text, !editor.hasMarkedText() {
+            applyStyling(to: editor, replacingText: true, refreshStorageAttributes: true, updateTypography: true)
+        }
+        let inset = editor.textContainerInset
+        container.containerSize = NSSize(width: max(width - inset.width * 2, 1),
+                                         height: CGFloat.greatestFiniteMagnitude)
+        layout.ensureLayout(for: container)
+        let contentHeight = ceil(layout.usedRect(for: container).height + inset.height * 2)
+        return CGSize(width: width, height: max(minHeight, contentHeight))
+    }
+
+    private func applyStyling(
+        to editor: SettingsPromptTextView,
+        replacingText: Bool,
+        refreshStorageAttributes: Bool,
+        updateTypography: Bool
+    ) {
+        let font = NSFont.systemFont(ofSize: 14)
+        let color = NSColor(ThemeColor.kText.color(for: colorScheme))
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 3
+        paragraph.paragraphSpacing = 6
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: color,
+            .paragraphStyle: paragraph
+        ]
+        if updateTypography {
+            editor.font = font
+            editor.textColor = color
+            editor.insertionPointColor = color
+            editor.defaultParagraphStyle = paragraph
+            editor.typingAttributes = attributes
+            editor.placeholderColor = NSColor(ThemeColor.kTextSubtlest.color(for: colorScheme))
+        }
+        if editor.placeholder != placeholder {
+            editor.placeholder = placeholder
+            editor.setAccessibilityPlaceholderValue(placeholder.isEmpty ? nil : placeholder)
+        }
+
+        if replacingText {
+            editor.string = text
+        }
+        if refreshStorageAttributes, let storage = editor.textStorage, storage.length > 0 {
+            let fullRange = NSRange(location: 0, length: storage.length)
+            storage.beginEditing()
+            storage.addAttributes(attributes, range: fullRange)
+            storage.endEditing()
+        }
+    }
+
+    @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: SettingsMultilineTextEditor
+        weak var editor: NSTextView?
+        var lastColorScheme: ColorScheme?
+        var lastEditable: Bool?
+        var lastPlaceholder: String?
+        init(_ parent: SettingsMultilineTextEditor) { self.parent = parent }
+        func textDidChange(_ notification: Notification) {
+            guard let editor else { return }
+            parent.text = editor.string
+            // Once SwiftUI has grown the editor, keep the caret visible in the outer Settings scroll.
+            DispatchQueue.main.async { [weak editor] in
+                guard let editor else { return }
+                editor.scrollRangeToVisible(editor.selectedRange())
+            }
+        }
+    }
+}

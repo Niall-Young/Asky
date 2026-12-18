@@ -1,0 +1,419 @@
+import AppKit
+import SwiftUI
+import Theme
+
+enum SettingsPalette {
+    static func separator(_ scheme: ColorScheme) -> Color {
+        SolidWindowPalette.separator(scheme)
+    }
+    /// Brand accent for Settings switches and radio buttons.
+    @MainActor
+    static func brandTint(_ scheme: ColorScheme) -> Color {
+        BrandTheme.shared.color.color(for: scheme)
+    }
+    /// Label and glyph color drawn on a filled brand surface.
+    @MainActor
+    static func brandForeground(_ scheme: ColorScheme) -> Color {
+        BrandTheme.shared.color.foreground(for: scheme)
+    }
+    static func focusBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard) -> Color {
+        SolidWindowPalette.focusBorder(scheme, contrast: contrast)
+    }
+}
+
+private struct SettingsScrollBounds: PreferenceKey {
+    static let defaultValue: Anchor<CGRect>? = nil
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
+extension View {
+    func settingsScrollContent() -> some View {
+        anchorPreference(key: SettingsScrollBounds.self, value: .bounds) { $0 }
+    }
+
+    func settingsScrollIndicator(topInset: CGFloat = 0) -> some View {
+        scrollIndicators(.never)
+            .overlayPreferenceValue(SettingsScrollBounds.self) { anchor in
+                GeometryReader { geometry in
+                    if let anchor {
+                        let frame = geometry[anchor]
+                        let height = geometry.size.height - topInset
+                        if height > 0, frame.height > geometry.size.height + 0.5 {
+                            FadingScrollIndicator(offset: -frame.minY, viewport: height, total: frame.height - topInset)
+                                .offset(y: topInset)
+                        }
+                    }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+            // An embedded list must not supply the outer page's scroll bounds.
+            .transformPreference(SettingsScrollBounds.self) { $0 = nil }
+    }
+}
+
+struct SettingsScrollView<Content: View>: View {
+    var topInset: CGFloat = 0
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        ScrollView {
+            content().settingsScrollContent()
+        }
+        .settingsScrollIndicator(topInset: topInset)
+    }
+}
+
+/// Shared page margins for section lists and standalone document editors.
+struct SettingsPageScrollView<Content: View>: View {
+    @Environment(\.settingsScrollTopInset) private var topInset
+    var topPadding: CGFloat? = nil
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        // Segmented lists with explicit padding already start below the pinned controls.
+        SettingsScrollView(topInset: topPadding == nil ? topInset : 0) {
+            VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+                content()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
+            .padding(.top, topPadding ?? (topInset + SettingsMetrics.contentTopSpacing))
+            .padding(.bottom, SettingsMetrics.contentBottomSpacing)
+        }
+    }
+}
+
+@available(macOS 15, *)
+private extension ContainerValues {
+    @Entry var compactCommand = false
+}
+
+extension View {
+    @ViewBuilder func compactCommandRow(_ compact: Bool = true) -> some View {
+        if #available(macOS 15, *) {
+            containerValue(\.compactCommand, compact)
+        } else {
+            self
+        }
+    }
+}
+
+/// Shared template for every settings page: optional hero header, section headings and quiet inset cards.
+struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: View {
+    @ViewBuilder var hero: Hero
+    /// Section cards rendered above `interlude`.
+    @ViewBuilder var leading: Leading
+    /// Bare row rendered between the leading and trailing section cards, without a card surface.
+    @ViewBuilder var interlude: Interlude
+    @ViewBuilder var content: Content
+    private let hasHero: Bool
+    private let hasLeading: Bool
+    private let hasInterlude: Bool
+    private let slideIndex: Int?
+    private let slidesContent: Bool
+    private var commandRouter: SettingsRouter?
+    private var lazyRows = false
+    /// Set by `SettingsPageScaffold` so content starts below a header it scrolls beneath.
+    @Environment(\.settingsScrollTopInset) private var topInset
+
+    init(@ViewBuilder hero: () -> Hero, @ViewBuilder leading: () -> Leading,
+         @ViewBuilder interlude: () -> Interlude, @ViewBuilder content: () -> Content) {
+        self.hero = hero()
+        self.leading = leading()
+        self.interlude = interlude()
+        self.content = content()
+        self.hasHero = true
+        self.hasLeading = true
+        self.hasInterlude = true
+        self.slideIndex = nil
+        self.slidesContent = false
+    }
+
+    init(slideIndex: Int?, @ViewBuilder hero: () -> Hero, @ViewBuilder leading: () -> Leading,
+         @ViewBuilder interlude: () -> Interlude, @ViewBuilder content: () -> Content) {
+        self.hero = hero()
+        self.leading = leading()
+        self.interlude = interlude()
+        self.content = content()
+        self.hasHero = true
+        self.hasLeading = true
+        self.hasInterlude = true
+        self.slideIndex = slideIndex
+        self.slidesContent = true
+    }
+
+    /// Long catalogs load by row. Grouped commands keep each card together for focus and sizing.
+    func lazyCommandSections(router: SettingsRouter, lazyRows: Bool = false) -> Self {
+        var form = self
+        form.commandRouter = router
+        form.lazyRows = lazyRows
+        return form
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            form.environment(\.settingsScrollProxy, proxy)
+        }
+    }
+
+    private var form: some View {
+        Group {
+            if #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility {
+                sectionCards
+            } else {
+                Form {
+                    if topInset > 0 {
+                        Color.clear
+                            .frame(height: topInset)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                    }
+                    if hasHero {
+                        hero
+                    }
+                    if hasLeading {
+                        leading
+                    }
+                    if hasInterlude {
+                        interlude
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+                    }
+                    content
+                }
+                .formStyle(.grouped)
+                .scrollIndicators(.never)
+                .scrollContentBackground(.hidden)
+            }
+        }
+        .font(.system(size: 14))
+        .foregroundStyle(ThemeColor.kText)
+        .labeledContentStyle(SettingsLabelStyle())
+        .textFieldStyle(.roundedBorder)
+        .controlSize(.regular)
+    }
+
+    @available(macOS 15, *)
+    @ViewBuilder private var sectionCards: some View {
+        if slidesContent {
+            // Keep filters and search accessible at every scroll position. Each segment
+            // owns its scroll view so a shorter list never inherits a previous offset.
+            VStack(spacing: 0) {
+                hero
+                    .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
+                    .padding(.top, topInset + SettingsMetrics.contentTopSpacing)
+                    .padding(.bottom, 8)
+                SettingsSegmentedSlideDeck(index: slideIndex) {
+                    SettingsPageScrollView(topPadding: 8) {
+                        sectionsStack
+                    }
+                }
+                .clipped()
+            }
+        } else {
+            SettingsPageScrollView {
+                if hasHero { hero }
+                sectionsStack
+            }
+        }
+    }
+
+    @available(macOS 15, *)
+    private var sectionsStack: some View {
+        VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+            if hasLeading {
+                sectionCards(leading)
+            }
+            if hasInterlude {
+                interlude
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            sectionCards(content, router: commandRouter)
+        }
+    }
+
+    @available(macOS 15, *)
+    private func sectionCards<Sections: View>(_ sections: Sections, router: SettingsRouter? = nil) -> some View {
+        SettingsSectionStack(content: sections, router: router, lazyRows: lazyRows) { section in
+            VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
+                if !section.header.isEmpty {
+                    section.header
+                        .font(.system(size: SettingsMetrics.sectionHeaderSize, weight: .medium))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                let rows = ForEach(subviews: section.content) { row in
+                    VStack(spacing: 0) {
+                        if row.id != section.content.first?.id {
+                            SettingsCardDivider()
+                        }
+                        row.settingsCardRow(compact: row.containerValues.compactCommand)
+                    }
+                }
+                Group {
+                    if lazyRows {
+                        LazyVStack(spacing: 0) { rows }
+                    } else {
+                        VStack(spacing: 0) { rows }
+                    }
+                }
+                .settingsCardSurface()
+                .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
+                if !section.footer.isEmpty {
+                    section.footer
+                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                        .foregroundStyle(ThemeColor.kTextSubtlest)
+                }
+            }
+        }
+    }
+}
+
+@available(macOS 15, *)
+private struct SettingsSectionStack<Content: View, Card: View>: View {
+    let content: Content
+    let router: SettingsRouter?
+    let lazyRows: Bool
+    @ViewBuilder var card: (SectionConfiguration) -> Card
+    @Environment(\.settingsScrollProxy) private var proxy
+    @State private var ready = false
+
+    var body: some View {
+        if let router {
+            let highlightNonce = router.highlightNonce
+            let showCommands = ready || router.highlightTargetID != nil
+            Group(sections: content) { sections in
+                Group {
+                    if lazyRows {
+                        VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+                            if showCommands { ForEach(sections, content: card) }
+                        }
+                    } else {
+                        LazyVStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+                            if showCommands { ForEach(sections, content: card) }
+                        }
+                    }
+                }
+                .task(id: highlightNonce) {
+                    // Let the sidebar, page header and search field update before mounting editors.
+                    // A search jump needs the list immediately, even on the first layout.
+                    if !ready {
+                        if !showCommands { await Task.yield() }
+                        guard !Task.isCancelled else { return }
+                        ready = true
+                    }
+                    guard let target = router.highlightTargetID else { return }
+                    await Task.yield()
+                    guard !Task.isCancelled, router.highlightTargetID == target else { return }
+                    // An offscreen row cannot run its own scroll task until its lazy parent mounts it.
+                    for section in sections {
+                        if let row = section.content.first(where: { $0.containerValues.settingsHighlightID == target }) {
+                            if lazyRows { proxy?.scrollTo(row.id, anchor: .center) }
+                            else { proxy?.scrollTo(section.id, anchor: .center) }
+                            break
+                        }
+                    }
+                }
+            }
+        } else {
+            ForEach(sections: content, content: card)
+        }
+    }
+}
+
+extension SettingsForm where Leading == EmptyView, Interlude == EmptyView {
+    init(@ViewBuilder hero: () -> Hero, @ViewBuilder content: () -> Content) {
+        self.init(hero: hero, leading: { EmptyView() }, interlude: { EmptyView() }, content: content)
+    }
+
+    init(slideIndex: Int?, @ViewBuilder hero: () -> Hero, @ViewBuilder content: () -> Content) {
+        self.init(slideIndex: slideIndex, hero: hero, leading: { EmptyView() }, interlude: { EmptyView() },
+                  content: content)
+    }
+}
+
+extension SettingsForm where Hero == EmptyView {
+    init(@ViewBuilder leading: () -> Leading, @ViewBuilder interlude: () -> Interlude,
+         @ViewBuilder content: () -> Content) {
+        self.init(hero: { EmptyView() }, leading: leading, interlude: interlude, content: content)
+    }
+}
+
+extension SettingsForm where Hero == EmptyView, Leading == EmptyView, Interlude == EmptyView {
+    init(@ViewBuilder content: () -> Content) {
+        self.init(hero: { EmptyView() }, leading: { EmptyView() }, interlude: { EmptyView() }, content: content)
+    }
+}
+
+/// Shared timing for the segmented thumb and its directional content slide.
+enum SettingsSegmentedMotion {
+    static let duration: Double = 0.18
+}
+
+/// Mutable direction box read by `SettingsSegmentSlideEffect` on every animation frame so
+/// both the incoming and outgoing panes always follow the latest segment direction.
+private final class SettingsSegmentSlideState: @unchecked Sendable {
+    var lastIndex: Int?
+    var forward = true
+}
+
+private struct SettingsSegmentSlideEffect: GeometryEffect {
+    var progress: CGFloat
+    let isInsertion: Bool
+    let state: SettingsSegmentSlideState
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let sign: CGFloat = (state.forward == isInsertion) ? 1 : -1
+        return ProjectionTransform(CGAffineTransform(translationX: sign * progress * size.width, y: 0))
+    }
+}
+
+private struct SettingsSegmentedSlideDeck<Content: View>: View {
+    let index: Int?
+    @ViewBuilder var content: () -> Content
+    @State private var slideState = SettingsSegmentSlideState()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let animation = resolveAnimation()
+        ZStack(alignment: .top) {
+            content()
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .id(index)
+                .transition(slideTransition)
+        }
+        .animation(animation, value: index)
+    }
+
+    private func resolveAnimation() -> Animation? {
+        let previous = slideState.lastIndex
+        defer { slideState.lastIndex = index }
+        guard !reduceMotion, let previous, let current = index else { return nil }
+        if previous != current {
+            slideState.forward = current > previous
+        }
+        return .easeOut(duration: SettingsSegmentedMotion.duration)
+    }
+
+    private var slideTransition: AnyTransition {
+        if reduceMotion { return .identity }
+        return .asymmetric(
+            insertion: .modifier(
+                active: SettingsSegmentSlideEffect(progress: 1, isInsertion: true, state: slideState),
+                identity: SettingsSegmentSlideEffect(progress: 0, isInsertion: true, state: slideState)
+            ),
+            removal: .modifier(
+                active: SettingsSegmentSlideEffect(progress: 1, isInsertion: false, state: slideState),
+                identity: SettingsSegmentSlideEffect(progress: 0, isInsertion: false, state: slideState)
+            )
+        )
+    }
+}
