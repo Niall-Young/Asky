@@ -2,7 +2,13 @@
   "images": [
     {
       "filename": "PluginWindowManagement.png",
-      "idiom": "universal"
+      "idiom": "mac",
+      "scale": "1x"
+    },
+    {
+      "filename": "PluginWindowManagement@2x.png",
+      "idiom": "mac",
+      "scale": "2x"
     }
   ],
   "info": {

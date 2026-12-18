@@ -4,18 +4,18 @@ import ToolService
 struct PluginIconPlate: View {
     let plugin: SystemPlugin
 
-    var body: some View {
+    private var artworkName: String {
         switch plugin {
-        case .snippets: artwork("PluginSnippets")
-        case .windows: artwork("PluginWindowManagement")
-        case .systemActions: artwork("PluginSystemActions")
-        case .colorPicker: artwork("Launcher-colorPicker")
-        case .chrome: DataSourceIcon(source: .chrome)
+        case .snippets: "PluginSnippets"
+        case .colorPicker: "PluginColorPicker"
+        case .chrome: "PluginChrome"
+        case .windows: "PluginWindowManagement"
+        case .systemActions: "PluginSystemActions"
         }
     }
 
-    private func artwork(_ name: String) -> some View {
-        Image(name)
+    var body: some View {
+        Image(artworkName)
             .renderingMode(.original)
             .resizable()
             .interpolation(.high)

@@ -2,7 +2,13 @@
   "images": [
     {
       "filename": "PluginSnippets.png",
-      "idiom": "universal"
+      "idiom": "mac",
+      "scale": "1x"
+    },
+    {
+      "filename": "PluginSnippets@2x.png",
+      "idiom": "mac",
+      "scale": "2x"
     }
   ],
   "info": {
