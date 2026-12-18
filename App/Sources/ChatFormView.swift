@@ -502,10 +502,8 @@ private struct ChatFormTextField: View {
     @Binding var text: String
     let active: Bool
 
-    @State private var hovered = false
     @FocusState private var focused: Bool
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         TextField(
@@ -516,11 +514,10 @@ private struct ChatFormTextField: View {
         .labelsHidden()
         .textFieldStyle(.plain)
         .focused($focused)
-        .settingsInputSurface(scheme: scheme, focused: focused || (hovered && active))
+        // Only focus draws the border; hovering must not change this control (options keep their dashed hover cue).
+        .settingsInputSurface(scheme: scheme, focused: focused)
         .contentShape(RoundedRectangle(cornerRadius: ChatFormMetrics.controlCornerRadius, style: .continuous))
         .disabled(!active)
-        .onHover { hovered = $0 }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: hovered)
         .accessibilityLabel(title)
     }
 }

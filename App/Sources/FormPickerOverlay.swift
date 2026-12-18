@@ -390,29 +390,25 @@ struct ChatFormPickerTrigger<Icon: View>: View {
     let action: () -> Void
     @ViewBuilder let icon: () -> Icon
 
-    @State private var hovered = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
         Button(action: action) {
             ChatFormPickerTriggerContent(
                 text: text,
                 unitSuffix: unitSuffix,
                 active: active,
-                highlighted: hovered || isOpen,
+                // Only an open picker draws the border; hovering must not change this control.
+                highlighted: isOpen,
                 icon: icon
             )
             .contentShape(RoundedRectangle(cornerRadius: ChatFormMetrics.controlCornerRadius, style: .continuous))
         }
         .buttonStyle(.pressless)
         .disabled(!active)
-        .onHover { hovered = $0 }
         .frame(maxWidth: maxWidth ?? .infinity, alignment: .leading)
         .background(ChatFormControlMarker(id: fieldMarkerID))
         .background(ChatFormControlMarker(id: pickerID, trigger: active ? action : nil))
         .background(ChatBubbleAnchorReader(box: anchorBox).allowsHitTesting(false))
         .actionArrowCursor(enabled: active)
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: hovered)
         .accessibilityLabel(fieldLabel)
         .accessibilityValue(unitSuffix.map { "\(text) \($0)" } ?? text)
         .accessibilityIdentifier(pickerID)
