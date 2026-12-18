@@ -99,15 +99,6 @@ struct ShortcutsSettingsView: View {
                 .disabled(!systemSettingsEnabled)
                 .opacity(systemSettingsEnabled ? 1 : 0.5)
 
-            SettingsNavigationRow(
-                SettingsTab.systemSettings.title,
-                value: systemSettingsEnabled
-                    ? String(format: NSLocalizedString("已设 %d 项", comment: ""), app.preferences.systemSettingHotKeys.count)
-                    : NSLocalizedString("已停用", comment: "")
-            ) {
-                app.settingsRouter.navigate(to: .tab(.systemSettings))
-            }
-
             ForEach(PanelCommand.featurePanels) { panel in
                 let active = app.isCommandAvailable(panel.id)
                 PanelShortcutRow(app: app, panel: panel)
@@ -119,6 +110,17 @@ struct ShortcutsSettingsView: View {
                 PanelShortcutRow(app: app, panel: command)
                     .disabled(!active)
                     .opacity(active ? 1 : 0.5)
+            }
+        }
+
+        Section {
+            SettingsNavigationRow(
+                SettingsTab.systemSettings.title,
+                value: app.preferences.systemSettingsEnabled
+                    ? String(format: NSLocalizedString("已设 %d 项", comment: ""), app.preferences.systemSettingHotKeys.count)
+                    : NSLocalizedString("已停用", comment: "")
+            ) {
+                app.settingsRouter.navigate(to: .tab(.systemSettings))
             }
 
             SettingsNavigationRow(
