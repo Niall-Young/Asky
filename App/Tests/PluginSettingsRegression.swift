@@ -469,11 +469,17 @@ private enum PluginSettingsRegression {
                 // The first official card and the non-catalog plugin follow the responsive grid.
                 let anchors = views.compactMap { $0 as? SettingsMoreMenuAnchorView }
                 try require(anchors.count == 2, "Expected two installed plugin cards")
-                let frames = anchors.map { $0.convert($0.bounds, to: content) }
-                let leadingInset = SettingsMetrics.sidebarWidth + SettingsMetrics.contentHorizontalPadding
-                    + SettingsMetrics.rowHorizontalPadding
-                try require(frames.contains { abs($0.minX - leadingInset) < 2 },
-                            "The first card's More menu must stay at the leading edge: \(frames)")
+                guard let split = window.contentViewController?.children.first as? NSSplitViewController,
+                      let detail = split.splitViewItems.last?.viewController.view else {
+                    throw NSError(domain: "PluginSettings", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing detail pane"])
+                }
+                let frames = anchors.map { $0.convert($0.bounds, to: detail) }
+                let leadingInset = SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding
+                let hitSize = NSSize(width: SettingsMetrics.rowActionSize, height: SettingsMetrics.rowActionSize)
+                try require(frames.allSatisfy { $0.size == hitSize },
+                            "More must retain its full hit area: \(frames)")
+                try require(frames.contains { abs($0.midX - 1 - leadingInset) < 1 },
+                            "The first card's visible dots must align with the text inset: \(frames)")
                 let sameColumn = abs(frames[0].midX - frames[1].midX) < 2
                 let sameRow = abs(frames[0].midY - frames[1].midY) < 2
                 let lastIndex = SystemPlugin.allCases.count

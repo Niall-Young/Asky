@@ -311,6 +311,8 @@ struct PluginExtensionSettingsView: View {
             HStack(spacing: 8) {
                 if let installed {
                     pluginMenu(installed, availableUpdate: update)
+                        // Align the ~2 pt wide dots with the text, keeping the full hit area.
+                        .padding(.leading, 1 - SettingsMetrics.rowActionSize / 2)
                 }
                 Spacer(minLength: 0)
                 if let installed {
