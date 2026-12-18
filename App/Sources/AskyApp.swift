@@ -229,7 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 launcherModel.nowPlayingSnapshot = nil
                 launcherModel.systemActionStates = [:]
             }
-            if (launcherModel.filter == .colorHistory && !model.systemPlugins.active(.colorPicker))
+            if (launcherModel.filter == .colorHistory && !model.preferences.colorPickerEnabled)
                 || (launcherModel.filter == .snippets && !model.preferences.snippetsEnabled)
                 || (launcherModel.filter == .windowManagement && !model.preferences.windowManagementEnabled)
                 || (launcherModel.filter == .systemActions && !model.preferences.systemActionsEnabled) {
@@ -455,7 +455,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         case .settingsPage(let raw):
             guard launcherModel.activeForm == nil, let tab = SettingsTab(rawValue: raw),
-                  SettingsPageCommands.isAvailable(tab, in: model), model.preferences.isSettingsPageCommandVisible(tab) else { return }
+                  model.preferences.isSettingsPageCommandVisible(tab) else { return }
             launcher.hide()
             SettingsPageCommands.open(tab, in: model)
         case .applicationHotKey(let path):
@@ -469,7 +469,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             launcherModel.runQuickAction(id: id, target: target)
         case .pluginCommand(let id):
             guard launcherModel.activeForm == nil, !launcherModel.isConfirmingPluginCommand,
-                  let entry = model.systemPlugins.uiPlugins.lazy.flatMap(\.availableCommands).first(where: { $0.id == id }) else { return }
+                  let entry = model.uiPlugins.lazy.flatMap(\.availableCommands).first(where: { $0.id == id }) else { return }
             if entry.command.mode != .noView {
                 launcher.show()
                 launcherModel.setFilter(.all, query: "")
@@ -486,7 +486,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func syncPluginBackground() {
-        pluginBackground.sync(model: launcherModel, plugins: model.systemPlugins.uiPlugins) { [weak self] entry in
+        pluginBackground.sync(model: launcherModel, plugins: model.uiPlugins) { [weak self] entry in
             guard let self, self.launcherModel.activeForm == nil, !self.launcherModel.isConfirmingPluginCommand else { return }
             self.launcher.show()
             self.launcherModel.setFilter(.all, query: "")

@@ -21,8 +21,8 @@ enum SettingsSearchIndex {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return [] }
         var items = buildItems(app: app)
-        for plugin in plugins where plugin.systemPlugin == nil {
-            let hasPage = plugin.manifest.apiVersion == 4 && !plugin.manifest.isBoundCatalog
+        for plugin in plugins {
+            let hasPage = plugin.manifest.apiVersion == 4
             if hasPage {
                 func addRow(_ key: String, title: String, keywords: [String] = []) {
                     let id = "plugin-field/" + plugin.id + "/" + key

@@ -105,10 +105,8 @@ public struct PluginManifest: Codable, Sendable, Hashable {
     public var apiVersion: Int
     public var capabilities: [String]?
     public var binding: String?
-    public var isBoundCatalog: Bool { apiVersion == 3 }
     public var minimumHostAPI: Int?
     public var entry: String
-    /// Retained to reject legacy instruction fields on rules-only v3 packages.
     public var instructions: String?
     /// Optional artwork relative to the plugin directory. Unreadable artwork uses the host fallback.
     public var icon: String?
@@ -117,22 +115,22 @@ public struct PluginManifest: Codable, Sendable, Hashable {
     public var tools: [PluginTool]
     public var commands: [PluginCommand]?
 
+    /// Reserved across all plugin APIs, including local installs and rollbacks.
+    public static let retiredIDs: Set<String> = [
+        "asky-snippets", "asky-window-management", "asky-system-actions", "asky-color-picker", "asky-chrome"
+    ]
+
     static func validID(_ id: String) -> Bool {
         id.range(of: #"^[a-z][a-z0-9_-]{0,63}\z"#, options: .regularExpression) != nil
     }
 
     public func validate(at root: URL) throws {
-        guard Self.validID(id), !SystemPlugin.retiredIDs.contains(id), binding == nil else { throw Self.invalidUI }
-        if apiVersion == 4 && !isBoundCatalog {
+        guard Self.validID(id), !Self.retiredIDs.contains(id), binding == nil else { throw Self.invalidUI }
+        if apiVersion == 4 {
             try validateUI(at: root)
             return
         }
         guard settingsList == nil else { throw Self.invalidUI }
-        if isBoundCatalog {
-            guard let plugin = SystemPlugin.allCases.first(where: { $0.id == id }) else { throw SystemPlugin.invalid }
-            _ = try plugin.load(self, in: root)
-            return
-        }
         let valid = Self.validID
         guard [1, 2].contains(apiVersion), valid(id), !name.isEmpty, !version.isEmpty, !tools.isEmpty,
               Set(tools.map(\.name)).count == tools.count,
@@ -225,7 +223,6 @@ public struct InstalledPlugin: Codable, Sendable, Hashable, Identifiable {
         self.previousReleasePageURL = previousReleasePageURL
     }
 
-    public var isOfficial: Bool { PluginManager.officialRepositories.contains(repository) }
     public var isLocal: Bool { repository.hasPrefix("/") }
     public var installedVersion: String {
         releaseTag.map(AppUpdate.normalizedVersion) ?? manifest.version

@@ -100,8 +100,10 @@ import Testing
         manifest.capabilities = ["network"]
         #expect(throws: Error.self) { try manifest.validate(at: directory) }
         manifest.capabilities = nil
-        manifest.id = "asky-snippets"
-        #expect(throws: Error.self) { try manifest.validate(at: directory) }
+        for id in ["asky-snippets", "asky-system-actions", "asky-window-management", "asky-chrome", "asky-color-picker"] {
+            manifest.id = id
+            #expect(throws: Error.self) { try manifest.validate(at: directory) }
+        }
     }
 
     @Test func indexedItemsAreLocalAndRevocable() async throws {

@@ -12,20 +12,8 @@ final class SettingsRouter {
     var dataAndMCPSection: DataAndMCPSection { selectedTab == .mcp ? .mcp : .sources }
     var dataAndMCPPath: [DataAndMCPRoute] = []
     var shortcutScope: ShortcutScope = .global
-    @ObservationIgnored var isInstalled: (SystemPlugin) -> Bool = { _ in false }
     var commandsTab: CommandsAndAliasesTab {
         selectedTab.commandsTab
-    }
-
-    @discardableResult
-    private func selectAvailableTab(_ tab: SettingsTab) -> Bool {
-        if let plugin = tab.plugin, !isInstalled(plugin) {
-            selectedTab = .extensions
-            triggerHighlight("catalog-" + plugin.id)
-            return false
-        }
-        selectedTab = tab
-        return true
     }
 
     var pendingAgentRoute: AgentSettingsDeepLink?
@@ -56,7 +44,7 @@ final class SettingsRouter {
             selectedTab = .extensions
             return
         }
-        guard selectAvailableTab(module.sidebarTab) else { return }
+        selectedTab = module.sidebarTab
         extensionPath = Array(routes.dropFirst())
         triggerHighlight(highlightID)
     }
@@ -86,7 +74,7 @@ final class SettingsRouter {
             triggerHighlight(highlightID)
 
         case .tab(let tab, let highlightID):
-            guard selectAvailableTab(tab) else { break }
+            selectedTab = tab
             if tab == .shortcuts, let highlightID {
                 shortcutScope = highlightID.hasPrefix("hotkey-local-") ? .local : .global
             }

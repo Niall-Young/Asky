@@ -13,17 +13,6 @@ enum SettingsPageCommands {
         SettingsSidebarGroup.allCases.flatMap(\.tabs).filter { $0 != .settingsPages }
     }
 
-    /// Pages backed by an uninstalled system plugin are hidden in the sidebar, so they cannot be opened either.
-    @MainActor
-    static func availableTabs(in app: AppModel) -> [SettingsTab] {
-        allTabs.filter { $0.plugin.map(app.systemPlugins.installed) ?? true }
-    }
-
-    @MainActor
-    static func isAvailable(_ tab: SettingsTab, in app: AppModel) -> Bool {
-        tab.plugin.map(app.systemPlugins.installed) ?? true
-    }
-
     static var groupTitle: String { L10n.text("Asky 设置") }
 
     /// Generic words that list every Settings page in the Launcher.
@@ -31,7 +20,6 @@ enum SettingsPageCommands {
 
     @MainActor
     static func open(_ tab: SettingsTab, in app: AppModel) {
-        guard isAvailable(tab, in: app) else { return }
         app.openSettings(.tab(tab))
     }
 }
@@ -95,7 +83,7 @@ struct SettingsPagesLauncherDomain: LauncherDomainHandler {
         let group = SettingsPageCommands.groupTitle
         let showAll = SettingsPageCommands.groupTriggers.contains { $0.caseInsensitiveCompare(query) == .orderedSame }
             || (query.count >= 2 && group.localizedCaseInsensitiveContains(query))
-        return SettingsPageCommands.availableTabs(in: app).compactMap { tab in
+        return SettingsPageCommands.allTabs.compactMap { tab in
             guard app.preferences.isSettingsPageCommandVisible(tab) else { return nil }
             let title = tab.title
             let alias = app.preferences.settingsPageAlias(tab)

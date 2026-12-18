@@ -72,9 +72,8 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
 }
 @Suite struct PluginTests {
     @Test func repositoryAndManifestValidation() throws {
-        #expect(try PluginManager.repositoryURL("https://github.com/niall-young/asky-plugin-color-picker.git/") == SystemPlugin.colorPicker.repository)
+        #expect(try PluginManager.repositoryURL("https://github.com/niall-young/asky-plugin-color-picker.git/") == "https://github.com/niall-young/asky-plugin-color-picker")
         #expect(try PluginManager.repositoryURL("https://github.com/example/asky-plugin-demo.git") == "https://github.com/example/asky-plugin-demo")
-        #expect(!PluginManager.officialRepositories.contains { $0.hasSuffix("asky-plugin-orca") || $0.hasSuffix("asky-plugin-lark") })
         for url in ["file:///tmp/repo", "https://user:token@github.com/a/b", "https://github.com/a/b/tree/main", "https://github.com/a/b?token=x"] {
             #expect(throws: Error.self) { try PluginManager.repositoryURL(url) }
         }
@@ -484,7 +483,6 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         let first = try #require(await service.plugins.installed().first)
         #expect(first.id == "local_echo")
         #expect(first.isLocal == true)
-        #expect(first.isOfficial == false)
         #expect(first.enabled == false)
         #expect(first.repository == sourceDir.resolvingSymlinksInPath().standardizedFileURL.path)
         #expect(!FileManager.default.fileExists(atPath: storeRoot.appending(path: "plugins/local_echo/.git").path))

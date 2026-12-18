@@ -17,9 +17,8 @@ private enum ColorPickerRegression {
         let app = try AppModel(root: root)
         var copied: String?
         let model = LauncherModel(app: app, searchProviders: [], resultCopier: { copied = $0; return true })
-        try require(!app.isSearchCommandEnabled("colorHistory"), "uninstalled history available")
-        try require(!app.isSearchCommandEnabled("colorPicker"), "uninstalled command available")
-        try await installCommandPlugin(.colorPicker, in: app)
+        try require(app.isSearchCommandEnabled("colorHistory"), "missing built-in color history")
+        try require(app.isSearchCommandEnabled("colorPicker"), "missing built-in sampler")
         for query in ["co", "CO", "取色", "屏幕取色", "eyedropper"] {
             model.query = query
             try require(model.results.first?.target.identifier == "colorPicker", "query must prioritize color picker: \(query)")

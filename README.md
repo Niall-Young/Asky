@@ -37,14 +37,14 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
 - **快速搜索与 Quicklinks**：统一检索应用、本地文件、macOS 系统设置面板、应用窗口与前台菜单栏命令；支持中文拼音匹配、分类过滤、文件夹浏览、网页搜索、终端命令，以及带 `{query}` / `{clipboard}` / 时间占位符的自定义 Quicklinks。
   - 打开文件搜索即可看到最近使用的项目。如果没有使用记录，则显示最近修改的项目。搜索文件和浏览文件夹时，右侧会预览所选项目并显示文件信息。
   - 本地文件索引默认遵循仓库中的 `.gitignore`、`.ignore` 与 `.git/info/exclude`（可按需关闭），并可在「设置 › 文件搜索 › 忽略规则」中添加目录名、完整路径或 `*.tmp`、`**/[Cc]ache/**` 等通配符规则。
-  - 应用、书签、标签页、快速链接和快捷指令使用全宽列表。应用按最近启动优先排列，启用浏览器搜索插件和对应数据来源后，书签按添加时间倒序排列，标签页显示当前打开的网页。
+  - 应用、书签、标签页、快速链接和快捷指令使用全宽列表。应用按最近启动优先排列，启用浏览器搜索和对应数据来源后，书签按添加时间倒序排列，标签页显示当前打开的网页。
 - **剪贴板历史与快速预览**：记录纯文本、图片与文件，支持本地图片 OCR 检索、按内容类型筛选、自动粘贴与拖拽。色值在列表中显示为色块，选中后可在右侧色卡查看原始写法。识别到目标应用时，粘贴按钮会显示它的图标和名称。选中图片、视频、PDF、DOCX、RTF、Markdown 或源码文件后按 `⌃Space` 即可快速预览。
-- **计算、换算与取色** 在同一输入框内完成数学计算、单位、汇率和时区换算，启用「屏幕取色」插件后还可以拾取颜色并搜索取色历史。在「设置 › 屏幕取色」中选择显示和复制格式，默认使用 HEX，也可选 RGB、RGBA、HSL 或 HSLA。
+- **计算、换算与取色** 在同一输入框内完成数学计算、单位、汇率和时区换算，还可以拾取颜色并搜索取色历史。在「设置 › 屏幕取色」中选择显示和复制格式，默认使用 HEX，也可选 RGB、RGBA、HSL 或 HSLA。
   - 复制数学计算、单位换算或汇率换算的结果或完整算式后，Asky 会将记录保存在本机。输入 `calc` 后按空格，可按算式、数值、单位或币种搜索。清空搜索词即可查看全部记录，右侧会显示选中记录的结果和详情。输入 `math`、`unit` 或 `fx` 后按空格，可分别查看对应的历史。
   - 在「设置 › 计算与换算」中可一键清空历史，或将保留时间设为 1 天、7 天、30 天、90 天。默认不限时间，始终最多保留 200 条。此设置独立于剪贴板和 AI 对话历史。
   - 在启动器主搜索栏输入 `12+1`，卡片左侧显示算式，右侧显示结果 `13`。计算和换算都默认选中结果卡片。按回车复制结果，按 ↓ 可选择下方的「询问 AI」或网页搜索指令。
   - 输入 `1美元` 或 `UTC 8`，只显示一个默认换算目标。用 `1美元 in 日元` 或 `UTC 8 in Tokyo` 指定其他目标。
-- **Swift 原生 AI 助手**：支持本机 AI 命令行工具、兼容 OpenAI 的模型服务、免 Key 联网检索与本地 Markdown 记忆。可将截图、PDF 等文件拖入或粘贴到对话输入框作为附件，扫描件支持 OCR。支持网页链接预览卡、AI 生成文件卡片、原生交互表单，以及日历、提醒事项、备忘录、通讯录、地图、短信草稿等系统能力集成；同时与文本片段、浏览器搜索插件提供的书签、标签页与打开网页功能、快速链接、窗口管理与场景、系统动作、Asky 设置与计算换算及可选开启的剪贴板历史双向联动（可在「设置 › 数据来源」按需开关），支持在输入框用 `@` 关联能力标签并返回一键复制或打开网页的结果卡片。
+- **Swift 原生 AI 助手**：支持本机 AI 命令行工具、兼容 OpenAI 的模型服务、免 Key 联网检索与本地 Markdown 记忆。可将截图、PDF 等文件拖入或粘贴到对话输入框作为附件，扫描件支持 OCR。支持网页链接预览卡、AI 生成文件卡片、原生交互表单，以及日历、提醒事项、备忘录、通讯录、地图、短信草稿等系统能力集成；同时与文本片段、浏览器搜索提供的书签、标签页与打开网页功能、快速链接、窗口管理与场景、系统动作、Asky 设置与计算换算及可选开启的剪贴板历史双向联动（可在「设置 › 数据来源」按需开关），支持在输入框用 `@` 关联能力标签并返回一键复制或打开网页的结果卡片。
   - **回复通知** 默认关闭。在「设置 › 智能体」打开「AI 回复完成时通知我」并允许 macOS 通知。切到其他窗口后，回复完成时只显示「AI 已完成回复」。点击通知可回到对应回复。
 - **Asky 的伙伴** 点击 AI 聊天窗口顶部的头像，选中伙伴后点击「确认选择」即可切换。头像在浅色模式下用白底，深色模式下与聊天窗口同色。生成回复时，头像右上角会亮起小灯泡。
   - **快速切换** 在「设置 › 智能体 › 个性化」中点击「配置」左边的头像，选中伙伴后点击「确定」。每行显示四个头像，超过三行可上下滚动。
@@ -60,27 +60,12 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
 - **[文本片段](docs/snippets.md)** 支持双栏编辑、分类搜索和动态占位符。全局关键词自动展开默认关闭。
 - **窗口管理**支持分屏、快捷键预设和多窗口场景。
 - **系统动作**可控制音量、外观和媒体播放，也可为单项动作设置快捷键与确认选项。
+- **屏幕取色**按所选格式复制色值，在本机保留最近 200 种颜色。
+- **浏览器搜索**支持 Chrome、Safari、Dia 和 ego(lite) 的普通标签页与书签。
 
-全新安装默认开启这三项功能。升级时沿用原插件的开关，未安装或已卸载的功能保持关闭。可在各自的设置页开启，原有数据和快捷键会保留。
+全新安装默认开启这五项功能。从插件版升级时保留原有开关、关键词、快捷键和数据。未安装或已卸载的功能保持关闭，可在各自的设置页开启。
 
-### 插件与生态
-
-Asky 主应用内置轻量插件宿主，可在 **设置 › 插件** 按需安装、更新或回退插件，支持从公开 GitHub 仓库（优先通过 Release ZIP 与 SHA-256 校验安装）或本地文件夹安装，同时兼容 MCP 扩展。
-
-点击右上角的「添加功能插件」即可选择安装来源。插件卡片默认排成两列，窗口加宽后会显示更多列。
-
-卡片右下角的「安装」在安装后变为「更新」，随时可以手动更新。检测到新版本时，卡片会同时显示当前版本和新版本。
-
-已安装的插件可用卡片右上角的开关启停。官方插件安装后可从设置侧栏进入对应页面。第三方插件如有配置项，可从卡片左下角的三点菜单打开「配置」。
-
-#### 官方插件
-
-| 插件 | 说明 | 仓库 |
-| --- | --- | --- |
-| **屏幕取色** | 按所选格式复制色值，在本机保留最近 200 种取色记录 | [asky-plugin-color-picker](https://github.com/Niall-Young/asky-plugin-color-picker) |
-| **浏览器搜索** | 搜索 Chrome、Safari、Dia 和 ego(lite) 的普通标签页与书签 | [asky-plugin-chrome](https://github.com/Niall-Young/asky-plugin-chrome) |
-
-从内置版本升级后，请在「设置 › 插件」按需安装并手动启用「屏幕取色」和「浏览器搜索」。原有关键词、快捷键和命令开关会保留。
+#### 浏览器搜索设置
 
 在「设置 › 数据来源」开启「Chrome 标签与书签」，然后在「设置 › 功能 › 浏览器搜索」选择浏览器。默认只选中 Chrome。
 
@@ -90,7 +75,15 @@ Chrome 和 ego(lite) 的标签页搜索使用 macOS 自动化。Safari 扩展随
 
 Dia 点「显示扩展文件夹…」，在扩展管理页开启开发者模式，加载访达中显示的 `DiaExtension` 文件夹。详见[浏览器搜索设置](docs/plugins.md#浏览器搜索)。
 
-AI 和 MCP 的浏览器工具仍只访问 Chrome。停用插件或关闭数据来源后，普通链接和 Quicklinks 仍可打开。
+AI 和 MCP 的浏览器工具仍只访问 Chrome。停用浏览器搜索或关闭数据来源后，普通链接和 Quicklinks 仍可打开。
+
+### 插件与生态
+
+Asky 的官方功能随应用提供。需要其他功能时，可以[开发自己的插件](docs/plugins.md)。在 **设置 › 插件** 点击「添加功能插件」，选择本地文件夹或公开 GitHub 仓库。
+
+GitHub 安装优先使用 Release ZIP，提供 SHA-256 校验文件时会验证下载内容。插件支持更新和回退。
+
+插件页只列出已安装的插件。用卡片右上角的开关启停插件，点「更新」获取新版本。插件如有配置项，可从左下角的三点菜单打开「配置」。
 
 #### AI 能力：技能与命令行工具
 
@@ -157,7 +150,7 @@ brew install --cask niall-young/asky/asky
 | 剪贴板历史 | `⌃⇧C` 或输入 `cb` 后按空格（与快速搜索、窗口搜索、应用菜单搜索共用同一启动器面板原地切换）；`Return` 粘贴，`⌥Return` 粘贴并保持开启，`⌘Return` 仅复制 |
 | 文本片段 | 输入「片段」或 `snippet` 查看搜索、询问文本片段（`@snippets`）、新建与管理指令。`sn` 后按空格搜索，`snc` 回车新建，`snm` 回车管理。片段列表中用 `⌘N` 新建、`⌘E` 编辑、`⌘↵` 保存、`⌘K` 查看更多操作 |
 | AI 对话 | `⌃⇧A` 打开对话；在启动器主搜索输入功能名（如 `snippet`、`书签`、`设置`）、输入 `@` 浏览全部 AI 扩展，或直接输入 `@snippets 问题` 即可携带 `@标签` 进入对话；在文本片段（含搜索与新建/编辑）、书签、剪贴板、快速链接、窗口管理、系统动作与计算换算等二级页面按 `⇧⌘↵`（或 `⌘K` 选择「询问 AI」）可自动携带对应 `@标签` 与当前条目上下文跳入对话 |
-| 聊天输入框 | 点 `+` 可上传文件。点「选择功能」可在光标处插入 `@`，也可以直接输入 `@`。启用浏览器搜索插件和对应数据来源后，「Chrome 标签页」和「书签」可以分别选择，也可以同时添加。选中功能后，`@` 和搜索词会变成行内标签。发送前，悬停后点 `×` 可移除标签。发送后，标签保留在正文原位 |
+| 聊天输入框 | 点 `+` 可上传文件。点「选择功能」可在光标处插入 `@`，也可以直接输入 `@`。启用浏览器搜索和对应数据来源后，「Chrome 标签页」和「书签」可以分别选择，也可以同时添加。选中功能后，`@` 和搜索词会变成行内标签。发送前，悬停后点 `×` 可移除标签。发送后，标签保留在正文原位 |
 | 快速操作 | 跨应用需要辅助功能权限。选中文字后按操作全局快捷键，或在启动器中搜索操作名称与别名（微信等在打开启动器时会清除选区的应用请直接用全局快捷键）。Asky 仅在执行时读取选区，预览气泡会保留原应用输入框焦点；若应用无法直接提供或写回选区，会暂存剪贴板并借助复制/粘贴完成读取与核对置入，随后恢复剪贴板。macOS 26 及以上可用已安装的 Apple 翻译语言包在本机翻译，其余 AI 操作将选区和提示词发送给指定模型 |
 | 编辑快速操作 | 在「设置 › 智能 › 快速操作」中添加或编辑操作，启动器会打开编辑器。按 `⌘↵` 保存，按 `Esc` 取消 |
 | 快速操作预览 | `Return` 置入，`⌘C` 复制，`⌘R` 重试，`⌘D` 切换语法修正和改写的改动对比。这四项可在「设置 › 快捷键 › 应用内快捷键」修改。用 `Tab` 或左右键选择按钮，空格或回车执行，上下键滚动，`Esc` 取消或关闭 |
@@ -173,8 +166,8 @@ brew install --cask niall-young/asky/asky
 | 分类检索 / 文件夹浏览 | `app ` / `file ` / `ql ` / `sc ` · 主搜索默认由本地内存映射索引实时同步展示文件结果（可在「设置 › 文件搜索」关闭以切换为「搜索文件」二级入口，或手动重建索引）· 选中文件夹按 `Tab` |
 | 网页搜索 / 终端命令 | `go 关键词`、`gh 关键词` / `> pwd` |
 | 计算 / 单位换算 / 汇率 / 历史 | `math 12+1`、`unit 2 km to m`、`fx 10 USD`、`calc`。在「设置 › 计算与换算」中，每行可修改指令、绑定全局快捷键（默认留空）。 |
-| 屏幕取色插件 | `co` 后回车取色，`coh` 打开历史，或输入 `coh ff9317` 搜索。选中后回车复制，在「更多」中可按其他格式复制或删除记录 |
-| 浏览器搜索插件 | `bm` 加空格搜索书签，`st` 加空格搜索已打开的标签页 |
+| 屏幕取色 | `co` 后回车取色，`coh` 打开历史，或输入 `coh ff9317` 搜索。选中后回车复制，在「更多」中可按其他格式复制或删除记录 |
+| 浏览器搜索 | `bm` 加空格搜索书签，`st` 加空格搜索已打开的标签页 |
 | 切屏 | `prev`、`next` 后回车 |
 | 搜索栏 | 输入 `go `、`> ` 或 `ai ` 等内联指令后，左侧图标显示当前指令范围；进入文件夹浏览时，输入框占位符显示当前文件夹名称。 |
 | 滚动位置 | 滚动启动器列表、预览、AI 聊天记录或设置窗口的任一栏时，右侧细条显示当前位置，停下后自动淡出。细条仅作提示，无法拖动。 |
@@ -223,7 +216,7 @@ brew install --cask niall-young/asky/asky
 | `asky://windows` / `asky://windows?q=Xcode` | 打开窗口搜索并可选预填搜索词 |
 | `asky://chat` / `asky://chat?prompt=你好&new=1` | 打开 AI 对话并预填输入框（`new=1` 开启新对话，不自动发送） |
 | `asky://settings/<tab>` | 跳转到[设置页](Packages/KulaCore/Sources/Router/AskyURLRoute.swift)，例如 `apps`、`systemSettings`、`quicklinks`、`calculator`、`quickActions`、`sources`、`mcp` 或 `backup`。旧链接 `dataAndMCP` 仍可打开数据来源。 |
-| `asky://color-picker` | 启动屏幕取色（需启用屏幕取色插件） |
+| `asky://color-picker` | 启动屏幕取色 |
 | `asky://command/files?q=PDF` / `asky://command/go?q=Swift` | 进入文件搜索或内置网站指令，预填搜索词 |
 | `asky://window-command/left-half` / `asky://window-room/<UUID>` | 将窗口移到左半屏或恢复窗口场景 |
 | `asky://system-action/lock-screen` | 执行已启用的系统动作 |
@@ -295,9 +288,9 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 - **Quick Search & Quicklinks**: Search apps, local files, macOS System Settings panes, open windows, and frontmost app menu commands — with Chinese Pinyin matching, category filters, folder browsing, web search, terminal commands, and custom Quicklinks supporting `{query}`, `{clipboard}`, and date/time placeholders.
   - File Search opens with recently used items. If no usage history is available, it shows recently modified items. When you search files or browse a folder, the right pane shows a preview and details for the selection.
   - Local file indexing respects `.gitignore`, `.ignore`, and `.git/info/exclude` in repositories by default (toggleable), and supports folder names, full paths, and glob patterns such as `*.tmp` or `**/[Cc]ache/**` in **Settings › File Search › Ignore Patterns**.
-  - Apps, bookmarks, tabs, Quicklinks, and Shortcuts use full-width lists. Recently launched apps appear first. With the Browser Search plugin and its data source enabled, bookmarks appear newest first and tab search lists open pages.
+  - Apps, bookmarks, tabs, Quicklinks, and Shortcuts use full-width lists. Recently launched apps appear first. With Browser Search and its data source enabled, bookmarks appear newest first and tab search lists open pages.
 - **Clipboard History & Quick Preview**: Track plain text, images, and files with on-device OCR search, content type filters, auto-paste, and drag-out. Select a color swatch in the list to see a larger preview with the original color notation. When Asky identifies the destination app, the Paste button shows its icon and name. Press `⌃Space` to preview images, videos, PDFs, DOCX, RTF, Markdown, or syntax-highlighted source files.
-- **Calculations, Conversions & Color Picker** Use the same input bar for math, unit, currency and time-zone conversions. The optional Pick Screen Color plugin lets you sample colors and search your color history. In Settings › Pick Screen Color, choose the format for display and copying. HEX is the default, with RGB, RGBA, HSL and HSLA also available.
+- **Calculations, Conversions & Color Picker** Use the same input bar for math, unit, currency and time-zone conversions. Pick Screen Color lets you sample colors and search your color history. In Settings › Pick Screen Color, choose the format for display and copying. HEX is the default, with RGB, RGBA, HSL and HSLA also available.
   - Copy a result or full equation to save a calculation, unit conversion or currency conversion. Asky stores these entries on your Mac. Type `calc` and press Space to search by expression, value, unit or currency. Clear the search to see all entries, with the selected result and details on the right. Type `math`, `unit`, or `fx` and press Space to see just that category’s history.
   - In **Settings › Calculations and Conversions**, clear the history or keep entries for 1, 7, 30, or 90 days. The default has no time limit. The 200-entry cap always applies. Clipboard and AI chat history have their own settings.
   - In the main launcher, type `12+1` to see the expression on the left and the result `13` on the right. For both calculations and conversions, the result card is selected by default. Press Return to copy the result or ↓ to select Ask AI or a web search command below the card.
@@ -318,27 +311,12 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 - **[Snippets](docs/snippets.md)** supports a two-column editor, category search, and dynamic placeholders. Global keyword expansion is off by default.
 - **Window Management** includes tiling, shortcut presets, and multi-window scenes.
 - **System Actions** controls volume, appearance, and media playback. Each action has its own shortcut and confirmation settings.
+- **Pick Screen Color** copies colors in your preferred format and keeps the last 200 distinct colors on this Mac.
+- **Browser Search** finds regular tabs and bookmarks in Chrome, Safari, Dia and ego(lite).
 
-All three are on for new installations. Upgrades preserve each plugin’s previous switch, data, and shortcuts. Features that were never installed or were uninstalled stay off until you enable them in Settings.
+All five features are on for new installations. Upgrades preserve the previous switches, keywords, shortcuts and data. Features you removed or never installed stay off until you enable them in Settings.
 
-### Plugins
-
-Asky ships with a lightweight plugin host so you can install, update, or roll back plugins on demand in **Settings › Plugins**. Plugins can be installed from public GitHub repositories (preferring Release ZIP assets with SHA-256 verification) or local folders, alongside MCP support.
-
-Choose **Add Function Plugin** at the top right to select an installation source. Plugin cards appear in two columns by default, with more columns in wider windows.
-
-After installation, **Install** at the bottom right of the card changes to **Update**. You can update manually at any time. When Asky detects a newer version, the card shows both versions.
-
-Use the switch at the top right of each installed plugin’s card to turn it on or off. Installed official plugins have their own pages in the Settings sidebar. For third-party plugins with settings, choose **Configure** from the three-dot menu at the bottom left of the card.
-
-#### Official Plugins
-
-| Plugin | Description | Repository |
-| --- | --- | --- |
-| **Pick Screen Color** | Copy colors in your preferred format and keep the last 200 distinct colors on this Mac | [asky-plugin-color-picker](https://github.com/Niall-Young/asky-plugin-color-picker) |
-| **Browser Search** | Find regular tabs and bookmarks from Chrome, Safari, Dia and ego(lite) | [asky-plugin-chrome](https://github.com/Niall-Young/asky-plugin-chrome) |
-
-If you used the built-in versions, install and enable **Pick Screen Color** or **Browser Search** in **Settings › Plugins** after upgrading. Asky keeps your keywords, shortcuts and individual command switches.
+#### Browser Search setup
 
 Enable **Settings › Data Sources › Chrome tabs and bookmarks**, then choose browsers in **Settings › Features › Browser Search**. Only Chrome is selected by default.
 
@@ -348,7 +326,15 @@ Chrome and ego(lite) use macOS Automation for tabs. The Safari extension comes w
 
 For Dia, select **Show Folder in Finder…**, enable developer mode in Dia’s extensions page and load the revealed **DiaExtension** folder as an unpacked extension. See [Browser Search settings](docs/plugins.md#浏览器搜索).
 
-AI and MCP browser tools still access Chrome only. Regular links and Quicklinks still work when the plugin or data source is off.
+AI and MCP browser tools still access Chrome only. Regular links and Quicklinks still work when Browser Search or its data source is off.
+
+### Plugins
+
+Asky includes all its own features in the app. To add more, [build your own plugin](docs/plugins.md). Choose **Add Function Plugin** in **Settings › Plugins** to install from a local folder or public GitHub repository.
+
+For GitHub installs, Asky prefers release ZIPs and verifies the SHA-256 checksum when available. You can update plugins or roll back to the previous version.
+
+The page lists only installed plugins. Use the top-right switch on a card to turn a plugin on or off. Choose **Update** to get a newer version or **Configure** in the three-dot menu if the plugin has settings.
 
 #### AI Capabilities: Skills and Command-Line Tools
 
@@ -415,7 +401,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Clipboard History | `⌃⇧C` or type `cb` then Space (switches in-place within the same launcher panel as Quick Search, Window Search, and Menu Search); `Return` paste, `⌥Return` paste & stay open, `⌘Return` copy |
 | Snippets | Type `snippet` to see Search Snippets, Ask Snippets (`@snippets`), Create Snippet, and Manage Snippets. Use `sn` then Space to search, `snc` then Return to create, or `snm` then Return to manage snippets. In the list, use `⌘N` to create, `⌘E` to edit, `⌘↵` to save and `⌘K` for more actions |
 | AI Conversation | `⌃⇧A` opens chat; search a module name (such as `snippet`, `bookmark`, or `settings`), type `@` to browse all AI Extensions, or enter `@snippets prompt` directly in Quick Search to open chat with that `@` tag attached; press `⇧⌘↵` (or choose **Ask AI** from `⌘K`) inside secondary launcher pages — including Snippets search and Create/Edit, Bookmarks, Clipboard History, Quicklinks, Window Management, System Actions, and Calculator — to jump into chat carrying the matching `@` tag and selected item context |
-| Chat composer | Click `+` to upload files or use **Choose a Feature** to insert `@` at the cursor. You can also type `@` directly. With the Browser Search plugin and its data source enabled, select **Chrome Tabs** and **Bookmarks** individually or add both to the same message. Picking a feature replaces the mention with an inline tag. Before sending, hover over the tag and click `×` to remove it. Sent messages keep each tag where you inserted it. |
+| Chat composer | Click `+` to upload files or use **Choose a Feature** to insert `@` at the cursor. You can also type `@` directly. With Browser Search and its data source enabled, select **Chrome Tabs** and **Bookmarks** individually or add both to the same message. Picking a feature replaces the mention with an inline tag. Before sending, hover over the tag and click `×` to remove it. Sent messages keep each tag where you inserted it. |
 | Quick Actions | Cross-app use requires Accessibility access. Select text and press the action’s global shortcut, or search by action name or alias in the launcher (use a global shortcut directly in apps like WeChat that clear selection when the launcher opens). Asky reads text only when the action runs, and the preview bubble keeps the original editor focused. When direct Accessibility read or writeback is unavailable, Asky snapshots the clipboard, reads or verifies and pastes the replacement via Copy/Paste, and restores the clipboard. On macOS 26 or later, installed Apple Translate languages support on-device translation; AI actions send the selection and prompt to the chosen model. |
 | Edit a Quick Action | Add or edit an action in Settings › Intelligence › Quick Actions to open the launcher editor. Press `⌘↵` to save or `Esc` to cancel. |
 | Quick Action Preview | `Return` inserts, `⌘C` copies, `⌘R` retries and `⌘D` toggles changes for Fix Grammar and Rewrite. Customize these four shortcuts in Settings › Shortcuts › In-App Shortcuts. Use `Tab` or Left/Right to select a button, Space or Return to activate it, Up/Down to scroll and `Esc` to cancel or close. |
@@ -431,8 +417,8 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Category Filters / Folder Browsing | `app ` / `file ` / `ql ` / `sc ` · Root search shows live memory-mapped local file results inline by default (toggle off for a **Search Files** entry row or rebuild the index in Settings › File Search) · `Tab` on a selected folder |
 | Web Search / Terminal Command | `go keyword`, `gh keyword` / `> pwd` |
 | Calculator / Units / Currency / History | Try `math 12+1`, `unit 2 km to m`, `fx 10 USD` or `calc`. In Settings › Calculations and Conversions, each row pairs a keyword with a global shortcut (unset by default). |
-| Pick Screen Color plugin | Type `co` and press Return to pick a color. Use `coh` to browse history or `coh ff9317` to search. Press Return to copy the selection or use More to copy in another format or delete the entry. |
-| Browser Search plugin | `bm` then Space for bookmarks, `st` then Space for open tabs |
+| Pick Screen Color | Type `co` and press Return to pick a color. Use `coh` to browse history or `coh ff9317` to search. Press Return to copy the selection or use More to copy in another format or delete the entry. |
+| Browser Search | `bm` then Space for bookmarks, `st` then Space for open tabs |
 | Switch displays | `prev` or `next`, then `Return` |
 | Search Bar | Type inline commands such as `go `, `> `, or `ai ` to show the active command icon on the left; while browsing a folder, the search placeholder shows the current folder name. |
 | Scroll Position | A thin line on the right shows your position as you scroll through a launcher list, a preview, an AI conversation, or either pane in Settings. It fades out when you stop and can’t be dragged. |
@@ -481,7 +467,7 @@ Invoke Asky from `open`, Apple Shortcuts, or external links:
 | `asky://windows` / `asky://windows?q=Xcode` | Open Window Search with an optional search term |
 | `asky://chat` / `asky://chat?prompt=hello&new=1` | Open AI Chat with a prefilled prompt (`new=1` starts a new chat; never auto-sends) |
 | `asky://settings/<tab>` | Open a [settings page](Packages/KulaCore/Sources/Router/AskyURLRoute.swift), e.g. `apps`, `systemSettings`, `quicklinks`, `calculator`, `quickActions`, `sources`, `mcp` or `backup`. `dataAndMCP` still opens Data Sources. |
-| `asky://color-picker` | Launch the screen color picker (requires the Pick Screen Color plugin) |
+| `asky://color-picker` | Launch the screen color picker |
 | `asky://command/files?q=PDF` / `asky://command/go?q=Swift` | Prefill file search or a built-in website command |
 | `asky://window-command/left-half` / `asky://window-room/<UUID>` | Tile a window or restore a window room |
 | `asky://system-action/lock-screen` | Run an enabled system action |

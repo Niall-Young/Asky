@@ -7,10 +7,9 @@ import LocalStore
 public actor PluginManager {
     public static let maxStateBytes = 256 * 1024
 
-    public static let officialRepositories = SystemPlugin.allCases.map(\.repository)
-    public nonisolated let initialSystemPlugins: SystemPluginState
-    public nonisolated let systemPluginChanges: AsyncStream<SystemPluginState>
-    private let changes: AsyncStream<SystemPluginState>.Continuation
+    public nonisolated let initialUIPlugins: [InstalledPlugin]
+    public nonisolated let uiPluginChanges: AsyncStream<[InstalledPlugin]>
+    private let changes: AsyncStream<[InstalledPlugin]>.Continuation
     let store: LocalStore
     private let runtime: PluginRuntimeConfiguration
     let root: URL
@@ -64,17 +63,14 @@ public actor PluginManager {
             try? FileManager.default.removeItem(at: Self.directory(retiredID, in: root))
             try? FileManager.default.removeItem(at: Self.directory(retiredID, in: root, previous: true))
         }
-        records = installed
-        initialSystemPlugins = SystemPluginState(records.map { Self.project($0, store: store) }, root: root)
-        (systemPluginChanges, changes) = AsyncStream.makeStream(of: SystemPluginState.self, bufferingPolicy: .bufferingNewest(1))
+        records = installed.filter { !PluginManifest.retiredIDs.contains($0.id) && $0.manifest.apiVersion != 3 }
+        initialUIPlugins = records.filter { $0.manifest.apiVersion == 4 }.map { Self.project($0, store: store) }
+        (uiPluginChanges, changes) = AsyncStream.makeStream(of: [InstalledPlugin].self, bufferingPolicy: .bufferingNewest(1))
     }
     deinit { changes.finish() }
-    public func systemPlugins() -> SystemPluginState {
-        SystemPluginState(records.map(projected), root: root)
-    }
     /// Keep old commandless records and their files intact, outside the active catalog.
     public func installed() -> [InstalledPlugin] {
-        records.filter { $0.systemPlugin != nil || $0.manifest.commands?.isEmpty == false }.map(projected)
+        records.filter { $0.manifest.commands?.isEmpty == false }.map(projected)
     }
     /// Read presentation resources through the same confined path rules as plugin code.
     public func iconData(for id: String) -> Data? {
@@ -131,7 +127,7 @@ public actor PluginManager {
     }
 
     func projected(_ plugin: InstalledPlugin) -> InstalledPlugin { Self.project(plugin, store: store) }
-    func publishCatalog() { changes.yield(systemPlugins()) }
+    func publishCatalog() { changes.yield(records.filter { $0.manifest.apiVersion == 4 }.map(projected)) }
 
     private func save() {
         store.setCodableSetting("plugins.installed", records)
@@ -147,9 +143,7 @@ public actor PluginManager {
         guard [pieces[0], repo].allSatisfy({ $0.range(of: "^[A-Za-z0-9_.-]+$", options: .regularExpression) != nil && $0 != "." && $0 != ".." }) else {
             throw ToolError(.invalidArguments, CoreLocalization.text("GitHub 仓库链接无效"))
         }
-        // GitHub names are case insensitive. Preserve canonical official spelling for display.
-        let url = "https://github.com/\(pieces[0])/\(repo)"
-        return officialRepositories.first { $0.lowercased() == url.lowercased() } ?? url
+        return "https://github.com/\(pieces[0])/\(repo)"
     }
     public static func localDirectoryPath(_ input: String) throws -> String {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -285,26 +279,6 @@ public actor PluginManager {
     private func installRepositoryLocked(source: String, release: PluginRelease?,
                                          expectedID: String? = nil,
                                          skipIfSameCommit: String? = nil) async throws -> PluginUpdateOutcome {
-        // Official system packages are data only. GitHub supplies a ZIP even before the
-        // first release and for tags without assets. Do not trigger a developer-tools install.
-        if let plugin = SystemPlugin.official(source), release?.archiveURL == nil {
-            let ref = release.map { "tags/" + $0.tag } ?? "heads/main"
-            guard !ref.split(separator: "/").contains(".."), release?.tag.isEmpty != true else {
-                throw SystemPlugin.invalid
-            }
-            let remote = URL(string: "https://codeload.github.com")!
-                .appending(path: try PluginReleaseLookup.repositorySlug(from: plugin.repository))
-                .appending(path: "zip/refs").appending(path: ref)
-            return try await installPreparedLocked(source: source, release: release, expectedID: expectedID,
-                                                   skipIfSameCommit: skipIfSameCommit) { staging in
-                try await self.populateFromArchive(remote, checksumURL: nil, to: staging)
-            } revision: { staging in
-                let manifest = try self.manifest(at: staging)
-                let rules = try PluginManifest.boundedResource(manifest.entry, at: staging)
-                let hash = try AppUpdate.sha256(of: PluginManifest.boundedResource("asky-plugin.json", at: staging))
-                return try "rules:" + hash + ":" + AppUpdate.sha256(of: rules)
-            }
-        }
         if let release {
             if let archiveURL = release.archiveURL {
                 return try await installPreparedLocked(source: source, release: release, expectedID: expectedID, skipIfSameCommit: nil) { staging in
@@ -430,7 +404,6 @@ public actor PluginManager {
         try await populate(staging)
         try await Task.detached { try PluginPackage.validateTree(staging) }.value
         let m = try manifest(at: staging)
-        try SystemPlugin.checkSource(source, manifest: m)
         if let expectedID, m.id != expectedID {
             throw ToolError(.invalidArguments, CoreLocalization.text("插件清单无效或 API 版本不兼容"))
         }
@@ -492,7 +465,6 @@ public actor PluginManager {
             let current = try Self.directory(id, in: root)
             let previous = try Self.directory(id, in: root, previous: true)
             let m = try manifest(at: previous)
-            try SystemPlugin.checkSource(records[index].repository, manifest: m)
             guard m.id == id else { throw ToolError(.invalidArguments, CoreLocalization.text("旧版插件 ID 不匹配")) }
             // Both directories are siblings. Atomically exchange them or leave both untouched.
             guard renameatx_np(AT_FDCWD, current.path, AT_FDCWD, previous.path, UInt32(RENAME_SWAP)) == 0 else {

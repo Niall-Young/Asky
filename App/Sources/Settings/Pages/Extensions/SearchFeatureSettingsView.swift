@@ -2,7 +2,25 @@ import SwiftUI
 import Theme
 import ToolService
 
-struct CommandPluginDescriptor: SettingsExtensionDescriptor {
+enum BuiltInSearchFeature: CaseIterable, Sendable {
+    case colorPicker, browserSearch
+
+    var module: SettingsExtensionID { self == .colorPicker ? .colorPicker : .chrome }
+    var enabledKey: WritableKeyPath<SettingsPreferences, Bool> {
+        self == .colorPicker ? \.colorPickerEnabled : \.browserSearchEnabled
+    }
+    var commandIDs: [String] {
+        self == .colorPicker ? ["colorPicker", "colorHistory"] : ["bookmark", "tabs"]
+    }
+
+    private static let owners = Dictionary(uniqueKeysWithValues: allCases.flatMap { feature in
+        feature.commandIDs.map { ($0, feature) }
+    })
+
+    static func owner(of id: String) -> Self? { owners[id] }
+}
+
+struct SearchFeatureDescriptor: SettingsExtensionDescriptor {
     let id: SettingsExtensionID
     let titleKey: String
     let subtitleKey: String
@@ -17,21 +35,21 @@ struct CommandPluginDescriptor: SettingsExtensionDescriptor {
     }
 }
 
-struct CommandPluginSettingsView: View {
+struct SearchFeatureSettingsView: View {
     @Bindable var app: AppModel
-    let plugin: SystemPlugin
+    let feature: BuiltInSearchFeature
     @State private var expandedBrowser: SearchBrowser?
 
     var body: some View {
-        let active = app.systemPlugins.active(plugin)
+        let active = app.preferences[keyPath: feature.enabledKey]
         SettingsPageScaffold {
-            SettingsPageHeader(title: plugin.module.title)
+            SettingsPageHeader(title: feature.module.title)
         } content: {
             SettingsForm {
                 Section {
-                    Toggle(plugin == .chrome ? L10n.text("启用浏览器搜索", table: .plugins) : L10n.text("启用"),
-                           isOn: app.pluginBinding(plugin))
-                    if plugin == .colorPicker {
+                    Toggle(feature == .browserSearch ? L10n.text("启用浏览器搜索", table: .plugins) : L10n.text("启用"),
+                           isOn: $app.preferences[dynamicMember: feature.enabledKey])
+                    if feature == .colorPicker {
                         LabeledContent(L10n.text("默认色值格式")) {
                             SettingsChoice(selection: $app.preferences.screenColorFormat,
                                            options: ScreenColorFormat.allCases.map { ($0, $0.rawValue) })
@@ -47,7 +65,7 @@ struct CommandPluginSettingsView: View {
                         }
                     }
                 }
-                if plugin == .chrome {
+                if feature == .browserSearch {
                     Section(L10n.text("浏览器", table: .plugins)) {
                         if active && !app.chromeEnabled {
                             SettingsNavigationRow(
@@ -64,7 +82,7 @@ struct CommandPluginSettingsView: View {
                     }
                 }
                 Section(L10n.text("指令与快捷键")) {
-                    ForEach(plugin.commandIDs, id: \.self) { id in
+                    ForEach(feature.commandIDs, id: \.self) { id in
                         LauncherSearchCommandRow(app: app, commandID: id)
                     }
                 }

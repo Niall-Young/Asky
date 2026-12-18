@@ -112,14 +112,6 @@ extension SettingsTab {
     var commandsTab: CommandsAndAliasesTab {
         CommandsAndAliasesTab.allCases.first { $0.sidebarTab == self } ?? .search
     }
-
-    var plugin: SystemPlugin? {
-        switch self {
-        case .colorPicker: .colorPicker
-        case .chrome: .chrome
-        default: nil
-        }
-    }
 }
 
 /// Modules addressed by search and legacy deep links.

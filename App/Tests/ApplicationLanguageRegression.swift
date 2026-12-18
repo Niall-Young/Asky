@@ -175,7 +175,6 @@ enum ApplicationLanguageRegression {
                 }
                 precondition(CoreLocalization.text("未获得日历完全访问权限") == coreAtLaunch)
                 try await checkOtherInterfaces(english: english, app: model)
-                try await installCommandPlugin(.chrome, in: model)
                 model.preferences.disabledBuiltInCommands = []
                 let launcher = LauncherModel(app: model, searchProviders: [LanguageBrowserProvider(source: .chromeTab), LanguageBrowserProvider(source: .bookmark)], chromeBookmarkAccessAllowed: true)
                 for (trigger, expected) in [("st", "Search Open Tabs"), ("bm", "Search bookmarks"), ("link", "Search links"), ("ai", "Ask AI")] {

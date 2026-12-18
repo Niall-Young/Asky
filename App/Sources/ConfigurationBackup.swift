@@ -265,7 +265,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
              "copyPathHotKey", "localShortcuts", "menuSearchHotKey"]
         case .commands:
             ["aliases", "pluginHotKeys", "applicationHotKeys", "hiddenApplicationPaths", "hiddenShortcutNames", "commandKeywords", "searchCommandHotKeys",
-             "disabledBuiltInCommands", "disabledSearchCommands", "screenColorFormat",
+             "disabledBuiltInCommands", "disabledSearchCommands", "screenColorFormat", "colorPickerEnabled", "browserSearchEnabled",
              "systemActionsEnabled", "disabledSystemActions", "systemActionAliases", "systemActionsHotKey", "systemActionHotKeys",
              "systemActionConfirmationOverrides", "systemActionVolumeStep", "systemActionExcludedApps", "systemActionEjectScope", "systemActionsNowPlayingEnabled",
              "systemSettingsEnabled", "disabledSystemSettings", "systemSettingAliases", "systemSettingHotKeys", "systemSettingsHotKey",
@@ -300,6 +300,7 @@ struct AskyConfigurationBackup: Codable, Equatable, Sendable {
     var schemaVersion: Int
     // In older exports the window and action flags were dormant plugin-era preferences.
     var includesBuiltInSwitches: Bool? = true
+    var includesSearchFeatureSwitches: Bool? = true
     // Version 1 is the original complete backup. Older builds must reject partial files.
     var sections: Set<BackupSection>?
     var availableSections: Set<BackupSection> { sections ?? BackupSection.all }
@@ -330,6 +331,7 @@ struct AskyConfigurationBackup: Codable, Equatable, Sendable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        includesSearchFeatureSwitches = try c.decodeIfPresent(Bool.self, forKey: .includesSearchFeatureSwitches)
         includesBuiltInSwitches = try c.decodeIfPresent(Bool.self, forKey: .includesBuiltInSwitches)
         schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
         if schemaVersion == 2 {
@@ -523,6 +525,7 @@ enum ConfigurationBackupCodec {
             let requiredSettings = try object(encoder.encode(BackupAppSettings(from: AppSettings()))).keys
             // Early v2 command exports omitted plugin shortcuts.
             var requiredPrefs = Set(try object(encoder.encode(SettingsPreferences())).keys).subtracting(["pluginHotKeys"])
+            if backup.includesSearchFeatureSwitches != true { requiredPrefs.subtract(["colorPickerEnabled", "browserSearchEnabled"]) }
             if backup.includesBuiltInSwitches != true { requiredPrefs.remove("snippetsEnabled") }
             for key in sections.settingsKeys.intersection(requiredSettings) where settings[key] == nil || settings[key] is NSNull {
                 throw ConfigurationBackupError.missingRequiredField("appSettings." + key)
@@ -1169,6 +1172,10 @@ enum ConfigurationBackupService {
             preservingLocalBookmarkAccess: currentSettings.chromeBookmarkFolderAccess
         )
         var targetPreferences = backup.preferences
+        if backup.includesSearchFeatureSwitches != true {
+            targetPreferences.colorPickerEnabled = currentPreferences.colorPickerEnabled
+            targetPreferences.browserSearchEnabled = currentPreferences.browserSearchEnabled
+        }
         if backup.includesBuiltInSwitches != true {
             targetPreferences.snippetsEnabled = currentPreferences.snippetsEnabled
             targetPreferences.windowManagementEnabled = currentPreferences.windowManagementEnabled

@@ -38,10 +38,10 @@ enum ConfigurationBackupRegression {
     }
 
     private static func checkBuiltInMigration(_ root: URL) throws {
-        let sources: Set<DataSourceID> = [.snippets, .windowManagement, .systemActions]
+        let sources: Set<DataSourceID> = [.snippets, .windowManagement, .systemActions, .chrome]
         let fresh = try AppModel(root: root.appending(path: "fresh"))
-        try require(fresh.preferences.activeSources(in: sources, plugins: fresh.systemPlugins) == sources
-                    && !fresh.preferences.snippetAutoExpandEnabled, "New installation defaults")
+        try require(fresh.preferences.activeSources(in: sources) == sources
+                    && fresh.preferences.colorPickerEnabled && !fresh.preferences.snippetAutoExpandEnabled, "New installation defaults")
         let old = root.appending(path: "existing")
         let store = try LocalStore(root: old)
         var prefs = SettingsPreferences()
@@ -52,27 +52,66 @@ enum ConfigurationBackupRegression {
         func record(_ id: String, enabled: Bool, version: Int = 3) throws -> InstalledPlugin {
             var manifest: [String: JSONValue] = ["id": .string(id), "name": "Fixture", "version": "1",
                 "apiVersion": .number(Double(version)), "entry": "rules.json", "tools": []]
-            if version == 4 { manifest["binding"] = "snippets" }
+            if id == "asky-snippets" && version == 4 { manifest["binding"] = "snippets" }
             return InstalledPlugin(manifest: try JSONDecoder().decode(PluginManifest.self, from: JSONValue.object(manifest).canonicalData()),
                 repository: old.path, commit: "fixture", enabled: enabled, configuration: [:])
         }
-        let retained = try record("asky-chrome", enabled: false)
+        let retained = try record("custom", enabled: true, version: 4)
         let records = try [record("asky-snippets", enabled: true, version: 4),
-                           record("asky-window-management", enabled: false), retained]
+                           record("asky-window-management", enabled: false), record("asky-chrome", enabled: false),
+                           record("asky-color-picker", enabled: true), retained]
         store.setCodableSetting("plugins.installed", records)
         let app = try AppModel(root: old)
         try require(store.codableSetting("plugins.installed", as: [InstalledPlugin].self) == [retained],
                     "Migration must retire only former built-ins")
-        try require(app.preferences.activeSources(in: sources, plugins: app.systemPlugins) == [.snippets]
-                    && app.preferences.activeSources(in: [.systemActions], plugins: app.systemPlugins).isEmpty,
+        try require(app.preferences.activeSources(in: sources) == [.snippets]
+                    && app.preferences.activeSources(in: [.systemActions]).isEmpty,
                     "Built-in and data source switches must both allow access")
+        try require(app.preferences.colorPickerEnabled && !app.preferences.browserSearchEnabled, "Direct upgrade switches")
         try require(!app.preferences.snippetPreviewEnabled && app.preferences.windowRooms == prefs.windowRooms
                     && app.preferences.systemActionAliases == prefs.systemActionAliases, "Migration lost user settings")
         app.preferences.snippetsEnabled = false
         app.preferences.windowManagementEnabled = true
         let reopened = try AppModel(root: old)
-        try require(reopened.preferences.activeSources(in: sources, plugins: reopened.systemPlugins) == [.windowManagement],
+        try require(reopened.preferences.activeSources(in: sources) == [.windowManagement],
                     "Restart must preserve edits after migration")
+
+        let intermediate = root.appending(path: "already-migrated")
+        let previous = try LocalStore(root: intermediate)
+        previous.setSetting("migration.builtInFeatures.v1", "1")
+        prefs.systemActionsEnabled = false
+        prefs.screenColorFormat = .rgba
+        prefs.commandKeywords["bookmark"] = "mybm"
+        prefs.disabledSearchCommands.insert("tabs")
+        prefs.searchCommandHotKeys = ["colorPicker": .init(code: 1, modifiers: 4608, label: "⌃⇧ S")]
+        previous.setCodableSetting(SettingsPreferences.key, prefs)
+        previous.setCodableSetting("plugins.installed", try [record("asky-chrome", enabled: true), retained])
+        let upgraded = try AppModel(root: intermediate)
+        try require(upgraded.preferences.snippetsEnabled && upgraded.preferences.windowManagementEnabled
+                    && !upgraded.preferences.systemActionsEnabled, "Upgrade reran the previous migration")
+        try require(!upgraded.preferences.colorPickerEnabled && upgraded.preferences.browserSearchEnabled
+                    && upgraded.preferences.screenColorFormat == .rgba && upgraded.commandKeyword("bookmark") == "mybm"
+                    && upgraded.preferences.disabledSearchCommands.contains("tabs")
+                    && upgraded.preferences.searchCommandHotKeys == prefs.searchCommandHotKeys, "Lost search settings")
+        try require(previous.codableSetting("plugins.installed", as: [InstalledPlugin].self) == [retained],
+                    "Existing third-party plugins must survive upgrade")
+        upgraded.preferences.browserSearchEnabled = false
+        upgraded.preferences.colorPickerEnabled = true
+        let restart = try AppModel(root: intermediate)
+        try require(!restart.preferences.browserSearchEnabled && restart.preferences.colorPickerEnabled,
+                    "Restart overwrote search switches")
+        let commands = try ConfigurationBackupService.exportData(from: fresh, sections: [.commands])
+        var oldCommands = try JSONSerialization.jsonObject(with: commands) as! [String: Any]
+        oldCommands.removeValue(forKey: "includesSearchFeatureSwitches")
+        var oldPrefs = oldCommands["preferences"] as! [String: Any]
+        oldPrefs.removeValue(forKey: "browserSearchEnabled")
+        oldPrefs.removeValue(forKey: "colorPickerEnabled")
+        oldCommands["preferences"] = oldPrefs
+        let oldBackup = try ConfigurationBackupCodec.decodeAndValidate(JSONSerialization.data(withJSONObject: oldCommands))
+        try ConfigurationBackupService.applyImport(oldBackup, mode: .replace, into: restart)
+        try require(!restart.preferences.browserSearchEnabled, "Old command backup enabled browser search")
+        try ConfigurationBackupService.applyImport(ConfigurationBackupCodec.decodeAndValidate(commands), mode: .replace, into: restart)
+        try require(restart.preferences.browserSearchEnabled && restart.preferences.colorPickerEnabled, "Command import")
 
         let data = try ConfigurationBackupService.exportData(from: fresh, sections: [.snippets])
         var legacy = try JSONSerialization.jsonObject(with: data) as! [String: Any]

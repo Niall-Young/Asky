@@ -5,27 +5,6 @@ extension SearchBrowser {
     static var keywords: [String] { allCases.map(\.name) + ["egolite", "Browser Search"] }
 }
 
-extension SystemPlugin {
-    var module: SettingsExtensionID {
-        switch self {
-        case .colorPicker: .colorPicker
-        case .chrome: .chrome
-        }
-    }
-}
-
-extension SettingsExtensionID {
-    var systemPlugin: SystemPlugin? { SystemPlugin.allCases.first { $0.module == self } }
-}
-
-extension AppModel {
-    func pluginBinding(_ plugin: SystemPlugin) -> Binding<Bool> {
-        Binding(get: { self.systemPlugins.active(plugin) }, set: { value in
-            Task { await self.tools.plugins.setEnabled(plugin.id, value) }
-        })
-    }
-}
-
 /// Declarative registration contract owned by each Settings extension module.
 @MainActor
 protocol SettingsExtensionDescriptor {
@@ -34,7 +13,6 @@ protocol SettingsExtensionDescriptor {
     var subtitleKey: String { get }
     var localizationTable: AppStringsTable { get }
     var iconAsset: String { get }
-    var isBuiltIn: Bool { get }
 
     func legacyTabID(router: SettingsRouter) -> String
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem]
@@ -44,7 +22,6 @@ protocol SettingsExtensionDescriptor {
 
 extension SettingsExtensionDescriptor {
     var localizationTable: AppStringsTable { .localizable }
-    var isBuiltIn: Bool { id.systemPlugin == nil }
 
     var title: String {
         L10n.text(titleKey, table: localizationTable)
@@ -82,8 +59,8 @@ enum SettingsExtensionRegistry {
         SearchExtensionDescriptor(),
         ClipboardExtensionDescriptor(),
         SnippetsExtensionDescriptor(),
-        CommandPluginDescriptor(id: .colorPicker, titleKey: "屏幕取色", subtitleKey: "拾取屏幕颜色并复制色值"),
-        CommandPluginDescriptor(id: .chrome, titleKey: "浏览器搜索", subtitleKey: "搜索浏览器书签和已打开的标签页"),
+        SearchFeatureDescriptor(id: .colorPicker, titleKey: "屏幕取色", subtitleKey: "拾取屏幕颜色并复制色值"),
+        SearchFeatureDescriptor(id: .chrome, titleKey: "浏览器搜索", subtitleKey: "搜索浏览器书签和已打开的标签页"),
         WindowManagementExtensionDescriptor(),
         SystemActionsExtensionDescriptor(),
         SystemSettingsExtensionDescriptor(),
@@ -94,10 +71,6 @@ enum SettingsExtensionRegistry {
 
     private static let byID: [SettingsExtensionID: any SettingsExtensionDescriptor] =
         Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
-
-    static var builtIn: [any SettingsExtensionDescriptor] {
-        all.filter(\.isBuiltIn)
-    }
 
     static func descriptor(for id: SettingsExtensionID) -> any SettingsExtensionDescriptor {
         guard let descriptor = byID[id] else {
@@ -141,18 +114,16 @@ enum SettingsExtensionRegistry {
     static func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
         var items: [SettingsSearchItem] = []
         for descriptor in all {
-            let installed = descriptor.id.systemPlugin.map(app.systemPlugins.installed) ?? true
             let group = SettingsSidebarGroup.allCases.first { $0.tabs.contains(descriptor.id.sidebarTab) }
             items.append(SettingsSearchItem(
                 id: "ext-\(descriptor.id.rawValue)",
                 title: descriptor.title,
-                breadcrumb: installed ? (group?.title ?? hubBreadcrumb) : hubBreadcrumb,
+                breadcrumb: group?.title ?? hubBreadcrumb,
                 iconAsset: descriptor.iconAsset,
                 keywords: [descriptor.titleKey, descriptor.subtitleKey, descriptor.subtitle, descriptor.id.rawValue]
                     + (descriptor.id == .chrome ? SearchBrowser.keywords : []),
                 destination: .extensionModule(descriptor.id)
             ))
-            guard installed else { continue }
             items += descriptor.searchItems(app: app, hubBreadcrumb: hubBreadcrumb)
         }
         return items

@@ -10,4 +10,4 @@ Compare existing components and rendered states before choosing a shared style. 
 
 Preview the same plugin in both Settings and the Launcher. Show the Settings sidebar entry, command rows and configuration alongside the Launcher pages. For editable collections, verify creation, editing and deletion from Settings against the same records in the Launcher. Use hover help for command descriptions and the shared Settings dialog and choice controls for editable parameters.
 
-Snippets, Window Management and System Actions are built in. Keep plugin changes independent of their settings and stored data. The offscreen plugin UI regression also covers the shared two-column Snippets editor.
+Ship official features in Asky. Reserve the plugin catalog for user-installed extensions. Keep plugin changes independent of built-in settings and stored data. The offscreen plugin UI regression also covers the shared two-column Snippets editor.

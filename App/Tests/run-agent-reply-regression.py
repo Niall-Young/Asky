@@ -63,7 +63,7 @@ elif "--transcript-scroll" in sys.argv:
     test_source = "TranscriptScrollRegression.swift"
 elif "--composer-model" in sys.argv:
     test_source = "ComposerModelRegression.swift"
-command += [str(root / "App/Tests" / test_source), str(root / "App/Tests/CommandPluginFixture.swift")]
+command += [str(root / "App/Tests" / test_source)]
 if test_source == "AgentReplyRegression.swift":
     command += [str(root / "App/Tests/AgentReactionRegression.swift")]
     command += [str(root / "App/Tests/ApprovalMenuRegression.swift")]

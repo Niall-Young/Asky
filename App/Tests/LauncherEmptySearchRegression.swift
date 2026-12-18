@@ -49,7 +49,6 @@ private enum LauncherEmptySearchRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-empty-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
-        try await installCommandPlugin(.chrome, in: app)
         let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
         try require(model.emptySearchTitle == nil)
         model.query = "calc "

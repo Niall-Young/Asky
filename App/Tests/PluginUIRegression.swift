@@ -232,8 +232,8 @@ struct PluginUIRegression {
             .appending(path: "examples/plugins/studio/build/package")
         try await manager.install(localDirectory: path.path)
         await manager.setEnabled("studio", true)
-        try await wait(model, { app.systemPlugins.uiPlugins.first(where: { $0.id == "studio" })?.enabled == true })
-        guard let plugin = app.systemPlugins.uiPlugins.first(where: { $0.id == "studio" }),
+        try await wait(model, { app.uiPlugins.first(where: { $0.id == "studio" })?.enabled == true })
+        guard let plugin = app.uiPlugins.first(where: { $0.id == "studio" }),
               let list = plugin.manifest.settingsList else { throw CocoaError(.coderReadCorrupt) }
         let first = try await manager.settingsItem(for: plugin, id: "shoot1")
         func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }

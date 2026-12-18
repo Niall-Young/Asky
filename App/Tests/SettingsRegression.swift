@@ -900,8 +900,6 @@ enum SettingsRegression {
                 let allEnabled = try AppModel(root: root)
                 precondition(allEnabled.keywords.commands == KeywordCommand.builtIn)
                 print("Built-in command defaults, disable/enable routing, suggestions and persistence passed")
-                try await installCommandPlugin(.chrome, in: model)
-                try await installCommandPlugin(.colorPicker, in: model)
                 precondition(model.commandKeyword("tabs") == "st")
                 precondition(model.commandKeywordProblem("ST", id: "ai") == nil)
                 let tabLauncher = LauncherModel(app: model, searchProviders: [
@@ -2155,8 +2153,6 @@ enum SettingsRegression {
                 bound.onVisualStateChange?(false, false)
             }
         }
-        try await installCommandPlugin(.colorPicker, in: app)
-        try await installCommandPlugin(.chrome, in: app)
         try await assertCommandPages(app)
         try await assertSnippetRows()
         app.settings.enabledSources.insert(.chrome)
@@ -3338,6 +3334,7 @@ enum SettingsRegression {
         p.settingsPageHotKeys[page] = key
         p.disabledSettingsPageCommands.insert(page)
         p.settingsPageHotKeys[SettingsTab.chrome.rawValue] = key
+        p.disabledSettingsPageCommands.insert(SettingsTab.chrome.rawValue)
         model.preferences = p
         func bindings() -> [ShortcutBindingID: LauncherActionShortcut] {
             HotKeyManager.bindings(in: coordinator.activePreferences)
@@ -3488,10 +3485,9 @@ enum SettingsRegression {
 
         precondition(SettingsSidebarGroup.allCases.count == 5)
         let navigation = SettingsRouter()
-        navigation.isInstalled = { _ in true }
-        for plugin in SystemPlugin.allCases {
-            navigation.navigate(to: .extensionModule(plugin.module))
-            precondition(navigation.selectedTab.plugin == plugin && navigation.extensionPath.isEmpty)
+        for feature in BuiltInSearchFeature.allCases {
+            navigation.navigate(to: .extensionModule(feature.module))
+            precondition(navigation.selectedTab == feature.module.sidebarTab && navigation.extensionPath.isEmpty)
         }
         precondition(SettingsExtensionRegistry.routeTitle(for: .windowRooms) == L10n.text("多窗口场景"))
         let room = WindowRoom(name: "Writing")
@@ -3511,7 +3507,6 @@ enum SettingsRegression {
         precondition(navigation.selectedTab == .backup && navigation.extensionPath.isEmpty)
         navigation.selectTab(.windows)
         precondition(navigation.selectedTab == .windows && navigation.extensionPath.isEmpty)
-        navigation.isInstalled = { _ in false }
         navigation.navigate(to: .extensionPath([.module(.windows), .windowTilingCommands]))
         precondition(navigation.selectedTab == .windows && navigation.extensionPath == [.windowTilingCommands])
         precondition(SettingsSearchIndex.search("backup", app: model).contains {
@@ -3619,7 +3614,7 @@ enum SettingsRegression {
                 content.layoutSubtreeIfNeeded()
                 precondition(content.bounds.size == size)
                 assertDetailFillsPane(split, window: window)
-                for tab in SettingsTab.allCases where tab.plugin.map(router.isInstalled) ?? true {
+                for tab in SettingsTab.allCases {
                     router.selectTab(tab)
                     try await Task.sleep(for: .milliseconds(snapshots ? 320 : 100))
                     content.layoutSubtreeIfNeeded()
@@ -3671,7 +3666,7 @@ enum SettingsRegression {
                 router.navigate(to: .extensionModule(ext))
                 try await Task.sleep(for: .milliseconds(100))
                 content.layoutSubtreeIfNeeded()
-                let tab: SettingsTab = (ext.systemPlugin.map(router.isInstalled) ?? true) ? ext.sidebarTab : .extensions
+                let tab: SettingsTab = ext.sidebarTab
                 precondition(router.selectedTab == tab && router.extensionPath.isEmpty)
                 precondition(window.title.hasPrefix(tab.title), "Incorrect module title: \(window.title)")
             }

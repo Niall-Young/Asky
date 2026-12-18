@@ -17,7 +17,7 @@ extension PluginManifest {
                     (field.visibleWhen.map { key in fields.contains { $0.key == key && $0.type == "boolean" && $0.visibleWhen == nil } } ?? true)
                 }
         }
-        guard binding == nil, valid(id), SystemPlugin.matching(id: id) == nil, !name.isEmpty, !version.isEmpty,
+        guard binding == nil, valid(id), !Self.retiredIDs.contains(id), !name.isEmpty, !version.isEmpty,
               (minimumHostAPI ?? 4) <= 4, tools.isEmpty, instructions == nil,
               Set(capabilities ?? []).isSubset(of: ["clipboard.read", "paste", "selection.read", "clipboard.history", "application.read"]),
               let commands, (1...64).contains(commands.count), Set(commands.map(\.name)).count == commands.count,
@@ -219,7 +219,6 @@ public struct PluginUISource: Sendable {
 extension PluginManager {
     static func preserveEnabled(_ old: InstalledPlugin?, replacingWith new: PluginManifest) -> Bool {
         guard let old, old.enabled else { return false }
-        if new.isBoundCatalog && old.manifest.isBoundCatalog && new.id == old.id { return true }
         if new.apiVersion == 4 || old.manifest.apiVersion == 4 {
             return old.manifest.apiVersion == new.apiVersion &&
                 new.entry.hasSuffix(".js") == old.manifest.entry.hasSuffix(".js") &&
@@ -231,7 +230,7 @@ extension PluginManager {
     public func uiSource(_ command: PluginLauncherCommand) throws -> PluginUISource {
         guard let plugin = records.first(where: { $0.id == command.pluginID && $0.enabled }),
               plugin.manifest.apiVersion == 4, !plugin.needsConfiguration, plugin.commit == command.revision,
-              !plugin.manifest.isBoundCatalog, projected(plugin).availableCommands.contains(command) else { throw PluginManifest.invalidUI }
+              projected(plugin).availableCommands.contains(command) else { throw PluginManifest.invalidUI }
         return PluginUISource(plugin: plugin, data: try plugin.manifest.uiData(Self.directory(plugin.id, in: root)),
                               state: Self.uiState(plugin, store: store))
     }

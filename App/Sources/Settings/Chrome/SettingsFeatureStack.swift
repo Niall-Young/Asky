@@ -15,15 +15,15 @@ struct SettingsFeatureStack: View {
                 CommandsAndAliasesSettingsView(app: app, selectedTab: tab.commandsTab)
             case .calculator: CalculatorSettingsView(app: app)
             case .windows: WindowManagementSettingsView(app: app)
-            case .colorPicker: CommandPluginSettingsView(app: app, plugin: .colorPicker)
-            case .chrome: CommandPluginSettingsView(app: app, plugin: .chrome)
+            case .colorPicker: SearchFeatureSettingsView(app: app, feature: .colorPicker)
+            case .chrome: SearchFeatureSettingsView(app: app, feature: .browserSearch)
             case .snippets: SnippetsExtensionSettingsView(app: app)
             case .systemActions: SystemActionsSettingsView(app: app)
             case .systemSettings: SystemSettingsExtensionView(app: app)
             case .terminal: TerminalExtensionSettingsView(app: app)
             case .extensions:
                 if let id = router.selectedPlugin?.id,
-                   let plugin = app.systemPlugins.uiPlugins.first(where: { $0.id == id }) {
+                   let plugin = app.uiPlugins.first(where: { $0.id == id }) {
                     PluginSettingsPage(app: app, plugin: plugin).id(id)
                 } else {
                     PluginExtensionSettingsView(app: app)

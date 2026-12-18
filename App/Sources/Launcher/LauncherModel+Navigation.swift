@@ -340,8 +340,14 @@ extension LauncherModel {
         let isASCII = query.allSatisfy(\.isASCII)
         if isASCII && lower.count < 3 { return false }
         let aliases: [String] = switch id {
-        case "bookmark", "tabs", "colorPicker", "colorHistory":
-            app.systemPlugins.commandRule(id)?.aliases ?? []
+        case "bookmark":
+            ["bookmark", "bookmarks", "search bookmarks", "chrome bookmarks", "书签"]
+        case "tabs":
+            ["tab", "tabs", "chrome tabs", "search tabs", "open tabs", "标签页"]
+        case "colorPicker":
+            ["color picker", "colour picker", "eyedropper", "取色"]
+        case "colorHistory":
+            ["color history", "颜色历史"]
         case "link":
             ["links", "search links"]
         case "clipboard":

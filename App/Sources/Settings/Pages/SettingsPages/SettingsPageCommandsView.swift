@@ -13,7 +13,7 @@ struct SettingsPageCommandsView: View {
 
     private var groups: [(group: SettingsSidebarGroup, tabs: [SettingsTab])] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let available = Set(SettingsPageCommands.availableTabs(in: app))
+        let available = Set(SettingsPageCommands.allTabs)
         return SettingsSidebarGroup.allCases.compactMap { group in
             let tabs = group.tabs.filter { tab in
                 guard available.contains(tab) else { return false }

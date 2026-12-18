@@ -1495,7 +1495,6 @@ enum LauncherWindowRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-bookmarks-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
-        try await installCommandPlugin(.chrome, in: app)
         let fixture = Data(#"{"roots":{"bookmark_bar":{"type":"folder","children":[{"type":"url","name":"DeepSeek 开放平台","url":"https://platform.deepseek.com/usage"}]}}}"#.utf8)
         let provider = ChromeBookmarksProvider(load: { ChromeBookmarkService.decode(fixture) })
         let denied = LauncherModel(app: app, searchProviders: [provider,
@@ -1566,7 +1565,6 @@ enum LauncherWindowRegression {
         let offRoot = FileManager.default.temporaryDirectory.appending(path: "Asky-link-source-off-\(UUID())")
         defer { try? FileManager.default.removeItem(at: offRoot) }
         let offApp = try AppModel(root: offRoot)
-        try await installCommandPlugin(.chrome, in: offApp)
         offApp.settings.enabledSources.remove(.chrome)
         var openedWithSourceOff: [URL] = []
         let sourceOff = LauncherModel(app: offApp, searchProviders: [provider], chromeBookmarkAccessAllowed: true,
@@ -1617,7 +1615,6 @@ enum LauncherWindowRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-stale-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
-        try await installCommandPlugin(.chrome, in: app)
         func settle(_ model: LauncherModel) async throws {
             for _ in 0..<80 {
                 if !model.isSearching, !model.results.isEmpty { return }
@@ -2179,7 +2176,6 @@ enum LauncherWindowRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-routing-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
-        try await installCommandPlugin(.chrome, in: app)
         let model = LauncherModel(app: app, searchProviders: [
             WindowSearchProvider(source: .app, delay: .milliseconds(300), count: 8,
                                  matchingQueries: ["Safari", "kimi"]),

@@ -123,7 +123,7 @@ enum LocalShortcutsRegression {
             ["name": "main", "title": "Main", "tool": "ui", "mode": "view"]
         ])
         for _ in 0..<100 {
-            if app.systemPlugins.uiPlugins.flatMap(\.availableCommands).contains(where: { $0.id == "demo/main" }) { return }
+            if app.uiPlugins.flatMap(\.availableCommands).contains(where: { $0.id == "demo/main" }) { return }
             try await Task.sleep(for: .milliseconds(20))
         }
         preconditionFailure("Shortcut fixture plugins did not become active")
@@ -246,8 +246,6 @@ enum LocalShortcutsRegression {
         let app = try AppModel(root: root)
         let coordinator = app.shortcutCoordinator
         let modifiers = UInt32(controlKey | optionKey | shiftKey)
-        try await installCommandPlugin(.chrome, in: app)
-        try await installCommandPlugin(.colorPicker, in: app)
         var registrations = [PanelCommand]()
         app.onPanelHotKeyChange = { panel, _, _ in registrations.append(panel); return true }
         precondition(app.preferences.searchCommandHotKeys == nil)
@@ -264,7 +262,7 @@ enum LocalShortcutsRegression {
             precondition(panel.hotKey(in: app.preferences)?.label == label)
             precondition(coordinator.conflictMessage(for: .panel(panel), code: code, modifiers: modifiers) == nil)
             if panel.id == "bookmark" && !panel.isAvailable(in: app) {
-                // Installing Chrome does not grant access to the user's bookmarks.
+                // Enabling browser search does not grant access to the user's bookmarks.
                 precondition(coordinator.conflictMessage(for: .panel(.calculator), code: code, modifiers: modifiers) == nil)
             } else {
                 guard case .rejected = coordinator.applyPanelHotKey(.calculator, code: code, modifiers: modifiers, label: label)

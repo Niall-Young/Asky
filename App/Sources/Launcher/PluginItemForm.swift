@@ -92,7 +92,7 @@ struct PluginItemEditor: View {
 extension LauncherModel {
     private func collection(_ id: String) -> (InstalledPlugin, PluginSettingsList, PluginCommand)? {
         guard let entry = pluginCommands.first(where: { $0.id == id }),
-              let plugin = app.systemPlugins.uiPlugins.first(where: { $0.id == entry.pluginID && $0.enabled }),
+              let plugin = app.uiPlugins.first(where: { $0.id == entry.pluginID && $0.enabled }),
               let list = plugin.manifest.settingsList, list.command == entry.command.entryName else { return nil }
         return (plugin, list, entry.command)
     }

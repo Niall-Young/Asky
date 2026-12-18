@@ -114,12 +114,11 @@ struct ShortcutsSettingsView: View {
                     .disabled(!active)
                     .opacity(active ? 1 : 0.5)
             }
-            ForEach(PanelCommand.standalone) { command in
-                if let plugin = command.systemPlugin, app.systemPlugins.installed(plugin) {
-                    PanelShortcutRow(app: app, panel: command)
-                        .disabled(!app.systemPlugins.active(plugin))
-                        .opacity(app.systemPlugins.active(plugin) ? 1 : 0.5)
-                }
+            ForEach(PanelCommand.standalone.filter { BuiltInSearchFeature.owner(of: $0.id) != nil }) { command in
+                let active = app.isCommandAvailable(command.id)
+                PanelShortcutRow(app: app, panel: command)
+                    .disabled(!active)
+                    .opacity(active ? 1 : 0.5)
             }
 
             SettingsNavigationRow(

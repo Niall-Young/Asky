@@ -12,6 +12,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var folderBackspaceBehavior: FolderBackspaceBehavior = .parent
     var showFilesInRootSearch = true
     var launcherWindowMode: LauncherWindowMode = .compact
+    var colorPickerEnabled = true
+    var browserSearchEnabled = true
     var screenColorFormat: ScreenColorFormat = .hex
     var defaultCurrencyCode = CurrencyPresentation.defaultCode
     var defaultTimeZoneIdentifier = TimeZonePresentation.defaultIdentifier
@@ -109,36 +111,43 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
 
     /// Run before the first settings write and before PluginManager takes its snapshot.
     static func migrateBuiltInFeatures(in store: LocalStore) throws {
-        let marker = "migration.builtInFeatures.v1"
+        let marker = "migration.builtInFeatures.v2"
         guard store.setting(marker) == nil else { return }
+        let previous = "migration.builtInFeatures.v1"
         let installedKey = "plugins.installed"
         let decoder = JSONDecoder()
         let encoder = JSONEncoder()
         let existing = store.setting(key)
         let installed = store.setting(installedKey)
-        var updates: [(key: String, value: String?)] = [(marker, "1")]
+        var updates: [(key: String, value: String?)] = [(marker, "1"), (previous, "1")]
         if existing != nil || installed != nil || store.setting(AppSettings.key) != nil {
             var prefs = try existing.map { try decoder.decode(Self.self, from: Data($0.utf8)) } ?? Self()
             var records = try installed.map { try decoder.decode([InstalledPlugin].self, from: Data($0.utf8)) } ?? []
             let enabled = Set(records.filter(\.enabled).map(\.id))
-            prefs.snippetsEnabled = enabled.contains("asky-snippets")
-            prefs.windowManagementEnabled = enabled.contains("asky-window-management")
-            prefs.systemActionsEnabled = enabled.contains("asky-system-actions")
+            // Direct upgrades from the plugin era also need the first migration.
+            if store.setting(previous) == nil {
+                prefs.snippetsEnabled = enabled.contains("asky-snippets")
+                prefs.windowManagementEnabled = enabled.contains("asky-window-management")
+                prefs.systemActionsEnabled = enabled.contains("asky-system-actions")
+            }
+            prefs.colorPickerEnabled = enabled.contains("asky-color-picker")
+            prefs.browserSearchEnabled = enabled.contains("asky-chrome")
             updates.append((key, String(decoding: try encoder.encode(prefs), as: UTF8.self)))
-            if records.contains(where: { SystemPlugin.retiredIDs.contains($0.id) }) {
-                records.removeAll { SystemPlugin.retiredIDs.contains($0.id) }
+            if records.contains(where: { PluginManifest.retiredIDs.contains($0.id) }) {
+                records.removeAll { PluginManifest.retiredIDs.contains($0.id) }
                 updates.append((installedKey, String(decoding: try encoder.encode(records), as: UTF8.self)))
             }
         }
         try store.replaceSettings(updates)
     }
 
-    func activeSources(in enabled: Set<DataSourceID>, plugins: SystemPluginState) -> Set<DataSourceID> {
-        plugins.activeSources(in: enabled).subtracting(disabledFeatureSources)
+    func activeSources(in enabled: Set<DataSourceID>) -> Set<DataSourceID> {
+        enabled.subtracting(disabledFeatureSources)
     }
 
     var disabledFeatureSources: Set<DataSourceID> {
         var sources: Set<DataSourceID> = []
+        if !browserSearchEnabled { sources.insert(.chrome) }
         if !snippetsEnabled { sources.insert(.snippets) }
         if !windowManagementEnabled { sources.insert(.windowManagement) }
         if !systemActionsEnabled { sources.insert(.systemActions) }
@@ -288,6 +297,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         folderBackspaceBehavior = try c.decodeIfPresent(FolderBackspaceBehavior.self, forKey: .folderBackspaceBehavior) ?? d.folderBackspaceBehavior
         showFilesInRootSearch = try c.decodeIfPresent(Bool.self, forKey: .showFilesInRootSearch) ?? d.showFilesInRootSearch
         launcherWindowMode = try c.decodeIfPresent(LauncherWindowMode.self, forKey: .launcherWindowMode) ?? d.launcherWindowMode
+        colorPickerEnabled = try c.decodeIfPresent(Bool.self, forKey: .colorPickerEnabled) ?? d.colorPickerEnabled
+        browserSearchEnabled = try c.decodeIfPresent(Bool.self, forKey: .browserSearchEnabled) ?? d.browserSearchEnabled
         let savedFormat = try c.decodeIfPresent(String.self, forKey: .screenColorFormat)
         screenColorFormat = savedFormat.flatMap(ScreenColorFormat.init(rawValue:)) ?? d.screenColorFormat
         let savedCurrency = try c.decodeIfPresent(String.self, forKey: .defaultCurrencyCode)

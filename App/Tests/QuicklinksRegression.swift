@@ -187,8 +187,8 @@ enum QuicklinksRegression {
                                              performWindowCommand: { _ in preconditionFailure("unexpected execution") })
         for (id, _, _) in AppModel.searchCommands {
             let command = await dispatch.resolve(.init(.command, id))
-            try require((command != nil) == (SystemPlugin.owner(of: id) == nil),
-                        "Only installed commands should resolve: " + id)
+            let available = reopened.isSearchCommandEnabled(id) && (id != "bookmark" || reopened.hasBrowserBookmarks)
+            try require((command != nil) == available, "Built-in command availability: " + id)
         }
         for preset in KeywordCommand.builtIn {
             let enabled = !reopened.preferences.disabledBuiltInCommands.contains(preset.keyword)

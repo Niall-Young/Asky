@@ -99,7 +99,7 @@ struct CommandCoordinator {
     }
 
     func defaultLauncherKeyword(for id: String) -> String {
-        app.systemPlugins.commandRule(id)?.keyword ?? AppModel.searchCommands.first { $0.0 == id }?.2 ?? id
+        AppModel.searchCommands.first { $0.0 == id }?.2 ?? id
     }
 
     @discardableResult
@@ -107,7 +107,7 @@ struct CommandCoordinator {
         let value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         // An explicit empty string unbinds the trigger. Removing the override restores it.
         if value.isEmpty, id == "menuItems" || GlobalHotKeySlot.allCases.contains(where: { $0.commandID == id })
-            || PanelCommand.tools.contains(where: { $0.id == id }) || SystemPlugin.owner(of: id) != nil {
+            || PanelCommand.tools.contains(where: { $0.id == id }) || BuiltInSearchFeature.owner(of: id) != nil {
             app.preferences.commandKeywords[id] = ""
             return .success("")
         }

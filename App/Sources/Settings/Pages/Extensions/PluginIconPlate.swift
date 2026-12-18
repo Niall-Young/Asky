@@ -1,8 +1,6 @@
 import SwiftUI
-import ToolService
 
 struct PluginIconPlate: View {
-    let plugin: SystemPlugin?
     let customIcon: CGImage?
 
     private static let side: CGFloat = 28
@@ -10,15 +8,10 @@ struct PluginIconPlate: View {
     private static let fallback = NSImage(named: "Plugin").flatMap { visibleArtwork($0, minimumAlpha: 128) }
 
     private var artwork: Image {
-        switch plugin {
-        case .colorPicker: Image("PluginColorPicker")
-        case .chrome: Image("PluginChrome")
-        case nil:
-            if let image = customIcon ?? Self.fallback {
-                Image(decorative: image, scale: 1)
-            } else {
-                Image("Plugin")
-            }
+        if let image = customIcon ?? Self.fallback {
+            Image(decorative: image, scale: 1)
+        } else {
+            Image("Plugin")
         }
     }
 

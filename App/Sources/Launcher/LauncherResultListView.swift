@@ -335,7 +335,7 @@ struct LauncherResultSections {
     private static func baseSection(for result: SearchResult) -> String {
         if result.target.kind.hasPrefix("plugin-") { return L10n.text("插件", table: .plugins) }
         if QuitAskyCommand.isResult(result) { return title(.app) }
-        if result.target.kind == "search-command", SystemPlugin.owner(of: result.target.identifier) == .colorPicker { return L10n.text("取色") }
+        if result.target.kind == "search-command", BuiltInSearchFeature.owner(of: result.target.identifier) == .colorPicker { return L10n.text("取色") }
         if result.target.kind == "window-command" {
             return L10n.text("窗口分屏")
         }

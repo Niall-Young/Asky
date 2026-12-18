@@ -74,7 +74,7 @@ struct DataAndMCPSettingsView: View {
     @ViewBuilder
     private var sourcesSections: some View {
         Section(NSLocalizedString("AI 与工具可使用的来源", comment: "")) {
-            ForEach(Self.sourceLabels.filter { $0.0 != .chrome || app.systemPlugins.active(.chrome) }, id: \.0) { id, label in
+            ForEach(Self.sourceLabels.filter { $0.0 != .chrome || app.preferences.browserSearchEnabled }, id: \.0) { id, label in
                 Toggle(isOn: Binding(
                     get: { app.settings.enabledSources.contains(id) },
                     set: { on in

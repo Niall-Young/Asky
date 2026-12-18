@@ -76,10 +76,7 @@ struct SettingsSidebar: View {
             let installed = await app.tools.plugins.installed()
             if !Task.isCancelled { plugins = installed }
         }
-        .onChange(of: router.selectedTab.plugin.map(app.systemPlugins.installed)) { _, installed in
-            if installed == false { router.selectTab(router.selectedTab) }
-        }
-        .onChange(of: app.systemPlugins.uiPlugins.map(\.id), initial: true) { _, ids in
+        .onChange(of: app.uiPlugins.map(\.id), initial: true) { _, ids in
             if let id = router.selectedPlugin?.id, !ids.contains(id) { router.selectTab(.extensions) }
         }
         .onChange(of: router.selectedPlugin?.id) { _, _ in updateChrome() }
@@ -159,7 +156,7 @@ struct SettingsSidebar: View {
                 .padding(.bottom, compact ? 2 : 4)
                 .sidebarHeaderBlur(inset: Self.headerInset)
 
-            ForEach(group.tabs.filter { $0.plugin.map(app.systemPlugins.installed) ?? true }) { tab in
+            ForEach(group.tabs) { tab in
                 let selected = router.selectedTab == tab && router.selectedPlugin == nil
                 sidebarRow(id: tab.rawValue, title: tab.title, asset: tab.iconAsset,
                            isSelected: selected, compact: compact, proxy: proxy) {
@@ -168,7 +165,7 @@ struct SettingsSidebar: View {
                 }
             }
             if group == .features {
-                ForEach(app.systemPlugins.uiPlugins) { plugin in
+                ForEach(app.uiPlugins) { plugin in
                     sidebarRow(id: "plugin-" + plugin.id, title: plugin.manifest.name, asset: SettingsTab.extensions.iconAsset,
                                isSelected: router.selectedPlugin?.id == plugin.id, compact: compact, proxy: proxy) {
                         router.navigate(to: .pluginSettings(id: plugin.id, title: plugin.manifest.name))

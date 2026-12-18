@@ -107,7 +107,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
     static let featurePanels: [Self] = [.snippets, .windowManagement, .systemActions]
     static let tools = calculations + [.systemSettings] + featurePanels + [.snippetCreate, .snippetManage]
     static let standalone = (AppModel.standaloneCommands + LauncherFilter.commands.filter {
-        SystemPlugin.owner(of: $0.0) != nil
+        BuiltInSearchFeature.owner(of: $0.0) != nil
     }).map { Self.command(id: $0.0, titleKey: $0.1) }
     static let websites = KeywordCommand.builtIn.map { Self.command(id: $0.keyword, titleKey: $0.name) }
     static let keywordCommands = searches + standalone + websites
@@ -145,11 +145,6 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         default:
             return app.isSearchCommandEnabled(id)
         }
-    }
-
-    var systemPlugin: SystemPlugin? {
-        guard case .command(let id, _) = self else { return nil }
-        return SystemPlugin.owner(of: id)
     }
 
     var filter: LauncherFilter {
@@ -406,7 +401,7 @@ struct ShortcutCoordinator {
             valid($0.value) && !app.preferences.isApplicationHidden(path: $0.key)
         }
         if !result.pluginHotKeys.isEmpty {
-            let commands = Set(app.systemPlugins.uiPlugins.flatMap(\.availableCommands).map(\.id))
+            let commands = Set(app.uiPlugins.flatMap(\.availableCommands).map(\.id))
             result.pluginHotKeys = result.pluginHotKeys.filter { commands.contains($0.key) && valid($0.value) }
         }
         if !result.snippetHotKeys.isEmpty {
@@ -419,8 +414,7 @@ struct ShortcutCoordinator {
         } : [:]
         result.settingsPageHotKeys = result.settingsPageHotKeys.filter {
             guard let tab = SettingsTab(rawValue: $0.key) else { return false }
-            return SettingsPageCommands.isAvailable(tab, in: app)
-                && app.preferences.isSettingsPageCommandVisible(tab) && valid($0.value)
+            return app.preferences.isSettingsPageCommandVisible(tab) && valid($0.value)
         }
         return result
     }

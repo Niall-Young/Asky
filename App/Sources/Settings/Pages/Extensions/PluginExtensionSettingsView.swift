@@ -8,13 +8,9 @@ import Theme
 
 enum PluginSettingsSearch {
     @MainActor static func matches(_ plugin: InstalledPlugin, query: String) -> Bool {
-        guard plugin.systemPlugin != nil || plugin.manifest.commands?.isEmpty == false else { return false }
+        guard plugin.manifest.commands?.isEmpty == false else { return false }
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return true }
-        if let module = plugin.systemPlugin?.module,
-           [module.title, module.subtitle].contains(where: {
-               $0.localizedStandardContains(term) || PinyinMatcher.matches(term, in: $0)
-           }) { return true }
         let m = plugin.manifest
         let commandTools = Set((m.commands ?? []).map(\.tool))
         let labels = (m.configuration ?? []).map(\.label)
@@ -30,7 +26,6 @@ struct PluginExtensionSettingsView: View {
 
     #if DEBUG
     // Offscreen windows have no accessibility tree. Report mounted card buttons to the regression harness.
-    @MainActor static var onInstallButton: ((String, @escaping @MainActor () -> Void) -> Void)?
     @MainActor static var onUpdateButton: ((String, String) -> Void)?
     #endif
 
@@ -39,7 +34,7 @@ struct PluginExtensionSettingsView: View {
         var id: String { rawValue }
     }
     private enum Operation: Equatable {
-        case install(String), update(String), other
+        case update(String), other
     }
     private enum PendingInstall: Equatable {
         case github(String)
@@ -86,27 +81,17 @@ struct PluginExtensionSettingsView: View {
         label("插件将在本机执行代码，安装即表示信任该来源")
     }
 
-    /// One card per repository: official catalog entries appear whether or not they are installed.
     private struct PluginEntry: Identifiable {
-        let repository: String
-        let installed: InstalledPlugin?
-        var id: String {
-            if let installed { return "plugin-" + installed.id }
-            return "catalog-" + (SystemPlugin.official(repository)?.id ?? repository)
-        }
-        var module: SettingsExtensionID? {
-            (installed?.systemPlugin ?? SystemPlugin.official(repository))?.module
-        }
-        @MainActor var title: String { module?.title ?? installed?.manifest.name ?? repository }
-        @MainActor func versionLabel(update: PluginRelease?) -> String {
-            guard let installed else { return L10n.text("未安装") }
+        let installed: InstalledPlugin
+        var id: String { "plugin-" + installed.id }
+        var title: String { installed.manifest.name }
+        func versionLabel(update: PluginRelease?) -> String {
             let version = installed.installedVersion
             let current = version.lowercased().hasPrefix("v") ? version : "v" + version
             return update.map { current + " → v" + $0.version } ?? current
         }
         @MainActor var summary: String {
-            if let module { return module.subtitle }
-            let commands = installed?.manifest.commands ?? []
+            let commands = installed.manifest.commands ?? []
             if commands.count == 1, let subtitle = commands.first?.subtitle,
                !subtitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 return subtitle
@@ -115,40 +100,9 @@ struct PluginExtensionSettingsView: View {
         }
     }
     private func entries() -> [PluginEntry] {
-        var result: [PluginEntry] = []
-        var matchedIDs = Set<String>()
-        for source in PluginManager.officialRepositories {
-            let systemPlugin = SystemPlugin.official(source)
-            if let plugin = plugins.first(where: {
-                $0.repository == source || (systemPlugin != nil && $0.systemPlugin == systemPlugin)
-            }) {
-                matchedIDs.insert(plugin.id)
-                if matchesOfficial(source) || PluginSettingsSearch.matches(plugin, query: query) {
-                    result.append(PluginEntry(repository: plugin.repository, installed: plugin))
-                }
-            } else if matchesOfficial(source) {
-                result.append(PluginEntry(repository: source, installed: nil))
-            }
-        }
-        for plugin in plugins where !matchedIDs.contains(plugin.id)
-            && PluginSettingsSearch.matches(plugin, query: query) {
-            result.append(PluginEntry(repository: plugin.repository, installed: plugin))
-        }
-        return result
+        plugins.filter { PluginSettingsSearch.matches($0, query: query) }.map { PluginEntry(installed: $0) }
     }
-    private func matchesOfficial(_ source: String) -> Bool {
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let browsers = SystemPlugin.official(source) == .chrome ? SearchBrowser.keywords : []
-        return term.isEmpty || ([officialName(source), officialDescription(source), source] + browsers).contains {
-            $0.localizedStandardContains(term) || PinyinMatcher.matches(term, in: $0)
-        }
-    }
-    private func officialName(_ source: String) -> String {
-        SystemPlugin.official(source)?.module.title ?? source
-    }
-    private func officialDescription(_ source: String) -> String {
-        SystemPlugin.official(source)?.module.subtitle ?? ""
-    }
+
     var body: some View {
         SettingsPageScaffold {
             SettingsPageHeader(title: SettingsExtensionID.plugins.title)
@@ -252,7 +206,8 @@ struct PluginExtensionSettingsView: View {
 
     @ViewBuilder
     private func commandLinks(_ entry: PluginEntry) -> some View {
-        if let plugin = entry.installed, let commands = plugin.manifest.commands, !commands.isEmpty {
+        let plugin = entry.installed
+        if let commands = plugin.manifest.commands, !commands.isEmpty {
             Menu(L10n.text("复制深层链接")) {
                 ForEach(commands, id: \.name) { command in
                     if let url = AskyCommandLink(.plugin, plugin.id + "/" + command.name).url {
@@ -264,22 +219,18 @@ struct PluginExtensionSettingsView: View {
     }
 
     private func pluginCard(_ entry: PluginEntry) -> some View {
-        let source = entry.repository
         let installed = entry.installed
-        let update = installed.flatMap { availableUpdates[$0.id] }
+        let update = availableUpdates[installed.id]
         let version = entry.versionLabel(update: update)
         let summary = entry.summary
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 10) {
                 HStack(spacing: 10) {
-                    PluginIconPlate(plugin: installed?.systemPlugin ?? SystemPlugin.official(source),
-                                    customIcon: icons[source]?.artwork)
+                    PluginIconPlate(customIcon: icons[installed.repository]?.artwork)
                     VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
                         HStack(spacing: 6) {
                             Text(entry.title).fontWeight(.medium).lineLimit(1).help(entry.title)
-                            if installed?.isOfficial ?? true {
-                                SettingsStatusBadge(title: label("官方"))
-                            } else if installed?.isLocal == true {
+                            if installed.isLocal {
                                 SettingsStatusBadge(title: pluginLabel("本地"))
                             }
                         }
@@ -292,11 +243,9 @@ struct PluginExtensionSettingsView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if let installed {
-                    enableSwitch(installed)
-                }
+                enableSwitch(installed)
             }
-            let needsConfiguration = installed?.needsConfiguration == true
+            let needsConfiguration = installed.needsConfiguration
             VStack(alignment: .leading, spacing: 0) {
                 Text(summary)
                     .foregroundStyle(ThemeColor.kTextSubtle)
@@ -310,24 +259,11 @@ struct PluginExtensionSettingsView: View {
             }
             .font(.system(size: SettingsMetrics.rowSubtitleSize))
             HStack(spacing: 8) {
-                if let installed {
-                    pluginMenu(installed, availableUpdate: update)
-                        // Align the ~2 pt wide dots with the text, keeping the full hit area.
-                        .padding(.leading, 1 - SettingsMetrics.rowActionSize / 2)
-                }
+                pluginMenu(installed, availableUpdate: update)
+                    // Align the dots with the text while keeping the full hit area.
+                    .padding(.leading, 1 - SettingsMetrics.rowActionSize / 2)
                 Spacer(minLength: 0)
-                if let installed {
-                    updateButton(installed, release: update)
-                } else {
-                    let install: @MainActor () -> Void = { requestInstall(source) }
-                    SettingsButton(label("安装"), systemImage: "arrow.down.to.line",
-                                   isLoading: operationInProgress == .install(source), action: install)
-                        .accessibilityLabel(label("安装"))
-                        .disabled(busy)
-                        #if DEBUG
-                        .onAppear { Self.onInstallButton?(source, install) }
-                        #endif
-                }
+                updateButton(installed, release: update)
             }
             .frame(height: SettingsMetrics.controlHeight)
         }
@@ -336,8 +272,7 @@ struct PluginExtensionSettingsView: View {
         .settingsCardSurface()
         .contentShape(Rectangle())
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier(installed.map { "plugin-installed-" + $0.id }
-            ?? "plugin-official-" + String(source.split(separator: "/").last ?? ""))
+        .accessibilityIdentifier("plugin-installed-" + installed.id)
     }
 
     private func enableSwitch(_ plugin: InstalledPlugin) -> some View {
@@ -365,16 +300,6 @@ struct PluginExtensionSettingsView: View {
         #endif
     }
 
-    private func requestInstall(_ url: String) {
-        if SystemPlugin.official(url) != nil {
-            perform("安装插件", completion: "插件已安装", selectInstalledRepository: url) {
-                try await manager.install(repository: url)
-            }
-            return
-        }
-        do { pendingInstall = .github(try PluginManager.repositoryURL(url)); confirmInstall = true }
-        catch { app.settingsToast.showError(error.localizedDescription) }
-    }
     private func openAddDialog() {
         addSource = .github
         repository = ""
@@ -475,9 +400,9 @@ struct PluginExtensionSettingsView: View {
     }
     private func pluginMenu(_ plugin: InstalledPlugin, availableUpdate: PluginRelease?) -> some View {
         var items: [SettingsMoreMenuItem] = []
-        if (plugin.manifest.apiVersion == 4 && !plugin.manifest.isBoundCatalog) || !(plugin.manifest.configuration ?? []).isEmpty {
+        if plugin.manifest.apiVersion == 4 || !(plugin.manifest.configuration ?? []).isEmpty {
             items.append(.action(label("配置"), icon: "gearshape") {
-                if plugin.manifest.apiVersion == 4 && !plugin.manifest.isBoundCatalog {
+                if plugin.manifest.apiVersion == 4 {
                     app.settingsRouter.navigate(to: .pluginSettings(id: plugin.id, title: plugin.manifest.name))
                 } else {
                     editing = plugin
@@ -587,7 +512,7 @@ struct PluginExtensionSettingsView: View {
                          clearUpdateID: String? = nil,
                          refreshUpdateID: String? = nil,
                          operation: @escaping () async throws -> Void) {
-        operationInProgress = selectInstalledRepository.map(Operation.install) ?? .other
+        operationInProgress = .other
         app.settingsToast.showLoading(label(title))
         Task {
             var succeeded = false

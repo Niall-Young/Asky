@@ -214,27 +214,20 @@ final class AppModel {
     // Tool authorization runs off the main actor. Keep the snapshot in sync with live switches.
     private let disabledFeatureSources: OSAllocatedUnfairLock<Set<DataSourceID>>
     private(set) var systemActionMatcher: SystemActionMatcher?
-    private(set) var systemPlugins: SystemPluginState {
+    private(set) var uiPlugins: [InstalledPlugin] {
         didSet {
-            guard oldValue != systemPlugins else { return }
-            if oldValue.uiPlugins != systemPlugins.uiPlugins {
-                let removed = Set(oldValue.uiPlugins.map(\.id)).subtracting(systemPlugins.uiPlugins.map(\.id))
-                let live = Set(systemPlugins.uiPlugins.flatMap { plugin in
-                    (plugin.manifest.commands ?? []).map { plugin.id + "/" + $0.name }
-                })
-                let updated = preferences.pluginHotKeys.filter { entry in
-                    let parts = entry.key.split(separator: "/", maxSplits: 1)
-                    guard let id = parts.first, !removed.contains(String(id)) else { return false }
-                    return parts.last?.contains(".") != true || live.contains(entry.key)
-                }
-                if updated != preferences.pluginHotKeys { preferences.pluginHotKeys = updated }
-                else { syncHotKeys() }
-            } else {
-                syncHotKeys()
+            guard oldValue != uiPlugins else { return }
+            let removed = Set(oldValue.map(\.id)).subtracting(uiPlugins.map(\.id))
+            let live = Set(uiPlugins.flatMap { plugin in
+                (plugin.manifest.commands ?? []).map { plugin.id + "/" + $0.name }
+            })
+            let updated = preferences.pluginHotKeys.filter { entry in
+                let parts = entry.key.split(separator: "/", maxSplits: 1)
+                guard let id = parts.first, !removed.contains(String(id)) else { return false }
+                return parts.last?.contains(".") != true || live.contains(entry.key)
             }
-            if oldValue.active(.chrome) != systemPlugins.active(.chrome) {
-                chromeConfigurationChanged()
-            }
+            if updated != preferences.pluginHotKeys { preferences.pluginHotKeys = updated }
+            else { syncHotKeys() }
             onLauncherFeaturesChange?()
         }
     }
@@ -283,7 +276,7 @@ final class AppModel {
     var commandCoordinator: CommandCoordinator { CommandCoordinator(app: self) }
 
     func searchCommandDestination(_ id: String) -> SettingsDestination {
-        if let owner = SystemPlugin.owner(of: id) {
+        if let owner = BuiltInSearchFeature.owner(of: id) {
             return .extensionModule(owner.module, highlightID: "command-\(id)")
         }
         switch id {
@@ -317,7 +310,7 @@ final class AppModel {
     }
 
     func isStandaloneSearchCommand(_ id: String) -> Bool {
-        if SystemPlugin.owner(of: id) != nil { return false }
+        if BuiltInSearchFeature.owner(of: id) != nil { return false }
         switch id {
         case "newChat", "clipboard", "files", "calculator", "conversion", "currency", "calculatorHistory", "snippets", "snippet-create", "snippet-manage", "windowManagement", "systemActions", "systemSettings",
              "applications", "quickLinks", "shortcuts":
@@ -433,13 +426,15 @@ final class AppModel {
             if preferences.quickActions != oldValue.quickActions {
                 onQuickActionsChange?()
             }
-            let featuresChanged = preferences.snippetsEnabled != oldValue.snippetsEnabled
+            let browserChanged = preferences.browserSearchEnabled != oldValue.browserSearchEnabled
+            let featuresChanged = browserChanged || preferences.colorPickerEnabled != oldValue.colorPickerEnabled
+                || preferences.snippetsEnabled != oldValue.snippetsEnabled
                 || preferences.windowManagementEnabled != oldValue.windowManagementEnabled
                 || preferences.systemActionsEnabled != oldValue.systemActionsEnabled
             if featuresChanged {
                 let disabled = preferences.disabledFeatureSources
                 disabledFeatureSources.withLock { $0 = disabled }
-                for source in disabled.subtracting(oldValue.disabledFeatureSources) {
+                for source in disabled.subtracting(oldValue.disabledFeatureSources) where source != .chrome {
                     Task { [tools] in await tools.cancelRequests(for: source) }
                 }
             }
@@ -513,8 +508,10 @@ final class AppModel {
             if preferences.appearance != oldValue.appearance {
                 AppAppearance.apply(preferences.appearance)
             }
-            if !preferences.disabledSearchCommands.symmetricDifference(oldValue.disabledSearchCommands)
-                .isDisjoint(with: SystemPlugin.chrome.commandIDs) {
+            if browserChanged {
+                chromeConfigurationChanged()
+            } else if !preferences.disabledSearchCommands.symmetricDifference(oldValue.disabledSearchCommands)
+                .isDisjoint(with: BuiltInSearchFeature.browserSearch.commandIDs) {
                 onChromeConfigurationChange?()
             }
             if preferences.showFilesInRootSearch != oldValue.showFilesInRootSearch {
@@ -573,7 +570,7 @@ final class AppModel {
     private(set) var browserBookmarkStates: [SearchBrowser: ChromeBookmarkService.AccessState] = [:]
     var hasBrowserBookmarks: Bool { browserBookmarkStates.values.contains(.authorized) }
 
-    var chromeEnabled: Bool { systemPlugins.active(.chrome) && settings.enabledSources.contains(.chrome) }
+    var chromeEnabled: Bool { preferences.browserSearchEnabled && settings.enabledSources.contains(.chrome) }
     @ObservationIgnored var onChromeConfigurationChange: (() -> Void)?
     @ObservationIgnored private var chromeRevision = 0
 
@@ -880,7 +877,7 @@ final class AppModel {
         ("ai", "询问 AI", "ai"),
     ]
 
-    static let searchCommands = [
+    nonisolated static let searchCommands = [
         ("newChat", "打开 AI 对话", "newchat"),
         ("clipboard", "剪贴板历史", "cb")
     ] + standaloneCommands
@@ -893,12 +890,12 @@ final class AppModel {
 
     func isSearchCommandEnabled(_ id: String) -> Bool {
         guard !preferences.disabledSearchCommands.contains(id) else { return false }
-        if SystemPlugin.owner(of: id) == .chrome { return chromeEnabled && !browserSearch.enabled.isEmpty }
+        if BuiltInSearchFeature.owner(of: id) == .browserSearch { return chromeEnabled && !browserSearch.enabled.isEmpty }
         return isCommandAvailable(id)
     }
 
     func isCommandAvailable(_ id: String) -> Bool {
-        if let plugin = SystemPlugin.owner(of: id) { return systemPlugins.active(plugin) }
+        if let feature = BuiltInSearchFeature.owner(of: id) { return preferences[keyPath: feature.enabledKey] }
         return switch id {
         case "snippets", "snippet-create", "snippet-manage": preferences.snippetsEnabled
         case "windowManagement": preferences.windowManagementEnabled
@@ -972,12 +969,10 @@ final class AppModel {
         let instances = MCPInstanceStore(store)
         let disabledSources = OSAllocatedUnfairLock(initialState: savedPreferences.disabledFeatureSources)
         disabledFeatureSources = disabledSources
-        let pluginStateBox = OSAllocatedUnfairLock<SystemPluginState?>(initialState: nil)
         tools = ToolService(store: store, policy: {
             let s = reader.load()
             let sources = s.enabledSources.union(s.webSearchEnabled == false ? [.plugins] : [.plugins, .web])
-            let activeSources = pluginStateBox.withLock { $0?.activeSources(in: sources) ?? [] }
-                .subtracting(disabledSources.withLock { $0 })
+            let activeSources = sources.subtracting(disabledSources.withLock { $0 })
             return PolicySnapshot(enabledSources: activeSources,
                                   mcpInstances: Dictionary(uniqueKeysWithValues: instances.all().map { ($0.id, $0) }),
                                   approvalMode: s.approvalMode ?? .autoReview)
@@ -985,17 +980,14 @@ final class AppModel {
            pluginRuntime: .legacyCompatibility(bundleResources: Bundle.main.resourceURL),
            authorize: { source, origin in try await SystemPermissions.require(source, origin: origin) })
         tools.capabilities.seedDefaultsIfNeeded()
-        let initialPlugins = tools.plugins.initialSystemPlugins
-        pluginStateBox.withLock { $0 = initialPlugins }
-        systemPlugins = initialPlugins
+        uiPlugins = tools.plugins.initialUIPlugins
         systemActionMatcher = Self.matcher(for: savedPreferences)
         let exchangeService = ExchangeRateService(cacheURL: store.root.appending(path: "ecb-rates.json"))
         exchange = exchangeService
         let builtinConfig = Self.makeBuiltinToolsConfig(
             store: store,
             reader: reader,
-            exchange: exchangeService,
-            pluginStateBox: pluginStateBox
+            exchange: exchangeService
         )
         native = NativeTools(notesFolders: { reader.load().notesFolders },
                              messagesEnabled: {
@@ -1006,20 +998,18 @@ final class AppModel {
                              contactsEnabled: { reader.load().enabledSources.contains(.contacts) },
                              bookmarksLoader: {
                                  let settings = reader.load()
-                                 guard pluginStateBox.withLock({ $0?.active(.chrome) == true }),
+                                 guard disabledSources.withLock({ !$0.contains(.chrome) }),
                                        settings.enabledSources.contains(.chrome) else { return [] }
                                  return try ChromeBookmarkService.read(accessBookmark: settings.chromeBookmarkFolderAccess)
                              },
                              builtin: builtinConfig)
         gateway = MCPGateway(store: store, tools: tools)
         terminal = TerminalRunner(spillDirectory: store.outputDirectory)
-        settingsRouter.isInstalled = { [weak self] in self?.systemPlugins.installed($0) == true }
-        Task { [weak self, changes = tools.plugins.systemPluginChanges] in
+        Task { [weak self, changes = tools.plugins.uiPluginChanges] in
             await self?.reloadPluginLogos()
             for await snapshot in changes {
-                pluginStateBox.withLock { $0 = snapshot }
                 guard let self else { break }
-                self.systemPlugins = snapshot
+                self.uiPlugins = snapshot
                 await self.reloadPluginLogos()
             }
         }
@@ -1308,8 +1298,7 @@ final class AppModel {
     nonisolated private static func makeBuiltinToolsConfig(
         store: LocalStore,
         reader: SettingsReader,
-        exchange: ExchangeRateService,
-        pluginStateBox: OSAllocatedUnfairLock<SystemPluginState?>
+        exchange: ExchangeRateService
     ) -> AskyBuiltinToolsConfig {
         let loadPrefs: @Sendable () -> SettingsPreferences = {
             store.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self) ?? SettingsPreferences()
@@ -1340,7 +1329,6 @@ final class AppModel {
                     "systemActions": .string(p.systemActionsHotKey?.label ?? ""),
                     "systemSettings": .string(p.systemSettingsHotKey?.label ?? ""),
                 ]
-                let plugins = pluginStateBox.withLock { $0 }
                 var defaultKeywords: [String: String] = [
                     "clipboard": "cb",
                     "snippets": "sn",
@@ -1359,9 +1347,11 @@ final class AppModel {
                     "currency": "fx",
                     "terminal": s.terminalCommandKeyword,
                 ]
-                for plugin in [SystemPlugin.chrome, .colorPicker] where plugins?.active(plugin) == true {
-                    if plugin == .chrome && !s.enabledSources.contains(.chrome) { continue }
-                    for id in plugin.commandIDs { defaultKeywords[id] = plugins?.commandRule(id)?.keyword }
+                for feature in BuiltInSearchFeature.allCases where p[keyPath: feature.enabledKey] {
+                    if feature == .browserSearch && !s.enabledSources.contains(.chrome) { continue }
+                    for id in feature.commandIDs {
+                        defaultKeywords[id] = Self.searchCommands.first { $0.0 == id }?.2
+                    }
                 }
                 var keywordsObj: [String: JSONValue] = [:]
                 for (key, fallback) in defaultKeywords {
@@ -1382,7 +1372,7 @@ final class AppModel {
                     "windowRoomsCount": .number(Double(p.windowRooms.count)),
                     "snippetsCount": .number(Double(SnippetStore(store).all().count)),
                 ]
-                let sources = (plugins.map { p.activeSources(in: s.enabledSources, plugins: $0) } ?? []).map(\.rawValue).sorted().map(JSONValue.string)
+                let sources = p.activeSources(in: s.enabledSources).map(\.rawValue).sorted().map(JSONValue.string)
                 return [
                     "shortcuts": .object(shortcuts),
                     "keywords": .object(keywordsObj),
