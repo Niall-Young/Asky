@@ -364,18 +364,18 @@ private struct SearchIgnorePatternsSubpage: View {
                             .disabled(choosing)
                         }
                     }
+                    SettingsListActionRow {
+                        SettingsButton(NSLocalizedString("选择文件夹…", comment: ""), systemImage: "folder") {
+                            pickFolder()
+                        }
+                        .disabled(choosing)
+                    }
                 } header: {
                     SettingsListHeader(title: title) {
-                        HStack(spacing: 8) {
-                            if items != AppSettings.defaultExcludedDirectories {
-                                SettingsButton(NSLocalizedString("恢复默认", comment: "")) {
-                                    items = AppSettings.defaultExcludedDirectories
-                                    settingsToast?.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
-                                }
-                                .disabled(choosing)
-                            }
-                            SettingsButton(NSLocalizedString("选择文件夹…", comment: ""), systemImage: "folder") {
-                                pickFolder()
+                        if items != AppSettings.defaultExcludedDirectories {
+                            SettingsButton(NSLocalizedString("恢复默认", comment: "")) {
+                                items = AppSettings.defaultExcludedDirectories
+                                settingsToast?.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
                             }
                             .disabled(choosing)
                         }

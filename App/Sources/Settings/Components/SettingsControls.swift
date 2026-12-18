@@ -193,6 +193,71 @@ struct SettingsButton: View {
     }
 }
 
+/// Trailing-aligned row that closes a Settings list card.
+struct SettingsListActionRow<Actions: View>: View {
+    private let actions: () -> Actions
+
+    init(@ViewBuilder actions: @escaping () -> Actions) {
+        self.actions = actions
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Spacer(minLength: SettingsMetrics.rowSpacing)
+            actions()
+        }
+    }
+}
+
+/// Every Settings list ends with this row: the standard ＋添加 action below the last item.
+struct SettingsListAddRow: View {
+    private let title: String
+    private let systemImage: String
+    private let identifier: String?
+    private let accessibilityLabel: String?
+    private let isDisabled: Bool
+    private let action: () -> Void
+
+    init(_ title: String = NSLocalizedString("添加", comment: ""),
+         systemImage: String = "plus",
+         identifier: String? = nil,
+         accessibilityLabel: String? = nil,
+         isDisabled: Bool = false,
+         action: @escaping () -> Void) {
+        self.title = title
+        self.systemImage = systemImage
+        self.identifier = identifier
+        self.accessibilityLabel = accessibilityLabel
+        self.isDisabled = isDisabled
+        self.action = action
+    }
+
+    var body: some View {
+        SettingsListActionRow {
+            SettingsButton(title, systemImage: systemImage, action: action)
+                .modifier(SettingsListAddAccessibility(identifier: identifier, label: accessibilityLabel))
+                .disabled(isDisabled)
+        }
+    }
+}
+
+private struct SettingsListAddAccessibility: ViewModifier {
+    let identifier: String?
+    let label: String?
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let identifier, let label {
+            content.accessibilityIdentifier(identifier).accessibilityLabel(label)
+        } else if let identifier {
+            content.accessibilityIdentifier(identifier)
+        } else if let label {
+            content.accessibilityLabel(label)
+        } else {
+            content
+        }
+    }
+}
+
 /// Shared trailing picker control for selecting a file, folder, or application in Settings rows:
 /// optional leading icon + truncated value text, a `SettingsButton` to choose/change, and an
 /// optional `SettingsMoreMenu` for secondary actions such as revealing in Finder or resetting.

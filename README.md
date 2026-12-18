@@ -80,7 +80,7 @@ AI 和 MCP 的浏览器工具仍只访问 Chrome。停用浏览器搜索或关�
 
 ### 插件与生态
 
-Asky 的官方功能随应用提供。需要其他功能时，可以[开发自己的插件](docs/plugins.md)。在 **设置 › 插件** 点击「添加功能插件」，选择本地文件夹或公开 GitHub 仓库。
+Asky 的官方功能随应用提供。需要其他功能时，可以[开发自己的插件](docs/plugins.md)。在 **设置 › 插件** 点击列表底部的「添加」，选择本地文件夹或公开 GitHub 仓库。
 
 GitHub 安装优先使用 Release ZIP，提供 SHA-256 校验文件时会验证下载内容。插件支持更新和回退。
 
@@ -91,7 +91,7 @@ GitHub 安装优先使用 Release ZIP，提供 SHA-256 校验文件时会验证�
 插件只负责扩展 Asky 自身的启动器命令和界面。想让 AI 使用本机已有的能力，不需要再写插件，在 **设置 › AI 能力** 里配置即可：
 
 - **技能（Skill）**：默认扫描 `~/.agents/skills`、`~/.codex/skills` 和 `~/.claude/skills`，也可以添加其他目录。对话里只放技能名称和用途，AI 需要时才用 `skill_read` 读取完整的 `SKILL.md`
-- **命令行工具（CLI）**：点击标题右侧的「添加」，从本机已安装的工具中选择，或输入 `lark-cli`、`orca`、`gh` 等命令名。需要登录的工具请先登录。AI 按参数数组直接运行，不经过 shell。每个命令可以选择每次确认、明确要求时直接运行或始终直接运行
+- **命令行工具（CLI）**：点击列表底部的「添加」，从本机已安装的工具中选择，或输入 `lark-cli`、`orca`、`gh` 等命令名。需要登录的工具请先登录。AI 按参数数组直接运行，不经过 shell。每个命令可以选择每次确认、明确要求时直接运行或始终直接运行
 
 这两类能力只对 Asky 自己的 AI 开放，启动器和外部 MCP 客户端都调用不到。
 
@@ -198,7 +198,7 @@ brew install --cask niall-young/asky/asky
 
 > 「设置 › 启动器」下的「应用」和「快捷指令」会自动列出已索引的应用和系统快捷指令。直接在行内输入别名、录制全局快捷键。取消勾选会停用该项的搜索、别名和快捷键，重新勾选可恢复原配置。
 >
-> 点击「创建快捷指令」可打开 macOS 快捷指令编辑器。返回 Asky 后列表会自动刷新。
+> 点击列表底部的「添加」可打开 macOS 快捷指令编辑器。返回 Asky 后列表会自动刷新。
 
 > 终端、快速链接、快速操作、单个系统动作和多窗口场景也支持在各自的设置页同时配置指令词或别名与全局快捷键。终端快捷键只打开输入框，不会自动执行命令。
 >
@@ -341,7 +341,7 @@ AI and MCP browser tools still access Chrome only. Regular links and Quicklinks 
 
 ### Plugins
 
-Asky includes all its own features in the app. To add more, [build your own plugin](docs/plugins.md). Choose **Add Function Plugin** in **Settings › Plugins** to install from a local folder or public GitHub repository.
+Asky includes all its own features in the app. To add more, [build your own plugin](docs/plugins.md). Click **Add** at the bottom of the list in **Settings › Plugins** to install from a local folder or public GitHub repository.
 
 For GitHub installs, Asky prefers release ZIPs and verifies the SHA-256 checksum when available. You can update plugins or roll back to the previous version.
 
@@ -352,7 +352,7 @@ If you have no plugins installed, choose **Read the plugin development guide** t
 Plugins extend Asky itself with launcher commands and UI. To let the AI use what is already on your Mac, configure **Settings › AI Capabilities** instead of writing a plugin:
 
 - **Skills**: Asky scans `~/.agents/skills`, `~/.codex/skills` and `~/.claude/skills` by default, and you can add other folders. Chats only include each skill's name and purpose; the AI reads the full `SKILL.md` with `skill_read` when it needs it.
-- **Command-line tools**: Click **Add** next to the heading, then choose an installed tool or enter a command name such as `lark-cli`, `orca` or `gh`. Sign in to the tool first if required. The AI runs them directly with an argument list, without a shell. Each command can ask every time, run when explicitly asked, or always run.
+- **Command-line tools**: Click **Add** at the bottom of the list, then choose an installed tool or enter a command name such as `lark-cli`, `orca` or `gh`. Sign in to the tool first if required. The AI runs them directly with an argument list, without a shell. Each command can ask every time, run when explicitly asked, or always run.
 
 Both are only available to Asky's own AI, never to the launcher or external MCP clients.
 
@@ -459,7 +459,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 
 > In Settings › Launcher, Apps and Shortcuts automatically list indexed apps and Apple shortcuts. Enter an alias and record a global shortcut directly in each row. Uncheck a row to hide it from search and disable both bindings. Check it again to restore them.
 >
-> Click Create Shortcut to open the macOS Shortcuts editor. The list refreshes when you return to Asky.
+> Click Add at the bottom of the list to open the macOS Shortcuts editor. The list refreshes when you return to Asky.
 
 > You can also pair a keyword or alias with a global shortcut in the settings for Terminal, Quicklinks, Quick Actions, individual system actions, and Window Rooms. The Terminal shortcut opens the input field without running a command.
 >

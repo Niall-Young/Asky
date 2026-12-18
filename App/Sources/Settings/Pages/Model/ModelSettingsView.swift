@@ -42,11 +42,8 @@ struct ModelSettingsView: View {
                             )
                         }
                     }
-                    HStack(spacing: 12) {
-                        Spacer(minLength: 12)
-                        SettingsButton(NSLocalizedString("添加 API 供应商", comment: ""), systemImage: "plus") {
-                            editor = ModelProfileEditorTarget(profileID: nil)
-                        }
+                    SettingsListAddRow {
+                        editor = ModelProfileEditorTarget(profileID: nil)
                     }
                     .settingsDialog(isPresented: editor != nil) {
                         if let target = editor {

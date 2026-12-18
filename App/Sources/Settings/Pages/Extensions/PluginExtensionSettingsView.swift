@@ -139,6 +139,7 @@ struct PluginExtensionSettingsView: View {
                             proxy.scrollTo(target.id, anchor: .center)
                         }
                     }
+                    if !isSearching { addRow }
                 }
                 .font(.system(size: SettingsMetrics.rowTitleSize))
                 .foregroundStyle(ThemeColor.kText)
@@ -210,12 +211,16 @@ struct PluginExtensionSettingsView: View {
                 .accessibilityIdentifier("plugin-check-updates")
                 .disabled(busy || checkingUpdates)
             }
-            SettingsButton(pluginLabel("添加功能插件"), systemImage: "plus") { openAddDialog() }
-                .accessibilityLabel(pluginLabel("添加功能插件"))
-                .accessibilityIdentifier("plugin-add")
-                .disabled(busy)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    private var addRow: some View {
+        SettingsListAddRow(
+            identifier: "plugin-add",
+            accessibilityLabel: pluginLabel("添加功能插件"),
+            isDisabled: busy
+        ) { openAddDialog() }
     }
 
     @ViewBuilder

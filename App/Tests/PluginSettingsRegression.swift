@@ -574,7 +574,7 @@ private enum PluginSettingsRegression {
         let buttons = controls(window)
         try require(buttons.filter { $0.title == NSLocalizedString("安装", comment: "") }.isEmpty,
                     "No bundled plugin offers")
-        guard let add = buttons.first(where: { $0.title == L10n.text("添加功能插件", table: .plugins) }) else {
+        guard let add = buttons.first(where: { $0.title == NSLocalizedString("添加", comment: "") }) else {
             throw NSError(domain: "PluginSettings", code: 4, userInfo: [NSLocalizedDescriptionKey: "Missing add plugin button"])
         }
         add.performClick()
@@ -743,7 +743,7 @@ private enum PluginSettingsRegression {
             $0.title == NSLocalizedString("安装", comment: "")
         }.isEmpty, "No installation offers in an empty catalog")
         try capture("function-catalog", in: emptyWindow)
-        try require(controls(emptyWindow).filter { $0.title == L10n.text("添加功能插件", table: .plugins) }.count == 1,
+        try require(controls(emptyWindow).filter { $0.title == NSLocalizedString("添加", comment: "") }.count == 1,
                     "empty catalog must retain the single add function plugin button")
 
         // Verify Liquid Glass menus on Plugins and Shortcuts.

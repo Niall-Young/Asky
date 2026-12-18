@@ -136,11 +136,6 @@ struct CommandsAndAliasesSettingsView: View {
                           identifier: "command-search")) {
             ScrollViewReader { proxy in
                 SettingsForm {
-                    if selectedTab == .shortcut {
-                        SettingsButton(L10n.text("创建快捷指令", table: .commands), systemImage: "plus") { openShortcutEditor() }
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                    }
-                } content: {
                     let searches = isSearching || selectedTab == .search ? filteredSearchCommands : []
                     let builtIns = isSearching || selectedTab == .builtIn ? filteredBuiltInCommands : []
                     let links = isSearching || selectedTab == .quicklinks ? filteredQuicklinks : []
@@ -348,12 +343,8 @@ struct CommandsAndAliasesSettingsView: View {
                     .settingsHighlightTarget("quicklink-\(item.id.uuidString)", router: app.settingsRouter)
                 }
                 if !isSearching {
-                    HStack {
-                        Spacer()
-                        SettingsButton(L10n.text("添加快速链接", table: .commands), systemImage: "plus") {
-                            app.onOpenLauncherForm?(.quicklink(QuicklinkForm()))
-                        }
-                        .accessibilityIdentifier("add-quicklink-button")
+                    SettingsListAddRow(identifier: "add-quicklink-button") {
+                        app.onOpenLauncherForm?(.quicklink(QuicklinkForm()))
                     }
                 }
             } header: {
@@ -381,6 +372,9 @@ struct CommandsAndAliasesSettingsView: View {
                 if items.isEmpty { Text(L10n.text("暂无快捷指令", table: .commands)).foregroundStyle(ThemeColor.kTextSubtle) }
                 ForEach(items) { item in
                     catalogRow(item).compactCommandRow()
+                }
+                if kind == .shortcut && !isSearching {
+                    SettingsListAddRow(identifier: "add-shortcut-button") { openShortcutEditor() }
                 }
             } header: {
                 Text(kind.title)

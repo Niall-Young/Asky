@@ -104,11 +104,9 @@ struct AICapabilitiesSettingsView: View {
                 }
                 .compactCommandRow()
             }
+            SettingsListAddRow(accessibilityLabel: NSLocalizedString("添加命令行工具", comment: "")) { addingCLI = true }
         } header: {
-            SettingsListHeader(title: NSLocalizedString("命令行工具", comment: "")) {
-                SettingsButton(NSLocalizedString("添加", comment: ""), systemImage: "plus") { addingCLI = true }
-                    .accessibilityLabel(NSLocalizedString("添加命令行工具", comment: ""))
-            }
+            Text(NSLocalizedString("命令行工具", comment: ""))
         } footer: {
             Text(NSLocalizedString("AI 直接传入参数，不经过 shell。仅对不会修改数据的工具选择「始终直接运行」", comment: ""))
                 .font(.system(size: SettingsMetrics.rowSubtitleSize))
@@ -154,11 +152,9 @@ struct AICapabilitiesSettingsView: View {
                     .accessibilityLabel(NSLocalizedString("删除", comment: "") + " " + directory)
                 }
             }
+            SettingsListAddRow(accessibilityLabel: NSLocalizedString("添加技能目录", comment: "")) { chooseDirectory() }
         } header: {
-            SettingsListHeader(title: NSLocalizedString("技能目录", comment: "")) {
-                SettingsButton(NSLocalizedString("添加", comment: ""), systemImage: "plus") { chooseDirectory() }
-                    .accessibilityLabel(NSLocalizedString("添加技能目录", comment: ""))
-            }
+            Text(NSLocalizedString("技能目录", comment: ""))
         }
     }
 

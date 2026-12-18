@@ -63,12 +63,12 @@ struct SettingsEditableListSubpage: View {
                             .disabled(choosing)
                         }
                     }
+                    SettingsListAddRow(
+                        accessibilityLabel: NSLocalizedString("添加", comment: "") + " " + title,
+                        isDisabled: choosing
+                    ) { add() }
                 } header: {
-                    SettingsListHeader(title: title) {
-                        SettingsButton(NSLocalizedString("添加", comment: ""), systemImage: "plus") { add() }
-                            .accessibilityLabel(NSLocalizedString("添加", comment: "") + " " + title)
-                            .disabled(choosing)
-                    }
+                    Text(title)
                 }
             }
         }

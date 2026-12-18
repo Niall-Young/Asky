@@ -32,19 +32,10 @@ struct PluginSettingsPage: View {
         ) {
             let filtered = commands
             SettingsForm {
-                if !(plugin.manifest.configuration ?? []).isEmpty || plugin.manifest.settingsList != nil {
-                    HStack(spacing: 8) {
-                        if !(plugin.manifest.configuration ?? []).isEmpty {
-                            SettingsButton(L10n.text("配置"), systemImage: "gearshape") { configuring = true }
-                                .accessibilityIdentifier("plugin-configure")
-                        }
-                        if let list = plugin.manifest.settingsList {
-                            SettingsButton(list.createTitle, systemImage: "plus") { openEditor(list) }
-                                .disabled(!plugin.enabled)
-                                .accessibilityIdentifier("plugin-create-item")
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                if !(plugin.manifest.configuration ?? []).isEmpty {
+                    SettingsButton(L10n.text("配置"), systemImage: "gearshape") { configuring = true }
+                        .accessibilityIdentifier("plugin-configure")
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             } content: {
                 Section {
@@ -55,7 +46,7 @@ struct PluginSettingsPage: View {
                 }
                 if let list = plugin.manifest.settingsList {
                     let items = filtered.filter { $0.indexedID != nil && $0.entryName == list.command }
-                    if !items.isEmpty {
+                    if !items.isEmpty || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         Section(list.title) {
                             ForEach(items, id: \.name) { item in
                                 row(item, actions: [
@@ -66,6 +57,7 @@ struct PluginSettingsPage: View {
                                     }
                                 ])
                             }
+                            SettingsListAddRow(identifier: "plugin-create-item") { openEditor(list) }
                         }
                         .disabled(!plugin.enabled)
                         .opacity(plugin.enabled ? 1 : 0.5)

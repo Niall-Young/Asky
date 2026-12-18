@@ -30,10 +30,8 @@ struct QuickActionsSettingsView: View {
                         row($item)
                             .commandLinkMenu(app, .quickAction, item.id)
                     }
-                    HStack {
-                        SettingsButton(L10n.text("添加快速操作", table: .quickActions), systemImage: "plus") {
-                            app.onOpenLauncherForm?(.quickAction(QuickActionForm(nil)))
-                        }
+                    SettingsListAddRow {
+                        app.onOpenLauncherForm?(.quickAction(QuickActionForm(nil)))
                     }
                     .appDialog(L10n.text("删除快速操作？", table: .quickActions), isPresented: Binding(
                         get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
