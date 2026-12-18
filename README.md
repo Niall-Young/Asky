@@ -84,7 +84,7 @@ Asky 的官方功能随应用提供。需要其他功能时，可以[开发自�
 
 GitHub 安装优先使用 Release ZIP，提供 SHA-256 校验文件时会验证下载内容。插件支持更新和回退。
 
-还没安装插件时，点「添加」左侧的「阅读插件开发指南」可打开 GitHub 上的[开发文档](docs/plugins.md)。安装后，用卡片右侧的开关启停插件，点开关左侧的圆形箭头更新插件。插件如有配置项，可从三点菜单打开「配置」。
+还没安装插件时，点「添加」左侧的「开发指南」可打开 GitHub 上的[开发文档](docs/plugins.md)。安装后，用卡片右侧的开关启停插件，点开关左侧的圆形箭头更新插件。插件如有配置项，可从三点菜单打开「配置」。
 
 #### AI 能力：技能与命令行工具
 
@@ -348,7 +348,7 @@ Asky includes all its own features in the app. To add more, [build your own plug
 
 For GitHub installs, Asky prefers release ZIPs and verifies the SHA-256 checksum when available. You can update plugins or roll back to the previous version.
 
-Before you install your first plugin, click **Read the plugin development guide** next to **Add** to open the [guide on GitHub](docs/plugins.md). Once installed, each plugin has a switch on the right of its card. Click the circular arrow beside the switch to update the plugin. If the plugin has settings, choose **Configure** from the three-dot menu.
+Before you install your first plugin, click **Developer Guide** next to **Add** to open the [guide on GitHub](docs/plugins.md). Once installed, each plugin has a switch on the right of its card. Click the circular arrow beside the switch to update the plugin. If the plugin has settings, choose **Configure** from the three-dot menu.
 
 #### AI Capabilities: Skills and Command-Line Tools
 
