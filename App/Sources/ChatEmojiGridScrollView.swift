@@ -254,13 +254,14 @@ final class ChatEmojiGlyphCache: @unchecked Sendable {
         return cache
     }()
     private let lock = NSLock()
-    private var warmedScaleBuckets: Set<Int> = []
+    private var prewarmTasks: [Int: Task<Void, Never>] = [:]
 
     func purge() {
-        cache.removeAllObjects()
         lock.lock()
-        warmedScaleBuckets.removeAll()
-        lock.unlock()
+        defer { lock.unlock() }
+        for task in prewarmTasks.values { task.cancel() }
+        prewarmTasks.removeAll()
+        cache.removeAllObjects()
     }
 
     func prewarmCatalog(scale: CGFloat) {
@@ -275,7 +276,10 @@ final class ChatEmojiGlyphCache: @unchecked Sendable {
         }
         guard let rendered = Self.renderEmoji(emoji, scale: clampedScale) else { return nil }
         let cost = rendered.bytesPerRow * rendered.height
-        cache.setObject(ImageBox(rendered), forKey: key, cost: cost)
+        // Serialize admission with purge so an in-flight render cannot repopulate the cache.
+        lock.lock()
+        defer { lock.unlock() }
+        if !Task.isCancelled { cache.setObject(ImageBox(rendered), forKey: key, cost: cost) }
         return rendered
     }
 
@@ -283,13 +287,12 @@ final class ChatEmojiGlyphCache: @unchecked Sendable {
         let clampedScale = max(1, min(scale, 3))
         let bucket = Self.scaleBucket(for: clampedScale)
         lock.lock()
-        let inserted = warmedScaleBuckets.insert(bucket).inserted
-        lock.unlock()
-        guard inserted else { return }
+        defer { lock.unlock() }
+        guard prewarmTasks[bucket] == nil else { return }
 
-        Task.detached(priority: .utility) { [weak self] in
-            guard let self else { return }
+        prewarmTasks[bucket] = Task.detached(priority: .utility) { [weak self] in
             for emoji in emojis {
+                guard !Task.isCancelled, let self else { return }
                 _ = self.image(for: emoji, scale: clampedScale)
             }
         }

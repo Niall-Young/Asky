@@ -32,6 +32,10 @@ struct ChatItem: Identifiable, Hashable {
     var generatedFiles: [GeneratedFileCard] = []
     var capabilityTags: [MessageCapabilityTag] = []
 
+    var canAnswerForm: Bool {
+        kind == .assistant && conversationID != nil && submittedFormValues == nil
+    }
+
     var isToolCard: Bool {
         if case .tool = kind {
             return resultCard != nil || !generatedFiles.isEmpty
@@ -145,6 +149,7 @@ final class AgentModel {
     func switchModel(to id: String) async {
         guard canSwitchModel, app.modelProfileCatalog.activeID != id,
               await app.agent?.state != .busy else { return }
+        guard canSwitchModel, app.modelProfileCatalog.activeID != id else { return }
         app.selectModelProfile(id: id)
         await app.agent?.shutdown()
     }
@@ -195,37 +200,6 @@ final class AgentModel {
     private(set) var items: [ChatItem] = []
     @ObservationIgnored private var pendingReply: String?
     @ObservationIgnored private(set) var streaming = ""
-    @ObservationIgnored private var streamBuffer = ""
-    @ObservationIgnored private var streamFlushTask: Task<Void, Never>?
-
-    private func resetStreaming() {
-        streamFlushTask?.cancel()
-        streamFlushTask = nil
-        streamBuffer = ""
-        if !streaming.isEmpty { streaming = "" }
-    }
-
-    private func flushStreaming() {
-        streamFlushTask?.cancel()
-        streamFlushTask = nil
-        guard !streamBuffer.isEmpty else { return }
-        streaming += streamBuffer
-        streamBuffer = ""
-    }
-
-    private func enqueueStreamDelta(_ text: String) {
-        guard !text.isEmpty else { return }
-        streamBuffer += text
-        if streaming.isEmpty {
-            flushStreaming()
-            return
-        }
-        guard streamFlushTask == nil else { return }
-        streamFlushTask = Task { @MainActor [weak self] in
-            do { try await Task.sleep(for: .milliseconds(33)) } catch { return }
-            self?.flushStreaming()
-        }
-    }
     private(set) var taskID: String?
     private(set) var taskStartedAt: Date?
     private struct PendingFollowUp {
@@ -238,7 +212,6 @@ final class AgentModel {
         let capabilityTags: [MessageCapabilityTag]
     }
 
-    private var responseStartIndex = 0
     private var reactionTarget: (id: String, conversationID: String)?
     @ObservationIgnored private var pendingFollowUps: [PendingFollowUp] = []
     @ObservationIgnored private var pendingToolRequests: [String: ActionRequest] = [:]
@@ -667,6 +640,7 @@ final class AgentModel {
         defer { startingNewConversation = false }
         pendingFollowUps.removeAll()
         if let id = taskID, let agent = app.agent {
+            stoppedTaskID = id
             let previousStream = streamTask
             await agent.cancel(taskID: id)
             await previousStream?.value
@@ -682,7 +656,7 @@ final class AgentModel {
         attachmentThumbnails = [:]
         composerResetRevision += 1
         pendingReply = nil
-        resetStreaming()
+        streaming = ""
         state = nil
         newConversationRevision += 1
         extractMemories()
@@ -916,7 +890,6 @@ final class AgentModel {
         if items.count > Self.window {
             let removed = items.count - Self.window
             items.removeFirst(removed)
-            responseStartIndex = max(0, responseStartIndex - removed)
             hasOlder = true
             pruneFormValues()
         }
@@ -925,20 +898,15 @@ final class AgentModel {
     // MARK: Submit (explicit only)
 
     func formIsActive(_ messageID: String) -> Bool {
-        guard !isRunning,
-              let item = items.first(where: { $0.id == messageID && $0.kind == .assistant }),
-              item.submittedFormValues == nil,
-              item.text.contains("asky-form"),
-              let cid = item.conversationID,
-              let stored = store.message(messageID, conversationID: cid) else { return false }
-        return stored.presentation?.submittedFormValues == nil
+        guard !isRunning, let item = items.first(where: { $0.id == messageID }) else { return false }
+        return item.canAnswerForm && ChatReplyContent.resolve(item.text).form != nil
     }
 
     func formAnswers(_ messageID: String) -> [String: [String]] {
         guard let item = items.first(where: { $0.id == messageID }) else { return [:] }
         if let submitted = item.submittedFormValues { return submitted }
         let draft = formValues[messageID] ?? [:]
-        return ChatFormParser.form(in: item.text)?.prefilling(draft) ?? draft
+        return ChatReplyContent.resolve(item.text).form?.prefilling(draft) ?? draft
     }
 
     func setFormAnswers(_ values: [String: [String]], for messageID: String) {
@@ -953,7 +921,8 @@ final class AgentModel {
               let item = items.first(where: { $0.id == messageID }),
               let cid = item.conversationID,
               let stored = store.message(messageID, conversationID: cid),
-              let form = ChatFormParser.form(in: stored.text) else { return false }
+              stored.presentation?.submittedFormValues == nil,
+              let form = ChatReplyContent.resolve(stored.text).form else { return false }
         let values = form.prefilling(formValues[messageID] ?? [:])
         guard form.accepts(values) else { return false }
         return sendInput(form.reply(values), fromComposer: false, formSubmission: (messageID, cid, values))
@@ -1297,7 +1266,6 @@ final class AgentModel {
         self.taskID = taskID
         if let conversationID { app.activeConversationIDs.insert(conversationID) }
         taskStartedAt = now
-        responseStartIndex = items.count
         if let overrideTarget {
             reactionTarget = overrideTarget
         } else if let lastUser = items.last(where: { $0.kind == .user && $0.conversationID == conversationID }),
@@ -1309,7 +1277,7 @@ final class AgentModel {
         pendingToolRequests.removeAll()
         state = .starting
         pendingReply = nil
-        resetStreaming()
+        streaming = ""
     }
 
     private func appendAssistant(_ text: String, conversationID: String) {
@@ -1355,22 +1323,18 @@ final class AgentModel {
         case .taskState(_, let s):
             state = s
         case .textDelta(_, let text):
-            enqueueStreamDelta(text)
+            streaming += text
         case .message(_, let text):
-            streamFlushTask?.cancel()
-            streamFlushTask = nil
-            streamBuffer = ""
             pendingReply = text
             streaming = text
         case .toolCall(_, let req):
             // Retain text already shown to the user as a visible pre-tool bubble.
-            flushStreaming()
             let narration = AgentMessageSplit.strippingMarkers(streaming)
             if !narration.isEmpty {
                 appendTrimmed(ChatItem(id: UUID().uuidString, kind: .toolNarration, text: narration))
             }
             pendingReply = nil
-            resetStreaming()
+            streaming = ""
             pendingToolRequests[req.requestID] = req
             appendTrimmed(ChatItem(id: req.requestID, kind: .tool(nil), text: String(format: NSLocalizedString("调用 %@…", comment: ""), req.tool), toolName: req.tool))
         case .toolResult(_, let r):
@@ -1417,7 +1381,7 @@ final class AgentModel {
             }
         case .clarification(_, let q):
             pendingReply = q
-            resetStreaming()
+            streaming = ""
         case .confirmationRequired:
             state = .awaitingConfirmation
         case .error(_, let msg):
@@ -1435,13 +1399,13 @@ final class AgentModel {
             appendTrimmed(ChatItem(id: UUID().uuidString, kind: .notice, text: NSLocalizedString("已停止", comment: "")))
         }
         pendingReply = nil
-        resetStreaming()
+        streaming = ""
         if state == .pendingVerification {
             appendTrimmed(ChatItem(id: UUID().uuidString, kind: .notice, text: NSLocalizedString("任务中断，涉及写入的结果待核实；请勿假定已完成。", comment: "")))
         }
-        if let started = taskStartedAt,
-           let index = items.indices.last(where: { $0 >= responseStartIndex && items[$0].kind == .assistant })
-                ?? items.indices.last(where: { $0 >= responseStartIndex }) {
+        if let started = taskStartedAt, let taskID,
+           let index = items.indices.last(where: { items[$0].responseID == taskID && items[$0].kind == .assistant })
+                ?? items.indices.last(where: { items[$0].responseID == taskID && items[$0].kind != .user }) {
             items[index].workSeconds = max(0, Int(now.timeIntervalSince(started)))
         }
         for index in items.indices where items[index].responseID == taskID && items[index].kind == .assistant {

@@ -468,6 +468,11 @@ private final class ComposerTextView: NSTextView {
                 chipViews[id] = view
             }
             let glyph = layoutManager.glyphIndexForCharacter(at: range.location)
+            guard glyph < layoutManager.numberOfGlyphs else {
+                view.isHidden = true
+                continue
+            }
+            view.isHidden = false
             let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
             let point = layoutManager.location(forGlyphAt: glyph)
             view.frame = NSRect(x: round(textContainerOrigin.x + line.minX + point.x + 2),
@@ -540,7 +545,7 @@ private final class ComposerTextView: NSTextView {
         var localRect: NSRect
         if len > 0 {
             let glyphRange = layout.glyphRange(forCharacterRange: NSRange(location: loc, length: len), actualCharacterRange: nil)
-            if glyphRange.length > 0 {
+            if glyphRange.length > 0, glyphRange.location < layout.numberOfGlyphs {
                 var lineGlyphRange = NSRange()
                 _ = layout.lineFragmentRect(forGlyphAt: glyphRange.location, effectiveRange: &lineGlyphRange)
                 let firstLineGlyphs = NSIntersectionRange(glyphRange, lineGlyphRange)
@@ -588,6 +593,7 @@ private final class ComposerTextView: NSTextView {
         }
         if loc < length {
             let glyphIndex = layout.glyphIndexForCharacter(at: loc)
+            guard glyphIndex < layout.numberOfGlyphs else { return .zero }
             let lineRect = layout.lineFragmentRect(forGlyphAt: glyphIndex, effectiveRange: nil)
             let glyphLoc = layout.location(forGlyphAt: glyphIndex)
             return NSRect(
@@ -598,6 +604,7 @@ private final class ComposerTextView: NSTextView {
             )
         }
         let glyphIndex = layout.glyphIndexForCharacter(at: length - 1)
+        guard glyphIndex < layout.numberOfGlyphs else { return .zero }
         let glyphRect = layout.boundingRect(forGlyphRange: NSRange(location: glyphIndex, length: 1), in: container)
         return NSRect(
             x: glyphRect.maxX,

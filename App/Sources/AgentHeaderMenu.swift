@@ -37,7 +37,6 @@ struct AgentHeaderMenu: View {
     let items: [AgentHeaderMenuItem]
     @State private var showing = false
     @State private var focusedIndex: Int?
-    @State private var monitor: Any?
     @State private var globalMonitor: Any?
     @State private var menuAnchor = HeaderMenuAnchor()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -146,6 +145,11 @@ struct AgentHeaderMenu: View {
             height: showing ? menuHeight : Self.triggerSize,
             alignment: .topLeading
         )
+        .background {
+            ChatLocalEventMonitor(enabled: showing, mask: [.leftMouseDown, .rightMouseDown, .keyDown],
+                                  handle: handleEvent)
+                .allowsHitTesting(false)
+        }
         .onChange(of: showing) { _, value in value ? startMonitoring() : stopMonitoring() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in
             if let owner = menuAnchor.view?.window, event.object as? NSWindow === owner { setShowing(false) }
@@ -213,47 +217,44 @@ struct AgentHeaderMenu: View {
         focusedIndex = enabled[(position + step + enabled.count) % enabled.count]
     }
 
+    private func handleEvent(_ event: NSEvent) -> Bool {
+        guard showing else { return false }
+        if event.type == .keyDown {
+            guard let view = menuAnchor.view, event.window === view.window else {
+                setShowing(false)
+                return false
+            }
+            if event.modifierFlags.contains(.command) {
+                setShowing(false)
+                return false
+            }
+            switch event.keyCode {
+            case 53: setShowing(false); return true
+            case 125: moveFocus(by: 1); return true
+            case 126: moveFocus(by: -1); return true
+            case 48: moveFocus(by: event.modifierFlags.contains(.shift) ? -1 : 1); return true
+            case 36, 76, 49:
+                if let index = focusedIndex, items.indices.contains(index) { activate(items[index]) }
+                return true
+            default: return true
+            }
+        }
+        if let view = menuAnchor.view, event.window === view.window,
+           view.bounds.contains(view.convert(event.locationInWindow, from: nil)) { return false }
+        let sameWindow = event.window != nil && event.window === menuAnchor.view?.window
+        setShowing(false)
+        return sameWindow
+    }
+
     private func startMonitoring() {
         stopMonitoring()
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { event in
-            let consumed = MainActor.assumeIsolated {
-                if event.type == .keyDown {
-                    guard let view = menuAnchor.view, event.window === view.window else {
-                        setShowing(false)
-                        return false
-                    }
-                    if event.modifierFlags.contains(.command) {
-                        setShowing(false)
-                        return false
-                    }
-                    switch event.keyCode {
-                    case 53: setShowing(false); return true
-                    case 125: moveFocus(by: 1); return true
-                    case 126: moveFocus(by: -1); return true
-                    case 48: moveFocus(by: event.modifierFlags.contains(.shift) ? -1 : 1); return true
-                    case 36, 76, 49:
-                        if let index = focusedIndex, items.indices.contains(index) { activate(items[index]) }
-                        return true
-                    default: return true
-                    }
-                }
-                if let view = menuAnchor.view, event.window === view.window,
-                   view.bounds.contains(view.convert(event.locationInWindow, from: nil)) { return false }
-                let sameWindow = event.window != nil && event.window === menuAnchor.view?.window
-                setShowing(false)
-                return sameWindow
-            }
-            return consumed ? nil : event
-        }
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { _ in
             Task { @MainActor in setShowing(false) }
         }
     }
 
     private func stopMonitoring() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
-        monitor = nil
         globalMonitor = nil
     }
 }

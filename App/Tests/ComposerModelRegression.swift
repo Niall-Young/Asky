@@ -246,6 +246,24 @@ enum ComposerModelRegression {
         await model.switchModel(to: fixed.id)
         precondition(model.modelCatalog.activeID == deepSeek[0].id)
 
+        // Change the keyboard gate while the same confirmation dialog remains mounted.
+        var confirmations = 0
+        func dialog(disabled: Bool) -> some View {
+            Color.clear.modifier(ChatDeleteConfirmPresentation(
+                isPresented: true, confirmDisabled: disabled,
+                onCancel: {}, onConfirm: { confirmations += 1 }))
+        }
+        let dialogHost = NSHostingView(rootView: dialog(disabled: false))
+        window.contentView = dialogHost
+        for disabled in [false, true, false] {
+            dialogHost.rootView = dialog(disabled: disabled)
+            dialogHost.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+            let before = confirmations
+            press(36)
+            precondition(confirmations == before + (disabled ? 0 : 1))
+        }
+
         // Exercise the real composer and the add menu without ordering the window on screen.
         let chat = AgentModel(app: app)
         let chatHost = NSHostingView(rootView: AgentView(model: chat).frame(width: 560, height: 680))
@@ -304,6 +322,10 @@ enum ComposerModelRegression {
         let edited = ChatItem(id: "edited", kind: .user, text: chat.draft, capabilityTags: chat.capabilityTags)
         precondition(edited.copyableText == "🔎Ask@" + chat.capabilityTags[0].badgeText + "后文")
         guard let tag = find(ComposerCapabilityTagView.self, in: editor) else { fatalError("Missing inline tag") }
+        for offset in [0, 5, 6, editor.string.utf16.count] {
+            let caret = editor.firstRect(forCharacterRange: NSRange(location: offset, length: 0), actualRange: nil)
+            precondition(caret.height > 0 && caret.minX.isFinite && caret.minY.isFinite)
+        }
         let original = tag.frame
         precondition(original.height == ComposerCapabilityTagChip.height && !tag.rootView.hovering)
         precondition(abs(original.midY - editor.visibleRect.midY) < 1)

@@ -7,6 +7,20 @@ import ToolService
 @MainActor
 struct ChatLinkCardRegression {
     static func main() {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let previous = ChatLinkCard.PreviewUpdates()
+        var applied: [String] = []
+        DispatchQueue.main.async {
+            if previous.isActive { applied.append("stale") }
+        }
+        previous.invalidate()
+        let current = ChatLinkCard.PreviewUpdates()
+        DispatchQueue.main.async {
+            if current.isActive { applied.append("current") }
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        precondition(applied == ["current"], "Delayed partial updates must not overwrite a replacement card")
+
         // User messages card the first link, even when prose follows it.
         precondition(ChatLinkCardCandidate.firstLink(
             in: "https://x.com/servasyy_ai/status/2129886436451356963?s=46 这篇文章放到优秀好文知识库",
@@ -150,12 +164,13 @@ struct ChatLinkCardRegression {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = host
-        window.orderBack(nil)
+        window.contentView?.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.6))
         precondition(host.fittingSize.width == ChatLinkCard.width,
                      "Card width \(host.fittingSize.width) != \(ChatLinkCard.width)")
         precondition(host.fittingSize.height > 0, "Card rendered with zero height")
-        window.close()
+        precondition(!window.isVisible && !NSApp.isActive)
+        window.contentView = nil
     }
 
     /// Seeded social post and coverless snippet cards must lay out cleanly at fixed 320pt width.
@@ -183,11 +198,12 @@ struct ChatLinkCardRegression {
         let postWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
                                   styleMask: [.titled], backing: .buffered, defer: false)
         postWindow.contentView = postHost
-        postWindow.orderBack(nil)
+        postWindow.contentView?.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         precondition(postHost.fittingSize.width == ChatLinkCard.width && postHost.fittingSize.height > 140,
                      "Social post card rendered with unexpected size \(postHost.fittingSize)")
-        postWindow.close()
+        precondition(!postWindow.isVisible && !NSApp.isActive)
+        postWindow.contentView = nil
 
         // Weibo post card keeps existing placeholder fallback when avatar is missing or unreachable,
         // without crashing or losing author name, verification badge, or body text.
@@ -214,11 +230,12 @@ struct ChatLinkCardRegression {
         let weiboWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
                                    styleMask: [.titled], backing: .buffered, defer: false)
         weiboWindow.contentView = weiboHost
-        weiboWindow.orderBack(nil)
+        weiboWindow.contentView?.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         precondition(weiboHost.fittingSize.width == ChatLinkCard.width && weiboHost.fittingSize.height > 120,
                      "Weibo post card fallback rendered with unexpected size \(weiboHost.fittingSize)")
-        weiboWindow.close()
+        precondition(!weiboWindow.isVisible && !NSApp.isActive)
+        weiboWindow.contentView = nil
 
         let snippetURL = URL(string: "https://docs.example.test/concurrency")!
         ChatLinkService.shared.seed(
@@ -237,11 +254,12 @@ struct ChatLinkCardRegression {
                                      styleMask: [.titled], backing: .buffered, defer: false)
         snippetWindow.appearance = NSAppearance(named: .darkAqua)
         snippetWindow.contentView = snippetHost
-        snippetWindow.orderBack(nil)
+        snippetWindow.contentView?.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         precondition(snippetHost.fittingSize.width == ChatLinkCard.width && snippetHost.fittingSize.height > 120,
                      "Snippet card rendered with unexpected size \(snippetHost.fittingSize)")
-        snippetWindow.close()
+        precondition(!snippetWindow.isVisible && !NSApp.isActive)
+        snippetWindow.contentView = nil
     }
 
     /// Mounting ChatLinkCard inside ScrollView + LazyVStack while unseeded must still run its
@@ -275,10 +293,11 @@ struct ChatLinkCardRegression {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = host
-        window.orderBack(nil)
+        window.contentView?.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.6))
         precondition(counter.ticks > 0, "Unseeded ChatLinkCard inside LazyVStack never ran its task lifecycle")
-        window.close()
+        precondition(!window.isVisible && !NSApp.isActive)
+        window.contentView = nil
     }
 
     /// When a link cannot be parsed (e.g. blocked or unreachable), ChatLinkCard falls back to a
@@ -297,12 +316,13 @@ struct ChatLinkCardRegression {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = host
-        window.orderBack(nil)
+        window.contentView?.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.8))
         precondition(box.visible, "Unparseable link should reveal its compact fallback card after lookup completes")
         precondition(host.fittingSize.width == ChatLinkCard.width && host.fittingSize.height > 0,
                      "Fallback card rendered with invalid size \(host.fittingSize)")
-        window.close()
+        precondition(!window.isVisible && !NSApp.isActive)
+        window.contentView = nil
 
         // Remounting the same unreachable link after collapse must render immediately on Frame 1
         // without dropping back to zero height or re-triggering a layout jump.
@@ -395,14 +415,15 @@ struct ChatLinkCardRegression {
         let initialWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
                                      styleMask: [.titled], backing: .buffered, defer: false)
         initialWindow.contentView = initialHost
-        initialWindow.orderBack(nil)
+        initialWindow.contentView?.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.45))
         let settledCoverHeight = initialHost.fittingSize.height
         precondition(ChatLinkCard.hasCachedBitmap(for: coverURL),
                      "Initial cover card mount must populate decoded NSImage bitmap cache")
         precondition(abs(settledCoverHeight - snippetHeight) > 12,
                      "Cover card height (\(settledCoverHeight)) must be distinct from fallback snippet height (\(snippetHeight))")
-        initialWindow.close()
+        precondition(!initialWindow.isVisible && !NSApp.isActive)
+        initialWindow.contentView = nil
 
         // 1) Purge decoded bitmaps (simulating releaseIfIdle() / handleMemoryPressure()).
         let unreachable = URL(string: "https://unparseable.invalid/article/123")!
@@ -446,7 +467,7 @@ struct ChatLinkCardRegression {
         let remountWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
                                      styleMask: [.titled], backing: .buffered, defer: false)
         remountWindow.contentView = remountHost
-        remountWindow.orderBack(nil)
+        remountWindow.contentView?.layoutSubtreeIfNeeded()
         for _ in 0..<20 {
             RunLoop.main.run(until: Date().addingTimeInterval(0.025))
             let currentH = remountHost.fittingSize.height
@@ -457,7 +478,8 @@ struct ChatLinkCardRegression {
                      "Remounted cover card should re-decode its NSImage bitmap asynchronously")
         precondition(abs(remountHost.fittingSize.height - frame1AfterPurge) <= 0.5,
                      "Frame 1 height (\(frame1AfterPurge)) != re-decoded height (\(remountHost.fittingSize.height))")
-        remountWindow.close()
+        precondition(!remountWindow.isVisible && !NSApp.isActive)
+        remountWindow.contentView = nil
 
         // 2) Overflow the bounded 64-bitmap LRU cache to force eviction of `coverURL`'s NSImage,
         //    verifying bounded bitmap count and Frame 1 height preservation upon remount.
@@ -514,9 +536,10 @@ struct ChatLinkCardRegression {
         let aboveWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
                                    styleMask: [.titled], backing: .buffered, defer: false)
         aboveWindow.contentView = aboveHost
-        aboveWindow.orderBack(nil)
+        aboveWindow.contentView?.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.8))
-        aboveWindow.close()
+        precondition(!aboveWindow.isVisible && !NSApp.isActive)
+        aboveWindow.contentView = nil
         precondition(counter.aboveCalls > 0, "Above-viewport card expansion must invoke layout stabilizer")
 
         let belowURL = URL(string: "https://stabilizer-below.invalid/item")!
@@ -533,9 +556,10 @@ struct ChatLinkCardRegression {
         let belowWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 420),
                                    styleMask: [.titled], backing: .buffered, defer: false)
         belowWindow.contentView = belowHost
-        belowWindow.orderBack(nil)
+        belowWindow.contentView?.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.8))
-        belowWindow.close()
+        precondition(!belowWindow.isVisible && !NSApp.isActive)
+        belowWindow.contentView = nil
         precondition(counter.belowCalls == 0, "Below-viewport card expansion must not unnecessarily re-anchor")
     }
 }

@@ -434,14 +434,48 @@ struct ChatMarkdownView: View, Equatable {
 
 }
 
+/// AppKit attachments and MarkdownUI values stay confined to the main actor.
+/// Evict individual entries under memory pressure or when a cache reaches its limit.
+@MainActor
+final class ChatRenderCache<Key: Hashable, Value> {
+    private final class CacheKey: NSObject {
+        let value: Key
+        init(_ value: Key) { self.value = value }
+        override var hash: Int { value.hashValue }
+        override func isEqual(_ object: Any?) -> Bool {
+            guard let other = object as? CacheKey else { return false }
+            return value == other.value
+        }
+    }
+
+    private final class Entry {
+        let value: Value
+        init(_ value: Value) { self.value = value }
+    }
+
+    private let cache = NSCache<CacheKey, Entry>()
+
+    init(limit: Int) { cache.countLimit = limit }
+
+    subscript(key: Key) -> Value? {
+        get { cache.object(forKey: CacheKey(key))?.value }
+        set {
+            if let newValue { cache.setObject(Entry(newValue), forKey: CacheKey(key)) }
+            else { cache.removeObject(forKey: CacheKey(key)) }
+        }
+    }
+
+    func removeAll() { cache.removeAllObjects() }
+}
+
 @MainActor
 private final class ChatMarkdownCache {
     static let shared = ChatMarkdownCache()
 
-    private var galleryCache: [String: [ChatGalleryPart]] = [:]
-    private var markdownContentCache: [String: MarkdownContent] = [:]
-    private var inlineCache: [String: AttributedString] = [:]
-    private var bulletCache: [BulletKey: NSTextAttachment] = [:]
+    private let galleryCache = ChatRenderCache<String, [ChatGalleryPart]>(limit: 256)
+    private let markdownContentCache = ChatRenderCache<String, MarkdownContent>(limit: 256)
+    private let inlineCache = ChatRenderCache<String, AttributedString>(limit: 1024)
+    private let bulletCache = ChatRenderCache<BulletKey, NSTextAttachment>(limit: 32)
 
     private struct BulletKey: Hashable {
         let bullet: ChatListBullet
@@ -451,7 +485,6 @@ private final class ChatMarkdownCache {
     func markdownContent(for content: String) -> MarkdownContent {
         if let hit = markdownContentCache[content] { return hit }
         let parsed = MarkdownContent(ChatMarkdownView.escapeSingleTildes(content))
-        if markdownContentCache.count >= 256 { markdownContentCache.removeAll(keepingCapacity: true) }
         markdownContentCache[content] = parsed
         return parsed
     }
@@ -469,7 +502,6 @@ private final class ChatMarkdownCache {
             let trimmed = mathMarkdown.trimmingCharacters(in: .newlines)
             parts = trimmed.isEmpty ? [] : [.markdown(trimmed)]
         }
-        if galleryCache.count >= 256 { galleryCache.removeAll(keepingCapacity: true) }
         galleryCache[text] = parts
         return parts
     }
@@ -479,7 +511,6 @@ private final class ChatMarkdownCache {
         let sanitized = ChatMarkdownView.escapeSingleTildes(markdown)
         let parsed = (try? AttributedString(markdown: sanitized,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(markdown)
-        if inlineCache.count >= 1024 { inlineCache.removeAll(keepingCapacity: true) }
         inlineCache[markdown] = parsed
         return parsed
     }
@@ -488,7 +519,6 @@ private final class ChatMarkdownCache {
         let key = BulletKey(bullet: bullet, color: color)
         if let hit = bulletCache[key] { return hit }
         let attachment = bullet.attachment(color: color)
-        if bulletCache.count >= 32 { bulletCache.removeAll(keepingCapacity: true) }
         bulletCache[key] = attachment
         return attachment
     }
@@ -505,6 +535,7 @@ private final class ChatMarkdownCache {
 enum ChatMarkdownCaches {
     static func purge() {
         ChatMarkdownCache.shared.purge()
+        ChatReplyContent.purge()
         ChatInlineTextMeasurer.shared.purge()
         ChatInlineNativeText.purgeViewPool()
     }
@@ -892,6 +923,9 @@ struct ChatTableScrollObserver: NSViewRepresentable {
 
         private func stopScrollMonitor() {
             ChatTableScrollMonitor.shared.unregister(self)
+            NotificationCenter.default.removeObserver(self)
+            observedScroll = nil
+            observedDocument = nil
             axisLock.reset()
             passingThroughVertical = false
         }
@@ -976,7 +1010,7 @@ struct ChatTableScrollObserver: NSViewRepresentable {
         @objc private func scrollChanged(_ notification: Notification) { scheduleUpdate() }
 
         private func updateFade() {
-            guard let scroll = enclosingScrollView, let document = scroll.documentView else { return }
+            guard window != nil, let scroll = enclosingScrollView, let document = scroll.documentView else { return }
             if observedScroll !== scroll || observedDocument !== document {
                 NotificationCenter.default.removeObserver(self)
                 observedScroll = scroll
@@ -999,11 +1033,6 @@ struct ChatTableScrollObserver: NSViewRepresentable {
                 contentMinX: content.minX,
                 contentMaxX: content.maxX
             ))
-        }
-
-        deinit {
-            MainActor.assumeIsolated { ChatTableScrollMonitor.shared.unregister(self) }
-            NotificationCenter.default.removeObserver(self)
         }
     }
 }
@@ -1165,7 +1194,7 @@ struct ChatInlineText: View {
     var nonInteractive = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.chatInlineForeground) private var foreground
-    @State private var images: [URL: Data] = [:]
+    @State private var images = ChatInlineImages()
     @State private var sourceNames: [URL: String] = [:]
     @State private var baselineBox = ChatInlineBaselineBox()
 
@@ -1208,9 +1237,20 @@ struct ChatInlineText: View {
     }
 }
 
+/// One revision per completed load, including replacements at the same URL and byte count.
+private struct ChatInlineImages {
+    let data: [URL: Data]
+    let revision: UUID?
+
+    init(_ data: [URL: Data] = [:]) {
+        self.data = data
+        revision = data.isEmpty ? nil : UUID()
+    }
+}
+
 private struct ChatInlineImageLoader: ViewModifier {
     let imageURLs: [URL]
-    @Binding var images: [URL: Data]
+    @Binding var images: ChatInlineImages
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -1224,7 +1264,7 @@ private struct ChatInlineImageLoader: ViewModifier {
                     if let data = try? await ChatImageService.shared.imageData(from: url) { loaded[url] = data }
                 }
                 guard !Task.isCancelled else { return }
-                images = loaded
+                images = ChatInlineImages(loaded)
             }
         }
     }
@@ -1283,7 +1323,7 @@ private final class ChatInlineTextMeasurer {
         let syntaxLanguage: SyntaxLanguage?
         let fontSize: CGFloat
         let isDark: Bool
-        let images: [URL: Data]
+        let imageRevision: UUID?
         let sourceName: String?
         let foreground: NSColor
         let background: NSColor
@@ -1293,7 +1333,7 @@ private final class ChatInlineTextMeasurer {
 
         init(content: AttributedString, monospaced: Bool, monospacedDigits: Bool,
              weight: NSFont.Weight, bullet: ChatListBullet?, syntaxLanguage: SyntaxLanguage?,
-             fontSize: CGFloat, isDark: Bool, images: [URL: Data],
+             fontSize: CGFloat, isDark: Bool, imageRevision: UUID?,
              sourceName: String?, foreground: NSColor, background: NSColor, linkColor: NSColor) {
             self.content = content
             self.monospaced = monospaced
@@ -1303,7 +1343,7 @@ private final class ChatInlineTextMeasurer {
             self.syntaxLanguage = syntaxLanguage
             self.fontSize = fontSize
             self.isDark = isDark
-            self.images = images
+            self.imageRevision = imageRevision
             self.sourceName = sourceName
             self.foreground = foreground
             self.background = background
@@ -1329,7 +1369,7 @@ private final class ChatInlineTextMeasurer {
     private let manager = NSLayoutManager()
     private let container = NSTextContainer(size: .zero)
     private weak var loadedEntry: Entry?
-    private var cache: [RenderKey: Entry] = [:]
+    private let cache = ChatRenderCache<RenderKey, Entry>(limit: 512)
 
     private init() {
         container.lineFragmentPadding = 0
@@ -1341,7 +1381,6 @@ private final class ChatInlineTextMeasurer {
         if let hit = cache[key] { return hit }
         let (attributed, hasSources) = build()
         let created = Entry(attributedString: attributed, hasSources: hasSources)
-        if cache.count >= 512 { cache.removeAll(keepingCapacity: true) }
         cache[key] = created
         return created
     }
@@ -1436,7 +1475,7 @@ private struct ChatInlineNativeText: NSViewRepresentable {
     @Environment(\.chatCopyFeedbackAction) private var copyFeedbackAction
     @Environment(\.chatBubbleContextActions) private var bubbleContextActions
     @Environment(\.chatSelectionGroup) private var selectionGroup
-    let images: [URL: Data]
+    let images: ChatInlineImages
     let sourceName: String?
     let foreground: NSColor
     let background: NSColor
@@ -1587,7 +1626,7 @@ private final class ChatSourceTextViewPool {
         var renderKey = ChatInlineTextMeasurer.RenderKey(
             content: content, monospaced: monospaced, monospacedDigits: monospacedDigits,
             weight: weight, bullet: bullet, syntaxLanguage: syntaxLanguage,
-            fontSize: fontSize, isDark: colorScheme == .dark, images: images, sourceName: sourceName,
+            fontSize: fontSize, isDark: colorScheme == .dark, imageRevision: images.revision, sourceName: sourceName,
             foreground: foreground, background: background, linkColor: linkColor
         )
         if !badges.isEmpty {
@@ -1712,7 +1751,7 @@ private final class ChatSourceTextViewPool {
                             }
                             continue
                         }
-                        let image = images[url].flatMap(NSImage.init(data:)) ?? MingCute.image("photo")
+                        let image = images.data[url].flatMap(NSImage.init(data:)) ?? MingCute.image("photo")
                         let attachment = NSTextAttachment()
                         attachment.image = image
                         attachment.bounds = NSRect(x: 0, y: -2, width: min(120, fontSize * image.size.width / max(1, image.size.height)), height: fontSize)
