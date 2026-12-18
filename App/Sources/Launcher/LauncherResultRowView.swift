@@ -236,7 +236,8 @@ struct ResultRow: View {
 
     var body: some View {
         HStack(spacing: LauncherLayout.iconSpacing) {
-            icon.resultRowIcon(isLogo: (result.source != .file || result.target.kind == LauncherModel.fileSearchKind) && result.source != .currency)
+            icon.resultRowIcon(isLogo: sample == nil && result.source != .currency
+                && (result.source != .file || result.target.kind == LauncherModel.fileSearchKind))
             if category == .browser {
                 browserTitle
             } else if compact {
@@ -439,7 +440,7 @@ struct ResultRow: View {
         } else if isAIExtensionResult {
             aiExtensionIcon
         } else if let sample {
-            ColorHistorySwatch(sample: sample, radius: 5).frame(width: 20, height: 20)
+            ColorRowSwatch(color: sample.previewColor)
         } else if result.target.kind == "calculator-history" {
             LauncherFunctionIcon(kind: .calculatorHistory)
         } else if result.target.kind == "quick-action" {

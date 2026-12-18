@@ -60,7 +60,7 @@ struct LauncherResultDetailView: View {
         } else if result.target.kind == "calculator-history" {
             calculatorHistoryPreviewStage
         } else if let entry = model.colorEntry(for: result) {
-            ColorHistorySwatch(sample: entry.color, radius: 12)
+            ColorPreviewCard(color: entry.color.previewColor, text: result.title)
                 .padding(.horizontal, GlassWindowLayout.contentInset)
         }
     }

@@ -1,7 +1,6 @@
 import Contracts
 import LocalStore
 import SwiftUI
-import Theme
 import ToolService
 
 /// The system clipboard is an output only. Never import arbitrary copied text here.
@@ -68,18 +67,5 @@ extension LauncherModel {
     func colorEntry(for result: SearchResult) -> ColorHistory.Entry? {
         guard result.target.kind == "color-history" else { return nil }
         return app.colorHistory.entries.first { $0.id == result.target.identifier }
-    }
-}
-
-struct ColorHistorySwatch: View {
-    let sample: ScreenColor
-    let radius: CGFloat
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let rgb = UInt32(sample.red) << 16 | UInt32(sample.green) << 8 | UInt32(sample.blue)
-        shape.fill(RGBA(hex: rgb, alpha: Double(sample.alpha) / 255).color)
-            .overlay(shape.strokeBorder(ThemeColor.kBorder, lineWidth: 1))
-            .accessibilityHidden(true)
     }
 }

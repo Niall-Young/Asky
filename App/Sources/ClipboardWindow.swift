@@ -20,32 +20,6 @@ extension ClipboardAccess.SearchScope {
     }
 }
 
-private struct ClipboardColorPreview: View {
-    let value: ClipboardColor
-
-    var body: some View {
-        let swatch = RoundedRectangle(cornerRadius: 8)
-        VStack(spacing: 0) {
-            swatch.fill(value.color)
-                .overlay { swatch.strokeBorder(.black.opacity(0.25), lineWidth: 0.5) }
-                .frame(maxHeight: 120)
-                .accessibilityHidden(true)
-            Text(value.text.trimmingCharacters(in: .whitespacesAndNewlines))
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.black)
-                .lineLimit(2)
-                .textSelection(.enabled)
-                .padding(.horizontal, 4)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: 40)
-        }
-        .frame(maxWidth: 180)
-        .padding(4)
-        .background(.white, in: RoundedRectangle(cornerRadius: 12))
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
 private final class ClipboardPanel: NSPanel {
     var dismiss: () -> Void = {}
     var onOpenSettings: () -> Void = {}
@@ -1342,10 +1316,7 @@ private struct ClipboardHistoryRow: View {
                         RoundedRectangle(cornerRadius: 6).fill(ThemeColor.kBackgroundNeutral)
                     }
                 } else if let value = ClipboardColor(item: item) {
-                    let swatch = RoundedRectangle(cornerRadius: 6)
-                    swatch.fill(value.color)
-                        .overlay { swatch.strokeBorder(ThemeColor.kBorderIntense, lineWidth: 0.5) }
-                        .frame(width: 22, height: 22)
+                    ColorRowSwatch(color: value.color)
                 } else if item.kind == .text {
                     Image(mingCute: "doc.on.clipboard", size: 18)
                         .foregroundStyle(ThemeColor.kIconSubtle)
@@ -1462,7 +1433,8 @@ struct ClipboardListDetail: View {
                         .clipShape(RoundedRectangle(cornerRadius: 16))
                         .padding(.horizontal, GlassWindowLayout.contentInset)
                 } else if let color {
-                    ClipboardColorPreview(value: color).padding(.horizontal, GlassWindowLayout.contentInset)
+                    ColorPreviewCard(color: color.color, text: color.text)
+                        .padding(.horizontal, GlassWindowLayout.contentInset)
                 } else if item.kind == .file, let icon = ClipboardAccess.fileIcon(for: item) {
                     VStack(spacing: 16) {
                         Image(nsImage: icon).resizable().scaledToFit()
