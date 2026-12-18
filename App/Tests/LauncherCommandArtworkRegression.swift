@@ -10,6 +10,9 @@ enum LauncherCommandArtworkRegression {
 
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
+        guard let mark = NSImage(named: "AskyLauncherMark") else { fatalError("Missing Asky launcher mark") }
+        let size = LauncherLayout.searchIconSize
+        precondition(mark.isTemplate && mark.size == NSSize(width: size, height: size))
         verifySettingsSidebar()
         let commands = AppModel.searchCommands.map { Kind.searchCommand($0.0) }
         let fallbacks = commands.filter { $0.assetName == nil }

@@ -169,7 +169,7 @@ brew install --cask niall-young/asky/asky
 | 屏幕取色 | `co` 后回车取色，`coh` 打开历史，或输入 `coh ff9317` 搜索。选中后回车复制，在「更多」中可按其他格式复制或删除记录 |
 | 浏览器搜索 | `bm` 加空格搜索书签，`st` 加空格搜索已打开的标签页 |
 | 切屏 | `prev`、`next` 后回车 |
-| 搜索栏 | 输入 `go `、`> ` 或 `ai ` 等内联指令后，左侧图标显示当前指令范围；进入文件夹浏览时，输入框占位符显示当前文件夹名称。 |
+| 搜索栏 | 左侧默认显示单色 Asky 标志。输入 `go `、`> ` 或 `ai ` 等内联指令后，标志切换为当前指令的图标。浏览文件夹时，输入框占位符显示当前文件夹名称。 |
 | 滚动位置 | 滚动启动器列表、预览、AI 聊天记录或设置窗口的任一栏时，右侧细条显示当前位置，停下后自动淡出。细条仅作提示，无法拖动。 |
 | 筛选类型 | 在剪贴板、文件搜索或文件夹中，点搜索栏右侧的「全部类型」或按 `⌘P` 打开菜单。输入类型名称或用 `↑` `↓` 选择，按 `Return` 确认，按 `Esc` 取消。切换类型会保留搜索词。 |
 | 返回启动器 | 在文件、应用、剪贴板历史、窗口搜索、标签页/书签及文件夹浏览等二级页面，点左侧箭头或按 `Esc` 逐级返回。按 `Esc` 会先收起「更多」菜单或类型筛选，在启动器首页按 `Esc` 隐藏面板。 |
@@ -420,7 +420,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Pick Screen Color | Type `co` and press Return to pick a color. Use `coh` to browse history or `coh ff9317` to search. Press Return to copy the selection or use More to copy in another format or delete the entry. |
 | Browser Search | `bm` then Space for bookmarks, `st` then Space for open tabs |
 | Switch displays | `prev` or `next`, then `Return` |
-| Search Bar | Type inline commands such as `go `, `> `, or `ai ` to show the active command icon on the left; while browsing a folder, the search placeholder shows the current folder name. |
+| Search Bar | The monochrome Asky logo appears on the left by default. Type an inline command such as `go `, `> `, or `ai ` to switch to the command’s icon. When you browse a folder, the search placeholder shows its name. |
 | Scroll Position | A thin line on the right shows your position as you scroll through a launcher list, a preview, an AI conversation, or either pane in Settings. It fades out when you stop and can’t be dragged. |
 | Filter by Type | In Clipboard History, File Search, or a folder, click **All Types** on the right of the search bar or press `⌘P`. Type a filter name or use `↑` `↓`, then press `Return` to apply or `Esc` to cancel. Switching filters keeps your search text. |
 | Return to Launcher | In secondary pages—including Files, Applications, Clipboard History, Window Search, Tabs/Bookmarks, and folder browsing—click the left arrow or press `Esc` to step back. `Esc` closes the More or type menu and clears active filters first; in Quick Search, `Esc` hides the panel. |

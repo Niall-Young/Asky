@@ -297,7 +297,9 @@ struct LauncherView: View {
             } else if model.timeZoneConversion != nil {
                 LauncherFunctionIcon(kind: .timeZone)
             } else {
-                Image(mingCute: "magnifyingglass", size: LauncherLayout.searchIconSize)
+                Image("AskyLauncherMark")
+                    .resizable()
+                    .frame(width: LauncherLayout.searchIconSize, height: LauncherLayout.searchIconSize)
                     .foregroundStyle(ThemeColor.kIconSubtle.color(for: colorScheme))
             }
         }
