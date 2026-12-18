@@ -344,15 +344,72 @@ private struct BackupInfoIcon: NSViewRepresentable {
     let title: String
     let detail: String
 
-    func makeNSView(context: Context) -> NSImageView {
-        NSImageView(image: MingCute.image("info.circle", size: 15, canvas: 28))
+    func makeNSView(context: Context) -> BackupInfoImageView {
+        BackupInfoImageView(image: MingCute.image("info.circle", size: 15, canvas: 28))
     }
 
-    func updateNSView(_ view: NSImageView, context: Context) {
+    func updateNSView(_ view: BackupInfoImageView, context: Context) {
         view.contentTintColor = ThemeColor.kIconSubtle.nsColor(for: context.environment.colorScheme)
-        view.toolTip = detail
+        view.toolTipText = detail
         view.setAccessibilityLabel(title)
         view.setAccessibilityHelp(detail)
+    }
+}
+
+/// AppKit registers a tool tip rect once, when the text is assigned, from the position the view has
+/// at that moment. SwiftUI places this icon after `updateNSView` and the enclosing clip view keeps
+/// scrolling it, so re-register whenever the geometry, the hierarchy or the scroll offset changes.
+private final class BackupInfoImageView: NSImageView {
+    var toolTipText: String = "" {
+        didSet {
+            guard toolTipText != oldValue else { return }
+            refreshToolTip()
+        }
+    }
+
+    private var clipBoundsObserver: NSObjectProtocol?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        observeEnclosingClipView()
+        refreshToolTip()
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        observeEnclosingClipView()
+    }
+
+    override func setFrameOrigin(_ newOrigin: NSPoint) {
+        super.setFrameOrigin(newOrigin)
+        refreshToolTip()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        refreshToolTip()
+    }
+
+    /// Scrolling moves the icon inside the window without touching its frame, so follow the clip view.
+    private func observeEnclosingClipView() {
+        if let clipBoundsObserver {
+            NotificationCenter.default.removeObserver(clipBoundsObserver)
+            self.clipBoundsObserver = nil
+        }
+        guard window != nil, let clip = enclosingScrollView?.contentView else { return }
+        clip.postsBoundsChangedNotifications = true
+        clipBoundsObserver = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification, object: clip, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshToolTip() }
+        }
+    }
+
+    private func refreshToolTip() {
+        guard window != nil, !toolTipText.isEmpty, !bounds.isEmpty else { return }
+        // Re-assigning forces AppKit to register a fresh rect at the current position.
+        toolTip = nil
+        toolTip = toolTipText
     }
 }
 
