@@ -40,7 +40,7 @@ Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；
 | 插件 | API | 说明 | 仓库 |
 | --- | --- | --- | --- |
 | **屏幕取色** | v3 | 用 `co` 取色并复制色值，用 `coh` 搜索取色历史 | [Niall-Young/asky-plugin-color-picker](https://github.com/Niall-Young/asky-plugin-color-picker) |
-| **Browser Search** | v3 | 搜索浏览器书签（`bm`）和已打开的标签页（`st`） | [Niall-Young/asky-plugin-chrome](https://github.com/Niall-Young/asky-plugin-chrome) |
+| **浏览器搜索** | v3 | 搜索浏览器书签（`bm`）和已打开的标签页（`st`） | [Niall-Young/asky-plugin-chrome](https://github.com/Niall-Young/asky-plugin-chrome) |
 
 > 要让 AI 使用本机命令行工具，可在 **设置 › AI 能力** 中授权对应命令（如 `lark-cli`、`orca`），并按需添加本机技能目录。
 
@@ -52,7 +52,7 @@ Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；
 
 套用窗口管理预设时，Asky 会跳过冲突项并显示数量。例如，Spectacle 的「居中」和默认的「复制文件路径」都使用 `⌥⌘C`。保留默认设置时，套用预设会跳过「居中」。如果想用这个组合键居中窗口，可以先在「设置 › 快捷键」修改「复制文件路径」，再套用预设。
 
-### 屏幕取色与 Browser Search
+### 屏幕取色与浏览器搜索
 
 从内置版本升级后，请在「设置 › 插件」中安装并启用所需插件。原有关键词、快捷键和单条命令开关将继续生效。屏幕取色支持 `asky://color-picker`，取消时保留原剪贴板内容。
 
@@ -60,20 +60,20 @@ Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；
 
 输入 `coh` 后按回车，或直接输入 `coh ff9317`。历史只保存通过 Asky 取到的最近 200 种颜色，重复取色会更新排序。可用任一支持的格式搜索。选中颜色后按回车复制，或在「更多」中选择其他格式、删除记录。清空取色历史不会删除剪贴板记录。
 
-#### Browser Search
+#### 浏览器搜索
 
-启用插件和「数据来源 › Chrome 标签与书签」后，在「设置 › 功能 › Browser Search」选择浏览器。默认只选中 Chrome。主搜索匹配普通窗口中的标签页，`st` 加空格可单独搜索标签页，`bm` 加空格可搜索书签。结果显示来源浏览器，回车在原浏览器打开书签或切换标签页。
+启用插件和「数据来源 › Chrome 标签与书签」后，在「设置 › 功能 › 浏览器搜索」选择浏览器。默认只选中 Chrome。主搜索匹配普通窗口中的标签页，`st` 加空格可单独搜索标签页，`bm` 加空格可搜索书签。结果显示来源浏览器，回车在原浏览器打开书签或切换标签页。
 
-点击每个浏览器旁的「授权书签」选择对应目录。授权与浏览器选择仅保存在本机。书签和标签页可分别使用。
+打开浏览器所在行的开关，在「书签搜索」列点「允许读取书签…」选择对应目录。已授权后，可点「更改文件夹…」重新选择。授权与浏览器选择仅保存在本机。书签和标签页可分别使用。
 
 | 浏览器 | 书签目录 | 标签页 |
 | --- | --- | --- |
 | Chrome | `~/Library/Application Support/Google/Chrome` | 首次使用时允许 macOS 自动化 |
-| Safari | `~/Library/Safari` 中的 `Bookmarks.plist` | 点「标签页扩展」，在 Safari 中启用 Asky Browser Search |
-| Dia | `~/Library/Application Support/Dia/User Data` | 点「标签页扩展」注册本机通信程序。在 Dia 的扩展管理页打开开发者模式，选择加载已解压的扩展，选取访达中显示的 `DiaExtension` 文件夹 |
+| Safari | `~/Library/Safari` 中的 `Bookmarks.plist` | 点「打开扩展设置…」，在 Safari 中启用 Asky Browser Search |
+| Dia | `~/Library/Application Support/Dia/User Data` | 点「显示扩展文件夹…」注册本机通信程序。在 Dia 的扩展管理页打开开发者模式，选择加载已解压的扩展，选取访达中显示的 `DiaExtension` 文件夹 |
 | ego(lite) | `~/Library/Application Support/Citro Labs/ego lite` | 首次使用时允许 macOS 自动化 |
 
-Safari 和 Dia 扩展仅返回普通网页标签页，排除隐私窗口。扩展通过本机通信响应查询和切换请求。移动 Asky 后请在 Dia 一行重新点击「标签页扩展」以更新程序路径。AI 和 MCP 的浏览器工具仍限 Chrome。
+Safari 和 Dia 扩展仅返回普通网页标签页，排除隐私窗口。扩展通过本机通信响应查询和切换请求。移动 Asky 后请在 Dia 一行重新点击「显示扩展文件夹…」以更新程序路径。AI 和 MCP 的浏览器工具仍限 Chrome。
 
 停用插件或关闭数据来源后，Asky 停止浏览器搜索与链接补全，隐藏相关 AI 标签，并停止向 AI 和 MCP 提供 Chrome 工具。直接输入网址、`link` 和 Quicklinks 仍可使用。
 
@@ -387,7 +387,7 @@ python3 App/Tests/run-settings-regression.py --plugin-tabs --system-plugins-live
 python3 App/Tests/run-settings-regression.py --plugin-tabs --offscreen --command-plugins --live
 ```
 
-第二条命令通过离屏插件页安装屏幕取色和 Browser Search。去掉 `--live` 可用本地测试包运行。
+第二条命令通过离屏插件页安装屏幕取色和浏览器搜索。去掉 `--live` 可用本地测试包运行。
 
 旧版文本片段、窗口管理和系统动作的插件 ID 已保留。宿主拒绝安装这些包，SDK 不再支持文本片段专用绑定。
 

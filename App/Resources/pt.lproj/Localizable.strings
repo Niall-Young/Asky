@@ -1247,6 +1247,7 @@
 "复制为 %@" = "Copiar como %@";
 "清空取色历史？" = "Limpar o histórico de cores?";
 "无法更新取色历史" = "Não foi possível atualizar o histórico de cores";
+"浏览器搜索" = "Busca no navegador";
 "搜索浏览器书签和已打开的标签页" = "Pesquisar favoritos e abas abertas do navegador";
 "读取剪贴板" = "Permitir que este plugin leia a área de transferência?";
 "读取选中文本" = "Permitir que este plugin leia o texto selecionado?";

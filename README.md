@@ -37,14 +37,14 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
 - **快速搜索与 Quicklinks**：统一检索应用、本地文件、macOS 系统设置面板、应用窗口与前台菜单栏命令；支持中文拼音匹配、分类过滤、文件夹浏览、网页搜索、终端命令，以及带 `{query}` / `{clipboard}` / 时间占位符的自定义 Quicklinks。
   - 打开文件搜索即可看到最近使用的项目。如果没有使用记录，则显示最近修改的项目。搜索文件和浏览文件夹时，右侧会预览所选项目并显示文件信息。
   - 本地文件索引默认遵循仓库中的 `.gitignore`、`.ignore` 与 `.git/info/exclude`（可按需关闭），并可在「设置 › 文件搜索 › 忽略规则」中添加目录名、完整路径或 `*.tmp`、`**/[Cc]ache/**` 等通配符规则。
-  - 应用、书签、标签页、快速链接和快捷指令使用全宽列表。应用按最近启动优先排列，启用 Browser Search 插件和对应数据来源后，书签按添加时间倒序排列，标签页显示当前打开的网页。
+  - 应用、书签、标签页、快速链接和快捷指令使用全宽列表。应用按最近启动优先排列，启用浏览器搜索插件和对应数据来源后，书签按添加时间倒序排列，标签页显示当前打开的网页。
 - **剪贴板历史与快速预览**：记录纯文本、图片与文件，支持本地图片 OCR 检索、按内容类型筛选、自动粘贴与拖拽。色值在列表中显示为色块，选中后可在右侧色卡查看原始写法。识别到目标应用时，粘贴按钮会显示它的图标和名称。选中图片、视频、PDF、DOCX、RTF、Markdown 或源码文件后按 `⌃Space` 即可快速预览。
 - **计算、换算与取色** 在同一输入框内完成数学计算、单位、汇率和时区换算，启用「屏幕取色」插件后还可以拾取颜色并搜索取色历史。在「设置 › 屏幕取色」中选择显示和复制格式，默认使用 HEX，也可选 RGB、RGBA、HSL 或 HSLA。
   - 复制数学计算、单位换算或汇率换算的结果或完整算式后，Asky 会将记录保存在本机。输入 `calc` 后按空格，可按算式、数值、单位或币种搜索。清空搜索词即可查看全部记录，右侧会显示选中记录的结果和详情。输入 `math`、`unit` 或 `fx` 后按空格，可分别查看对应的历史。
   - 在「设置 › 计算与换算」中可一键清空历史，或将保留时间设为 1 天、7 天、30 天、90 天。默认不限时间，始终最多保留 200 条。此设置独立于剪贴板和 AI 对话历史。
   - 在启动器主搜索栏输入 `12+1`，卡片左侧显示算式，右侧显示结果 `13`。计算和换算都默认选中结果卡片。按回车复制结果，按 ↓ 可选择下方的「询问 AI」或网页搜索指令。
   - 输入 `1美元` 或 `UTC 8`，只显示一个默认换算目标。用 `1美元 in 日元` 或 `UTC 8 in Tokyo` 指定其他目标。
-- **Swift 原生 AI 助手**：支持本机 AI 命令行工具、兼容 OpenAI 的模型服务、免 Key 联网检索与本地 Markdown 记忆。可将截图、PDF 等文件拖入或粘贴到对话输入框作为附件，扫描件支持 OCR。支持网页链接预览卡、AI 生成文件卡片、原生交互表单，以及日历、提醒事项、备忘录、通讯录、地图、短信草稿等系统能力集成；同时与文本片段、Browser Search 插件提供的书签、标签页与打开网页功能、快速链接、窗口管理与场景、系统动作、Asky 设置与计算换算及可选开启的剪贴板历史双向联动（可在「设置 › 数据来源」按需开关），支持在输入框用 `@` 关联能力标签并返回一键复制或打开网页的结果卡片。
+- **Swift 原生 AI 助手**：支持本机 AI 命令行工具、兼容 OpenAI 的模型服务、免 Key 联网检索与本地 Markdown 记忆。可将截图、PDF 等文件拖入或粘贴到对话输入框作为附件，扫描件支持 OCR。支持网页链接预览卡、AI 生成文件卡片、原生交互表单，以及日历、提醒事项、备忘录、通讯录、地图、短信草稿等系统能力集成；同时与文本片段、浏览器搜索插件提供的书签、标签页与打开网页功能、快速链接、窗口管理与场景、系统动作、Asky 设置与计算换算及可选开启的剪贴板历史双向联动（可在「设置 › 数据来源」按需开关），支持在输入框用 `@` 关联能力标签并返回一键复制或打开网页的结果卡片。
   - **回复通知** 默认关闭。在「设置 › 智能体」打开「AI 回复完成时通知我」并允许 macOS 通知。切到其他窗口后，回复完成时只显示「AI 已完成回复」。点击通知可回到对应回复。
 - **Asky 的伙伴** 点击 AI 聊天窗口顶部的头像，选中伙伴后点击「确认选择」即可切换。头像在浅色模式下用白底，深色模式下与聊天窗口同色。生成回复时，头像右上角会亮起小灯泡。
   - **快速切换** 在「设置 › 智能体 › 个性化」中点击「配置」左边的头像，选中伙伴后点击「确定」。每行显示四个头像，超过三行可上下滚动。
@@ -78,11 +78,15 @@ Asky 主应用内置轻量插件宿主，可在 **设置 › 插件** 按需安�
 | 插件 | 说明 | 仓库 |
 | --- | --- | --- |
 | **屏幕取色** | 按所选格式复制色值，在本机保留最近 200 种取色记录 | [asky-plugin-color-picker](https://github.com/Niall-Young/asky-plugin-color-picker) |
-| **Browser Search** | 搜索 Chrome、Safari、Dia 和 ego(lite) 的普通标签页与书签 | [asky-plugin-chrome](https://github.com/Niall-Young/asky-plugin-chrome) |
+| **浏览器搜索** | 搜索 Chrome、Safari、Dia 和 ego(lite) 的普通标签页与书签 | [asky-plugin-chrome](https://github.com/Niall-Young/asky-plugin-chrome) |
 
-从内置版本升级后，请在「设置 › 插件」按需安装并手动启用「屏幕取色」和「Browser Search」。原有关键词、快捷键和命令开关会保留。
+从内置版本升级后，请在「设置 › 插件」按需安装并手动启用「屏幕取色」和「浏览器搜索」。原有关键词、快捷键和命令开关会保留。
 
-在「设置 › 数据来源」开启「Chrome 标签与书签」，然后在「设置 › 功能 › Browser Search」选择浏览器。默认只选中 Chrome。每个浏览器单独授权书签文件夹。Chrome 和 ego(lite) 的标签页使用 macOS 自动化，Safari 和 Dia 需要[设置标签页扩展](docs/plugins.md#browser-search)。AI 和 MCP 的浏览器工具仍只访问 Chrome。停用插件或关闭数据来源后，普通链接和 Quicklinks 仍可打开。
+在「设置 › 数据来源」开启「Chrome 标签与书签」，然后在「设置 › 功能 › 浏览器搜索」选择浏览器。默认只选中 Chrome。
+
+在「书签搜索」列点「允许读取书签…」，为每个浏览器选择书签文件夹。Chrome 和 ego(lite) 的标签页使用 macOS 自动化，Safari 点「打开扩展设置…」，启用 Asky Browser Search。Dia 点「显示扩展文件夹…」，在扩展管理页开启开发者模式，加载访达中显示的 `DiaExtension` 文件夹。详见[浏览器搜索设置](docs/plugins.md#浏览器搜索)。
+
+AI 和 MCP 的浏览器工具仍只访问 Chrome。停用插件或关闭数据来源后，普通链接和 Quicklinks 仍可打开。
 
 #### AI 能力：技能与命令行工具
 
@@ -149,7 +153,7 @@ brew install --cask niall-young/asky/asky
 | 剪贴板历史 | `⌃⇧C` 或输入 `cb` 后按空格（与快速搜索、窗口搜索、应用菜单搜索共用同一启动器面板原地切换）；`Return` 粘贴，`⌥Return` 粘贴并保持开启，`⌘Return` 仅复制 |
 | 文本片段 | 输入「片段」或 `snippet` 查看搜索、询问文本片段（`@snippets`）、新建与管理指令。`sn` 后按空格搜索，`snc` 回车新建，`snm` 回车管理。片段列表中用 `⌘N` 新建、`⌘E` 编辑、`⌘↵` 保存、`⌘K` 查看更多操作 |
 | AI 对话 | `⌃⇧A` 打开对话；在启动器主搜索输入功能名（如 `snippet`、`书签`、`设置`）、输入 `@` 浏览全部 AI 扩展，或直接输入 `@snippets 问题` 即可携带 `@标签` 进入对话；在文本片段（含搜索与新建/编辑）、书签、剪贴板、快速链接、窗口管理、系统动作与计算换算等二级页面按 `⇧⌘↵`（或 `⌘K` 选择「询问 AI」）可自动携带对应 `@标签` 与当前条目上下文跳入对话 |
-| 聊天输入框 | 点 `+` 可上传文件。点「选择功能」可在光标处插入 `@`，也可以直接输入 `@`。启用 Browser Search 插件和对应数据来源后，「Chrome 标签页」和「书签」可以分别选择，也可以同时添加。选中功能后，`@` 和搜索词会变成行内标签。发送前，悬停后点 `×` 可移除标签。发送后，标签保留在正文原位 |
+| 聊天输入框 | 点 `+` 可上传文件。点「选择功能」可在光标处插入 `@`，也可以直接输入 `@`。启用浏览器搜索插件和对应数据来源后，「Chrome 标签页」和「书签」可以分别选择，也可以同时添加。选中功能后，`@` 和搜索词会变成行内标签。发送前，悬停后点 `×` 可移除标签。发送后，标签保留在正文原位 |
 | 快速操作 | 跨应用需要辅助功能权限。选中文字后按操作全局快捷键，或在启动器中搜索操作名称与别名（微信等在打开启动器时会清除选区的应用请直接用全局快捷键）。Asky 仅在执行时读取选区，预览气泡会保留原应用输入框焦点；若应用无法直接提供或写回选区，会暂存剪贴板并借助复制/粘贴完成读取与核对置入，随后恢复剪贴板。macOS 26 及以上可用已安装的 Apple 翻译语言包在本机翻译，其余 AI 操作将选区和提示词发送给指定模型 |
 | 编辑快速操作 | 在「设置 › 智能 › 快速操作」中添加或编辑操作，启动器会打开编辑器。按 `⌘↵` 保存，按 `Esc` 取消 |
 | 快速操作预览 | `Return` 置入，`⌘C` 复制，`⌘R` 重试，`⌘D` 切换语法修正和改写的改动对比。这四项可在「设置 › 快捷键 › 应用内快捷键」修改。用 `Tab` 或左右键选择按钮，空格或回车执行，上下键滚动，`Esc` 取消或关闭 |
@@ -166,7 +170,7 @@ brew install --cask niall-young/asky/asky
 | 网页搜索 / 终端命令 | `go 关键词`、`gh 关键词` / `> pwd` |
 | 计算 / 单位换算 / 汇率 / 历史 | `math 12+1`、`unit 2 km to m`、`fx 10 USD`、`calc`。在「设置 › 计算与换算」中，每行可修改指令、绑定全局快捷键（默认留空）。 |
 | 屏幕取色插件 | `co` 后回车取色，`coh` 打开历史，或输入 `coh ff9317` 搜索。选中后回车复制，在「更多」中可按其他格式复制或删除记录 |
-| Browser Search 插件 | `bm` 加空格搜索书签，`st` 加空格搜索已打开的标签页 |
+| 浏览器搜索插件 | `bm` 加空格搜索书签，`st` 加空格搜索已打开的标签页 |
 | 切屏 | `prev`、`next` 后回车 |
 | 搜索栏 | 输入 `go `、`> ` 或 `ai ` 等内联指令后，左侧图标显示当前指令范围；进入文件夹浏览时，输入框占位符显示当前文件夹名称。 |
 | 滚动位置 | 滚动启动器列表、预览、AI 聊天记录或设置窗口的任一栏时，右侧细条显示当前位置，停下后自动淡出。细条仅作提示，无法拖动。 |
@@ -326,7 +330,11 @@ Use the switch at the top right of each installed plugin’s card to turn it on 
 
 If you used the built-in versions, install and enable **Pick Screen Color** or **Browser Search** in **Settings › Plugins** after upgrading. Asky keeps your keywords, shortcuts and individual command switches.
 
-Enable **Settings › Data Sources › Chrome tabs and bookmarks**, then choose browsers in **Settings › Features › Browser Search**. Only Chrome is selected by default. Grant bookmark folder access separately for each browser. Chrome and ego(lite) use macOS Automation for tabs. For Safari, select **Tab Extension** and enable **Asky Browser Search**. For Dia, select **Tab Extension**, enable developer mode in Dia’s extensions page and load the revealed **DiaExtension** folder as an unpacked extension. AI and MCP browser tools still access Chrome only. Regular links and Quicklinks still work when the plugin or data source is off.
+Enable **Settings › Data Sources › Chrome tabs and bookmarks**, then choose browsers in **Settings › Features › Browser Search**. Only Chrome is selected by default.
+
+Under **Bookmark Search**, select **Allow Bookmarks…** and choose each browser’s bookmark folder. Chrome and ego(lite) use macOS Automation for tabs. For Safari, select **Extension Settings…** and enable **Asky Browser Search**. For Dia, select **Show Folder in Finder…**, enable developer mode in Dia’s extensions page and load the revealed **DiaExtension** folder as an unpacked extension. See [Browser Search settings](docs/plugins.md#浏览器搜索).
+
+AI and MCP browser tools still access Chrome only. Regular links and Quicklinks still work when the plugin or data source is off.
 
 #### AI Capabilities: Skills and Command-Line Tools
 

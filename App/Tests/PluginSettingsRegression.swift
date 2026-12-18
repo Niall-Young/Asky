@@ -283,7 +283,11 @@ private enum PluginSettingsRegression {
             if plugin == .chrome {
                 try require(app.browserSearch.enabled == [.chrome], "Default sources")
                 app.browserSearch.enabled = Set(SearchBrowser.allCases)
-                try require(SettingsSearchIndex.search("egolite", app: app).contains { $0.title == "Browser Search" }, "Browser lookup")
+                let title = L10n.text("浏览器搜索")
+                try require(SettingsTab.chrome.title == title && plugin.module.title == title, "Localized browser settings title")
+                for query in ["egolite", "Browser Search", title] {
+                    try require(SettingsSearchIndex.search(query, app: app).contains { $0.title == title }, "Browser lookup: \(query)")
+                }
             }
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                 app.preferences.appearance = appearance == .aqua ? "light" : "dark"

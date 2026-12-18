@@ -1247,6 +1247,7 @@
 "复制为 %@" = "Copiar como %@";
 "清空取色历史？" = "¿Borrar el historial de colores?";
 "无法更新取色历史" = "No se pudo actualizar el historial de colores";
+"浏览器搜索" = "Búsqueda en navegadores";
 "搜索浏览器书签和已打开的标签页" = "Buscar marcadores y pestañas abiertas del navegador";
 "读取剪贴板" = "¿Permitir que este complemento lea el portapapeles?";
 "读取选中文本" = "¿Permitir que este complemento lea el texto seleccionado?";
