@@ -338,17 +338,19 @@ COLOR_RAW_ALLOWLIST_FILES = {
 # Minimal symbol/block-scoped exemptions for visual-domain palettes embedded inside larger files.
 COLOR_RAW_ALLOWLIST_BLOCKS: dict[str, tuple[re.Pattern[str], ...]] = {
     'ChatMarkdownView.swift': (re.compile(r'\bprivate\s+enum\s+ChatSyntaxPalette\b'),),
-    'AgentSettingsView.swift': (re.compile(r'\bvar\s+fallbackBaseColors\s*:\s*\[Color\]'),),
+    'AgentIdentityCards.swift': (re.compile(r'\bvar\s+fallbackBaseColors\s*:\s*\[Color\]'),),
     'ContentPreviewWindow.swift': (re.compile(r'\bprivate\s+static\s+func\s+dynamic\s*\(\s*_\s+light\s*:\s*UInt32'),),
 }
 
 SETTINGS_PALETTE_ALLOWED_FILES = {
-    'AgentSettingsView.swift',
+    'AgentMarkdownEditors.swift',
     'SettingsChoiceMenu.swift',
     'SettingsDialog.swift',
     'SettingsMoreMenu.swift',
     'SettingsSearchField.swift',
-    'SettingsStyle.swift',
+    'SettingsForm.swift',
+    'SettingsInputFields.swift',
+    'SettingsControls.swift',
 }
 
 

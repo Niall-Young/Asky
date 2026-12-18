@@ -144,18 +144,8 @@ struct WindowManagementSettingsView: View {
         }
         .task {
             if let current = matchingPreset { chosenPreset = current.rawValue }
-            await refreshAccessibility()
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await refreshAccessibility() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-            Task { await refreshAccessibility() }
-        }
-    }
-
-    private func refreshAccessibility() async {
-        accessibilityState = await SystemPermissions.state(.accessibility)
+        .modifier(AccessibilityPermissionObserver(state: $accessibilityState))
     }
 
     private func applyPreset(_ preset: WindowShortcutPreset) async {

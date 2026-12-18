@@ -124,25 +124,13 @@ struct SystemActionsSettingsView: View {
             .lazyCommandSections(router: app.settingsRouter)
         }
         .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
-        .task {
-            await refreshAccessibility()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await refreshAccessibility() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-            Task { await refreshAccessibility() }
-        }
+        .modifier(AccessibilityPermissionObserver(state: $accessibilityState))
         .settingsDialog(isPresented: configuringAction != nil) {
             if let action = configuringAction {
                 SystemActionConfigDialog(app: app, action: action) { configuringAction = nil }
                     .id(action.id)
             }
         }
-    }
-
-    private func refreshAccessibility() async {
-        accessibilityState = await SystemPermissions.state(.accessibility)
     }
 }
 

@@ -1,0 +1,233 @@
+import AppKit
+import SwiftUI
+import Theme
+
+struct SettingsLabelStyle: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 24) {
+            configuration.label
+            Spacer(minLength: 24)
+            configuration.content
+        }
+    }
+}
+
+extension VerticalAlignment {
+    /// Centers trailing controls on a labeled input's field rather than on the label + field stack.
+    private enum SettingsInput: AlignmentID {
+        static func defaultValue(in d: ViewDimensions) -> CGFloat { d[VerticalAlignment.center] }
+    }
+    static let settingsInput = VerticalAlignment(SettingsInput.self)
+}
+
+/// Single-line fields scroll to keep the caret visible when text overflows.
+private let SettingsInputWidth: CGFloat = 260
+
+struct SettingsTextField: View {
+    let title: String
+    @Binding var text: String
+    var prompt: Text? = nil
+    init(_ title: String, text: Binding<String>, prompt: Text? = nil) {
+        self.title = title; _text = text; self.prompt = prompt
+    }
+    var body: some View {
+        HStack(spacing: 24) {
+            Text(title)
+            Spacer(minLength: 24)
+            SettingsInputField(title, text: $text, prompt: prompt)
+                .frame(width: SettingsInputWidth)
+        }
+    }
+}
+
+/// The actual Settings input, reusable without its labeled-row layout or fixed column width.
+struct SettingsInputField: View {
+    let title: String
+    @Binding var text: String
+    var prompt: Text?
+    @Environment(\.colorScheme) private var scheme
+    @FocusState private var focused: Bool
+
+    init(_ title: String, text: Binding<String>, prompt: Text? = nil) {
+        self.title = title; _text = text; self.prompt = prompt
+    }
+    var body: some View {
+        TextField(title, text: $text,
+                  prompt: prompt ?? Text(title).foregroundStyle(ThemeColor.kTextSubtlest)).labelsHidden()
+            .textFieldStyle(.plain).focused($focused)
+            .settingsInputSurface(scheme: scheme, focused: focused)
+            .accessibilityLabel(title)
+    }
+}
+
+struct SettingsSecureField: View {
+    let title: String
+    @Binding var text: String
+    @Environment(\.colorScheme) private var scheme
+    @FocusState private var focused: Bool
+    var prompt: Text? = nil
+    init(_ title: String, text: Binding<String>, prompt: Text? = nil) {
+        self.title = title; _text = text; self.prompt = prompt
+    }
+    var body: some View {
+        HStack(spacing: 24) {
+            Text(title)
+            Spacer(minLength: 24)
+            SecureField(title, text: $text, prompt: prompt).labelsHidden()
+                .textFieldStyle(.plain).focused($focused)
+                .settingsInputSurface(scheme: scheme, focused: focused)
+                .frame(width: SettingsInputWidth)
+        }
+    }
+}
+
+extension View {
+    func settingsInputSurface(scheme: ColorScheme, focused: Bool, horizontalPadding: CGFloat = 12) -> some View {
+        modifier(SettingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: horizontalPadding))
+    }
+
+    /// Solid or translucent field fill with a focus ring, shared by fields of any height.
+    func settingsInputChrome(scheme: ColorScheme, focused: Bool, error: Bool = false,
+                             cornerRadius: CGFloat = 10, borderWidth: CGFloat = 1) -> some View {
+        modifier(SettingsInputChrome(scheme: scheme, focused: focused, error: error,
+                                     cornerRadius: cornerRadius, borderWidth: borderWidth))
+    }
+}
+
+private struct SettingsInputSurface: ViewModifier {
+    let scheme: ColorScheme
+    let focused: Bool
+    let horizontalPadding: CGFloat
+    @Environment(\.settingsInputHeight) private var height
+    @Environment(\.settingsInputCornerRadius) private var cornerRadius
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var borderWidth: CGFloat {
+        // Capsule Settings fields use a 1px hairline border so their 28pt bright interior
+        // matches NSSegmentedControl (.large) while their 29pt outer edge matches NSButton (.glass, .large).
+        let isCapsule = cornerRadius >= height / 2 - 0.5
+        guard isCapsule, contrast != .increased else { return 1 }
+        return max(0.5, 1 / displayScale)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, horizontalPadding)
+            .frame(height: height)
+            .settingsInputChrome(scheme: scheme, focused: focused, cornerRadius: cornerRadius,
+                                 borderWidth: borderWidth)
+            .alignmentGuide(.settingsInput) { $0[VerticalAlignment.center] }
+    }
+}
+
+enum SettingsInputStyle {
+    case glass
+    case solid
+    case borderlessSolid
+}
+
+private struct SettingsInputStyleKey: EnvironmentKey {
+    static let defaultValue: SettingsInputStyle = .solid
+}
+
+private struct SettingsInputFillKey: EnvironmentKey {
+    static let defaultValue: Color? = nil
+}
+
+private struct SettingsInputHeightKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 32
+}
+
+private struct SettingsInputCornerRadiusKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 10
+}
+
+extension EnvironmentValues {
+    var settingsInputStyle: SettingsInputStyle {
+        get { self[SettingsInputStyleKey.self] }
+        set { self[SettingsInputStyleKey.self] = newValue }
+    }
+    var settingsInputFill: Color? {
+        get { self[SettingsInputFillKey.self] }
+        set { self[SettingsInputFillKey.self] = newValue }
+    }
+    var settingsInputHeight: CGFloat {
+        get { self[SettingsInputHeightKey.self] }
+        set { self[SettingsInputHeightKey.self] = newValue }
+    }
+    var settingsInputCornerRadius: CGFloat {
+        get { self[SettingsInputCornerRadiusKey.self] }
+        set { self[SettingsInputCornerRadiusKey.self] = newValue }
+    }
+}
+
+private struct SettingsInputChrome: ViewModifier {
+    let scheme: ColorScheme
+    let focused: Bool
+    let error: Bool
+    let cornerRadius: CGFloat
+    let borderWidth: CGFloat
+    @Environment(\.settingsInputStyle) private var style
+    @Environment(\.settingsInputFill) private var fill
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let activeBorder = error
+            ? ThemeColor.kTextNegative.color(for: scheme)
+            : SettingsPalette.focusBorder(scheme, contrast: contrast)
+        switch style {
+        case .glass:
+            content
+                .nativeGlassBackground(in: shape)
+                .overlay {
+                    if focused || error {
+                        shape.strokeBorder(activeBorder, lineWidth: 1)
+                            .allowsHitTesting(false)
+                    }
+                }
+        case .solid:
+            let border = SolidWindowPalette.inputBorder(scheme, contrast: contrast)
+            content.background(fill ?? SolidWindowPalette.settingsInputBackground(scheme), in: shape)
+                .overlay {
+                    shape.strokeBorder(focused || error ? activeBorder : border,
+                                       lineWidth: focused || error ? 1 : borderWidth)
+                        .allowsHitTesting(false)
+                }
+        case .borderlessSolid:
+            content.background(fill ?? SolidWindowPalette.settingsInputBackground(scheme), in: shape)
+                .overlay {
+                    shape.strokeBorder(activeBorder, lineWidth: 1)
+                        .opacity(focused || error ? 1 : 0)
+                        .allowsHitTesting(false)
+                }
+        }
+    }
+}
+
+/// Shared card surface for settings sections and dialogs on top of solid or glass backdrops.
+private struct SettingsCardSurface: ViewModifier {
+    var cornerRadius: CGFloat
+    var style: RoundedCornerStyle
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: style)
+        content
+            .background(SolidWindowPalette.cardBackground(scheme), in: shape)
+            .overlay {
+                if contrast == .increased {
+                    shape.strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+}
+
+extension View {
+    func settingsCardSurface(cornerRadius: CGFloat = SettingsMetrics.cardCornerRadius, style: RoundedCornerStyle = .continuous) -> some View {
+        modifier(SettingsCardSurface(cornerRadius: cornerRadius, style: style))
+    }
+}
