@@ -2339,7 +2339,36 @@ enum SettingsRegression {
         let figma = "/Applications/Figma.app"
         let path = FileManager.default.fileExists(atPath: figma) ? figma : "/System/Applications/Calculator.app"
         app.preferences.aliases = [LauncherAlias(alias: "fig", kind: "app", target: path)]
+        app.preferences.setApplicationHotKey(.init(code: 3, modifiers: 4608, label: "⌃⇧ F"), forPath: path)
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+
+        // A description is a tooltip, so binding a shortcut only adds More to configurable actions.
+        struct ActionRows: View {
+            let app: AppModel
+            @FocusState private var focus: SystemActionID?
+            var body: some View {
+                VStack {
+                    ForEach([SystemActionID.darkMode, .volumeUp], id: \.self) { id in
+                        SystemActionSettingsRow(app: app, action: SystemActionCatalog.action(for: id),
+                                                featureEnabled: true, aliasFocus: $focus, onConfigure: {})
+                    }
+                }
+            }
+        }
+        app.preferences.systemActionHotKeys = [
+            SystemActionID.darkMode.rawValue: .init(code: 2, modifiers: 4608, label: "⌃⇧ D"),
+            SystemActionID.volumeUp.rawValue: .init(code: 9, modifiers: 4608, label: "⌃⇧ V")
+        ]
+        let rows = NSHostingView(rootView: ActionRows(app: app).frame(width: 580, height: 120))
+        let panel = NSWindow(contentRect: NSRect(origin: .zero, size: rows.fittingSize), styleMask: .borderless,
+                             backing: .buffered, defer: false)
+        panel.contentView = rows
+        try await Task.sleep(for: .milliseconds(120))
+        rows.layoutSubtreeIfNeeded()
+        precondition(!panel.isVisible && !NSApp.isActive)
+        let actionMenus = descendants(rows).compactMap { $0 as? SettingsMoreMenuAnchorView }
+        precondition(actionMenus.map(\.itemTitles) == [[L10n.text("动作设置…", table: .systemActions),
+                                                       L10n.text("清除快捷键", table: .windowManagement)]])
 
         let inset = SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding
         // A non-overlay scrollbar must not move the right edge of rows on longer pages.
@@ -2384,11 +2413,11 @@ enum SettingsRegression {
                 host.cacheDisplay(in: host.bounds, to: bitmap)
                 try bitmap.representation(using: .png, properties: [:])!.write(
                     to: URL(filePath: "build/settings-insets-\(scheme)-\(Int(width)).png"))
-                guard let anchor = descendants(host).compactMap({ $0 as? SettingsMoreMenuAnchorView }).first(where: {
-                    $0.itemTitles.contains(L10n.text("编辑"))
-                }) else {
-                    fatalError("Missing app alias action")
+                let menus = descendants(host).compactMap { $0 as? SettingsMoreMenuAnchorView }
+                guard let anchor = menus.first(where: { $0.itemTitles.contains(L10n.text("清除别名", table: .commands)) }) else {
+                    fatalError("Missing application clear actions")
                 }
+                precondition(anchor.itemTitles == [L10n.text("清除别名", table: .commands), L10n.text("清除快捷键")])
                 let rect = anchor.convert(anchor.bounds, to: host)
                 precondition(rect.size == NSSize(width: 28, height: 28))
                 let recorders = descendants(host).compactMap { $0 as? HotKeyRecorderField }

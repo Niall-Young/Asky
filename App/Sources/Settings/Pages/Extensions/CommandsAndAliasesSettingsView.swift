@@ -491,7 +491,7 @@ struct CommandsAndAliasesSettingsView: View {
         let enabled = Binding(get: { item.enabled }, set: { item.setEnabled($0, in: &app.preferences) })
         return VStack(alignment: .leading, spacing: 4) {
             SettingsCommandRow(title: item.title,
-                               actions: item.kind == .shortcut ? [] : catalogActions(item, shortcut: shortcut),
+                               actions: item.kind == .app ? applicationActions(item) : [],
                                editing: focusedCommand == item.id) {
                 AliasTargetIcon(kind: item.kind.rawValue, target: item.target)
                 Text(item.title).fileNameLineLimit(1).help(item.target)
@@ -516,17 +516,12 @@ struct CommandsAndAliasesSettingsView: View {
         .settingsHighlightTarget("alias-" + item.aliasID.uuidString, router: app.settingsRouter)
     }
 
-    private func catalogActions(_ item: LauncherCatalogItem, shortcut: CommandShortcut?) -> [SettingsMoreMenuItem] {
+    private func applicationActions(_ item: LauncherCatalogItem) -> [SettingsMoreMenuItem] {
         [
-            .action(loc("编辑"), icon: "edit-3") {
-                if item.kind == .shortcut { openShortcutEditor(item.target) }
-                else if let alias = item.alias { editor = AliasDraft(alias) }
-                else { focusedCommand = item.id }
-            },
             .action(cmdLoc("清除别名"), icon: "xmark", disabled: item.alias?.alias.isEmpty != false) {
                 _ = item.saveAlias("", in: app)
             },
-            shortcut?.menuItem ?? .action(loc("清除快捷键"), icon: "delete-3", disabled: item.hotKey == nil) {
+            .action(loc("清除快捷键"), icon: "delete-3", disabled: item.hotKey == nil) {
                 app.preferences.setApplicationHotKey(nil, forPath: item.target)
             }
         ]

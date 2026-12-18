@@ -173,11 +173,13 @@ brew install --cask niall-young/asky/asky
 
 > 在「设置 › 启动器」的「搜索指令」和「内置指令」中，每个指令词右侧都可以录制全局快捷键。默认输入 `ai` 进入提问模式，输入 `newchat` 打开新的 AI 对话。两者可以分别设置快捷键。「唤起启动器」只设置快捷键。
 
-> 「设置 › 启动器」下的「应用」和「快捷指令」会自动列出已索引的应用和系统快捷指令。每行可单独设置别名和全局快捷键。取消勾选会停用该项的搜索、别名和快捷键，重新勾选可恢复原配置。
+> 「设置 › 启动器」下的「应用」和「快捷指令」会自动列出已索引的应用和系统快捷指令。直接在行内输入别名、录制全局快捷键。取消勾选会停用该项的搜索、别名和快捷键，重新勾选可恢复原配置。
 >
 > 点击「创建快捷指令」可打开 macOS 快捷指令编辑器。返回 Asky 后列表会自动刷新。
 
 > 终端、快速链接、快速操作、单个系统动作和多窗口场景也支持在各自的设置页同时配置指令词或别名与全局快捷键。终端快捷键只打开输入框，不会自动执行命令。
+>
+> 将指针停在系统动作的图标或名称上即可查看说明。只有可配置的动作才提供「动作设置」。
 >
 > 自定义快速链接行以名称和链接开头，行尾的勾选框控制该链接是否启用。取消勾选后，它不再参与关键词匹配、搜索、全局快捷键和 `asky://quicklink/` 深层链接，重新勾选即可恢复。
 >
@@ -403,11 +405,13 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 
 > In Settings › Launcher, both Search Commands and Built-in Commands let you record a global shortcut beside each keyword. By default, `ai` opens Ask AI and `newchat` starts a new AI chat. You can assign each its own shortcut. Open Launcher takes only a shortcut.
 
-> In Settings › Launcher, Apps and Shortcuts automatically list indexed apps and Apple shortcuts. Each row lets you set an alias and a global shortcut independently. Uncheck a row to hide it from search and disable both bindings. Check it again to restore them.
+> In Settings › Launcher, Apps and Shortcuts automatically list indexed apps and Apple shortcuts. Enter an alias and record a global shortcut directly in each row. Uncheck a row to hide it from search and disable both bindings. Check it again to restore them.
 >
 > Click Create Shortcut to open the macOS Shortcuts editor. The list refreshes when you return to Asky.
 
 > You can also pair a keyword or alias with a global shortcut in the settings for Terminal, Quicklinks, Quick Actions, individual system actions, and Window Rooms. The Terminal shortcut opens the input field without running a command.
+>
+> Hover over a system action’s icon or name to see its description. Action Settings is available only for actions with configurable options.
 >
 > A custom Quicklink row starts with its name and link, and the checkbox on the right enables or disables it. Uncheck a row to stop it from keyword matching, search, its global shortcut, and `asky://quicklink/` deep links; check it again to restore them.
 >

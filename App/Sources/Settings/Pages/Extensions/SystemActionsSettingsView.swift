@@ -177,15 +177,10 @@ struct SystemActionSettingsRow: View {
         }
     }
 
-    private var rowActions: [SettingsMoreMenuItem] {
-        let shortcut = CommandShortcut(app: app, panel: .systemAction(action.id))
-        let configLabel = Self.hasConfigurableParameters(action)
-            ? L10n.text("动作设置…", table: .systemActions)
-            : L10n.text("动作说明…", table: .systemActions)
+    private func rowActions(for shortcut: CommandShortcut) -> [SettingsMoreMenuItem] {
+        guard Self.hasConfigurableParameters(action) else { return [shortcut.menuItem] }
         return [
-            .action(configLabel, icon: Self.hasConfigurableParameters(action) ? "gearshape" : "info.circle") {
-                onConfigure()
-            },
+            .action(L10n.text("动作设置…", table: .systemActions), icon: "gearshape", onConfigure),
             shortcut.menuItem,
         ]
     }
@@ -194,10 +189,14 @@ struct SystemActionSettingsRow: View {
         let title = L10n.text(action.titleKey, table: .systemActions)
         let detail = L10n.text(action.detailKey, table: .systemActions)
         let shortcut = CommandShortcut(app: app, panel: .systemAction(action.id))
-        SettingsCommandRow(title: title, actions: rowActions, editing: aliasFocus.wrappedValue == action.id) {
-            LauncherFunctionIcon(kind: .systemAction(action))
-                .accessibilityHidden(true)
-            Text(title).lineLimit(1).help(detail)
+        SettingsCommandRow(title: title, actions: rowActions(for: shortcut), editing: aliasFocus.wrappedValue == action.id) {
+            HStack(spacing: 8) {
+                LauncherFunctionIcon(kind: .systemAction(action))
+                    .accessibilityHidden(true)
+                Text(title).lineLimit(1)
+            }
+            .contentShape(Rectangle())
+            .help(detail)
         } controls: {
             SystemActionAliasField(
                 app: app,

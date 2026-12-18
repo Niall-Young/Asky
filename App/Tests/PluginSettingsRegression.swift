@@ -723,6 +723,8 @@ private enum PluginSettingsRegression {
         menuApp.preferences.aliases = [
             LauncherAlias(alias: "ig", kind: "app", target: "/System/Applications/Notes.app")
         ]
+        menuApp.preferences.setApplicationHotKey(.init(code: 3, modifiers: 4608, label: "⌃⇧ F"),
+                                                 forPath: "/System/Applications/Notes.app")
         menuApp.settingsTab = SettingsPage.plugins.rawValue
         let menuWindow = SettingsWindow.make(app: menuApp)
         menuWindow.isReleasedWhenClosed = false
@@ -755,15 +757,15 @@ private enum PluginSettingsRegression {
         }
 
         menuApp.settingsTab = SettingsPage.aliases.rawValue
-        let editTitle = NSLocalizedString("编辑", comment: "")
+        let clearTitles = [L10n.text("清除别名", table: .commands), L10n.text("清除快捷键")]
         try await until {
             descendants(menuWindow.contentView!)
                 .compactMap { $0 as? SettingsMoreMenuAnchorView }
-                .contains { $0.itemTitles.contains(editTitle) }
+                .contains { $0.itemTitles == clearTitles }
         }
         guard let aliasMoreAnchor = descendants(menuWindow.contentView!)
             .compactMap({ $0 as? SettingsMoreMenuAnchorView })
-            .first(where: { $0.itemTitles.contains(editTitle) }) else {
+            .first(where: { $0.itemTitles == clearTitles }) else {
             throw NSError(domain: "PluginSettings", code: 6, userInfo: [NSLocalizedDescriptionKey: "Missing alias SettingsMoreMenu anchor"])
         }
         for appearance in ["light", "dark"] {
