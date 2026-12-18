@@ -5,6 +5,11 @@ import {createHash} from "node:crypto"
 
 const read = file => readFileSync(new URL(file, import.meta.url), "utf8")
 const code = read("DiaExtension/background.js")
+const safariManifest = JSON.parse(read("Safari/manifest.json"))
+for (const key of ["name", "description", "version"]) {
+  assert.ok(safariManifest[key]?.trim(), `Missing Safari manifest field: ${key}`)
+}
+assert.deepEqual(safariManifest.background.scripts, ["background.js"])
 const manifest = JSON.parse(read("DiaExtension/manifest.json"))
 const id = Array.from(createHash("sha256").update(Buffer.from(manifest.key, "base64")).digest("hex").slice(0, 32),
   n => String.fromCharCode(97 + parseInt(n, 16))).join("")

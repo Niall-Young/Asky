@@ -53,6 +53,10 @@ targets:
         CODE_SIGN_IDENTITY: "Developer ID Application: Niall Young (V8GVW783CK)"
         DEVELOPMENT_TEAM: V8GVW783CK
       configs:
+        # Safari checks Developer ID extensions for notarization. Debug builds run locally.
+        Debug:
+          CODE_SIGN_IDENTITY: "Apple Development"
+          ENABLE_DEBUG_DYLIB: NO
         Release:
           OTHER_CODE_SIGN_FLAGS: "$(inherited) --timestamp"
   asky-dia:
@@ -176,13 +180,33 @@ targets:
             esac
           fi
     postBuildScripts:
+      # The Debug app keeps its Keychain identity while Safari needs a development signature.
+      # Check the extension's team, certificate class and bundle ID before signing the host.
+      - name: Embed Safari web extension
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(BUILT_PRODUCTS_DIR)/BrowserSearchSafari.appex
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(PLUGINS_FOLDER_PATH)/BrowserSearchSafari.appex
+        script: |
+          set -eu
+          src="$SCRIPT_INPUT_FILE_0"
+          dst="$SCRIPT_OUTPUT_FILE_0"
+          /bin/mkdir -p "$dst"
+          /usr/bin/rsync -a --delete "$src/" "$dst/"
+          if [ "$CODE_SIGNING_ALLOWED" = YES ] && [ "$EXPANDED_CODE_SIGN_IDENTITY" != "-" ]; then
+            cert=1.2.840.113635.100.6.1.13
+            if [ "$CONFIGURATION" = Debug ]; then cert=1.2.840.113635.100.6.1.12; fi
+            /usr/bin/codesign --verify --strict --deep -R="identifier \"$PRODUCT_BUNDLE_IDENTIFIER.BrowserSearch\" and anchor apple generic and certificate leaf[subject.OU] = \"$DEVELOPMENT_TEAM\" and certificate leaf[field.$cert] exists" "$dst"
+          fi
       - name: Preserve legacy MCP command path
         script: |
           ln -sf asky-mcp "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/kulahere-mcp"
         basedOnDependencyAnalysis: false
     dependencies:
       - target: BrowserSearchSafari
-        embed: true
+        embed: false
+        link: false
       - target: asky-dia
         copy:
           destination: executables

@@ -1,6 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Asky Browser Search",
+  "description": "Search and switch between open Safari tabs from Asky. Private windows are excluded.",
   "version": "1.0.0",
   "permissions": ["tabs", "nativeMessaging"],
   "background": { "scripts": ["background.js"], "persistent": true },
