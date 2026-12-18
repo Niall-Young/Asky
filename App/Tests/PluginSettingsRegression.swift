@@ -279,8 +279,15 @@ private enum PluginSettingsRegression {
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                 app.preferences.appearance = appearance == .aqua ? "light" : "dark"
                 window.appearance = NSAppearance(named: appearance)
-                try await Task.sleep(for: .milliseconds(300))
-                content.layoutSubtreeIfNeeded()
+                // Both plugins have two commands. Wait for the correct page and for the
+                // previous page's recorders to leave the hierarchy during the transition.
+                try await until {
+                    content.layoutSubtreeIfNeeded()
+                    let views = descendants(content)
+                    let keywords = views.compactMap { $0 as? NSTextField }.filter(\.isEditable).map(\.stringValue)
+                    return views.filter { $0 is HotKeyRecorderField }.count == plugin.commandIDs.count
+                        && plugin.commandIDs.allSatisfy { keywords.contains(app.commandKeyword($0)) }
+                }
                 try require(!window.isVisible && !window.isKeyWindow, "Settings must stay offscreen")
                 let views = descendants(content)
                 let fields = views.compactMap { $0 as? NSTextField }.filter(\.isEditable)
