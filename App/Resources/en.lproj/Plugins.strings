@@ -6,6 +6,8 @@
 "操作结果尚未核实" = "Operation result has not been verified";
 "已完成" = "Completed";
 "添加功能插件" = "Add Function Plugin";
+"尚未安装插件" = "No plugins installed";
+"阅读插件开发指南" = "Read the plugin development guide";
 "未找到匹配的插件" = "No matching plugins";
 "GitHub" = "GitHub";
 "本地文件夹" = "Local Folder";

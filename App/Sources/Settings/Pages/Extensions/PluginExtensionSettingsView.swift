@@ -47,6 +47,7 @@ struct PluginExtensionSettingsView: View {
     }
     @State private var query = ""
     @State private var plugins: [InstalledPlugin] = []
+    @State private var hasLoaded = false
     @State private var adding = false
     @State private var addSource = AddSource.github
     @State private var repository = ""
@@ -119,6 +120,8 @@ struct PluginExtensionSettingsView: View {
                             .padding(SettingsMetrics.rowHorizontalPadding)
                             .settingsCardSurface()
                             .accessibilityIdentifier("plugin-no-results")
+                    } else if entries.isEmpty {
+                        if hasLoaded { emptyCatalog }
                     } else {
                         let highlight = app.settingsRouter.highlightTargetID ?? ""
                         let target = entries.first { $0.id == highlight }
@@ -180,6 +183,27 @@ struct PluginExtensionSettingsView: View {
             }
         }
     }
+    private var emptyCatalog: some View {
+        VStack(spacing: 16) {
+            LauncherIllustration(symbol: .plugin)
+            VStack(spacing: 8) {
+                Text(pluginLabel("尚未安装插件"))
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                Link(destination: URL(string: "https://github.com/Niall-Young/Asky/blob/main/docs/plugins.md")!) {
+                    HStack(spacing: 3) {
+                        Text(pluginLabel("阅读插件开发指南"))
+                        Image(mingCute: "arrow.up.right", size: 14).accessibilityHidden(true)
+                    }
+                }
+                .buttonStyle(.pressless)
+                .accessibilityIdentifier("plugin-development-guide")
+            }
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 40)
+    }
+
     private var toolbar: some View {
         HStack(spacing: 8) {
             if plugins.contains(where: { !$0.isLocal }) {
@@ -219,13 +243,12 @@ struct PluginExtensionSettingsView: View {
         let identity = HStack(spacing: 10) {
             PluginIconPlate(customIcon: icons[installed.repository]?.artwork)
             VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                HStack(spacing: 6) {
-                    Text(entry.title).fontWeight(.medium).lineLimit(1).help(entry.title)
+                Text(entry.title).fontWeight(.medium).lineLimit(1).help(entry.title)
+                HStack(spacing: 5) {
                     if installed.isLocal {
-                        SettingsStatusBadge(title: pluginLabel("本地"))
+                        Text(pluginLabel("本地"))
+                        Text("·")
                     }
-                }
-                HStack(spacing: 6) {
                     Text(version)
                         .truncationMode(.middle)
                         .help(version)
@@ -234,7 +257,8 @@ struct PluginExtensionSettingsView: View {
                             .foregroundStyle(ThemeColor.kWarning)
                             .layoutPriority(1)
                     } else if let summary = entry.summary {
-                        Text("· " + summary).help(summary)
+                        Text("·")
+                        Text(summary).help(summary)
                     }
                 }
                 .font(.system(size: SettingsMetrics.rowSubtitleSize))
@@ -243,9 +267,11 @@ struct PluginExtensionSettingsView: View {
             }
         }
         .frame(idealWidth: 180, maxWidth: .infinity, alignment: .leading)
-        let actions = HStack(spacing: SettingsMetrics.rowSpacing) {
-            pluginMenu(installed, availableUpdate: update)
-            updateButton(installed, release: update)
+        let actions = HStack(spacing: 8) {
+            HStack(spacing: 4) {
+                pluginMenu(installed, availableUpdate: update)
+                updateButton(installed, release: update)
+            }
             enableSwitch(installed)
         }
         .fixedSize()
@@ -280,7 +306,7 @@ struct PluginExtensionSettingsView: View {
     private func updateButton(_ plugin: InstalledPlugin, release: PluginRelease?) -> some View {
         let title = release.map { String(format: pluginLabel("更新到 v%@"), $0.version) } ?? label("更新")
         let loading = operationInProgress == .update(plugin.id)
-        return SettingsButton(label("更新"), systemImage: "arrow.clockwise", isLoading: loading) {
+        return SettingsIconButton(systemImage: "arrow.clockwise", isLoading: loading) {
             updatePlugin(plugin, targetRelease: release)
         }
         .accessibilityLabel(title)
@@ -447,6 +473,7 @@ struct PluginExtensionSettingsView: View {
         guard reloadID == id else { return }
         icons = current
         plugins = installed
+        hasLoaded = true
     }
     private func startUpdateCheck(manual: Bool) {
         guard plugins.contains(where: { !$0.isLocal }) else {

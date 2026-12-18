@@ -50,7 +50,7 @@ struct SearchEmptyState: View {
     var body: some View {
         ViewThatFits(in: .vertical) {
             VStack(spacing: 16) {
-                SearchIllustration().accessibilityHidden(true)
+                LauncherIllustration(symbol: .search)
                 message
             }
             message
@@ -70,8 +70,10 @@ struct SearchEmptyState: View {
     }
 }
 
-/// A miniature launcher with the menu bar mark and the search field's own lens.
-private struct SearchIllustration: View {
+/// A miniature launcher with the menu bar mark and a context-specific foreground symbol.
+struct LauncherIllustration: View {
+    enum Symbol { case search, plugin }
+    let symbol: Symbol
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -108,22 +110,45 @@ private struct SearchIllustration: View {
             }
             .foregroundStyle(ThemeColor.kIconDisabled)
 
-            Image(mingCute: "magnifyingglass", size: 52)
-                .foregroundStyle(ThemeColor.kIconSubtle)
-                .background {
-                    // The lens in the 24 pt MingCute glyph is centered at (10.5, 10.5).
-                    Circle().fill(glass.opacity(0.85))
-                        .overlay(Circle().fill(ink.opacity(0.06)))
-                        .overlay {
-                            Circle().inset(by: 5).trim(from: 0.55, to: 0.68)
-                                .stroke(.white.opacity(0.85), style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                        }
-                        .frame(width: 32.5, height: 32.5)
-                        .offset(x: -3.25, y: -3.25)
-                }
-                .rotationEffect(.degrees(8))
-                .offset(x: 34, y: 13)
+            switch symbol {
+            case .search:
+                Image(mingCute: "magnifyingglass", size: 52)
+                    .foregroundStyle(ThemeColor.kIconSubtle)
+                    .background {
+                        // The lens in the 24 pt MingCute glyph is centered at (10.5, 10.5).
+                        Circle().fill(glass.opacity(0.85))
+                            .overlay(Circle().fill(ink.opacity(0.06)))
+                            .overlay {
+                                Circle().inset(by: 5).trim(from: 0.55, to: 0.68)
+                                    .stroke(.white.opacity(0.85), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                            }
+                            .frame(width: 32.5, height: 32.5)
+                            .offset(x: -3.25, y: -3.25)
+                    }
+                    .rotationEffect(.degrees(8))
+                    .offset(x: 34, y: 13)
+            case .plugin:
+                puzzlePiece
+                    .fill(glass)
+                    .overlay(puzzlePiece.fill(ink.opacity(0.06)))
+                    .overlay(puzzlePiece.stroke(ThemeColor.kIconSubtle, style: StrokeStyle(lineWidth: 3.5, lineJoin: .round)))
+                    .frame(width: 42, height: 42)
+                    .rotationEffect(.degrees(12))
+                    .offset(x: 34, y: 11)
+            }
         }
         .frame(width: 120, height: 84)
+        .accessibilityHidden(true)
+    }
+
+    private var puzzlePiece: Path {
+        func tab(_ x: CGFloat, _ y: CGFloat) -> Path {
+            Path(ellipseIn: CGRect(x: x, y: y, width: 12, height: 12))
+        }
+        return Path(roundedRect: CGRect(x: 1, y: 10, width: 31, height: 31), cornerRadius: 4)
+            .union(tab(10.5, 1))
+            .union(tab(29, 19.5))
+            .subtracting(tab(-3, 19.5))
+            .subtracting(tab(10.5, 33))
     }
 }

@@ -250,7 +250,7 @@ private enum LauncherEmptySearchRegression {
             try await snapshot(secondary, "browse-" + prefix, expanded: false)
             browser.inputText = "not-a-match-xyz"
             try await settle()
-            if prefix == "bm" || prefix == "st" {
+            if prefix == "sc" || prefix == "bm" || prefix == "st" {
                 try require(browser.results.map(\.target.kind) == ["scoped-ask-ai"] && browser.emptySearchTitle == nil)
             } else {
                 try require(browser.results.isEmpty && browser.emptySearchTitle == L10n.text("无匹配结果"))

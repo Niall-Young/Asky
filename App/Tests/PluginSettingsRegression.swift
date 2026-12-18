@@ -346,8 +346,35 @@ private enum PluginSettingsRegression {
         try require(app.isSearchCommandEnabled("windowManagement"), "AI source must not disable local tiling")
     }
 
+    static func checkEmptyCatalogOffscreen() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        app.settingsRouter.selectTab(.extensions)
+        let window = SettingsWindow.make(app: app)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let content = window.contentView!
+        window.setContentSize(SettingsWindow.minimumSize)
+        for appearance in ["light", "dark"] {
+            app.preferences.appearance = appearance
+            window.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
+            content.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(450))
+            content.layoutSubtreeIfNeeded()
+            try require(!window.isVisible && !window.isKeyWindow, "Empty catalog must stay offscreen")
+            try require(!descendants(content).contains { $0 is SettingsMoreMenuAnchorView || $0 is NSSwitch },
+                        "Empty catalog must not offer installed plugin controls")
+            let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
+            content.cacheDisplay(in: content.bounds, to: bitmap)
+            try bitmap.representation(using: .png, properties: [:])!.write(
+                to: URL(filePath: "build/plugin-catalog-empty-\(appearance).png"))
+        }
+    }
+
     static func checkCatalogOffscreen() async throws {
         try await checkBuiltInAccess()
+        try await checkEmptyCatalogOffscreen()
         try checkCatalogIcons()
         try checkFormSwitch()
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-catalog-\(UUID())")
@@ -439,7 +466,7 @@ private enum PluginSettingsRegression {
                             "More must retain its full hit area: \(frames)")
                 let switches = toggles.map { $0.convert($0.bounds, to: detail) }
                 try require(frames.allSatisfy { menu in
-                    switches.contains { abs($0.midY - menu.midY) < 2 && (60...180).contains($0.minX - menu.maxX) }
+                    switches.contains { abs($0.midY - menu.midY) < 2 && (36...48).contains($0.minX - menu.maxX) }
                 }, "Each menu must stay grouped with its update button and switch: \(frames), \(switches)")
                 let sameColumn = abs(frames[0].midX - frames[1].midX) < 2
                 let sameRow = abs(frames[0].midY - frames[1].midY) < 2
