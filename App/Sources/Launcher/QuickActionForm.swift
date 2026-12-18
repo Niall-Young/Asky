@@ -1,3 +1,4 @@
+import AppKit
 import Contracts
 import SwiftUI
 import Theme
@@ -77,13 +78,23 @@ struct QuickActionEditor: View {
                         }
                     }
                     .frame(minHeight: 18)
-                    TextEditor(text: $form.draft.prompt)
-                        .font(.system(size: 14))
-                        .scrollContentBackground(.hidden)
-                        .padding(8)
-                        .focused($field, equals: .prompt)
-                        .settingsInputChrome(scheme: scheme, focused: field == .prompt)
-                        .accessibilityLabel(L10n.text("自定义提示词"))
+                    SettingsMultilineTextEditor(
+                        text: $form.draft.prompt,
+                        isFocused: Binding(
+                            get: { field == .prompt },
+                            set: { focused in
+                                if focused { field = .prompt }
+                                else if field == .prompt { field = nil }
+                            }
+                        ),
+                        placeholder: "",
+                        accessibilityLabel: L10n.text("自定义提示词"),
+                        scrollsContent: true,
+                        minHeight: 0,
+                        textInsets: NSSize(width: 8, height: 8)
+                    )
+                    .frame(maxWidth: .infinity, minHeight: 100, maxHeight: .infinity)
+                    .settingsInputChrome(scheme: scheme, focused: field == .prompt)
                 } details: {
                     details
                 }

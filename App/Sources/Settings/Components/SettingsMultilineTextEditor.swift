@@ -63,6 +63,8 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
     var placeholder: String = ""
     var accessibilityLabel: String
     var accessibilityIdentifier: String = ""
+    /// When true the editor keeps its proposed height and scrolls inside instead of expanding.
+    var scrollsContent = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isEnabled) private var enabled
 
@@ -73,11 +75,11 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
     var textInsets = NSSize(width: 12, height: 10)
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = SettingsPassthroughScrollView()
+        let scroll: NSScrollView = scrollsContent ? NSScrollView() : SettingsPassthroughScrollView()
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
         scroll.hasVerticalScroller = false
-        scroll.verticalScrollElasticity = .none
+        scroll.verticalScrollElasticity = scrollsContent ? .automatic : .none
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
 
@@ -104,6 +106,10 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
         editor.autoresizingMask = [.width]
         editor.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         editor.textContainer?.widthTracksTextView = true
+        if scrollsContent {
+            editor.textContainer?.heightTracksTextView = false
+            editor.textContainer?.containerSize = NSSize(width: 1, height: CGFloat.greatestFiniteMagnitude)
+        }
         editor.delegate = context.coordinator
         editor.focusChanged = { [weak coordinator = context.coordinator] focused in
             DispatchQueue.main.async { coordinator?.parent.isFocused = focused }
@@ -114,6 +120,11 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
         }
 
         scroll.documentView = editor
+        if scrollsContent {
+            scroll.contentView.postsBoundsChangedNotifications = true
+            editor.postsFrameChangedNotifications = true
+            scroll.installAskyScrollIndicator(axes: .vertical)
+        }
         context.coordinator.editor = editor
         context.coordinator.lastColorScheme = colorScheme
         context.coordinator.lastEditable = canEdit
@@ -170,10 +181,27 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
                 updateTypography: shouldReplace || schemeChanged
             )
         }
+        if scrollsContent {
+            context.coordinator.fitScrollableHeight(for: editor)
+            if isFocused, !editor.hasMarkedText(), editor.window?.firstResponder !== editor {
+                DispatchQueue.main.async { [weak editor] in
+                    guard let editor, editor.isEditable, let window = editor.window,
+                          window.firstResponder !== editor else { return }
+                    window.makeFirstResponder(editor)
+                }
+            } else if !isFocused, editor.window?.firstResponder === editor {
+                DispatchQueue.main.async { [weak editor] in
+                    guard let editor, let window = editor.window,
+                          window.firstResponder === editor else { return }
+                    window.makeFirstResponder(nil)
+                }
+            }
+        }
     }
 
     /// Sizes the editor to its full text height so the surrounding Settings page owns scrolling.
     func sizeThatFits(_ proposal: ProposedViewSize, nsView scroll: NSScrollView, context: Context) -> CGSize? {
+        guard !scrollsContent else { return nil }
         guard let editor = scroll.documentView as? SettingsPromptTextView,
               let container = editor.textContainer,
               let layout = editor.layoutManager else { return nil }
@@ -240,10 +268,24 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard let editor else { return }
             parent.text = editor.string
+            if parent.scrollsContent { fitScrollableHeight(for: editor) }
             // Once SwiftUI has grown the editor, keep the caret visible in the outer Settings scroll.
             DispatchQueue.main.async { [weak editor] in
                 guard let editor else { return }
                 editor.scrollRangeToVisible(editor.selectedRange())
+            }
+        }
+
+        func fitScrollableHeight(for editor: NSTextView) {
+            guard parent.scrollsContent,
+                  let container = editor.textContainer,
+                  let layout = editor.layoutManager else { return }
+            layout.ensureLayout(for: container)
+            let natural = ceil(layout.usedRect(for: container).height + editor.textContainerInset.height * 2)
+            let viewport = editor.enclosingScrollView?.contentSize.height ?? 0
+            let height = max(viewport, natural)
+            if abs(editor.frame.height - height) > 0.5 {
+                editor.setFrameSize(NSSize(width: max(editor.frame.width, 1), height: height))
             }
         }
     }
