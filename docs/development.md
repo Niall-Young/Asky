@@ -67,6 +67,8 @@ python3 App/Tests/run-agent-reply-regression.py --forms-preview --radio-preview
 python3 App/Tests/run-application-termination-regression.py
 ```
 
+给语言回归命令加上 `--text-only`，可在后台验证设置、错误提示、确认文案和启动器搜索。窗口截图需要运行完整回归。
+
 Debug 主应用可用 `open -n build/DerivedData/Build/Products/Debug/Asky.app --args --test-clipboard` 打开固定的正式剪贴板面板，用于跨应用拖放验收；可通过 `ASKY_CLIPBOARD_TEST_QUERY` 环境变量筛选测试卡片。该模式只记录拖拽类型、数量及接受结果，不记录内容或路径。验证前退出其他 Asky 实例，尤其是 `/Applications/Asky.app` 的旧版本，避免快捷键竞争及误测旧面板。
 
 使用 `open -n build/DerivedData/Build/Products/Debug/Asky.app --args --test-confirmations` 依次预览飞书插件、日历、信息和外部 MCP 的共用系统确认弹窗。每项确认或取消后进入下一项，随后预览插件安装、应用更新与错误提示，完成后退出；不启动 AI 或执行真实工具。
@@ -227,6 +229,8 @@ python3 App/Tests/run-agent-reply-regression.py --forms-preview --components-pre
 python3 App/Tests/run-agent-reply-regression.py --forms-preview --radio-preview
 python3 App/Tests/run-application-termination-regression.py
 ```
+
+Add `--text-only` to the language regression commands to check settings, errors, confirmation text, and launcher search in the background. Run the full regression for window snapshots.
 
 In the Debug app, `open -n build/DerivedData/Build/Products/Debug/Asky.app --args --test-clipboard` opens the pinned production clipboard panel for cross-app drag acceptance testing. Set `ASKY_CLIPBOARD_TEST_QUERY` to filter test cards. This mode logs only the dragged kind, item count, and acceptance result, with no contents or paths. Quit other Asky instances first, especially older copies of `/Applications/Asky.app`, to avoid hotkey conflicts and testing the wrong panel.
 

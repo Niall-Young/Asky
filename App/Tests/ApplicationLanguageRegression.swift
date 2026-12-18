@@ -25,6 +25,8 @@ enum ApplicationLanguageRegression {
         try bitmap.representation(using: .png, properties: [:])!.write(to: URL(filePath: "build/\(name).png"))
     }
 
+    private static let textOnly = CommandLine.arguments.contains("--text-only")
+
     private static func checkOtherInterfaces(english: Bool, app: AppModel) async throws {
         let language = english ? "en" : "zh-Hans"
         let missing = await app.tools.submit(ActionRequest(tool: "missing 工具", arguments: [:], origin: .launcher, intent: .explicitRequest))
@@ -45,8 +47,7 @@ enum ApplicationLanguageRegression {
         precondition(invalid.error?.code == .invalidArguments)
         precondition(invalid.error?.message == (english ? "The event information is invalid or its start time has passed" : "日程信息无效或开始时间已过"))
         let runtime = AgentHostError.handshakeFailed("raw service detail").localizedDescription
-        precondition(runtime.contains("raw service detail"))
-        precondition(runtime.hasPrefix(english ? "AI runtime connection failed:" : "AI 运行时连接失败："))
+        precondition(runtime == (english ? "Couldn’t connect to the AI service. Please try again later." : "AI 服务连接失败，请稍后重试"))
         for status in [401, 402, 403, 429, 500] {
             let report = await ModelCapabilityCheck.run(baseURL: URL(string: "https://example.invalid/v1")!, model: "test", apiKey: "private-key") { request in
                 let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
@@ -83,6 +84,7 @@ enum ApplicationLanguageRegression {
             changes: ["追加：中文内容：A → B"], argumentsDigest: "test", origin: .launcher)
         let body = ConfirmationCenter.message(for: preserved, remaining: 0)
         precondition(body.contains("中文标题") && body.contains("中文内容：A → B"))
+        guard !textOnly else { return }
         let calendarModel = MessageCalendarEditorModel(.init(title: "Review", start: Date().addingTimeInterval(86400)),
             calendars: [.init(id: "work", name: "Work", account: "iCloud", isDefault: true)], source: "Bring prototype")
         for saving in [false, true] {
@@ -126,9 +128,22 @@ enum ApplicationLanguageRegression {
         print("PASS: model HTTP errors and redaction, runtime errors, all built-in confirmation bodies, user content preservation, calendar and confirmation native snapshots")
     }
 
+    private static func checkTabSearchFooter(_ launcher: LauncherModel, english: Bool) async throws {
+        launcher.query = "yt"
+        try await Task.sleep(for: .milliseconds(350))
+        guard let index = launcher.results.firstIndex(where: { $0.target.kind == "tab-search" }) else {
+            fatalError("missing tab search fallback")
+        }
+        launcher.selection = index
+        guard let action = launcher.primaryLauncherAction,
+              NSLocalizedString(action.title, tableName: "Launcher", comment: "") == (english ? "Search Open Tabs" : "搜索开启的标签页") else {
+            fatalError("tab search footer localization mismatch")
+        }
+    }
+
     static func main() {
         let application = NSApplication.shared
-        application.setActivationPolicy(.accessory)
+        application.setActivationPolicy(textOnly ? .prohibited : .accessory)
         Task { @MainActor in
             do {
                 let english = Bundle.main.preferredLocalizations.first == "en"
@@ -153,15 +168,17 @@ enum ApplicationLanguageRegression {
                       UserDefaults.standard.persistentDomain(forName: identifier)?["AppleLanguages"] == nil else {
                     fatalError("Follow System retained an app-specific override")
                 }
-                guard SettingsPage.general.title == (english ? "Basic Settings" : "基础设置"),
+                guard SettingsPage.general.title == (english ? "General" : "通用"),
                       NSLocalizedString("应用语言", comment: "") == (english ? "App language" : "应用语言"),
                       NSLocalizedString("退出 Asky", comment: "") == (english ? "Quit Asky" : "退出 Asky") else {
                     fatalError("native bundle localization mismatch")
                 }
                 precondition(CoreLocalization.text("未获得日历完全访问权限") == coreAtLaunch)
                 try await checkOtherInterfaces(english: english, app: model)
+                try await installCommandPlugin(.chrome, in: model)
+                model.preferences.disabledBuiltInCommands = []
                 let launcher = LauncherModel(app: model, searchProviders: [LanguageBrowserProvider(source: .chromeTab), LanguageBrowserProvider(source: .bookmark)], chromeBookmarkAccessAllowed: true)
-                for (trigger, expected) in [("st", "Search Open Tabs"), ("bm", "Search bookmarks"), ("link", "Search links"), ("ai", "AI search")] {
+                for (trigger, expected) in [("st", "Search Open Tabs"), ("bm", "Search bookmarks"), ("link", "Search links"), ("ai", "Ask AI")] {
                     launcher.query = trigger
                     try await Task.sleep(for: .milliseconds(200))
                     guard let row = launcher.results.first, let action = launcher.primaryLauncherAction,
@@ -185,22 +202,19 @@ enum ApplicationLanguageRegression {
                         : (english ? "Open \(name)" : "打开 \(name)")
                     guard launcher.results.first?.title == title else { fatalError("website result localization mismatch") }
                 }
+                if textOnly {
+                    try await checkTabSearchFooter(launcher, english: english)
+                    print("PASS: settings, errors, confirmation text and launcher search (\(Bundle.main.preferredLocalizations))")
+                    application.terminate(nil)
+                    return
+                }
                 let controller = LauncherController(model: launcher)
                 controller.show()
                 guard let panel = NSApp.windows.first(where: { $0 is LauncherPanel && $0.isVisible }) as? LauncherPanel else {
                     fatalError("missing launcher language panel")
                 }
                 panel.onBlur = {}
-                launcher.query = "yt"
-                try await Task.sleep(for: .milliseconds(350))
-                guard let index = launcher.results.firstIndex(where: { $0.target.kind == "tab-search" }) else {
-                    fatalError("missing tab search fallback")
-                }
-                launcher.selection = index
-                guard let action = launcher.primaryLauncherAction,
-                      NSLocalizedString(action.title, tableName: "Launcher", comment: "") == (english ? "Search Open Tabs" : "搜索开启的标签页") else {
-                    fatalError("tab search footer localization mismatch")
-                }
+                try await checkTabSearchFooter(launcher, english: english)
                 try await Task.sleep(for: .milliseconds(200))
                 guard let view = panel.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
                     fatalError("missing launcher snapshot")
