@@ -729,11 +729,6 @@ enum SolidWindowPalette {
         return scheme == .dark ? gray(0x35) : gray(0xDE)
     }
 
-    /// Keep the track dark enough for the white thumb and detents on both backgrounds.
-    static func reasoningTrackFill(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? gray(0x60) : actionFill(scheme)
-    }
-
     struct DitherPalette {
         let highlight: Color
         let primary: Color

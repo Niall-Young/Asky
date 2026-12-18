@@ -43,6 +43,38 @@ private final class ComposerDrag: NSObject, NSDraggingInfo {
 
 @main @MainActor
 enum ComposerModelRegression {
+    static func checkEffortTrack(model: AgentModel, profile: ModelProfile) async throws {
+        var active = profile
+        active.configuration.localProvider = .codex
+        active.configuration.localEfforts = [.low, .medium, .high, .xhigh, .max]
+        active.configuration.reasoningEffort = .xhigh
+        let catalog = ModelProfileCatalog(profiles: [active], activeID: active.id)
+        let window = NSWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
+        for scheme in [ColorScheme.light, .dark] {
+            let menu = ReasoningEffortMenu(model: model, catalog: catalog, active: active, showModels: {})
+                .background(Color(white: scheme == .dark ? 0.32 : 0.94))
+                .environment(\.colorScheme, scheme)
+            let host = NSHostingView(rootView: menu)
+            window.setContentSize(host.fittingSize)
+            window.contentView = host
+            try await Task.sleep(for: .milliseconds(100))
+            host.layoutSubtreeIfNeeded()
+            precondition(!window.isVisible)
+            let pixels = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+            host.cacheDisplay(in: host.bounds, to: pixels)
+            // Sample between detents, away from the thumb and the top highlight.
+            let scale = CGFloat(pixels.pixelsHigh) / host.bounds.height
+            let y = pixels.pixelsHigh - Int((AgentMenuLayout.padding + AgentMenuLayout.rowHeight / 2) * scale)
+            let fill = pixels.colorAt(x: pixels.pixelsWide * 2 / 5, y: y)!.usingColorSpace(.sRGB)!
+            let rest = pixels.colorAt(x: pixels.pixelsWide * 17 / 20, y: y)!.usingColorSpace(.sRGB)!
+            let level = fill.redComponent
+            let contrast = scheme == .dark ? level - rest.redComponent : rest.redComponent - level
+            precondition(contrast > 0.3 && abs(level - fill.greenComponent) < 0.03 &&
+                         abs(level - fill.blueComponent) < 0.03,
+                         "Unexpected \(scheme) effort track fill \(fill) against \(rest)")
+        }
+    }
+
     static func checkDrops(editor: NSTextView, chat: AgentModel, root: URL) throws {
         let drag = ComposerDrag()
         let board = drag.draggingPasteboard
@@ -156,6 +188,7 @@ enum ComposerModelRegression {
             precondition(local.providerIcon === provider.providerIcon)
         }
         precondition(model.reasoningEffort == .low)
+        try await checkEffortTrack(model: model, profile: glm)
         let control = NSHostingView(rootView: ReasoningEffortPicker(model: model, showing: .constant(false)))
         let size = control.fittingSize
         precondition(size.width < 100 && size.height == 28, "Compact picker grew to \(size)")

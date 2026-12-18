@@ -177,7 +177,6 @@ struct ReasoningEffortMenu: View {
             endCapRadius: endCapRadius
         )
         let activeFillWidth = min(trackWidth, max(Self.trackHeight, thumbCenterX + endCapRadius))
-        let trackFill = SolidWindowPalette.reasoningTrackFill(scheme)
         let snapAnimation: Animation? = reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.84)
 
         VStack(spacing: AgentMenuLayout.rowSpacing) {
@@ -189,9 +188,9 @@ struct ReasoningEffortMenu: View {
                 trackCapsule
                     .frame(width: trackWidth, height: Self.trackHeight)
 
-                // Active colored fill flush with the track capsule.
+                // Active fill flush with the track capsule.
                 Capsule()
-                    .fill(trackFill)
+                    .fill(SolidWindowPalette.actionFill(scheme))
                     .overlay {
                         if isMax && !isOff {
                             ReasoningMaxStarlightTrack(
@@ -242,7 +241,7 @@ struct ReasoningEffortMenu: View {
                             if isOff {
                                 return ThemeColor.kTextSubtlest.color(for: scheme).opacity(isHovered ? 0.72 : 0.45)
                             }
-                            return Color.white.opacity(isHovered ? 1.0 : 0.78)
+                            return SolidWindowPalette.actionForeground(scheme).opacity(isHovered ? 1.0 : 0.78)
                         }
                         return scheme == .dark
                             ? Color.white.opacity(isHovered ? 0.50 : 0.26)
