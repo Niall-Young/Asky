@@ -74,6 +74,7 @@ enum ConfigurationBackupRegression {
         srcSettings.backgroundAI = true
         srcSettings.webSearchEnabled = false
         srcSettings.proactiveReminders = true
+        srcSettings.agentReplyNotifications = true
         srcSettings.advisorReadsMessages = true
         srcSettings.messagesLookbackDays = 7
         srcSettings.approvalMode = .fullAccess
@@ -274,6 +275,7 @@ enum ConfigurationBackupRegression {
         try require(targetApp.settings.enabledSources == srcSettings.enabledSources, "enabledSources mismatch")
         try require(targetApp.settings.terminalKeyword == "$", "terminalKeyword mismatch")
         try require(targetApp.settings.agentPromptStyle == .rigorous, "agentPromptStyle mismatch")
+        try require(targetApp.settings.agentReplyNotifications == true, "reply notification preference mismatch")
         try require(targetApp.settings.agentCustomInstructions == "Prefer concise bullet points.", "custom instructions mismatch")
         try require(targetApp.preferences.appearance == "dark", "appearance mismatch")
         try require(targetApp.agentAvatar.preset == .chubbyAstronaut, "agentAvatar mismatch")
@@ -582,6 +584,7 @@ enum ConfigurationBackupRegression {
         try require(partialApp.settings.terminalKeyword == srcSettings.terminalKeyword, "partial terminal mismatch")
         try require(partialApp.settings.clipboardExcludedApps == srcSettings.clipboardExcludedApps, "partial clipboard mismatch")
         try require(partialApp.settings.agentCustomInstructions == srcSettings.agentCustomInstructions, "partial agent mismatch")
+        try require(partialApp.settings.agentReplyNotifications == true, "partial agent notifications mismatch")
         try require(partialApp.preferences.windowRooms == srcPrefs.windowRooms, "partial rooms mismatch")
         try require(partialApp.preferences.defaultCurrencyCode == srcPrefs.defaultCurrencyCode, "partial currency mismatch")
         try require(partialApp.preferences.aliases == srcPrefs.aliases, "partial aliases mismatch")

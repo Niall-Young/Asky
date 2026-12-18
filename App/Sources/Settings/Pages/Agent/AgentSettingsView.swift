@@ -140,7 +140,11 @@ struct AgentSettingsView: View {
                 onOpenTopics: openTopics
             )
         } content: {
-            Section { GlobalShortcutRow(app: app, slot: .agent) }
+            Section {
+                GlobalShortcutRow(app: app, slot: .agent)
+                AgentReplyNotificationRow(app: app)
+                    .settingsHighlightTarget("agent-reply-notifications", router: app.settingsRouter)
+            }
             AgentPersonalizationSection(app: app)
 
             Section(NSLocalizedString("执行权限", comment: "")) {
@@ -269,6 +273,64 @@ struct AgentSettingsView: View {
             if app.settings.generatedFilesDirectory != next {
                 app.settings.generatedFilesDirectory = next
                 app.settingsToast.showSuccess(NSLocalizedString("已保存", comment: ""))
+            }
+        }
+    }
+}
+
+private struct AgentReplyNotificationRow: View {
+    @Bindable var app: AppModel
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var permission: PermissionState?
+    @State private var requesting = false
+
+    var body: some View {
+        LabeledContent(NSLocalizedString("AI 回复完成时通知我", comment: "")) {
+            HStack(spacing: 12) {
+                if permission == .denied || permission == .restricted {
+                    SettingsButton(NSLocalizedString("打开系统设置", comment: "")) {
+                        do { try SystemPermissions.openSettings(.notifications) }
+                        catch { app.settingsToast.showError(error.localizedDescription) }
+                    }
+                } else if permission == .notDetermined && app.settings.agentReplyNotifications == true {
+                    // A restored preference does not grant permission on this Mac.
+                    SettingsButton(NSLocalizedString("请求授权", comment: "")) { setEnabled(true) }
+                        .disabled(requesting)
+                }
+                Toggle(NSLocalizedString("AI 回复完成时通知我", comment: ""), isOn: Binding(
+                    get: { app.settings.agentReplyNotifications == true },
+                    set: setEnabled
+                ))
+                .labelsHidden().toggleStyle(.settingsSwitch(showsLabel: false))
+                .disabled(requesting)
+            }
+            .fixedSize()
+        }
+        .task(id: scenePhase) {
+            guard !requesting else { return }
+            let status = await SystemPermissions.state(.notifications)
+            guard !Task.isCancelled, !requesting else { return }
+            permission = status
+        }
+    }
+
+    private func setEnabled(_ enabled: Bool) {
+        guard enabled else {
+            app.settings.agentReplyNotifications = false
+            return
+        }
+        requesting = true
+        Task { @MainActor in
+            defer { requesting = false }
+            do {
+                let status = try await SystemPermissions.request(.notifications)
+                permission = status
+                app.settings.agentReplyNotifications = status == .authorized
+                if status != .authorized {
+                    app.settingsToast.showError(NSLocalizedString(status.rawValue, comment: ""))
+                }
+            } catch {
+                app.settingsToast.showError(error.localizedDescription)
             }
         }
     }

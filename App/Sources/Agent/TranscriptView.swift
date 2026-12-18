@@ -531,7 +531,7 @@ private struct CompatibleTranscriptScroll<Content: View>: View {
             .accessibilityHidden(true)
         }
         .onDisappear { cancelAlignmentTasks(); viewport.followsLatestContent = false; viewport.cancelReadingAnchor(); scrollActivity.reset(); composerCompact.expand() }
-        .onChange(of: replyNavigation) { _, request in
+        .onChange(of: replyNavigation, initial: true) { _, request in
             guard let request else { return }
             cancelAlignmentTasks()
             viewport.revealReply(request.targetID, fallbackMessageID: request.messageID, reduceMotion: reduceMotion)

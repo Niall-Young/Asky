@@ -236,6 +236,10 @@ final class AgentWindowController {
     }
 
     var isVisible: Bool { window?.isVisible == true }
+    var isFocused: Bool {
+        guard let window else { return false }
+        return NSApp.isActive && window.isKeyWindow && window.isVisible && !window.isMiniaturized
+    }
 
     func showNewConversation() {
         let wasVisible = window?.isVisible == true

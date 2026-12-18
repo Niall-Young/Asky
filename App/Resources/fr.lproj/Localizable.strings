@@ -1252,3 +1252,5 @@
 "定时刷新" = "Actualiser périodiquement";
 "读取剪贴板历史" = "Autoriser cette extension à lire une entrée précédente du presse-papiers ?";
 "读取应用名称" = "Autoriser cette extension à lire le nom de l’application de destination ?";
+"AI 回复完成时通知我" = "Me prévenir quand l’IA a fini de répondre";
+"AI 已完成回复" = "La réponse de l’IA est prête";

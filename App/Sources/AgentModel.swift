@@ -212,6 +212,7 @@ final class AgentModel {
     private(set) var conversationID: String?
     private(set) var items: [ChatItem] = []
     @ObservationIgnored private var pendingReply: String?
+    @ObservationIgnored var onReplyCompleted: ((String) -> Void)?
     @ObservationIgnored private(set) var streaming = ""
     private(set) var taskID: String?
     private(set) var taskStartedAt: Date?
@@ -304,6 +305,15 @@ final class AgentModel {
         }
     }
     private(set) var replyNavigation: ReplyNavigation?
+
+    /// Notification links can outlive a history page or even the original conversation.
+    func revealNotifiedReply(_ id: String) {
+        guard !isRunning, pendingDeleteMessage == nil, let message = store.message(id) else { return }
+        if !timelineMode && message.conversationID != conversationID {
+            resumeTimeline()
+        }
+        revealReply(id)
+    }
 
     /// Load a bounded neighborhood without changing the active conversation or draft.
     @discardableResult
@@ -608,6 +618,7 @@ final class AgentModel {
 
     func resumeTimeline() {
         guard !isRunning else { return }
+        replyNavigation = nil
         pendingDeleteMessage = nil
         timelineMode = true
         hasNewer = false
@@ -625,6 +636,7 @@ final class AgentModel {
 
     func open(_ id: String?) {
         guard !isRunning else { return }
+        replyNavigation = nil
         cancelLinkPrefetch()
         pendingDeleteMessage = nil
         timelineMode = false
@@ -1273,9 +1285,10 @@ final class AgentModel {
         streaming = ""
     }
 
-    private func appendAssistant(_ text: String, conversationID: String) {
+    private func appendAssistant(_ text: String, conversationID: String) -> String? {
         let reply = AgentReactionReply(text)
         var body = text
+        var reactionMessageID: String?
         if let emoji = reply.emoji, state == .completed,
            let target = reactionTarget,
            let saved = store.message(target.id, conversationID: target.conversationID), saved.role == "user" {
@@ -1285,6 +1298,7 @@ final class AgentModel {
                 try store.updateMessage(target.id, conversationID: target.conversationID, text: saved.text, presentation: item.presentation)
                 if let index = items.firstIndex(where: { $0.id == target.id }) { items[index].agentReaction = emoji }
                 body = reply.text
+                reactionMessageID = target.id
             } catch {
                 // Keep a visible reply if the reaction cannot be saved.
                 body = [emoji, reply.text].filter { !$0.isEmpty }.joined(separator: "\n")
@@ -1294,11 +1308,13 @@ final class AgentModel {
             body = reply.text.isEmpty ? emoji : reply.text
         }
         let bubbles = AgentMessageSplit.split(body, autoSplitLongProse: app.settings.agentPromptStyle == .friendly)
-        guard !bubbles.isEmpty else { return }
+        var firstBubbleID: String?
         for bubble in bubbles {
             let item = ChatItem(id: UUID().uuidString, kind: .assistant, text: bubble)
             appendTrimmed(item)
+            if firstBubbleID == nil { firstBubbleID = item.id }
         }
+        return firstBubbleID ?? reactionMessageID
     }
 
     private func savePresentation(_ item: ChatItem, conversationID: String) {
@@ -1361,8 +1377,10 @@ final class AgentModel {
 
     func finishTask(conversationID cid: String, now: Date = Date()) {
         let finishedState = state
+        let completed = finishedState == .completed && taskID != nil && stoppedTaskID != taskID
+        var replyID: String?
         if state != .cancelled, let pendingReply, !pendingReply.isEmpty {
-            appendAssistant(pendingReply, conversationID: cid)
+            replyID = appendAssistant(pendingReply, conversationID: cid)
         } else if state == .cancelled {
             appendTrimmed(ChatItem(id: UUID().uuidString, kind: .notice, text: NSLocalizedString("已停止", comment: "")))
         }
@@ -1402,6 +1420,9 @@ final class AgentModel {
         if (finishedState == .completed || finishedState == .awaitingInput), !queuedFollowUps.isEmpty {
             startFollowUpTurn(queuedFollowUps)
         } else {
+            if completed, let replyID, app.settings.agentReplyNotifications == true {
+                onReplyCompleted?(replyID)
+            }
             if !queuedFollowUps.isEmpty, finishedState != .cancelled {
                 showToast(NSLocalizedString("上一条回复中断，待发追问未自动发送", comment: ""), kind: .warning)
             }

@@ -1,4 +1,5 @@
 import AppKit
+import UserNotifications
 import SwiftUI
 import Resources
 import Carbon.HIToolbox
@@ -25,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var launcher: LauncherController!
     private var launcherModel: LauncherModel!
     private var agentWindow: AgentWindowController!
+    private var replyNotifications: AgentReplyNotifications?
     private var clipboard: ClipboardMonitor!
     private let pluginBackground = PluginBackground()
     private var snippetExpander: SnippetExpansionService?
@@ -148,6 +150,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         launcher.onOpenSettings = { [weak self] in self?.openSettings() }
         launcherModel.onOpenNewChat = { [weak self] in self?.openNewAgentConversation() }
         agentWindow = AgentWindowController(model: AgentModel(app: model), presentation: windowPresentation)
+        let notifications = AgentReplyNotifications(shouldNotify: { [weak self] in
+            guard let self, self.model.settings.agentReplyNotifications == true else { return false }
+            return !self.agentWindow.isFocused
+        }, openReply: { [weak self] id in
+            self?.openAgent()
+            self?.agentWindow.model.revealNotifiedReply(id)
+        })
+        replyNotifications = notifications
+        UNUserNotificationCenter.current().delegate = notifications
+        agentWindow.model.onReplyCompleted = { [weak notifications] id in
+            notifications?.post(replyID: id)
+        }
         launcherModel.ownSearchWindows = { [weak self] in
             guard let self else { return [] }
             return [self.agentWindow.window, self.settingsWindow.window].compactMap { window in

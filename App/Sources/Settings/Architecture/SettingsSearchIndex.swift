@@ -240,6 +240,14 @@ enum SettingsSearchIndex {
         let agentCrumb = SettingsTab.agent.title
         items += [
             SettingsSearchItem(
+                id: "agent-reply-notifications",
+                title: loc("AI 回复完成时通知我"),
+                breadcrumb: agentCrumb,
+                iconAsset: SettingsTab.agent.iconAsset,
+                keywords: ["AI 对话", "系统通知", "提醒", "notification", "reply", "alert"],
+                destination: .tab(.agent, highlightID: "agent-reply-notifications")
+            ),
+            SettingsSearchItem(
                 id: "agent-avatar",
                 title: loc("Asky 的伙伴"),
                 breadcrumb: agentCrumb,

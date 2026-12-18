@@ -27,6 +27,7 @@ struct BackupAppSettings: Codable, Equatable, Sendable {
     var backgroundAI: Bool
     var webSearchEnabled: Bool?
     var proactiveReminders: Bool
+    var agentReplyNotifications: Bool?
     var advisorReadsMessages: Bool?
     var messagesLookbackDays: Int?
     var approvalMode: ApprovalMode?
@@ -53,6 +54,7 @@ struct BackupAppSettings: Codable, Equatable, Sendable {
         backgroundAI = settings.backgroundAI
         webSearchEnabled = settings.webSearchEnabled
         proactiveReminders = settings.proactiveReminders
+        agentReplyNotifications = settings.agentReplyNotifications
         advisorReadsMessages = settings.advisorReadsMessages
         messagesLookbackDays = settings.messagesLookbackDays
         approvalMode = settings.approvalMode
@@ -82,6 +84,7 @@ struct BackupAppSettings: Codable, Equatable, Sendable {
         backgroundAI = try c.decodeIfPresent(Bool.self, forKey: .backgroundAI) ?? d.backgroundAI
         webSearchEnabled = try c.decodeIfPresent(Bool.self, forKey: .webSearchEnabled)
         proactiveReminders = try c.decodeIfPresent(Bool.self, forKey: .proactiveReminders) ?? d.proactiveReminders
+        agentReplyNotifications = try c.decodeIfPresent(Bool.self, forKey: .agentReplyNotifications)
         advisorReadsMessages = try c.decodeIfPresent(Bool.self, forKey: .advisorReadsMessages)
         messagesLookbackDays = try c.decodeIfPresent(Int.self, forKey: .messagesLookbackDays)
         approvalMode = try c.decodeIfPresent(ApprovalMode.self, forKey: .approvalMode)
@@ -111,6 +114,7 @@ struct BackupAppSettings: Codable, Equatable, Sendable {
         result.backgroundAI = backgroundAI
         result.webSearchEnabled = webSearchEnabled
         result.proactiveReminders = proactiveReminders
+        result.agentReplyNotifications = agentReplyNotifications
         result.advisorReadsMessages = advisorReadsMessages
         result.messagesLookbackDays = messagesLookbackDays
         result.approvalMode = approvalMode
@@ -246,7 +250,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
         case .terminal: ["terminalApplicationID", "terminalWorkingDirectory", "terminalKeyword"]
         case .sources: ["enabledSources", "notesFolders", "webSearchEnabled", "advisorReadsMessages", "messagesLookbackDays"]
         case .agent: ["conversationRetentionDays", "memoryExtractionPaused", "backgroundAI", "proactiveReminders",
-                      "approvalMode", "agentPromptStyleID", "agentCustomInstructions", "agentSystemPrompt", "generatedFilesDirectory"]
+                      "agentReplyNotifications", "approvalMode", "agentPromptStyleID", "agentCustomInstructions", "agentSystemPrompt", "generatedFilesDirectory"]
         default: []
         }
     }

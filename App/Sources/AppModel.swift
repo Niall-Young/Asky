@@ -74,6 +74,8 @@ struct AppSettings: Codable, Equatable, Sendable {
     /// Older settings enable public web search without resetting other source choices.
     var webSearchEnabled: Bool?
     var proactiveReminders = false
+    /// Missing in older settings. Only an explicit opt-in enables reply alerts.
+    var agentReplyNotifications: Bool?
     /// Lets background AI read recent SMS/iMessage; nil (settings saved before this option) means off.
     /// Optional so older settings still decode. Also needs Full Disk Access.
     var advisorReadsMessages: Bool?

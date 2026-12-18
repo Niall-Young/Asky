@@ -1,4 +1,5 @@
 import AppKit
+import UserNotifications
 import AVFoundation
 import AgentHost
 import LocalStore
@@ -6120,6 +6121,93 @@ enum AgentReplyRegression {
         print("First open stability passed: short-rich and long-rich (inactive and active) aligned with 0 drift")
     }
 
+    private static func replyNotificationRegression() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let store = ConversationStore(app.store)
+        let cid = try store.create(title: "private prompt")
+        let model = AgentModel(app: app)
+        model.open(cid)
+        var notified: [String] = []
+        model.onReplyCompleted = { notified.append($0) }
+        func finish(_ state: AgentTaskState, text: String = "private reply") {
+            let task = UUID().uuidString
+            model.beginResponse(taskID: task)
+            model.handle(.textDelta(taskID: task, "partial"), conversationID: cid)
+            model.handle(.message(taskID: task, text), conversationID: cid)
+            model.handle(.taskState(taskID: task, state), conversationID: cid)
+            model.finishTask(conversationID: cid)
+        }
+
+        precondition(app.settings.agentReplyNotifications != true)
+        finish(.completed)
+        precondition(notified.isEmpty)
+        app.settings.agentReplyNotifications = true
+        precondition(SettingsSearchIndex.search("notification", app: app).contains { $0.id == "agent-reply-notifications" })
+        for state in [AgentTaskState.cancelled, .failed, .pendingVerification, .awaitingInput, .awaitingConfirmation] {
+            finish(state)
+        }
+        finish(.completed, text: "")
+        precondition(notified.isEmpty)
+        finish(.completed, text: "private reply<asky-split/>second bubble")
+        let replyID = model.items[model.items.count - 2].id
+        precondition(notified == [replyID])
+        precondition(store.message(replyID)?.text == "private reply")
+
+        // Exercise the real request builder without posting anything to Notification Center.
+        let focused = AgentReplyNotifications(shouldNotify: { false }, openReply: model.revealNotifiedReply)
+        precondition(focused.requestIfNeeded(replyID: replyID, permission: .authorized) == nil)
+        let alerts = AgentReplyNotifications(shouldNotify: { true }, openReply: model.revealNotifiedReply)
+        for permission in [PermissionState.denied, .notDetermined, .restricted] {
+            precondition(alerts.requestIfNeeded(replyID: replyID, permission: permission) == nil)
+        }
+        let request = alerts.requestIfNeeded(replyID: replyID, permission: .authorized)!
+        precondition(request.content.title == "Asky" && request.content.body == NSLocalizedString("AI 已完成回复", comment: ""))
+        precondition(request.content.userInfo.isEmpty && request.content.sound == nil && request.trigger == nil)
+        precondition(AgentReplyNotifications.replyID(for: "asky.reminder") == nil)
+        precondition(AgentReplyNotifications.replyID(for: request.identifier) == replyID)
+
+        let other = try store.create(title: "other")
+        for _ in 0...AgentModel.firstPage {
+            _ = try store.append(conversationID: other, role: "assistant", text: "newer")
+        }
+        model.open(other)
+        model.draft = "unsent"
+        model.beginResponse(taskID: "active")
+        model.revealNotifiedReply(replyID)
+        precondition(model.taskID == "active" && model.conversationID == other && model.replyNavigation == nil)
+        model.handle(.taskState(taskID: "active", .cancelled), conversationID: other)
+        model.finishTask(conversationID: other)
+        model.revealNotifiedReply("deleted")
+        precondition(model.replyNavigation == nil && model.conversationID == other)
+        model.revealNotifiedReply(replyID)
+        precondition(model.replyNavigation?.messageID == replyID && model.items.contains { $0.id == replyID })
+        precondition(model.draft == "unsent")
+
+        // Queue two prompts before the first turn has a chance to run, using only a local fake transport.
+        let storage = AgentSessionStorage(root: root.appending(path: "runtime"))
+        let host = AgentHost(launcher: {
+            NativeRuntime(storage: storage, client: NativeModelClient(transport: { _, _ in
+                NativeCompletion(text: "finished")
+            }))
+        }, configProvider: { RuntimeLaunchConfig(baseURL: "https://example.test/v1", model: "mock", apiKey: "mock") },
+        toolsProvider: { [] }, toolHandler: { _ in preconditionFailure("Unexpected tool") })
+        app.modelConfiguration = ModelConfiguration(baseURL: URL(string: "https://example.test/v1")!,
+                                                    modelName: "mock", credentialRef: "mock")
+        app.replaceAgentForTesting(host)
+        for _ in 0..<100 where model.isCleaningHistory { try await Task.sleep(for: .milliseconds(10)) }
+        notified.removeAll()
+        model.submitPrompt("first")
+        model.submitPrompt("second")
+        model.submitPrompt("third")
+        for _ in 0..<500 where model.isRunning { try await Task.sleep(for: .milliseconds(10)) }
+        await host.shutdown()
+        precondition(!model.isRunning && model.items.filter { $0.text == "finished" }.count == 2)
+        precondition(notified == [model.items.last!.id])
+        print("AI reply notification regression passed")
+    }
+
     private static func turnIsolationRegression() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -6205,6 +6293,7 @@ enum AgentReplyRegression {
         let offscreen = CommandLine.arguments.contains("--offscreen")
         application.setActivationPolicy(offscreen || CommandLine.arguments.contains("--composer-ime-wrap") ? .prohibited : .accessory)
         if offscreen || CommandLine.arguments.count == 1 {
+            try await replyNotificationRegression()
             try await turnIsolationRegression()
             try await shareRecoveryRegression()
         }

@@ -1252,3 +1252,5 @@
 "定时刷新" = "Refresh periodically";
 "读取剪贴板历史" = "Allow this plugin to read one previous clipboard entry?";
 "读取应用名称" = "Allow this plugin to read the paste target app name?";
+"AI 回复完成时通知我" = "Notify me when the AI finishes replying";
+"AI 已完成回复" = "AI reply ready";

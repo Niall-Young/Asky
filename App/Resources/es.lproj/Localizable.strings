@@ -1252,3 +1252,5 @@
 "定时刷新" = "Actualizar periódicamente";
 "读取剪贴板历史" = "¿Permitir que este complemento lea una entrada anterior del portapapeles?";
 "读取应用名称" = "¿Permitir que este complemento lea el nombre de la aplicación de destino?";
+"AI 回复完成时通知我" = "Avisarme cuando la IA termine de responder";
+"AI 已完成回复" = "La respuesta de la IA está lista";
