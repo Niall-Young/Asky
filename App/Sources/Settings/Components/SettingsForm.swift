@@ -65,19 +65,17 @@ struct SettingsScrollView<Content: View>: View {
 struct SettingsPageScrollView<Content: View>: View {
     @Environment(\.settingsScrollTopInset) private var topInset
     @Environment(\.settingsModuleHeader) private var moduleHeader
-    var topPadding: CGFloat? = nil
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        // Segmented lists with explicit padding already start below the pinned controls.
-        SettingsScrollView(topInset: topPadding == nil ? topInset : 0) {
+        SettingsScrollView(topInset: topInset) {
             VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
-                if topPadding == nil { moduleHeader }
+                moduleHeader
                 content()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
-            .padding(.top, topPadding ?? (topInset + SettingsMetrics.contentTopSpacing))
+            .padding(.top, topInset + SettingsMetrics.contentTopSpacing)
             .padding(.bottom, SettingsMetrics.contentBottomSpacing)
         }
     }
@@ -110,27 +108,13 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
     private let hasLeading: Bool
     private let hasInterlude: Bool
     private let slideIndex: Int?
-    private let slidesContent: Bool
     private var commandRouter: SettingsRouter?
     private var lazyRows = false
     /// Set by `SettingsPageScaffold` so content starts below a header it scrolls beneath.
     @Environment(\.settingsScrollTopInset) private var topInset
     @Environment(\.settingsModuleHeader) private var moduleHeader
 
-    init(@ViewBuilder hero: () -> Hero, @ViewBuilder leading: () -> Leading,
-         @ViewBuilder interlude: () -> Interlude, @ViewBuilder content: () -> Content) {
-        self.hero = hero()
-        self.leading = leading()
-        self.interlude = interlude()
-        self.content = content()
-        self.hasHero = true
-        self.hasLeading = true
-        self.hasInterlude = true
-        self.slideIndex = nil
-        self.slidesContent = false
-    }
-
-    init(slideIndex: Int?, @ViewBuilder hero: () -> Hero, @ViewBuilder leading: () -> Leading,
+    init(slideIndex: Int? = nil, @ViewBuilder hero: () -> Hero, @ViewBuilder leading: () -> Leading,
          @ViewBuilder interlude: () -> Interlude, @ViewBuilder content: () -> Content) {
         self.hero = hero()
         self.leading = leading()
@@ -140,7 +124,6 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
         self.hasLeading = true
         self.hasInterlude = true
         self.slideIndex = slideIndex
-        self.slidesContent = true
     }
 
     /// Long catalogs load by row. Grouped commands keep each card together for focus and sizing.
@@ -201,27 +184,15 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
 
     @available(macOS 15, *)
     @ViewBuilder private var sectionCards: some View {
-        if slidesContent {
-            // Keep filters and search accessible at every scroll position. Each segment
-            // owns its scroll view so a shorter list never inherits a previous offset.
-            VStack(spacing: 0) {
-                VStack(spacing: SettingsMetrics.sectionSpacing) {
-                    moduleHeader
-                    hero
-                }
-                .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
-                .padding(.top, topInset + SettingsMetrics.contentTopSpacing)
-                .padding(.bottom, 8)
+        SettingsPageScrollView {
+            if hasHero { hero }
+            if let slideIndex {
+                // Only the sections slide. The scope control scrolls with them under the top fade.
                 SettingsSegmentedSlideDeck(index: slideIndex) {
-                    SettingsPageScrollView(topPadding: 8) {
-                        sectionsStack
-                    }
+                    sectionsStack
                 }
                 .clipped()
-            }
-        } else {
-            SettingsPageScrollView {
-                if hasHero { hero }
+            } else {
                 sectionsStack
             }
         }
@@ -332,11 +303,7 @@ private struct SettingsSectionStack<Content: View, Card: View>: View {
 }
 
 extension SettingsForm where Leading == EmptyView, Interlude == EmptyView {
-    init(@ViewBuilder hero: () -> Hero, @ViewBuilder content: () -> Content) {
-        self.init(hero: hero, leading: { EmptyView() }, interlude: { EmptyView() }, content: content)
-    }
-
-    init(slideIndex: Int?, @ViewBuilder hero: () -> Hero, @ViewBuilder content: () -> Content) {
+    init(slideIndex: Int? = nil, @ViewBuilder hero: () -> Hero, @ViewBuilder content: () -> Content) {
         self.init(slideIndex: slideIndex, hero: hero, leading: { EmptyView() }, interlude: { EmptyView() },
                   content: content)
     }

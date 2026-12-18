@@ -2455,7 +2455,22 @@ enum SettingsRegression {
                 let expected = keywords.count + (hasLauncherShortcut ? 1 : 0) + actionAliases.count
                 precondition(recorders.count == expected,
                              "Expected \(expected) recorders on \(name), found \(recorders.count)")
+                let contentTop = SettingsPageLayout.headerHeight + SettingsMetrics.contentTopSpacing
+                if tab == .general {
+                    let launcher = recorders[0].convert(recorders[0].bounds, to: host)
+                    let top = host.isFlipped ? launcher.minY : host.bounds.height - launcher.maxY
+                    precondition(top < contentTop + SettingsMetrics.rowMinHeight + SettingsMetrics.sectionHeaderSpacing,
+                                 "General should start with the startup section")
+                }
                 if tab == .shortcuts {
+                    guard let scope = views.compactMap({ $0 as? SettingsSolidSegmentedControlView }).first,
+                          let scroll = scope.enclosingScrollView else {
+                        preconditionFailure("The shortcut scope must scroll with the list")
+                    }
+                    let frame = scope.convert(scope.bounds, to: host)
+                    let top = host.isFlipped ? frame.minY : host.bounds.height - frame.maxY
+                    precondition(abs(top - contentTop) <= 1 && recorders.allSatisfy { $0.enclosingScrollView === scroll },
+                                 "Shortcuts should start with the scope and scroll as one page")
                     let starts = recorders.map { $0.convert($0.bounds, to: host).minX }
                     precondition(starts.allSatisfy { abs($0 - starts[0]) <= 1 },
                                  "Reset buttons and menus must keep the shortcut column aligned: \(starts)")

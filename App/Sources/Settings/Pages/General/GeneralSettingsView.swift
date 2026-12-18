@@ -13,7 +13,9 @@ struct GeneralSettingsView: View {
     @State private var loginStatus: LaunchAtLoginStatus = LaunchAtLoginStatusCache.latest ?? .enabled
     @State private var loginRefreshTask: Task<Void, Never>?
     var body: some View {
-        SettingsPageScaffold(tab: .general) {
+        SettingsPageScaffold {
+            SettingsTitlebarDragArea()
+        } content: {
             SettingsForm {
                 Section(NSLocalizedString("启动", comment: "")) {
                     GlobalShortcutRow(app: app, slot: .launcher)
