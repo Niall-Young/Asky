@@ -149,7 +149,7 @@ final class ModelPickerMenu {
         } catch {
             guard !Task.isCancelled, !closing else { return }
             if let reason = error as? ModelDiscovery.Failure {
-                failure = reason == .missingKey ? L10n.text("输入 API Key") : reason.errorDescription
+                failure = reason == .missingKey ? nil : reason.errorDescription
             } else {
                 failure = L10n.text("拉取模型失败")
             }
@@ -212,7 +212,7 @@ struct ModelPickerOverlay: View {
                     } else if let failure = menu.failure {
                         Text(failure).font(.callout).foregroundStyle(ThemeColor.kTextSubtle)
                             .padding(.horizontal, 10).frame(minHeight: SettingsChoiceLayout.rowHeight)
-                    } else if names.isEmpty {
+                    } else if names.isEmpty && !menu.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         Text(L10n.text("无匹配结果")).foregroundStyle(ThemeColor.kTextSubtlest)
                             .frame(height: SettingsChoiceLayout.rowHeight)
                     }

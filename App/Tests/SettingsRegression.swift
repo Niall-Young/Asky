@@ -3146,7 +3146,17 @@ enum SettingsRegression {
         }
         let menu = overlay.rootView.menu
         precondition(calls == 1 && menu.results == ["saved", "recent-a", "recent-b", "other"])
-        precondition(descendants(overlay).contains { $0 is NSTextField })
+        guard let search = descendants(overlay).compactMap({ $0 as? NSTextField }).first else {
+            fatalError("Missing model search field")
+        }
+        let searchPoint = search.convert(CGPoint(x: search.bounds.midX, y: search.bounds.midY), to: nil)
+        precondition(ActionArrowCursor.CursorView.cursor(at: searchPoint, in: window) == nil)
+        let rect = overlay.rootView.geometry.menuRect
+        let rowY = rect.minY + SettingsChoiceLayout.searchHeaderTotalHeight + SettingsChoiceLayout.rowHeight / 2
+        let rowPoint = overlay.convert(CGPoint(x: rect.midX, y: rowY), to: nil)
+        let blankPoint = overlay.convert(CGPoint(x: rect.midX, y: rect.maxY - 12), to: nil)
+        precondition(ActionArrowCursor.CursorView.cursor(at: rowPoint, in: window) == .arrow)
+        precondition(ActionArrowCursor.CursorView.cursor(at: blankPoint, in: window) == .arrow)
         menu.query = "RECENT"
         precondition(menu.highlighted == "recent-a")
         menu.move(1)
@@ -3160,12 +3170,16 @@ enum SettingsRegression {
         menu.choose("saved")
         anchor.closeMenu()
         try await settle()
+        precondition(ActionArrowCursor.CursorView.cursor(at: blankPoint, in: window) == nil)
         precondition(!anchor.isMenuOpen && selected == ["recent-b", "recent-a", "team/manual"])
         anchor.openMenu()
         try await settle()
         precondition(calls == 2)
         anchor.closeMenu()
         try await settle()
+        let preset = ModelPickerMenu(selected: [], preset: ModelProviderPreset.find("deepseek"), apply: { _ in })
+        await preset.refresh { throw ModelDiscovery.Failure.missingKey }
+        precondition(!preset.loading && preset.failure == nil && !preset.results.isEmpty)
         let fallback = ModelPickerMenu(selected: [], preset: ModelProviderPreset.find("openai"), apply: { _ in })
         await fallback.refresh { throw ModelDiscovery.Failure.http(404) }
         precondition(fallback.failure != nil && !fallback.results.isEmpty)

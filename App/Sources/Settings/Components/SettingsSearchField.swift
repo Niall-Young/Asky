@@ -171,5 +171,7 @@ struct SearchResultsScrollView<Content: View>: View {
                 .frame(height: fades.bottom)
             }
         }
+        // Cover the entire viewport, including empty space above underlying text fields.
+        .actionArrowCursor()
     }
 }

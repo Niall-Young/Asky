@@ -809,7 +809,6 @@ struct SettingsChoiceMenuContent: View {
                     .padding(.bottom, SettingsChoiceLayout.menuPadding)
                 }
                 .scrollIndicators(.hidden)
-                .actionArrowCursor()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onAppear {
                     if model.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
