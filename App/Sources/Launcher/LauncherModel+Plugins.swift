@@ -48,6 +48,22 @@ struct PluginsLauncherDomain: LauncherDomainHandler {
 }
 
 extension LauncherModel {
+    func pluginIcon(_ entry: PluginLauncherCommand) -> LauncherFunctionIcon.Kind {
+        .pluginCommand(entry.command, logo: app.pluginLogo(entry.pluginID))
+    }
+
+    func pluginResultIcon(_ result: SearchResult) -> LauncherFunctionIcon.Kind? {
+        let target = result.target
+        if target.kind == AICapabilitiesLauncherDomain.targetKind, target.identifier.hasPrefix("plugin:") {
+            let id = String(target.identifier.dropFirst("plugin:".count))
+            return .pluginCommand(nil, logo: app.pluginLogo(id))
+        }
+        guard target.kind.hasPrefix("plugin-") else { return nil }
+        let entry = target.kind == "plugin-command"
+            ? pluginCommands.first { $0.id == target.identifier } : pluginScope
+        return entry.map { pluginIcon($0) }
+    }
+
     var isConfirmingPluginCommand: Bool {
         pluginRunID != nil && app.confirmations.queue.contains {
             $0.request.origin == .launcher && $0.request.tool.hasPrefix("plugin_")

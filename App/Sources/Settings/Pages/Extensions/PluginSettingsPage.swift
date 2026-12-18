@@ -116,7 +116,8 @@ private struct PluginSettingsCommandRow: View {
     var body: some View {
         SettingsCommandRow(title: command.title, editing: focused) {
             HStack(spacing: 8) {
-                LauncherFunctionIcon(kind: .plugin).accessibilityHidden(true)
+                LauncherFunctionIcon(kind: .pluginCommand(command, logo: app.pluginLogo(plugin.id)))
+                    .accessibilityHidden(true)
                 Text(command.title).lineLimit(1)
             }
             .contentShape(Rectangle())

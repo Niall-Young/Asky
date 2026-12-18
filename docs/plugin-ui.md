@@ -32,7 +32,7 @@ PluginSDK/bin/asky-plugin.mjs pack examples/plugins/studio
 
 ## 开发约定
 
-清单以 [收藏插件](../examples/plugins/bookmarks/asky-plugin.json) 为准。保持插件 ID 和命令名稳定，使用 `apiVersion: 4`、`minimumHostAPI: 4`、`tools: []`。页面命令设置 `mode: "view"` 和 `tool: "ui"`。入口为根目录 JSON 或构建后的 `dist/plugin.js`。图标可以使用 `assets/icon.png`。
+清单以 [收藏插件](../examples/plugins/bookmarks/asky-plugin.json) 为准。保持插件 ID 和命令名稳定，使用 `apiVersion: 4`、`minimumHostAPI: 4`、`tools: []`。页面命令设置 `mode: "view"` 和 `tool: "ui"`。入口为根目录 JSON 或构建后的 `dist/plugin.js`。插件 LOGO 和命令图标分别使用[清单中的顶层和命令字段](plugins.md#插件图标)。
 
 普通 API v4 插件安装后会出现在「设置 › 功能」，停用后仍可在此重新启用。从插件卡片选择「配置」也能进入同一页。Asky 为清单中的每条命令生成一行，显示名称、关键词、快捷键和启用状态。悬停在命令图标或名称上会显示 `subtitle`。设置搜索可以定位到命令或打开相应的配置弹窗。使用原生数据绑定的文本片段继续使用自己的设置页。
 
@@ -43,6 +43,7 @@ PluginSDK/bin/asky-plugin.mjs pack examples/plugins/studio
 | 接口 | 行为 |
 |---|---|
 | List、Grid、Item | 按插件提供的顺序显示，行 ID 必须唯一。列表可提供分组、右侧副标题和详情。网格支持 1 到 8 列。TSX 插件自行筛选，静态列表按标题和副标题筛选 |
+| `item.icon` | 可选的[图标公开名](plugin-icons.md)，例如 `<Item id="a" title="设计稿" icon="folder" />`。列表左侧和多列网格标题上方显示 16 pt 单色图形，跟随主题，无底板。省略或宿主不认识时不占位。条目不支持 `iconColor` |
 | Detail | 显示文本与行内 Markdown，外部链接需声明打开操作。Detail 和 Item 可通过 metadata 声明信息行，每行有 label、value 和可选的 keycap |
 | Form、Field | 支持 text、number、editor、toggle、select、choices、tags、password、file、folder 和下表中的日期时间字段。tags 用换行分隔。文件和目录选择器仅返回用户选择的路径。字段值按 ID 返回字符串，`toggle` 与设置中的布尔配置共用 macOS 原生开关，开启时使用 Asky 品牌色。表单开关返回字符串 `"true"` 或 `"false"`。首个操作用于保存 |
 | Action、ActionPanel | 当前行操作优先于页面操作。第一个是主操作，其余进入动作栏。confirm 指定确认内容。局部快捷键用 + 组合，必须包含 cmd 或 ctrl，可加 shift、alt。支持字母、数字、enter、space 等。宿主保留键优先。ActionPanel 的 title 可将右键菜单分为子菜单 |

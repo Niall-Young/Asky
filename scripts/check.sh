@@ -10,6 +10,7 @@ if [[ -z "${DEVELOPER_DIR:-}" ]]; then
 fi
 
 python3 "$ROOT/scripts/check-repo-rules.py"
+python3 "$ROOT/scripts/generate-plugin-icons.py" --check
 python3 "$ROOT/scripts/test-repo-rules.py"
 python3 "$ROOT/scripts/test-review-diff.py"
 if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then

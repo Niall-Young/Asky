@@ -5,8 +5,10 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import ts from "typescript";
+import { PNG } from "pngjs";
 import { build } from "esbuild";
 
+const { icons, colors } = JSON.parse(fs.readFileSync(new URL("../plugin-icons.json", import.meta.url), "utf8"));
 const sdk = fileURLToPath(new URL("../src/index.ts", import.meta.url));
 const [cmd, directory = "."] = process.argv.slice(2);
 const root = path.resolve(directory);
@@ -34,6 +36,27 @@ export default function Main({ query }: Context) {
 if (!["check","build","dev","pack"].includes(cmd)) throw Error("asky-plugin create|check|build|dev|pack [directory]");
 process.chdir(root);
 
+function validateIcon(name) {
+  if (name !== undefined && (typeof name !== "string" || !Object.hasOwn(icons, name)))
+    throw Error("Invalid plugin icon name: " + JSON.stringify(name));
+}
+
+function readLogo(file) {
+  if (file === undefined) return;
+  if (typeof file !== "string" || !/^assets\/[a-zA-Z0-9_-]+\.png$/.test(file) ||
+      !fs.realpathSync(file).startsWith(fs.realpathSync(root) + path.sep))
+    throw Error("Invalid plugin logo path");
+  const info = fs.statSync(file);
+  if (!info.isFile() || info.size > 2097152) throw Error("Expected a plugin logo of at most 2 MiB");
+  const data = fs.readFileSync(file);
+  // Bound the canvas before allocating the decoded pixels.
+  const side = data.length >= 24 ? data.readUInt32BE(16) : 0;
+  if (data.length > 2097152 || side < 40 || side > 512 || data.readUInt32BE(20) !== side)
+    throw Error("Expected a square PNG logo, 40–512 px");
+  PNG.sync.read(data);
+  return data;
+}
+
 function validate(m) {
   if (m.binding === "snippets" && m.id === "asky-snippets" && m.entry === "rules.json" &&
       m.apiVersion === 4 && m.name && m.version && m.minimumHostAPI <= 4 &&
@@ -49,6 +72,10 @@ function validate(m) {
       !(m.entry === "dist/plugin.js" || /^[a-z0-9_-]+\.json$/.test(m.entry))) throw Error("Invalid UI manifest");
   if (new Set((m.configuration ?? []).map(f => f.key)).size !== (m.configuration ?? []).length ||
       (m.configuration ?? []).length > 64 || m.instructions != null) throw Error("Invalid configuration");
+  for (const c of m.commands) {
+    validateIcon(c.icon);
+    if (c.iconColor !== undefined && !colors.includes(c.iconColor)) throw Error("Invalid command iconColor");
+  }
   for (const f of m.configuration ?? []) {
     if (f.visibleWhen && !m.configuration.some(g => g.key === f.visibleWhen && g.type === "boolean" && !g.visibleWhen)) throw Error("Invalid conditional field");
     if (!valid(f.key) || !f.label || !["enum","boolean","text"].includes(f.type) ||
@@ -70,6 +97,7 @@ function typecheck(entry) {
 async function compile() {
   const m = JSON.parse(fs.readFileSync(manifest, "utf8"));
   validate(m);
+  const logo = readLogo(m.icon);
   let bytes;
   if (m.entry.endsWith(".js")) {
     const entry = "src/index.tsx";
@@ -101,6 +129,7 @@ async function compile() {
     if (!["detail","list","grid"].includes(page.type) || items.length > 500 ||
         new Set(items.map(row => row.id)).size !== items.length || items.some(i => !i.id || !i.title) ||
         page.state != null || page.depth) throw Error("Invalid static page");
+    for (const item of items) validateIcon(item.icon);
     for (const row of [page, ...items]) {
       if (row.actions?.length > 32) throw Error("Too many actions");
       for (const action of row.actions ?? []) {
@@ -123,10 +152,9 @@ async function compile() {
   fs.writeFileSync(path.join(out, m.entry), bytes);
   fs.writeFileSync(path.join(out, manifest), json(m));
   const files = [manifest, m.entry];
-  if (m.icon) {
-    if (!/^assets\/[a-zA-Z0-9_-]+\.png$/.test(m.icon)) throw Error("Invalid icon");
+  if (logo) {
     fs.mkdirSync(path.join(out, "assets"), { recursive: true });
-    fs.copyFileSync(m.icon, path.join(out, m.icon));
+    fs.writeFileSync(path.join(out, m.icon), logo);
     files.push(m.icon);
   }
   console.log(out);

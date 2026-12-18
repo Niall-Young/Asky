@@ -5,11 +5,14 @@
   "name": "本地收藏",
   "version": "1.0.0",
   "entry": "dist/plugin.js",
+  "icon": "assets/logo.png",
   "tools": [],
   "commands": [
     {
       "name": "main",
       "title": "本地收藏",
+      "icon": "bookmark",
+      "iconColor": "orange",
       "mode": "view",
       "tool": "ui",
       "keyword": "fav",

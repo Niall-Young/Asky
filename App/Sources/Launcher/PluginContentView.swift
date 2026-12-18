@@ -59,7 +59,8 @@ struct PluginFormView: View {
     @Bindable var session: PluginUISession
     let page: PluginPage
     var body: some View {
-        LauncherFormLayout(icon: .plugin, title: page.title ?? session.command.command.title,
+        LauncherFormLayout(icon: model.pluginIcon(session.command),
+                           title: page.title ?? session.command.command.title,
                            canSubmit: !session.actions.isEmpty, error: session.validation,
                            cancel: model.leaveCommand, submit: { session.invoke(0) }) {
             PluginFields(nodes: page.fields ?? [], focused: $session.focusedField, binding: { field in

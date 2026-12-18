@@ -319,8 +319,8 @@ struct LauncherView: View {
             } else {
                 LauncherFunctionIcon(kind: .quickLinks)
             }
-        } else if model.pluginScope != nil {
-            LauncherFunctionIcon(kind: .plugin)
+        } else if let entry = model.pluginScope {
+            LauncherFunctionIcon(kind: model.pluginIcon(entry))
         } else if model.filter != .all {
             LauncherFunctionIcon(kind: .searchCommand(model.filter.rawValue))
         } else if model.isTerminalScope {

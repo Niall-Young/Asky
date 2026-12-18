@@ -4,18 +4,21 @@ import Theme
 import ToolService
 
 protocol PluginListRow: Identifiable where ID == String {
+    var listIcon: PluginIcon? { get }
     var listTitle: String { get }
     var listSubtitle: String? { get }
     var listGroup: String? { get }
 }
 
 extension Snippet: PluginListRow {
+    var listIcon: PluginIcon? { nil }
     var listTitle: String { name }
     var listSubtitle: String? { nil }
     var listGroup: String? { nil }
 }
 
 extension PluginPage.Item: PluginListRow {
+    var listIcon: PluginIcon? { icon }
     var listTitle: String { title }
     var listSubtitle: String? { subtitle }
     var listGroup: String? { section }
@@ -55,16 +58,24 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
 
     private func row(_ item: Row, at index: Int) -> some View {
         let selected = model.selection == index
-        return HStack {
-            Text(item.listTitle)
+        let stacked = columns > 1 && item.listIcon != nil
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: 3)) : AnyLayout(HStackLayout())
+        return layout {
+            if let icon = item.listIcon {
+                Image(mingCute: icon.symbol, size: 16)
+                    .frame(width: 16, height: 16)
+                    .foregroundStyle(ThemeColor.kIcon)
+                    .accessibilityHidden(true)
+            }
+            Text(item.listTitle).truncationMode(.middle)
             if let subtitle = subtitle?(item) ?? item.listSubtitle {
-                Spacer()
-                Text(subtitle).foregroundStyle(ThemeColor.kTextSubtle)
+                if !stacked { Spacer() }
+                Text(subtitle).truncationMode(.middle).foregroundStyle(ThemeColor.kTextSubtle)
             }
         }
             .font(.system(size: 14))
             .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: stacked ? .center : .leading)
             .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
             .frame(height: columns > 1 ? 70 : LauncherLayout.rowHeight)
             .background(hoveredID == item.id ? AnyShapeStyle(ThemeColor.kInteractionHover) :

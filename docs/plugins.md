@@ -123,7 +123,7 @@ Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；
 my-plugin/
 ├── asky-plugin.json     # 插件清单（必需）
 ├── my-plugin            # 编译好的 macOS 可执行文件（须保留 +x 权限位）
-└── assets/icon.png      # 可选：自定义图标（推荐方形透明 PNG）
+└── assets/icon.png      # 可选的插件 LOGO，40–512 px 正方形 PNG
 ```
 
 ### 编译与本地调试
@@ -201,7 +201,7 @@ API v2 与 API v1 共用同一套清单结构。完整示例：
 | `version` | 是 | 非空语义化版本号 |
 | `apiVersion` | 是 | `4`（[原生 UI](plugin-ui.md)）、`2`（原生可执行）、`1`（旧版 JS）或 `3`（仅限官方系统插件） |
 | `entry` | 是 | 插件目录内的普通文件相对路径；API v2 必须具有可执行权限位 |
-| `icon` | 否 | 插件目录内的相对图片路径（推荐透明背景方形 PNG），上限 **2 MiB**。设置里的插件卡片去除透明留白，将图案等比居中显示在 **28 × 28 pt** 内。图标缺失、不可读或全透明时使用对应的官方图标或默认拼图 |
+| `icon` | 否 | 插件 LOGO，如 `assets/icon.png`。仅限 `assets/` 下的正方形 PNG，边长 40–512 px，最大 **2 MiB**。文件名主体仅用英文字母、数字、下划线和短横线。设置里的插件卡片去除透明留白，将图案等比居中显示在 **28 × 28 pt** 内。图标缺失、不可读、全透明或不合规格时使用对应的官方图标或默认拼图 |
 | `configuration` | 否 | 设置页渲染的表单配置项数组，`key` 不可重复 |
 | `tools` | 是 | 工具定义数组（v1/v2 至少 1 项），`name` 不可重复 |
 | `commands` | v1/v2 必需 | 启动器命令入口数组，**1–64 项**，`name` 不可重复 |
@@ -249,6 +249,8 @@ API v2 与 API v1 共用同一套清单结构。完整示例：
 | `name` | 是 | 插件内唯一命令标识（同 `id` 命名规则） |
 | `title` | 是 | 启动器中展示的入口标题（非空） |
 | `subtitle` | 否 | 辅助描述 |
+| `commands[].icon` | 否 | [MingCute 公开名](plugin-icons.md)，例如 `bookmark`。命令不能指定图片路径 |
+| `commands[].iconColor` | 否 | 命令底色，默认 `blue`。也可用 `orange`、`cyan`、`green`、`teal`、`pink`、`indigo`、`purple`、`red`。仅对命令图标生效 |
 | `keyword` | 否 | 快捷触发词（同 `id` 命名规则）；仅在唯一且不与内置指令/网页指令/别名冲突时支持 `触发词 + 空格` 直入，否则仍可按标题搜索 |
 | `tool` | 是 | 引用同一清单中某个工具的 `name` |
 | `mode` | 是 | `"search"` 或 `"action"` |
@@ -257,6 +259,18 @@ API v2 与 API v1 共用同一套清单结构。完整示例：
 - **`mode: "search"`**：引用的工具必须是 `effect: "read"`。进入命令后随输入实时查询（150 ms 防抖，自动取消旧请求并丢弃过期结果，空输入也会触发查询），最多渲染前 **200** 项。
 - **`mode: "action"`**：未声明 `queryArgument` 时选中即刻执行；声明后进入输入模式，编辑完毕按回车执行。
 - **交互约定**：`Esc` 返回普通搜索并保留输入，空输入按退格退出；隐藏窗口时取消未完成的调用并清理临时结果（不撤销已完成的外部操作）。
+
+### 插件图标
+
+v1、v2 和 [v4](plugin-ui.md) 命令共用图标字段。[本地收藏](../examples/plugins/bookmarks/asky-plugin.json) 在清单顶层指定 `"icon": "assets/logo.png"`，在命令中指定 `"icon": "bookmark", "iconColor": "orange"`。宿主按原色显示 LOGO，保留透明区域，不加底板或裁切。
+
+| 位置 | 显示顺序 |
+| --- | --- |
+| 启动器命令行、插件搜索栏、表单标题、命令快捷键行 | 命令图标 → 插件 LOGO → 通用插件图标 |
+| 设置中的插件列表、AI 能力中的插件来源 | 插件 LOGO → 通用插件图标 |
+| v4 列表和网格条目 | `item.icon` → 留空 |
+
+SDK 在检查和打包时拒绝无效的 LOGO、图标名和底色。宿主遇到不认识的名称时忽略对应字段，底色回退到蓝色，LOGO 缺失、格式错误或越界时跳过图片，插件仍可使用。内置命令保留专属图标。
 
 ### 返回数据格式
 
@@ -423,7 +437,9 @@ python3 App/Tests/run-settings-regression.py --local-shortcuts --shortcut-confli
 
 ### 插件指令图标规范（宿主 UI）
 
-设置页和启动器共用 `LauncherFunctionIcon`。根据命令 ID 选择图标，避免名称翻译、快捷词或多个命令共用同一个符号时发生错配。
+插件公开名和配色维护在 `PluginSDK/plugin-icons.json`。修改后运行 `python3 scripts/generate-plugin-icons.py` 同步 Swift、TypeScript 和[预览](plugin-icons.md)。
+
+设置页和启动器共用 `LauncherFunctionIcon`。内置命令根据命令 ID 选择图标，避免名称翻译、快捷词或多个命令共用同一个符号时发生错配。
 
 - 从 Figma 的 Asky 命令图标板的 48×48 主组件导出透明 PNG，分别为 20×20 和 40×40 像素。通过插件 API 导出时，用 `exportAsync` 指定 `contentsOnly: true`，分别检查两档图片的四角是否透明，避免把画板背景一起导出。放入 `App/Assets.xcassets/LauncherCommands/Launcher-<命令 ID>.imageset` 对应的 Mac 1x、2x 槽位。组件名中 ID 的点号在资源名里写成短横线。
 - 图标已包含圆角、底色和阴影，在 24×24 pt 的容器中按原色居中显示。启动器结果行将命令图标从 20×20 pt 放大到 21×21 pt，搜索栏和设置页保留 20×20 pt。避免叠加底板、裁切或着色。窗口分区与系统动作直接使用各自的 `id.rawValue`。

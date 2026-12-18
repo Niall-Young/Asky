@@ -34,7 +34,7 @@ function edit(item?: Bookmark) {
 function categories() {
   return <List empty="暂无分类">
     {[...new Set(all().map(x => x.category).filter(Boolean))].map(name =>
-      <Item id={name} title={name}>
+      <Item icon="folder" id={name} title={name}>
         <Action title="查看" onAction={() => Navigation.push(ctx => bookmarks(ctx, name))} />
       </Item>)}
   </List>;
@@ -45,7 +45,7 @@ export default function bookmarks({ query, settings, recordID }: Context, catego
     [item.name, item.url, item.category].some(s => s.toLowerCase().includes(query.toLowerCase())));
   if (settings.order === "名称") items.sort((a,b) => a.name.localeCompare(b.name));
   return <List placeholder="搜索收藏" empty="暂无匹配的收藏">
-    {items.map(item => <Item id={item.id} title={item.name} subtitle={settings.show_url ? item.url : item.category}
+    {items.map(item => <Item icon="link" id={item.id} title={item.name} subtitle={settings.show_url ? item.url : item.category}
         detail={item.name + "\n\n" + item.url} metadata={item.category ? [{ label: "分类", value: item.category }] : []}>
       <Action type="open" value={item.url} title="打开" />
       <Action type="copy" value={item.url} title="复制网址" />

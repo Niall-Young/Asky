@@ -146,6 +146,7 @@ struct ResultRow: View {
     let result: SearchResult
     let selected: Bool
     let keyword: String?
+    var pluginIcon: LauncherFunctionIcon.Kind? = nil
     var shortcutBadge: String? = nil
     var terminalApplication = LauncherTerminalApplication.system
     var applicationIconPath: String?
@@ -425,7 +426,7 @@ struct ResultRow: View {
         } else if result.target.kind == "quick-action" {
             LauncherFunctionIcon(kind: .quickAction(QuickAction.Preset(rawValue: result.target.identifier)))
         } else if result.target.kind.hasPrefix("plugin-") {
-            LauncherFunctionIcon(kind: .plugin)
+            LauncherFunctionIcon(kind: pluginIcon ?? .plugin)
         } else if result.target.kind == "window-command",
                   let cmd = WindowTilingCatalog.command(rawValue: result.target.identifier) {
             LauncherFunctionIcon(kind: .windowTiling(cmd))
@@ -531,7 +532,7 @@ struct ResultRow: View {
                 LauncherFunctionIcon(kind: .shortcuts)
             default:
                 if result.target.identifier.hasPrefix("plugin:") {
-                    LauncherFunctionIcon(kind: .plugin)
+                    LauncherFunctionIcon(kind: pluginIcon ?? .plugin)
                 } else {
                     LauncherFunctionIcon(kind: .ai)
                 }

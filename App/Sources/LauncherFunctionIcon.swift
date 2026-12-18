@@ -14,6 +14,22 @@ enum ToolIconPalette {
     static let purple = Color(.sRGB, red: 122 / 255, green: 91 / 255, blue: 186 / 255, opacity: 1)
 }
 
+extension PluginIconColor {
+    var tileColor: Color {
+        switch self {
+        case .blue: ToolIconPalette.blue
+        case .orange: ToolIconPalette.orange
+        case .cyan: ToolIconPalette.cyan
+        case .green: ToolIconPalette.green
+        case .teal: ToolIconPalette.teal
+        case .pink: ToolIconPalette.pink
+        case .indigo: ToolIconPalette.indigo
+        case .purple: ToolIconPalette.purple
+        case .red: ToolIconPalette.red
+        }
+    }
+}
+
 extension EnvironmentValues {
     @Entry var launcherCommandIconScale: CGFloat = 1
 }
@@ -23,10 +39,12 @@ extension EnvironmentValues {
 struct LauncherFunctionIcon: View {
     struct Kind {
         let assetName: String?
+        let logo: NSImage?
         let symbol: String
         let background: Color
 
-        private init(_ key: String?, _ symbol: String, _ background: Color) {
+        private init(_ key: String?, _ symbol: String, _ background: Color, logo: NSImage? = nil) {
+            self.logo = logo
             self.assetName = key.map { "Launcher-" + $0 }
             self.symbol = symbol
             self.background = background
@@ -62,6 +80,14 @@ struct LauncherFunctionIcon: View {
         static let windowRoomCapture = Kind("window-room-capture", WindowRoom.defaultIconSymbol, ToolIconPalette.indigo)
         static let nowPlaying = Kind("now-playing", "music.note", ToolIconPalette.blue)
         static let settingsPage = Kind(nil, "settings_3", ToolIconPalette.blue)
+
+        static func pluginCommand(_ command: PluginCommand?, logo: NSImage?) -> Self {
+            if let icon = command?.icon {
+                return Kind(nil, icon.symbol, (command?.iconColor ?? .blue).tileColor)
+            }
+            guard let logo else { return .plugin }
+            return Kind(nil, "tool", ToolIconPalette.blue, logo: logo)
+        }
 
         static func quickAction(_ preset: QuickAction.Preset?) -> Self {
             let symbol = switch preset {
@@ -146,7 +172,7 @@ struct LauncherFunctionIcon: View {
 
     var body: some View {
         Group {
-            if let name = kind.assetName, let image = NSImage(named: name) {
+            if let image = kind.logo ?? kind.assetName.flatMap({ NSImage(named: $0) }) {
                 Image(nsImage: image).renderingMode(.original).resizable().scaledToFit()
             } else {
                 ZStack {
