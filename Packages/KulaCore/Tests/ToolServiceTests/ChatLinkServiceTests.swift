@@ -144,6 +144,72 @@ final class ChatLinkServiceTests: XCTestCase {
         XCTAssertEqual(LinkFixtureProtocol.count(for: URL(string: "https://fast.example.test/favicon.ico")!), 1)
     }
 
+    func testFaviconOnlyLookupCachesRootIconPerOriginWithoutFetchingPage() async throws {
+        LinkFixtureProtocol.reset()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [LinkFixtureProtocol.self]
+        let service = ChatLinkService(configuration: config, policy: PublicFetchFixture.allowing(shapeAllows: { _ in true }))
+
+        let first = URL(string: "https://fast.example.test/post-1")!
+        let second = URL(string: "https://fast.example.test/post-2")!
+        let icon = await service.favicon(for: first)
+        XCTAssertNotNil(icon)
+        XCTAssertEqual(service.cachedFavicon(for: first), icon)
+        XCTAssertEqual(service.cachedFavicon(for: second), icon)
+
+        let cached = await service.favicon(for: second)
+        XCTAssertEqual(cached, icon)
+        XCTAssertEqual(LinkFixtureProtocol.count(for: URL(string: "https://fast.example.test/favicon.ico")!), 1)
+        XCTAssertEqual(LinkFixtureProtocol.count(for: first), 0)
+        XCTAssertEqual(LinkFixtureProtocol.count(for: second), 0)
+
+        let unsupported = await service.favicon(for: URL(string: "ftp://fast.example.test/icon")!)
+        XCTAssertNil(unsupported)
+    }
+
+    func testFaviconOnlyLookupFallsBackToDeclaredIconAndRemembersMisses() async throws {
+        LinkFixtureProtocol.reset()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [LinkFixtureProtocol.self]
+        let service = ChatLinkService(configuration: config, policy: PublicFetchFixture.allowing(shapeAllows: { _ in true }))
+
+        let url = URL(string: "https://declared.example.test/article")!
+        let icon = await service.favicon(for: url)
+        XCTAssertNotNil(icon)
+        XCTAssertEqual(service.cachedFavicon(for: url), icon)
+        XCTAssertEqual(LinkFixtureProtocol.count(for: URL(string: "https://declared.example.test/favicon.ico")!), 1)
+        XCTAssertEqual(LinkFixtureProtocol.count(for: url), 1)
+        XCTAssertEqual(LinkFixtureProtocol.count(for: URL(string: "https://declared.example.test/assets/site.png")!), 1)
+
+        let other = URL(string: "https://declared.example.test/other")!
+        let cached = await service.favicon(for: other)
+        XCTAssertEqual(cached, icon)
+        XCTAssertEqual(LinkFixtureProtocol.count(for: other), 0)
+
+        let missing = URL(string: "https://nologo.example.test/page")!
+        let missingIcon = await service.favicon(for: missing)
+        XCTAssertNil(missingIcon)
+        let rootURL = URL(string: "https://nologo.example.test/favicon.ico")!
+        XCTAssertEqual(LinkFixtureProtocol.count(for: rootURL), 1)
+        let retry = await service.favicon(for: missing)
+        XCTAssertNil(retry)
+        XCTAssertEqual(LinkFixtureProtocol.count(for: rootURL), 1)
+    }
+
+    func testFaviconOnlyLookupUsesParentDeclaredIconWhenSubdomainHasNone() async throws {
+        LinkFixtureProtocol.reset()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [LinkFixtureProtocol.self]
+        let service = ChatLinkService(configuration: config, policy: PublicFetchFixture.allowing(shapeAllows: { _ in true }))
+
+        let url = URL(string: "https://share.parent-fixture.test/invite?from=1")!
+        let icon = await service.favicon(for: url)
+        XCTAssertNotNil(icon)
+        XCTAssertEqual(service.cachedFavicon(for: url), icon)
+        XCTAssertEqual(LinkFixtureProtocol.count(for: URL(string: "https://parent-fixture.test/")!), 1)
+        XCTAssertEqual(LinkFixtureProtocol.count(for: URL(string: "https://parent-fixture.test/apple-touch-icon.png")!), 1)
+    }
+
     func testSeededMetadataSurvivesEmptyWAFPageAndResolvesParentFavicon() async throws {
         LinkFixtureProtocol.reset()
         let config = URLSessionConfiguration.ephemeral
@@ -766,6 +832,44 @@ private final class LinkFixtureProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didLoad: head)
             client?.urlProtocol(self, didLoad: hugeBody)
             client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+
+        if host == "declared.example.test" {
+            if path == "/favicon.ico" {
+                respond(url: url, status: 404, mime: "text/plain", body: Data())
+            } else if path == "/assets/site.png" {
+                respond(url: url, status: 200, mime: "image/png", body: Self.png)
+            } else {
+                let html = Data("""
+                <html><head><link rel="icon" href="/assets/site.png"></head><body></body></html>
+                """.utf8)
+                respond(url: url, status: 200, mime: "text/html; charset=utf-8", body: html)
+            }
+            return
+        }
+
+        if host == "share.parent-fixture.test" {
+            if path == "/favicon.ico" || path.hasPrefix("/apple-touch-icon") {
+                respond(url: url, status: 404, mime: "text/plain", body: Data())
+            } else {
+                let html = Data("<html><head><title>Invite</title></head><body></body></html>".utf8)
+                respond(url: url, status: 200, mime: "text/html; charset=utf-8", body: html)
+            }
+            return
+        }
+
+        if host == "parent-fixture.test" {
+            if path == "/apple-touch-icon.png" {
+                respond(url: url, status: 200, mime: "image/png", body: Self.png)
+            } else if path == "/" {
+                let html = Data("""
+                <html><head><link rel="apple-touch-icon" href="/apple-touch-icon.png"></head><body></body></html>
+                """.utf8)
+                respond(url: url, status: 200, mime: "text/html; charset=utf-8", body: html)
+            } else {
+                respond(url: url, status: 404, mime: "text/plain", body: Data())
+            }
             return
         }
 

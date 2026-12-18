@@ -1,4 +1,5 @@
 import AppKit
+import DirectActions
 import SwiftUI
 
 /// Shared artwork and geometry for command settings, scope icons and results.
@@ -31,6 +32,27 @@ struct CommandIcon: View {
     }
 
     static let size: CGFloat = 24
+
+    /// Host suffixes for built-in website brands, including common alternates and subdomains.
+    private static let siteDomains: [(domain: String, keyword: String)] = [
+        ("google.com", "go"), ("chatgpt.com", "chat"), ("deepseek.com", "ds"),
+        ("youtube.com", "yt"), ("youtu.be", "yt"), ("douyin.com", "dy"),
+        ("taobao.com", "tb"), ("jd.com", "jd"), ("bilibili.com", "bl"), ("b23.tv", "bl"),
+        ("github.com", "gh"), ("baidu.com", "bd"), ("huaban.com", "hb"), ("zhihu.com", "zh"),
+        ("xiaohongshu.com", "xhs"), ("xhslink.com", "xhs"), ("weibo.com", "wb"), ("weibo.cn", "wb"),
+        ("x.com", "x"), ("twitter.com", "x")
+    ]
+
+    /// Built-in website keyword for a link host so known brands reuse bundled artwork instantly.
+    static func siteKeyword(for url: URL) -> String? {
+        guard let host = url.host?.lowercased(), !host.isEmpty else { return nil }
+        return siteDomains.first { host == $0.domain || host.hasSuffix("." + $0.domain) }?.keyword
+    }
+
+    /// Bundled artwork name for a link host, or nil when the site needs a fetched favicon.
+    static func brandAsset(for url: URL) -> String? {
+        siteKeyword(for: url).flatMap { Brand(rawValue: $0.lowercased())?.asset }
+    }
 
     private enum Content {
         case brand(String)

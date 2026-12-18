@@ -350,17 +350,11 @@ struct ResultRow: View {
     }
 
     // Keep browsing local. Reuse bundled brands or an already cached site icon.
-    private static let siteKeywords = Dictionary(uniqueKeysWithValues: KeywordCommand.builtIn.compactMap { command -> (String, String)? in
-        guard let host = command.url(for: "")?.host else { return nil }
-        return (host.hasPrefix("www.") ? String(host.dropFirst(4)) : host, command.keyword)
-    })
-
     @ViewBuilder private var browserIcon: some View {
         let url = URL(string: result.subtitle)
-        let host = url?.host?.lowercased() ?? ""
-        if let key = Self.siteKeywords[host.hasPrefix("www.") ? String(host.dropFirst(4)) : host] {
+        if let url, let key = CommandIcon.siteKeyword(for: url) {
             CommandIcon(keyword: key)
-        } else if let url, let data = ChatLinkService.shared.cachedPreview(for: url)?.favicon,
+        } else if let url, let data = ChatLinkService.shared.cachedFavicon(for: url),
                   let image = NSImage(data: data) {
             Image(nsImage: image).resizable().scaledToFit().frame(width: 20, height: 20)
         } else {

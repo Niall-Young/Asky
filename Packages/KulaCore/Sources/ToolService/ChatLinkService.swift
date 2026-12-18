@@ -157,6 +157,58 @@ public actor ChatLinkService {
         snapshot.withLock { $0.completed.contains(url) }
     }
 
+    /// Instant thread-safe origin favicon lookup for rows that only need a site icon.
+    public nonisolated func cachedFavicon(for url: URL) -> Data? {
+        guard ChatImageService.supports(url), let origin = Self.origin(of: url) else { return nil }
+        return snapshot.withLock { $0.favicons[origin] }
+    }
+
+    /// Resolve only the origin favicon for a link without loading full page metadata.
+    /// Reuses the shared origin cache, tries `/favicon.ico` first, then the page's declared
+    /// `<link rel="icon">` and standard parent-domain fallbacks.
+    public func favicon(for url: URL) async -> Data? {
+        guard ChatImageService.supports(url), let origin = Self.origin(of: url) else { return nil }
+        let existing = snapshot.withLock { state -> (Data?, Bool) in
+            (state.favicons[origin], state.missingFavicons.contains(origin))
+        }
+        if let cached = existing.0 { return cached }
+        if existing.1 { return nil }
+        if let task = faviconTasks[origin] { return await task.value }
+
+        let rootIconURL = origin.appendingPathComponent("favicon.ico")
+        let task = Task<Data?, Never> {
+            if let rootIcon = await self.fetchFaviconData(from: rootIconURL) { return rootIcon }
+            if let (html, base) = try? await self.fetchHeadHTML(from: url) {
+                let page = Self.parseHTML(html, base: base, fallbackURL: url)
+                if !page.isBlockedInterstitial {
+                    for iconURL in page.iconURLs.prefix(3) where iconURL.absoluteString != rootIconURL.absoluteString {
+                        if Task.isCancelled { return nil }
+                        if let data = await self.fetchFaviconData(from: iconURL) { return data }
+                    }
+                }
+            }
+            for path in Self.commonIconPaths {
+                if Task.isCancelled { return nil }
+                if let data = await self.fetchFaviconData(from: origin.appendingPathComponent(path)) { return data }
+            }
+            if let data = await self.fetchParentFavicon(for: url, excluding: origin) { return data }
+            return nil
+        }
+        faviconTasks[origin] = task
+        let result = await task.value
+        faviconTasks[origin] = nil
+
+        snapshot.withLock { state in
+            if let result {
+                Self.storeFavicon(result, for: origin, in: &state)
+            } else {
+                Self.storeMissingFavicon(for: origin, in: &state)
+            }
+        }
+        if result != nil { notifyOrigin(origin) }
+        return result
+    }
+
     /// Seed known metadata (e.g. from web_search or web_read_page) without overwriting richer HTML values.
     public nonisolated func seed(url: URL, title: String?, siteName: String? = nil, publishedAt: String? = nil,
                                  description: String? = nil, image: URL? = nil, markCompleted: Bool = false,
@@ -398,12 +450,7 @@ public actor ChatLinkService {
             if let speculativeRootIcon {
                 return speculativeRootIcon
             }
-            for candidate in Self.parentFaviconCandidates(for: pageBase, excluding: origin) {
-                if Task.isCancelled { return nil }
-                if let data = await self.fetchFaviconData(from: candidate) {
-                    return data
-                }
-            }
+            if let data = await self.fetchParentFavicon(for: pageBase, excluding: origin) { return data }
             return nil
         }
 
@@ -423,6 +470,34 @@ public actor ChatLinkService {
     }
 
     // MARK: - Network Readers
+
+    /// Root icon locations browsers/iOS probe even when the page declares no `<link rel="icon">`.
+    private static let commonIconPaths = ["apple-touch-icon.png", "apple-touch-icon-precomposed.png"]
+
+    /// Resolve a favicon shared by the same registrable domain when the copied page's own origin has none.
+    /// Checks the parent page's declared icons first (e.g. `apple-touch-icon`), then common root icon paths.
+    private func fetchParentFavicon(for pageURL: URL, excluding origin: URL) async -> Data? {
+        let excludedRoot = origin.appendingPathComponent("favicon.ico").absoluteString
+        for parent in Self.parentOrigins(for: pageURL, excluding: origin) {
+            if Task.isCancelled { return nil }
+            if let (html, base) = try? await fetchHeadHTML(from: parent) {
+                let page = Self.parseHTML(html, base: base, fallbackURL: parent)
+                if !page.isBlockedInterstitial {
+                    for iconURL in page.iconURLs.prefix(3) where iconURL.absoluteString != excludedRoot {
+                        if Task.isCancelled { return nil }
+                        if let data = await fetchFaviconData(from: iconURL) { return data }
+                    }
+                }
+            }
+            for path in Self.commonIconPaths {
+                if Task.isCancelled { return nil }
+                if let data = await fetchFaviconData(from: parent.appendingPathComponent(path)) { return data }
+            }
+            if Task.isCancelled { return nil }
+            if let data = await fetchFaviconData(from: parent.appendingPathComponent("favicon.ico")) { return data }
+        }
+        return nil
+    }
 
     private func fetchHeadHTML(from url: URL) async throws -> (String, URL) {
         // Link previews come from untrusted chat and tool output: gate the first request like a redirect hop.
@@ -672,8 +747,8 @@ public actor ChatLinkService {
         return components.url
     }
 
-    /// Standard site-level favicon fallback for mobile/subdomains (e.g. m.36kr.com -> www.36kr.com/favicon.ico).
-    static func parentFaviconCandidates(for url: URL, excluding origin: URL) -> [URL] {
+    /// Parent-domain origins used as favicon fallbacks (e.g. m.36kr.com -> www.36kr.com/, 36kr.com/).
+    static func parentOrigins(for url: URL, excluding origin: URL) -> [URL] {
         guard let host = url.host?.lowercased(), let scheme = url.scheme?.lowercased(),
               ["http", "https"].contains(scheme) else { return [] }
         let root = registrableDomain(for: host)
@@ -686,12 +761,18 @@ public actor ChatLinkService {
             var components = URLComponents()
             components.scheme = scheme
             components.host = candidateHost
-            components.path = "/favicon.ico"
-            if let candidate = components.url, candidate.host?.lowercased() != origin.host?.lowercased() {
+            components.path = "/"
+            if let candidate = components.url, candidate.host?.lowercased() != origin.host?.lowercased(),
+               !results.contains(where: { $0.host?.lowercased() == candidateHost }) {
                 results.append(candidate)
             }
         }
         return results
+    }
+
+    /// Standard site-level favicon fallback for mobile/subdomains (e.g. m.36kr.com -> www.36kr.com/favicon.ico).
+    static func parentFaviconCandidates(for url: URL, excluding origin: URL) -> [URL] {
+        parentOrigins(for: url, excluding: origin).map { $0.appendingPathComponent("favicon.ico") }
     }
 
     static func registrableDomain(for host: String) -> String {

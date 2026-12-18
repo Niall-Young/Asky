@@ -36,6 +36,23 @@ extension ClipboardAccess {
         return (try? url.resourceValues(forKeys: [.contentTypeKey]))?.contentType?.conforms(to: .movie) == true
     }
 
+    /// The web URL represented by a clipboard text item that is exactly one http(s) link.
+    /// A bare `www.` address is upgraded to https so it can be opened and looked up.
+    nonisolated public static func linkURL(for item: ClipboardItem) -> URL? {
+        guard item.kind == .text, let text = item.text else { return nil }
+        return linkURL(from: text)
+    }
+
+    /// Parse a single copied link; surrounding whitespace is ignored, but embedded whitespace means plain text.
+    nonisolated public static func linkURL(from text: String) -> URL? {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty, !value.contains(where: \.isWhitespace) else { return nil }
+        let address = value.lowercased().hasPrefix("www.") ? "https://" + value : value
+        guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased()),
+              url.host?.isEmpty == false else { return nil }
+        return url
+    }
+
     /// Scan bounded database batches on the caller's executor, checking cancellation between rows.
     /// The cursor tracks scanned rows, including unavailable and unmatched records.
     nonisolated public static func searchPage(in store: ClipboardStore, query: String,
@@ -76,18 +93,13 @@ extension ClipboardAccess {
             guard item.kind == .image else { return false }
         case .file:
             guard item.kind == .file, !isVideo(item) else { return false }
-        case .link, .email:
+        case .link:
+            guard linkURL(for: item) != nil else { return false }
+        case .email:
             guard item.kind == .text, let text = item.text else { return false }
             let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !value.contains(where: \.isWhitespace) else { return false }
-            if scope == .email {
-                guard value.contains("@"),
-                      value.wholeMatch(of: /[\w.%+-]+@[\w-]+(?:\.[\w-]+)+/) != nil else { return false }
-            } else {
-                let address = value.lowercased().hasPrefix("www.") ? "https://" + value : value
-                guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased()),
-                      url.host?.isEmpty == false else { return false }
-            }
+            guard !value.contains(where: \.isWhitespace), value.contains("@"),
+                  value.wholeMatch(of: /[\w.%+-]+@[\w-]+(?:\.[\w-]+)+/) != nil else { return false }
         case .video:
             guard isVideo(item) else { return false }
         }

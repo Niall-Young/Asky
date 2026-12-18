@@ -19,6 +19,33 @@ import TextRecognition
         #expect(ClipboardAccess.search(in: store, query: "", scope: .text).count == 6)
     }
 
+    @Test func linkURLClassifiesSingleWebLinksOnly() {
+        let cases: [(String, String?)] = [
+            ("https://x.com/biggernyabela/status/1", "https://x.com/biggernyabela/status/1"),
+            ("  https://www.douyin.com/?recommend=1\n", "https://www.douyin.com/?recommend=1"),
+            ("www.example.org/path", "https://www.example.org/path"),
+            ("http://example.org", "http://example.org"),
+            ("See https://example.org", nil),
+            ("https://example.org\nsecond line", nil),
+            ("https://example.org/a b", nil),
+            ("mailto:someone@example.org", nil),
+            ("someone@example.org", nil),
+            ("#FF8800", nil),
+            ("", nil)
+        ]
+        for (input, expected) in cases {
+            #expect(ClipboardAccess.linkURL(from: input)?.absoluteString == expected, "\(input)")
+            let item = ClipboardItem(kind: .text, text: input, byteSize: 1, contentHash: "link-\(input)")
+            #expect(ClipboardAccess.linkURL(for: item)?.absoluteString == expected, "\(input)")
+        }
+        let fileWithLinkText = ClipboardItem(kind: .file, text: "https://example.org", filePath: "/tmp/a",
+                                             byteSize: 1, contentHash: "file-link")
+        #expect(ClipboardAccess.linkURL(for: fileWithLinkText) == nil)
+        let imageWithLinkText = ClipboardItem(kind: .image, text: "https://example.org", filePath: "/tmp/a.png",
+                                              byteSize: 1, contentHash: "image-link")
+        #expect(ClipboardAccess.linkURL(for: imageWithLinkText) == nil)
+    }
+
     @Test(arguments: ClipboardRetention.allCases)
     func expiredRowsAreHiddenBeforeCleanup(retention: ClipboardRetention) throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
