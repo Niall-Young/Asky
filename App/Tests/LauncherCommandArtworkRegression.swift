@@ -12,7 +12,7 @@ enum LauncherCommandArtworkRegression {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let commands = AppModel.searchCommands.map { Kind.searchCommand($0.0) }
         let fallbacks = commands.filter { $0.assetName == nil }
-        precondition(fallbacks.map(\.symbol) == ["message", "eyedropper"])
+        precondition(fallbacks.map(\.symbol) == ["message"])
         precondition(fallbacks.allSatisfy { MingCute.hasSymbol($0.symbol) })
         var kinds = commands.filter { $0.assetName != nil }
         kinds += QuickAction.Preset.allCases.map { Kind.quickAction($0) }
@@ -34,6 +34,8 @@ enum LauncherCommandArtworkRegression {
         precondition(Kind.searchCommand("windowPreviousDisplay").assetName == "Launcher-previous-display")
         precondition(Kind.searchCommand("windowNextDisplay").assetName == "Launcher-next-display")
         precondition(Kind.searchCommand("clipboard").assetName == "Launcher-clipboard")
+        precondition(Kind.searchCommand("colorPicker").assetName == "Launcher-colorPicker")
+        precondition(Kind.searchCommand("colorHistory").assetName == "Launcher-colorHistory")
         precondition(Kind.searchCommand("snippets").assetName == "Launcher-snippets")
         precondition(Kind.searchCommand("snippet-create").assetName == "Launcher-snippet-create")
         precondition(Kind.searchCommand("snippet-manage").assetName == "Launcher-snippet-manage")
@@ -57,7 +59,7 @@ enum LauncherCommandArtworkRegression {
             .map { AgentCapabilityCatalog.tag(for: $0) }
             + ChromeCapability.allCases.map { $0.option.makeTag() }
         for scheme in [ColorScheme.light, .dark] {
-            for id in ["bookmark", "tabs"] {
+            for id in ["bookmark", "tabs", "colorHistory"] {
                 verifyResultIcon(id, scheme)
             }
             for scale in [1, 2] {

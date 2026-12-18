@@ -52,6 +52,7 @@ struct LauncherFunctionIcon: View {
         static let plugin = Kind("plugin", "tool", ToolIconPalette.blue)
         static let quit = Kind("quit-asky", "power", ToolIconPalette.red)
         static let colorPicker = Kind("colorPicker", "eyedropper", ToolIconPalette.pink)
+        static let colorHistory = Kind("colorHistory", "eyedropper", ToolIconPalette.pink)
         static let calculator = Kind("calculator", "equal.square", ToolIconPalette.cyan)
         static let calculatorHistory = Kind("calculatorHistory", "equal.square", ToolIconPalette.cyan)
         static let conversion = Kind("conversion", "arrow.left.arrow.right", ToolIconPalette.cyan)
@@ -78,7 +79,7 @@ struct LauncherFunctionIcon: View {
             case "newChat": Kind(nil, "message", ToolIconPalette.purple)
             case "clipboard": .clipboard
             case "colorPicker": .colorPicker
-            case "colorHistory": Kind(nil, "eyedropper", ToolIconPalette.pink)
+            case "colorHistory": .colorHistory
             case "windowPreviousDisplay": .windowTiling(WindowTilingCatalog.command(.previousDisplay))
             case "windowNextDisplay": .windowTiling(WindowTilingCatalog.command(.nextDisplay))
             case "calculator": .calculator
