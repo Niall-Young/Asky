@@ -161,14 +161,39 @@ private struct SettingsMoreMenuAnchorReader: NSViewRepresentable {
     }
 }
 
-/// A row's only operation, shown directly as an icon button instead of hiding it behind "更多操作".
-struct SettingsRowActionButton: View {
+/// Count only actions the user can invoke. Keep the original groups and disabled
+/// entries when there are enough choices to open a menu.
+struct SettingsRowActions: View {
+    let items: [SettingsMoreMenuItem]
+    var rowTitle: String? = nil
+    var showMenuTrigger = true
+    @FocusState private var menuFocused: Bool
+
+    var body: some View {
+        let available = items.filter { item in
+            if case .action(_, _, _, false, _, _) = item { return true }
+            return false
+        }
+        if available.count == 1, let action = available.first {
+            SettingsRowActionButton(item: action)
+        } else if available.count > 1 {
+            let more = L10n.text("更多操作")
+            SettingsMoreMenu(items: items)
+                .focused($menuFocused)
+                .accessibilityLabel(rowTitle.map { more + " " + $0 } ?? more)
+                .help(more)
+                .opacity(showMenuTrigger || menuFocused ? 1 : 0)
+        }
+    }
+}
+
+private struct SettingsRowActionButton: View {
     let item: SettingsMoreMenuItem
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
-        if case .action(let title, let icon, let actionIcon, let disabled, let destructive, let handler) = item {
+        if case .action(let title, let icon, let actionIcon, false, let destructive, let handler) = item {
             Button(action: handler) {
                 LauncherActionIconView(
                     icon: actionIcon ?? icon.map { .mingCute($0) } ?? .mingCute("ellipsis.vertical"),
@@ -178,31 +203,12 @@ struct SettingsRowActionButton: View {
                 .foregroundStyle(destructive ? ThemeColor.kTextNegative : ThemeColor.kIconSubtle)
             }
             .buttonStyle(.pressless)
-            .disabled(disabled)
-            .opacity(disabled ? 0 : 1)
-            .allowsHitTesting(!disabled)
             .help(title)
             .accessibilityLabel(title)
             .accessibilityIdentifier("settings-row-action-button")
-            .settingsRowHoverFill(hovered && enabled && !disabled)
+            .settingsRowHoverFill(hovered && enabled)
             .onHover { hovered = $0 }
         }
-    }
-}
-
-extension SettingsMoreMenuItem {
-    /// The single operation of a one-action row; rows with several operations keep their menu.
-    var soleAction: SettingsMoreMenuItem? {
-        guard case .action = self else { return nil }
-        return self
-    }
-}
-
-extension Array where Element == SettingsMoreMenuItem {
-    /// A row that exposes exactly one operation shows it inline instead of behind "更多操作".
-    var soleAction: SettingsMoreMenuItem? {
-        guard count == 1, let only = first else { return nil }
-        return only.soleAction
     }
 }
 

@@ -56,7 +56,6 @@ struct SettingsCommandRow<Label: View, Controls: View>: View {
     @ViewBuilder var label: Label
     @ViewBuilder var controls: Controls
     @State private var hovered = false
-    @FocusState private var menuFocused: Bool
 
     var body: some View {
         HStack(spacing: 8) {
@@ -64,15 +63,7 @@ struct SettingsCommandRow<Label: View, Controls: View>: View {
                 label
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let soleAction = actions.soleAction {
-                SettingsRowActionButton(item: soleAction)
-            } else if !actions.isEmpty {
-                SettingsMoreMenu(items: actions)
-                    .focused($menuFocused)
-                    .accessibilityLabel(L10n.text("更多操作") + " " + title)
-                    .help(L10n.text("更多操作"))
-                    .opacity(hovered || menuFocused || editing ? 1 : 0)
-            }
+            SettingsRowActions(items: actions, rowTitle: title, showMenuTrigger: hovered || editing)
             controls
         }
         .environment(\.settingsInputStyle, .solid)

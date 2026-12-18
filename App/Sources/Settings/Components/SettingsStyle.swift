@@ -953,15 +953,8 @@ struct SettingsFilePicker<Leading: View>: View {
                     SettingsButton(hasValue ? changeButtonTitle : emptyButtonTitle, action: onChoose)
                 }
             }
-            if let soleAction = moreMenuItems.soleAction {
-                SettingsRowActionButton(item: soleAction)
-                    .settingsTrailingIcon()
-            } else if !moreMenuItems.isEmpty {
-                SettingsMoreMenu(items: moreMenuItems)
-                    .settingsTrailingIcon()
-                    .help(NSLocalizedString("更多操作", comment: ""))
-                    .accessibilityLabel(NSLocalizedString("更多操作", comment: ""))
-            }
+            SettingsRowActions(items: moreMenuItems)
+                .settingsTrailingIcon()
         }
         .layoutPriority(-1)
     }

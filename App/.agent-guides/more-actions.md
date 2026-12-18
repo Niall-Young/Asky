@@ -6,7 +6,7 @@ Use `SearchableActionsMenu` only in the Launcher, including its secondary pages,
 
 Keep Settings and AI chat “更多操作” menus compact and free of search fields. Fit Settings menus to their actions and use `AgentMenuLayout` for chat bubbles. In the shared preview window, enable action search only for previews opened from the Launcher.
 
-A Settings row that has exactly one operation shows it directly as an icon button (`SettingsRowActionButton`) instead of hiding it behind “更多操作”; reserve the menu for rows with two or more operations. A single disabled action stays hidden so the row keeps its slot. Rows that need no row action (快捷指令, 系统设置, Asky 设置) pass no actions at all.
+Use `SettingsRowActions` throughout Settings. Count only enabled actions, ignoring dividers. Show no control for zero actions, a direct icon button for one, and “更多操作” for two or more. Rows that need no row action (快捷指令, 系统设置, Asky 设置) pass no actions at all.
 
 Lead every More menu row (Launcher, Clipboard, Content Preview, and Settings) and every left or direct footer action button with its action icon (`LauncherActionIconView`). Keep the collapsed “更多” trigger button text-and-shortcut only, and keep shortcuts right-aligned in menus.
 

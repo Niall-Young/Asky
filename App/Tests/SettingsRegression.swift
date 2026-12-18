@@ -1722,6 +1722,8 @@ enum SettingsRegression {
             let id = scenario == "search-command" ? "ai" : "go"
             let custom = id == "ai" ? "ask" : "g2"
             model.preferences.commandKeywords = [id: custom]
+            // Keep a second action available to exercise reset from the menu.
+            model.preferences.searchCommandHotKeys = [id: .init(code: 3, modifiers: 4608, label: "⌃⇧ F")]
             model.preferences.aliases = []
             switch scenario {
             case "website": model.preferences.commandKeywords["yt"] = "go"
@@ -2035,7 +2037,33 @@ enum SettingsRegression {
         precondition(!panel.isVisible && !NSApp.isActive)
     }
 
+    private static func assertRowActions() async throws {
+        let clear = SettingsMoreMenuItem.action("Clear", icon: "xmark", disabled: true) {}
+        let edit = SettingsMoreMenuItem.action("Edit", icon: "edit-3") {}
+        let delete = SettingsMoreMenuItem.action("Delete", icon: "trash", destructive: true) {}
+        let host = NSHostingView(rootView: SettingsRowActions(items: []))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 80, height: 40),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let cases: [([SettingsMoreMenuItem], Int)] = [
+            ([], 0), ([clear, .divider, clear], 0), ([clear, .divider, edit], 1),
+            ([edit, clear, .divider, delete], 2), ([edit], 1), ([clear], 0)
+        ]
+        for (items, count) in cases {
+            host.rootView = SettingsRowActions(items: items)
+            try await Task.sleep(for: .milliseconds(50))
+            host.layoutSubtreeIfNeeded()
+            precondition(!window.isVisible && !NSApp.isActive)
+            let menus = descendants(host).compactMap { $0 as? SettingsMoreMenuAnchorView }
+            precondition(menus.count == (count > 1 ? 1 : 0))
+            precondition(host.fittingSize.width == (count == 0 ? 0 : SettingsMetrics.rowActionSize),
+                         "Unexpected action width for \(count) enabled items: \(host.fittingSize)")
+        }
+    }
+
     private static func assertCommandRows() async throws {
+        try await assertRowActions()
         guard #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility else { return }
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -2146,11 +2174,15 @@ enum SettingsRegression {
                     func aligned(_ view: NSView) -> Bool {
                         abs(view.convert(view.bounds, to: host).midY - rect.midY) <= 1
                     }
-                    guard let recorder = recorders.first(where: aligned), let menu = menus.first(where: aligned) else {
-                        fatalError("Missing shortcut or More for \(keyword)")
+                    guard let recorder = recorders.first(where: aligned) else {
+                        fatalError("Missing shortcut for \(keyword)")
                     }
+                    let menu = menus.first(where: aligned)
                     let frame = recorder.convert(recorder.bounds, to: host)
-                    precondition(menu.convert(menu.bounds, to: host).maxX < rect.minX && rect.maxX < frame.minX)
+                    precondition(rect.maxX < frame.minX)
+                    if let menu {
+                        precondition(menu.convert(menu.bounds, to: host).maxX < rect.minX)
+                    }
                     precondition(frame.width == SettingsMetrics.hotkeyRecorderWidth && frame.height == SettingsMetrics.controlHeight)
                     precondition(recorder.placeholder == L10n.text("录制快捷键"))
                     // Sample a straight edge away from the text while neither field has focus.
@@ -2166,9 +2198,11 @@ enum SettingsRegression {
                     firstColumn = rect.minX
                     if keyword.hasPrefix(";") {
                         snippetCenters.append(frame.midY)
-                        precondition(menu.itemTitles == [L10n.text("编辑片段", table: .snippets),
+                        precondition(menu?.itemTitles == [L10n.text("编辑片段", table: .snippets),
                             L10n.text("清除快捷键", table: .windowManagement), L10n.text("删除片段", table: .snippets)])
                         precondition(!recorder.allowsDoubleTapModifier && !recorder.allowsPlainKey)
+                    } else {
+                        precondition(menu == nil, "An unbound command only has a reset action")
                     }
                 }
                 let minimumHeight = SettingsMetrics.rowMinHeight + 2 * SettingsMetrics.rowVerticalPadding
@@ -2221,14 +2255,19 @@ enum SettingsRegression {
                     func aligned(_ view: NSView) -> Bool {
                         abs(view.convert(view.bounds, to: host).midY - rect.midY) <= 1
                     }
-                    guard let recorder = recorders.first(where: aligned),
-                          let menu = views.compactMap({ $0 as? SettingsMoreMenuAnchorView }).first(where: aligned)
-                    else { fatalError("Missing inline controls for \(keyword) on \(name)") }
+                    guard let recorder = recorders.first(where: aligned) else {
+                        fatalError("Missing inline recorder for \(keyword) on \(name)")
+                    }
+                    let menu = views.compactMap { $0 as? SettingsMoreMenuAnchorView }.first(where: aligned)
                     precondition(recorder.bounds.width == SettingsMetrics.hotkeyRecorderWidth && recorder.allowsDoubleTapModifier && !recorder.allowsPlainKey)
                     precondition(rect.maxX < recorder.convert(recorder.bounds, to: host).minX)
                     let required = ["cb", "sw", "newchat"].contains(keyword)
                     let action = required ? L10n.text("恢复默认快捷键") : L10n.text("清除快捷键", table: .windowManagement)
-                    precondition(menu.itemTitles == [L10n.text("恢复默认指令"), action])
+                    if required || !recorder.label.isEmpty {
+                        precondition(menu?.itemTitles == [L10n.text("恢复默认指令"), action])
+                    } else {
+                        precondition(menu == nil, "No shortcut to clear for \(keyword) on \(name)")
+                    }
                     precondition((recorder.onClear == nil) == required)
                     if keyword == "sw" { precondition(recorder.label == app.preferences.windowSearchHotKey.label) }
                     if tab == .clipboard {
@@ -2236,7 +2275,7 @@ enum SettingsRegression {
                         precondition(recorder.label == app.preferences.clipboardHotKey.label)
                         precondition(recorder.apply(18, 6656, "⌃⌥⇧ 1") == .accepted)
                         precondition(app.preferences.clipboardHotKey.code == 18)
-                        menu.openMenu()
+                        menu?.openMenu()
                         guard let overlay = SettingsMoreMenuPresenter.shared.activeOverlay?.model,
                               let entry = overlay.entries.first(where: { $0.title == action && $0.isSelectable })
                         else { fatalError("Missing clipboard shortcut reset") }

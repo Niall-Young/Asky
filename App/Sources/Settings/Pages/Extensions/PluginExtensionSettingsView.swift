@@ -493,8 +493,7 @@ struct PluginExtensionSettingsView: View {
         items.append(.action(label("卸载"), icon: "trash", destructive: true) {
             perform("卸载插件", completion: "插件已卸载", clearUpdateID: plugin.id) { try await manager.uninstall(plugin.id) }
         })
-        return SettingsMoreMenu(items: items)
-            .accessibilityLabel(label("更多操作")).help(label("更多操作")).disabled(busy)
+        return SettingsRowActions(items: items).disabled(busy)
     }
     private func pluginIcon(repository: String, systemPlugin: SystemPlugin? = nil) -> some View {
         Group {
