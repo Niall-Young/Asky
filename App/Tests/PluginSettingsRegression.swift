@@ -365,16 +365,20 @@ private enum PluginSettingsRegression {
     static func checkFormSwitch() throws {
         let field = PluginPage.Field("enabled", "toggle", "Enabled")
         var value = field.defaultValue
-        let form = PluginFields(nodes: [field], focused: .constant(nil), binding: { _ in
+        typealias Field = PluginPage.Field
+        let columns = Field("layout", "columns", "", children: [
+            Field("body", "group", "", children: []), Field("properties", "group", "", children: [field])
+        ])
+        let form = PluginFields(nodes: [columns], focused: .constant(nil), binding: { _ in
             Binding(get: { value }, set: { value = $0 })
         }, submit: {})
-        let host = NSHostingView(rootView: form.frame(width: 320, height: 100))
+        let host = NSHostingView(rootView: form.frame(width: 750, height: 180))
         host.frame.size = host.fittingSize
         host.layoutSubtreeIfNeeded()
         let control = descendants(host).compactMap { $0 as? NSSwitch }.first
-        try require(control?.state == .off, "A toggle field must start as a native switch in its default state")
+        try require(control?.state == .off, "A two-column toggle must start as a native switch in its default state")
         guard let control else { return }
-        try require(control.controlSize == .small, "Plugin and snippet forms must use the small Settings switch")
+        try require(control.controlSize == .small, "Two-column forms must use the small Settings switch")
         for state in [NSControl.StateValue.on, .off] {
             control.state = state
             try require(control.sendAction(control.action, to: control.target), "Switch action missing")

@@ -7,6 +7,9 @@ import Theme
 enum LauncherForm {
     case snippet(SnippetForm)
     case quickAction(QuickActionForm)
+    case quicklink(QuicklinkForm)
+    case capture(WindowRoomCaptureForm)
+    case pluginItem(PluginItemForm)
 
     func handle(_ event: NSEvent, model: LauncherModel) -> Bool {
         guard event.type == .keyDown, (event.window?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
@@ -27,6 +30,9 @@ enum LauncherForm {
                 switch self {
                 case .snippet(let form): form.submit(model)
                 case .quickAction(let form): form.submit(model)
+                case .quicklink(let form): form.submit(model)
+                case .capture(let form): form.submit(model)
+                case .pluginItem(let form): form.submit(model)
                 }
             }
         default:
@@ -41,7 +47,13 @@ extension LauncherModel {
     func closeForm() {
         guard let activeForm else { return }
         self.activeForm = nil
-        if case .snippet(let snippet) = activeForm, !snippet.direct { return }
+        switch activeForm {
+        case .snippet(let form) where !form.direct: return
+        case .quicklink(let form) where !form.direct: return
+        case .capture(let form) where !form.direct: return
+        case .pluginItem(let form) where !form.direct: return
+        default: break
+        }
         onHide()
     }
 }
@@ -49,6 +61,7 @@ extension LauncherModel {
 struct LauncherFormLayout<Content: View>: View {
     let icon: LauncherFunctionIcon.Kind
     let title: String
+    var singleColumn = false
     var isPrompt = false
     var canSubmit = true
     let error: String?
@@ -62,8 +75,12 @@ struct LauncherFormLayout<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: LauncherLayout.iconSpacing) {
-                LauncherFunctionIcon(kind: icon)
-                Text(title).font(.system(size: 16, weight: .medium)).lineLimit(1)
+                if singleColumn {
+                    LauncherBackButton(action: cancel)
+                } else {
+                    LauncherFunctionIcon(kind: icon)
+                    Text(title).font(.system(size: 16, weight: .medium)).lineLimit(1)
+                }
                 Spacer()
             }
             .padding(.horizontal, GlassWindowLayout.contentInset)
@@ -74,8 +91,20 @@ struct LauncherFormLayout<Content: View>: View {
             content
 
             HStack {
-                Button(action: cancel) {
-                    LauncherActionLabel(title: "取消", shortcut: "Esc", tableName: "Localizable")
+                if singleColumn {
+                    HStack(spacing: 6) {
+                        LauncherFunctionIcon(kind: icon)
+                        Text(title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                    }
+                    .padding(.leading, 8)
+                    .padding(.trailing, 14)
+                    .frame(height: 36)
+                    .nativeGlassBackground(in: Capsule())
+                } else {
+                    Button(action: cancel) {
+                        LauncherActionLabel(title: "取消", shortcut: "Esc", tableName: "Localizable")
+                    }
                 }
                 Spacer()
                 if let error {

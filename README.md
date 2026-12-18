@@ -51,7 +51,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
   - **添加** 在「配置」或聊天头像弹窗中点击「添加伙伴」，导入透明背景的静态 PNG（不超过 5 MB，宽高各 128–2048 像素）。拖动图片调整位置，用「−」「+」或直接输入百分比缩放。最小可缩至 25%，留白保持透明。点击「完成」将裁剪后的头像保存到本机。在「配置」中点击「保存」即可应用选中的头像。
   - **删除** 仅「配置」中的自定义伙伴显示减号。点击减号立即删除，无需再次确认。删除正在使用的头像后，会恢复为默认头像「宇航员」。
 - **快速操作** 在「设置 › 智能 › 快速操作」添加自定义提示词、别名和全局快捷键。选中文字后，从启动器或快捷键执行修正语法、改写、翻译、总结或自定义操作。预览文字出现后，按一次回车即可置入。如果还在生成，Asky 会等结果完整后再替换选区。也可设置为自动替换。总结始终只提供预览和复制。
-- **外观** 设置和插件表单均使用 macOS 小号原生开关。开启时，开关会使用你在「设置 › 通用」选择的品牌色。设置中的单选按钮和自己发送的聊天气泡也使用该颜色。复选框采用中性色描边。设置侧栏采用系统磨砂玻璃，底部柔光跟随品牌色。滚动时，列表项在标题和搜索框后方逐渐模糊淡出。设置侧栏和页面工具栏使用圆角搜索框，弹出菜单中的搜索栏保持无边框。设置和 AI 对话的文字按钮采用中性色圆角矩形。聊天头像下方的「Asky」名牌采用液态玻璃胶囊样式。玻璃窗口中的按钮和设置导航栏的关闭、返回按钮均支持液态玻璃。
+- **外观** 设置和双栏表单使用 macOS 小号原生开关。启动器的单列表单使用复选框。开启时，开关会使用你在「设置 › 通用」选择的品牌色。设置中的单选按钮和自己发送的聊天气泡也使用该颜色。复选框采用中性色描边。设置侧栏采用系统磨砂玻璃，底部柔光跟随品牌色。滚动时，列表项在标题和搜索框后方逐渐模糊淡出。设置侧栏和页面工具栏使用圆角搜索框，弹出菜单中的搜索栏保持无边框。设置和 AI 对话的文字按钮采用中性色圆角矩形。聊天头像下方的「Asky」名牌采用液态玻璃胶囊样式。玻璃窗口中的按钮和设置导航栏的关闭、返回按钮均支持液态玻璃。
 - **浮动提示** 采用胶囊形外观，支持液态玻璃。左侧实心圆形图标与首行文字居中对齐，顶部光晕与图标同色。绿色对勾表示成功，琥珀色叹号表示警告，红色叉号表示失败。启动器复制、剪贴板复制与系统动作触发后立即收起面板，并在屏幕底部独立弹出结果提示。
 - **原生体验与隐私** Asky 使用 SwiftUI 和 AppKit，适配系统外观、减少动态效果与 macOS 26+ 液态玻璃，支持 8 种界面语言和配置备份。用户数据不上传到作者服务器，API Key 存于系统钥匙串（详见[隐私政策](PRIVACY.md)）。
 
@@ -107,7 +107,7 @@ AI 和 MCP 的浏览器工具仍只访问 Chrome。停用插件或关闭数据�
 
 - [常用符号](examples/plugins/symbols/symbols.json) 用静态列表实现搜索和复制。
 - [插件图标](docs/plugins.md#插件图标)支持一个 PNG 标志。命令和列表、网格条目可选用[内置 MingCute 图标](docs/plugin-icons.md)，命令还可指定底色。
-- [创建表单](docs/plugin-ui.md#受控表单和事件) 默认按设置页的卡片行排版。用 `Columns` 切换到文本片段式双栏。两种布局都能使用 AI 表单的日历、时间滚轮、时长和起止范围选择器。
+- [创建表单](docs/plugin-ui.md#受控表单和事件) 默认使用启动器的单列布局，标签右对齐，输入框居中。用 `Columns` 切换到文本片段式双栏。两种布局都能使用 AI 表单的日历、时间滚轮、时长和起止范围选择器。
 - [海盐工作室](examples/plugins/studio/src/index.tsx) 用虚构的拍摄项目展示列表、网格、详情、两种表单布局和全部 17 种输入字段。在「设置 › 功能 › 海盐工作室」可配置目录和 10 个页面的关键词、快捷键及启用状态。右上角可配置工作室或新增项目。悬停项目行可从「更多操作」编辑或删除项目，改动会同步到启动器。启用后在启动器输入 `studio` 和空格打开目录。
 - [本地收藏](examples/plugins/bookmarks/src/index.tsx) 演示双栏表单和实时预览。保存后可从启动器首页搜索单条收藏、设置快捷键或复制命令链接。
 - [计数器](examples/plugins/counter/src/index.tsx) 演示无界面命令和菜单栏按钮。菜单栏和定时刷新默认关闭。
@@ -163,7 +163,7 @@ brew install --cask niall-young/asky/asky
 | 快速操作预览 | `Return` 置入，`⌘C` 复制，`⌘R` 重试，`⌘D` 切换语法修正和改写的改动对比。这四项可在「设置 › 快捷键 › 应用内快捷键」修改。用 `Tab` 或左右键选择按钮，空格或回车执行，上下键滚动，`Esc` 取消或关闭 |
 | 搜索窗口 | `⌃⇧W` 或输入 `sw`，可搜到已打开的 Asky AI 和设置窗口，包括已最小化的窗口。按 `⇧←` `⇧→` 跨屏移动 |
 | 搜索应用菜单 | 输入 `menu` 后按空格，按菜单路径分组浏览。继续输入关键词，路径会显示在命令名旁，右侧保留快捷键 |
-| 窗口分屏与场景 | 输入 `wm` 后按空格（或使用全局快捷键直达）集中浏览分屏与多窗口场景。在「设置 › 功能 › 窗口管理 › 多窗口场景」点击「从当前窗口创建」或「手动创建」新建场景 |
+| 窗口分屏与场景 | 输入 `wm` 后按空格（或使用全局快捷键直达）集中浏览分屏与多窗口场景。在「设置 › 功能 › 窗口管理 › 多窗口场景」点击「从当前窗口创建」会打开启动器，选择「手动创建」则留在设置中 |
 | 系统动作 | 输入 `sa` 后按空格（或使用全局快捷键直达）浏览所有已启用系统动作、实时开关状态与顶部正在播放小组件。支持内联指定音量（如 `设置音量 50`），并在设置中配置每条动作的独立全局快捷键、确认开关、音量步长、推出范围与应用排除名单 |
 | 系统设置 | 在启动器直接搜索 macOS 系统设置项，或输入 `ss` 后按空格浏览。启动器和设置页优先显示 macOS 原生图标，缺失时使用 Asky 图标。在「设置 › 启动器 › 系统设置」可为单个面板配置关键词、全局快捷键与显隐 |
 | 快速预览 | 选中支持的文件或剪贴板项按 `⌃Space`，再按或按 `Esc` 关闭 |
@@ -202,6 +202,8 @@ brew install --cask niall-young/asky/asky
 > 终端、快速链接、快速操作、单个系统动作和多窗口场景也支持在各自的设置页同时配置指令词或别名与全局快捷键。终端快捷键只打开输入框，不会自动执行命令。
 >
 > 将指针停在系统动作的图标或名称上即可查看说明。只有可配置的动作才提供「动作设置」。
+>
+> 在设置中创建或编辑文本片段、快速操作、自定义快速链接和插件列表记录时，会直接打开启动器中的同一份表单。按 `⌘↵` 保存，按 `Esc` 取消。插件配置仍在设置中完成。
 >
 > 自定义快速链接行以名称和链接开头，行尾的勾选框控制该链接是否启用。取消勾选后，它不再参与关键词匹配、搜索、全局快捷键和 `asky://quicklink/` 深层链接，重新勾选即可恢复。
 >
@@ -260,7 +262,7 @@ Debug 主程序使用 Developer ID Application 签名，Safari 扩展使用同�
 ./scripts/check.sh
 ```
 
-构建 Debug 版后，运行 `python3 App/Tests/run-launcher-window-regression.py --command-artwork` 可离屏检查命令图标和剪贴板类型筛选图标在浅色和深色模式下的 1×、2× 显示效果。将 `--command-artwork` 换成 `--forms` 可离屏检查文本片段和快速操作编辑器，换成 `--snippets --commands-only` 可离屏检查文本片段指令。
+构建 Debug 版后，运行 `python3 App/Tests/run-launcher-window-regression.py --command-artwork` 可离屏检查命令图标和剪贴板类型筛选图标在浅色和深色模式下的 1×、2× 显示效果。将 `--command-artwork` 换成 `--forms` 可离屏检查文本片段、快速操作、快速链接和从当前窗口创建场景的表单，换成 `--snippets --commands-only` 可离屏检查文本片段指令。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -307,7 +309,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
   - **Add** Click **Add Companion** in **Configure** or the chat avatar picker to import a transparent, static PNG (up to 5 MB, 128–2048 pixels per side). Drag to reposition the image. Use **−** and **+** or enter a percentage to zoom. You can zoom out to 25% and keep the margins transparent. Click **Done** to save the cropped avatar on this Mac. In **Configure**, click **Save** to apply the selected avatar.
   - **Delete** Only custom companions in **Configure** have a minus sign. Click it to delete the companion immediately, without a confirmation prompt. Deleting the active avatar restores the default avatar, Astronaut.
 - **Quick Actions** let you fix grammar, rewrite, translate, summarize, or apply a custom prompt to selected text. Set up prompts, aliases, and global shortcuts in Settings › Intelligence › Quick Actions. Run actions from the launcher or a shortcut. Once text appears in the preview, press Return once to replace the selection. If the result is still streaming, Asky waits for the full text before inserting it. You can also enable automatic replacement. You can preview and copy summaries, but they never replace the selection.
-- **Appearance** Settings and plugin forms use small native macOS switches. When on, they use the brand color you choose in Settings › General. Radio buttons in Settings and your own chat bubbles also use this color. Checkboxes have a neutral outline. The frosted Settings sidebar has a soft glow at the bottom that follows your brand color. As you scroll, items blur and fade behind the title and search field. Search fields in the Settings sidebar and page toolbars have rounded borders. Search fields in pop-up menus are borderless. Labeled buttons in Settings and AI chat use neutral rounded rectangles. The “Asky” nameplate below the chat avatar uses a Liquid Glass capsule. Buttons in glass windows and the Close and Back buttons in the Settings navigation bar support Liquid Glass.
+- **Appearance** Single-column launcher forms use checkboxes. Settings and two-column forms use small native macOS switches. When on, they use the brand color you choose in Settings › General. Radio buttons in Settings and your own chat bubbles also use this color. Checkboxes have a neutral outline. The frosted Settings sidebar has a soft glow at the bottom that follows your brand color. As you scroll, items blur and fade behind the title and search field. Search fields in the Settings sidebar and page toolbars have rounded borders. Search fields in pop-up menus are borderless. Labeled buttons in Settings and AI chat use neutral rounded rectangles. The “Asky” nameplate below the chat avatar uses a Liquid Glass capsule. Buttons in glass windows and the Close and Back buttons in the Settings navigation bar support Liquid Glass.
 - **Toasts** have a capsule shape and support Liquid Glass. The filled circular icon on the left is centered on the first line of text and matches the glow along the top. A green checkmark means success, an amber exclamation mark signals a warning, and a red cross indicates failure. Copy actions in the launcher and Clipboard History, as well as system actions, dismiss the panel immediately and show their completion toast independently at the bottom of the screen.
 - **Native Experience & Privacy** Asky uses SwiftUI and AppKit and supports system appearance, Reduce Motion, macOS 26+ Liquid Glass, 8 interface languages, and versioned JSON config backups. User data never goes to author servers, and API keys stay in Keychain (see [Privacy Policy](PRIVACY.md)).
 
@@ -363,7 +365,7 @@ With [API v4](docs/plugin-ui.md), Asky renders native views, settings and shortc
 
 - [Symbols](examples/plugins/symbols/symbols.json) uses a static list for search and copy.
 - [Plugin icons](docs/plugins.md#插件图标) support one PNG logo per plugin. Choose [bundled MingCute icons](docs/plugin-icons.md) for commands and list or grid items, and a background color for each command.
-- [Forms](docs/plugin-ui.md#受控表单和事件) use the same grouped rows as Settings by default. Use `Columns` for the two-column Snippets layout. Both layouts support the calendar, time wheels, duration and range pickers used in AI forms.
+- [Forms](docs/plugin-ui.md#受控表单和事件) use a single column with right-aligned labels and centered inputs by default. Use `Columns` for the two-column Snippets layout. Both layouts support the calendar, time wheels, duration and range pickers used in AI forms.
 - [Sea Salt Studio](examples/plugins/studio/src/index.tsx) uses fictional photo shoots to showcase lists, grids, detail views, both form layouts and all 17 input types. In Settings › Features › 海盐工作室, set keywords, record shortcuts or toggle individual commands for the directory and its 10 pages. Use the top-right buttons to configure the studio or add a project. Hover over a project and open the More menu to edit or delete it. The launcher shows the same projects. Once enabled, type `studio` followed by a space in the launcher to open the directory.
 - [Local Bookmarks](examples/plugins/bookmarks/src/index.tsx) demonstrates a two-column form and live preview. Search saved entries in the launcher, assign shortcuts or copy individual command links.
 - [Counter](examples/plugins/counter/src/index.tsx) demonstrates headless commands and a menu bar button. Menu bar display and scheduled refresh are off by default.
@@ -419,7 +421,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Quick Action Preview | `Return` inserts, `⌘C` copies, `⌘R` retries and `⌘D` toggles changes for Fix Grammar and Rewrite. Customize these four shortcuts in Settings › Shortcuts › In-App Shortcuts. Use `Tab` or Left/Right to select a button, Space or Return to activate it, Up/Down to scroll and `Esc` to cancel or close. |
 | Search Windows | Press `⌃⇧W` or type `sw` to find windows, including open Asky AI and Settings windows even when minimized. Use `⇧←` or `⇧→` to move windows across displays. |
 | Search App Menus | Type `menu` and press Space to browse commands grouped by menu path. Start typing to search. Each result shows its path beside the command and its shortcut on the right. |
-| Window Tiling & Scenes | Type `wm` then Space (or press its global shortcut) to browse tiling actions and Window Rooms. Open Settings › Features › Window Management › Window Rooms and choose From Open Windows or Create Manually to add one. |
+| Window Tiling & Scenes | Type `wm` then Space (or press its global shortcut) to browse tiling actions and Window Rooms. In Settings › Features › Window Management › Window Rooms, From Open Windows opens the launcher. Create Manually stays in Settings. |
 | System Actions | Type `sa` then Space (or press its global shortcut) to browse enabled system actions, live toggle states, and the Now Playing widget. You can use inline volume arguments (such as `Set Volume 50`) plus per-action global hotkeys, confirmation overrides, volume step, eject scope, and excluded apps in Settings. |
 | System Settings | Search for a macOS settings pane or type `ss` then Space to browse. The launcher and settings page show native macOS icons when available and Asky icons otherwise. Set keywords, global hotkeys, and visibility for each pane in Settings › Launcher › System Settings. |
 | Quick Preview | Press `⌃Space` on a supported file or clipboard item. Press it again or use `Esc` to close. |
@@ -458,6 +460,8 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 > You can also pair a keyword or alias with a global shortcut in the settings for Terminal, Quicklinks, Quick Actions, individual system actions, and Window Rooms. The Terminal shortcut opens the input field without running a command.
 >
 > Hover over a system action’s icon or name to see its description. Action Settings is available only for actions with configurable options.
+>
+> When you add or edit snippets, Quick Actions, custom Quicklinks or plugin list items from Settings, Asky opens the same form you use in the launcher. Press `⌘↵` to save or `Esc` to cancel. Plugin configuration stays in Settings.
 >
 > A custom Quicklink row starts with its name and link, and the checkbox on the right enables or disables it. Uncheck a row to stop it from keyword matching, search, its global shortcut, and `asky://quicklink/` deep links; check it again to restore them.
 >
@@ -516,7 +520,7 @@ Run repository rule checks and unit tests (pass `--app` to also build the Debug 
 ./scripts/check.sh
 ```
 
-After a Debug build, run `python3 App/Tests/run-launcher-window-regression.py --command-artwork` to check command and clipboard filter icons offscreen at 1× and 2× in light and dark modes. Replace `--command-artwork` with `--forms` to check the Snippet and Quick Action editors or `--snippets --commands-only` to test snippet commands offscreen.
+After a Debug build, run `python3 App/Tests/run-launcher-window-regression.py --command-artwork` to check command and clipboard filter icons offscreen at 1× and 2× in light and dark modes. Replace `--command-artwork` with `--forms` to check the forms for Snippets, Quick Actions, Quicklinks and creating Window Rooms from open windows or `--snippets --commands-only` to test snippet commands offscreen.
 
 | Directory | Responsibility |
 | --- | --- |

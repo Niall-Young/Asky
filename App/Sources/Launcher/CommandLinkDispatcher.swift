@@ -221,7 +221,10 @@ struct CommandLinkDispatcher {
             return Command(L10n.text(SnippetCommand.manage.entry.1)) { model.manageSnippets() }
         case "window-room-capture":
             guard app.preferences.windowManagementEnabled, text.isEmpty else { return nil }
-            return Command(L10n.text("捕获当前窗口为场景")) { model.executeWindowRoomCapture() }
+            return Command(L10n.text("捕获当前窗口为场景")) {
+                showLauncher()
+                model.activeForm = .capture(WindowRoomCaptureForm(app: model.app))
+            }
         default: break
         }
         if let entry = AppModel.searchCommands.first(where: { $0.0 == id }) {

@@ -337,11 +337,6 @@ final class AppModel {
         openSettings()
     }
 
-    func editQuicklink(_ id: UUID) {
-        settingsRouter.navigate(to: .commands(tab: .quicklinks, editQuicklinkID: id))
-        openSettings()
-    }
-
     func editApplicationAlias(path: String) {
         settingsRouter.navigate(to: .commands(tab: .app))
         settingsRouter.pendingAppAliasTarget = path
@@ -370,7 +365,6 @@ final class AppModel {
     var panelHotKeyStatuses: [PanelCommand: String] = [:]
     var windowCommandHotKeyErrors: [WindowTilingCommandID: String] = [:]
     var windowRoomHotKeyErrors: [UUID: String] = [:]
-    var pendingWindowRoomCapture = false
     @ObservationIgnored let capabilitySettingsWrites = CapabilitySettingsWrites()
     @ObservationIgnored var hotKeyManager: HotKeyManager?
 
@@ -393,8 +387,7 @@ final class AppModel {
     @ObservationIgnored var onApplicationHotKeysSync: (() -> Void)?
     @ObservationIgnored var onLocalShortcutChange: (() -> Void)?
     #endif
-    @ObservationIgnored var onEditQuickAction: ((QuickAction?) -> Void)?
-    @ObservationIgnored var onEditSnippet: ((Snippet?) -> Void)?
+    @ObservationIgnored var onOpenLauncherForm: ((LauncherForm) -> Void)?
     @ObservationIgnored let quickActionRunner = QuickActionRunner()
     @ObservationIgnored var onQuickActionsChange: (() -> Void)?
     var quickActionHotKeyErrors: [String: String] = [:]

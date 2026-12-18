@@ -1,5 +1,6 @@
 import AppKit
 import Contracts
+import DirectActions
 import SwiftUI
 import ToolService
 
@@ -250,6 +251,21 @@ struct PluginUIRegression {
         })
         precondition(!window.isVisible && !window.isKeyWindow)
         precondition(views(content).compactMap { $0 as? NSSwitch }.first?.controlSize == .small)
+        // Exercise the Settings search handoff without ordering either window.
+        let link = Quicklink(name: "Example", template: "https://example.com", enabled: false)
+        app.preferences.quicklinks = [link]
+        app.onOpenLauncherForm = { [weak model] form in model?.activeForm = form }
+        app.settingsRouter.navigate(to: .commands(tab: .quicklinks, editQuicklinkID: link.id))
+        try await wait(model, {
+            content.layoutSubtreeIfNeeded()
+            return model.activeForm != nil
+        })
+        guard case .quicklink(let draft) = model.activeForm else { throw CocoaError(.coderValueNotFound) }
+        precondition(draft.direct && draft.id == link.id && !views(content).contains { $0 is SettingsDialogOverlay })
+        precondition(!window.isVisible && !window.isKeyWindow && !NSApp.isActive)
+        model.closeForm()
+        app.onOpenLauncherForm = nil
+        app.preferences.quicklinks = []
         app.settingsRouter.selectTab(.general)
         let volume = SystemActionConfigDialog(app: app, action: SystemActionCatalog.action(for: .volumeUp), close: {})
         for scheme in [ColorScheme.light, .dark] {
@@ -278,17 +294,37 @@ struct PluginUIRegression {
             let buttons = views(dialog).compactMap { $0 as? LegacyCompatibleButton }.filter { !$0.title.isEmpty }
             precondition(Set(buttons.map(\.keyEquivalent)) == ["\r", "\u{1b}"])
             precondition(buttons.allSatisfy { $0.focusRingMaskBounds == $0.bounds })
-            let editors: [(String, PluginConfigurationEditor.Mode)] = [
-                ("config", .configuration), ("create", .item(list, original: nil)), ("edit", .item(list, original: first))
-            ]
-            for (name, mode) in editors {
-                let editor = PluginConfigurationEditor(plugin: plugin, manager: manager, mode: mode, saved: {}, close: {})
-                let overlay = try await render(name, editor)
-                let controls = views(overlay)
-                precondition(overlay.initialFocusControl is NSTextField)
-                precondition(controls.compactMap { $0 as? NSSwitch }.map(\.controlSize) == [.small])
-                let save = controls.compactMap { $0 as? NSButton }.first { $0.keyEquivalent == "\r" }
-                precondition(save?.isEnabled == (name != "create"))
+            let editor = PluginConfigurationEditor(plugin: plugin, manager: manager, saved: {}, close: {})
+            let overlay = try await render("config", editor)
+            let controls = views(overlay)
+            precondition(overlay.initialFocusControl is NSTextField)
+            precondition(controls.compactMap { $0 as? NSSwitch }.map(\.controlSize) == [.small])
+            precondition(controls.compactMap { $0 as? NSButton }.first { $0.keyEquivalent == "\r" }?.isEnabled == true)
+            for original in [nil, first] {
+                let form = PluginItemForm(plugin: plugin, list: list, original: original)
+                precondition(form.canSave == (original != nil))
+                let view = PluginItemEditor(model: model, form: form)
+                    .frame(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
+                    .background(scheme == .light ? Color.white : Color(white: 0.13))
+                    .environment(\.colorScheme, scheme)
+                let surface = NSHostingView(rootView: view)
+                panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight))
+                panel.contentView = surface
+                surface.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(200))
+                surface.layoutSubtreeIfNeeded()
+                precondition(!panel.isVisible && !NSApp.isActive)
+                precondition(!views(surface).contains { $0 is NSSwitch || $0 is SettingsDialogOverlay })
+                let bitmap = surface.bitmapImageRepForCachingDisplay(in: surface.bounds)!
+                surface.cacheDisplay(in: surface.bounds, to: bitmap)
+                let name = original == nil ? "create" : "edit"
+                try bitmap.representation(using: .png, properties: [:])!.write(
+                    to: URL(fileURLWithPath: "build/studio-\(name)-\(scheme).png"))
+                guard let toggle = form.nodes.first(where: { $0.type == "toggle" }) else { throw CocoaError(.coderValueNotFound) }
+                form.binding(toggle).wrappedValue = "false"
+                precondition(form.values["details"]?.boolValue == false && !form.nodes.contains { $0.id == "notes" })
+                form.binding(toggle).wrappedValue = "true"
+                precondition(form.nodes.contains { $0.id == "notes" })
             }
             panel.contentView = nil
         }
@@ -296,7 +332,43 @@ struct PluginUIRegression {
         guard let command else { throw CocoaError(.coderReadCorrupt) }
         model.rebuildProviders()
         try await wait(model, { model.pluginCommands.contains(command) })
-        model.enterPlugin(command, text: "")
+        model.query = command.command.title
+        try await wait(model, { model.results.contains { $0.target.identifier == command.id } })
+        model.selection = model.results.firstIndex { $0.target.identifier == command.id }!
+        guard let edit = model.secondaryActions.first(where: { $0.title == list.editTitle }),
+              let create = model.secondaryActions.first(where: { $0.title == list.createTitle }) else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        model.performLauncherAction(create)
+        guard case .pluginItem(let new) = model.activeForm else { throw CocoaError(.coderValueNotFound) }
+        precondition(!new.canSave)
+        new.values["title"] = .string("Studio test")
+        new.values["subtitle"] = .string("Office")
+        precondition(new.canSave)
+        new.submit(model)
+        try await wait(model, { model.activeForm == nil })
+        let commands = await manager.launcherCommands()
+        guard let createdID = commands.first(where: { $0.command.title == "Studio test" })?.command.indexedID else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        let created = try await manager.settingsItem(for: plugin, id: createdID)
+        try await manager.updateSettingsItem(for: plugin, original: created, values: nil)
+        let afterDelete = await manager.launcherCommands()
+        precondition(!afterDelete.contains { $0.command.indexedID == createdID })
+        model.rebuildProviders()
+        try await wait(model, { model.results.contains { $0.target.identifier == command.id } })
+        model.selection = model.results.firstIndex { $0.target.identifier == command.id }!
+        model.performLauncherAction(edit)
+        try await wait(model, { model.activeForm != nil })
+        guard case .pluginItem(let existing) = model.activeForm else { throw CocoaError(.coderValueNotFound) }
+        precondition(existing.original == first && existing.canSave)
+        existing.values["subtitle"] = .string("Updated")
+        existing.submit(model)
+        try await wait(model, { model.activeForm == nil })
+        let updated = try await manager.settingsItem(for: plugin, id: "shoot1")
+        precondition(updated["subtitle"]?.stringValue == "Updated" && updated["legacy"] == first["legacy"])
+        let refreshed = await manager.launcherCommands().first { $0.command.indexedID == "shoot1" }!
+        model.enterPlugin(refreshed, text: "")
         try await wait(model, { model.pluginUI?.page?.type == "detail" })
         precondition(model.pluginUI?.page?.title == first["title"]?.stringValue)
         model.reset()
@@ -397,13 +469,13 @@ struct PluginUIRegression {
         let rows = [Field("name", "text", "名称"), Field("date", "date", "日期"),
                     Field("time", "time", "时间"), Field("duration", "duration", "时长")]
         let fields = [Field("group", "group", "", children: rows), Field("enabled", "toggle", "启用")]
-        precondition(PluginFields.Section.cards(fields).map(\.rows.count) == [4, 1])
+        precondition(PluginFields.Section.sections(fields).map(\.rows.count) == [4, 1])
         let values = ["name": "产品评审", "date": "2026-12-18", "time": "14:30", "duration": "30:00", "enabled": "true"]
         for scheme in [ColorScheme.light, .dark] {
             let panel = LauncherPanel()
             let size = NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
             panel.setContentSize(size)
-            let form = LauncherFormLayout(icon: .plugin, title: "新建日程", error: nil, cancel: {}, submit: {}) {
+            let form = LauncherFormLayout(icon: .plugin, title: "新建日程", singleColumn: true, error: nil, cancel: {}, submit: {}) {
                 PluginFields(nodes: fields, focused: .constant(nil), binding: { .constant(values[$0.id]!) }, submit: {})
             }
             let host = NSHostingView(rootView: form.frame(width: size.width, height: size.height)

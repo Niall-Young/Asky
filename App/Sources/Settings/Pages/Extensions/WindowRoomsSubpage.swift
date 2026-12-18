@@ -6,7 +6,6 @@ import ToolService
 
 struct WindowRoomsSubpage: View {
     private enum Dialog {
-        case capture
         case editor(WindowRoom?)
     }
 
@@ -45,7 +44,8 @@ struct WindowRoomsSubpage: View {
                 ) {
                     HStack(spacing: 8) {
                         SettingsButton(L10n.text("从当前窗口创建", table: .windowManagement)) {
-                            dialog = .capture
+                            query = ""
+                            app.onOpenLauncherForm?(.capture(WindowRoomCaptureForm(app: app)))
                         }
                         .accessibilityIdentifier("window-rooms-capture-button")
                         SettingsButton(L10n.text("手动创建", table: .windowManagement)) {
@@ -82,15 +82,8 @@ struct WindowRoomsSubpage: View {
             }
         }
         .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
-        .onChange(of: app.pendingWindowRoomCapture, initial: true) { _, pending in
-            guard pending else { return }
-            app.pendingWindowRoomCapture = false
-            if enabled { dialog = .capture }
-        }
         .settingsDialog(isPresented: dialog != nil) {
             switch dialog {
-            case .capture:
-                WindowRoomCaptureDialog(app: app, onSave: save, close: { dialog = nil })
             case .editor(let room):
                 WindowRoomEditorDialog(app: app, initial: room, onSave: save, close: { dialog = nil })
             case nil:

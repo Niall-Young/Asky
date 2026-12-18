@@ -205,7 +205,7 @@ extension LauncherModel {
     func editSnippet(_ snippet: Snippet?, text: String = "", direct: Bool = false) {
         guard app.preferences.snippetsEnabled else { return }
         closeActionsMenu()
-        snippetForm = SnippetForm(draft: snippet ?? Snippet(name: "", content: text), original: snippet, direct: direct)
+        snippetForm = SnippetForm(editing: snippet, text: text, direct: direct)
     }
 
     func runSnippet(_ snippet: Snippet, copy: Bool = false, direct: Bool = false) {

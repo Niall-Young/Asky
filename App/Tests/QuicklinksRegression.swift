@@ -15,7 +15,7 @@ enum QuicklinksRegression {
 
     static func main() {
         let application = NSApplication.shared
-        application.setActivationPolicy(.accessory)
+        application.setActivationPolicy(.prohibited)
         Task { @MainActor in
             do {
                 try await run()
@@ -167,9 +167,20 @@ enum QuicklinksRegression {
         if let editAction = model.secondaryActions.first(where: { $0.title == "编辑快速链接" }) {
             model.performLauncherAction(editAction)
         }
-        try require(settingsOpened == 1 && reopened.settingsRouter.commandsTab == .quicklinks
-                    && reopened.settingsRouter.pendingQuicklinkEditID == localLink.id,
-                    "Edit Quicklink action must navigate Settings to the Quicklink editor")
+        guard case .quicklink(let editor) = model.activeForm else { throw CocoaError(.coderValueNotFound) }
+        try require(settingsOpened == 0 && editor.id == localLink.id && editor.template == localLink.template,
+                    "Edit Quicklink must stay in the Launcher")
+        editor.name = "unsaved"
+        model.closeForm()
+        try require(model.filter == .quickLinks && model.quicklink(id: localLink.id)?.name == localLink.name,
+                    "Cancel should return to the list without editing")
+        guard let create = model.secondaryActions.first(where: { $0.title == "添加快速链接" }) else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        model.performLauncherAction(create)
+        guard case .quicklink(let new) = model.activeForm else { throw CocoaError(.coderValueNotFound) }
+        try require(new.isNew && !new.canSave(reopened), "Create must start with an empty draft")
+        model.closeForm()
 
         // Resolve commands without presenting windows, running actions or writing to the system clipboard.
         let dispatch = CommandLinkDispatcher(app: reopened, model: model, launcher: LauncherController(model: model),

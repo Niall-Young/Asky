@@ -10,7 +10,7 @@ struct PluginSettingsPage: View {
     let plugin: InstalledPlugin
     @State private var query = ""
     @FocusState private var searchFocused: Bool
-    @State private var editor: PluginConfigurationEditor.Mode?
+    @State private var configuring = false
 
     private var commands: [PluginCommand] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -34,11 +34,11 @@ struct PluginSettingsPage: View {
                                    searchIdentifier: "plugin-command-search") {
                     HStack(spacing: 8) {
                         if !(plugin.manifest.configuration ?? []).isEmpty {
-                            SettingsButton(L10n.text("配置"), systemImage: "gearshape") { editor = .configuration }
+                            SettingsButton(L10n.text("配置"), systemImage: "gearshape") { configuring = true }
                                 .accessibilityIdentifier("plugin-configure")
                         }
                         if let list = plugin.manifest.settingsList {
-                            SettingsButton(list.createTitle, systemImage: "plus") { editor = .item(list, original: nil) }
+                            SettingsButton(list.createTitle, systemImage: "plus") { openEditor(list) }
                                 .disabled(!plugin.enabled)
                                 .accessibilityIdentifier("plugin-create-item")
                         }
@@ -94,18 +94,19 @@ struct PluginSettingsPage: View {
         .onChange(of: app.settingsRouter.highlightNonce, initial: true) { _, _ in
             guard let target = app.settingsRouter.highlightTargetID else { return }
             query = ""
-            editor = (plugin.manifest.configuration ?? []).contains {
+            configuring = (plugin.manifest.configuration ?? []).contains {
                 target == "plugin-field/" + plugin.id + "/" + $0.key
-            } ? .configuration : nil
-        }
-        .settingsDialog(isPresented: editor != nil) {
-            if let editor {
-                PluginConfigurationEditor(plugin: plugin, manager: app.tools.plugins, app: app, mode: editor,
-                                          saved: { app.settingsToast.showSuccess(L10n.text("已保存")) },
-                                          close: { self.editor = nil })
-                    .id(editor)
             }
         }
+        .settingsDialog(isPresented: configuring) {
+            PluginConfigurationEditor(plugin: plugin, manager: app.tools.plugins, app: app,
+                                      saved: { app.settingsToast.showSuccess(L10n.text("已保存")) },
+                                      close: { configuring = false })
+        }
+    }
+
+    private func openEditor(_ list: PluginSettingsList, original: JSONValue? = nil) {
+        app.onOpenLauncherForm?(.pluginItem(PluginItemForm(plugin: plugin, list: list, original: original)))
     }
 
     private func row(_ command: PluginCommand, actions: [SettingsMoreMenuItem]) -> some View {
@@ -117,9 +118,9 @@ struct PluginSettingsPage: View {
         guard let list = plugin.manifest.settingsList, list.command == command.name else { return [] }
         var actions = [SettingsMoreMenuItem]()
         if !(plugin.manifest.configuration ?? []).isEmpty {
-            actions.append(.action(L10n.text("配置"), icon: "gearshape") { editor = .configuration })
+            actions.append(.action(L10n.text("配置"), icon: "gearshape") { configuring = true })
         }
-        actions.append(.action(list.createTitle, icon: "plus") { editor = .item(list, original: nil) })
+        actions.append(.action(list.createTitle, icon: "plus") { openEditor(list) })
         return actions
     }
 
@@ -130,7 +131,7 @@ struct PluginSettingsPage: View {
             do {
                 let original = try await app.tools.plugins.settingsItem(for: plugin, id: id)
                 guard deleting else {
-                    editor = .item(list, original: original)
+                    openEditor(list, original: original)
                     return
                 }
                 let alert = AppDialog.make()

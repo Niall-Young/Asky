@@ -438,9 +438,8 @@ extension LauncherModel {
 
     func executeWindowRoomCapture() {
         guard app.preferences.windowManagementEnabled else { return }
-        onHide()
-        app.pendingWindowRoomCapture = true
-        app.openSettings(.extensionPath([.module(.windows), .windowRooms]))
+        closeActionsMenu()
+        activeForm = .capture(WindowRoomCaptureForm(app: app, direct: false))
     }
 
     func executeWindowCommand(_ r: SearchResult) {

@@ -113,10 +113,14 @@ struct LauncherView: View {
 
     private var searchShell: some View {
         Group {
-            if case .snippet(let form) = model.activeForm {
-                SnippetFormView(model: model, form: form).id(ObjectIdentifier(form))
-            } else if case .quickAction(let form) = model.activeForm {
-                QuickActionEditor(model: model, form: form).id(ObjectIdentifier(form))
+            if let form = model.activeForm {
+                switch form {
+                case .snippet(let form): SnippetFormView(model: model, form: form).id(ObjectIdentifier(form))
+                case .quickAction(let form): QuickActionEditor(model: model, form: form).id(ObjectIdentifier(form))
+                case .quicklink(let form): QuicklinkEditor(model: model, form: form).id(ObjectIdentifier(form))
+                case .capture(let form): WindowRoomCaptureView(model: model, form: form).id(ObjectIdentifier(form))
+                case .pluginItem(let form): PluginItemEditor(model: model, form: form).id(ObjectIdentifier(form))
+                }
             } else if let session = model.pluginUI, let page = session.page, page.type == "form" {
                 PluginFormView(model: model, session: session, page: page)
                     .id(page.depth)

@@ -38,15 +38,15 @@ struct PluginFields: View {
     @FocusState private var focus: String?
     @Environment(\.colorScheme) private var scheme
 
-    private var usesCells: Bool { nodes.first?.type != "columns" }
+    private var singleColumn: Bool { nodes.first?.type != "columns" }
 
-    // A group starts a new card. Bare fields share a card, with inset dividers between rows.
+    // Only explicit groups and dividers separate adjacent fields.
     struct Section: Identifiable {
         let id: String
         let title: String
         var rows: [Field]
 
-        static func cards(_ nodes: [Field], title: String = "") -> [Section] {
+        static func sections(_ nodes: [Field], title: String = "") -> [Section] {
             var sections: [Section] = []
             var heading = title
             var rows: [Field] = []
@@ -60,7 +60,7 @@ struct PluginFields: View {
                 switch field.type {
                 case "group":
                     flush()
-                    sections += cards(field.children ?? [], title: [heading, field.label].filter { !$0.isEmpty }.joined(separator: " · "))
+                    sections += Self.sections(field.children ?? [], title: [heading, field.label].filter { !$0.isEmpty }.joined(separator: " · "))
                     heading = ""
                 case "divider": flush()
                 case "preview" where field.text?.isEmpty != false: continue
@@ -82,26 +82,22 @@ struct PluginFields: View {
                         SettingsScrollView { node(columns[1]).padding(.horizontal, 2) }
                     }
                 } else {
-                    SettingsScrollView {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(Section.cards(nodes)) { section in
-                                if !section.title.isEmpty {
-                                    Text(section.title).font(.system(size: 13, weight: .medium))
-                                }
-                                SettingsDialogCard {
-                                    ForEach(section.rows) { field in
-                                        if field.id != section.rows.first?.id { SettingsCardDivider() }
-                                        SettingsCardRow {
-                                            VStack(alignment: .leading, spacing: 6) { node(field) }
-                                        }
+                    LauncherSingleColumn {
+                        let sections = Section.sections(nodes)
+                        ForEach(sections) { section in
+                            if section.id != sections.first?.id { Divider().padding(.horizontal, 16) }
+                            if !section.title.isEmpty {
+                                LauncherField { Text(section.title).font(.system(size: 13, weight: .medium)) }
+                            }
+                            VStack(spacing: 0) {
+                                ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, field in
+                                    let previous = index > 0 ? section.rows[index - 1].type : nil
+                                    row(field)
+                                        .padding(.top, previous == nil ? 0 : field.type != "toggle" ? 22 : previous == "toggle" ? 0 : 10)
                                         .id(field.id)
-                                    }
                                 }
                             }
                         }
-                        .font(.system(size: 13))
-                        .padding(.horizontal, GlassWindowLayout.contentInset)
-                        .padding(.vertical, 8)
                     }
                 }
             }
@@ -110,6 +106,13 @@ struct PluginFields: View {
                 if let next { proxy.scrollTo(next, anchor: .center) }
             }
             .onChange(of: focus) { _, next in if let next { focused = next } }
+        }
+    }
+
+    @ViewBuilder private func row(_ field: Field) -> some View {
+        let title = ["toggle", "description", "editor", "preview"].contains(field.type) ? "" : field.label
+        LauncherField(title) {
+            VStack(alignment: .leading, spacing: 6) { node(field) }
         }
     }
 
@@ -139,23 +142,38 @@ struct PluginFields: View {
                 (field.tokens ?? []).map { Token(text: $0, title: $0, keywords: $0) },
                 attach: field.id == "content" ? attachEditor : { _ in })
         case "toggle":
-            Toggle(field.label, isOn: Binding(get: { value.wrappedValue == "true" },
-                                               set: { value.wrappedValue = String($0) }))
-                .toggleStyle(.settingsSwitch).focused($focus, equals: field.id)
+            let toggle = Toggle(field.label, isOn: Binding(get: { value.wrappedValue == "true" },
+                set: { value.wrappedValue = String($0) })).focused($focus, equals: field.id)
+            if singleColumn { toggle } else { toggle.toggleStyle(.settingsSwitch) }
         case "select":
-            LabeledContent(field.label) {
-                SettingsChoice(selection: value, options: (field.options ?? []).map { ($0, $0) },
-                               searchable: true).focused($focus, equals: field.id)
+            let options = (field.options ?? []).map { ($0, $0) }
+            if singleColumn {
+                SettingsChoice(selection: value, options: options, searchable: true, triggerLabel: AnyView(
+                    HStack {
+                        Text(verbatim: value.wrappedValue).font(.system(size: 14)).lineLimit(1)
+                        Spacer()
+                        Image(mingCute: "chevron.down", size: 14).foregroundStyle(ThemeColor.kIconSubtle)
+                    }
+                    .modifier(LauncherInputSurface(focused: focus == field.id))
+                ))
+                .focused($focus, equals: field.id)
+                .accessibilityLabel(field.label)
+            } else {
+                LabeledContent(field.label) {
+                    SettingsChoice(selection: value, options: options, searchable: true).focused($focus, equals: field.id)
+                }
             }
         case "choices", "tags":
-            Text(field.label).font(.system(size: 13, weight: .medium))
+            if !singleColumn { Text(field.label).font(.system(size: 13, weight: .medium)) }
             ForEach(field.options ?? [], id: \.self) { option in
                 choice(option, field: field, value: value)
             }
         case "file", "folder":
             HStack {
-                Text(field.label)
-                Spacer()
+                if !singleColumn {
+                    Text(field.label)
+                    Spacer()
+                }
                 Text(verbatim: value.wrappedValue).fileNameLineLimit(1)
                 Button(L10n.text(field.type == "file" ? "选择文件…" : "选择文件夹…")) {
                     guard let window = NSApp.keyWindow else { return }
@@ -169,34 +187,27 @@ struct PluginFields: View {
                     }
                 }.buttonStyle(.pressless)
             }
-        case "password" where !usesCells:
+        case "password" where !singleColumn:
             VStack(alignment: .leading, spacing: 8) {
                 Text(field.label)
                 SecureField(field.label, text: value).labelsHidden().focused($focus, equals: field.id)
                     .textFieldStyle(.plain).settingsInputSurface(scheme: scheme, focused: focus == field.id)
             }
-        case "password":
-            SettingsSecureField(field.label, text: value, prompt: field.prompt.map { Text($0) })
-                .focused($focus, equals: field.id)
         default:
             if let temporal = field.temporalField {
                 let picker = FormTemporalInput(field: temporal, value: value)
                     .focused($focus, equals: field.id)
-                if usesCells {
-                    HStack {
-                        Text(field.label)
-                        Spacer(minLength: 12)
-                        picker.frame(maxWidth: 320, alignment: .trailing)
-                    }
+                if singleColumn {
+                    picker.accessibilityLabel(field.label)
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(field.label)
                         picker
                     }
                 }
-            } else if usesCells {
-                SettingsTextField(field.label, text: value, prompt: field.prompt.map { Text($0) })
-                    .focused($focus, equals: field.id)
+            } else if singleColumn {
+                LauncherFieldInput(title: field.label, prompt: field.prompt, text: value,
+                                   focus: $focus, index: field.id, secure: field.type == "password")
             } else {
                 LauncherEditorField(title: field.label, prompt: field.prompt ?? "", text: value, focus: $focus, index: field.id)
             }

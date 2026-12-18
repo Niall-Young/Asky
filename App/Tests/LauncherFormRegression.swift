@@ -2,8 +2,9 @@ import AppKit
 import Carbon.HIToolbox
 import Contracts
 import SwiftUI
+import ToolService
 
-/// Exercise both editors without ordering a window or reading the user's selection.
+/// Render the editors without showing a window or reading desktop contents.
 @main @MainActor
 private enum LauncherFormRegression {
     static func main() {
@@ -84,16 +85,51 @@ private enum LauncherFormRegression {
                 precondition(form.canSubmit && form.draft.prompt == item.instructions)
                 try await capture(item.id)
             }
+            let link = QuicklinkForm()
+            model.activeForm = .quicklink(link)
+            try await capture("quicklink")
+            link.name = " Search "
+            link.template = "https://example.com/{query}"
+            link.keyword = "bad keyword"
+            precondition(press(kVK_Return, .command) && model.activeForm != nil)
+            link.keyword = "Web"
+            precondition(press(kVK_Return, .command) && model.activeForm == nil)
+            guard let item = app.preferences.quicklinks.last else { throw CocoaError(.coderValueNotFound) }
+            precondition(item.name == "Search" && item.keyword == "web")
+            app.preferences.quicklinks[app.preferences.quicklinks.count - 1].enabled = false
+            let edit = QuicklinkForm(item)
+            model.activeForm = .quicklink(edit)
+            edit.name = "Updated"
+            precondition(press(kVK_Return, .command) && app.preferences.quicklinks.last?.enabled == false)
+            precondition(app.preferences.quicklinks.last?.id == item.id && app.preferences.quicklinks.last?.name == "Updated")
+            app.preferences.quicklinks.removeAll()
+            let room = WindowRoomCaptureForm(app: app, direct: false) {
+                [WindowRoomCapturedWindow(id: "sample", bundleIdentifier: "com.apple.Safari",
+                    applicationName: "Safari", applicationPath: "/Applications/Safari.app", windowTitle: "Asky",
+                    frame: CGRect(x: 0, y: 0, width: 720, height: 900), display: .primary,
+                    displayName: "Display", normalizedRect: .init(x: 0, y: 0, width: 0.5, height: 1),
+                    isFullScreen: false, appRank: 0)]
+            }
+            model.activeForm = .capture(room)
+            try await capture("room")
+            precondition(room.canSave && room.selectedIDs == ["sample"])
+            room.name = " Project "
+            room.hideOtherWindows = true
+            precondition(press(kVK_Return, .command) && model.activeForm == nil)
+            precondition(app.preferences.windowRooms.last?.name == "Project")
+            precondition(app.preferences.windowRooms.last?.hideOtherWindows == true)
+            precondition(app.preferences.windowRooms.last?.items.count == 1)
+            app.preferences.windowRooms.removeAll()
             model.reset()
             precondition(model.activeForm == nil)
         }
-        precondition(dismissed == 2)
+        precondition(dismissed == 6)
         let new = QuickActionForm(nil)
         model.activeForm = .quickAction(new)
         new.draft.name = " Mail "
         new.draft.prompt = " Preserve names. "
         new.draft.alias = " maildraft "
-        precondition(press(kVK_Return, .command) && model.activeForm == nil && dismissed == 3)
+        precondition(press(kVK_Return, .command) && model.activeForm == nil && dismissed == 7)
         guard let saved = app.preferences.quickActions.active(new.draft.id) else { throw CocoaError(.coderValueNotFound) }
         precondition(saved.name == "Mail" && saved.prompt == "Preserve names." && saved.alias == "maildraft")
         let editing = QuickActionForm(saved)
@@ -105,12 +141,12 @@ private enum LauncherFormRegression {
         let preset = app.preferences.quickActions.actions.first { $0.preset == .rewrite }!
         let rewrite = QuickActionForm(preset)
         model.activeForm = .quickAction(rewrite)
-        rewrite.draft.alias = "editmail"
+        rewrite.draft.alias = "bad alias"
         precondition(press(kVK_Return, .command) && rewrite.error != nil && model.activeForm != nil)
-        rewrite.draft.alias = ""
-        precondition(press(kVK_Return, .command) && app.preferences.quickActions.active(preset.id) == preset)
+        rewrite.draft.alias = "editmail"
+        precondition(press(kVK_Return, .command) && app.preferences.quickActions.active(preset.id)?.alias == "editmail")
         model.editSnippet(nil, direct: true)
-        precondition(press(kVK_Escape) && dismissed == 6)
+        precondition(press(kVK_Escape) && dismissed == 10)
         precondition(QuickActionBubble.radius == LauncherLayout.shellCornerRadius)
     }
 }

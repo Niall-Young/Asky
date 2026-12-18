@@ -122,9 +122,8 @@ struct QuicklinksLauncherDomain: LauncherDomainHandler {
             }
             return true
         case .editQuicklink(let id):
-            guard model.quicklink(id: id) != nil else { return true }
-            model.onHide()
-            model.app.editQuicklink(id)
+            guard let item = model.quicklink(id: id) else { return true }
+            model.activeForm = .quicklink(QuicklinkForm(item, direct: false))
             return true
         default:
             return false

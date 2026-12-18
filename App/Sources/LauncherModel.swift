@@ -1143,6 +1143,10 @@ final class LauncherModel {
             onAskAI(text)
         case .executeSelection:
             if let pluginUI { pluginUI.invoke(0); return }
+            if filter == .quickLinks, results.isEmpty, !hasStaleResults, let action = primaryLauncherAction {
+                performLauncherAction(action)
+                return
+            }
             // A row that belongs to a superseded query must never be opened, even if the
             // replacement search is still debouncing or waiting on its provider.
             guard !hasStaleResults, results.indices.contains(selection) else { return }

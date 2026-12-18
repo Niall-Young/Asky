@@ -47,6 +47,10 @@ final class SnippetForm {
         })
     }
 
+    convenience init(editing snippet: Snippet?, text: String = "", direct: Bool = true) {
+        self.init(draft: snippet ?? Snippet(name: "", content: text), original: snippet, direct: direct)
+    }
+
     init(draft: Snippet, original: Snippet?, direct: Bool) {
         self.draft = draft
         self.original = original
@@ -143,7 +147,7 @@ struct SnippetFormView: View {
     var body: some View {
         LauncherFormLayout(
             icon: !form.isPrompt && form.original == nil ? .snippetCreate : .snippets,
-            title: title, isPrompt: form.isPrompt, error: form.error,
+            title: title, singleColumn: form.isPrompt, isPrompt: form.isPrompt, error: form.error,
             askAIShortcut: form.isPrompt || !model.canAskAboutSnippets ? nil : model.actionPreferences.shortcut(.askAI).label,
             askAI: form.isPrompt || !model.canAskAboutSnippets ? nil : { model.askAIFromSnippetForm(form) },
             cancel: model.closeForm, submit: { form.submit(model) }

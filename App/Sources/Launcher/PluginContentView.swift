@@ -61,6 +61,7 @@ struct PluginFormView: View {
     var body: some View {
         LauncherFormLayout(icon: model.pluginIcon(session.command),
                            title: page.title ?? session.command.command.title,
+                           singleColumn: page.fields?.first?.type != "columns",
                            canSubmit: !session.actions.isEmpty, error: session.validation,
                            cancel: model.leaveCommand, submit: { session.invoke(0) }) {
             PluginFields(nodes: page.fields ?? [], focused: $session.focusedField, binding: { field in

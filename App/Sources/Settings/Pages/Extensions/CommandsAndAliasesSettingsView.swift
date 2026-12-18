@@ -21,7 +21,6 @@ struct CommandsAndAliasesSettingsView: View {
     @State private var query = ""
     @State private var editor: AliasDraft?
     @State private var appHotKeyEditor: AppHotKeyDraft?
-    @State private var quicklinkEditor: QuicklinkDraft?
     @FocusState private var searchFocused: Bool
     @FocusState private var focusedCommand: String?
 
@@ -209,7 +208,7 @@ struct CommandsAndAliasesSettingsView: View {
                     guard !Task.isCancelled else { return }
                     if let item = app.preferences.quicklinks.first(where: { $0.id == quicklinkID }) {
                         proxy.scrollTo("quicklink-\(quicklinkID.uuidString)", anchor: .center)
-                        quicklinkEditor = QuicklinkDraft(item)
+                        app.onOpenLauncherForm?(.quicklink(QuicklinkForm(item)))
                     }
                     router.pendingQuicklinkEditID = nil
                 }
@@ -241,15 +240,12 @@ struct CommandsAndAliasesSettingsView: View {
                 }
             }
         }
-        .settingsDialog(isPresented: editor != nil || appHotKeyEditor != nil || quicklinkEditor != nil) {
+        .settingsDialog(isPresented: editor != nil || appHotKeyEditor != nil) {
             if let draft = editor {
                 AliasEditor(app: app, draft: draft) { editor = nil }
                     .id(draft.id)
             } else if let draft = appHotKeyEditor {
                 AppHotKeyEditor(app: app, draft: draft) { appHotKeyEditor = nil }
-                    .id(draft.id)
-            } else if let draft = quicklinkEditor {
-                QuicklinkEditor(app: app, draft: draft) { quicklinkEditor = nil }
                     .id(draft.id)
             }
         }
@@ -353,7 +349,7 @@ struct CommandsAndAliasesSettingsView: View {
                         .toggleStyle(SettingsCheckboxStyle())
                         .accessibilityIdentifier("quicklink-enabled-" + item.id.uuidString)
                     }
-                    .onTapGesture(count: 2) { quicklinkEditor = QuicklinkDraft(item) }
+                    .onTapGesture(count: 2) { app.onOpenLauncherForm?(.quicklink(QuicklinkForm(item))) }
                     .commandLinkMenu(app, url: item.canOpenFromCommandLink ? AskyCommandLink(.quicklink, item.id.uuidString).url : nil)
                     .settingsHighlightTarget("quicklink-\(item.id.uuidString)", router: app.settingsRouter)
                 }
@@ -361,7 +357,7 @@ struct CommandsAndAliasesSettingsView: View {
                     HStack {
                         Spacer()
                         SettingsButton(L10n.text("添加快速链接", table: .commands), systemImage: "plus") {
-                            quicklinkEditor = QuicklinkDraft()
+                            app.onOpenLauncherForm?(.quicklink(QuicklinkForm()))
                         }
                         .accessibilityIdentifier("add-quicklink-button")
                     }
@@ -374,7 +370,7 @@ struct CommandsAndAliasesSettingsView: View {
 
     private func quicklinkActions(_ item: Quicklink, shortcut: CommandShortcut) -> [SettingsMoreMenuItem] {
         [
-            .action(L10n.text("编辑"), icon: "edit-3") { quicklinkEditor = QuicklinkDraft(item) },
+            .action(L10n.text("编辑"), icon: "edit-3") { app.onOpenLauncherForm?(.quicklink(QuicklinkForm(item))) },
             .divider,
             .action(L10n.text("删除"), icon: "trash", destructive: true) {
                 shortcut.clear()

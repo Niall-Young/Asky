@@ -238,14 +238,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 launcherModel.update()
             }
         }
-        model.onEditSnippet = { [weak self] snippet in
-            guard let self, self.launcherModel.activeForm == nil, self.model.preferences.snippetsEnabled else { return }
-            self.launcherModel.editSnippet(snippet, direct: true)
-            self.launcher.show()
-        }
-        model.onEditQuickAction = { [weak self] action in
-            guard let self, self.launcherModel.activeForm == nil else { return }
-            self.launcherModel.activeForm = .quickAction(QuickActionForm(action))
+        model.onOpenLauncherForm = { [weak self] form in
+            guard let self, self.launcherModel.activeForm == nil, !self.launcherModel.isConfirmingPluginCommand else { return }
+            if case .snippet = form, !self.model.preferences.snippetsEnabled { return }
+            self.launcherModel.closeActionsMenu()
+            self.launcherModel.activeForm = form
             self.launcher.show()
         }
         model.onQuickActionsChange = { [weak self] in

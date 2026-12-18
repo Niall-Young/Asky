@@ -39,7 +39,7 @@ struct SnippetsExtensionSettingsView: View {
                     searchIdentifier: "snippets-search"
                 ) {
                     SettingsButton(L10n.text("新建片段", table: .snippets), systemImage: "plus") {
-                        app.onEditSnippet?(nil)
+                        app.onOpenLauncherForm?(.snippet(SnippetForm(editing: nil)))
                     }
                     .disabled(!enabled)
                     .accessibilityIdentifier("snippets-create-button")
@@ -162,7 +162,7 @@ struct SnippetsExtensionSettingsView: View {
     private func snippetActions(_ snippet: Snippet) -> [SettingsMoreMenuItem] {
         [
             .action(L10n.text("编辑片段", table: .snippets), icon: "edit-3") {
-                app.onEditSnippet?(snippet)
+                app.onOpenLauncherForm?(.snippet(SnippetForm(editing: snippet)))
             },
             .divider,
             .action(L10n.text("删除片段", table: .snippets), icon: "trash", destructive: true) {

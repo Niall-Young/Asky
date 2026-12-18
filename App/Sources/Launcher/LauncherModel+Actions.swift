@@ -141,8 +141,15 @@ extension LauncherModel {
         return results[selection]
     }
 
+    private func createQuicklinkAction(primary: Bool) -> LauncherAction {
+        LauncherAction(title: "添加快速链接", icon: primary ? "plus" : "add-circle-dash",
+                       shortcut: primary ? actionPreferences.shortcut(.execute).label : nil,
+                       kind: .createQuicklink, table: .commands)
+    }
+
     var primaryLauncherAction: LauncherAction? {
         if let pluginUI { return pluginUI.launcherAction(0) }
+        if filter == .quickLinks && results.isEmpty { return createQuicklinkAction(primary: true) }
         if filter == .snippets && results.isEmpty { return SnippetOperation.create.action }
         guard let result = selectedActionResult, let action = result.primaryAction else { return nil }
         if QuitAskyCommand.isResult(result) {
@@ -244,6 +251,10 @@ extension LauncherModel {
             return []
         }
         var actions = secondaryActions(for: result)
+        if Self.isQuicklinkKind(result.target.kind) || builtInCommandIDs[result.id] == "quickLinks" {
+            actions.append(createQuicklinkAction(primary: false))
+        }
+        actions += pluginItemActions(for: result)
         let trailingGroupIndex: (LauncherAction) -> Bool = {
             $0.isNegative || $0.group == .process || $0.group == .destructive
         }
@@ -391,6 +402,10 @@ extension LauncherModel {
             }
         }
         switch action.kind {
+        case .createQuicklink:
+            activeForm = .quicklink(QuicklinkForm(direct: false))
+        case .pluginItem(let id, let create):
+            openPluginItem(id, create: create)
         case .pluginUI(let generation, let index):
             if pluginUI?.generation == generation { pluginUI?.invoke(index) }
         case .askAIScoped:

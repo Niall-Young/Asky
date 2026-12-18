@@ -54,14 +54,17 @@ struct QuickActionEditor: View {
         LauncherFormLayout(
             icon: .quickAction(form.draft.preset),
             title: form.original?.title ?? L10n.text("添加快速操作", table: .quickActions),
-            canSubmit: form.canSubmit, error: form.error,
+            singleColumn: form.draft.preset == .translate, canSubmit: form.canSubmit, error: form.error,
             cancel: model.closeForm, submit: { form.submit(model) }
         ) {
             if form.draft.preset == .translate {
-                VStack(alignment: .leading, spacing: 18) { details }
-                    .font(.system(size: 13))
-                    .frame(maxWidth: 400, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(GlassWindowLayout.contentInset)
+                LauncherSingleColumn {
+                    LauncherField(L10n.text("别名")) {
+                        LauncherFieldInput(title: L10n.text("别名"), prompt: L10n.text("添加别名"),
+                                           text: $form.draft.alias, focus: $field, index: .alias)
+                    }
+                    options
+                }
             } else {
                 LauncherEditorColumns {
                     HStack {
@@ -107,6 +110,10 @@ struct QuickActionEditor: View {
         }
         LauncherEditorField(title: L10n.text("别名"), prompt: L10n.text("添加别名"),
                             text: $form.draft.alias, focus: $field, index: .alias)
+        options
+    }
+
+    @ViewBuilder private var options: some View {
         if form.draft.preset != .translate || !model.app.preferences.quickActions.useAppleTranslation {
             QuickActionModelPicker(app: model.app, selection: $form.draft.profileID,
                                    defaultTitle: L10n.text("默认模型", table: .quickActions))

@@ -34,7 +34,7 @@ struct QuickActionsSettingsView: View {
                     }
                     HStack {
                         SettingsButton(L10n.text("添加快速操作", table: .quickActions), systemImage: "plus") {
-                            app.onEditQuickAction?(nil)
+                            app.onOpenLauncherForm?(.quickAction(QuickActionForm(nil)))
                         }
                     }
                     .appDialog(L10n.text("删除快速操作？", table: .quickActions), isPresented: Binding(
@@ -109,7 +109,7 @@ struct QuickActionsSettingsView: View {
     private func row(_ binding: Binding<QuickAction>) -> some View {
         let item = binding.wrappedValue
         var actions: [SettingsMoreMenuItem] = [
-            .action(L10n.text("编辑"), icon: "edit-3") { app.onEditQuickAction?(item) }
+            .action(L10n.text("编辑"), icon: "edit-3") { app.onOpenLauncherForm?(.quickAction(QuickActionForm(item))) }
         ]
         if item.preset == nil {
             actions.append(.divider)

@@ -169,7 +169,7 @@ final class LauncherController {
             if self.suppressAutoDismiss { return }
             #endif
             if self.clipboard.suppressAutoDismiss { return }
-            guard !ContentPreviewWindow.quick.isShowing(from: self.panel) else { return }
+            guard self.panel.attachedSheet == nil, !ContentPreviewWindow.quick.isShowing(from: self.panel) else { return }
             guard !LauncherPresentationTrace.isEnabled else { return }
             if self.presentation.isClipboard {
                 guard !self.clipboard.isDragging,
@@ -756,7 +756,7 @@ final class LauncherController {
         }
         outsideClickDismissal.show(contains: { [weak self] point in
             guard let self else { return false }
-            if self.model.isConfirmingQuit || self.model.isConfirmingAction || self.model.isConfirmingPluginCommand
+            if self.panel.attachedSheet != nil || self.model.isConfirmingQuit || self.model.isConfirmingAction || self.model.isConfirmingPluginCommand
                 || self.clipboard.isConfirmingClearAllDialog
                 || AppDialogPresenter.shared.isPresenting(in: self.panel) { return true }
             if ContentPreviewWindow.quick.contains(point, from: self.panel) { return true }
