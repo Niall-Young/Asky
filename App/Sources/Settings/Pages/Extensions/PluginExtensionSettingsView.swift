@@ -81,7 +81,7 @@ struct PluginExtensionSettingsView: View {
         label("插件将在本机执行代码，安装即表示信任该来源")
     }
 
-    private struct PluginEntry: Identifiable {
+    struct PluginEntry: Identifiable {
         let installed: InstalledPlugin
         var id: String { "plugin-" + installed.id }
         var title: String { installed.manifest.name }
@@ -90,13 +90,15 @@ struct PluginExtensionSettingsView: View {
             let current = version.lowercased().hasPrefix("v") ? version : "v" + version
             return update.map { current + " → v" + $0.version } ?? current
         }
-        @MainActor var summary: String {
-            let commands = installed.manifest.commands ?? []
-            if commands.count == 1, let subtitle = commands.first?.subtitle,
-               !subtitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return subtitle
-            }
-            return commands.map(\.title).joined(separator: " · ")
+        var summary: String? {
+            // The launcher also projects individual records into commands.
+            let commands = (installed.manifest.commands ?? []).filter { $0.indexedID == nil }
+            guard let primary = commands.first(where: { $0.title == title })
+                    ?? commands.first(where: { $0.name == "main" })
+                    ?? (commands.count == 1 ? commands.first : nil) else { return nil }
+            let subtitle = primary.subtitle?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let subtitle, !subtitle.isEmpty, subtitle != title { return subtitle }
+            return primary.title == title ? nil : primary.title
         }
     }
     private func entries() -> [PluginEntry] {
@@ -222,53 +224,51 @@ struct PluginExtensionSettingsView: View {
         let installed = entry.installed
         let update = availableUpdates[installed.id]
         let version = entry.versionLabel(update: update)
-        let summary = entry.summary
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 10) {
-                HStack(spacing: 10) {
-                    PluginIconPlate(customIcon: icons[installed.repository]?.artwork)
-                    VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                        HStack(spacing: 6) {
-                            Text(entry.title).fontWeight(.medium).lineLimit(1).help(entry.title)
-                            if installed.isLocal {
-                                SettingsStatusBadge(title: pluginLabel("本地"))
-                            }
-                        }
-                        Text(version)
-                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .help(version)
+        let identity = HStack(spacing: 10) {
+            PluginIconPlate(customIcon: icons[installed.repository]?.artwork)
+            VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
+                HStack(spacing: 6) {
+                    Text(entry.title).fontWeight(.medium).lineLimit(1).help(entry.title)
+                    if installed.isLocal {
+                        SettingsStatusBadge(title: pluginLabel("本地"))
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                enableSwitch(installed)
-            }
-            let needsConfiguration = installed.needsConfiguration
-            VStack(alignment: .leading, spacing: 0) {
-                Text(summary)
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .lineLimit(needsConfiguration ? 1 : 2, reservesSpace: true)
-                    .help(summary)
-                if needsConfiguration {
-                    Text(label("需要配置"))
-                        .foregroundStyle(ThemeColor.kWarning)
-                        .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(version)
+                        .truncationMode(.middle)
+                        .help(version)
+                    if installed.needsConfiguration {
+                        Text(label("需要配置"))
+                            .foregroundStyle(ThemeColor.kWarning)
+                            .layoutPriority(1)
+                    } else if let summary = entry.summary {
+                        Text("· " + summary).help(summary)
+                    }
                 }
+                .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                .foregroundStyle(ThemeColor.kTextSubtlest)
+                .lineLimit(1)
             }
-            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-            HStack(spacing: 8) {
-                pluginMenu(installed, availableUpdate: update)
-                    // Align the dots with the text while keeping the full hit area.
-                    .padding(.leading, 1 - SettingsMetrics.rowActionSize / 2)
-                Spacer(minLength: 0)
-                updateButton(installed, release: update)
+        }
+        .frame(idealWidth: 180, maxWidth: .infinity, alignment: .leading)
+        let actions = HStack(spacing: SettingsMetrics.rowSpacing) {
+            pluginMenu(installed, availableUpdate: update)
+            updateButton(installed, release: update)
+            enableSwitch(installed)
+        }
+        .fixedSize()
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: SettingsMetrics.rowSpacing) {
+                identity
+                actions
             }
-            .frame(height: SettingsMetrics.controlHeight)
+            VStack(alignment: .trailing, spacing: SettingsMetrics.rowSpacing) {
+                identity
+                actions
+            }
         }
         .settingsHighlightTarget(entry.id, router: app.settingsRouter)
-        .padding(SettingsMetrics.rowHorizontalPadding)
+        .settingsCardRow()
         .settingsCardSurface()
         .contentShape(Rectangle())
         .accessibilityElement(children: .contain)

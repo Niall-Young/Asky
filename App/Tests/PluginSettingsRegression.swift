@@ -354,26 +354,33 @@ private enum PluginSettingsRegression {
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try LocalStore(root: root)
         let legacy = try fixture("agent_sample", name: "Agent Sample", functional: false, agentVisible: true)
-        var hybrid = try fixture("hybrid", name: "Hybrid", functional: true, agentVisible: true, repository: root.path)
-        hybrid.enabled = true
-        hybrid.manifest.configuration = [.init(key: "endpoint", label: "Endpoint", type: "text")]
+        let manifest = try JSONDecoder().decode(PluginManifest.self, from: Data(contentsOf:
+            URL(filePath: "examples/plugins/studio/asky-plugin.json")))
+        let studio = InstalledPlugin(manifest: manifest, repository: root.path, commit: "fixture",
+                                     enabled: true, configuration: [:])
         var remote = try fixture("symbols", name: "Symbols", functional: true, agentVisible: false)
         remote.enabled = false
-        store.setCodableSetting("plugins.installed", [legacy, hybrid, remote])
+        store.setCodableSetting("plugins.installed", [legacy, studio, remote])
         let app = try AppModel(root: root)
         let plugins = await app.tools.plugins.installed()
-        try require(Set(plugins) == [hybrid, remote], "Only user-installed launcher plugins belong in the catalog")
+        try require(Set(plugins.map(\.id)) == [studio.id, remote.id], "Only user-installed launcher plugins belong in the catalog")
+        let local = plugins.first { $0.id == studio.id }!
+        try require(PluginSettingsSearch.matches(local, query: "岛屿来信"), "Indexed projects must remain searchable")
+        try require(PluginExtensionSettingsView.PluginEntry(installed: local).summary == "组件目录",
+                    "Show the main command subtitle without repeating the name or listing projects")
+        try require(PluginExtensionSettingsView.PluginEntry(installed: remote).summary == "Format Text",
+                    "Keep a single command's descriptive title when it has no subtitle")
         try require(SettingsPageCommands.allTabs.contains(.snippets),
                     "Built-in snippets must remain configurable from the sidebar")
         await app.tools.plugins.setReleaseLookup { repository in
             PluginRelease(tag: "v1.2.0", version: "1.2.0", name: "Release", pageURL: URL(string: repository)!,
                           archiveURL: nil, checksumURL: nil)
         }
-        let hits = SettingsSearchIndex.search("hybrid", app: app, plugins: plugins)
-        let destination = SettingsDestination.tab(.extensions, highlightID: "plugin-hybrid")
+        let hits = SettingsSearchIndex.search(remote.manifest.name, app: app, plugins: plugins)
+        let destination = SettingsDestination.tab(.extensions, highlightID: "plugin-" + remote.id)
         try require(hits.filter { $0.destination == destination }.count == 1, "Command must lead to one plugin card")
         app.settingsRouter.navigate(to: destination)
-        try require(app.settingsRouter.highlightTargetID == "plugin-hybrid", "Missing highlight")
+        try require(app.settingsRouter.highlightTargetID == "plugin-" + remote.id, "Missing highlight")
         let launcher = LauncherModel(app: app, searchProviders: [])
         try require(!AICapabilitiesLauncherDomain.entries(in: launcher).contains { $0.source == .plugins },
                     "Launcher must not offer plugin mentions")
@@ -417,12 +424,13 @@ private enum PluginSettingsRegression {
                     throw NSError(domain: "PluginSettings", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing detail pane"])
                 }
                 let frames = anchors.map { $0.convert($0.bounds, to: detail) }
-                let leadingInset = SettingsMetrics.contentHorizontalPadding + SettingsMetrics.rowHorizontalPadding
                 let hitSize = NSSize(width: SettingsMetrics.rowActionSize, height: SettingsMetrics.rowActionSize)
                 try require(frames.allSatisfy { $0.size == hitSize },
                             "More must retain its full hit area: \(frames)")
-                try require(frames.contains { abs($0.midX - 1 - leadingInset) < 1 },
-                            "The first card's visible dots must align with the text inset: \(frames)")
+                let switches = toggles.map { $0.convert($0.bounds, to: detail) }
+                try require(frames.allSatisfy { menu in
+                    switches.contains { abs($0.midY - menu.midY) < 2 && (60...180).contains($0.minX - menu.maxX) }
+                }, "Each menu must stay grouped with its update button and switch: \(frames), \(switches)")
                 let sameColumn = abs(frames[0].midX - frames[1].midX) < 2
                 let sameRow = abs(frames[0].midY - frames[1].midY) < 2
                 let lastIndex = plugins.count - 1
@@ -430,7 +438,7 @@ private enum PluginSettingsRegression {
                             "Unexpected grid at \(size.width): \(frames)")
                 let update = String(format: L10n.text("更新到 v%@", table: .plugins), "1.2.0")
                 let manual = L10n.text("更新")
-                try require(updateTitles == [remote.id: update, hybrid.id: manual],
+                try require(updateTitles == [remote.id: update, studio.id: manual],
                             "Each installed card needs an update button, even without a release: \(updateTitles)")
                 try require(anchors.allSatisfy { !$0.itemTitles.contains(update) && !$0.itemTitles.contains(manual) },
                             "The More menu must not duplicate the card's update button")
