@@ -100,7 +100,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .model: "Settings-model"
         case .quickActions: "MingCute-sparkles"
         case .agent: "Settings-data"
-        case .aiCapabilities: "MingCute-brain"
+        case .aiCapabilities: "MingCute-flash"
         case .dataAndMCP: "Settings-sources"
         case .permissions: "Settings-permissions"
         case .about: "Settings-about"
