@@ -6,6 +6,7 @@ import ToolService
 
 enum LauncherActionIcon: Equatable {
     case mingCute(String)
+    case asset(String, fallback: String)
     case appImage(NSImage, fallback: String)
     case application(bundleID: String, fallback: String)
     case applicationBundle(path: String, fallback: String)
@@ -15,6 +16,7 @@ enum LauncherActionIcon: Equatable {
     var fallbackSymbol: String {
         switch self {
         case .mingCute(let symbol),
+             .asset(_, let symbol),
              .appImage(_, let symbol),
              .application(_, let symbol),
              .applicationBundle(_, let symbol),
@@ -29,6 +31,8 @@ enum LauncherActionIcon: Equatable {
         switch self {
         case .mingCute:
             return nil
+        case .asset(let name, _):
+            return NSImage(named: name)
         case .appImage(let image, _):
             return LauncherActionAppIconCache.rasterized(image)
         case .application(let bundleID, _):

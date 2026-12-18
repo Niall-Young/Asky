@@ -486,7 +486,7 @@ struct PluginExtensionSettingsView: View {
             })
         } else if let url = URL(string: plugin.repository) {
             items.append(.action(label("在 GitHub 查看项目"),
-                                 actionIcon: .defaultAppForURL(url, fallback: "globe")) { _ = ToolService.openLauncherURL(url) })
+                                 actionIcon: .asset("GitHubMark", fallback: "globe")) { _ = ToolService.openLauncherURL(url) })
         }
         items.append(.divider)
         items.append(.action(label("卸载"), icon: "trash", destructive: true) {
