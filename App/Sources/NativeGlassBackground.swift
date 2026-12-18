@@ -405,6 +405,19 @@ final class LegacyCompatibleButton: NSButton {
         }
     }
 
+    // AppKit's default borderless button mask hugs the text instead of our painted bezel.
+    override var focusRingMaskBounds: NSRect { legacyRole == .none ? super.focusRingMaskBounds : bounds }
+
+    override func drawFocusRingMask() {
+        guard legacyRole != .none else { return super.drawFocusRingMask() }
+        buttonPath.fill()
+    }
+
+    private var buttonPath: NSBezierPath {
+        let radius = legacyRole == .closeCircle ? bounds.height / 2 : SolidActionButtonStyle.cornerRadius
+        return NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         guard legacyRole != .none else {
             super.draw(dirtyRect)
@@ -413,8 +426,7 @@ final class LegacyCompatibleButton: NSButton {
         guard bounds.width > 0, bounds.height > 0 else { return }
 
         let isDark = legacyScheme == .dark
-        let radius = legacyRole == .closeCircle ? bounds.height / 2 : SolidActionButtonStyle.cornerRadius
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
+        let path = buttonPath
 
         let fillColor: NSColor
         let borderColor: NSColor?

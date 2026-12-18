@@ -148,6 +148,20 @@ test("studio opens every component, updates the invitation and excludes password
   assert.equal(entries.length, 10);
   const manifest = JSON.parse(read(join(root, "build/package/asky-plugin.json")));
   assert.deepEqual(manifest.commands.map(c => c.name), ["main", ...entries]);
+  const list = manifest.settingsList;
+  assert.equal(manifest.commands.find(c => c.name === list.command).indexKey, "projects");
+  const edited = { ...list.initialItems[0], id:"custom", title:"新项目", subtitle:"码头" };
+  const state = {projects:[edited]};
+  assert.deepEqual(load(root, state)({command:"projects"}).items.map(i => i.title), ["新项目"]);
+  assert.equal(load(root, state)({command:"board"}).items[0].id, "custom");
+  const detail = load(root, state)({command:"projects", recordID:"custom"});
+  assert.equal(detail.title, "新项目");
+  assert.ok(detail.metadata.some(m => m.value === "码头"));
+  assert.deepEqual(load(root, {projects:[]})({command:"projects"}).items, []);
+  for (const change of [{command:"board"}, {fields:list.fields.slice(1)}, {initialItems:[edited,edited]}]) {
+    writeFileSync(join(root,"asky-plugin.json"), JSON.stringify({...manifest, settingsList:{...list,...change}}));
+    assert.throws(() => run("check",root), /Invalid settings list/);
+  }
   for (const id of entries) {
     const page = act(home.items.find(item => item.id === id));
     assert.equal(page.depth, 1);
@@ -167,8 +181,10 @@ test("studio opens every component, updates the invitation and excludes password
     if (id === "project") {
       const error = act(page, { count:"0" });
       assert.equal(error.focus, "count");
-      home = act(error, { count:"2", password:"secret" });
-      assert.deepEqual(home.state.project, { count:"2" });
+      home = act(error, { name:"新项目", place:"码头", count:"2", password:"secret" });
+      assert.deepEqual(home.state.project, { name:"新项目", place:"码头", count:"2" });
+      assert.equal(home.state.projects.at(-1).title, "新项目");
+      assert.ok(!JSON.stringify(home.state).includes("secret"));
     } else {
       home = send({ type:"back" });
     }

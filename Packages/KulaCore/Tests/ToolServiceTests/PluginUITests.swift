@@ -120,6 +120,58 @@ import Testing
         await #expect(throws: Error.self) { try await manager.uiSource(entry) }
     }
 
+    @Test func settingsItemsUseTheLauncherCollectionAndRejectStaleChanges() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStore(root: root)
+        let manager = PluginManager(store: store)
+        let folder = root.appending(path: "studio")
+        try FileManager.default.createDirectory(at: folder.appending(path: "dist"), withIntermediateDirectories: true)
+        try Data("function main() {}".utf8).write(to: folder.appending(path: "dist/plugin.js"))
+        let manifest = repository.appending(path: "examples/plugins/studio/asky-plugin.json")
+        try FileManager.default.copyItem(at: manifest, to: folder.appending(path: "asky-plugin.json"))
+        try await manager.install(localDirectory: folder.path)
+        await manager.setEnabled("studio", true)
+        let plugin = try #require(await manager.installed().first)
+        let command = try #require(await manager.launcherCommands().first { $0.command.name == "projects" })
+        let source = try await manager.uiSource(command)
+        #expect(source.state["projects"]?.arrayValue?.count == 6)
+        let item = try await manager.settingsItem(for: plugin, id: "shoot1")
+        var values: [String: JSONValue] = ["title":"  ", "subtitle":"Pier", "style":"外景拍摄"]
+        await #expect(throws: Error.self) {
+            try await manager.updateSettingsItem(for: plugin, original: nil, values: values)
+        }
+        values["title"] = "Blue"
+        values["id"] = "shoot1"
+        try await manager.updateSettingsItem(for: plugin, original: nil, values: values)
+        let created = try #require(await manager.launcherCommands().first { $0.command.title == "Blue" })
+        let id = try #require(created.command.indexedID)
+        #expect(id != "shoot1")
+        #expect(created.command.subtitle == "Pier")
+        await #expect(throws: Error.self) {
+            try await manager.validateSession(source.plugin, saving: [:], expectedState: source.state)
+        }
+        let current = try await manager.uiSource(command)
+        var state = try #require(current.state.objectValue)
+        state["letter"] = "Draft"
+        try await manager.validateSession(current.plugin, saving: .object(state), expectedState: current.state)
+        values["title"] = "Updated"
+        try await manager.updateSettingsItem(for: plugin, original: item, values: values)
+        let updated = try await manager.settingsItem(for: plugin, id: "shoot1")
+        #expect(updated["title"] == "Updated")
+        #expect(updated["date"] == item["date"])
+        #expect(try await manager.uiSource(command).state["letter"] == "Draft")
+        await #expect(throws: Error.self) {
+            try await manager.updateSettingsItem(for: plugin, original: item, values: nil)
+        }
+        let restarted = PluginManager(store: store)
+        let rows = try #require(try await restarted.uiSource(command).state["projects"]?.arrayValue)
+        for row in rows { try await restarted.updateSettingsItem(for: plugin, original: row, values: nil) }
+        #expect(try await restarted.uiSource(command).state["projects"] == [])
+        #expect(await restarted.launcherCommands().allSatisfy { $0.command.indexedID == nil })
+        await #expect(throws: Error.self) { try await restarted.uiSource(created) }
+    }
+
     @Test func nestedFormsAndShortcutLimits() throws {
         let form = try PluginPage.decode(Data(#"""
         {"type":"form","fields":[{"id":"layout","label":"","type":"columns","children":[

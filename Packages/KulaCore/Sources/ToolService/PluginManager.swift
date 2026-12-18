@@ -90,11 +90,20 @@ public actor PluginManager {
               CGImageSourceCreateImageAtIndex(source, 0, nil) != nil else { return nil }
         return data
     }
+    static func uiState(_ plugin: InstalledPlugin, store: LocalStore) -> JSONValue {
+        let state = store.codableSetting("plugin.ui.\(plugin.id)", as: JSONValue.self) ?? [:]
+        guard let list = plugin.manifest.settingsList, let initial = list.initialItems,
+              let key = plugin.manifest.commands?.first(where: { $0.name == list.command })?.indexKey,
+              var values = state.objectValue, values[key] == nil else { return state }
+        values[key] = .array(initial)
+        return .object(values)
+    }
+
     /// Project explicitly declared collections from local data. Search never evaluates plugin code.
     private static func project(_ plugin: InstalledPlugin, store: LocalStore) -> InstalledPlugin {
         guard plugin.manifest.apiVersion == 4, let commands = plugin.manifest.commands,
-              commands.contains(where: { $0.indexKey != nil }),
-              let state = store.codableSetting("plugin.ui.\(plugin.id)", as: JSONValue.self) else { return plugin }
+              commands.contains(where: { $0.indexKey != nil }) else { return plugin }
+        let state = uiState(plugin, store: store)
         var result = plugin
         var indexed: [PluginCommand] = []
         var seen = Set<String>()
@@ -111,7 +120,8 @@ public actor PluginManager {
                 row.name += "." + id
                 row.title = title
                 row.keyword = nil
-                row.subtitle = plugin.manifest.name
+                row.subtitle = plugin.manifest.settingsList?.command == command.name
+                    ? item["subtitle"]?.stringValue : plugin.manifest.name
                 indexed.append(row)
             }
         }
@@ -495,6 +505,13 @@ public actor PluginManager {
         guard let index = records.firstIndex(where: { $0.id == id }) else { return }
         records[index].enabled = enabled; save()
     }
+    func clearItemOverrides(pluginID: String, name: String) {
+        guard let index = records.firstIndex(where: { $0.id == pluginID }) else { return }
+        let keyword = records[index].configuration.removeValue(forKey: "$keyword." + name)
+        let disabled = records[index].configuration.removeValue(forKey: "$disabled." + name)
+        if keyword != nil || disabled != nil { save() }
+    }
+
     public func configure(_ id: String, values: [String: JSONValue]) throws {
         guard let index = records.firstIndex(where: { $0.id == id }) else { throw ToolError(.targetNotFound, CoreLocalization.text("插件未安装")) }
         if records[index].manifest.apiVersion == 4 {

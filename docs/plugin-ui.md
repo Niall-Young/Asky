@@ -19,7 +19,7 @@ PluginSDK/bin/asky-plugin.mjs dev /tmp/asky-demo
 ## 选择模板
 
 - [常用符号](../examples/plugins/symbols)直接提供 JSON，支持搜索和复制。
-- [海盐工作室](../examples/plugins/studio/src/index.tsx) 用虚构的拍摄项目展示列表、网格、详情、两种表单布局和全部 17 种输入字段。安装并启用后，在「设置 › 功能 › 海盐工作室」查看目录和 10 条页面命令。右上角的「配置」打开插件设置。在启动器输入 `studio` 和空格打开组件目录，也可以直接搜索「双栏编辑」等页面。在「新建项目」把交付张数改成 0 再保存可查看校验反馈。在「编辑邀请函」修改姓名可查看实时预览。
+- [海盐工作室](../examples/plugins/studio/src/index.tsx) 用虚构的拍摄项目展示列表、网格、详情、两种表单布局和全部 17 种输入字段。安装并启用后，在「设置 › 功能 › 海盐工作室」查看目录和 10 条页面命令。右上角的「配置」可更改团队名称、备注和排序。「新增项目」打开分行表单，悬停项目行并打开「更多操作」可编辑或删除项目。设置和启动器共用拍摄项目列表。在启动器输入 `studio` 和空格打开组件目录，也可以直接搜索「双栏编辑」等页面。在「新建项目」把交付张数改成 0 再保存可查看校验反馈。在「编辑邀请函」修改姓名可查看实时预览。
 - [本地收藏](../examples/plugins/bookmarks/src/index.tsx)用 TSX 组合列表、详情、表单、操作和分类页面。支持筛选、编辑、删除确认、本地存储和配置。
 - [计数器](../examples/plugins/counter/src/index.tsx) 演示无界面命令、菜单栏、网格和跨命令存储。
 - [文本工具](../examples/plugins/text-tools)继续使用 v2 的原生进程，在需要本地可执行文件时参考它。
@@ -45,7 +45,7 @@ PluginSDK/bin/asky-plugin.mjs pack examples/plugins/studio
 | List、Grid、Item | 按插件提供的顺序显示，行 ID 必须唯一。列表可提供分组、右侧副标题和详情。网格支持 1 到 8 列。TSX 插件自行筛选，静态列表按标题和副标题筛选 |
 | `item.icon` | 可选的[图标公开名](plugin-icons.md)，例如 `<Item id="a" title="设计稿" icon="folder" />`。列表左侧和多列网格标题上方显示 16 pt 单色图形，跟随主题，无底板。省略或宿主不认识时不占位。条目不支持 `iconColor` |
 | Detail | 显示文本与行内 Markdown，外部链接需声明打开操作。Detail 和 Item 可通过 metadata 声明信息行，每行有 label、value 和可选的 keycap |
-| Form、Field | 支持 text、number、editor、toggle、select、choices、tags、password、file、folder 和下表中的日期时间字段。tags 用换行分隔。文件和目录选择器仅返回用户选择的路径。字段值按 ID 返回字符串，`toggle` 与设置中的布尔配置共用 macOS 原生开关，开启时使用 Asky 品牌色。表单开关返回字符串 `"true"` 或 `"false"`。首个操作用于保存 |
+| Form、Field | 支持 text、number、editor、toggle、select、choices、tags、password、file、folder 和下表中的日期时间字段。tags 用换行分隔。文件和目录选择器仅返回用户选择的路径。字段值按 ID 返回字符串，`toggle` 与设置中的布尔配置共用 macOS 小号原生开关，开启时使用 Asky 品牌色。表单开关返回字符串 `"true"` 或 `"false"`。首个操作用于保存 |
 | Action、ActionPanel | 当前行操作优先于页面操作。第一个是主操作，其余进入动作栏。confirm 指定确认内容。局部快捷键用 + 组合，必须包含 cmd 或 ctrl，可加 shift、alt。支持字母、数字、enter、space 等。宿主保留键优先。ActionPanel 的 title 可将右键菜单分为子菜单 |
 | Navigation | push 和 pop 切换页面，保留上一页查询、选择位置和 useState。Esc 返回 |
 | Storage | get 读取插件自己的 JSON 数据。set 允许在同步操作回调、无界面执行和已授权刷新中调用。每个插件最多 256 KiB，卸载时清除 |
@@ -110,6 +110,16 @@ export default function Editor() {
 在脚本页面命令中声明 `"indexKey": "items"`，用 `Storage.set("items", records)` 保存数组。每条记录提供唯一的 `id` 和 `title` 或 `name`。ID 使用 1 至 96 个 ASCII 字母、数字、下划线或短横线。每个插件最多生成 500 条索引记录，标题最长 200 个字符。避免索引密码等敏感数据。
 
 记录可以单独搜索、配置关键词和快捷键、复制命令链接。通过记录打开时 `command` 保持原命令名，`recordID` 指向目标。停用父命令时一起隐藏。记录删除后相应的链接失效。
+
+### 在设置中管理记录
+
+在清单顶层声明一个 `settingsList`，让 Asky 在插件设置页显示「新增」按钮、记录列表和每行的编辑与删除菜单。完整示例见[海盐工作室清单](../examples/plugins/studio/asky-plugin.json)。
+
+- `command` 指向一条声明了 `indexKey` 的脚本页面命令。这个键由该命令独占，设置页和脚本读取同一个 `Storage` 数组。
+- `title`、`createTitle`、`editTitle` 分别指定分组标题、新增和编辑操作的名称。
+- `fields` 沿用配置字段的 `text`、`enum`、`boolean`、`visibleWhen` 和 `required`。必须包含始终显示的文本字段 `title`。可用 `subtitle` 显示第二行。Asky 为新记录生成 `id`，字段不能使用该键。
+- 可选的 `initialItems` 仅在存储键缺失时提供初始记录。每条都要有唯一的 `id` 和非空的 `title`。清空列表时保存空数组。
+- 保存时 Asky 保留记录里未声明的属性、其他记录和草稿。若同一条记录已被另一处修改，需重新打开编辑。
 
 ## 无界面与菜单栏命令
 

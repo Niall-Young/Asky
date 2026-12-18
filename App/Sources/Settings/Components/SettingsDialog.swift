@@ -297,7 +297,7 @@ private struct SettingsDialogAnchor: NSViewRepresentable {
             // Give the native field focus after SwiftUI has created its AppKit controls.
             DispatchQueue.main.async { [weak self, weak overlay] in
                 guard let self, let overlay, self.overlay === overlay else { return }
-                window.makeFirstResponder(overlay.initialFocusControl ?? overlay.card)
+                window.makeFirstResponder(overlay.initialFocusControl ?? overlay)
                 overlay.scheduleCursorRefresh()
             }
         }
@@ -335,6 +335,7 @@ final class SettingsDialogOverlay: NSView {
         ])
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override var acceptsFirstResponder: Bool { true }
     override func mouseDown(with event: NSEvent) {}
     override func scrollWheel(with event: NSEvent) {}
 
@@ -436,10 +437,8 @@ final class SettingsDialogOverlay: NSView {
     }
 
     var initialFocusControl: NSView? {
-        let controls = keyControls
-        return controls.first { ($0 as? NSTextField)?.isEditable == true }
-            ?? controls.first { $0.accessibilityIdentifier() != SettingsDialogCloseButton.accessibilityID }
-            ?? controls.first
+        // A choice-only dialog should not start with keyboard focus on Cancel.
+        keyControls.first { ($0 as? NSTextField)?.isEditable == true }
     }
 
     var keyControls: [NSView] {

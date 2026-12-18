@@ -33,6 +33,7 @@ struct PluginUIRegression {
         try await checkFormControls()
         let app = try AppModel(root: root)
         let model = LauncherModel(app: app, searchProviders: [])
+        try await checkStudio(app, model: model)
         let manager = app.tools.plugins
         for id in ["symbols", "bookmarks"] {
             let url = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
@@ -146,6 +147,84 @@ struct PluginUIRegression {
             try await checkCatalog(URL(fileURLWithPath: path), app: app, model: model, root: root)
         }
         precondition(NSApp.windows.allSatisfy { !$0.isVisible })
+    }
+
+    static func checkStudio(_ app: AppModel, model: LauncherModel) async throws {
+        let manager = app.tools.plugins
+        let path = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appending(path: "examples/plugins/studio/build/package")
+        try await manager.install(localDirectory: path.path)
+        await manager.setEnabled("studio", true)
+        try await wait(model, { app.systemPlugins.uiPlugins.first(where: { $0.id == "studio" })?.enabled == true })
+        guard let plugin = app.systemPlugins.uiPlugins.first(where: { $0.id == "studio" }),
+              let list = plugin.manifest.settingsList else { throw CocoaError(.coderReadCorrupt) }
+        let first = try await manager.settingsItem(for: plugin, id: "shoot1")
+        func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+        app.settingsRouter.navigate(to: .pluginSettings(id: plugin.id, title: plugin.manifest.name))
+        let window = SettingsWindow.make(app: app)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.setContentSize(SettingsWindow.initialSize)
+        let content = window.contentView!
+        try await wait(model, {
+            content.layoutSubtreeIfNeeded()
+            return views(content).compactMap { $0 as? SettingsMoreMenuAnchorView }.contains {
+                $0.itemTitles == [list.editTitle, L10n.text("删除")]
+            }
+        })
+        precondition(!window.isVisible && !window.isKeyWindow)
+        precondition(views(content).compactMap { $0 as? NSSwitch }.first?.controlSize == .small)
+        app.settingsRouter.selectTab(.general)
+        let volume = SystemActionConfigDialog(app: app, action: SystemActionCatalog.action(for: .volumeUp), close: {})
+        for scheme in [ColorScheme.light, .dark] {
+            let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 620, height: 520),
+                                styleMask: .borderless, backing: .buffered, defer: true)
+            panel.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+            let host = NSView(frame: panel.contentView!.bounds)
+            panel.contentView = host
+            func render<V: View>(_ name: String, _ view: V) async throws -> SettingsDialogOverlay {
+                host.subviews.forEach { $0.removeFromSuperview() }
+                let dialog = SettingsDialogOverlay(content: AnyView(view.environment(\.colorScheme, scheme)))
+                dialog.frame = host.bounds
+                host.addSubview(dialog)
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(180))
+                host.layoutSubtreeIfNeeded()
+                precondition(!panel.isVisible && !panel.isKeyWindow && !NSApp.isActive)
+                let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])!.write(
+                    to: URL(fileURLWithPath: "build/studio-\(name)-\(scheme).png"))
+                return dialog
+            }
+            let dialog = try await render("volume", volume)
+            precondition(dialog.initialFocusControl == nil && dialog.acceptsFirstResponder)
+            let buttons = views(dialog).compactMap { $0 as? LegacyCompatibleButton }.filter { !$0.title.isEmpty }
+            precondition(Set(buttons.map(\.keyEquivalent)) == ["\r", "\u{1b}"])
+            precondition(buttons.allSatisfy { $0.focusRingMaskBounds == $0.bounds })
+            let editors: [(String, PluginConfigurationEditor.Mode)] = [
+                ("config", .configuration), ("create", .item(list, original: nil)), ("edit", .item(list, original: first))
+            ]
+            for (name, mode) in editors {
+                let editor = PluginConfigurationEditor(plugin: plugin, manager: manager, mode: mode, saved: {}, close: {})
+                let overlay = try await render(name, editor)
+                let controls = views(overlay)
+                precondition(overlay.initialFocusControl is NSTextField)
+                precondition(controls.compactMap { $0 as? NSSwitch }.map(\.controlSize) == [.small])
+                let save = controls.compactMap { $0 as? NSButton }.first { $0.keyEquivalent == "\r" }
+                precondition(save?.isEnabled == (name != "create"))
+            }
+            panel.contentView = nil
+        }
+        let command = await manager.launcherCommands().first { $0.command.indexedID == "shoot1" }
+        guard let command else { throw CocoaError(.coderReadCorrupt) }
+        model.rebuildProviders()
+        try await wait(model, { model.pluginCommands.contains(command) })
+        model.enterPlugin(command, text: "")
+        try await wait(model, { model.pluginUI?.page?.type == "detail" })
+        precondition(model.pluginUI?.page?.title == first["title"]?.stringValue)
+        model.reset()
+        try await manager.uninstall(plugin.id)
     }
 
     static func checkSystemActionDrafts() {

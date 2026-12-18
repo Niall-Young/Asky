@@ -29,6 +29,16 @@ public struct PluginConfigurationField: Codable, Sendable, Hashable, Identifiabl
     public var options: [String]?
     public var id: String { key }
 }
+/// An editable collection backed by the command's existing local index.
+public struct PluginSettingsList: Codable, Sendable, Hashable {
+    public let command: String
+    public let title: String
+    public let createTitle: String
+    public let editTitle: String
+    public let fields: [PluginConfigurationField]
+    public let initialItems: [JSONValue]?
+}
+
 public struct PluginTool: Codable, Sendable, Hashable {
     public var name: String
     public var description: String
@@ -96,6 +106,7 @@ public struct PluginManifest: Codable, Sendable, Hashable {
     /// Optional artwork relative to the plugin directory. Unreadable artwork uses the host fallback.
     public var icon: String?
     public var configuration: [PluginConfigurationField]?
+    public var settingsList: PluginSettingsList?
     public var tools: [PluginTool]
     public var commands: [PluginCommand]?
 
@@ -104,6 +115,7 @@ public struct PluginManifest: Codable, Sendable, Hashable {
             try validateUI(at: root)
             return
         }
+        guard settingsList == nil else { throw Self.invalidUI }
         if isBoundCatalog {
             guard let plugin = SystemPlugin.allCases.first(where: { $0.id == id }) else { throw SystemPlugin.invalid }
             _ = try plugin.load(self, in: root)

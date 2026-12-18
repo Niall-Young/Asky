@@ -605,22 +605,61 @@ struct PluginConfigurationEditor: View {
     @State private var values: [String: JSONValue]
     @State private var error = ""
     private let app: AppModel?
-    init(plugin: InstalledPlugin, manager: PluginManager, app: AppModel? = nil, saved: @escaping () -> Void, close: @escaping () -> Void) {
+    enum Mode {
+        case configuration
+        case item(PluginSettingsList, original: JSONValue?)
+    }
+    private let mode: Mode
+    @State private var saving = false
+
+    init(plugin: InstalledPlugin, manager: PluginManager, app: AppModel? = nil,
+         mode: Mode = .configuration, saved: @escaping () -> Void, close: @escaping () -> Void) {
         self.app = app
-        self.plugin = plugin; self.manager = manager; self.saved = saved; self.close = close
-        _values = State(initialValue: plugin.configuration)
+        self.plugin = plugin
+        self.manager = manager
+        self.mode = mode
+        self.saved = saved
+        self.close = close
+        switch mode {
+        case .configuration:
+            _values = State(initialValue: plugin.configuration)
+        case .item(let list, let original):
+            var draft = original?.objectValue ?? [:]
+            for field in list.fields where draft[field.key] == nil {
+                draft[field.key] = field.defaultValue ?? field.options?.first.map(JSONValue.string)
+                    ?? (field.type == "boolean" ? .bool(false) : .string(""))
+            }
+            _values = State(initialValue: draft)
+        }
+    }
+    private var title: String {
+        switch mode {
+        case .configuration: plugin.manifest.name
+        case .item(let list, let original): original == nil ? list.createTitle : list.editTitle
+        }
+    }
+    private var canSave: Bool {
+        guard !saving else { return false }
+        if case .item(let list, _) = mode { return list.accepts(values) }
+        return true
     }
     private var fields: [PluginConfigurationField] {
-        (plugin.manifest.configuration ?? []).filter { field in
+        let fields: [PluginConfigurationField]
+        switch mode {
+        case .configuration: fields = plugin.manifest.configuration ?? []
+        case .item(let list, _): fields = list.fields
+        }
+        return fields.filter { field in
             guard let key = field.visibleWhen else { return true }
             return values[key]?.boolValue == true
         }
     }
     var body: some View {
         SettingsDialogScaffold(
-            title: plugin.manifest.name,
+            title: title,
             width: 520,
             primaryTitle: NSLocalizedString("保存", comment: ""),
+            primaryDisabled: !canSave,
             primaryAction: submit,
             cancelTitle: NSLocalizedString("取消", comment: ""),
             close: close
@@ -680,10 +719,18 @@ struct PluginConfigurationEditor: View {
         }
     }
     private func submit() {
+        guard canSave else { return }
+        saving = true
         Task {
+            defer { saving = false }
             do {
-                let keys = Set((plugin.manifest.configuration ?? []).map(\.key))
-                try await manager.updateSettings(for: plugin, changes: values.filter { keys.contains($0.key) })
+                switch mode {
+                case .configuration:
+                    let keys = Set((plugin.manifest.configuration ?? []).map(\.key))
+                    try await manager.updateSettings(for: plugin, changes: values.filter { keys.contains($0.key) })
+                case .item(_, let original):
+                    try await manager.updateSettingsItem(for: plugin, original: original, values: values)
+                }
                 saved()
                 close()
             }

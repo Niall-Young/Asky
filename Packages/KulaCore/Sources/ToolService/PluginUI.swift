@@ -9,19 +9,36 @@ extension PluginManifest {
 
     func validateUI(at root: URL) throws {
         let valid: (String) -> Bool = { $0.range(of: "^[a-z][a-z0-9_-]{0,63}$", options: .regularExpression) != nil }
-        let fields = configuration ?? []
+        func validFields(_ fields: [PluginConfigurationField]) -> Bool {
+            fields.count <= 64 && Set(fields.map(\.key)).count == fields.count &&
+                fields.allSatisfy { field in
+                    valid(field.key) && !field.label.isEmpty && ["text", "boolean", "enum"].contains(field.type) &&
+                    (field.type != "enum" || field.options?.isEmpty == false) &&
+                    (field.visibleWhen.map { key in fields.contains { $0.key == key && $0.type == "boolean" && $0.visibleWhen == nil } } ?? true)
+                }
+        }
         guard binding == nil, valid(id), SystemPlugin.matching(id: id) == nil, !name.isEmpty, !version.isEmpty,
               (minimumHostAPI ?? 4) <= 4, tools.isEmpty, instructions == nil,
               Set(capabilities ?? []).isSubset(of: ["clipboard.read", "paste", "selection.read", "clipboard.history", "application.read"]),
               let commands, (1...64).contains(commands.count), Set(commands.map(\.name)).count == commands.count,
-              fields.count <= 64, Set(fields.map(\.key)).count == fields.count,
+              validFields(configuration ?? []),
               commands.allSatisfy({ valid($0.name) && !$0.title.isEmpty && [.view, .noView, .menuBar].contains($0.mode) && $0.validSchedule &&
                   $0.tool == "ui" && $0.queryArgument == nil &&
                   ($0.indexKey == nil || ($0.mode == .view && entry.hasSuffix(".js") && valid($0.indexKey ?? ""))) && ($0.keyword.map(valid) ?? true) }),
-              fields.allSatisfy({ valid($0.key) && !$0.label.isEmpty && ["text","boolean","enum"].contains($0.type) &&
-                  ($0.type != "enum" || $0.options?.isEmpty == false) &&
-                  ($0.visibleWhen.map { key in fields.contains { $0.key == key && $0.type == "boolean" && $0.visibleWhen == nil } } ?? true) }),
               entry.hasSuffix(".js") || entry.hasSuffix(".json") else { throw Self.invalidUI }
+        if let list = settingsList {
+            let initial = list.initialItems ?? []
+            guard let key = commands.first(where: { $0.name == list.command })?.indexKey,
+                  commands.filter({ $0.indexKey == key }).count == 1,
+                  !list.title.isEmpty, !list.createTitle.isEmpty, !list.editTitle.isEmpty,
+                  validFields(list.fields), !list.fields.contains(where: { $0.key == "id" }),
+                  list.fields.contains(where: { $0.key == "title" && $0.type == "text" && $0.visibleWhen == nil }),
+                  initial.count <= 500, Set(initial.compactMap { $0["id"]?.stringValue }).count == initial.count,
+                  initial.allSatisfy({ item in
+                      item["id"]?.stringValue?.range(of: "^[a-zA-Z0-9_-]{1,96}$", options: .regularExpression) != nil
+                          && list.accepts(item.objectValue ?? [:])
+                  }) else { throw Self.invalidUI }
+        }
         let data = try uiData(root)
         if entry.hasSuffix(".json") {
             let page = try PluginPage.decode(data)
@@ -219,7 +236,7 @@ extension PluginManager {
               plugin.manifest.apiVersion == 4, !plugin.needsConfiguration, plugin.commit == command.revision,
               !plugin.manifest.isBoundCatalog, projected(plugin).availableCommands.contains(command) else { throw PluginManifest.invalidUI }
         return PluginUISource(plugin: plugin, data: try plugin.manifest.uiData(root.appending(path: plugin.id)),
-                              state: store.codableSetting("plugin.ui.\(plugin.id)", as: JSONValue.self) ?? [:])
+                              state: Self.uiState(plugin, store: store))
     }
 
     public func validateSession(_ plugin: InstalledPlugin, saving state: JSONValue? = nil, expectedState: JSONValue? = nil) throws {
@@ -227,7 +244,7 @@ extension PluginManager {
         if let state {
             guard state.canonicalData().count <= Self.maxStateBytes else { throw PluginManifest.invalidUI }
             if let expectedState {
-                let current = store.codableSetting("plugin.ui." + plugin.id, as: JSONValue.self) ?? [:]
+                let current = Self.uiState(plugin, store: store)
                 guard current == expectedState else { throw PluginManifest.invalidUI }
             }
             let before = projected(plugin)

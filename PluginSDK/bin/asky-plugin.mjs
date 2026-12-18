@@ -60,7 +60,7 @@ function readLogo(file) {
 function validate(m) {
   if (m.binding === "snippets" && m.id === "asky-snippets" && m.entry === "rules.json" &&
       m.apiVersion === 4 && m.name && m.version && m.minimumHostAPI <= 4 &&
-      m.tools?.length === 0 && !m.commands && !m.configuration && !m.capabilities && !m.instructions) return;
+      m.tools?.length === 0 && !m.commands && !m.configuration && !m.settingsList && !m.capabilities && !m.instructions) return;
   if (m.binding != null || !valid(m.id) || ["asky-snippets","asky-window-management","asky-system-actions","asky-chrome","asky-color-picker"].includes(m.id) ||
       !m.name || !m.version || m.apiVersion !== 4 || m.minimumHostAPI > 4 ||
       !Array.isArray(m.tools) || m.tools.length || !m.commands?.length || m.commands.length > 64 ||
@@ -70,14 +70,39 @@ function validate(m) {
         c.interval != null && (c.mode === "view" || !Number.isInteger(c.interval) || c.interval < 60 || c.interval > 86400) || c.tool !== "ui" || c.keyword && !valid(c.keyword)) ||
       m.capabilities?.some(c => !["clipboard.read","paste","selection.read","clipboard.history","application.read"].includes(c)) ||
       !(m.entry === "dist/plugin.js" || /^[a-z0-9_-]+\.json$/.test(m.entry))) throw Error("Invalid UI manifest");
-  if (new Set((m.configuration ?? []).map(f => f.key)).size !== (m.configuration ?? []).length ||
-      (m.configuration ?? []).length > 64 || m.instructions != null) throw Error("Invalid configuration");
+  if (m.instructions != null) throw Error("Invalid configuration");
+  validateFields(m.configuration ?? []);
+  if (m.settingsList != null) {
+    const list = m.settingsList;
+    const key = m.commands.find(c => c.name === list.command)?.indexKey;
+    const items = list.initialItems ?? [];
+    validateFields(list.fields);
+    if (!key || m.commands.filter(c => c.indexKey === key).length !== 1 ||
+        ![list.title, list.createTitle, list.editTitle].every(s => typeof s === "string" && s.length) ||
+        list.fields.some(f => f.key === "id") ||
+        !list.fields.some(f => f.key === "title" && f.type === "text" && f.visibleWhen == null) ||
+        !Array.isArray(items) || items.length > 500 || new Set(items.map(i => i.id)).size !== items.length ||
+        items.some(item => typeof item.id !== "string" || !/^[a-zA-Z0-9_-]{1,96}$/.test(item.id) ||
+          typeof item.title !== "string" || !item.title.trim() || [...item.title].length > 200 ||
+          list.fields.some(field => {
+            const value = item[field.key];
+            const required = field.required && (!field.visibleWhen || item[field.visibleWhen] === true);
+            if (value === undefined) return required;
+            if (field.type === "boolean") return typeof value !== "boolean";
+            return typeof value !== "string" || (required && !value.trim()) ||
+              (field.type === "enum" && !field.options.includes(value));
+          }))) throw Error("Invalid settings list");
+  }
   for (const c of m.commands) {
     validateIcon(c.icon);
     if (c.iconColor !== undefined && !colors.includes(c.iconColor)) throw Error("Invalid command iconColor");
   }
-  for (const f of m.configuration ?? []) {
-    if (f.visibleWhen && !m.configuration.some(g => g.key === f.visibleWhen && g.type === "boolean" && !g.visibleWhen)) throw Error("Invalid conditional field");
+}
+function validateFields(fields) {
+  if (!Array.isArray(fields) || fields.length > 64 || new Set(fields.map(f => f.key)).size !== fields.length)
+    throw Error("Invalid configuration");
+  for (const f of fields) {
+    if (f.visibleWhen && !fields.some(g => g.key === f.visibleWhen && g.type === "boolean" && !g.visibleWhen)) throw Error("Invalid conditional field");
     if (!valid(f.key) || !f.label || !["enum","boolean","text"].includes(f.type) ||
         f.type === "enum" && !f.options?.length) throw Error("Invalid field " + f.key);
   }

@@ -2,7 +2,7 @@
 description: Use when styling Settings rows and inputs, plugin form switches, labeled buttons, the chat avatar badge, or the user-selected brand color.
 ---
 
-Use the same native macOS switch in Settings and for plugin form `toggle` fields. Reserve the selected brand color for these switches when on, Settings radio buttons, the soft glow at the bottom of the Settings sidebar, and the user's chat bubbles. Keep the glow behind the list so text and icons stay fully visible. Use neutral colors for other actions and selections, keeping destructive actions visually distinct.
+Use the small native macOS switch through `.settingsSwitch` in Settings and for plugin form `toggle` fields, including the two-column Snippets editor. Reserve the selected brand color for these switches when on, Settings radio buttons, the soft glow at the bottom of the Settings sidebar, and the user's chat bubbles. Keep the glow behind the list so text and icons stay fully visible. Use neutral colors for other actions and selections, keeping destructive actions visually distinct.
 
 Use `SettingsCommandRow` for command and shortcut lists. Keep the icon and title on the left. In Settings › Shortcuts, put row actions after the recorder in place of the enable checkbox. Only this page offers command and shortcut resets or a clear shortcut action. On feature pages, keep existing enable checkboxes and place any other actions before the fields. Clear a shortcut with Delete in its recorder.
 

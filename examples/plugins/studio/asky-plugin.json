@@ -1,14 +1,14 @@
 {
   "id": "studio",
   "name": "海盐工作室",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "apiVersion": 4,
   "minimumHostAPI": 4,
   "entry": "dist/plugin.js",
   "tools": [],
   "commands": [
     { "name": "main", "title": "海盐工作室", "mode": "view", "tool": "ui", "keyword": "studio", "subtitle": "组件目录" },
-    { "name": "projects", "title": "列表与预览", "subtitle": "项目清单", "mode": "view", "tool": "ui" },
+    { "name": "projects", "indexKey": "projects", "title": "列表与预览", "subtitle": "项目清单", "mode": "view", "tool": "ui" },
     { "name": "board", "title": "网格", "subtitle": "拍摄看板", "mode": "view", "tool": "ui" },
     { "name": "brief", "title": "详情与属性", "subtitle": "拍摄要求", "mode": "view", "tool": "ui" },
     { "name": "project", "title": "基础表单", "subtitle": "新建项目", "mode": "view", "tool": "ui" },
@@ -19,6 +19,27 @@
     { "name": "ranges", "title": "起止范围", "subtitle": "预订档期", "mode": "view", "tool": "ui" },
     { "name": "precision", "title": "精确计时", "subtitle": "延时摄影", "mode": "view", "tool": "ui" }
   ],
+  "settingsList": {
+    "command": "projects",
+    "title": "拍摄项目",
+    "createTitle": "新增项目",
+    "editTitle": "编辑项目",
+    "fields": [
+      { "key": "title", "label": "项目名称", "type": "text", "required": true },
+      { "key": "subtitle", "label": "集合地点", "type": "text", "required": true },
+      { "key": "style", "label": "拍摄类型", "type": "enum", "options": ["外景拍摄", "建筑摄影", "静物摄影", "人物专访", "街头纪实"] },
+      { "key": "details", "label": "附上项目备注", "type": "boolean", "defaultValue": true },
+      { "key": "notes", "label": "项目备注", "type": "text", "visibleWhen": "details" }
+    ],
+    "initialItems": [
+      {"id": "shoot1", "title": "岛屿来信", "subtitle": "海边公路", "style": "外景拍摄", "date": "06 月 12 日", "notes": "日出前在灯塔集合，沿海岸线拍摄晨雾和潮水", "details": true, "legacy": "岛屿来信"},
+      {"id": "shoot2", "title": "山间小屋", "subtitle": "松林民宿", "style": "建筑摄影", "date": "06 月 15 日", "notes": "拍摄室内陈设和面向树林的露台，保留自然光", "details": true, "legacy": "山间小屋"},
+      {"id": "shoot3", "title": "夏日餐桌", "subtitle": "海盐一棚", "style": "静物摄影", "date": "06 月 18 日", "notes": "准备白色桌布和当季水果，补拍冰饮特写", "details": true, "legacy": "夏日餐桌"},
+      {"id": "shoot4", "title": "慢速列车", "subtitle": "旧火车站", "style": "人物专访", "date": "06 月 22 日", "notes": "先录环境音，再拍站台上的人物肖像", "details": true, "legacy": "慢速列车"},
+      {"id": "shoot5", "title": "雨后散步", "subtitle": "南岸老街", "style": "街头纪实", "date": "06 月 25 日", "notes": "记录雨后的巷口、招牌和行人倒影", "details": true, "legacy": "雨后散步"},
+      {"id": "shoot6", "title": "午间花房", "subtitle": "海盐二棚", "style": "静物摄影", "date": "06 月 28 日", "notes": "窗边布置鲜切花，拍摄明暗两套构图", "details": true, "legacy": "午间花房"}
+    ]
+  },
   "configuration": [
     { "key": "team", "type": "text", "label": "团队名称", "defaultValue": "海盐工作室" },
     { "key": "notes", "type": "boolean", "label": "显示项目备注", "defaultValue": true },

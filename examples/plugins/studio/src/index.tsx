@@ -2,15 +2,17 @@ import { h, Action, ActionPanel, Columns, Description, Detail, Divider, Field, F
   Item, List, Navigation, Preview, Storage, showToast, useState, validationError,
   type Context, type Values } from "@asky/sdk";
 
-const shoots = [
-  ["岛屿来信", "外景拍摄", "06 月 12 日", "海边公路", "日出前在灯塔集合，沿海岸线拍摄晨雾和潮水"],
-  ["山间小屋", "建筑摄影", "06 月 15 日", "松林民宿", "拍摄室内陈设和面向树林的露台，保留自然光"],
-  ["夏日餐桌", "静物摄影", "06 月 18 日", "海盐一棚", "准备白色桌布和当季水果，补拍冰饮特写"],
-  ["慢速列车", "人物专访", "06 月 22 日", "旧火车站", "先录环境音，再拍站台上的人物肖像"],
-  ["雨后散步", "街头纪实", "06 月 25 日", "南岸老街", "记录雨后的巷口、招牌和行人倒影"],
-  ["午间花房", "静物摄影", "06 月 28 日", "海盐二棚", "窗边布置鲜切花，拍摄明暗两套构图"]
-];
-const names = shoots.map(x => x[0]);
+type Shoot = {
+  id: string; title: string; subtitle: string; style: string; date?: string;
+  details: boolean; notes?: string; legacy?: string; count?: string;
+};
+const shoots = () => Storage.get<Shoot[]>("projects", []);
+const firstShoot = (): Shoot => shoots()[0] ?? {
+  id: "sample", title: "岛屿来信", subtitle: "海边公路", style: "外景拍摄", details: true, notes: "日出前在灯塔集合"
+};
+const projectKey = (item: Shoot) => item.legacy ?? item.id;
+const searchProjects = (query: string) => shoots().filter(item =>
+  matches([item.title, item.subtitle, item.style, item.date, item.details && item.notes].filter(Boolean).join(" "), query));
 const draft = (key: string) => Storage.get<Values>(key, {});
 const pack = (key: string) => (values: Values) => {
   const { password, ...record } = values;
@@ -20,40 +22,45 @@ const pack = (key: string) => (values: Values) => {
 };
 const matches = (text: string, query: string) => text.toLowerCase().includes(query.trim().toLowerCase());
 
-function brief(index: number) {
-  const [title, style, date, place, notes] = shoots[index];
+function brief(item: Shoot) {
+  const {title, style, date = "待定", subtitle: place} = item;
+  const notes = item.details ? item.notes : undefined;
+  const delivery = item.count ? `精修照片 ${item.count} 张` : "精修照片 12 张，横版和竖版各 6 张";
   return ({settings}: Context) => <Detail title={title}
-    text={`**${title}**\n\n${notes}。\n\n**交付要求**\n精修照片 12 张，横版和竖版各 6 张。\n统一导出为 \`sRGB\`，保留高分辨率原片。`}
+    text={`**${title}**\n\n${notes ? notes + "\n\n" : ""}**交付要求**\n${delivery}。\n统一导出为 \`sRGB\`，保留高分辨率原片。`}
     metadata={[{ label: "项目类型", value: style }, { label: "拍摄日期", value: date },
       { label: "集合地点", value: place }, { label: "团队", value: String(settings.team || "海盐工作室") },
       { label: "编辑", value: "⌘ E", keycap: true }]}>
-    <Action title="复制拍摄要求" type="copy" value={notes} />
-    <Action title="编辑邀请函" shortcut="cmd+e" onAction={() => Navigation.push(invitation(title))} />
+    <Action title="复制拍摄要求" type="copy" value={notes || delivery} />
+    <Action title="编辑邀请函" shortcut="cmd+e" onAction={() => Navigation.push(invitation(item))} />
   </Detail>;
 }
 
-function projects({ query, settings }: Context) {
-  const filtered = shoots.filter(item => matches(item.join(" "), query));
-  if (settings.order === "项目名称") filtered.sort((a, b) => a[0].localeCompare(b[0]));
+function projects(context: Context) {
+  const { query, settings, recordID } = context;
+  const selected = recordID && shoots().find(item => item.id === recordID);
+  if (selected) return brief(selected)(context);
+  const filtered = searchProjects(query);
+  if (settings.order === "项目名称") filtered.sort((a, b) => a.title.localeCompare(b.title));
   return <List placeholder="搜索项目或地点" empty="没有匹配的项目">
     {filtered.map(item => {
-      const [title, style, date, place, notes] = item;
-      const starred = Storage.get(title, false);
-      return <Item id={title} title={title} subtitle={style} detail={settings.notes === false ? title :
+      const {title, style, date = "待定", subtitle: place, notes} = item;
+      const starred = Storage.get(projectKey(item), false);
+      return <Item id={item.id} title={title} subtitle={style} detail={settings.notes === false || !item.details ? title :
           [title, notes, settings.credit].filter(Boolean).join("\n\n")}
           metadata={[{ label: "日期", value: date }, { label: "地点", value: place }]}>
-        <Action title="查看详情" onAction={() => Navigation.push(brief(shoots.indexOf(item)))} />
-        <Action title="编辑邀请函" shortcut="cmd+e" onAction={() => Navigation.push(invitation(title))} />
+        <Action title="查看详情" onAction={() => Navigation.push(brief(item))} />
+        <Action title="编辑邀请函" shortcut="cmd+e" onAction={() => Navigation.push(invitation(item))} />
         <ActionPanel title="复制">
           <Action title="复制项目名称" type="copy" value={title} shortcut="cmd+c" />
           <Action title="复制集合地点" type="copy" value={place} shortcut="cmd+shift+c" />
         </ActionPanel>
         <Action title={starred ? "取消收藏" : "收藏项目"} shortcut="cmd+d" onAction={() => {
-          Storage.set(title, !starred);
+          Storage.set(projectKey(item), !starred);
           showToast(starred ? "已取消收藏" : "已收藏项目");
         }} />
         <Action title="重置邀请函" confirm={`清除「${title}」的邀请函草稿？`}
-          onAction={() => { Storage.set("letter-" + title, {}); showToast("已重置邀请函"); }} />
+          onAction={() => { Storage.set("letter-" + projectKey(item), {}); showToast("已重置邀请函"); }} />
       </Item>;
     })}
   </List>;
@@ -61,9 +68,9 @@ function projects({ query, settings }: Context) {
 
 function board({query}: Context) {
   return <Grid title="拍摄看板" columns={3} placeholder="搜索拍摄项目" empty="没有匹配的项目">
-    {shoots.filter(item => matches(item.join(" "), query)).map(item =>
-      <Item id={item[0]} title={item[0]} subtitle={item[2]}>
-        <Action title="查看详情" onAction={() => Navigation.push(brief(shoots.indexOf(item)))} />
+    {searchProjects(query).map(item =>
+      <Item id={item.id} title={item.title} subtitle={item.date ?? "待定"}>
+        <Action title="查看详情" onAction={() => Navigation.push(brief(item))} />
       </Item>)}
   </Grid>;
 }
@@ -72,7 +79,8 @@ function project() {
   const data = draft("project");
   return <Form title="新建项目">
     <Group id="info">
-      <Field id="name" label="项目名称" type="text" initial={data.name ?? names[0]} autoFocus required />
+      <Field id="name" label="项目名称" type="text" initial={data.name ?? firstShoot().title} autoFocus required />
+      <Field id="place" label="集合地点" type="text" initial={data.place ?? firstShoot().subtitle} required />
       <Field id="count" label="交付张数" type="number" initial={data.count ?? "12"} required />
       <Field id="password" label="临时口令" type="password" prompt="输入口令" initial="salt-0624" />
     </Group>
@@ -85,18 +93,26 @@ function project() {
     <Action title="保存" onAction={values => {
       if (!Number.isInteger(Number(values.count)) || Number(values.count) < 1)
         return validationError("交付张数至少为 1 张", "count");
+      const title = values.name?.trim(), subtitle = values.place?.trim();
+      if (!title || [...title].length > 200) return validationError("项目名称需为 1 到 200 个字符", "name");
+      if (!subtitle) return validationError("请填写集合地点", "place");
+      if (shoots().length >= 500) return validationError("拍摄项目已达 500 个");
+      const id = "shoot-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
+      Storage.set("projects", [...shoots(), { id, title, subtitle, style: values.type ?? "外景拍摄",
+        count: values.count, details: false }]);
       pack("project")(values);
     }} />
   </Form>;
 }
 
-function invitation(title: string) {
+function invitation(item: Shoot) {
+  const title = item.title;
   return ({settings}: Context) => {
-    const key = "letter-" + title;
+    const key = "letter-" + projectKey(item);
     const data = draft(key);
     const [body, setBody] = useState(data.content ?? "你好，{姓名}：\n\n邀请你参加「{项目}」的拍摄。\n我们在{地点}集合，期待见面！");
     const [name, setName] = useState(data.guest ?? "林晓");
-    const [place, setPlace] = useState(data.location ?? shoots.find(s => s[0] === title)![3]);
+    const [place, setPlace] = useState(data.location ?? item.subtitle);
     const [sign, setSign] = useState(data.sign ?? "true");
     const preview = body.replaceAll("{姓名}", () => name).replaceAll("{项目}", () => title).replaceAll("{地点}", () => place);
     return <Form title="编辑邀请函">
@@ -172,8 +188,8 @@ function precision() {
 
 const pages = [
   ["projects", "项目清单", "列表与预览", projects], ["board", "拍摄看板", "网格", board],
-  ["brief", "拍摄要求", "详情与属性", brief(0)], ["project", "新建项目", "基础表单", project],
-  ["letter", "编辑邀请函", "双栏编辑", invitation(names[0])], ["choices", "交付偏好", "单选与多选", choices],
+  ["brief", "拍摄要求", "详情与属性", (ctx: Context) => brief(firstShoot())(ctx)], ["project", "新建项目", "基础表单", project],
+  ["letter", "编辑邀请函", "双栏编辑", (ctx: Context) => invitation(firstShoot())(ctx)], ["choices", "交付偏好", "单选与多选", choices],
   ["files", "交付文件", "文件与文件夹", files], ["schedule", "拍摄日程", "日期与时间", schedule],
   ["ranges", "预订档期", "起止范围", ranges], ["precision", "延时摄影", "精确计时", precision]
 ] as const;

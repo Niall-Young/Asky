@@ -350,6 +350,7 @@ private enum PluginSettingsRegression {
         let control = descendants(host).compactMap { $0 as? NSSwitch }.first
         try require(control?.state == .off, "A toggle field must start as a native switch in its default state")
         guard let control else { return }
+        try require(control.controlSize == .small, "Plugin and snippet forms must use the small Settings switch")
         for state in [NSControl.StateValue.on, .off] {
             control.state = state
             try require(control.sendAction(control.action, to: control.target), "Switch action missing")

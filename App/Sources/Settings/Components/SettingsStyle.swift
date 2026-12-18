@@ -92,9 +92,9 @@ private extension ContainerValues {
 }
 
 extension View {
-    @ViewBuilder func compactCommandRow() -> some View {
+    @ViewBuilder func compactCommandRow(_ compact: Bool = true) -> some View {
         if #available(macOS 15, *) {
-            containerValue(\.compactCommand, true)
+            containerValue(\.compactCommand, compact)
         } else {
             self
         }
@@ -652,7 +652,6 @@ extension View {
 struct SettingsSwitchToggleStyle: ToggleStyle {
     var showsLabel = true
     @Environment(\.colorScheme) private var scheme
-    @Environment(\.controlSize) private var controlSize
 
     func makeBody(configuration: Configuration) -> some View {
         HStack(spacing: 24) {
@@ -662,11 +661,11 @@ struct SettingsSwitchToggleStyle: ToggleStyle {
             }
             Toggle(configuration)
                 .toggleStyle(.switch)
+                .controlSize(.small)
                 .labelsHidden()
                 .tint(SettingsPalette.brandTint(scheme))
                 .fixedSize()
-                .frame(minWidth: controlSize == .small ? 40 : 48,
-                       minHeight: controlSize == .small ? 24 : 28, alignment: .trailing)
+                .frame(minWidth: 40, minHeight: 24, alignment: .trailing)
         }
     }
 }
