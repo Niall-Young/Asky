@@ -147,6 +147,7 @@ struct QuickActionsSettingsView: View {
                 binding.shortcut.wrappedValue = .init(code: code, modifiers: modifiers, label: label)
                 return .accepted
             }
+        } checkbox: {
             Toggle(item.title, isOn: binding.enabled).toggleStyle(SettingsCheckboxStyle())
         }
     }

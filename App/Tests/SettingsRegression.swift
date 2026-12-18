@@ -2092,6 +2092,7 @@ enum SettingsRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        try await assertTrailingShortcuts(app)
         app.preferences.disabledSearchCommands.insert("shortcuts")
         app.preferences.searchCommandHotKeys = ["files": .init(code: 3, modifiers: 4608, label: "⌃⇧ F")]
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
@@ -2263,6 +2264,64 @@ enum SettingsRegression {
         }
     }
 
+    private static func assertTrailingShortcuts(_ app: AppModel) async throws {
+        let original = app.preferences
+        defer { app.preferences = original }
+        app.preferences.hotKeyLabel = "⌘ Space"
+        app.preferences.windowRooms = [
+            WindowRoom(name: "Short", hotKey: .init(code: 122, modifiers: 0, label: "F1")),
+            WindowRoom(name: "Empty"),
+            WindowRoom(name: "Long", hotKey: .init(code: 49, modifiers: 7680, label: "⌃⌥⇧⌘ Space"))
+        ]
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let size = NSSize(width: SettingsMetrics.detailMinimumWidth, height: 640)
+        let trailingEdge = size.width - SettingsMetrics.contentHorizontalPadding - SettingsMetrics.rowHorizontalPadding
+        for scheme in [ColorScheme.light, .dark] {
+            let pages = [
+                ("general", AnyView(GeneralSettingsView(app: app).toggleStyle(.settingsSwitch)), 1),
+                ("terminal", AnyView(TerminalExtensionSettingsView(app: app)), 1),
+                ("rooms", AnyView(WindowRoomsSubpage(app: app, onBack: {})), 3)
+            ]
+            for (name, page, count) in pages {
+                let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+                                      backing: .buffered, defer: false)
+                window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+                let host = NSHostingView(rootView: page.frame(width: size.width, height: size.height)
+                    .background(SolidWindowPalette.settingsWindowBackground(scheme))
+                    .environment(\.colorScheme, scheme))
+                window.contentView = host
+                try await Task.sleep(for: .milliseconds(150))
+                host.layoutSubtreeIfNeeded()
+                precondition(!window.isVisible && !NSApp.isActive)
+                let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])!.write(
+                    to: URL(filePath: "build/trailing-shortcut-\(name)-\(scheme).png"))
+                let views = descendants(host)
+                if name == "rooms" {
+                    let keywords = views.compactMap { $0 as? NSTextField }.filter {
+                        $0.isEditable && $0.bounds.width <= SettingsMetrics.keywordInputWidth
+                    }
+                    let starts = keywords.map { $0.convert($0.bounds, to: host).minX }
+                    precondition(starts.count == count && starts.allSatisfy { abs($0 - starts[0]) <= 1 },
+                                 "Room shortcuts must not displace keyword fields: \(starts)")
+                }
+                let recorders = views.compactMap { $0 as? HotKeyRecorderField }
+                precondition(recorders.count == count)
+                for recorder in recorders {
+                    let frame = recorder.convert(recorder.bounds, to: host)
+                    precondition(abs(frame.maxX - SettingsMetrics.hotkeyHorizontalPadding - trailingEdge) <= 1,
+                                 "Unexpected trailing space on \(name): \(frame)")
+                    recorder.onVisualStateChange?(true, false)
+                    try await Task.sleep(for: .milliseconds(40))
+                    host.layoutSubtreeIfNeeded()
+                    precondition(recorder.convert(recorder.bounds, to: host) == frame)
+                    recorder.onVisualStateChange?(false, false)
+                }
+            }
+        }
+    }
+
     private static func assertCommandPages(_ app: AppModel) async throws {
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let pages: [(SettingsTab, [String])] = [
@@ -2303,6 +2362,11 @@ enum SettingsRegression {
                 let expected = keywords.count + (tab == .shortcuts ? 1 : 0) + actionAliases.count
                 precondition(recorders.count == expected,
                              "Expected \(expected) recorders on \(name), found \(recorders.count)")
+                if tab == .shortcuts {
+                    let starts = recorders.map { $0.convert($0.bounds, to: host).minX }
+                    precondition(starts.allSatisfy { abs($0 - starts[0]) <= 1 },
+                                 "Reset buttons and menus must keep the shortcut column aligned: \(starts)")
+                }
                 for keyword in keywords {
                     let matches = fields.filter { $0.stringValue == keyword }
                     precondition(matches.count == 1, "Expected one \(keyword) field on \(name)")

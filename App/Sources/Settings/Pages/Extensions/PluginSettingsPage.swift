@@ -226,6 +226,7 @@ private struct PluginSettingsCommandRow: View {
             }
             .help(app.pluginHotKeyErrors[id] ?? L10n.text("快捷键"))
             .disabled(!visible).opacity(visible ? 1 : 0.45)
+        } checkbox: {
             Toggle(command.title, isOn: Binding(get: { visible }, set: {
                 app.setPluginValue(.bool(!$0), key: disabledKey, plugin: plugin)
             }))

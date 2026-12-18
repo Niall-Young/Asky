@@ -339,6 +339,7 @@ struct CommandsAndAliasesSettingsView: View {
                             return .success(value)
                         }
                         shortcut.recorder(app)
+                    } checkbox: {
                         Toggle(item.name, isOn: Binding(
                             get: { app.preferences.quicklinks.first { $0.id == item.id }?.enabled ?? item.enabled },
                             set: { value in
@@ -410,6 +411,7 @@ struct CommandsAndAliasesSettingsView: View {
                 ) { item.saveAlias($0, in: app) }
                 if let shortcut { shortcut.recorder(app) }
                 else { applicationRecorder(path: item.target, label: item.hotKey?.label ?? "") }
+            } checkbox: {
                 Toggle(item.title, isOn: enabled)
                     .toggleStyle(SettingsCheckboxStyle())
                     .accessibilityIdentifier("alias-enabled-" + item.id)

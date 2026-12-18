@@ -65,7 +65,7 @@ struct HotKeyRecorder: View {
     var onRecordingChange: ((Bool) -> Void)? = nil
     let apply: (UInt32, UInt32, String) -> HotKeyApplyResult
 
-    @Environment(\.isSettingsCommandRow) private var inCommandRow
+    @Environment(\.shortcutLayout) private var layout
     @State private var recording = false
     @State private var rejected = false
     @Environment(\.colorScheme) private var scheme
@@ -90,8 +90,9 @@ struct HotKeyRecorder: View {
             }
         }
         .fixedSize()
-        .padding(.horizontal, 5)
-        .frame(minWidth: SettingsMetrics.controlHeight, minHeight: SettingsMetrics.controlHeight, alignment: .leading)
+        .padding(.horizontal, SettingsMetrics.hotkeyHorizontalPadding)
+        .frame(minWidth: SettingsMetrics.controlHeight, minHeight: SettingsMetrics.controlHeight,
+               alignment: layout == .trailing ? .trailing : .leading)
         .accessibilityHidden(true)
         .overlay {
             HotKeyRecorderControl(label: label, allowsPlainKey: allowsPlainKey,
@@ -106,7 +107,9 @@ struct HotKeyRecorder: View {
         }
         .settingsInputChrome(scheme: scheme, focused: recording, error: recording && rejected)
         .environment(\.settingsInputStyle, .inline)
-        .frame(minWidth: inCommandRow ? SettingsMetrics.hotkeyColumnMinWidth : nil, alignment: .leading)
+        .frame(minWidth: layout == .column ? SettingsMetrics.hotkeyColumnMinWidth : nil, alignment: .leading)
+        // Align the last keycap to the card inset without shrinking the recording target.
+        .padding(.trailing, layout == .trailing ? -SettingsMetrics.hotkeyHorizontalPadding : 0)
     }
 }
 

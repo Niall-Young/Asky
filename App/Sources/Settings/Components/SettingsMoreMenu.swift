@@ -6,6 +6,11 @@ import Theme
 enum SettingsMoreMenuItem {
     case action(String, icon: String? = nil, actionIcon: LauncherActionIcon? = nil, disabled: Bool = false, destructive: Bool = false, () -> Void)
     case divider
+
+    var isAvailableAction: Bool {
+        if case .action(_, _, _, false, _, _) = self { return true }
+        return false
+    }
 }
 
 enum SettingsMoreMenuLayout {
@@ -169,10 +174,7 @@ struct SettingsRowActions: View {
     var alwaysUseMenu = false
 
     var body: some View {
-        let available = items.filter { item in
-            if case .action(_, _, _, false, _, _) = item { return true }
-            return false
-        }
+        let available = items.filter(\.isAvailableAction)
         if !alwaysUseMenu, available.count == 1, let action = available.first {
             SettingsRowActionButton(item: action)
         } else if !available.isEmpty {

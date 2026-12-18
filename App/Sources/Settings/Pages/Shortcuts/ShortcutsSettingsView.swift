@@ -348,11 +348,10 @@ struct LauncherSearchCommandRow: View {
             } controls: {
                 keywordField
                 shortcut.recorder(app)
-                if !shortcutsPage {
-                    Toggle(displayTitle, isOn: enabled)
-                        .toggleStyle(SettingsCheckboxStyle())
-                        .accessibilityIdentifier(commandID == "clipboard" ? "clipboard-launcher-command-enabled" : checkboxID + commandID)
-                }
+            } checkbox: {
+                Toggle(displayTitle, isOn: enabled)
+                    .toggleStyle(SettingsCheckboxStyle())
+                    .accessibilityIdentifier(commandID == "clipboard" ? "clipboard-launcher-command-enabled" : checkboxID + commandID)
             }
             if let keywordError {
                 Text(keywordError)

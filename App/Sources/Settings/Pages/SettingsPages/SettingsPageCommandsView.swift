@@ -114,7 +114,7 @@ private struct SettingsPageCommandRow: View {
                     }
                 )
                 .accessibilityIdentifier("settings-page-hotkey-" + tab.rawValue)
-
+            } checkbox: {
                 Toggle(title, isOn: Binding(
                     get: { isVisible },
                     set: { app.setSettingsPageCommandVisible(tab, $0) }

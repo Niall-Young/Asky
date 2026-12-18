@@ -313,6 +313,7 @@ struct WindowCommandSettingsRow: View {
                         app.shortcutCoordinator.applyWindowCommand(command.id, code: code, modifiers: modifiers, label: label)
                     }
                 )
+            } checkbox: {
                 Toggle(title, isOn: Binding(
                     get: { isVisible },
                     set: { visible in

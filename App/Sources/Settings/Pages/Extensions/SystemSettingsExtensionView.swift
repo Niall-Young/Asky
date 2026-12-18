@@ -136,7 +136,7 @@ struct SystemSettingCommandRow: View {
                     }
                 )
                 .accessibilityIdentifier("system-setting-hotkey-" + pane.id.rawValue)
-
+            } checkbox: {
                 Toggle(title, isOn: Binding(
                     get: { isEnabled },
                     set: { visible in

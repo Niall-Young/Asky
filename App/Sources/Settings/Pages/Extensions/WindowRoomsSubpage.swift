@@ -12,6 +12,7 @@ struct WindowRoomsSubpage: View {
     @Bindable var app: AppModel
     let onBack: () -> Void
     @State private var query = ""
+    @State private var shortcutWidth: CGFloat = 0
     @State private var dialog: Dialog?
     @FocusState private var searchFocused: Bool
     @Environment(\.colorScheme) private var scheme
@@ -69,6 +70,7 @@ struct WindowRoomsSubpage: View {
                             app: app,
                             room: room,
                             enabled: enabled,
+                            shortcutWidth: shortcutWidth,
                             onRestore: { Task { await restoreRoomFromSettings(room) } },
                             onEdit: { dialog = .editor(room) },
                             onDelete: { Task { await confirmDeleteRoom(room) } }
@@ -81,6 +83,7 @@ struct WindowRoomsSubpage: View {
                 .opacity(enabled ? 1 : 0.5)
             }
         }
+        .onPreferenceChange(RoomShortcutWidth.self) { shortcutWidth = $0 }
         .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
         .settingsDialog(isPresented: dialog != nil) {
             switch dialog {
@@ -136,10 +139,19 @@ struct WindowRoomsSubpage: View {
     }
 }
 
+/// Keep Restore and Keyword aligned even when the trailing shortcuts differ in length.
+private struct RoomShortcutWidth: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 private struct WindowRoomSettingsRow: View {
     @Bindable var app: AppModel
     let room: WindowRoom
     let enabled: Bool
+    let shortcutWidth: CGFloat
     let onRestore: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
@@ -196,6 +208,12 @@ private struct WindowRoomSettingsRow: View {
                         app.shortcutCoordinator.applyWindowRoomHotKey(room.id, code: code, modifiers: modifiers, label: label)
                     }
                 )
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear.preference(key: RoomShortcutWidth.self, value: proxy.size.width)
+                    }
+                }
+                .frame(minWidth: shortcutWidth, alignment: .trailing)
             }
 
             if let registrationError, !registrationError.isEmpty {

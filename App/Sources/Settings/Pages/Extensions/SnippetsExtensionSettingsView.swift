@@ -147,7 +147,7 @@ struct SnippetsExtensionSettingsView: View {
                 return .accepted
             }
             .help(app.snippetHotKeyErrors[snippet.id] ?? L10n.text("快捷键"))
-
+        } checkbox: {
             Toggle(snippet.name, isOn: Binding(
                 get: { snippet.enabled },
                 set: { app.setSnippetEnabled(id: snippet.id, enabled: $0) }

@@ -32,10 +32,11 @@ enum SettingsMetrics {
     static let controlHeight: CGFloat = 32
     static let standardInputWidth: CGFloat = 260
     static let keywordInputWidth: CGFloat = 84
-    // Keep the shortcut leading edge fixed, leaving the remaining space before the checkbox.
+    static let hotkeyHorizontalPadding: CGFloat = 5
+    // Only rows with a following checkbox or action need a shared leading edge.
     static var hotkeyColumnMinWidth: CGFloat {
         let prompt = L10n.text("录制快捷键") as NSString
-        return max(114, ceil(prompt.size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width) + 10)
+        return max(114, ceil(prompt.size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width) + 2 * hotkeyHorizontalPadding)
     }
     static let searchFieldWidth: CGFloat = 220
     static let dialogWidthCompact: CGFloat = 480
@@ -52,23 +53,40 @@ enum SettingsMetrics {
 
 // MARK: - Unified Row & Label Primitives
 
+enum SettingsShortcutLayout {
+    case standalone, trailing, column
+}
+
 extension EnvironmentValues {
     @Entry var isShortcutsSettingsPage = false
-    @Entry var isSettingsCommandRow = false
+    @Entry var shortcutLayout: SettingsShortcutLayout = .standalone
 }
 
 /// Reserve the action slot while hidden so hovering never shifts the input columns.
 /// Only single-line callers opt into compact spacing. Rows with a preview use the full card insets.
-struct SettingsCommandRow<Label: View, Controls: View>: View {
+struct SettingsCommandRow<Label: View, Controls: View, Checkbox: View>: View {
     let title: String
-    var actions: [SettingsMoreMenuItem] = []
-    var editing = false
-    var error: String? = nil
-    @ViewBuilder var label: Label
-    @ViewBuilder var controls: Controls
+    let actions: [SettingsMoreMenuItem]
+    let editing: Bool
+    let error: String?
+    let label: Label
+    let controls: Controls
+    let checkbox: Checkbox
     @State private var hovered = false
     @FocusState private var actionFocused: Bool
     @Environment(\.isShortcutsSettingsPage) private var shortcutsPage
+
+    init(title: String, actions: [SettingsMoreMenuItem] = [], editing: Bool = false, error: String? = nil,
+         @ViewBuilder label: () -> Label, @ViewBuilder controls: () -> Controls,
+         @ViewBuilder checkbox: () -> Checkbox = { EmptyView() }) {
+        self.title = title
+        self.actions = actions
+        self.editing = editing
+        self.error = error
+        self.label = label()
+        self.controls = controls()
+        self.checkbox = checkbox()
+    }
 
     private var rowActions: some View {
         SettingsRowActions(items: actions, rowTitle: title)
@@ -77,15 +95,22 @@ struct SettingsCommandRow<Label: View, Controls: View>: View {
     }
 
     var body: some View {
+        let hasActions = actions.contains(where: \.isAvailableAction)
+        let useColumn = shortcutsPage ? hasActions : Checkbox.self != EmptyView.self
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 HStack(spacing: 8) {
                     label
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if !shortcutsPage { rowActions }
+                if !shortcutsPage && hasActions { rowActions }
                 controls
-                if shortcutsPage { rowActions.settingsTrailingIcon() }
+                    .environment(\.shortcutLayout, useColumn ? .column : .trailing)
+                if shortcutsPage {
+                    if hasActions { rowActions.settingsTrailingIcon() }
+                } else {
+                    checkbox
+                }
             }
             if let error {
                 Text(error)
@@ -94,7 +119,6 @@ struct SettingsCommandRow<Label: View, Controls: View>: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .environment(\.isSettingsCommandRow, true)
         .environment(\.settingsInputStyle, .solid)
         .contentShape(Rectangle())
         .onHover { hovered = $0 }

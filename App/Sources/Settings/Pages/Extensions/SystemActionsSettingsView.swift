@@ -200,6 +200,7 @@ struct SystemActionSettingsRow: View {
             shortcut.recorder(app)
                 .disabled(!featureEnabled || !isEnabled)
                 .opacity((featureEnabled && isEnabled) ? 1 : 0.45)
+        } checkbox: {
             Toggle(title, isOn: Binding(
                 get: { isEnabled },
                 set: { app.setSystemActionVisible(action.id, $0) }
