@@ -299,7 +299,7 @@ struct WindowCommandSettingsRow: View {
         VStack(alignment: .leading, spacing: 6) {
             let title = L10n.text(command.titleKey, table: .windowManagement)
             SettingsCommandRow(title: title, actions: [
-                .action(L10n.text("清除快捷键", table: .windowManagement), icon: "xmark", disabled: shortcut == nil) {
+                .action(L10n.text("清除快捷键", table: .windowManagement), icon: "delete-3", disabled: shortcut == nil) {
                     app.shortcutCoordinator.clearWindowCommand(command.id)
                 }
             ], editing: aliasFocus.wrappedValue == command.id) {

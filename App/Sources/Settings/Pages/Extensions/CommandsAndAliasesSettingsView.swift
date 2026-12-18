@@ -526,7 +526,7 @@ struct CommandsAndAliasesSettingsView: View {
             .action(cmdLoc("清除别名"), icon: "xmark", disabled: item.alias?.alias.isEmpty != false) {
                 _ = item.saveAlias("", in: app)
             },
-            shortcut?.menuItem ?? .action(loc("清除快捷键"), icon: "xmark", disabled: item.hotKey == nil) {
+            shortcut?.menuItem ?? .action(loc("清除快捷键"), icon: "delete-3", disabled: item.hotKey == nil) {
                 app.preferences.setApplicationHotKey(nil, forPath: item.target)
             }
         ]

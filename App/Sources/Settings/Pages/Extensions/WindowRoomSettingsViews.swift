@@ -165,7 +165,7 @@ private struct WindowRoomSettingsRow: View {
         VStack(alignment: .leading, spacing: 6) {
             SettingsCommandRow(title: room.name, actions: [
                 .action(L10n.text("编辑"), icon: "edit-3", onEdit),
-                .action(L10n.text("清除快捷键", table: .windowManagement), icon: "xmark", disabled: room.hotKey == nil) {
+                .action(L10n.text("清除快捷键", table: .windowManagement), icon: "delete-3", disabled: room.hotKey == nil) {
                     app.shortcutCoordinator.clearWindowRoomHotKey(room.id)
                 },
                 .divider,

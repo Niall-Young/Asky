@@ -195,7 +195,7 @@ struct SnippetsExtensionSettingsView: View {
             .action(L10n.text("编辑片段", table: .snippets), icon: "edit-3") {
                 app.onEditSnippet?(snippet)
             },
-            .action(L10n.text("清除快捷键", table: .windowManagement), icon: "xmark",
+            .action(L10n.text("清除快捷键", table: .windowManagement), icon: "delete-3",
                     disabled: app.preferences.snippetHotKeys[snippet.id] == nil) {
                 app.preferences.snippetHotKeys.removeValue(forKey: snippet.id)
             },

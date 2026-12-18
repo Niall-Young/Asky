@@ -110,7 +110,7 @@ struct QuickActionsSettingsView: View {
         let item = binding.wrappedValue
         var actions: [SettingsMoreMenuItem] = [
             .action(L10n.text("编辑"), icon: "edit-3") { app.onEditQuickAction?(item) },
-            .action(L10n.text("清除快捷键", table: .windowManagement), icon: "xmark", disabled: item.shortcut == nil) {
+            .action(L10n.text("清除快捷键", table: .windowManagement), icon: "delete-3", disabled: item.shortcut == nil) {
                 binding.shortcut.wrappedValue = nil
             }
         ]

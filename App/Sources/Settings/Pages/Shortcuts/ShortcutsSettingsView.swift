@@ -221,7 +221,7 @@ struct CommandShortcut {
         apply = { coordinator.applyPanelHotKey(panel, code: $0, modifiers: $1, label: $2) }
         let clearShortcut = { coordinator.clearPanelHotKey(panel) }
         clear = clearShortcut
-        menuItem = .action(L10n.text("清除快捷键", table: .windowManagement), icon: "xmark",
+        menuItem = .action(L10n.text("清除快捷键", table: .windowManagement), icon: "delete-3",
                            disabled: label.isEmpty, clearShortcut)
     }
 
@@ -269,7 +269,7 @@ struct CommandShortcut {
         apply = { coordinator.applyMenuSearchHotKey(code: $0, modifiers: $1, label: $2) }
         let clearShortcut = coordinator.clearMenuSearchHotKey
         clear = clearShortcut
-        menuItem = .action(L10n.text("清除快捷键", table: .windowManagement), icon: "xmark",
+        menuItem = .action(L10n.text("清除快捷键", table: .windowManagement), icon: "delete-3",
                            disabled: label.isEmpty, clearShortcut)
     }
 }

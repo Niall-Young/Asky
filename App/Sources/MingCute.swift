@@ -21,6 +21,7 @@ enum MingCute {
         "attachment": "MingCute-attachment",
         "at": "MingCute-at",
         "trash": "MingCute-delete_2",
+        "delete-3": "MingCute-delete_3",
         "arrow.clockwise": "MingCute-refresh_1",
         "arrow.counterclockwise": "MingCute-custom-reset",
         "arrow.up": "MingCute-arrow_up",
