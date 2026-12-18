@@ -630,6 +630,9 @@ final class AppModel {
                 chromeConfigurationChanged()
             }
             if settings.enabledSources != oldValue.enabledSources { syncHotKeys() }
+            if settings.approvalMode != oldValue.approvalMode || settings.enabledSources != oldValue.enabledSources {
+                Task { [agent] in await agent?.invalidateCodexThreads() }
+            }
             if settings.calculatorHistoryRetention != oldValue.calculatorHistoryRetention {
                 maintainCalculatorHistory(previous: oldValue.calculatorHistoryRetention)
             }
@@ -1126,7 +1129,7 @@ final class AppModel {
     // MARK: Agent runtime
 
     private func makeAgentHost() -> AgentHost? {
-        let storage = AgentSessionStorage(root: store.root.appending(path: "runtime"))
+        let storage = AgentSessionStorage(root: store.root.appending(path: "runtime"), executions: ExecutionStore(store))
         let store = store, tools = tools
         return AgentHost(launcher: { NativeRuntime(storage: storage) }, configProvider: { [weak self] in
             guard let cfg = store.codableSetting(ModelSettings.configKey, as: ModelConfiguration.self) else { return nil }
@@ -1138,7 +1141,7 @@ final class AppModel {
             var cfg = SettingsReader(store: store).load().agentPromptConfiguration
             cfg.soulContent = memory.soulContext()
             return cfg
-        }, toolHandler: { request in
+        }, tracksWriteStart: true, toolHandler: { request in
             await tools.submit(request)
         })
     }

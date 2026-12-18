@@ -149,7 +149,11 @@ public actor ToolService {
                   prior.argumentsDigest == request.argumentsDigest else { return conflict() }
             if let result = prior.result, prior.status != .awaitingConfirmation { return result }
         }
-        let task = Task { await self.process(request) }
+        let task = Task {
+            let result = await self.process(request)
+            ToolExecutionProgress.current?.finished(result)
+            return result
+        }
         inFlight[request.requestID] = (request, task)
         inFlightSources[request.requestID] = adapters[request.tool]?.definition.source
         if case .agent(let id) = request.origin { inFlightSessions[request.requestID] = id }
@@ -191,6 +195,7 @@ public actor ToolService {
             return await runRead(adapter, request)
         }
 
+        if Task.isCancelled { return failure(request, CancellationError()) }
         let preview: ConfirmationPreview
         do {
             preview = try await adapter.preview(request.arguments)
@@ -211,6 +216,7 @@ public actor ToolService {
         }
 
         if !fullAccess && needsConfirmation(def, request) {
+            if Task.isCancelled { return failure(request, CancellationError()) }
             persist(request, status: .awaitingConfirmation, result: nil)
             let decision = await presenter(confirmation)
             // Re-check policy after waiting: a source or instance may have been revoked meanwhile.
@@ -311,6 +317,9 @@ public actor ToolService {
            dup.requestID != request.requestID, var prior = dup.result {
             prior.requestID = request.requestID
             return record(request, prior)
+        }
+        guard !Task.isCancelled, ToolExecutionProgress.current?.beginWrite() != false else {
+            return record(request, failure(request, CancellationError()))
         }
         persist(request, status: .pendingVerification, result: nil)
         do {

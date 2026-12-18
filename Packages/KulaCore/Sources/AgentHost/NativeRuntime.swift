@@ -9,16 +9,23 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
     public let output: AsyncStream<Data>
     private let commands: AsyncStream<Data>.Continuation
     private let engine: NativeAgentEngine
+    let codex: CodexChat
 
-    public init(storage: AgentSessionStorage, client: NativeModelClient = .init(),
+    public convenience init(storage: AgentSessionStorage, client: NativeModelClient = .init(),
                 imageValidator: @escaping @Sendable ([URL]) async throws -> Set<URL> = {
                     try await ChatImageService.shared.availableImages($0)
                 }) {
+        self.init(storage: storage, client: client, codex: CodexChat(), imageValidator: imageValidator)
+    }
+
+    init(storage: AgentSessionStorage, client: NativeModelClient = .init(), codex: CodexChat,
+         imageValidator: @escaping @Sendable ([URL]) async throws -> Set<URL> = { Set($0) }) {
         let (output, events) = AsyncStream<Data>.makeStream()
         let (input, commands) = AsyncStream<Data>.makeStream()
         self.output = output; self.commands = commands
-        let engine = NativeAgentEngine(storage: storage, client: client, events: events, imageValidator: imageValidator)
+        let engine = NativeAgentEngine(storage: storage, client: client, codex: codex, events: events, imageValidator: imageValidator)
         self.engine = engine
+        self.codex = codex
         Task {
             for await data in input { await engine.receive(data) }
             await engine.stop()
@@ -85,6 +92,7 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
 private actor NativeAgentEngine {
     let storage: AgentSessionStorage
     let client: NativeModelClient
+    let codex: CodexChat
     let events: AsyncStream<Data>.Continuation
     let imageValidator: @Sendable ([URL]) async throws -> Set<URL>
     var config: RuntimeLaunchConfig?
@@ -93,14 +101,16 @@ private actor NativeAgentEngine {
     var promptConfig: AgentPromptConfiguration = .default
     var maxToolCalls = 50
     var jobs: [String: Task<Void, Never>] = [:]
+    private var sessionJobs: [String: String] = [:]
     var pending: [String: CheckedContinuation<JSONValue, Never>] = [:]
     var exitWaiters: [CheckedContinuation<Int32, Never>] = []
     var stopped = false
     var stopping = false
 
-    init(storage: AgentSessionStorage, client: NativeModelClient, events: AsyncStream<Data>.Continuation,
+    init(storage: AgentSessionStorage, client: NativeModelClient, codex: CodexChat, events: AsyncStream<Data>.Continuation,
          imageValidator: @escaping @Sendable ([URL]) async throws -> Set<URL>) {
         self.storage = storage; self.client = client; self.events = events
+        self.codex = codex
         self.imageValidator = imageValidator
     }
     func send(_ frame: JSONValue) {
@@ -150,14 +160,20 @@ private actor NativeAgentEngine {
                 let supportsTools = config.localProvider != .cursor && config.localProvider != .opencode
                 let catalogue = supportsTools ? tools : [], guidance = supportsTools ? guidance : []
                 let promptConfig = promptConfig, limit = maxToolCalls
+                // A stopped task may still be flushing its last tool pair.
+                let previous = sessionJobs[request.sessionID].flatMap { jobs[$0] }
+                sessionJobs[request.sessionID] = request.taskID
                 jobs[request.taskID] = Task {
+                    await previous?.value
                     await run(request, legacy: value["sessionFile"]?.stringValue, config: config,
                               catalogue: catalogue, guidance: guidance, promptConfig: promptConfig, limit: limit)
                     jobs[request.taskID] = nil
+                    if sessionJobs[request.sessionID] == request.taskID { sessionJobs[request.sessionID] = nil }
                 }
             case "toolResult":
                 if let id = value["callID"]?.stringValue { pending.removeValue(forKey: id)?.resume(returning: value["result"] ?? [:]) }
-            case "cancel": if let id = value["taskID"]?.stringValue { cancel(id) }
+            case "cancel":
+                if let id = value["taskID"]?.stringValue { cancel(id, outcomes: value["outcomes"]?.arrayValue) }
             case "shutdown": await stop()
             default: throw NativeModelError.failure(.unknown)
             }
@@ -171,10 +187,16 @@ private actor NativeAgentEngine {
         let soul = value["soulContent"]?.stringValue
         promptConfig = AgentPromptConfiguration(style: style, customInstructions: custom, soulContent: soul)
     }
-    func cancel(_ id: String) {
+    func cancel(_ id: String, outcomes: [JSONValue]? = nil) {
         jobs[id]?.cancel()
+        codex.cancel(id)
         for key in Array(pending.keys) where key.hasPrefix(id + ":") {
-            pending.removeValue(forKey: key)?.resume(returning: ["status": "pendingVerification", "error": ["message": "调用已中断，结果待核实，不要重放写入。"]])
+            // The host reports every dispatched call. Anything else was still in transit.
+            let outcome = outcomes?.first { $0["requestID"]?.stringValue == key }
+            let fallback: JSONValue = outcomes == nil
+                ? ["status": "pendingVerification", "error": ["message": "调用已中断，结果待核实，不要重放写入。"]]
+                : ["status": "cancelled"]
+            pending.removeValue(forKey: key)?.resume(returning: outcome ?? fallback)
         }
     }
     func stop() async {
@@ -183,6 +205,7 @@ private actor NativeAgentEngine {
         stopping = true
         let active = Array(jobs.values)
         for id in Array(jobs.keys) { cancel(id) }
+        await codex.shutdown()
         for job in active { await job.value }
         config = nil; tools = []; guidance = []; promptConfig = .default
         stopped = true
@@ -264,8 +287,12 @@ private actor NativeAgentEngine {
         var messages: [JSONValue] = []
         var file: String?
         var ownsSessionFile = false
+        var persistentCodex = config.localProvider == .codex
+        var continuingCodex = false
+        defer { if persistentCodex { codex.cancel(id) } }
         do {
-            messages = try await storage.load(sessionID: request.sessionID, legacyPath: legacy)
+            let reads = Set(catalogue.filter { $0.effect == .read }.map(\.name))
+            messages = try await storage.load(sessionID: request.sessionID, legacyPath: legacy, readTools: reads)
             try Task.checkCancellation()
             messages.append(["role": "user", "content": try await storage.input(request)])
             file = try await storage.save(sessionID: request.sessionID, messages: messages)
@@ -292,7 +319,7 @@ private actor NativeAgentEngine {
                 try Task.checkCancellation()
                 // Proactive compaction: prefer provider-reported prompt_tokens, with a conservative
                 // UTF-8 byte budget fallback. Supports both multi-turn user boundaries and single-turn tool chains.
-                if NativeContextCompactor.shouldCompact(messages: messages, lastPromptTokens: lastPromptTokens),
+                if !continuingCodex, NativeContextCompactor.shouldCompact(messages: messages, lastPromptTokens: lastPromptTokens),
                    let plan = NativeContextCompactor.splitPlan(for: messages) {
                     (messages, file) = try await performCompaction(
                         taskID: id,
@@ -313,6 +340,15 @@ private actor NativeAgentEngine {
                 let response: NativeCompletion
                 var reactiveCompacted = false
                 while true {
+                    if continuingCodex {
+                        // Return the checked result to the outstanding server request. The same
+                        // Codex turn already holds the prompt, attachments and earlier results.
+                        let completed = try await codex.complete(task: id, session: request.sessionID, config: config,
+                            messages: Array(messages.suffix(1)), tools: available, continuing: true)
+                        continuingCodex = !completed.calls.isEmpty
+                        response = completed
+                        break
+                    }
                     let projected = NativeContextCompactor.projectForRequest(messages, aggressiveFold: aggressiveToolFold)
                     var completionMessages = [system] + (try await storage.materialize(projected))
                     if isMidRunFollowUp && isInitialRound {
@@ -331,6 +367,17 @@ private actor NativeAgentEngine {
                         completionMessages.append(["role": "system", "content": .string(calendarFormCorrection)])
                     }
                     do {
+                        if persistentCodex {
+                            do {
+                                let completed = try await codex.complete(task: id, session: request.sessionID,
+                                    config: config, messages: completionMessages, tools: available)
+                                continuingCodex = !completed.calls.isEmpty
+                                response = completed
+                                break
+                            } catch CodexChat.Compatibility.legacy where count == 0 {
+                                persistentCodex = false
+                            }
+                        }
                         let completed = try await client.complete(config: config, messages: completionMessages,
                             tools: available, phase: phase, delta: { _ in })
                         lastPromptTokens = completed.promptTokens
@@ -550,7 +597,9 @@ private actor NativeAgentEngine {
             }
         } catch {
             // Never leave a failed or cancelled turn behind the in-memory transcript: restore still
-            // sees every completed tool pair, and missing ones stay unknown instead of replayed.
+            // sees every completed tool pair. The interrupted call received the host's
+            // outcome. Remaining siblings were queued but never executed.
+            if Task.isCancelled { messages = AgentSessionStorage.repair(messages, skipped: true) }
             if ownsSessionFile, let flushed = try? await storage.save(sessionID: request.sessionID, messages: messages) {
                 file = flushed
             }

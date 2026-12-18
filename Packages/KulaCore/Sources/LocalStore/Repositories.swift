@@ -556,6 +556,14 @@ public struct ConversationStore: Sendable {
         }
     }
 
+    public func responseMessages(conversationID: String, responseID: String) -> [StoredMessage] {
+        let rows = (try? db.query("""
+            SELECT * FROM messages WHERE conversation_id = ? AND role IN ('tool','notice')
+              AND json_extract(presentation_json, '$.responseID') = ? ORDER BY seq
+            """, [conversationID, responseID])) ?? []
+        return rows.map(Self.decode)
+    }
+
     /// Page of messages ending before `beforeSeq` (newest page when nil), returned in ascending order.
     public func messages(conversationID: String, limit: Int, beforeSeq: Int? = nil, dialogueOnly: Bool = false) -> [StoredMessage] {
         let roleFilter = dialogueOnly ? "AND role IN ('user', 'assistant')" : ""

@@ -2,13 +2,15 @@ import Contracts
 import ToolService
 import Foundation
 
-/// Each completion owns an ephemeral thread. Asky keeps the history and executes
-/// dynamic calls in NativeRuntime, including its existing permission checks.
+/// Shared bootstrap for isolated probes, single completions and the chat transport.
 final class CodexSession {
     private let cli: LocalAIProcess
+    private let persistent: Bool
     private var sequence = 0
+    private(set) var identity: JSONValue?
 
-    init(_ cli: LocalAIProcess, forChat: Bool) throws {
+    init(_ cli: LocalAIProcess, forChat: Bool, persistent: Bool = false) throws {
+        self.persistent = persistent
         self.cli = cli
         let disabled = ["apps", "plugins", "hooks", "memories", "multi_agent", "shell_tool", "unified_exec",
                         "goals", "view_image", "browser_use", "computer_use", "in_app_browser", "image_generation", "js_repl"]
@@ -27,7 +29,7 @@ final class CodexSession {
                 try launch(flags)
                 guard try enabledServers().isEmpty else { throw LocalAIError.unavailable }
             }
-            _ = try account()
+            identity = try account()
         }
     }
 
@@ -75,6 +77,7 @@ final class CodexSession {
     }
 
     private func request(_ method: String, _ params: JSONValue = [:]) throws -> JSONValue {
+        if persistent { cli.resetDeadline() }
         sequence += 1
         let id = JSONValue.number(Double(sequence))
         try cli.send(["id": id, "method": .string(method), "params": params])
@@ -91,13 +94,17 @@ final class CodexSession {
         throw LocalAIError.disconnected
     }
 
-    func complete(_ config: RuntimeLaunchConfig, prompt: LocalAIPrompt, tools: [JSONValue],
-                  delta: (String) -> Void) throws -> NativeCompletion {
-        let functions = tools.compactMap { $0["function"] }
-        let specs: [JSONValue] = functions.map {
+    static func toolSpecs(_ tools: [JSONValue]) -> [JSONValue] {
+        tools.compactMap { $0["function"] }.map {
             ["type": "function", "name": $0["name"] ?? "", "description": $0["description"] ?? "",
              "inputSchema": $0["parameters"] ?? [:], "deferLoading": false]
         }
+    }
+
+    func complete(_ config: RuntimeLaunchConfig, prompt: LocalAIPrompt, tools: [JSONValue],
+                  delta: (String) -> Void) throws -> NativeCompletion {
+        let functions = tools.compactMap { $0["function"] }
+        let specs = Self.toolSpecs(tools)
         let thread = try request("thread/start", [
             "model": .string(config.model), "cwd": .string(cli.workspace.path),
             "sandbox": "read-only", "ephemeral": true, "approvalPolicy": "untrusted",

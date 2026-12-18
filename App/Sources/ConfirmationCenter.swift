@@ -18,10 +18,21 @@ final class ConfirmationCenter {
     nonisolated init() {}
 
     func present(_ request: ConfirmationRequest) async -> ConfirmationDecision {
-        await withCheckedContinuation { continuation in
-            queue.append(Pending(request: request, continuation: continuation))
-            showNextAlert()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else { continuation.resume(returning: .rejected); return }
+                queue.append(Pending(request: request, continuation: continuation))
+                showNextAlert()
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.cancel(request.id) }
         }
+    }
+
+    private func cancel(_ id: String) {
+        guard let index = queue.firstIndex(where: { $0.id == id }) else { return }
+        queue.remove(at: index).continuation.resume(returning: .rejected)
+        if index == 0, let alert { AppDialog.dismiss(alert) }
     }
 
     func rejectAll() {

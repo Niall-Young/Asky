@@ -821,28 +821,8 @@ struct ChatBubble: View {
             } else {
                 EmptyView()
             }
-        case .notice:
-            MaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
-                Text(item.text).textStyle(.secondary).foregroundStyle(ThemeColor.kTextSubtle)
-                    .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, AgentLayout.messageVerticalInset)
-                    .background(SolidWindowPalette.chatBubble(scheme), in: .rect(cornerRadius: AgentLayout.bubbleCornerRadius))
-            }
-        case .error:
-            MaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(mingCute: "warning", size: 16)
-                        .padding(.top, 1)
-                    Text(item.text)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .textStyle(.secondary)
-                .foregroundStyle(ThemeColor.kWarning)
-                .padding(.horizontal, AgentLayout.messageHorizontalInset)
-                .padding(.vertical, AgentLayout.messageVerticalInset)
-                .background(ThemeColor.kBackgroundWarningSubtle, in: .rect(cornerRadius: AgentLayout.bubbleCornerRadius))
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        case .notice, .error:
+            ChatStatusBubble(text: item.text, isError: item.kind == .error, grouping: grouping)
         }
     }
 
@@ -890,5 +870,36 @@ struct ChatBubble: View {
             .environment(\.chatMarkdownInBubble, true)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Plain system text shares reply metrics without accepting Markdown or reply actions.
+struct ChatStatusBubble: View {
+    let text: String
+    let isError: Bool
+    let grouping: ChatBubbleGrouping
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        MaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
+            HStack(alignment: .top, spacing: 8) {
+                if isError {
+                    Image(mingCute: "warning", size: 16).padding(.top, 3)
+                }
+                Text(verbatim: text)
+                    .textStyle(AgentLayout.message)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .foregroundStyle(isError ? ThemeColor.kWarning : ThemeColor.kText)
+            .padding(.horizontal, AgentLayout.messageHorizontalInset)
+            .padding(.vertical, AgentLayout.messageVerticalInset)
+            .background {
+                grouping.shape(for: .leading).fill(isError
+                    ? ThemeColor.kBackgroundWarningSubtle.color(for: scheme)
+                    : SolidWindowPalette.chatBubble(scheme))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

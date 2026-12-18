@@ -377,3 +377,61 @@ final class ConcurrencyProbe: ToolAdapter, @unchecked Sendable {
         #expect(adapter.count == 0)
     }
 }
+
+@Suite struct ToolExecutionProgressTests {
+    @Test func stopBeforeApprovalPreventsExecution() async throws {
+        let progress = ToolExecutionProgress(assumeWriting: false)
+        let service = try makeService(Presenter(.approved) {
+            #expect(progress.stop(requestID: "before").status == .cancelled)
+        })
+        let adapter = FakeAdapter("update", kind: .modify, rule: .always)
+        await service.register(adapter)
+        let result = await ToolExecutionProgress.$current.withValue(progress) {
+            await service.submit(req("update", id: "before"))
+        }
+        #expect(result.status == .cancelled)
+        #expect(adapter.count == 0)
+    }
+
+    @Test func interruptionIsUncertainOnlyUntilReadback() async throws {
+        let progress = ToolExecutionProgress(assumeWriting: false)
+        let service = try makeService(Presenter(.approved))
+        let adapter = FakeAdapter("create", delay: .seconds(10))
+        await service.register(adapter)
+        let task = Task {
+            await ToolExecutionProgress.$current.withValue(progress) {
+                await service.submit(req("create", id: "during"))
+            }
+        }
+        for _ in 0..<400 where adapter.count == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(adapter.count == 1)
+        #expect(progress.stop(requestID: "during").status == .pendingVerification)
+        task.cancel()
+        #expect(await task.value.status == .completed)
+        #expect(progress.stop(requestID: "during").readback == ["ok": true])
+        #expect(adapter.count == 1)
+    }
+}
+
+@Suite struct InterruptedSessionTests {
+    @Test func lateReadbackBelongsOnlyToOriginalSession() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let ledger = ExecutionStore(try LocalStore(inMemoryWithRoot: root))
+        let storage = AgentSessionStorage(root: root, executions: ledger)
+        let call: JSONValue = ["id":"c", "function":["name":"calendar_create_event"]]
+        let unknown: JSONValue = ["role":"tool", "tool_call_id":"c",
+                                  "content": "{\"requestID\":\"t:1\",\"status\":\"pendingVerification\"}"]
+        for session in ["original", "other"] {
+            _ = try await storage.save(sessionID: session, messages: [["role":"assistant", "tool_calls": [call]], unknown])
+        }
+        let result = ExecutionResult(requestID: "t:1", status: .completed, readback: ["id":"event-1"])
+        try ledger.upsert(ExecutionRecord(requestID: result.requestID, tool: "calendar_create_event",
+            argumentsDigest: "digest", origin: "agent:original", taskID: "t", status: .completed,
+            result: result, createdAt: Date(), updatedAt: Date()))
+        let original = try await storage.load(sessionID: "original", legacyPath: nil)
+        #expect(original.last?["content"]?.stringValue?.contains("event-1") == true)
+        let other = try await storage.load(sessionID: "other", legacyPath: nil)
+        #expect(other.last == unknown)
+    }
+}

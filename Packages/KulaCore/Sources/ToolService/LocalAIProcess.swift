@@ -143,7 +143,25 @@ package final class LocalAIProcess {
         buffer.append(data)
     }
 
-    package func next() throws -> JSONValue? {
+    /// Persistent app-server sessions bound each control write independently.
+    /// Their per-turn progress timers are managed by the caller.
+    package func resetDeadline() {
+        deadline = ProcessInfo.processInfo.systemUptime + timeout
+    }
+
+    package var outputDescriptor: Int32? { output?.fileDescriptor }
+    package var running: Bool { process?.isRunning == true }
+
+    package func availableFrames(readOutput: Bool) throws -> [JSONValue] {
+        resetDeadline()
+        if readOutput { try read(timeout: 0) }
+        var frames: [JSONValue] = []
+        while let value = try next(bufferedOnly: true) { frames.append(value) }
+        received = buffer.count - readOffset
+        return frames
+    }
+
+    package func next(bufferedOnly: Bool = false) throws -> JSONValue? {
         while true {
             try check()
             if readOffset < buffer.count, let index = buffer[readOffset...].firstIndex(of: 10) {
@@ -167,6 +185,7 @@ package final class LocalAIProcess {
                 readOffset = 0
                 return try JSONDecoder().decode(JSONValue.self, from: remaining)
             }
+            if bufferedOnly { return nil }
             try read()
         }
     }

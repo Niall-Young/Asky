@@ -23,7 +23,9 @@ struct ChatResponseGroup: Identifiable, Equatable {
         for item in items {
             switch item.kind {
             case .tool:
-                if !isRunning, item.resultCard != nil || !item.generatedFiles.isEmpty {
+                if item.isLiveCalendarResult {
+                    primary.append(item)
+                } else if !isRunning, item.resultCard != nil || !item.generatedFiles.isEmpty {
                     cards.append(item)
                 }
             case .toolNarration:
@@ -129,7 +131,7 @@ struct ResponseGroupView: View, Equatable {
     var body: some View {
         let content = group.content
         let fullTurnShareText = ChatShareTurnText.merged(from: content)
-        let replyStartIndex = content.firstIndex(where: { $0.kind != .user && $0.kind != .toolNarration }) ?? content.count
+        let replyStartIndex = content.firstIndex(where: { $0.kind != .user && $0.kind != .toolNarration && !$0.isLiveCalendarResult }) ?? content.count
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(content.enumerated().prefix(replyStartIndex)), id: \.element.id) { index, item in
                 let grouping = index < layout.itemGroupings.count ? layout.itemGroupings[index] : .solo
@@ -398,7 +400,7 @@ final class TranscriptReplyTransition {
     }
 
     static func hasReplyContent(in group: ChatResponseGroup) -> Bool {
-        group.content.contains { $0.kind != .user && $0.kind != .toolNarration }
+        group.content.contains { $0.kind != .user && $0.kind != .toolNarration && !$0.isLiveCalendarResult }
     }
 }
 
@@ -491,7 +493,7 @@ private struct ReplyArrivalTransitionModifier: ViewModifier {
     }
 }
 
-/// Only this placeholder is visible until the complete answer is committed.
+/// Sits below any verified calendar cards until the final reply arrives.
 private struct ChatTypingBubble: View {
     var grouping: ChatBubbleGrouping = .solo
     var animated: Bool = true

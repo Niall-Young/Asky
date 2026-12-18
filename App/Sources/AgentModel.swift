@@ -49,6 +49,11 @@ struct ChatItem: Identifiable, Hashable {
         kind == .assistant && conversationID != nil && submittedFormValues == nil
     }
 
+    var isLiveCalendarResult: Bool {
+        kind == .tool(.completed) && resultCard?.kind == .calendarEvent
+            && (toolName == "calendar_create_event" || toolName == "calendar_update_event")
+    }
+
     var isToolCard: Bool {
         if case .tool = kind {
             return resultCard != nil || !generatedFiles.isEmpty
@@ -1233,6 +1238,9 @@ final class AgentModel {
                                   reactionTarget: (id: String, conversationID: String)? = nil) {
         let cid = baseRequest.sessionID
         beginResponse(taskID: baseRequest.taskID, reactionTarget: reactionTarget)
+        let onLateResult: AgentHost.LateResultHandler = { [weak self] action, result in
+            await self?.reconcileInterruptedTool(action, result: result, conversationID: cid)
+        }
         streamTask = Task {
             // Keyword recall finishes off the main actor; the turn keeps its state and ordering.
             var request = baseRequest
@@ -1246,7 +1254,7 @@ final class AgentModel {
                 finishTask(conversationID: cid)
                 return
             }
-            let stream = await agent.submit(request)
+            let stream = await agent.submit(request, onLateResult: onLateResult)
             for await event in stream { handle(event, conversationID: cid) }
             finishTask(conversationID: cid)
         }
@@ -1375,6 +1383,31 @@ final class AgentModel {
         }
     }
 
+    private static func interruptionNotice(_ tools: [ChatItem]) -> String {
+        let unknown = tools.filter { $0.kind == .tool(.pendingVerification) }
+        if unknown.isEmpty { return NSLocalizedString("已停止", comment: "") }
+        if unknown.allSatisfy({ $0.toolName?.hasPrefix("calendar_") == true }) {
+            return NSLocalizedString("部分日程未能确认，请先查看日历，避免重复添加", comment: "")
+        }
+        return NSLocalizedString("任务中断，涉及写入的结果待核实；请勿假定已完成。", comment: "")
+    }
+
+    /// A cancelled adapter can finish its readback after the UI has released this turn.
+    /// Only replace the original unresolved item and its notice, even after a chat switch.
+    func reconcileInterruptedTool(_ request: ActionRequest, result: ExecutionResult, conversationID cid: String) {
+        guard let turn = request.taskID, let saved = store.message(request.requestID, conversationID: cid),
+              saved.presentation?.responseID == turn, saved.presentation?.toolStatus == .pendingVerification else { return }
+        var tool = Self.item(saved)
+        tool.applyToolResult(result, request: request)
+        savePresentation(tool, conversationID: cid)
+        if let index = items.firstIndex(where: { $0.id == tool.id }) { items[index] = tool }
+        let group = store.responseMessages(conversationID: cid, responseID: turn).map(Self.item)
+        guard var notice = group.last(where: { $0.kind == .notice }) else { return }
+        notice.text = Self.interruptionNotice(group)
+        savePresentation(notice, conversationID: cid)
+        if let index = items.firstIndex(where: { $0.id == notice.id }) { items[index] = notice }
+    }
+
     func finishTask(conversationID cid: String, now: Date = Date()) {
         let finishedState = state
         let completed = finishedState == .completed && taskID != nil && stoppedTaskID != taskID
@@ -1387,7 +1420,17 @@ final class AgentModel {
         pendingReply = nil
         streaming = ""
         if state == .pendingVerification {
-            appendTrimmed(ChatItem(id: UUID().uuidString, kind: .notice, text: NSLocalizedString("任务中断，涉及写入的结果待核实；请勿假定已完成。", comment: "")))
+            for index in items.indices where items[index].responseID == taskID {
+                let item = items[index]
+                if item.kind == .tool(nil) { items[index].kind = .tool(.pendingVerification) }
+                if items[index].kind == .tool(.pendingVerification),
+                   let record = ExecutionStore(app.store).record(requestID: item.id),
+                   record.taskID == taskID, let result = record.result, result.status != .pendingVerification {
+                    items[index].applyToolResult(result, request: pendingToolRequests[item.id])
+                }
+            }
+            let notice = Self.interruptionNotice(items.filter { $0.responseID == taskID })
+            appendTrimmed(ChatItem(id: UUID().uuidString, kind: .notice, text: notice))
         }
         if let started = taskStartedAt, let taskID,
            let index = items.indices.last(where: { items[$0].responseID == taskID && items[$0].kind == .assistant })
@@ -1399,7 +1442,7 @@ final class AgentModel {
         }
         for index in items.indices where items[index].responseID == taskID {
             if case .tool(nil) = items[index].kind {
-                items[index].kind = .tool(.pendingVerification)
+                items[index].kind = .tool(.cancelled)
                 items[index].text = items[index].text.replacingOccurrences(of: "…", with: "")
             }
         }

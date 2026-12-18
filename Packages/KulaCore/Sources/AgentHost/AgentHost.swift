@@ -1,5 +1,6 @@
 import Foundation
 import Contracts
+import ToolService
 
 /// Observable helper-process lifecycle.
 public enum RuntimeState: Sendable, Equatable {
@@ -29,6 +30,7 @@ public struct RuntimeLaunchConfig: Sendable {
 
 public struct AgentHostConfig: Sendable {
     public var idleTimeout: Duration = .seconds(60)
+    public var codexIdleTimeout: Duration = .seconds(600)
     public var handshakeTimeout: Duration = .seconds(15)
     public var shutdownGrace: Duration = .seconds(2)
     public var maxToolRounds = 50
@@ -56,12 +58,15 @@ public enum AgentHostError: LocalizedError, Equatable {
 }
 
 /// Manages an on-demand runtime: start only on explicit AI submission, coalesced starts,
-/// keep-alive while work or confirmations are pending, 60 s idle exit, and process-group teardown.
+/// keep-alive during work and confirmation, provider-specific idle exit and teardown.
 public actor AgentHost {
     public typealias Launcher = @Sendable () throws -> any RuntimeProcess
     public typealias ToolHandler = @Sendable (ActionRequest) async -> ExecutionResult
 
+    public typealias LateResultHandler = @Sendable (ActionRequest, ExecutionResult) async -> Void
     private let launcher: Launcher
+    private let tracksWriteStart: Bool
+    private var usesCodex = false
     private let toolHandler: ToolHandler
     private let configProvider: @Sendable () async throws -> RuntimeLaunchConfig?
     private let toolsProvider: @Sendable () async -> [ToolDefinition]
@@ -81,9 +86,11 @@ public actor AgentHost {
         var sessionID: String
         var continuation: AsyncStream<AgentEvent>.Continuation
         var toolRounds = 0
-        var pendingTools = 0
+        var effects: [String: ToolEffect] = [:]
+        var pending: [String: ToolExecutionProgress] = [:]
+        var hasUnverifiedWrite = false
+        var onLateResult: LateResultHandler?
         var state: AgentTaskState = .starting
-        var hadWrite = false
     }
     private var tasks: [String: TaskContext] = [:]
     private var sessionFiles: [String: String] = [:]
@@ -96,11 +103,12 @@ public actor AgentHost {
                 toolsProvider: @escaping @Sendable () async -> [ToolDefinition],
                 guidanceProvider: @escaping @Sendable () async -> [String] = { [] },
                 promptConfigProvider: @escaping @Sendable () async -> AgentPromptConfiguration = { .default },
-                toolHandler: @escaping ToolHandler) {
+                tracksWriteStart: Bool = false, toolHandler: @escaping ToolHandler) {
         self.config = config
         self.launcher = launcher
         self.configProvider = configProvider
         self.toolsProvider = toolsProvider
+        self.tracksWriteStart = tracksWriteStart
         self.toolHandler = toolHandler
         self.guidanceProvider = guidanceProvider
         self.promptConfigProvider = promptConfigProvider
@@ -115,7 +123,12 @@ public actor AgentHost {
 
     public func sessionFile(for sessionID: String) -> String? { sessionFiles[sessionID] }
 
+    public func invalidateCodexThreads() {
+        (process as? NativeRuntime)?.codex.forget()
+    }
+
     public func forgetSessions(_ ids: Set<String>) {
+        (process as? NativeRuntime)?.codex.forget(ids)
         for id in ids where !tasks.values.contains(where: { $0.sessionID == id }) {
             sessionFiles.removeValue(forKey: id)
         }
@@ -123,7 +136,7 @@ public actor AgentHost {
 
     // MARK: submit / cancel
 
-    public func submit(_ request: AgentRequest) -> AsyncStream<AgentEvent> {
+    public func submit(_ request: AgentRequest, onLateResult: LateResultHandler? = nil) -> AsyncStream<AgentEvent> {
         let (stream, cont) = AsyncStream<AgentEvent>.makeStream(bufferingPolicy: .bufferingNewest(512))
         if tasks.values.contains(where: { $0.sessionID == request.sessionID }) {
             cont.yield(.error(taskID: request.taskID, CoreLocalization.text("当前会话已有任务正在处理，请等待完成后再试")))
@@ -132,18 +145,14 @@ public actor AgentHost {
         }
         idleTask?.cancel()
         idleTask = nil
-        tasks[request.taskID] = TaskContext(sessionID: request.sessionID, continuation: cont)
+        tasks[request.taskID] = TaskContext(sessionID: request.sessionID, continuation: cont, onLateResult: onLateResult)
         cont.yield(.taskState(taskID: request.taskID, .starting))
         Task { await self.dispatch(request) }
         return stream
     }
 
     public func cancel(taskID: String) async {
-        guard tasks[taskID] != nil else { return }
-        try? process?.write(HostMessage.cancel(taskID: taskID).encoded())
-        for (key, value) in toolTasks where key.hasPrefix(taskID + ":") { value.cancel() }
-        let uncertain = tasks[taskID]?.hadWrite == true || (tasks[taskID]?.pendingTools ?? 0) > 0
-        finish(taskID, uncertain ? .pendingVerification : .cancelled)
+        finish(taskID, .cancelled, interrupt: true)
     }
 
     /// Updates reasoning effort on the live runtime immediately without restarting the helper.
@@ -164,7 +173,9 @@ public actor AgentHost {
         do {
             let p = try await ensureRunning()
             guard tasks[request.taskID] != nil else { return }
-            let resources = HostMessage.resources(tools: await toolsProvider(),
+            let definitions = await toolsProvider()
+            tasks[request.taskID]?.effects = Dictionary(definitions.map { ($0.name, $0.effect) }, uniquingKeysWith: { first, _ in first })
+            let resources = HostMessage.resources(tools: definitions,
                                                   capabilityGuidance: await guidanceProvider(),
                                                   promptConfig: await promptConfigProvider())
             guard tasks[request.taskID] != nil else { return }
@@ -202,6 +213,7 @@ public actor AgentHost {
             state = .notRunning
             throw AgentHostError.launchFailed(String(describing: error))
         }
+        usesCodex = cfg.localProvider == .codex
         launchCount += 1
         process = p
         readTask = Task { await self.readLoop(p) }
@@ -265,9 +277,7 @@ public actor AgentHost {
         case .taskState(let id, let st, let sessionFile):
             if let sessionFile, let sid = tasks[id]?.sessionID { sessionFiles[sid] = sessionFile }
             if st.isTerminal {
-                // A tool still in flight means the real outcome is unknown.
-                let unknown = (tasks[id]?.pendingTools ?? 0) > 0
-                finish(id, unknown ? .pendingVerification : st)
+                finish(id, st)
             } else {
                 tasks[id]?.state = st
                 emit(id, .taskState(taskID: id, st))
@@ -300,26 +310,33 @@ public actor AgentHost {
             emit(taskID, .error(taskID: taskID, String(format: CoreLocalization.text("已达到 %d 轮自动工具上限"), config.maxToolRounds)))
             return
         }
-        ctx.pendingTools += 1
+        // Custom handlers that cannot report the write boundary remain conservative.
+        let progress = ToolExecutionProgress(assumeWriting: !tracksWriteStart && ctx.effects[tool] != .read)
+        ctx.pending[callID] = progress
         tasks[taskID] = ctx
         let request = ActionRequest(requestID: callID, tool: tool, arguments: arguments, taskID: taskID,
                                     origin: .agent(sessionID: ctx.sessionID), intent: intent)
         emit(taskID, .toolCall(taskID: taskID, request))
         // Run off the actor so text deltas and other tasks keep flowing while confirmation is pending.
         let handler = toolHandler
+        let reconcile = ctx.onLateResult
         toolTasks[callID] = Task {
-            let result = await handler(request)
+            let result = await ToolExecutionProgress.$current.withValue(progress) { await handler(request) }
+            guard tasks[taskID]?.pending[callID] === progress else {
+                toolTasks[callID] = nil
+                if result.readback != nil || result.status == .failed || result.status == .rejected {
+                    await reconcile?(request, result)
+                }
+                return
+            }
             self.toolFinished(taskID: taskID, callID: callID, result: result, process: p)
         }
     }
 
     private func toolFinished(taskID: String, callID: String, result: ExecutionResult, process p: any RuntimeProcess) {
         toolTasks[callID] = nil
-        tasks[taskID]?.pendingTools -= 1
-        // Writes are the only results that carry a readback or an unverified outcome.
-        if result.readback != nil || result.status == .pendingVerification {
-            tasks[taskID]?.hadWrite = true
-        }
+        tasks[taskID]?.pending[callID] = nil
+        if result.status == .pendingVerification { tasks[taskID]?.hasUnverifiedWrite = true }
         if let c = result.confirmation, result.status == .awaitingConfirmation {
             emit(taskID, .confirmationRequired(taskID: taskID, c))
         }
@@ -329,9 +346,11 @@ public actor AgentHost {
             do {
                 frame = try HostMessage.toolResult(callID: callID, result).encoded()
             } catch {
-                let failure = ExecutionResult.failure(callID, .protocolError, error.localizedDescription,
-                    status: result.readback == nil && !((tasks[taskID]?.hadWrite) ?? false) ? .failed : .pendingVerification)
-                frame = try HostMessage.toolResult(callID: callID, failure).encoded()
+                let summary = result.status == .completed && result.readback != nil
+                    ? ExecutionResult(requestID: callID, status: .completed, readback: ["verified": true])
+                    : ExecutionResult.failure(callID, .protocolError, error.localizedDescription,
+                        status: result.status == .pendingVerification ? .pendingVerification : .failed)
+                frame = try HostMessage.toolResult(callID: callID, summary).encoded()
             }
             try p.write(frame)
         } catch {
@@ -347,9 +366,25 @@ public actor AgentHost {
         tasks.values.forEach { $0.continuation.yield(e) }
     }
 
-    private func finish(_ taskID: String, _ final: AgentTaskState) {
+    private func finish(_ taskID: String, _ final: AgentTaskState, interrupt: Bool = false) {
         guard let ctx = tasks.removeValue(forKey: taskID) else { return }
-        ctx.continuation.yield(.taskState(taskID: taskID, final))
+        let outcomes = ctx.pending.map { callID, progress in
+            let result = progress.stop(requestID: callID)
+            toolTasks[callID]?.cancel()
+            ctx.continuation.yield(.toolResult(taskID: taskID, result))
+            return result
+        }
+        if interrupt {
+            let cancel = HostMessage.cancel(taskID: taskID, outcomes: outcomes)
+            if let frame = try? cancel.encoded() { try? process?.write(frame) }
+            else {
+                let statuses = outcomes.map { ExecutionResult(requestID: $0.requestID, status: $0.status) }
+                try? process?.write(HostMessage.cancel(taskID: taskID, outcomes: statuses).encoded())
+            }
+        }
+        let uncertain = outcomes.contains { $0.status == .pendingVerification }
+            || (ctx.hasUnverifiedWrite && (final == .cancelled || final == .failed))
+        ctx.continuation.yield(.taskState(taskID: taskID, uncertain ? .pendingVerification : final))
         ctx.continuation.finish()
         if tasks.isEmpty, process != nil, state != .stopping {
             state = .ready
@@ -359,7 +394,7 @@ public actor AgentHost {
 
     private func scheduleIdleExit() {
         idleTask?.cancel()
-        let delay = config.idleTimeout
+        let delay = usesCodex ? config.codexIdleTimeout : config.idleTimeout
         idleTask = Task {
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
@@ -425,10 +460,7 @@ public actor AgentHost {
         guard !wasStopping else { return }
         for (id, ctx) in tasks {
             ctx.continuation.yield(.runtimeExited(code: code))
-            // Never replay writes: anything with a tool in flight must be verified by the user.
-            ctx.continuation.yield(.taskState(taskID: id, ctx.pendingTools > 0 || ctx.hadWrite ? .pendingVerification : .failed))
-            ctx.continuation.finish()
+            finish(id, .failed)
         }
-        tasks.removeAll()
     }
 }

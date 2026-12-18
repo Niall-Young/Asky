@@ -1,5 +1,6 @@
 import Foundation
 import Contracts
+import LocalStore
 
 /// Runtime file access belongs to ToolService, including migration of the former Pi journal.
 /// The model key and expanded image data are never written to the session file.
@@ -51,7 +52,31 @@ public actor AgentSessionStorage {
     private var sessionWriteSkips = 0
     private var encodedMessages = 0
 
-    public init(root: URL) { self.root = root }
+    private let executions: ExecutionStore?
+
+    public init(root: URL, executions: ExecutionStore? = nil) {
+        self.root = root
+        self.executions = executions
+    }
+
+    /// A readback may finish after the interrupted turn was flushed. Only trust
+    /// the execution ledger for this conversation and its original call.
+    private func reconcile(_ messages: [JSONValue], sessionID: String) -> [JSONValue] {
+        guard let executions else { return messages }
+        return messages.map { message in
+            guard message["role"] == "tool", let content = message["content"]?.stringValue,
+                  content.contains("pendingVerification"),
+                  let value = try? JSONDecoder().decode(JSONValue.self, from: Data(content.utf8)),
+                  value["status"] == "pendingVerification", let id = value["requestID"]?.stringValue,
+                  let record = executions.record(requestID: id), record.origin == "agent:\(sessionID)",
+                  let result = record.result, result.requestID == id,
+                  result.status == .completed && result.readback != nil || result.status == .failed || result.status == .rejected,
+                  let data = try? JSONEncoder().encode(result), data.count < 1 << 20,
+                  var pair = message.objectValue else { return message }
+            pair["content"] = .string(String(decoding: data, as: UTF8.self))
+            return .object(pair)
+        }
+    }
 
     public func statistics() -> IOStatistics {
         IOStatistics(imageReads: imageReads, imageEncodes: imageEncodes, imageCacheHits: imageCacheHits,
@@ -92,7 +117,7 @@ public actor AgentSessionStorage {
         return data
     }
 
-    public func load(sessionID: String, legacyPath: String?) throws -> [JSONValue] {
+    public func load(sessionID: String, legacyPath: String?, readTools: Set<String> = []) throws -> [JSONValue] {
         // The file may have been written by another process; never reuse stale fragments for it.
         sessions[sessionID] = nil
         let native = try file(sessionID)
@@ -100,7 +125,7 @@ public actor AgentSessionStorage {
             let value = try JSONDecoder().decode(JSONValue.self, from: read(native, limit: maxSessionBytes))
             guard value["version"] == 1, value["sessionID"]?.stringValue == sessionID,
                   let messages = value["messages"]?.arrayValue else { throw ToolError(.invalidArguments, CoreLocalization.text("会话记录无效")) }
-            return Self.repair(messages)
+            return reconcile(Self.repair(messages, readTools: readTools), sessionID: sessionID)
         }
         guard let legacyPath else { return [] }
         let legacy = URL(filePath: legacyPath).resolvingSymlinksInPath().standardizedFileURL
@@ -144,16 +169,21 @@ public actor AgentSessionStorage {
                 messages.append(.object(result))
             }
         }
-        let restored = Self.repair(messages)
+        let restored = Self.repair(messages, readTools: readTools)
         _ = try save(sessionID: sessionID, messages: restored)
         return restored
     }
 
     /// Missing results after interruption become unknown outcomes. They are never replayed.
-    public static func repair(_ messages: [JSONValue]) -> [JSONValue] {
+    public static func repair(_ messages: [JSONValue], readTools: Set<String> = [], skipped: Bool = false) -> [JSONValue] {
+        var reads = Set<String>()
         var result: [JSONValue] = [], pending: [String] = []
         func closePending() {
             for id in pending {
+                if skipped || reads.contains(id) {
+                    result.append(["role": "tool", "tool_call_id": .string(id), "content": "{\"status\":\"cancelled\"}"])
+                    continue
+                }
                 result.append(["role": "tool", "tool_call_id": .string(id), "content": "{\"status\":\"pendingVerification\",\"message\":\"上次调用中断，结果未知，不得重放写入。\"}"])
             }
             pending.removeAll()
@@ -164,7 +194,12 @@ public actor AgentSessionStorage {
                 pending.removeAll { $0 == id }; result.append(message)
             } else {
                 closePending(); result.append(message)
-                pending = (message["tool_calls"]?.arrayValue ?? []).compactMap { $0["id"]?.stringValue }
+                let calls = message["tool_calls"]?.arrayValue ?? []
+                reads = Set(calls.compactMap { call in
+                    guard let name = call["function"]?["name"]?.stringValue, readTools.contains(name) else { return nil }
+                    return call["id"]?.stringValue
+                })
+                pending = calls.compactMap { $0["id"]?.stringValue }
             }
         }
         closePending()

@@ -51,7 +51,9 @@ for relative in ["swift-cmark/src/include", "swift-cmark/extensions/include"]:
     command += ["-I", str(derived_data / "SourcePackages/checkouts" / relative)]
 command += [str(path) for path in sources]
 test_source = "AgentReplyRegression.swift"
-if "--avatar" in sys.argv:
+if "--calendar-stream" in sys.argv:
+    test_source = "CalendarStreamRegression.swift"
+elif "--avatar" in sys.argv:
     test_source = "AgentAvatarRegression.swift"
 elif "--image-gallery" in sys.argv:
     test_source = "ChatImageGalleryRegression.swift"
@@ -82,7 +84,7 @@ executable = bundle / "MacOS/AgentReplyRegression"
 executable.unlink(missing_ok=True)
 shutil.copy2(binary, executable)
 shutil.copy2(products / "Asky.app/Contents/Resources/Assets.car", bundle / "Resources/Assets.car")
-if test_source == "AgentAvatarRegression.swift":
+if test_source in ("AgentAvatarRegression.swift", "CalendarStreamRegression.swift"):
     for localization in (products / "Asky.app/Contents/Resources").glob("*.lproj"):
         shutil.copytree(localization, bundle / "Resources" / localization.name, dirs_exist_ok=True)
 with (bundle / "Info.plist").open("wb") as output:

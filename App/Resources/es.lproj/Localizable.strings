@@ -15,6 +15,7 @@
 "个人记忆" = "Memoria personal";
 "书签" = "Marcadores";
 "仅允许写入，需要完全访问" = "Solo escritura. Se requiere acceso completo.";
+"部分日程未能确认，请先查看日历，避免重复添加" = "No se pudieron verificar algunos eventos. Revisa el calendario para evitar duplicados.";
 "任务中断，涉及写入的结果待核实；请勿假定已完成。" = "La tarea se interrumpió. Los resultados con cambios deben verificarse; no asumas que se completaron.";
 "供应商" = "Proveedor";
 "保存" = "Guardar";

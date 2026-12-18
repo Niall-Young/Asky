@@ -1659,7 +1659,8 @@ server.serve_forever()
         let task = Task { await collect(agent, AgentRequest(sessionID: "s", taskID: "t", text: "写入后查询")) }
         for await _ in started { break }
         await agent.cancel(taskID: "t")
-        _ = await task.value
+        let events = await task.value
+        #expect(finalState(events) == .cancelled)
         await agent.shutdown()
 
         let reopened = await probe.snapshot
@@ -1697,7 +1698,8 @@ server.serve_forever()
         let task = Task { await collect(agent, AgentRequest(sessionID: "s", taskID: "t", text: "查询两次")) }
         for await _ in started { break }
         await agent.cancel(taskID: "t")
-        _ = await task.value
+        let events = await task.value
+        #expect(finalState(events) == .cancelled)
         await agent.shutdown()
         // Reads carry no side effect, so they are still not written one by one.
         #expect(await probe.writes == 2, "User turn and the tool-call message only")
@@ -1728,12 +1730,13 @@ server.serve_forever()
         let task = Task { await collect(agent, AgentRequest(sessionID: "s", taskID: "t", text: "查询后写入")) }
         for await _ in started { break }
         await agent.cancel(taskID: "t")
-        _ = await task.value
+        let events = await task.value
+        #expect(finalState(events) == .cancelled)
         await agent.shutdown()
-        // The round-end write never happened, so the exit flush must close both pairs without replay.
+        // The interrupted read and the unstarted write are both cancelled without replay.
         let saved = try await storage.load(sessionID: "s", legacyPath: nil)
         #expect(saved.filter { $0["role"] == "tool" }.compactMap { $0["tool_call_id"]?.stringValue } == ["first", "second"])
-        #expect(saved.last?["content"]?.stringValue?.contains("pendingVerification") == true)
+        #expect(saved.suffix(2).allSatisfy { $0["content"]?.stringValue?.contains("cancelled") == true })
     }
 }
 

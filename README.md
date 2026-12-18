@@ -129,6 +129,10 @@ brew install --cask niall-young/asky/asky
 
 本机 AI 沿用命令行工具的账号和计费方式，请先在对应工具中完成登录或配置。Codex 与 Claude Code 可调用 Asky 工具，Cursor 与 OpenCode 目前仅接入文本。模型请求可能发往远程服务，详见[隐私说明](PRIVACY.md)。
 
+用 Codex 聊天时，Asky 会在同一轮对话中连续处理多次工具调用。后台进程空闲 10 分钟后退出。继续纯文本对话时，如果历史、模型设置和工具权限都没变，Asky 可以沿用原来的线程。
+
+批量创建或修改日程时，每核实一条，聊天中就会出现一张卡片。停止后，已核实的卡片会保留。如果提示有日程未能确认，请先查看日历，避免重复添加。
+
 在「设置 › 高级 › 备份」中，可从 12 类内容中勾选需要的项目，导出为一个 JSON 文件。导入时可以预览内容，再选择合并或覆盖哪些项目。旧版完整备份也支持按项恢复。剪贴板历史、计算与换算历史、对话与记忆、已安装的插件、本机 AI 连接、授权和钥匙串密钥留在本机。
 
 ### 常用快捷键
@@ -364,6 +368,10 @@ In the chat composer, click the provider or agent icon to adjust reasoning effor
 Icons identify the provider or agent next to each short model name. You can also search by provider name or full model ID.
 
 Sign in to or configure the command-line tool first. Local AI uses that tool’s account and billing settings. Codex and Claude Code can call Asky tools. Cursor and OpenCode currently support text only. Requests may reach remote services. See the [privacy policy](PRIVACY.md).
+
+When you chat with Codex, Asky handles multiple tool calls in the same turn. The background process exits after 10 minutes of inactivity. Text-only conversations can reuse a thread when the history, model settings and tool permissions are unchanged.
+
+When you create or update several calendar events, each verified event appears as a card in the chat. Stopping keeps those cards in place. If Asky could not verify some events, check Calendar before adding them again.
 
 In **Settings › Advanced › Backup**, choose from 12 categories to export a single JSON file. Preview a backup and select which categories to merge or replace, even when restoring an older full backup. Clipboard history, calculation and conversion history, chats and memories, installed plugins, Local AI connections, permissions, and Keychain secrets stay on the Mac.
 

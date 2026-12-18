@@ -15,6 +15,7 @@
 "个人记忆" = "Personal memory";
 "书签" = "Bookmarks";
 "仅允许写入，需要完全访问" = "Write only. Full access is required.";
+"部分日程未能确认，请先查看日历，避免重复添加" = "Some events could not be verified. Check Calendar before adding them again.";
 "任务中断，涉及写入的结果待核实；请勿假定已完成。" = "The task was interrupted. Results involving writes need verification; don't assume they completed.";
 "供应商" = "Provider";
 "保存" = "Save";

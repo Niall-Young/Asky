@@ -149,7 +149,7 @@ enum ChatTranscriptBubbleLayout {
                         canConnectBelow: item.agentReaction == nil,
                         isUser: true
                     )
-                case .assistant, .toolNarration:
+                case .assistant, .toolNarration, .notice, .error:
                     let hasBottomReaction = item.userReaction != nil || item.reaction(forCard: "link") != nil
                     entry = Entry(
                         groupIndex: groupIndex,
@@ -175,15 +175,6 @@ enum ChatTranscriptBubbleLayout {
                         side: hasCard ? .leading : nil,
                         canConnectAbove: hasCard,
                         canConnectBelow: hasCard && !hasBottomReaction,
-                        isUser: false
-                    )
-                case .notice, .error:
-                    entry = Entry(
-                        groupIndex: groupIndex,
-                        itemIndex: itemIndex,
-                        side: nil,
-                        canConnectAbove: false,
-                        canConnectBelow: false,
                         isUser: false
                     )
                 }
