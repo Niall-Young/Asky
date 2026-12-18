@@ -6,6 +6,18 @@ enum HotKeyRegression {
     static func main() throws {
         _ = NSApplication.shared
         let modifiers = UInt32(controlKey | optionKey | cmdKey | shiftKey)
+        for (code, mask) in [(UInt32(kVK_F16), modifiers), (DoubleTapModifier.sentinelKeyCode, UInt32(optionKey))] {
+            weak var dropped: HotKey?
+            do {
+                let owner = try HotKey(keyCode: code, modifiers: mask) {}
+                dropped = owner
+                precondition(dropped === owner)
+            }
+            precondition(dropped == nil, "registration retained its owner")
+            let reused = try HotKey(keyCode: code, modifiers: mask) {}
+            reused.unregister()
+            reused.unregister()
+        }
         let first = try HotKey(keyCode: UInt32(kVK_F16), modifiers: modifiers) {}
         let second = try HotKey(keyCode: UInt32(kVK_F17), modifiers: modifiers) {}
         first.unregister()

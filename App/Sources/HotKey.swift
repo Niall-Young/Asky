@@ -219,29 +219,39 @@ struct ModifierDoubleTapDetector: Sendable {
 final class HotKey {
     enum Failure: Error, Equatable { case alreadyInUse, failed(OSStatus) }
 
+    private final class WeakBox {
+        weak var value: HotKey?
+        init(_ value: HotKey) { self.value = value }
+    }
+
+    let keyCode: UInt32
+    let modifiers: UInt32
+    private var registrationID: UInt32?
     private var ref: EventHotKeyRef?
     private var doubleTapModifier: DoubleTapModifier?
     private static var handler: EventHandlerRef?
     private let action: () -> Void
-    private static var instances: [UInt32: HotKey] = [:]
+    private static var instances: [UInt32: WeakBox] = [:]
     private static var nextID: UInt32 = 1
 
-    private static var doubleTapInstances: [DoubleTapModifier: HotKey] = [:]
+    private static var doubleTapInstances: [DoubleTapModifier: WeakBox] = [:]
     private static var doubleTapDetector = ModifierDoubleTapDetector()
     private static var globalDoubleTapMonitor: Any?
     private static var localDoubleTapMonitor: Any?
 
     init(keyCode: UInt32 = UInt32(kVK_Space), modifiers: UInt32 = UInt32(optionKey), action: @escaping () -> Void) throws {
+        self.keyCode = keyCode
+        self.modifiers = modifiers
         self.action = action
         if keyCode == DoubleTapModifier.sentinelKeyCode {
             guard let modifier = DoubleTapModifier(carbonModifier: modifiers) else {
                 throw Failure.failed(OSStatus(paramErr))
             }
-            guard Self.doubleTapInstances[modifier] == nil else {
+            guard Self.doubleTapInstances[modifier]?.value == nil else {
                 throw Failure.alreadyInUse
             }
             self.doubleTapModifier = modifier
-            Self.doubleTapInstances[modifier] = self
+            Self.doubleTapInstances[modifier] = WeakBox(self)
             Self.installDoubleTapMonitorsIfNeeded()
             return
         }
@@ -257,7 +267,7 @@ final class HotKey {
                 let id = hk.id
                 MainActor.assumeIsolated {
                     HotKey.doubleTapDetector.cancel()
-                    HotKey.instances[id]?.action()
+                    HotKey.instances[id]?.value?.action()
                 }
                 return noErr
             }, 1, &spec, nil, &Self.handler)
@@ -272,12 +282,15 @@ final class HotKey {
             }
             throw reg == OSStatus(eventHotKeyExistsErr) ? Failure.alreadyInUse : Failure.failed(reg)
         }
-        Self.instances[id] = self
+        registrationID = id
+        Self.instances[id] = WeakBox(self)
     }
+
+    isolated deinit { unregister() }
 
     func unregister() {
         if let modifier = doubleTapModifier {
-            if Self.doubleTapInstances[modifier] === self {
+            if let box = Self.doubleTapInstances[modifier], box.value == nil || box.value === self {
                 Self.doubleTapInstances.removeValue(forKey: modifier)
             }
             doubleTapModifier = nil
@@ -286,9 +299,11 @@ final class HotKey {
             }
             return
         }
+        guard let registrationID else { return }
+        self.registrationID = nil
         if let ref { UnregisterEventHotKey(ref) }
         ref = nil
-        Self.instances = Self.instances.filter { $0.value !== self }
+        Self.instances.removeValue(forKey: registrationID)
         if Self.instances.isEmpty, let handler = Self.handler {
             RemoveEventHandler(handler)
             Self.handler = nil
@@ -371,7 +386,7 @@ final class HotKey {
             timestamp: timestamp,
             lastInterveningEventTime: lastInterveningEventTime
         ) {
-            doubleTapInstances[triggered]?.action()
+            doubleTapInstances[triggered]?.value?.action()
         }
     }
 }

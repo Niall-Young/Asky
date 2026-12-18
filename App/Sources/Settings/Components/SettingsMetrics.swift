@@ -57,6 +57,7 @@ struct SettingsCommandRow<Label: View, Controls: View>: View {
     let title: String
     var actions: [SettingsMoreMenuItem] = []
     var editing = false
+    var error: String? = nil
     @ViewBuilder var label: Label
     @ViewBuilder var controls: Controls
     @State private var hovered = false
@@ -70,14 +71,22 @@ struct SettingsCommandRow<Label: View, Controls: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                label
+                HStack(spacing: 8) {
+                    label
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !shortcutsPage { rowActions }
+                controls
+                if shortcutsPage { rowActions.settingsTrailingIcon() }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if !shortcutsPage { rowActions }
-            controls
-            if shortcutsPage { rowActions.settingsTrailingIcon() }
+            if let error {
+                Text(error)
+                    .font(.system(size: SettingsMetrics.errorTextSize))
+                    .foregroundStyle(ThemeColor.kTextNegative)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .environment(\.settingsInputStyle, .solid)
         .contentShape(Rectangle())
@@ -284,25 +293,20 @@ struct SettingsKeywordField<FocusID: Hashable>: View {
     private var focused: Bool { focus.wrappedValue == focusValue }
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 4) {
-            field
-            if let error, onErrorChange == nil {
-                Text(error)
-                    .font(.system(size: SettingsMetrics.errorTextSize))
-                    .foregroundStyle(ThemeColor.kTextNegative)
-                    .fixedSize(horizontal: false, vertical: true)
+        field
+            .onChange(of: error) { _, value in
+                if let onErrorChange { onErrorChange(value) }
+                else if let value { settingsToast?.showError(value) }
             }
-        }
-        .onChange(of: error) { _, value in onErrorChange?(value) }
-        .onChange(of: resetRequest) { _, _ in performReset() }
-        .onAppear { draft = initialValue }
-        .onChange(of: initialValue) { _, newValue in
-            if !focused { draft = newValue }
-        }
-        .onChange(of: focused) { _, isFocused in
-            if !isFocused { commit() }
-        }
-        .onChange(of: draft) { _, _ in error = nil }
+            .onChange(of: resetRequest) { _, _ in performReset() }
+            .onChange(of: initialValue, initial: true) { _, value in
+                draft = value
+                error = nil
+            }
+            .onChange(of: focused) { _, isFocused in
+                if !isFocused { commit() }
+            }
+            .onChange(of: draft) { _, _ in error = nil }
     }
 
     @ViewBuilder
@@ -325,6 +329,7 @@ struct SettingsKeywordField<FocusID: Hashable>: View {
     }
 
     private func commit() {
+        guard draft != initialValue else { return }
         switch onCommit(draft) {
         case .success(let normalized):
             draft = normalized

@@ -159,7 +159,7 @@ struct WindowManagementSettingsView: View {
     }
 
     private func applyPreset(_ preset: WindowShortcutPreset) async {
-        let plan = ShortcutCoordinator.windowPresetPlan(preset, in: app.preferences)
+        let plan = app.shortcutCoordinator.windowPresetPlan(preset)
 
         if !plan.overwritten.isEmpty {
             let alert = AppDialog.make()
@@ -281,6 +281,7 @@ struct WindowTilingCommandsSubpage: View {
             }
             .lazyCommandSections(router: app.settingsRouter)
         }
+        .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
     }
 }
 
@@ -303,11 +304,12 @@ struct WindowCommandSettingsRow: View {
                     .accessibilityHidden(true)
                 Text(title).lineLimit(1).help(title)
             } controls: {
-                WindowCommandAliasField(
-                    app: app,
-                    commandID: command.id,
-                    focus: aliasFocus
-                )
+                SettingsKeywordField(
+                    placeholder: L10n.text("别名"), accessibilityLabel: L10n.text("别名"),
+                    identifier: "window-command-alias-" + command.id.rawValue,
+                    initialValue: app.preferences.windowCommandAlias(command.id),
+                    width: SettingsMetrics.keywordInputWidth, focus: aliasFocus, focusValue: command.id
+                ) { app.commandCoordinator.saveAlias($0, for: .windowCommand(command.id.rawValue)) }
                 .disabled(!featureEnabled || !showsInLauncher || !isVisible)
                 .opacity((featureEnabled && showsInLauncher && isVisible) ? 1 : 0.45)
 
@@ -345,39 +347,6 @@ struct WindowCommandSettingsRow: View {
     }
 }
 
-private struct WindowCommandAliasField: View {
-    @Bindable var app: AppModel
-    let commandID: WindowTilingCommandID
-    var focus: FocusState<WindowTilingCommandID?>.Binding
-    @State private var draft = ""
-    @Environment(\.colorScheme) private var scheme
-
-    private var focused: Bool { focus.wrappedValue == commandID }
-
-    var body: some View {
-        TextField(NSLocalizedString("别名", comment: ""), text: $draft)
-            .labelsHidden()
-            .accessibilityLabel(NSLocalizedString("别名", comment: ""))
-            .textFieldStyle(.plain)
-            .font(.system(size: 13.5, design: .monospaced))
-            .focused(focus, equals: commandID)
-            .settingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: 8)
-            .frame(width: SettingsMetrics.keywordInputWidth)
-            .onSubmit(commit)
-            .onAppear { draft = app.preferences.windowCommandAlias(commandID) }
-            .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
-    }
-
-    private func commit() {
-        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            app.preferences.windowCommandAliases.removeValue(forKey: commandID.rawValue)
-        } else {
-            app.preferences.windowCommandAliases[commandID.rawValue] = trimmed
-        }
-        draft = trimmed
-    }
-}
 
 struct WindowManagementExtensionDescriptor: SettingsExtensionDescriptor {
     let id = SettingsExtensionID.windows

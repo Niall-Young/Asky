@@ -233,9 +233,11 @@ struct CommandShortcut {
         )
     }
 
+    var error: String? { status.isEmpty || status == L10n.text("已注册") ? nil : status }
+
     @ViewBuilder var errorMessage: some View {
-        if !status.isEmpty, status != L10n.text("已注册") {
-            Text(status)
+        if let error {
+            Text(error)
                 .font(.system(size: SettingsMetrics.errorTextSize))
                 .foregroundStyle(ThemeColor.kTextSubtlest)
         }

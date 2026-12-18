@@ -24,22 +24,22 @@ struct LauncherCatalogItem: Identifiable {
     var id: String { kind.rawValue + "-" + key + duplicateSuffix }
     var aliasID: UUID { alias?.id ?? bindingID }
 
-    init(kind: AliasKind, target: String, title: String? = nil) {
+    init(kind: AliasKind, target: String, title: String? = nil, resolvedPath: String? = nil) {
         self.kind = kind
         self.target = target
         self.title = title ?? AliasDraft.displayName(kind: kind.rawValue, target: target)
-        key = kind == .app ? SettingsPreferences.normalizedApplicationPath(target) : target
+        key = kind == .app ? (resolvedPath ?? SettingsPreferences.normalizedApplicationPath(target)) : target
     }
 
     static func rows(_ installed: [Self], kind: AliasKind, preferences: SettingsPreferences,
-                     query: String) -> [Self] {
+                     query: String, resolvedPaths: [String: String]? = nil) -> [Self] {
         // Retain saved targets outside standard installation folders and during refresh failures.
         var targets: [String: Self] = [:]
         for item in installed where targets[item.key] == nil { targets[item.key] = item }
         var saved: [String: [LauncherAlias]] = [:]
         func key(for target: String) -> String {
             if targets[target] != nil { return target }
-            let item = Self(kind: kind, target: target)
+            let item = Self(kind: kind, target: target, resolvedPath: resolvedPaths.map { $0[target] ?? target })
             if targets[item.key] == nil { targets[item.key] = item }
             return item.key
         }
@@ -114,6 +114,7 @@ struct CommandsAndAliasesSettingsView: View {
     // The outgoing page must not rebuild its catalog for the next sidebar selection.
     let selectedTab: CommandsAndAliasesTab
     var loadShortcutNames: () async throws -> [String] = { try await ToolService.refreshLauncherShortcuts() }
+    @State private var resolvedPaths: [String: String] = [:]
     @State private var applications: [LauncherCatalogItem] = []
     @State private var shortcuts: [LauncherCatalogItem] = []
     @State private var shortcutRefresh = 0
@@ -181,6 +182,13 @@ struct CommandsAndAliasesSettingsView: View {
     private var showsApplications: Bool { isSearching || selectedTab == .app }
     private var showsShortcuts: Bool { isSearching || selectedTab == .shortcut }
 
+    private var savedApplicationPaths: Set<String> {
+        guard showsApplications else { return [] }
+        let preferences = app.preferences
+        return preferences.hiddenApplicationPaths.union(preferences.applicationHotKeys.keys)
+            .union(preferences.aliases.compactMap { $0.kind == "app" ? $0.target : nil })
+    }
+
     private func reloadApplications() async {
         guard showsApplications else { return }
         let provider = app.launcherApps
@@ -224,7 +232,7 @@ struct CommandsAndAliasesSettingsView: View {
 
     var body: some View {
         @Bindable var router = app.settingsRouter
-        let apps = showsApplications ? LauncherCatalogItem.rows(applications, kind: .app, preferences: app.preferences, query: query) : []
+        let apps = showsApplications ? LauncherCatalogItem.rows(applications, kind: .app, preferences: app.preferences, query: query, resolvedPaths: resolvedPaths) : []
         let actions = showsShortcuts ? LauncherCatalogItem.rows(shortcuts, kind: .shortcut, preferences: app.preferences, query: query) : []
         SettingsPageScaffold {
             SettingsPageHeader(title: selectedTab.title)
@@ -273,6 +281,13 @@ struct CommandsAndAliasesSettingsView: View {
                     if showsShortcuts { catalogSection(actions, kind: .shortcut) }
                 }
                 .lazyCommandSections(router: router, lazyRows: true)
+                .task(id: savedApplicationPaths) {
+                    let paths = savedApplicationPaths
+                    let resolved = await Task.detached(priority: .userInitiated) {
+                        Dictionary(uniqueKeysWithValues: paths.map { ($0, SettingsPreferences.normalizedApplicationPath($0)) })
+                    }.value
+                    if !Task.isCancelled { resolvedPaths = resolved }
+                }
                 .task(id: showsApplications ? app.applicationIndexRevision : nil) { await reloadApplications() }
                 .task(id: showsShortcuts ? shortcutRefresh : nil) { await reloadShortcuts() }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -401,7 +416,7 @@ struct CommandsAndAliasesSettingsView: View {
                 }
                 ForEach(items) { item in
                     let shortcut = CommandShortcut(app: app, panel: .quicklink(item.id))
-                    SettingsCommandRow(title: item.name, actions: quicklinkActions(item, shortcut: shortcut)) {
+                    SettingsCommandRow(title: item.name, actions: quicklinkActions(item, shortcut: shortcut), error: shortcut.error) {
                         VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
                             Text(item.name)
                                 .font(.system(size: SettingsMetrics.rowTitleSize))
@@ -442,7 +457,6 @@ struct CommandsAndAliasesSettingsView: View {
                     .onTapGesture(count: 2) { quicklinkEditor = QuicklinkDraft(item) }
                     .commandLinkMenu(app, url: item.canOpenFromCommandLink ? AskyCommandLink(.quicklink, item.id.uuidString).url : nil)
                     .settingsHighlightTarget("quicklink-\(item.id.uuidString)", router: app.settingsRouter)
-                    shortcut.errorMessage
                 }
                 if !isSearching {
                     HStack {
@@ -523,16 +537,8 @@ struct CommandsAndAliasesSettingsView: View {
             },
             onRecordingChange: { app.onHotKeyRecordingChange?($0) }
         ) { code, modifiers, label in
-            if let message = app.shortcutCoordinator.conflictMessage(
-                for: .applicationHotKey(path),
-                code: code,
-                modifiers: modifiers
-            ) {
-                return .rejected(message)
-            }
-            guard app.onHotKeyProbe?(code, modifiers) != false else {
-                return .rejected(loc("组合键已被占用，请换一个"))
-            }
+            let result = app.shortcutCoordinator.validateHotKey(.applicationHotKey(path), code: code, modifiers: modifiers)
+            guard result == .accepted else { return result }
             app.preferences.setApplicationHotKey(
                 LauncherActionShortcut(code: code, modifiers: modifiers, label: label),
                 forPath: path
@@ -637,17 +643,10 @@ private struct AppHotKeyEditor: View {
                                     onClear: { draft.shortcut = nil },
                                     onRecordingChange: { app.onHotKeyRecordingChange?($0) }
                                 ) { code, modifiers, label in
-                                    let bindingTarget = draft.originalTarget ?? draft.target
-                                    if let message = app.shortcutCoordinator.conflictMessage(
-                                        for: .applicationHotKey(bindingTarget),
-                                        code: code,
-                                        modifiers: modifiers
-                                    ) {
-                                        return .rejected(message)
-                                    }
-                                    guard app.onHotKeyProbe?(code, modifiers) != false else {
-                                        return .rejected(loc("组合键已被占用，请换一个"))
-                                    }
+                                    let result = app.shortcutCoordinator.validateHotKey(
+                                        .applicationHotKey(draft.target), code: code, modifiers: modifiers, movingFrom: draft.originalTarget
+                                    )
+                                    guard result == .accepted else { return result }
                                     draft.shortcut = LauncherActionShortcut(code: code, modifiers: modifiers, label: label)
                                     return .accepted
                                 }
@@ -674,10 +673,18 @@ private struct AppHotKeyEditor: View {
 
     private func save() {
         guard canSave, let shortcut = draft.shortcut else { return }
-        if let original = draft.originalTarget, original != draft.target {
-            app.preferences.setApplicationHotKey(nil, forPath: original)
+        if case .rejected(let message) = app.shortcutCoordinator.validateHotKey(
+            .applicationHotKey(draft.target), code: shortcut.code, modifiers: shortcut.modifiers, movingFrom: draft.originalTarget
+        ) {
+            app.settingsToast.showError(message)
+            return
         }
-        app.preferences.setApplicationHotKey(shortcut, forPath: draft.target)
+        var updated = app.preferences
+        if let original = draft.originalTarget, original != draft.target {
+            updated.setApplicationHotKey(nil, forPath: original)
+        }
+        updated.setApplicationHotKey(shortcut, forPath: draft.target)
+        app.preferences = updated
         close()
     }
 }

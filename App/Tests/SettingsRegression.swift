@@ -3284,6 +3284,96 @@ enum SettingsRegression {
         print("Settings multi-level subpage stack transitions regression passed")
     }
 
+    private static func assertBindingAvailability(_ model: AppModel) async throws {
+        let saved = model.preferences
+        defer { model.preferences = saved }
+        let coordinator = model.shortcutCoordinator
+        let key = LauncherActionShortcut(code: 106, modifiers: 6912, label: "⌃⌥⇧⌘ F16")
+        let page = SettingsTab.shortcuts.rawValue
+        let pane = SystemSettingID.trackpad.rawValue
+        let path = "/Applications/Hidden.app"
+        var p = SettingsPreferences()
+        p.pluginHotKeys["missing/main"] = key
+        p.snippetHotKeys["missing"] = key
+        p.quickActions.actions[0].shortcut = key
+        p.quickActions.actions[0].enabled = false
+        p.hiddenApplicationPaths.insert(path)
+        p.applicationHotKeys[path] = key
+        p.systemSettingHotKeys[pane] = key
+        p.disabledSystemSettings.insert(pane)
+        p.settingsPageHotKeys[page] = key
+        p.disabledSettingsPageCommands.insert(page)
+        p.settingsPageHotKeys[SettingsTab.windows.rawValue] = key
+        model.preferences = p
+        func bindings() -> [ShortcutBindingID: LauncherActionShortcut] {
+            HotKeyManager.bindings(in: coordinator.activePreferences)
+        }
+        precondition(!bindings().values.contains(key))
+        precondition(coordinator.conflictMessage(for: .menuSearch, code: key.code, modifiers: key.modifiers) == nil)
+        precondition(coordinator.applyLocal(.previewZoomIn, code: key.code, modifiers: key.modifiers, label: key.label) == .accepted)
+        p.localShortcuts = model.preferences.localShortcuts
+        precondition(model.preferences == p, "Editing a local binding must preserve inactive shortcuts")
+        precondition(coordinator.resetLocal(.previewZoomIn) == .accepted)
+        model.preferences.disabledSettingsPageCommands.remove(page)
+        precondition(bindings()[.settingsPage(page)] == key)
+        let conflict = String(format: L10n.text("与「%@」冲突"), SettingsTab.shortcuts.title)
+        precondition(coordinator.applyPluginHotKey("missing/new", code: key.code, modifiers: key.modifiers,
+                                                   label: key.label) == .rejected(conflict))
+        precondition(model.preferences.pluginHotKeys["missing/new"] == nil)
+        model.preferences.disabledSettingsPageCommands.insert(page)
+        model.preferences.disabledSystemSettings.remove(pane)
+        precondition(bindings()[.systemSetting(.trackpad)] == key)
+        model.preferences.systemSettingsEnabled = false
+        precondition(!bindings().values.contains(key))
+        let spec = WindowShortcutPreset.rectangle.bindings[.leftHalf]!
+        model.preferences.pluginHotKeys["missing/main"] = .init(code: spec.code, modifiers: spec.modifiers, label: spec.label)
+        let plan = coordinator.windowPresetPlan(.rectangle)
+        precondition(plan.assignments[.leftHalf] != nil)
+        model.preferences.menuSearchHotKey = .init(code: spec.code, modifiers: spec.modifiers, label: spec.label)
+        precondition(!coordinator.applyWindowPreset(.rectangle, confirming: plan))
+        precondition(coordinator.windowPresetPlan(.rectangle).skipped.contains(.leftHalf))
+
+        let writes = model.capabilitySettingsWrites
+        var order: [Int] = []
+        writes.enqueue {
+            try? await Task.sleep(for: .milliseconds(20))
+            order.append(1)
+        }
+        writes.enqueue { order.append(2) }
+        await writes.pending?.value
+        precondition(order == [1, 2] && writes.pending == nil)
+    }
+
+    private static func assertKeywordOwners(_ model: AppModel) {
+        let saved = model.preferences
+        defer { model.preferences = saved }
+        let commands = model.commandCoordinator
+        let owners: [KeywordOwner] = [
+            .windowCommand(WindowTilingCommandID.leftHalf.rawValue), .systemAction(SystemActionID.darkMode.rawValue),
+            .systemSetting(SystemSettingID.trackpad.rawValue), .settingsPage(SettingsTab.model.rawValue)
+        ]
+        let others: [KeywordOwner] = [.launcher("ai"), .terminal, .room(UUID()), .quickAction("test"), .alias(UUID()),
+                                      .quicklink(UUID()), .plugin("demo/main"), .snippet(nil)]
+        for owner in owners {
+            precondition(commands.saveAlias("UniqueTest", for: owner) == .success("UniqueTest"))
+            for target in owners + others {
+                precondition((commands.validateKeyword("uniquetest", for: target) == nil) == (target == owner))
+            }
+            precondition(commands.saveAlias("a b", for: owner) == .failure(.invalid(L10n.text("指令不能为空或包含空格。"))))
+            precondition(commands.saveAlias("", for: owner) == .success(""))
+        }
+        precondition(commands.aliasProblem("two words", excludingAliasID: UUID()) == L10n.text("指令不能为空或包含空格。"))
+        let panel = PanelCommand.systemSettings
+        precondition(SettingsSearchIndex.search(panel.localizedTitle, app: model).contains {
+            $0.id == panel.highlightID && $0.destination == .extensionModule(.systemSettings, highlightID: panel.highlightID)
+        })
+        precondition(SettingsSearchIndex.search("clipboard", app: model).filter {
+            $0.destination == model.searchCommandDestination("clipboard")
+        }.count == 1)
+        let labels = Set(DataAndMCPSettingsView.sourceLabels.map { $0.0 })
+        precondition(labels.isSuperset(of: DataAndMCPSettingsView.exposableSources))
+    }
+
     private static func assertSettingsArchitecture(_ model: AppModel) async throws {
         // 1. Sidebar ownership and declarative extension registry parity
         let allGroupedTabs = SettingsSidebarGroup.allCases.flatMap(\.tabs)
@@ -3404,6 +3494,9 @@ enum SettingsRegression {
         precondition(cmdCoord.launcherKeywordProblem("", excludingCommandID: "ai") != nil)
         precondition(cmdCoord.launcherKeywordProblem("a b", excludingCommandID: "ai") != nil)
         precondition(cmdCoord.launcherKeywordProblem(model.settings.terminalCommandKeyword, excludingCommandID: "ai") != nil)
+
+        try await assertBindingAvailability(model)
+        assertKeywordOwners(model)
 
         // Exercise the restore chooser offscreen, including its empty-selection state.
         let preview = try ConfigurationBackupService.previewImport(

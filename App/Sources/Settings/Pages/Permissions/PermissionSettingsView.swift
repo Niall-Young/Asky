@@ -1,4 +1,3 @@
-import Combine
 import Observation
 import SwiftUI
 import Theme
@@ -52,7 +51,6 @@ struct PermissionSettingsView: View {
     @State private var model = PermissionSettingsModel()
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
-    private let refreshTimer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
     var body: some View {
         SettingsPageScaffold {
@@ -120,13 +118,13 @@ struct PermissionSettingsView: View {
                 }
             }
         }
-        .task { await refresh() }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await refresh() }
-        }
-        .onReceive(refreshTimer) { _ in
-            guard scenePhase == .active, model.requesting == nil else { return }
-            Task { await refresh() }
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                if !requestingChrome && model.requesting == nil { await refresh() }
+                do { try await Task.sleep(for: .seconds(2)) }
+                catch { return }
+            }
         }
     }
 

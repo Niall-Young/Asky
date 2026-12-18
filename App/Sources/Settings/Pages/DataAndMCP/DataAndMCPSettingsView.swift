@@ -311,7 +311,7 @@ struct DataAndMCPSettingsView: View {
         }
 
         Section(NSLocalizedString("MCP 实例", comment: "")) {
-            ForEach($instances) { $inst in
+            ForEach(instances) { inst in
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text(inst.name).textStyle(.button)
@@ -326,19 +326,20 @@ struct DataAndMCPSettingsView: View {
                             }
                         }
                     }
-                    Toggle(NSLocalizedString("启用", comment: ""), isOn: $inst.enabled)
-                        .onChange(of: inst.enabled) { saveMCP(inst) }
-                    Toggle(NSLocalizedString("只读", comment: ""), isOn: $inst.readOnly)
-                        .onChange(of: inst.readOnly) { saveMCP(inst) }
+                    Toggle(NSLocalizedString("启用", comment: ""), isOn: mcpBinding(inst, \.enabled))
+                    Toggle(NSLocalizedString("只读", comment: ""), isOn: mcpBinding(inst, \.readOnly))
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), alignment: .leading)],
                               alignment: .leading, spacing: 12) {
-                        ForEach(Self.exposableSources.filter { $0 != .chrome || app.chromeEnabled }, id: \.self) { source in
-                            SettingsCheckbox(title: source.rawValue, isOn: Binding(
+                        ForEach(Self.sourceLabels.filter {
+                            Self.exposableSources.contains($0.0) && ($0.0 != .chrome || app.chromeEnabled)
+                        }, id: \.0) { source, label in
+                            SettingsCheckbox(title: label, isOn: Binding(
                                 get: { inst.sources.contains(source) },
                                 set: { on in
-                                    if on { inst.sources.append(source) }
-                                    else { inst.sources.removeAll { $0 == source } }
-                                    saveMCP(inst)
+                                    saveMCP(inst) { current in
+                                        current.sources.removeAll { $0 == source }
+                                        if on { current.sources.append(source) }
+                                    }
                                 }
                             ))
                             .fixedSize()
@@ -370,9 +371,24 @@ struct DataAndMCPSettingsView: View {
         }
     }
 
-    private func saveMCP(_ inst: MCPInstance) {
-        try? MCPInstanceStore(app.store).update(inst)
-        app.refreshMCPServer()
+    private func mcpBinding(_ instance: MCPInstance, _ key: WritableKeyPath<MCPInstance, Bool>) -> Binding<Bool> {
+        Binding(get: { instance[keyPath: key] }, set: { value in
+            saveMCP(instance) { $0[keyPath: key] = value }
+        })
+    }
+
+    private func saveMCP(_ instance: MCPInstance, edit: (inout MCPInstance) -> Void) {
+        guard let index = instances.firstIndex(where: { $0.id == instance.id }) else { return }
+        var updated = instances[index]
+        edit(&updated)
+        do {
+            try MCPInstanceStore(app.store).update(updated)
+            instances[index] = updated
+            app.refreshMCPServer()
+        } catch {
+            app.settingsToast.showError(error.localizedDescription)
+            reloadMCP()
+        }
     }
 
     private func reloadMCP() {

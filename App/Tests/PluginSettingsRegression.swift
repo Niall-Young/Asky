@@ -207,6 +207,12 @@ private enum PluginSettingsRegression {
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         let plugins: [SystemPlugin] = [.colorPicker, .chrome]
+        let chromePage = SettingsTab.chrome.rawValue
+        app.preferences.settingsPageHotKeys[chromePage] = .init(code: 106, modifiers: 6912, label: "⌃⌥⇧⌘ F16")
+        func chromePageAvailable() -> Bool {
+            app.shortcutCoordinator.activePreferences.settingsPageHotKeys[chromePage] != nil
+        }
+        try require(!chromePageAvailable(), "Uninstalled plugin page claimed its shortcut")
         app.preferences.commandKeywords["colorPicker"] = "pick"
         app.preferences.searchCommandHotKeys = ["tabs": .init(code: 1, modifiers: 4608, label: "⌃⇧ S")]
         app.settings.enabledSources.insert(.chrome)
@@ -268,6 +274,7 @@ private enum PluginSettingsRegression {
             try require(app.systemPlugins.installed(plugin) && !app.systemPlugins.active(plugin), "Install defaults")
         }
         try await verifyChrome(false)
+        try require(chromePageAvailable(), "Installed plugin settings page must be reachable")
         for plugin in plugins {
             app.pluginBinding(plugin).wrappedValue = true
             try await until { app.systemPlugins.active(plugin) }
@@ -329,6 +336,7 @@ private enum PluginSettingsRegression {
             try await app.tools.plugins.uninstall(plugin.id)
             try await until { !app.systemPlugins.installed(plugin) }
         }
+        try require(!chromePageAvailable(), "Shortcut remained active after uninstall")
         try await verifyChrome(false)
         try await Task.sleep(for: .milliseconds(150))
         try require(!launcher.hasScope && !launcher.results.contains { [.chromeTab, .bookmark].contains($0.source) },

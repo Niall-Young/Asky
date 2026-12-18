@@ -260,7 +260,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
              "clipboardHotKeyLabel", "agentHotKeyCode", "agentHotKeyModifiers", "agentHotKeyLabel", "revealInFinderHotKey",
              "copyPathHotKey", "localShortcuts", "menuSearchHotKey"]
         case .commands:
-            ["aliases", "applicationHotKeys", "hiddenApplicationPaths", "hiddenShortcutNames", "commandKeywords", "searchCommandHotKeys",
+            ["aliases", "pluginHotKeys", "applicationHotKeys", "hiddenApplicationPaths", "hiddenShortcutNames", "commandKeywords", "searchCommandHotKeys",
              "disabledBuiltInCommands", "disabledSearchCommands", "screenColorFormat",
              "systemActionsEnabled", "disabledSystemActions", "systemActionAliases", "systemActionsHotKey", "systemActionHotKeys",
              "systemActionConfirmationOverrides", "systemActionVolumeStep", "systemActionExcludedApps", "systemActionEjectScope", "systemActionsNowPlayingEnabled",
@@ -514,7 +514,8 @@ enum ConfigurationBackupCodec {
             // silently turn into a request to clear the corresponding local collections.
             let encoder = JSONEncoder()
             let requiredSettings = try object(encoder.encode(BackupAppSettings(from: AppSettings()))).keys
-            let requiredPrefs = try object(encoder.encode(SettingsPreferences())).keys
+            // Early v2 command exports omitted plugin shortcuts.
+            let requiredPrefs = Set(try object(encoder.encode(SettingsPreferences())).keys).subtracting(["pluginHotKeys"])
             for key in sections.settingsKeys.intersection(requiredSettings) where settings[key] == nil || settings[key] is NSNull {
                 throw ConfigurationBackupError.missingRequiredField("appSettings." + key)
             }
@@ -631,6 +632,16 @@ enum ConfigurationBackupCodec {
                 throw ConfigurationBackupError.invalidValue(field + ".shortcut")
             }
             try validateShortString(shortcut.label, field: field + ".label", allowEmpty: false)
+        }
+        try validateCollectionCount(preferences.pluginHotKeys.count, field: "preferences.pluginHotKeys")
+        for (id, shortcut) in preferences.pluginHotKeys {
+            try validateShortString(id, field: "preferences.pluginHotKeys.key", allowEmpty: false)
+            let parts = id.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
+            guard parts.count == 2, parts.allSatisfy({ !$0.isEmpty }),
+                  shortcut.code <= 127, !shortcut.modifierFlags.isEmpty else {
+                throw ConfigurationBackupError.invalidValue("preferences.pluginHotKeys")
+            }
+            try validateShortString(shortcut.label, field: "preferences.pluginHotKeys.label", allowEmpty: false)
         }
         for (id, shortcut) in preferences.searchCommandHotKeys ?? [:] {
             guard PanelCommand.keywordCommands.contains(where: { $0.id == id }) else {
@@ -1171,6 +1182,21 @@ enum ConfigurationBackupService {
             targetSettings.clipboardExcludedApps = mergeUnique(currentSettings.clipboardExcludedApps, with: targetSettings.clipboardExcludedApps)
 
             targetPreferences.terminalHotKey = targetPreferences.terminalHotKey ?? currentPreferences.terminalHotKey
+            targetPreferences.menuSearchHotKey = targetPreferences.menuSearchHotKey ?? currentPreferences.menuSearchHotKey
+            targetPreferences.snippetsHotKey = targetPreferences.snippetsHotKey ?? currentPreferences.snippetsHotKey
+            targetPreferences.snippetCreateHotKey = targetPreferences.snippetCreateHotKey ?? currentPreferences.snippetCreateHotKey
+            targetPreferences.snippetManageHotKey = targetPreferences.snippetManageHotKey ?? currentPreferences.snippetManageHotKey
+            targetPreferences.windowManagementHotKey = targetPreferences.windowManagementHotKey ?? currentPreferences.windowManagementHotKey
+            targetPreferences.systemActionsHotKey = targetPreferences.systemActionsHotKey ?? currentPreferences.systemActionsHotKey
+            targetPreferences.systemSettingsHotKey = targetPreferences.systemSettingsHotKey ?? currentPreferences.systemSettingsHotKey
+            targetPreferences.disabledBuiltInCommands.formUnion(currentPreferences.disabledBuiltInCommands)
+            targetPreferences.disabledSearchCommands.formUnion(currentPreferences.disabledSearchCommands)
+            targetPreferences.disabledWindowCommands.formUnion(currentPreferences.disabledWindowCommands)
+            targetPreferences.disabledSystemActions.formUnion(currentPreferences.disabledSystemActions)
+            targetPreferences.disabledSystemSettings.formUnion(currentPreferences.disabledSystemSettings)
+            targetPreferences.disabledSettingsPageCommands.formUnion(currentPreferences.disabledSettingsPageCommands)
+            targetPreferences.pluginHotKeys = currentPreferences.pluginHotKeys.merging(targetPreferences.pluginHotKeys) { _, new in new }
+            targetPreferences.snippetLayoutSettings = currentPreferences.snippetLayoutSettings.merging(targetPreferences.snippetLayoutSettings) { _, new in new }
             if let existing = currentPreferences.quicklinkHotKeys {
                 targetPreferences.quicklinkHotKeys = existing.merging(targetPreferences.quicklinkHotKeys ?? [:]) { _, new in new }
             }
