@@ -28,8 +28,9 @@ struct PluginExtensionSettingsView: View {
     @Bindable var app: AppModel
 
     #if DEBUG
-    // Offscreen windows have no accessibility tree. Expose only mounted install actions to the regression harness.
+    // Offscreen windows have no accessibility tree. Report mounted card buttons to the regression harness.
     @MainActor static var onInstallButton: ((String, @escaping @MainActor () -> Void) -> Void)?
+    @MainActor static var onUpdateButton: ((String, String) -> Void)?
     #endif
 
     private enum AddSource: String, CaseIterable, Identifiable {
@@ -306,12 +307,11 @@ struct PluginExtensionSettingsView: View {
             HStack(spacing: 8) {
                 if let installed {
                     pluginMenu(installed, availableUpdate: update)
-                    Spacer(minLength: 0)
-                    if let update {
-                        updateButton(installed, release: update)
-                    }
+                }
+                Spacer(minLength: 0)
+                if let installed {
+                    updateButton(installed, release: update)
                 } else {
-                    Spacer(minLength: 0)
                     let install: @MainActor () -> Void = { requestInstall(source) }
                     SettingsButton(label("安装"), systemImage: "arrow.down.to.line",
                                    isLoading: operationInProgress == .install(source), action: install)
@@ -344,8 +344,8 @@ struct PluginExtensionSettingsView: View {
         .help(label("启用")).disabled(busy)
     }
 
-    private func updateButton(_ plugin: InstalledPlugin, release: PluginRelease) -> some View {
-        let title = String(format: pluginLabel("更新到 v%@"), release.version)
+    private func updateButton(_ plugin: InstalledPlugin, release: PluginRelease?) -> some View {
+        let title = release.map { String(format: pluginLabel("更新到 v%@"), $0.version) } ?? label("更新")
         let loading = operationInProgress == .update(plugin.id)
         return SettingsButton(label("更新"), systemImage: "arrow.clockwise", isLoading: loading) {
             updatePlugin(plugin, targetRelease: release)
@@ -354,6 +354,9 @@ struct PluginExtensionSettingsView: View {
         .accessibilityIdentifier("plugin-update-" + plugin.id)
         .help(title)
         .disabled(busy)
+        #if DEBUG
+        .onChange(of: title, initial: true) { _, title in Self.onUpdateButton?(plugin.id, title) }
+        #endif
     }
 
     private func requestInstall(_ url: String) {
@@ -469,8 +472,6 @@ struct PluginExtensionSettingsView: View {
         if (plugin.manifest.apiVersion == 4 && !plugin.manifest.isBoundCatalog) || !(plugin.manifest.configuration ?? []).isEmpty {
             items.append(.action(label("配置"), icon: "gearshape") { editing = plugin })
         }
-        let updateTitle = availableUpdate.map { String(format: pluginLabel("更新到 v%@"), $0.version) } ?? label("更新")
-        items.append(.action(updateTitle, icon: "arrow.clockwise") { updatePlugin(plugin, targetRelease: availableUpdate) })
         if let releaseURL = availableUpdate?.pageURL ?? plugin.releasePageURL {
             items.append(.action(label("查看发布说明"), icon: "doc.text") { _ = ToolService.openLauncherURL(releaseURL) })
         }

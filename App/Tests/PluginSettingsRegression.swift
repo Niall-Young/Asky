@@ -362,6 +362,9 @@ private enum PluginSettingsRegression {
         launcher.pluginScope = await app.tools.plugins.launcherCommands().first
         try require(launcher.pluginScope != nil && launcher.currentAICapabilityTag(includingSelection: true) == nil,
                     "A plugin command must not attach an AI tag")
+        var updateTitles: [String: String] = [:]
+        PluginExtensionSettingsView.onUpdateButton = { updateTitles[$0] = $1 }
+        defer { PluginExtensionSettingsView.onUpdateButton = nil }
         let options = AgentCapabilityCatalog.availableOptions(enabledSources: [.chrome, .plugins],
             webSearchEnabled: false, advisorReadsMessages: false, systemPlugins: app.systemPlugins)
         try require(options.isEmpty, "Uninstalled Chrome must not offer composer capabilities")
@@ -398,7 +401,11 @@ private enum PluginSettingsRegression {
                 try require(sameColumn == (lastIndex % columns == 0) && sameRow == (lastIndex < columns),
                             "Unexpected grid at \(size.width): \(frames)")
                 let update = String(format: L10n.text("更新到 v%@", table: .plugins), "1.2.0")
-                try require(anchors.contains { $0.itemTitles.contains(update) }, "Missing release action")
+                let manual = L10n.text("更新")
+                try require(updateTitles == [snippets.id: update, hybrid.id: manual],
+                            "Each installed card needs an update button, even without a release: \(updateTitles)")
+                try require(anchors.allSatisfy { !$0.itemTitles.contains(update) && !$0.itemTitles.contains(manual) },
+                            "The More menu must not duplicate the card's update button")
                 try require(anchors.filter { $0.itemTitles.contains(L10n.text("配置")) }.count == 1,
                             "Only the configurable third-party plugin needs a configuration menu item")
                 let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
