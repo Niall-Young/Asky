@@ -6,11 +6,18 @@ import {createHash} from "node:crypto"
 const read = file => readFileSync(new URL(file, import.meta.url), "utf8")
 const code = read("DiaExtension/background.js")
 const safariManifest = JSON.parse(read("Safari/manifest.json"))
-for (const key of ["name", "description", "version"]) {
-  assert.ok(safariManifest[key]?.trim(), `Missing Safari manifest field: ${key}`)
+const manifest = JSON.parse(read("DiaExtension/manifest.json"))
+for (const [browser, config] of Object.entries({Safari: safariManifest, Dia: manifest})) {
+  for (const key of ["name", "description", "version"]) {
+    assert.ok(config[key]?.trim(), `Missing ${browser} manifest field: ${key}`)
+  }
+  assert.equal(config.incognito, "not_allowed")
+  assert.ok(config.permissions.includes("tabs") && config.permissions.includes("nativeMessaging"))
 }
 assert.deepEqual(safariManifest.background.scripts, ["background.js"])
-const manifest = JSON.parse(read("DiaExtension/manifest.json"))
+assert.equal(manifest.manifest_version, 3)
+assert.equal(manifest.background.service_worker, "background.js")
+assert.ok(manifest.permissions.includes("alarms"))
 const id = Array.from(createHash("sha256").update(Buffer.from(manifest.key, "base64")).digest("hex").slice(0, 32),
   n => String.fromCharCode(97 + parseInt(n, 16))).join("")
 assert.ok(read("Dia/main.swift").includes(id))
@@ -26,7 +33,11 @@ for (const safari of [false, true]) {
   const tab = {url: "https://example.org", title: "Example", id: 42, windowId: 10, incognito: false}
   const api = {
     runtime: {
-      connectNative: () => port, getURL: () => "safari-web-extension://test/",
+      connectNative: host => {
+        assert.equal(host, safari ? "app.kulahere.KulaHere" : "app.asky.browser_search")
+        return port
+      },
+      getURL: () => "safari-web-extension://test/",
       sendNativeMessage: (_, msg) => { reply = msg }
     },
     alarms: {onAlarm: {addListener() {}}},

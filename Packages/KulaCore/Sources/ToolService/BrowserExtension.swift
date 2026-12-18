@@ -25,15 +25,30 @@ public enum BrowserExtension {
             let data = try Data(contentsOf: resources.appending(path: "DiaExtension/" + file))
             try data.write(to: package.appending(path: file), options: .atomic)
         }
-        let hosts = SearchBrowser.dia.bookmarkRoot.appending(path: "NativeMessagingHosts")
+        try registerDiaHost(executable: executable, diaRoot: SearchBrowser.dia.bookmarkRoot,
+                            chromeRoot: SearchBrowser.chrome.bookmarkRoot)
+        NSWorkspace.shared.activateFileViewerSelecting([package])
+    }
+
+    static func registerDiaHost(executable: URL, diaRoot: URL, chromeRoot: URL) throws {
+        let fm = FileManager.default
+        let hosts = diaRoot.appending(path: "NativeMessagingHosts")
         try fm.createDirectory(at: hosts, withIntermediateDirectories: true)
+        let name = "app.asky.browser_search"
         let manifest: [String: Any] = [
-            "name": "app.asky.browser_search", "description": "Asky Browser Search", "type": "stdio",
+            "name": name, "description": "Asky Browser Search", "type": "stdio",
             "path": executable.path, "allowed_origins": ["chrome-extension://cneechjkheckmikpgbdafmopopkcfeim/"]
         ]
-        try JSONSerialization.data(withJSONObject: manifest).write(
-            to: hosts.appending(path: "app.asky.browser_search.json"), options: .atomic)
-        NSWorkspace.shared.activateFileViewerSelecting([package])
+        let data = try JSONSerialization.data(withJSONObject: manifest)
+        try data.write(to: hosts.appending(path: name + ".json"), options: .atomic)
+
+        // Dia can look up native hosts in Chrome's shared registry. Never create a Chrome profile.
+        let shared = chromeRoot.appending(path: "NativeMessagingHosts")
+        var directory: ObjCBool = false
+        if fm.fileExists(atPath: shared.path, isDirectory: &directory), directory.boolValue,
+           fm.isWritableFile(atPath: shared.path) {
+            try data.write(to: shared.appending(path: name + ".json"), options: .atomic)
+        }
     }
 
     struct Item: Codable {
