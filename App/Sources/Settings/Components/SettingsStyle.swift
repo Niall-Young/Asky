@@ -16,10 +16,6 @@ enum SettingsPalette {
     static func brandForeground(_ scheme: ColorScheme) -> Color {
         BrandTheme.shared.color.foreground(for: scheme)
     }
-    @MainActor
-    static func switchTint(_ scheme: ColorScheme) -> Color {
-        brandTint(scheme)
-    }
     static func focusBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard) -> Color {
         SolidWindowPalette.focusBorder(scheme, contrast: contrast)
     }
@@ -652,13 +648,26 @@ extension View {
     }
 }
 
-/// Settings switch with a brand-tinted on-track and an appearance-aware off-track.
+/// Keep the Settings row layout while macOS draws and operates the switch.
 struct SettingsSwitchToggleStyle: ToggleStyle {
-    var showsLabel: Bool = true
-    var usesBrandTint = true
+    var showsLabel = true
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.controlSize) private var controlSize
 
     func makeBody(configuration: Configuration) -> some View {
-        SettingsSwitchRow(configuration: configuration, showsLabel: showsLabel, usesBrandTint: usesBrandTint)
+        HStack(spacing: 24) {
+            if showsLabel {
+                configuration.label.accessibilityHidden(true)
+                Spacer(minLength: 24)
+            }
+            Toggle(configuration)
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .tint(SettingsPalette.brandTint(scheme))
+                .fixedSize()
+                .frame(minWidth: controlSize == .small ? 40 : 48,
+                       minHeight: controlSize == .small ? 24 : 28, alignment: .trailing)
+        }
     }
 }
 
@@ -669,89 +678,6 @@ extension ToggleStyle where Self == SettingsSwitchToggleStyle {
 
     static func settingsSwitch(showsLabel: Bool) -> SettingsSwitchToggleStyle {
         SettingsSwitchToggleStyle(showsLabel: showsLabel)
-    }
-}
-
-private struct SettingsSwitchRow: View {
-    let configuration: ToggleStyleConfiguration
-    let showsLabel: Bool
-    let usesBrandTint: Bool
-    @State private var hovered = false
-    @Environment(\.isEnabled) private var enabled
-
-    var body: some View {
-        if showsLabel {
-            HStack(spacing: 24) {
-                configuration.label
-                Spacer(minLength: 24)
-                switchButton
-            }
-        } else {
-            switchButton
-        }
-    }
-
-    private var switchButton: some View {
-        Button {
-            configuration.isOn.toggle()
-        } label: {
-            SettingsSwitchTrack(isOn: configuration.isOn, hovered: hovered && enabled, usesBrandTint: usesBrandTint)
-        }
-        .buttonStyle(.pressless)
-        .opacity(enabled ? 1 : 0.45)
-        .onHover { hovered = $0 }
-        .accessibilityAddTraits(.isButton)
-    }
-}
-
-private struct SettingsSwitchTrack: View {
-    let isOn: Bool
-    let hovered: Bool
-    let usesBrandTint: Bool
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.controlSize) private var controlSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var trackWidth: CGFloat { controlSize == .small ? 34 : 40 }
-    private var trackHeight: CGFloat { controlSize == .small ? 20 : 24 }
-    private let inset: CGFloat = 3
-    private var knobSize: CGFloat { trackHeight - inset * 2 }
-    private var knobTravel: CGFloat { trackWidth - trackHeight }
-    private var toggleAnimation: Animation? {
-        reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.82)
-    }
-    private var hoverAnimation: Animation? {
-        reduceMotion ? nil : .easeOut(duration: 0.12)
-    }
-
-    var body: some View {
-        ZStack(alignment: .leading) {
-            Capsule()
-                .fill(isOn
-                      ? (usesBrandTint ? SettingsPalette.switchTint(scheme) : SolidWindowPalette.actionFill(scheme))
-                      : SolidWindowPalette.switchOffTrack(scheme, hovered: hovered))
-                .overlay {
-                    if contrast == .increased && !isOn {
-                        Capsule()
-                            .strokeBorder(SolidWindowPalette.inputBorder(scheme, contrast: contrast), lineWidth: 1)
-                            .allowsHitTesting(false)
-                    }
-                }
-                .animation(hoverAnimation, value: hovered)
-                .animation(toggleAnimation, value: isOn)
-
-            Circle()
-                .fill(isOn && !usesBrandTint ? SolidWindowPalette.actionForeground(scheme) : Color.white)
-                .frame(width: knobSize, height: knobSize)
-                .padding(inset)
-                .offset(x: isOn ? knobTravel : 0)
-                .animation(toggleAnimation, value: isOn)
-        }
-        .frame(width: trackWidth, height: trackHeight)
-        // Keep the original hit area and align the visible track with the row's trailing edge.
-        .frame(width: controlSize == .small ? 40 : 48, height: controlSize == .small ? 24 : 28, alignment: .trailing)
-        .contentShape(Capsule())
     }
 }
 

@@ -72,7 +72,7 @@ struct PluginFields: View {
         case "toggle":
             Toggle(field.label, isOn: Binding(get: { value.wrappedValue == "true" },
                                                set: { value.wrappedValue = String($0) }))
-                .toggleStyle(.checkbox).focused($focus, equals: field.id)
+                .toggleStyle(.settingsSwitch).focused($focus, equals: field.id)
         case "select":
             LabeledContent(field.label) {
                 SettingsChoice(selection: value, options: (field.options ?? []).map { ($0, $0) },

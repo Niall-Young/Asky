@@ -331,7 +331,27 @@ private enum PluginSettingsRegression {
                     "Uninstall erased saved settings")
     }
 
+    static func checkFormSwitch() throws {
+        let field = PluginPage.Field("enabled", "toggle", "Enabled")
+        var value = field.defaultValue
+        let form = PluginFields(nodes: [field], focused: .constant(nil), binding: { _ in
+            Binding(get: { value }, set: { value = $0 })
+        }, submit: {})
+        let host = NSHostingView(rootView: form.frame(width: 320, height: 100))
+        host.frame.size = host.fittingSize
+        host.layoutSubtreeIfNeeded()
+        let control = descendants(host).compactMap { $0 as? NSSwitch }.first
+        try require(control?.state == .off, "A toggle field must start as a native switch in its default state")
+        guard let control else { return }
+        for state in [NSControl.StateValue.on, .off] {
+            control.state = state
+            try require(control.sendAction(control.action, to: control.target), "Switch action missing")
+            try require(value == String(state == .on), "Plugin form toggles must write string booleans")
+        }
+    }
+
     static func checkCatalogOffscreen() async throws {
+        try checkFormSwitch()
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-catalog-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try LocalStore(root: root)
@@ -383,6 +403,10 @@ private enum PluginSettingsRegression {
                 content.layoutSubtreeIfNeeded()
                 let views = descendants(content)
                 try require(!window.isVisible && !window.isKeyWindow, "Window must remain offscreen")
+                let toggles = views.compactMap { $0 as? NSSwitch }
+                try require(toggles.count == 2 && toggles.allSatisfy { $0.controlSize == .small }
+                            && toggles.filter { $0.state == .on }.count == 1,
+                            "Installed cards need small native switches reflecting plugin enablement")
                 try require(views.compactMap { $0 as? NSTextField }.contains {
                     ($0.placeholderString ?? $0.placeholderAttributedString?.string) == L10n.text("搜索插件或命令")
                 }, "Missing catalog search")

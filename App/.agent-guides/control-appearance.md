@@ -1,8 +1,8 @@
 ---
-description: Use when styling Settings rows and inputs, labeled buttons, the chat avatar badge, or the user-selected brand color.
+description: Use when styling Settings rows and inputs, plugin form switches, labeled buttons, the chat avatar badge, or the user-selected brand color.
 ---
 
-Reserve the selected brand color for Settings switches and radio buttons, the soft glow at the bottom of the Settings sidebar, and the user's chat bubbles. Keep the glow behind the list so text and icons stay fully visible. Use neutral colors for other actions and selections, keeping destructive actions visually distinct.
+Use the same native macOS switch in Settings and for plugin form `toggle` fields. Reserve the selected brand color for these switches when on, Settings radio buttons, the soft glow at the bottom of the Settings sidebar, and the user's chat bubbles. Keep the glow behind the list so text and icons stay fully visible. Use neutral colors for other actions and selections, keeping destructive actions visually distinct.
 
 Use `SettingsCommandRow` for command and shortcut lists. Put the command icon and title on the left, then More, the keyword and shortcut fields, and the checkbox on the right where applicable. Individual text snippets and custom Quicklinks start with the name and preview, with no icon or reserved icon space, and end with the same enable checkbox; user-added rows must not invent their own layout. Keep the rounded input borders visible at rest. Use the neutral outlined `SettingsCheckboxStyle` for Settings checkboxes.
 

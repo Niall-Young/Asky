@@ -339,7 +339,6 @@ struct PluginExtensionSettingsView: View {
         }))
         .labelsHidden().toggleStyle(.settingsSwitch(showsLabel: false)).controlSize(.small).fixedSize()
         .accessibilityLabel(label("启用"))
-        .accessibilityValue(Text(plugin.enabled ? label("已启用") : label("已停用")))
         .accessibilityIdentifier("plugin-enabled-" + plugin.id)
         .help(label("启用")).disabled(busy)
     }

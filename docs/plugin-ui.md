@@ -40,7 +40,7 @@ PluginSDK/bin/asky-plugin.mjs pack examples/plugins/bookmarks
 |---|---|
 | List、Grid、Item | 按插件提供的顺序显示，行 ID 必须唯一。列表可提供分组、右侧副标题和详情。网格支持 1 到 8 列。TSX 插件自行筛选，静态列表按标题和副标题筛选 |
 | Detail | 显示文本与行内 Markdown，外部链接需声明打开操作。Detail 和 Item 可通过 metadata 声明信息行，每行有 label、value 和可选的 keycap |
-| Form、Field | 支持 text、number、editor、toggle、select、choices、tags、password、date、file、folder。tags 用换行分隔，date 使用 yyyy-MM-dd。文件和目录选择器仅返回用户选择的路径。字段值按 ID 返回字符串，开关返回 true 或 false 的字符串。首个操作用于保存 |
+| Form、Field | 支持 text、number、editor、toggle、select、choices、tags、password、date、file、folder。tags 用换行分隔，date 使用 yyyy-MM-dd。文件和目录选择器仅返回用户选择的路径。字段值按 ID 返回字符串，`toggle` 与设置中的布尔配置共用 macOS 原生开关，开启时使用 Asky 品牌色。表单开关返回字符串 `"true"` 或 `"false"`。首个操作用于保存 |
 | Action、ActionPanel | 当前行操作优先于页面操作。第一个是主操作，其余进入动作栏。confirm 指定确认内容。局部快捷键用 + 组合，必须包含 cmd 或 ctrl，可加 shift、alt。支持字母、数字、enter、space 等。宿主保留键优先。ActionPanel 的 title 可将右键菜单分为子菜单 |
 | Navigation | push 和 pop 切换页面，保留上一页查询、选择位置和 useState。Esc 返回 |
 | Storage | get 读取插件自己的 JSON 数据。set 允许在同步操作回调、无界面执行和已授权刷新中调用。每个插件最多 256 KiB，卸载时清除 |
