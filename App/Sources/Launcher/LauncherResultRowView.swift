@@ -304,13 +304,30 @@ struct ResultRow: View {
         }
     }
 
-    private var browserTitle: some View {
+    @ViewBuilder private var browserTitle: some View {
         let address = result.subtitle
-        let host = URL(string: address)?.host
-        let location = result.source == .chromeTab ? host ?? address : address
-        let detail = [SearchBrowser.source(for: result)?.name, location == result.title ? nil : location]
-            .compactMap { $0 }.joined(separator: " · ")
-        return HStack(alignment: .firstTextBaseline, spacing: 12) {
+        let browser = SearchBrowser.source(for: result)
+        if result.source == .chromeTab {
+            HStack(spacing: 8) {
+                browserText(detail: URL(string: address)?.host ?? address)
+                    .help(address)
+                if let browser {
+                    LauncherActionIconView(icon: .application(bundleID: browser.bundleID, fallback: "globe"), size: 16)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(browser.name)
+                        .help(browser.name)
+                }
+            }
+        } else {
+            let detail = [browser?.name, address == result.title ? nil : address]
+                .compactMap { $0 }.joined(separator: " · ")
+            browserText(detail: detail)
+                .help(address)
+        }
+    }
+
+    private func browserText(detail: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(result.title)
                 .font(.system(size: 14))
                 .foregroundStyle(ThemeColor.kText)
@@ -328,7 +345,6 @@ struct ResultRow: View {
                 .layoutPriority(1)
             }
         }
-        .help(address)
     }
 
     // Keep browsing local. Reuse bundled brands or an already cached site icon.

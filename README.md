@@ -175,7 +175,7 @@ brew install --cask niall-young/asky/asky
 | 网页搜索 / 终端命令 | `go 关键词`、`gh 关键词` / `> pwd` |
 | 计算 / 单位换算 / 汇率 / 历史 | `math 12+1`、`unit 2 km to m`、`fx 10 USD`、`calc`。在「设置 › 计算与换算」中，每行可修改指令、绑定全局快捷键（默认留空）。 |
 | 屏幕取色 | `co` 后回车取色，`coh` 打开历史，或输入 `coh ff9317` 搜索。选中后回车复制，在「更多」中可按其他格式复制或删除记录 |
-| 浏览器搜索 | `bm` 加空格搜索书签，`st` 加空格搜索已打开的标签页 |
+| 浏览器搜索 | `bm` 加空格搜索书签，`st` 加空格搜索已打开的标签页。标签页右侧的图标表示它属于哪个浏览器 |
 | 切屏 | `prev`、`next` 后回车 |
 | 搜索栏 | 左侧默认显示单色 Asky 标志。输入 `go `、`> ` 或 `ai ` 等内联指令后，标志切换为当前指令的图标。浏览文件夹时，输入框占位符显示当前文件夹名称。 |
 | 移动窗口 | 拖动启动器或设置窗口顶部的空白处，靠近虚线时窗口会自动对齐。顶部对齐时，横向虚线会变为你选择的品牌色。沿线拖动可保持对齐，继续往外拖就能脱离。松开鼠标后虚线消失。 |
@@ -439,7 +439,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Web Search / Terminal Command | `go keyword`, `gh keyword` / `> pwd` |
 | Calculator / Units / Currency / History | Try `math 12+1`, `unit 2 km to m`, `fx 10 USD` or `calc`. In Settings › Calculations and Conversions, each row pairs a keyword with a global shortcut (unset by default). |
 | Pick Screen Color | Type `co` and press Return to pick a color. Use `coh` to browse history or `coh ff9317` to search. Press Return to copy the selection or use More to copy in another format or delete the entry. |
-| Browser Search | `bm` then Space for bookmarks, `st` then Space for open tabs |
+| Browser Search | `bm` then Space for bookmarks, `st` then Space for open tabs. The icon on the right shows which browser has the tab open |
 | Switch displays | `prev` or `next`, then `Return` |
 | Search Bar | The monochrome Asky logo appears on the left by default. Type an inline command such as `go `, `> `, or `ai ` to switch to the command’s icon. When you browse a folder, the search placeholder shows its name. |
 | Move a Window | Drag an empty part of the launcher or Settings header. The window snaps to nearby dashed guides. When the top edge aligns, the horizontal guide changes to your selected brand color. Drag along a guide to stay aligned or pull away to move freely. The guides disappear when you release the mouse. |
