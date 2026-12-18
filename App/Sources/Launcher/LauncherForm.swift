@@ -11,7 +11,7 @@ enum LauncherForm {
     func handle(_ event: NSEvent, model: LauncherModel) -> Bool {
         guard event.type == .keyDown, (event.window?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        if case .snippet(let form) = self, !form.isPrompt,
+        if case .snippet(let form) = self, !form.isPrompt, model.canAskAboutSnippets,
            model.actionPreferences.shortcut(.askAI).matches(event) {
             if !event.isARepeat {
                 model.askAIFromSnippetForm(form)

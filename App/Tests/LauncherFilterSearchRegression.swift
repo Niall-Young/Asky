@@ -214,47 +214,17 @@ private enum LauncherFilterSearchRegression {
         try await Task.sleep(for: .milliseconds(100))
         try require(model.filter == .all && editor.string.isEmpty,
                     "native empty Backspace must leave category mode")
-        try await checkSystemPluginFilters(app: app, model: model, controller: controller, panel: panel, root: root)
+        try await checkBuiltInFilters(app: app, model: model, controller: controller, panel: panel)
         print("\(appearance.rawValue): category limits, scrolling, stale queries, command discovery, custom tokens, Space/Return/Escape/Backspace and native editor passed")
     }
 
-    private static func checkSystemPluginFilters(
+    private static func checkBuiltInFilters(
         app: AppModel,
         model: LauncherModel,
         controller: LauncherController,
-        panel: LauncherPanel,
-        root: URL
+        panel: LauncherPanel
     ) async throws {
-        let fixturesRoot = root.appending(path: "plugin-fixtures")
-        try FileManager.default.createDirectory(at: fixturesRoot, withIntermediateDirectories: true)
-
-        func writeFixture(_ plugin: SystemPlugin, rulesJSON: String) async throws {
-            let dir = fixturesRoot.appending(path: plugin.id)
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let manifest = """
-            {"id":"\(plugin.id)","name":"\(plugin.id)","version":"1.0.0","apiVersion":3,"entry":"rules.json","tools":[]}
-            """
-            try Data(manifest.utf8).write(to: dir.appending(path: "asky-plugin.json"))
-            try Data(rulesJSON.utf8).write(to: dir.appending(path: "rules.json"))
-            try await app.tools.plugins.install(localDirectory: dir.path)
-            await app.tools.plugins.setEnabled(plugin.id, true)
-            for _ in 0..<40 {
-                if app.systemPlugins.active(plugin) { return }
-                try await Task.sleep(for: .milliseconds(25))
-            }
-            throw NSError(domain: "CategorySearch", code: 10, userInfo: [NSLocalizedDescriptionKey: "Plugin did not activate: \(plugin.id)"])
-        }
-
-        let windowActions = Dictionary(uniqueKeysWithValues: WindowTilingCommandID.allCases.map { ($0.rawValue, [$0.rawValue]) })
-        let windowRulesData = try JSONSerialization.data(withJSONObject: [
-            "actions": windowActions,
-            "discovery": ["split", "分屏"],
-            "menu": ["left-half", "right-half"]
-        ])
-        try await writeFixture(.snippets, rulesJSON: #"{"formats":{"date":"yyyy-MM-dd","time":"HH:mm","datetime":"yyyy-MM-dd HH:mm"},"resultLimit":20}"#)
-        try await writeFixture(.windows, rulesJSON: String(decoding: windowRulesData, as: UTF8.self))
-        try await writeFixture(.systemActions, rulesJSON: #"{"actions":{"dark-mode":["dm"],"lock-screen":["lock"]},"discovery":["sys"]}"#)
-
+        app.preferences.systemActionAliases["dark-mode"] = "dm"
         // Dedicated Window Management panel works even when scattered root items are hidden.
         app.preferences.windowManagementShowInLauncher = false
         model.setFilter(.all, query: "")
@@ -276,7 +246,7 @@ private enum LauncherFilterSearchRegression {
         model.inputText = "sa "
         try require(model.filter == .systemActions && model.showsBackButton && model.inputText.isEmpty,
                     "sa + Space must enter System Actions panel")
-        try require(model.results.count == 2 && model.results.allSatisfy { $0.target.kind == "system-action" },
+        try require(model.results.count == SystemActionCatalog.all.count && model.results.allSatisfy { $0.target.kind == "system-action" },
                     "empty System Actions panel must list all enabled system actions")
         model.inputText = "dm"
         try require(model.results.count == 1 && model.results.first?.target.identifier == "dark-mode",
@@ -286,13 +256,13 @@ private enum LauncherFilterSearchRegression {
                     "Escape from command-entered System Actions panel must return to root search")
 
         // Direct hotkeys follow the same Escape navigation as command entry.
-        for pluginFilter in [LauncherFilter.snippets, .windowManagement, .systemActions] {
-            controller.showPluginFilter(pluginFilter)
-            try require(controller.isVisible && model.filter == pluginFilter && model.isDirectFilterSession,
-                        "showPluginFilter must mark direct session for \(pluginFilter)")
+        for launcherFilter in [LauncherFilter.snippets, .windowManagement, .systemActions] {
+            controller.showLauncherFilter(launcherFilter)
+            try require(controller.isVisible && model.filter == launcherFilter && model.isDirectFilterSession,
+                        "showLauncherFilter must mark direct session for \(launcherFilter)")
             panel.onEscape()
             try require(controller.isVisible && !model.hasScope && !model.isDirectFilterSession,
-                        "Escape from direct hotkey session must return to root search for \(pluginFilter)")
+                        "Escape from direct hotkey session must return to root search for \(launcherFilter)")
         }
         panel.onEscape()
         try require(!controller.isVisible, "Escape at root must still hide the launcher")

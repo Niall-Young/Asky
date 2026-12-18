@@ -100,7 +100,7 @@ import Testing
         manifest.capabilities = ["network"]
         #expect(throws: Error.self) { try manifest.validate(at: directory) }
         manifest.capabilities = nil
-        manifest.id = SystemPlugin.snippets.id
+        manifest.id = "asky-snippets"
         #expect(throws: Error.self) { try manifest.validate(at: directory) }
     }
 
@@ -223,7 +223,7 @@ import Testing
         ] { #expect(throws: Error.self) { try PluginPage.decode(Data(invalid.utf8)) } }
     }
 
-    @Test func boundCatalogCannotExecuteCodeOrBorrowAnIdentity() throws {
+    @Test func retiredSnippetBindingIsRejectedAndAttributesSurvive() throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -241,9 +241,7 @@ import Testing
         """#
         let file = directory.appending(path: "rules.json")
         try Data(rules.utf8).write(to: file)
-        try manifest.validate(at: directory)
-        try SystemPlugin.checkSource(SystemPlugin.snippets.repository, manifest: manifest)
-        #expect(throws: Error.self) { try SystemPlugin.checkSource("https://github.com/other/example", manifest: manifest) }
+        #expect(throws: Error.self) { try manifest.validate(at: directory) }
         manifest.capabilities = ["selection.read"]
         #expect(throws: Error.self) { try manifest.validate(at: directory) }
         manifest.capabilities = nil

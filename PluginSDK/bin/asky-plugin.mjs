@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { length, within, shortcut, metadata, validateNodes, validateCatalog } from "./validate-page.mjs";
+import { length, within, shortcut, metadata, validateNodes } from "./validate-page.mjs";
 import * as fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -68,8 +68,6 @@ function validate(m) {
   if (![m.name,m.version,m.entry].every(s => typeof s === "string" && s.length) ||
       !Number.isInteger(m.minimumHostAPI ?? 4) || (m.minimumHostAPI ?? 4) > 4 ||
       !Array.isArray(m.tools) || m.tools.length) throw Error("Invalid UI manifest");
-  if (m.binding === "snippets" && m.id === "asky-snippets" && m.entry === "rules.json" &&
-      m.apiVersion === 4 && [m.commands,m.configuration,m.settingsList,m.capabilities,m.instructions].every(v => v == null)) return;
   if (m.binding != null || !valid(m.id) || ["asky-snippets","asky-window-management","asky-system-actions","asky-chrome","asky-color-picker"].includes(m.id) ||
       m.apiVersion !== 4 || !m.commands?.length || m.commands.length > 64 ||
       new Set(m.commands.map(c => c.name)).size !== m.commands.length ||
@@ -147,9 +145,6 @@ async function compile() {
       target: "safari17", platform: "neutral", format: "iife"
     });
     bytes = result.outputFiles[0].contents;
-  } else if (m.binding === "snippets") {
-    bytes = read(m.entry, 131072);
-    validateCatalog(JSON.parse(bytes));
   } else {
     bytes = read(m.entry, 1048576);
     const page = JSON.parse(bytes);

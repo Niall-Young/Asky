@@ -243,7 +243,7 @@ test("plugin logos, command palette and item icons are checked before packaging"
   }
 });
 
-test("native and CLI validation share page and bound-catalog fixtures", t => {
+test("native and CLI validation share page and retired binding fixtures", t => {
   const root = fixture(t, "parity");
   run("create", root);
   for (const {name, manifest, page, valid} of JSON.parse(read(new URL("parity.json", import.meta.url)))) {
@@ -255,8 +255,9 @@ test("native and CLI validation share page and bound-catalog fixtures", t => {
   const file = join(root, "asky-plugin.json");
   writeFileSync(file, read(file) + " ".repeat(131072));
   assert.throws(() => run("check", root), /Invalid file/);
-  writeFileSync(file, read(file).trim());
-  writeFileSync(join(root, "rules.json"), "");
+  const {manifest} = JSON.parse(read(new URL("parity.json", import.meta.url))).find(row => row.valid);
+  writeFileSync(file, JSON.stringify(manifest));
+  writeFileSync(join(root, manifest.entry), "");
   assert.throws(() => run("check", root), /Invalid file/);
 });
 

@@ -11,7 +11,7 @@ struct WindowManagementSettingsView: View {
     @State private var accessibilityState: PermissionState?
     @Environment(\.colorScheme) private var scheme
 
-    private var enabled: Bool { app.systemPlugins.active(.windows) }
+    private var enabled: Bool { app.preferences.windowManagementEnabled }
 
     private var matchingPreset: WindowShortcutPreset? {
         WindowShortcutPreset.matching(app.preferences.windowShortcutSpecs)
@@ -25,7 +25,7 @@ struct WindowManagementSettingsView: View {
                 Section {
                     Toggle(
                         L10n.text("启用窗口分屏", table: .windowManagement),
-                        isOn: app.pluginBinding(.windows)
+                        isOn: $app.preferences.windowManagementEnabled
                     )
                     .accessibilityIdentifier("window-management-enabled")
 
@@ -48,7 +48,7 @@ struct WindowManagementSettingsView: View {
                 }
 
                 Section(L10n.text("指令与快捷键")) {
-                    PanelShortcutRow(app: app, panel: .plugin(.windows))
+                    PanelShortcutRow(app: app, panel: .windowManagement)
                         .disabled(!enabled)
                         .opacity(enabled ? 1 : 0.5)
                     LauncherSearchCommandRow(app: app, commandID: "windows")
@@ -207,7 +207,7 @@ struct WindowTilingCommandsSubpage: View {
     @FocusState private var searchFocused: Bool
     @FocusState private var focusedAlias: WindowTilingCommandID?
 
-    private var enabled: Bool { app.systemPlugins.active(.windows) }
+    private var enabled: Bool { app.preferences.windowManagementEnabled }
 
     private var filteredGroups: [(group: WindowTilingCommandGroup, commands: [WindowTilingCommand])] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)

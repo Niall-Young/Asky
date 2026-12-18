@@ -114,8 +114,6 @@ private enum PluginSettingsRegression {
         let app = try AppModel(root: root)
         let launcher = LauncherModel(app: app, searchProviders: [])
         app.upsertSnippet(Snippet(name: "Signature", content: "{date}", keyword: ";sig"))
-        app.preferences.windowManagementEnabled = true
-        app.preferences.systemActionsEnabled = true
         func captureCatalog(_ suffix: String) async throws {
             guard CommandLine.arguments.contains("--snapshots") else { return }
             app.settingsRouter.selectTab(.extensions)
@@ -146,7 +144,7 @@ private enum PluginSettingsRegression {
             let matches = SnippetsLauncherDomain().rootSearchResults(for: ";sig", pinyinQuery: nil, in: launcher)
             try require(!matches.isEmpty == active, "snippet lookup mismatch")
         }
-        try verify(active: false)
+        try verify(active: true)
         for plugin in SystemPlugin.allCases {
             try require(!SettingsExtensionRegistry.builtIn.contains { $0.id == plugin.module }, "duplicate built-in entry")
             try await app.tools.plugins.install(repository: plugin.repository)
@@ -154,15 +152,14 @@ private enum PluginSettingsRegression {
             try require(!app.systemPlugins.active(plugin), "install must remain disabled")
             print("Installed \(plugin.repository)")
         }
-        try verify(active: false)
+        try verify(active: true)
         for plugin in SystemPlugin.allCases {
             app.pluginBinding(plugin).wrappedValue = true
             try await until { app.systemPlugins.active(plugin) }
         }
         try verify(active: true)
-        try require(app.systemPlugins.windows?.menu.count == 7, "missing window menu")
-        try require(launcher.matchSystemActions(for: "sys").count == 26, "incomplete system actions")
-        try require(app.systemPlugins.snippets?.formats["date"] == "yyyy-MM-dd", "missing date format")
+        try require(WindowTilingCatalog.menu.count == 7, "missing window menu")
+        try require(launcher.matchSystemActions(for: "sys").count == SystemActionCatalog.all.count, "incomplete system actions")
         try await captureCatalog("active")
         let reopened = try AppModel(root: root)
         try require(SystemPlugin.allCases.allSatisfy { reopened.systemPlugins.active($0) }, "activation lost after restart")
@@ -170,25 +167,25 @@ private enum PluginSettingsRegression {
             await app.tools.plugins.setEnabled(plugin.id, false)
             try await until { !app.systemPlugins.active(plugin) }
         }
-        try verify(active: false)
+        try verify(active: true)
         for plugin in SystemPlugin.allCases {
             try await app.tools.plugins.uninstall(plugin.id)
             try await until { !app.systemPlugins.installed(plugin) }
         }
-        try verify(active: false)
+        try verify(active: true)
         try require(app.snippets.first?.keyword == ";sig", "uninstall deleted user data")
     }
 
-    static func installedSnippets(at root: URL) throws -> InstalledPlugin {
-        let snippets = SystemPlugin.snippets
-        var installed = try fixture(snippets.id, name: "Snippets", functional: false, agentVisible: false,
-                                    repository: snippets.repository)
+    static func installedColorPicker(at root: URL) throws -> InstalledPlugin {
+        let picker = SystemPlugin.colorPicker
+        var installed = try fixture(picker.id, name: "Color Picker", functional: false, agentVisible: false,
+                                    repository: picker.repository)
         installed.manifest.apiVersion = 3
         installed.manifest.tools = []
         installed.manifest.entry = "rules.json"
-        let directory = root.appending(path: "plugins").appending(path: snippets.id)
+        let directory = root.appending(path: "plugins").appending(path: picker.id)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let rules: JSONValue = ["resultLimit": 10, "formats": ["date": "yyyy-MM-dd", "time": "HH:mm", "datetime": "yyyy-MM-dd HH:mm"]]
+        let rules: JSONValue = ["commands": ["colorPicker": ["keyword": "cp", "aliases": []]]]
         try rules.canonicalData().write(to: directory.appending(path: installed.manifest.entry))
         return installed
     }
@@ -229,8 +226,8 @@ private enum PluginSettingsRegression {
         await app.tools.register(ChromeSearchBookmarksTool(loadBookmarks: { [] }))
         await app.tools.register(ChromeOpenURLTool(urlOpener: { _ in false }))
         func verifyChrome(_ active: Bool) async throws {
-            let tags = AgentCapabilityCatalog.availableOptions(enabledSources: app.settings.enabledSources,
-                webSearchEnabled: false, advisorReadsMessages: false, systemPlugins: app.systemPlugins)
+            let tags = AgentCapabilityCatalog.availableOptions(enabledSources: app.preferences.activeSources(in: app.settings.enabledSources, plugins: app.systemPlugins),
+                webSearchEnabled: false, advisorReadsMessages: false)
             try require(tags.filter { $0.source == .chrome }.count == (active ? 2 : 0), "Chrome tags")
             try require(AICapabilitiesLauncherDomain.entries(in: launcher).contains { $0.source == .chrome } == active,
                         "Launcher AI commands")
@@ -414,7 +411,41 @@ private enum PluginSettingsRegression {
         }
     }
 
+    static func checkBuiltInAccess() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let launcher = LauncherModel(app: app, searchProviders: [])
+        let sources: Set<DataSourceID> = [.snippets, .windowManagement, .systemActions]
+        let instance = MCPInstance(name: "Built-ins", enabled: true, readOnly: true, sources: Array(sources))
+        try MCPInstanceStore(app.store).save(instance, credentialHash: "fixture")
+        await app.native.register(into: app.tools, memory: nil)
+        func verify(_ expected: Set<DataSourceID>) async throws {
+            for origin in [CallerOrigin.agent(sessionID: "fixture"), .mcp(instanceID: instance.id)] {
+                let tools = await app.tools.definitions(for: origin)
+                try require(Set(tools.map(\.source)).intersection(sources) == expected, "Built-in tool access: \(origin)")
+            }
+            let tags = AICapabilitiesLauncherDomain.entries(in: launcher)
+            try require(Set(tags.map(\.source)).intersection(sources) == expected, "Launcher AI commands")
+            for tab in [SettingsTab.snippets, .windows, .systemActions] {
+                try require(SettingsPageCommands.availableTabs(in: app).contains(tab), "Missing settings page: \(tab)")
+            }
+        }
+        try await verify(sources)
+        app.preferences.snippetsEnabled = false
+        app.preferences.windowManagementEnabled = false
+        app.preferences.systemActionsEnabled = false
+        try await verify([])
+        try require(app.isSearchCommandEnabled("windows"), "Window search is independent of tiling")
+        app.preferences.windowManagementEnabled = true
+        try await verify([.windowManagement])
+        app.settings.enabledSources.remove(.windowManagement)
+        try await verify([])
+        try require(app.isSearchCommandEnabled("windowManagement"), "AI source must not disable local tiling")
+    }
+
     static func checkCatalogOffscreen() async throws {
+        try await checkBuiltInAccess()
         try checkCatalogIcons()
         try checkFormSwitch()
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-catalog-\(UUID())")
@@ -424,14 +455,14 @@ private enum PluginSettingsRegression {
         var hybrid = try fixture("hybrid", name: "Hybrid", functional: true, agentVisible: true, repository: root.path)
         hybrid.enabled = true
         hybrid.manifest.configuration = [.init(key: "endpoint", label: "Endpoint", type: "text")]
-        var snippets = try installedSnippets(at: root)
-        snippets.enabled = false
-        store.setCodableSetting("plugins.installed", [legacy, hybrid, snippets])
+        var picker = try installedColorPicker(at: root)
+        picker.enabled = false
+        store.setCodableSetting("plugins.installed", [legacy, hybrid, picker])
         let app = try AppModel(root: root)
         let plugins = await app.tools.plugins.installed()
-        try require(Set(plugins) == [hybrid, snippets], "Only launcher and system plugins belong in the catalog")
+        try require(Set(plugins) == [hybrid, picker], "Only launcher and system plugins belong in the catalog")
         try require(SettingsPageCommands.availableTabs(in: app).contains(.snippets),
-                    "Installed system plugins must remain configurable from the sidebar")
+                    "Built-in snippets must remain configurable from the sidebar")
         await app.tools.plugins.setReleaseLookup { repository in
             PluginRelease(tag: "v1.2.0", version: "1.2.0", name: "Release", pageURL: URL(string: repository)!,
                           archiveURL: nil, checksumURL: nil)
@@ -450,8 +481,8 @@ private enum PluginSettingsRegression {
         var updateTitles: [String: String] = [:]
         PluginExtensionSettingsView.onUpdateButton = { updateTitles[$0] = $1 }
         defer { PluginExtensionSettingsView.onUpdateButton = nil }
-        let options = AgentCapabilityCatalog.availableOptions(enabledSources: [.chrome, .plugins],
-            webSearchEnabled: false, advisorReadsMessages: false, systemPlugins: app.systemPlugins)
+        let options = AgentCapabilityCatalog.availableOptions(enabledSources: app.preferences.activeSources(in: [.chrome, .plugins], plugins: app.systemPlugins),
+            webSearchEnabled: false, advisorReadsMessages: false)
         try require(options.isEmpty, "Uninstalled Chrome must not offer composer capabilities")
         let window = SettingsWindow.make(app: app)
         window.isReleasedWhenClosed = false
@@ -497,7 +528,7 @@ private enum PluginSettingsRegression {
                             "Unexpected grid at \(size.width): \(frames)")
                 let update = String(format: L10n.text("更新到 v%@", table: .plugins), "1.2.0")
                 let manual = L10n.text("更新")
-                try require(updateTitles == [snippets.id: update, hybrid.id: manual],
+                try require(updateTitles == [picker.id: update, hybrid.id: manual],
                             "Each installed card needs an update button, even without a release: \(updateTitles)")
                 try require(anchors.allSatisfy { !$0.itemTitles.contains(update) && !$0.itemTitles.contains(manual) },
                             "The More menu must not duplicate the card's update button")
@@ -743,15 +774,15 @@ private enum PluginSettingsRegression {
         }?.performClick(nil)
         try await until { window.contentView?.subviews.contains(where: { $0 is SettingsDialogOverlay }) == false }
         window.close()
-        let snippets = SystemPlugin.snippets
-        let installed = try installedSnippets(at: root)
+        let picker = SystemPlugin.colorPicker
+        let installed = try installedColorPicker(at: root)
         store.setCodableSetting("plugins.installed", [ai, installed])
         let merged = try AppModel(root: root)
         merged.settingsTab = SettingsPage.plugins.rawValue
         let mergedWindow = SettingsWindow.make(app: merged)
         mergedWindow.isReleasedWhenClosed = false
         mergedWindow.makeKeyAndOrderFront(nil)
-        try await until { switches(mergedWindow).map(\.id) == ["plugin-enabled-" + snippets.id] }
+        try await until { switches(mergedWindow).map(\.id) == ["plugin-enabled-" + picker.id] }
         let configure = NSLocalizedString("配置", comment: "")
         for appearance in ["light", "dark"] {
             merged.preferences.appearance = appearance
@@ -759,8 +790,8 @@ private enum PluginSettingsRegression {
             try capture("function-mixed-" + appearance, in: mergedWindow)
         }
         let actions = controls(mergedWindow)
-        try require(actions.filter { $0.title == NSLocalizedString("安装", comment: "") }.count == 2,
-                    "only the two remaining system plugins should offer installation")
+        try require(actions.filter { $0.title == NSLocalizedString("安装", comment: "") }.count == 1,
+                    "only the remaining system plugin should offer installation")
         try require(!actions.contains { $0.title == configure }, "Plugin cards must not duplicate sidebar settings")
         merged.settingsRouter.selectTab(.snippets)
         try await until { merged.settingsRouter.selectedTab == .snippets && merged.settingsRouter.extensionPath.isEmpty }

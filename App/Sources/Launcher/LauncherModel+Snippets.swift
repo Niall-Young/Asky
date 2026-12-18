@@ -5,6 +5,8 @@ import LocalStore
 import ToolService
 
 enum SnippetCommand: String, CaseIterable {
+    static let searchFields = ["extra.category"]
+
     case search = "snippets"
     case create = "snippet-create"
     case manage = "snippet-manage"
@@ -42,28 +44,27 @@ enum SnippetOperation: String, CaseIterable {
         }
     }
 
-    var action: LauncherAction { action(chord: nil) }
-    func action(chord: String?) -> LauncherAction {
+    var action: LauncherAction {
         let (title, icon): (String, String) = switch self {
         case .copy: ("仅复制展开文本", "copy")
         case .edit: ("编辑片段", "edit-3")
         case .create: ("新建片段", "plus")
         case .delete: ("删除片段", "trash")
         }
-        return LauncherAction(title: title, icon: icon, shortcut: chord.map(PluginShortcut.label) ?? shortcut.label,
+        return LauncherAction(title: title, icon: icon, shortcut: shortcut.label,
                               kind: .snippet(self), table: self == .copy ? .launcher : .snippets)
     }
 }
 
 struct SnippetsLauncherDomain: LauncherDomainHandler {
     func rootSearchResults(for trimmedQuery: String, pinyinQuery: [UInt8]?, in model: LauncherModel) -> [SearchResult] {
-        guard model.app.systemPlugins.active(.snippets), let rules = model.app.systemPlugins.snippets, !trimmedQuery.isEmpty else { return [] }
-        return SnippetSearch.search(trimmedQuery, in: model.app.snippets, searchFields: rules.interface?.searchFields ?? [])
-            .prefix(rules.resultLimit).map(LauncherModel.snippetSearchResult)
+        guard model.app.preferences.snippetsEnabled, !trimmedQuery.isEmpty else { return [] }
+        return SnippetSearch.search(trimmedQuery, in: model.app.snippets, searchFields: SnippetCommand.searchFields)
+            .prefix(8).map(LauncherModel.snippetSearchResult)
     }
 
     func execute(_ result: SearchResult, action: ResultAction, in model: LauncherModel) -> Bool {
-        guard model.app.systemPlugins.active(.snippets), result.target.kind == "snippet" else { return false }
+        guard model.app.preferences.snippetsEnabled, result.target.kind == "snippet" else { return false }
         if let snippet = model.app.snippets.first(where: { $0.id == result.target.identifier && $0.enabled }) {
             model.runSnippet(snippet)
         }
@@ -71,7 +72,7 @@ struct SnippetsLauncherDomain: LauncherDomainHandler {
     }
 
     func primaryAction(for result: SearchResult, action: ResultAction, in model: LauncherModel) -> LauncherAction? {
-        guard model.app.systemPlugins.active(.snippets) else { return nil }
+        guard model.app.preferences.snippetsEnabled else { return nil }
         let shortcut = model.actionPreferences.shortcut(.execute).label
         guard result.target.kind == "snippet" else { return nil }
         let canPaste = model.snippetPasteTarget.canPaste
@@ -87,7 +88,7 @@ struct SnippetsLauncherDomain: LauncherDomainHandler {
 
     func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {
         guard model.selectedSnippet != nil else { return nil }
-        return model.snippetOperations.map { $0.action(chord: model.app.systemPlugins.snippets?.interface?.shortcuts?[$0.rawValue]) }
+        return model.snippetOperations.map(\.action)
     }
 
     func performLauncherAction(_ action: LauncherAction, for result: SearchResult?, in model: LauncherModel) -> Bool {
@@ -98,14 +99,8 @@ struct SnippetsLauncherDomain: LauncherDomainHandler {
 }
 
 extension AppModel {
-    func showsSnippetField(_ condition: String?) -> Bool {
-        guard let condition else { return true }
-        let field = systemPlugins.snippets?.interface?.settingsFields?.first { $0.id == condition }
-        return (preferences.snippetLayoutSettings[condition] ?? field?.defaultValue) == "true"
-    }
-
     func snippetContext(_ snippet: Snippet, library: [Snippet], target: ClipboardPasteTarget = .unavailable) -> SnippetRenderContext {
-        var context = SnippetRenderContext(formats: systemPlugins.snippets?.formats ?? [:])
+        var context = SnippetRenderContext()
         // Resolve dependencies through the renderer so unrelated snippets cannot trigger AX or history reads.
         let inputs = SnippetRenderer.render(snippet, allSnippets: library, context: context)
         if inputs.readsSelection { context.selection = target.selectedText() }
@@ -142,7 +137,7 @@ extension LauncherModel {
     func capturePasteTarget(_ target: ClipboardPasteTarget) { snippetPasteTarget = target }
 
     var snippetOperations: [SnippetOperation] {
-        app.systemPlugins.snippets?.interface?.actions.compactMap(SnippetOperation.init(rawValue:)) ?? SnippetOperation.allCases
+        SnippetOperation.allCases
     }
 
     func manageSnippets() {
@@ -154,15 +149,15 @@ extension LauncherModel {
         batches = []
         isSearching = false
         remainingSearchProviders = 0
-        guard app.systemPlugins.active(.snippets) else { setFilter(.all, query: ""); return }
-        let matches = SnippetSearch.search(inputText, in: app.snippets, searchFields: app.systemPlugins.snippets?.interface?.searchFields ?? [])
+        guard app.preferences.snippetsEnabled else { setFilter(.all, query: ""); return }
+        let matches = SnippetSearch.search(inputText, in: app.snippets, searchFields: SnippetCommand.searchFields)
         snippetRows = matches.map(\.snippet)
         direct = matches.map(Self.snippetSearchResult)
         publish()
     }
 
     var selectedSnippet: Snippet? {
-        guard let result = selectedActionResult, result.target.kind == "snippet", app.systemPlugins.active(.snippets) else { return nil }
+        guard let result = selectedActionResult, result.target.kind == "snippet", app.preferences.snippetsEnabled else { return nil }
         if filter == .snippets, snippetRows.indices.contains(selection) { return snippetRows[selection] }
         return app.snippets.first { $0.id == result.target.identifier }
     }
@@ -184,7 +179,7 @@ extension LauncherModel {
 
     func performSnippetOperation(_ operation: SnippetOperation) {
         closeActionsMenu()
-        guard app.systemPlugins.active(.snippets) else { return }
+        guard app.preferences.snippetsEnabled else { return }
         if operation == .create { editSnippet(nil); return }
         guard let snippet = selectedSnippet, app.snippets.contains(snippet) else { return }
         switch operation {
@@ -208,11 +203,13 @@ extension LauncherModel {
     }
 
     func editSnippet(_ snippet: Snippet?, text: String = "", direct: Bool = false) {
+        guard app.preferences.snippetsEnabled else { return }
         closeActionsMenu()
         snippetForm = SnippetForm(draft: snippet ?? Snippet(name: "", content: text), original: snippet, direct: direct)
     }
 
     func runSnippet(_ snippet: Snippet, copy: Bool = false, direct: Bool = false) {
+        guard app.preferences.snippetsEnabled else { return }
         let library = app.snippets
         let target = snippetPasteTarget
         let context = app.snippetContext(snippet, library: library, target: target)

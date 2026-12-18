@@ -210,7 +210,9 @@ final class AppModel {
         pluginLogos = current
     }
 
-    @ObservationIgnored var onSystemPluginsChange: (() -> Void)?
+    @ObservationIgnored var onLauncherFeaturesChange: (() -> Void)?
+    // Tool authorization runs off the main actor. Keep the snapshot in sync with live switches.
+    private let disabledFeatureSources: OSAllocatedUnfairLock<Set<DataSourceID>>
     private(set) var systemActionMatcher: SystemActionMatcher?
     private(set) var systemPlugins: SystemPluginState {
         didSet {
@@ -233,21 +235,13 @@ final class AppModel {
             if oldValue.active(.chrome) != systemPlugins.active(.chrome) {
                 chromeConfigurationChanged()
             }
-            if oldValue.active(.snippets) != systemPlugins.active(.snippets)
-                || oldValue.snippets != systemPlugins.snippets {
-                onSnippetsConfigChange?()
-            }
-            if oldValue.active(.systemActions) && !systemPlugins.active(.systemActions) {
-                Task { await ToolService.shutdownSystemActions() }
-            }
-            systemActionMatcher = Self.matcher(for: systemPlugins)
-            onSystemPluginsChange?()
+            onLauncherFeaturesChange?()
         }
     }
 
-    private static func matcher(for state: SystemPluginState) -> SystemActionMatcher? {
-        guard state.active(.systemActions), let rules = state.actions else { return nil }
-        return SystemActionMatcher(actions: state.systemActions, discovery: rules.discovery) {
+    private static func matcher(for preferences: SettingsPreferences) -> SystemActionMatcher? {
+        guard preferences.systemActionsEnabled else { return nil }
+        return SystemActionMatcher(discovery: SystemActionCatalog.discovery) {
             L10n.text($0, table: .systemActions)
         }
     }
@@ -305,10 +299,7 @@ final class AppModel {
         case "windowManagement":
             return .extensionModule(.windows, highlightID: "command-windowManagement")
         case "windows":
-            if systemPlugins.installed(.windows) {
-                return .extensionModule(.windows, highlightID: "command-windows")
-            }
-            return .commands(tab: .search, editCommandID: id)
+            return .extensionModule(.windows, highlightID: "command-windows")
         case "systemActions":
             return .extensionModule(.systemActions, highlightID: "command-systemActions")
         case "systemSettings":
@@ -331,8 +322,7 @@ final class AppModel {
         case "newChat", "clipboard", "files", "calculator", "conversion", "currency", "calculatorHistory", "snippets", "snippet-create", "snippet-manage", "windowManagement", "systemActions", "systemSettings",
              "applications", "quickLinks", "shortcuts":
             return false
-        case "windows":
-            return !systemPlugins.installed(.windows)
+        case "windows": return false
         default:
             return true
         }
@@ -450,7 +440,24 @@ final class AppModel {
             if preferences.quickActions != oldValue.quickActions {
                 onQuickActionsChange?()
             }
-            if !isApplyingImportedConfiguration, preferences.snippetAutoExpandEnabled != oldValue.snippetAutoExpandEnabled {
+            let featuresChanged = preferences.snippetsEnabled != oldValue.snippetsEnabled
+                || preferences.windowManagementEnabled != oldValue.windowManagementEnabled
+                || preferences.systemActionsEnabled != oldValue.systemActionsEnabled
+            if featuresChanged {
+                let disabled = preferences.disabledFeatureSources
+                disabledFeatureSources.withLock { $0 = disabled }
+                for source in disabled.subtracting(oldValue.disabledFeatureSources) {
+                    Task { [tools] in await tools.cancelRequests(for: source) }
+                }
+            }
+            if preferences.systemActionsEnabled != oldValue.systemActionsEnabled || preferences.language != oldValue.language {
+                systemActionMatcher = Self.matcher(for: preferences)
+                if oldValue.systemActionsEnabled && !preferences.systemActionsEnabled {
+                    Task { await ToolService.shutdownSystemActions() }
+                }
+            }
+            if !isApplyingImportedConfiguration, preferences.snippetAutoExpandEnabled != oldValue.snippetAutoExpandEnabled
+                || preferences.snippetsEnabled != oldValue.snippetsEnabled {
                 onSnippetsConfigChange?()
             }
             if preferences.systemSettingsEnabled != oldValue.systemSettingsEnabled {
@@ -467,7 +474,7 @@ final class AppModel {
                 || preferences.hiddenShortcutNames != oldValue.hiddenShortcutNames {
                 onLauncherVisibilityChange?()
             }
-            if preferences.menuSearchHotKey != oldValue.menuSearchHotKey
+            if featuresChanged || preferences.menuSearchHotKey != oldValue.menuSearchHotKey
                 || preferences.launcherHotKey != oldValue.launcherHotKey
                 || preferences.agentHotKey != oldValue.agentHotKey
                 || preferences.windowSearchHotKey != oldValue.windowSearchHotKey
@@ -509,6 +516,7 @@ final class AppModel {
             if !isApplyingImportedConfiguration {
                 store.setCodableSetting(SettingsPreferences.key, preferences)
             }
+            if featuresChanged { onLauncherFeaturesChange?() }
             if preferences.appearance != oldValue.appearance {
                 AppAppearance.apply(preferences.appearance)
             }
@@ -899,9 +907,9 @@ final class AppModel {
     func isCommandAvailable(_ id: String) -> Bool {
         if let plugin = SystemPlugin.owner(of: id) { return systemPlugins.active(plugin) }
         return switch id {
-        case "snippets", "snippet-create", "snippet-manage": systemPlugins.active(.snippets) && (systemPlugins.snippets?.interface?.commands.contains(id) ?? true)
-        case "windowManagement": systemPlugins.active(.windows)
-        case "systemActions": systemPlugins.active(.systemActions)
+        case "snippets", "snippet-create", "snippet-manage": preferences.snippetsEnabled
+        case "windowManagement": preferences.windowManagementEnabled
+        case "systemActions": preferences.systemActionsEnabled
         case "systemSettings": preferences.systemSettingsEnabled
         default: true
         }
@@ -925,6 +933,7 @@ final class AppModel {
     init(root: URL = LocalStore.defaultRoot) throws {
         AppDialogPresenter.installIfNeeded()
         let store = try LocalStore(root: root)
+        try SettingsPreferences.migrateBuiltInFeatures(in: store)
         self.store = store
         self.browserSearch = store.codableSetting(BrowserSearchSettings.key, as: BrowserSearchSettings.self) ?? .init()
         colorHistory = ColorHistory(store: store)
@@ -968,11 +977,14 @@ final class AppModel {
         memory.migrateLegacyChineseTemplatesIfNeeded()
         MemoryConsolidator.scheduleEnglishMigrationIfNeeded(store: store, memory: memory)
         let instances = MCPInstanceStore(store)
+        let disabledSources = OSAllocatedUnfairLock(initialState: savedPreferences.disabledFeatureSources)
+        disabledFeatureSources = disabledSources
         let pluginStateBox = OSAllocatedUnfairLock<SystemPluginState?>(initialState: nil)
         tools = ToolService(store: store, policy: {
             let s = reader.load()
             let sources = s.enabledSources.union(s.webSearchEnabled == false ? [.plugins] : [.plugins, .web])
             let activeSources = pluginStateBox.withLock { $0?.activeSources(in: sources) ?? [] }
+                .subtracting(disabledSources.withLock { $0 })
             return PolicySnapshot(enabledSources: activeSources,
                                   mcpInstances: Dictionary(uniqueKeysWithValues: instances.all().map { ($0.id, $0) }),
                                   approvalMode: s.approvalMode ?? .autoReview)
@@ -983,7 +995,7 @@ final class AppModel {
         let initialPlugins = tools.plugins.initialSystemPlugins
         pluginStateBox.withLock { $0 = initialPlugins }
         systemPlugins = initialPlugins
-        systemActionMatcher = Self.matcher(for: initialPlugins)
+        systemActionMatcher = Self.matcher(for: savedPreferences)
         let exchangeService = ExchangeRateService(cacheURL: store.root.appending(path: "ecb-rates.json"))
         exchange = exchangeService
         let builtinConfig = Self.makeBuiltinToolsConfig(
@@ -1318,18 +1330,9 @@ final class AppModel {
             enabledSystemActions: {
                 let prefs = loadPrefs()
                 let disabled = prefs.disabledSystemActions
-                let allowedByPlugin: Set<SystemActionID>
-                if let rules = pluginStateBox.withLock({ $0 })?.actions {
-                    allowedByPlugin = Set(rules.actions.keys.compactMap(SystemActionID.init(rawValue:)))
-                } else {
-                    allowedByPlugin = Set(SystemActionID.allCases)
-                }
-                return allowedByPlugin.filter { !disabled.contains($0.rawValue) }
+                return Set(SystemActionID.allCases.filter { !disabled.contains($0.rawValue) })
             },
-            snippetFormats: {
-                pluginStateBox.withLock({ $0 })?.snippets?.formats
-                    ?? ["date": "yyyy-MM-dd", "time": "HH:mm", "datetime": "yyyy-MM-dd HH:mm"]
-            },
+            snippetFormats: { SnippetRenderContext().formats },
             settingsSnapshot: {
                 let s = reader.load()
                 let p = loadPrefs()
@@ -1386,7 +1389,7 @@ final class AppModel {
                     "windowRoomsCount": .number(Double(p.windowRooms.count)),
                     "snippetsCount": .number(Double(SnippetStore(store).all().count)),
                 ]
-                let sources = (plugins?.activeSources(in: s.enabledSources) ?? []).map(\.rawValue).sorted().map(JSONValue.string)
+                let sources = (plugins.map { p.activeSources(in: s.enabledSources, plugins: $0) } ?? []).map(\.rawValue).sorted().map(JSONValue.string)
                 return [
                     "shortcuts": .object(shortcuts),
                     "keywords": .object(keywordsObj),

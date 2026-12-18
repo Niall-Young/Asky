@@ -196,7 +196,7 @@ private enum LauncherEmptySearchRegression {
         model.navigateBack()
         try require(model.folderScope == nil && !model.showsBackButton)
 
-        // Exercise the browser header without installing the optional snippets plugin.
+        // Exercise the built-in snippets browser header.
         model.filter = .snippets
         presentation.hasExpanded = true
         view.layoutSubtreeIfNeeded()

@@ -116,20 +116,14 @@ enum LocalShortcutsRegression {
             await app.tools.plugins.setEnabled(id, true)
         }
 
-        let actions = Dictionary(uniqueKeysWithValues: WindowTilingCommandID.allCases.map { ($0.rawValue, JSONValue.array([])) })
-        try await install(SystemPlugin.windows.id, contents: ["actions": .object(actions), "menu": [], "discovery": []])
-        try await install(SystemPlugin.snippets.id, contents: [
-            "resultLimit": 10, "formats": ["date": "yyyy-MM-dd", "time": "HH:mm", "datetime": "yyyy-MM-dd HH:mm"]
-        ])
-        try await install(SystemPlugin.systemActions.id, contents: [
-            "actions": [SystemActionID.darkMode.rawValue: []], "discovery": []
-        ])
+        app.preferences.windowManagementEnabled = true
+        app.preferences.snippetsEnabled = true
+        app.preferences.systemActionsEnabled = true
         try await install("demo", contents: ["type": "list", "items": []], commands: [
             ["name": "main", "title": "Main", "tool": "ui", "mode": "view"]
         ])
         for _ in 0..<100 {
-            if app.systemPlugins.active(.windows), app.systemPlugins.active(.snippets), app.systemPlugins.active(.systemActions),
-               app.systemPlugins.uiPlugins.flatMap(\.availableCommands).contains(where: { $0.id == "demo/main" }) { return }
+            if app.systemPlugins.uiPlugins.flatMap(\.availableCommands).contains(where: { $0.id == "demo/main" }) { return }
             try await Task.sleep(for: .milliseconds(20))
         }
         preconditionFailure("Shortcut fixture plugins did not become active")
@@ -209,7 +203,10 @@ enum LocalShortcutsRegression {
         precondition(app.preferences.setShortcut(.previewZoomIn, shortcut(.makeLarger)))
         precondition(!coordinator.applyWindowPreset(.rectangle, confirming: stale))
         precondition(app.preferences.windowCommandHotKeys.isEmpty)
-        // Stored shortcuts are dormant until their plugins are enabled. Activation invalidates the preview.
+        // Re-enabling built-ins must invalidate a preset preview made with dormant bindings.
+        app.preferences.snippetsEnabled = false
+        app.preferences.windowManagementEnabled = false
+        app.preferences.systemActionsEnabled = false
         let inactive = coordinator.windowPresetPlan(.rectangle)
         precondition(inactive.skipped == [.leftHalf, .topHalf, .bottomHalf, .maximize, .makeLarger])
         try await installShortcutPlugins(in: app)
@@ -223,20 +220,20 @@ enum LocalShortcutsRegression {
         precondition(app.preferences.windowCommandHotKeys.count == bindings.count - plan.skipped.count)
         precondition(plan.skipped.allSatisfy { app.preferences.windowHotKey(for: $0) == nil })
 
-        // Verify optional plugin panel hotkeys default to nil and enforce conflict checks when active.
+        // Verify built-in panel hotkeys default to nil and enforce conflict checks when active.
         let defaults = SettingsPreferences()
         precondition(defaults.snippetsHotKey == nil && defaults.windowManagementHotKey == nil && defaults.systemActionsHotKey == nil)
         app.onPanelHotKeyChange = { _, _, _ in true }
         app.onPanelHotKeyClear = { _ in }
         let launcherKey = app.preferences.launcherHotKey
-        if case .accepted = coordinator.applyPanelHotKey(.plugin(.snippets), code: launcherKey.code, modifiers: launcherKey.modifiers, label: launcherKey.label) {
-            preconditionFailure("Plugin panel hotkey must reject conflict with global launcher hotkey")
+        if case .accepted = coordinator.applyPanelHotKey(.snippets, code: launcherKey.code, modifiers: launcherKey.modifiers, label: launcherKey.label) {
+            preconditionFailure("Built-in panel hotkey must reject conflict with global launcher hotkey")
         }
-        precondition(coordinator.applyPanelHotKey(.plugin(.snippets), code: 1, modifiers: 4608, label: "⌃⇧ S") == .accepted)
+        precondition(coordinator.applyPanelHotKey(.snippets, code: 1, modifiers: 4608, label: "⌃⇧ S") == .accepted)
         precondition(app.preferences.snippetsHotKey?.label == "⌃⇧ S")
         var checkPrefs = app.preferences
         precondition(!checkPrefs.setShortcut(.launcherMore, app.preferences.snippetsHotKey!))
-        coordinator.clearPanelHotKey(.plugin(.snippets))
+        coordinator.clearPanelHotKey(.snippets)
         precondition(app.preferences.snippetsHotKey == nil)
         app.preferences.pluginHotKeys["demo/main"] = .init(code: 1, modifiers: 4608, label: "⌃⇧ S")
         precondition(coordinator.conflictMessage(for: .pluginCommand("demo/main"), code: 1, modifiers: 4608) == nil)
@@ -396,7 +393,7 @@ enum LocalShortcutsRegression {
             precondition(coordinator.applyPanelHotKey(panel, code: code, modifiers: modifiers, label: label) == .accepted)
             precondition(panel.hotKey(in: app.preferences)?.label == label)
             precondition(coordinator.conflictMessage(for: .panel(panel), code: code, modifiers: modifiers) == nil)
-            for other in [ShortcutBindingID.global(.agent), .local(.launcherMore), .panel(.plugin(.snippets)),
+            for other in [ShortcutBindingID.global(.agent), .local(.launcherMore), .panel(.snippets),
                           .panel(panel == .calculator ? .currency : .calculator), .menuSearch, .windowRoom(UUID())] {
                 precondition(coordinator.conflictMessage(for: other, code: code, modifiers: modifiers) != nil)
             }
@@ -485,7 +482,7 @@ enum LocalShortcutsRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-root-commands-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
-        try await installCommandPlugin(.windows, in: app)
+        precondition(app.preferences.windowManagementEnabled)
         precondition(app.setSettingsPageAlias("askyquick", for: .shortcuts) == nil)
         app.preferences.systemSettingAliases[SystemSettingID.trackpad.rawValue] = "mytrackpad"
         app.preferences.windowCommandAliases[WindowTilingCommandID.leftHalf.rawValue] = "tileleft"
@@ -517,7 +514,7 @@ enum LocalShortcutsRegression {
         precondition(app.settingsRouter.selectedTab == .shortcuts)
         try await check("MYTRACKPAD", SystemSettingsLauncherDomain.resultKind, SystemSettingID.trackpad.rawValue)
         try await check("tileleft", "window-command", WindowTilingCommandID.leftHalf.rawValue)
-        try await check("right-half", "window-command", WindowTilingCommandID.rightHalf.rawValue)
+        try await check("right", "window-command", WindowTilingCommandID.rightHalf.rawValue)
         try await check("mydesk", "window-room", room.id.uuidString)
         try await check("capture room", "window-room-capture", "capture")
 

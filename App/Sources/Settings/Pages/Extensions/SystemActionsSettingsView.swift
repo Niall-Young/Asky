@@ -15,12 +15,12 @@ struct SystemActionsSettingsView: View {
     @FocusState private var focusedAlias: SystemActionID?
     @Environment(\.colorScheme) private var scheme
 
-    private var enabled: Bool { app.systemPlugins.active(.systemActions) }
+    private var enabled: Bool { app.preferences.systemActionsEnabled }
 
     private var filteredGroups: [(group: SystemActionGroup, actions: [SystemAction])] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !term.isEmpty else { return SystemActionCatalog.grouped(app.systemPlugins.systemActions) }
-        return SystemActionCatalog.grouped(app.systemPlugins.systemActions).compactMap { section in
+        guard !term.isEmpty else { return SystemActionCatalog.grouped(SystemActionCatalog.all) }
+        return SystemActionCatalog.grouped(SystemActionCatalog.all).compactMap { section in
             let matches = section.actions.filter { action in
                 let localized = L10n.text(action.titleKey, table: .systemActions)
                 let alias = app.preferences.systemActionAlias(action.id)
@@ -57,7 +57,7 @@ struct SystemActionsSettingsView: View {
                 Section {
                     Toggle(
                         L10n.text("启用系统动作", table: .systemActions),
-                        isOn: app.pluginBinding(.systemActions)
+                        isOn: $app.preferences.systemActionsEnabled
                     )
                     .accessibilityIdentifier("system-actions-enabled")
 
@@ -89,7 +89,7 @@ struct SystemActionsSettingsView: View {
 
                 if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Section(L10n.text("指令与快捷键")) {
-                        PanelShortcutRow(app: app, panel: .plugin(.systemActions))
+                        PanelShortcutRow(app: app, panel: .systemActions)
                     }
                     .disabled(!enabled)
                     .opacity(enabled ? 1 : 0.5)
@@ -364,7 +364,7 @@ struct SystemActionsExtensionDescriptor: SettingsExtensionDescriptor {
 
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
         let crumb = moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb)
-        return app.systemPlugins.systemActions.map { action in
+        return SystemActionCatalog.all.map { action in
             let localized = L10n.text(action.titleKey, table: .systemActions)
             let alias = app.preferences.systemActionAlias(action.id)
             return SettingsSearchItem(

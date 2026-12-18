@@ -168,15 +168,16 @@ enum SettingsSearchIndex {
         ))
         for panel in PanelCommand.tools {
             // These shortcuts are indexed alongside their command keywords.
-            if panel.systemPlugin == .snippets { continue }
+            if PanelCommand.snippetCommands.contains(panel) { continue }
             let tab: SettingsTab
             let destination: SettingsDestination
             switch panel {
-            case .plugin(let page):
-                let plugin = page.plugin
-                guard app.systemPlugins.installed(plugin) else { continue }
-                tab = plugin.module.sidebarTab
-                destination = .extensionModule(plugin.module, highlightID: panel.highlightID)
+            case .windowManagement:
+                tab = .windows
+                destination = .extensionModule(.windows, highlightID: panel.highlightID)
+            case .systemActions:
+                tab = .systemActions
+                destination = .extensionModule(.systemActions, highlightID: panel.highlightID)
             case .systemSettings:
                 tab = .systemSettings
                 destination = .extensionModule(.systemSettings, highlightID: panel.highlightID)

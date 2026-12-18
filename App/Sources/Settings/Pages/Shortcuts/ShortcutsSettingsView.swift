@@ -108,9 +108,9 @@ struct ShortcutsSettingsView: View {
                 app.settingsRouter.navigate(to: .tab(.systemSettings))
             }
 
-            ForEach(PanelCommand.PluginPanel.allCases.filter { app.systemPlugins.installed($0.plugin) }, id: \.self) { page in
-                let active = app.systemPlugins.active(page.plugin)
-                PanelShortcutRow(app: app, panel: .plugin(page))
+            ForEach(PanelCommand.featurePanels) { panel in
+                let active = app.isCommandAvailable(panel.id)
+                PanelShortcutRow(app: app, panel: panel)
                     .disabled(!active)
                     .opacity(active ? 1 : 0.5)
             }
@@ -122,15 +122,13 @@ struct ShortcutsSettingsView: View {
                 }
             }
 
-            if app.systemPlugins.installed(.windows) {
-                SettingsNavigationRow(
-                    NSLocalizedString("分屏指令与快捷键", comment: ""),
-                    value: app.systemPlugins.active(.windows)
-                        ? String(format: NSLocalizedString("已设 %d 项", comment: ""), boundWindowShortcutCount)
-                        : NSLocalizedString("已停用", comment: "")
-                ) {
-                    app.settingsRouter.extensionPath.append(.windowTilingCommands)
-                }
+            SettingsNavigationRow(
+                NSLocalizedString("分屏指令与快捷键", comment: ""),
+                value: app.preferences.windowManagementEnabled
+                    ? String(format: NSLocalizedString("已设 %d 项", comment: ""), boundWindowShortcutCount)
+                    : NSLocalizedString("已停用", comment: "")
+            ) {
+                app.settingsRouter.extensionPath.append(.windowTilingCommands)
             }
         }
     }

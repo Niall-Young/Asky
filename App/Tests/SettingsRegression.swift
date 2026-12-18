@@ -1222,7 +1222,6 @@ enum SettingsRegression {
                         window.contentView?.layoutSubtreeIfNeeded()
                         assertDetailFillsPane(split, window: window)
                         let visibleTitle: String = switch page {
-                        case .windows, .snippets, .systemActions: SettingsPage.plugins.title
                         case .aliases: SettingsTab.apps.title
                         case .keywords: SettingsTab.commands.title
                         case .author: SettingsPage.about.title
@@ -2163,20 +2162,8 @@ enum SettingsRegression {
     private static func assertSnippetRows() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-snippets-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
-        let store = try LocalStore(root: root)
-        let system = SystemPlugin.snippets
-        let directory = root.appending(path: "plugins").appending(path: system.id)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let rules: JSONValue = ["resultLimit": 10, "formats": ["date": "yyyy-MM-dd", "time": "HH:mm", "datetime": "yyyy-MM-dd HH:mm"]]
-        try rules.canonicalData().write(to: directory.appending(path: "rules.json"))
-        let record: JSONValue = [
-            "manifest": ["id": .string(system.id), "name": "Snippets", "version": "1", "apiVersion": 3, "entry": "rules.json", "tools": []],
-            "repository": .string(system.repository), "commit": "fixture", "enabled": true, "configuration": [:]
-        ]
-        let plugin = try JSONDecoder().decode(InstalledPlugin.self, from: record.canonicalData())
-        store.setCodableSetting("plugins.installed", [plugin])
         let app = try AppModel(root: root)
-        precondition(app.systemPlugins.active(.snippets))
+        precondition(app.preferences.snippetsEnabled)
         app.settingsRouter.selectedTab = .snippets
         let snippet = Snippet(name: "工作邮箱", content: "hello@example.com", keyword: ";mail")
         app.upsertSnippet(snippet)
@@ -3397,9 +3384,7 @@ enum SettingsRegression {
         // 2. Router deep links & legacy compatibility
         let router = model.settingsRouter
         model.settingsTab = "windows"
-        precondition(router.selectedTab == .extensions && router.extensionPath.isEmpty &&
-                     router.highlightTargetID == "catalog-" + SystemPlugin.windows.id,
-                     "Uninstalled plugin links must point directly at their catalog row")
+        precondition(router.selectedTab == .windows && router.extensionPath.isEmpty)
         model.settingsTab = "mcp"
         precondition(router.selectedTab == .mcp && router.dataAndMCPSection == .mcp,
                      "Legacy 'mcp' links must open the MCP page")
@@ -3443,16 +3428,15 @@ enum SettingsRegression {
         precondition(navigation.selectedTab == .windows && navigation.extensionPath.isEmpty)
         navigation.isInstalled = { _ in false }
         navigation.navigate(to: .extensionPath([.module(.windows), .windowTilingCommands]))
-        precondition(navigation.selectedTab == .extensions
-                     && navigation.extensionPath.isEmpty)
+        precondition(navigation.selectedTab == .windows && navigation.extensionPath == [.windowTilingCommands])
         precondition(SettingsSearchIndex.search("backup", app: model).contains {
             $0.destination == .tab(.backup, highlightID: "general-backup")
         })
 
         // 3. Global Settings Search (Chinese, English, Pinyin)
         let windowResults = SettingsSearchIndex.search("分屏", app: model)
-        precondition(windowResults.contains(where: { $0.id == "ext-windows" }) && !windowResults.contains(where: { $0.id == "windows-commands" }),
-                     "Uninstalled window management should expose only the catalog entry")
+        precondition(windowResults.contains(where: { $0.id == "ext-windows" }) && windowResults.contains(where: { $0.id == "windows-commands" }),
+                     "Built-in window management must expose its commands")
         precondition(SettingsSearchIndex.search("默认目标货币", app: model).contains {
             $0.destination == .tab(.calculator, highlightID: "search-currency")
         } || SettingsSearchIndex.search("currency", app: model).contains {

@@ -124,6 +124,13 @@ public struct WindowTilingCommand: Identifiable, Hashable, Sendable {
 }
 
 public enum WindowTilingCatalog {
+    public static let discovery: Set<String> = ["分屏", "窗口分屏", "fenping", "fp", "split", "tile"]
+    public static let defaultAliases: [WindowTilingCommandID: String] = [
+        .leftHalf: "left", .rightHalf: "right", .topHalf: "top", .bottomHalf: "bottom",
+        .maximize: "max", .restore: "undo", .previousDisplay: "prev", .nextDisplay: "next", .toggleFullscreen: "fullscreen"
+    ]
+    public static let menu: [WindowTilingCommandID] = [.leftHalf, .rightHalf, .topHalf, .bottomHalf, .maximize, .center, .restore]
+
     public static let cyclingCommandIDs: Set<WindowTilingCommandID> = [
         .leftHalf, .rightHalf, .topHalf, .bottomHalf,
     ]

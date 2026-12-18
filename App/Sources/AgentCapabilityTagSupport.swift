@@ -245,10 +245,9 @@ enum AgentCapabilityCatalog {
     static func availableOptions(
         enabledSources: Set<DataSourceID>,
         webSearchEnabled: Bool,
-        advisorReadsMessages: Bool,
-        systemPlugins: SystemPluginState
+        advisorReadsMessages: Bool
     ) -> [AgentCapabilityOption] {
-        var active = systemPlugins.activeSources(in: enabledSources)
+        var active = enabledSources
         if webSearchEnabled { active.insert(.web) }
         if !advisorReadsMessages { active.remove(.messages) }
 

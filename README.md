@@ -55,6 +55,14 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
 - **浮动提示** 采用胶囊形外观，支持液态玻璃。左侧实心圆形图标与首行文字居中对齐，顶部光晕与图标同色。绿色对勾表示成功，琥珀色叹号表示警告，红色叉号表示失败。启动器复制、剪贴板复制与系统动作触发后立即收起面板，并在屏幕底部独立弹出结果提示。
 - **原生体验与隐私** Asky 使用 SwiftUI 和 AppKit，适配系统外观、减少动态效果与 macOS 26+ 液态玻璃，支持 8 种界面语言和配置备份。用户数据不上传到作者服务器，API Key 存于系统钥匙串（详见[隐私政策](PRIVACY.md)）。
 
+#### 内置工具
+
+- **[文本片段](docs/snippets.md)** 支持双栏编辑、分类搜索和动态占位符。全局关键词自动展开默认关闭。
+- **窗口管理**支持分屏、快捷键预设和多窗口场景。
+- **系统动作**可控制音量、外观和媒体播放，也可为单项动作设置快捷键与确认选项。
+
+全新安装默认开启这三项功能。升级时沿用原插件的开关，未安装或已卸载的功能保持关闭。可在各自的设置页开启，原有数据和快捷键会保留。
+
 ### 插件与生态
 
 Asky 主应用内置轻量插件宿主，可在 **设置 › 插件** 按需安装、更新或回退插件，支持从公开 GitHub 仓库（优先通过 Release ZIP 与 SHA-256 校验安装）或本地文件夹安装，同时兼容 MCP 扩展。
@@ -69,11 +77,8 @@ Asky 主应用内置轻量插件宿主，可在 **设置 › 插件** 按需安�
 
 | 插件 | 说明 | 仓库 |
 | --- | --- | --- |
-| **文本片段** | 在启动器里双栏浏览和编辑模板，搜索并插入占位符或已有片段。支持关键词展开、选中文字、剪贴板历史和动态参数 | [asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
 | **屏幕取色** | 按所选格式复制色值，在本机保留最近 200 种取色记录 | [asky-plugin-color-picker](https://github.com/Niall-Young/asky-plugin-color-picker) |
 | **Browser Search** | 搜索 Chrome、Safari、Dia 和 ego(lite) 的普通标签页与书签 | [asky-plugin-chrome](https://github.com/Niall-Young/asky-plugin-chrome) |
-| **窗口管理** | 37 项窗口分屏操作、快捷键预设与多窗口场景（Rooms）一键归位 | [asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
-| **系统动作** | 50 项 macOS 快捷系统动作（电源会话、应用与桌面管理、媒体与音量控制、蓝牙与外设开关、系统清理）及正在播放小组件、每项独立快捷键与二级参数配置 | [asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
 
 从内置版本升级后，请在「设置 › 插件」按需安装并手动启用「屏幕取色」和「Browser Search」。原有关键词、快捷键和命令开关会保留。
 
@@ -98,7 +103,6 @@ Asky 主应用内置轻量插件宿主，可在 **设置 › 插件** 按需安�
 - [海盐工作室](examples/plugins/studio/src/index.tsx) 用虚构的拍摄项目展示列表、网格、详情、两种表单布局和全部 17 种输入字段。在「设置 › 功能 › 海盐工作室」可配置目录和 10 个页面的关键词、快捷键及启用状态。右上角可配置工作室或新增项目。悬停项目行可从「更多操作」编辑或删除项目，改动会同步到启动器。启用后在启动器输入 `studio` 和空格打开目录。
 - [本地收藏](examples/plugins/bookmarks/src/index.tsx) 演示双栏表单和实时预览。保存后可从启动器首页搜索单条收藏、设置快捷键或复制命令链接。
 - [计数器](examples/plugins/counter/src/index.tsx) 演示无界面命令和菜单栏按钮。菜单栏和定时刷新默认关闭。
-- [文本片段绑定](docs/plugin-ui.md#文本片段绑定) 用纯 JSON 定义分类、搜索、预览和编辑字段。已有 v3 片段包可继续使用。
 
 - [examples/plugins/text-tools](examples/plugins/text-tools/asky-plugin.json)：纯启动器功能插件示例（URL / Base64 / UUID，含构建脚本）
 - [examples/plugins/native-echo](examples/plugins/native-echo/asky-plugin.json)：最小 Swift 单文件插件示例
@@ -143,7 +147,7 @@ brew install --cask niall-young/asky/asky
 | --- | --- |
 | 快速搜索 | `⌥Space`（可自定义）呼出，`Return` 执行选中项。普通搜索优先显示精确匹配的指令词或别名。没有本地匹配时，默认选中「询问 AI」，按 `↓` 可选择下方的搜索指令 |
 | 剪贴板历史 | `⌃⇧C` 或输入 `cb` 后按空格（与快速搜索、窗口搜索、应用菜单搜索共用同一启动器面板原地切换）；`Return` 粘贴，`⌥Return` 粘贴并保持开启，`⌘Return` 仅复制 |
-| 文本片段（需启用插件） | 输入「片段」或 `snippet` 查看搜索、询问文本片段（`@snippets`）、新建与管理指令。`sn` 后按空格搜索，`snc` 回车新建，`snm` 回车管理。片段列表中用 `⌘N` 新建、`⌘E` 编辑、`⌘↵` 保存、`⌘K` 查看更多操作 |
+| 文本片段 | 输入「片段」或 `snippet` 查看搜索、询问文本片段（`@snippets`）、新建与管理指令。`sn` 后按空格搜索，`snc` 回车新建，`snm` 回车管理。片段列表中用 `⌘N` 新建、`⌘E` 编辑、`⌘↵` 保存、`⌘K` 查看更多操作 |
 | AI 对话 | `⌃⇧A` 打开对话；在启动器主搜索输入功能名（如 `snippet`、`书签`、`设置`）、输入 `@` 浏览全部 AI 扩展，或直接输入 `@snippets 问题` 即可携带 `@标签` 进入对话；在文本片段（含搜索与新建/编辑）、书签、剪贴板、快速链接、窗口管理、系统动作与计算换算等二级页面按 `⇧⌘↵`（或 `⌘K` 选择「询问 AI」）可自动携带对应 `@标签` 与当前条目上下文跳入对话 |
 | 聊天输入框 | 点 `+` 可上传文件。点「选择功能」可在光标处插入 `@`，也可以直接输入 `@`。启用 Browser Search 插件和对应数据来源后，「Chrome 标签页」和「书签」可以分别选择，也可以同时添加。选中功能后，`@` 和搜索词会变成行内标签。发送前，悬停后点 `×` 可移除标签。发送后，标签保留在正文原位 |
 | 快速操作 | 跨应用需要辅助功能权限。选中文字后按操作全局快捷键，或在启动器中搜索操作名称与别名（微信等在打开启动器时会清除选区的应用请直接用全局快捷键）。Asky 仅在执行时读取选区，预览气泡会保留原应用输入框焦点；若应用无法直接提供或写回选区，会暂存剪贴板并借助复制/粘贴完成读取与核对置入，随后恢复剪贴板。macOS 26 及以上可用已安装的 Apple 翻译语言包在本机翻译，其余 AI 操作将选区和提示词发送给指定模型 |
@@ -151,8 +155,8 @@ brew install --cask niall-young/asky/asky
 | 快速操作预览 | `Return` 置入，`⌘C` 复制，`⌘R` 重试，`⌘D` 切换语法修正和改写的改动对比。这四项可在「设置 › 快捷键 › 应用内快捷键」修改。用 `Tab` 或左右键选择按钮，空格或回车执行，上下键滚动，`Esc` 取消或关闭 |
 | 搜索窗口 | `⌃⇧W` 或输入 `sw`，可搜到已打开的 Asky AI 和设置窗口，包括已最小化的窗口。按 `⇧←` `⇧→` 跨屏移动 |
 | 搜索应用菜单 | 输入 `menu` 后按空格，按菜单路径分组浏览。继续输入关键词，路径会显示在命令名旁，右侧保留快捷键 |
-| 窗口分屏与场景（需启用窗口管理插件） | 输入 `wm` 后按空格（或使用全局快捷键直达）集中浏览分屏与多窗口场景；在「设置 › 窗口管理 › 多窗口场景」点击「从当前窗口创建」或「手动创建」新建场景 |
-| 系统动作（需启用插件） | 输入 `sa` 后按空格（或使用全局快捷键直达）浏览所有已启用系统动作、实时开关状态与顶部正在播放小组件；支持内联指定音量（如 `设置音量 50`），并在设置中配置每条动作的独立全局快捷键、确认开关、音量步长、推出范围与应用排除名单 |
+| 窗口分屏与场景 | 输入 `wm` 后按空格（或使用全局快捷键直达）集中浏览分屏与多窗口场景。在「设置 › 功能 › 窗口管理 › 多窗口场景」点击「从当前窗口创建」或「手动创建」新建场景 |
+| 系统动作 | 输入 `sa` 后按空格（或使用全局快捷键直达）浏览所有已启用系统动作、实时开关状态与顶部正在播放小组件。支持内联指定音量（如 `设置音量 50`），并在设置中配置每条动作的独立全局快捷键、确认开关、音量步长、推出范围与应用排除名单 |
 | 系统设置 | 在启动器直接搜索 macOS 系统设置项，或输入 `ss` 后按空格浏览。启动器和设置页优先显示 macOS 原生图标，缺失时使用 Asky 图标。在「设置 › 启动器 › 系统设置」可为单个面板配置关键词、全局快捷键与显隐 |
 | 快速预览 | 选中支持的文件或剪贴板项按 `⌃Space`，再按或按 `Esc` 关闭 |
 | 预览底栏 | 左侧「全屏」用 `⌃⌘F` 放大或还原窗口，右侧「更多」用 `⌘K` 打开。用上下键选择，回车执行，`Esc` 收起菜单。在「设置 › 快捷键 › 应用内快捷键 › 快速预览」修改快捷键 |
@@ -295,6 +299,14 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
 - **Toasts** have a capsule shape and support Liquid Glass. The filled circular icon on the left is centered on the first line of text and matches the glow along the top. A green checkmark means success, an amber exclamation mark signals a warning, and a red cross indicates failure. Copy actions in the launcher and Clipboard History, as well as system actions, dismiss the panel immediately and show their completion toast independently at the bottom of the screen.
 - **Native Experience & Privacy** Asky uses SwiftUI and AppKit and supports system appearance, Reduce Motion, macOS 26+ Liquid Glass, 8 interface languages, and versioned JSON config backups. User data never goes to author servers, and API keys stay in Keychain (see [Privacy Policy](PRIVACY.md)).
 
+#### Built-in tools
+
+- **[Snippets](docs/snippets.md)** supports a two-column editor, category search, and dynamic placeholders. Global keyword expansion is off by default.
+- **Window Management** includes tiling, shortcut presets, and multi-window scenes.
+- **System Actions** controls volume, appearance, and media playback. Each action has its own shortcut and confirmation settings.
+
+All three are on for new installations. Upgrades preserve each plugin’s previous switch, data, and shortcuts. Features that were never installed or were uninstalled stay off until you enable them in Settings.
+
 ### Plugins
 
 Asky ships with a lightweight plugin host so you can install, update, or roll back plugins on demand in **Settings › Plugins**. Plugins can be installed from public GitHub repositories (preferring Release ZIP assets with SHA-256 verification) or local folders, alongside MCP support.
@@ -309,11 +321,8 @@ Use the switch at the top right of each installed plugin’s card to turn it on 
 
 | Plugin | Description | Repository |
 | --- | --- | --- |
-| **Snippets** | Browse and edit templates in the launcher. Search for placeholders or existing snippets to insert. Supports keyword expansion, selected text, clipboard history and prompted fields | [asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
 | **Pick Screen Color** | Copy colors in your preferred format and keep the last 200 distinct colors on this Mac | [asky-plugin-color-picker](https://github.com/Niall-Young/asky-plugin-color-picker) |
 | **Browser Search** | Find regular tabs and bookmarks from Chrome, Safari, Dia and ego(lite) | [asky-plugin-chrome](https://github.com/Niall-Young/asky-plugin-chrome) |
-| **Window Management** | 37 window tiling actions, shortcut presets, and multi-window Rooms layouts | [asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
-| **System Actions** | 50 macOS system actions (power & session, app & desktop management, media & volume controls, Bluetooth & device toggles, cleanup) with a Now Playing widget, per-action hotkeys, and per-action settings | [asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
 
 If you used the built-in versions, install and enable **Pick Screen Color** or **Browser Search** in **Settings › Plugins** after upgrading. Asky keeps your keywords, shortcuts and individual command switches.
 
@@ -338,7 +347,6 @@ With [API v4](docs/plugin-ui.md), Asky renders native views, settings and shortc
 - [Sea Salt Studio](examples/plugins/studio/src/index.tsx) uses fictional photo shoots to showcase lists, grids, detail views, both form layouts and all 17 input types. In Settings › Features › 海盐工作室, set keywords, record shortcuts or toggle individual commands for the directory and its 10 pages. Use the top-right buttons to configure the studio or add a project. Hover over a project and open the More menu to edit or delete it. The launcher shows the same projects. Once enabled, type `studio` followed by a space in the launcher to open the directory.
 - [Local Bookmarks](examples/plugins/bookmarks/src/index.tsx) demonstrates a two-column form and live preview. Search saved entries in the launcher, assign shortcuts or copy individual command links.
 - [Counter](examples/plugins/counter/src/index.tsx) demonstrates headless commands and a menu bar button. Menu bar display and scheduled refresh are off by default.
-- The [Snippets binding](docs/plugin-ui.md#文本片段绑定) uses JSON for categories, search, previews and editing fields. Existing v3 Snippets packages continue to work.
 
 - [examples/plugins/text-tools](examples/plugins/text-tools/asky-plugin.json): Launcher-only function plugin (URL / Base64 / UUID, with build script)
 - [examples/plugins/native-echo](examples/plugins/native-echo/asky-plugin.json): Minimal single-file Swift plugin
@@ -383,7 +391,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | --- | --- |
 | Quick Search | Press `⌥Space` (customizable) to open and `Return` to run the selected action. General search puts exact keyword and alias matches first. If there are no local matches, Asky selects Ask AI. Press `↓` to choose a search command below it. |
 | Clipboard History | `⌃⇧C` or type `cb` then Space (switches in-place within the same launcher panel as Quick Search, Window Search, and Menu Search); `Return` paste, `⌥Return` paste & stay open, `⌘Return` copy |
-| Snippets (plugin enabled) | Type `snippet` to see Search Snippets, Ask Snippets (`@snippets`), Create Snippet, and Manage Snippets. Use `sn` then Space to search, `snc` then Return to create, or `snm` then Return to manage snippets. In the list, use `⌘N` to create, `⌘E` to edit, `⌘↵` to save and `⌘K` for more actions |
+| Snippets | Type `snippet` to see Search Snippets, Ask Snippets (`@snippets`), Create Snippet, and Manage Snippets. Use `sn` then Space to search, `snc` then Return to create, or `snm` then Return to manage snippets. In the list, use `⌘N` to create, `⌘E` to edit, `⌘↵` to save and `⌘K` for more actions |
 | AI Conversation | `⌃⇧A` opens chat; search a module name (such as `snippet`, `bookmark`, or `settings`), type `@` to browse all AI Extensions, or enter `@snippets prompt` directly in Quick Search to open chat with that `@` tag attached; press `⇧⌘↵` (or choose **Ask AI** from `⌘K`) inside secondary launcher pages — including Snippets search and Create/Edit, Bookmarks, Clipboard History, Quicklinks, Window Management, System Actions, and Calculator — to jump into chat carrying the matching `@` tag and selected item context |
 | Chat composer | Click `+` to upload files or use **Choose a Feature** to insert `@` at the cursor. You can also type `@` directly. With the Browser Search plugin and its data source enabled, select **Chrome Tabs** and **Bookmarks** individually or add both to the same message. Picking a feature replaces the mention with an inline tag. Before sending, hover over the tag and click `×` to remove it. Sent messages keep each tag where you inserted it. |
 | Quick Actions | Cross-app use requires Accessibility access. Select text and press the action’s global shortcut, or search by action name or alias in the launcher (use a global shortcut directly in apps like WeChat that clear selection when the launcher opens). Asky reads text only when the action runs, and the preview bubble keeps the original editor focused. When direct Accessibility read or writeback is unavailable, Asky snapshots the clipboard, reads or verifies and pastes the replacement via Copy/Paste, and restores the clipboard. On macOS 26 or later, installed Apple Translate languages support on-device translation; AI actions send the selection and prompt to the chosen model. |
@@ -391,8 +399,8 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Quick Action Preview | `Return` inserts, `⌘C` copies, `⌘R` retries and `⌘D` toggles changes for Fix Grammar and Rewrite. Customize these four shortcuts in Settings › Shortcuts › In-App Shortcuts. Use `Tab` or Left/Right to select a button, Space or Return to activate it, Up/Down to scroll and `Esc` to cancel or close. |
 | Search Windows | Press `⌃⇧W` or type `sw` to find windows, including open Asky AI and Settings windows even when minimized. Use `⇧←` or `⇧→` to move windows across displays. |
 | Search App Menus | Type `menu` and press Space to browse commands grouped by menu path. Start typing to search. Each result shows its path beside the command and its shortcut on the right. |
-| Window Tiling & Scenes (Window Management enabled) | Type `wm` then Space (or press its global shortcut) to browse tiling actions and Window Rooms; open Settings › Window Management › Window Rooms and choose From Open Windows or Create Manually to add one. |
-| System Actions (plugin enabled) | Type `sa` then Space (or press its global shortcut) to browse enabled system actions, live toggle states, and the Now Playing widget; supports inline volume arguments (such as `Set Volume 50`) plus per-action global hotkeys, confirmation overrides, volume step, eject scope, and excluded apps in Settings. |
+| Window Tiling & Scenes | Type `wm` then Space (or press its global shortcut) to browse tiling actions and Window Rooms. Open Settings › Features › Window Management › Window Rooms and choose From Open Windows or Create Manually to add one. |
+| System Actions | Type `sa` then Space (or press its global shortcut) to browse enabled system actions, live toggle states, and the Now Playing widget. You can use inline volume arguments (such as `Set Volume 50`) plus per-action global hotkeys, confirmation overrides, volume step, eject scope, and excluded apps in Settings. |
 | System Settings | Search for a macOS settings pane or type `ss` then Space to browse. The launcher and settings page show native macOS icons when available and Asky icons otherwise. Set keywords, global hotkeys, and visibility for each pane in Settings › Launcher › System Settings. |
 | Quick Preview | Press `⌃Space` on a supported file or clipboard item. Press it again or use `Esc` to close. |
 | Preview Bar | Use `⌃⌘F` to expand or restore the window with Fullscreen on the left. Press `⌘K` for More on the right. Use Up/Down to choose an action, Return to run it and `Esc` to dismiss the menu. Customize shortcuts in Settings › Shortcuts › In-App Shortcuts › Quick Preview. |

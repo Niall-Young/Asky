@@ -1205,7 +1205,12 @@ final class LauncherModel {
         }
     }
 
+    var canAskAboutSnippets: Bool {
+        app.preferences.snippetsEnabled && app.settings.enabledSources.contains(.snippets)
+    }
+
     func askAIFromSnippetForm(_ form: SnippetForm) {
+        guard canAskAboutSnippets else { return }
         let draftName = form.draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let draftKeyword = form.draft.normalizedKeyword
         let draftContent = form.draft.content.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1250,6 +1255,7 @@ final class LauncherModel {
         }
         switch filter {
         case .snippets:
+            guard canAskAboutSnippets else { return nil }
             if includingSelection, let snippet = selectedSnippet {
                 return AgentCapabilityCatalog.tag(
                     for: .snippets,
@@ -1269,6 +1275,7 @@ final class LauncherModel {
             }
             return AgentCapabilityCatalog.tag(for: .quicklinks)
         case .windows, .windowManagement:
+            guard app.preferences.windowManagementEnabled, app.settings.enabledSources.contains(.windowManagement) else { return nil }
             if includingSelection, let r = selectedActionResult {
                 return AgentCapabilityCatalog.tag(
                     for: .windowManagement,
@@ -1278,6 +1285,7 @@ final class LauncherModel {
             }
             return AgentCapabilityCatalog.tag(for: .windowManagement)
         case .systemActions:
+            guard app.preferences.systemActionsEnabled, app.settings.enabledSources.contains(.systemActions) else { return nil }
             if includingSelection, let r = selectedActionResult {
                 return AgentCapabilityCatalog.tag(
                     for: .systemActions,
@@ -1324,7 +1332,7 @@ final class LauncherModel {
                     contextPayload: "快捷指令名称：\(r.title)"
                 )
             default:
-                if r.target.kind == "snippet", let snippet = app.snippets.first(where: { $0.id == r.target.identifier }) {
+                if r.target.kind == "snippet", canAskAboutSnippets, let snippet = app.snippets.first(where: { $0.id == r.target.identifier }) {
                     return AgentCapabilityCatalog.tag(
                         for: .snippets,
                         contextTitle: String(snippet.name.prefix(32)),
@@ -1339,7 +1347,7 @@ final class LauncherModel {
                         contextPayload: "名称：\(item.name)\n模板：\(item.template)"
                     )
                 }
-                if r.target.kind == "system-action" {
+                if r.target.kind == "system-action", app.preferences.systemActionsEnabled, app.settings.enabledSources.contains(.systemActions) {
                     return AgentCapabilityCatalog.tag(for: .systemActions, contextTitle: String(r.title.prefix(32)))
                 }
                 return nil

@@ -30,7 +30,7 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
 
     static func entries(in model: LauncherModel) -> [Entry] {
         let app = model.app
-        var active = app.systemPlugins.activeSources(in: app.settings.enabledSources)
+        var active = app.preferences.activeSources(in: app.settings.enabledSources, plugins: app.systemPlugins)
         if app.settings.webSearchEnabled != false { active.insert(.web) }
         if app.settings.advisorReadsMessages != true { active.remove(.messages) }
 

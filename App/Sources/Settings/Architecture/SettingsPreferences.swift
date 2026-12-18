@@ -59,9 +59,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var disabledBuiltInCommands = Self.defaultDisabledBuiltInCommands
     /// Search commands (screen picker, tabs, categories…) stay enabled by default.
     var disabledSearchCommands: Set<String> = []
-    // Retain the three legacy master flags for backup compatibility. Only the installed
-    // plugin state authorizes the corresponding feature at runtime.
-    var windowManagementEnabled = false
+    var windowManagementEnabled = true
     var windowManagementShowInLauncher = true
     var windowGap = 0
     var windowCycleMode: WindowCycleMode = .off
@@ -72,6 +70,11 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var windowCommandAliases: [String: String] = [:]
     /// Plugin command shortcuts keyed by plugin ID and command name.
     var pluginHotKeys: [String: LauncherActionShortcut] = [:]
+    var snippetsEnabled = true
+    var snippetPreviewEnabled: Bool {
+        get { snippetLayoutSettings["show_preview"] != "false" }
+        set { snippetLayoutSettings["show_preview"] = String(newValue) }
+    }
     var snippetLayoutSettings: [String: String] = [:]
     var snippetHotKeys: [String: LauncherActionShortcut] = [:]
     /// Global keyword auto-expansion for Snippets (default OFF; never installs CGEventTap while OFF).
@@ -96,13 +99,52 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var disabledSettingsPageCommands: Set<String> = []
     /// Optional global hotkey for foreground Application Menu Search (defaults to unset).
     var menuSearchHotKey: LauncherActionShortcut? = nil
-    /// Optional global hotkeys for opening the three system plugin panels directly (default to unset).
+    /// Optional global hotkeys for opening the three built-in panels directly (default to unset).
     var snippetsHotKey: LauncherActionShortcut? = nil
     var snippetCreateHotKey: LauncherActionShortcut?
     var snippetManageHotKey: LauncherActionShortcut?
     var windowManagementHotKey: LauncherActionShortcut? = nil
     var systemActionsHotKey: LauncherActionShortcut? = nil
     static let key = "app.preferences.v1"
+
+    /// Run before the first settings write and before PluginManager takes its snapshot.
+    static func migrateBuiltInFeatures(in store: LocalStore) throws {
+        let marker = "migration.builtInFeatures.v1"
+        guard store.setting(marker) == nil else { return }
+        let installedKey = "plugins.installed"
+        let decoder = JSONDecoder()
+        let encoder = JSONEncoder()
+        let existing = store.setting(key)
+        let installed = store.setting(installedKey)
+        var updates: [(key: String, value: String?)] = [(marker, "1")]
+        if existing != nil || installed != nil || store.setting(AppSettings.key) != nil {
+            var prefs = try existing.map { try decoder.decode(Self.self, from: Data($0.utf8)) } ?? Self()
+            var records = try installed.map { try decoder.decode([InstalledPlugin].self, from: Data($0.utf8)) } ?? []
+            let enabled = Set(records.filter(\.enabled).map(\.id))
+            prefs.snippetsEnabled = enabled.contains("asky-snippets")
+            prefs.windowManagementEnabled = enabled.contains("asky-window-management")
+            prefs.systemActionsEnabled = enabled.contains("asky-system-actions")
+            updates.append((key, String(decoding: try encoder.encode(prefs), as: UTF8.self)))
+            if records.contains(where: { SystemPlugin.retiredIDs.contains($0.id) }) {
+                records.removeAll { SystemPlugin.retiredIDs.contains($0.id) }
+                updates.append((installedKey, String(decoding: try encoder.encode(records), as: UTF8.self)))
+            }
+        }
+        try store.replaceSettings(updates)
+    }
+
+    func activeSources(in enabled: Set<DataSourceID>, plugins: SystemPluginState) -> Set<DataSourceID> {
+        plugins.activeSources(in: enabled).subtracting(disabledFeatureSources)
+    }
+
+    var disabledFeatureSources: Set<DataSourceID> {
+        var sources: Set<DataSourceID> = []
+        if !snippetsEnabled { sources.insert(.snippets) }
+        if !windowManagementEnabled { sources.insert(.windowManagement) }
+        if !systemActionsEnabled { sources.insert(.systemActions) }
+        return sources
+    }
+
     static let defaultWindowSearchHotKey = (code: UInt32(kVK_ANSI_W), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ W")
     static let defaultClipboardHotKey = (code: UInt32(kVK_ANSI_C), modifiers: UInt32(controlKey | shiftKey), label: "⌃⇧ C")
 
@@ -308,6 +350,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         disabledWindowCommands = try c.decodeIfPresent(Set<String>.self, forKey: .disabledWindowCommands) ?? []
         windowCommandAliases = try c.decodeIfPresent([String: String].self, forKey: .windowCommandAliases) ?? [:]
         pluginHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .pluginHotKeys) ?? [:]
+        snippetsEnabled = try c.decodeIfPresent(Bool.self, forKey: .snippetsEnabled) ?? d.snippetsEnabled
         snippetLayoutSettings = try c.decodeIfPresent([String: String].self, forKey: .snippetLayoutSettings) ?? [:]
         snippetHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .snippetHotKeys) ?? [:]
         snippetAutoExpandEnabled = try c.decodeIfPresent(Bool.self, forKey: .snippetAutoExpandEnabled) ?? d.snippetAutoExpandEnabled

@@ -34,7 +34,7 @@ PluginSDK/bin/asky-plugin.mjs pack examples/plugins/studio
 
 清单以 [收藏插件](../examples/plugins/bookmarks/asky-plugin.json) 为准。保持插件 ID 和命令名稳定，使用 `apiVersion: 4`、`minimumHostAPI: 4`、`tools: []`。页面命令设置 `mode: "view"` 和 `tool: "ui"`。入口为根目录 JSON 或构建后的 `dist/plugin.js`。插件 LOGO 和命令图标分别使用[清单中的顶层和命令字段](plugins.md#插件图标)。
 
-普通 API v4 插件安装后会出现在「设置 › 功能」，停用后仍可在此重新启用。从插件卡片选择「配置」也能进入同一页。Asky 为清单中的每条命令生成一行，显示名称、关键词、快捷键和启用状态。悬停在命令图标或名称上会显示 `subtitle`。设置搜索可以定位到命令或打开相应的配置弹窗。使用原生数据绑定的文本片段继续使用自己的设置页。
+普通 API v4 插件安装后会出现在「设置 › 功能」，停用后仍可在此重新启用。从插件卡片选择「配置」也能进入同一页。Asky 为清单中的每条命令生成一行，显示名称、关键词、快捷键和启用状态。悬停在命令图标或名称上会显示 `subtitle`。设置搜索可以定位到命令或打开相应的配置弹窗。
 
 配置字段支持 `text`、`boolean`、`enum`。`defaultValue` 必须分别为字符串、布尔值或选项中的字符串。未配置的键可能返回 `undefined`。`group` 指定分组标题，`visibleWhen` 引用一个始终可见的布尔配置键。在插件设置页选择「配置」，修改字段后保存。可见的必填配置缺失时命令不会出现。根搜索与设置索引读取清单及主动声明的本地索引，全程不运行脚本。
 
@@ -135,20 +135,6 @@ export default function Editor() {
 - `selection.read`、`application.read` 和 `clipboard.history` 各自需要清单声明及同名 Action。用户逐次确认后，回调通过 `values.selection`、`values.application` 或 `values.clipboard` 取得选中文字、粘贴目标应用名或一条历史文本。读取结果只传给这一次操作的回调，不会写入页面的 `Context.values`。历史记录的 `offset` 为 1 至 20。`paste` 可用 `cursor` 指定粘贴后光标在文本中的字符位置，以 Swift 字符计数。
 - 文件和文件夹控件会将用户明确选取的路径传给插件，脚本没有直接访问该路径的文件系统接口。不要在日志或索引中保存密码和选中内容。
 
-## 文本片段绑定
-
-官方 `asky-snippets` 的 API v4 清单使用 `binding: "snippets"`、`entry: "rules.json"`、`tools: []`。只接受匹配的官方仓库或用户明确选取的本地目录。拒绝脚本入口、工具、额外能力以及脚本命令。原有 v3 规则包可继续运行。
-
-`interface.form` 与 TSX 表单使用相同的原生节点。保留 `content`、`name`、`keyword`、`enabled` 四个原生绑定，其余字段使用 `extra.` 前缀。例如在属性组中加入下面的字段。
-
-```json
-{"id":"extra.team","type":"text","label":"团队"}
-```
-
-将 `extra.team` 添加到 `interface.searchFields`，在 `interface.metadata` 追加 `{"source":"extra.team","label":"团队"}`，即可参与搜索和详情展示。`subtitle` 指向行副标题的数据源。`settingsFields` 声明附加设置，`visibleWhen` 可按开关控制预览和扩展字段。`promptStyle` 可用 choices 或 select。`shortcuts` 按操作名指定局部组合键。
-
-额外字段与片段一起保存和备份。切换布局或回退到旧规则后数据保留。原生服务继续处理模板展开、逐条热键、询问 AI、权限、监听和粘贴。此绑定不会把片段库传给 JavaScript。
-
 ## 给插件作者与编程助手
 
 先在独立目录创建模板，选择现有组件和操作。所有页面逻辑留在插件仓库。保持稳定的行 ID，直接在操作回调中完成校验和状态更新。不要依赖浏览器、Node 全局对象、DOM、HTML、CSS 或远程资源。通用组件不足时记录缺失能力，避免添加识别具体第三方插件 ID 的宿主分支。
@@ -159,4 +145,4 @@ App/Tests/run-plugin-runtime-regression.sh
 python3 App/Tests/run-launcher-window-regression.py --plugin-ui
 ```
 
-运行最后一项前可将 `ASKY_SNIPPET_PACKAGE` 指向包含清单和规则的文本片段 2.0.0 包目录，额外测试 v3 升级、字段保存、搜索和回退。后两项使用已构建的 Debug 产品。通过 ASKY_DERIVED_DATA 指向独立测试构建。测试在临时目录安装插件，使用后台进程和离屏渲染。
+后两项使用已构建的 Debug 产品。通过 ASKY_DERIVED_DATA 指向独立测试构建。测试在临时目录安装插件，使用后台进程和离屏渲染。

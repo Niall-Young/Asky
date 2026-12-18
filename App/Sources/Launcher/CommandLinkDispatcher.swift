@@ -107,20 +107,19 @@ struct CommandLinkDispatcher {
         case .command:
             return resolveBuiltIn(id, text: text)
         case .windowCommand:
-            guard app.systemPlugins.active(.windows), let item = WindowTilingCatalog.command(rawValue: id),
+            guard app.preferences.windowManagementEnabled, let item = WindowTilingCatalog.command(rawValue: id),
                   preferences.isWindowCommandVisibleInLauncher(item.id) else { return nil }
             return Command(L10n.text(item.titleKey, table: .windowManagement)) {
                 performWindowCommand(item.id)
             }
         case .windowRoom:
-            guard app.systemPlugins.active(.windows), let uuid = UUID(uuidString: id),
+            guard app.preferences.windowManagementEnabled, let uuid = UUID(uuidString: id),
                   let room = preferences.windowRoom(id: uuid) else { return nil }
             return Command(room.name, revision: room) {
                 model.executeWindowRoom(row(link.kind.rawValue, id, room.name))
             }
         case .systemAction:
-            guard app.systemPlugins.active(.systemActions), let item = SystemActionCatalog.action(rawValue: id),
-                  app.systemPlugins.systemActions.contains(where: { $0.id == item.id }),
+            guard app.preferences.systemActionsEnabled, let item = SystemActionCatalog.action(rawValue: id),
                   preferences.isSystemActionEnabled(item.id) else { return nil }
             let title = L10n.text(item.titleKey, table: .systemActions)
             return Command(title) {
@@ -166,7 +165,7 @@ struct CommandLinkDispatcher {
                 model.runQuickAction(id: id, target: target)
             }
         case .snippet:
-            guard app.systemPlugins.active(.snippets),
+            guard app.preferences.snippetsEnabled,
                   let snippet = app.snippets.first(where: { $0.id == id && $0.enabled }) else { return nil }
             return Command(snippet.name, revision: snippet) {
                 if !launcher.isVisible { model.capturePasteTarget(ClipboardPasteTarget.capture()) }
@@ -221,7 +220,7 @@ struct CommandLinkDispatcher {
             guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
             return Command(L10n.text(SnippetCommand.manage.entry.1)) { model.manageSnippets() }
         case "window-room-capture":
-            guard app.systemPlugins.active(.windows), text.isEmpty else { return nil }
+            guard app.preferences.windowManagementEnabled, text.isEmpty else { return nil }
             return Command(L10n.text("捕获当前窗口为场景")) { model.executeWindowRoomCapture() }
         default: break
         }
@@ -249,7 +248,7 @@ struct CommandLinkDispatcher {
                     if filter == .windows {
                         launcher.showWindowSearch(query: text)
                     } else if PanelCommand.tools.contains(where: { $0.filter == filter }) {
-                        launcher.showPluginFilter(filter, query: text)
+                        launcher.showLauncherFilter(filter, query: text)
                     } else {
                         launcher.showSearch(query: "")
                         model.setFilter(filter, query: text)

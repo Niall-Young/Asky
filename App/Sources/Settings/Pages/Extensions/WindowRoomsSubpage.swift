@@ -17,7 +17,7 @@ struct WindowRoomsSubpage: View {
     @FocusState private var searchFocused: Bool
     @Environment(\.colorScheme) private var scheme
 
-    private var enabled: Bool { app.systemPlugins.active(.windows) }
+    private var enabled: Bool { app.preferences.windowManagementEnabled }
 
     private var filteredRooms: [WindowRoom] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)

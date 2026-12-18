@@ -158,14 +158,12 @@ private enum SnippetLauncherRegression {
         let saved = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(app.preferences))
         precondition(PanelCommand.snippetCommands.map { $0.hotKey(in: saved)?.code } == [0, 1, 2])
         precondition(app.shortcutCoordinator.conflictMessage(for: .panel(.snippetManage), code: 1, modifiers: modifiers) != nil)
-        await app.tools.plugins.setEnabled(SystemPlugin.snippets.id, false)
-        for _ in 0..<40 where app.systemPlugins.active(.snippets) { try await Task.sleep(for: .milliseconds(25)) }
+        app.preferences.snippetsEnabled = false
         precondition(commands("snippet").isEmpty && ids.allSatisfy { !app.isCommandAvailable($0) })
         precondition(app.shortcutCoordinator.conflictMessage(for: .panel(.snippetManage), code: 1, modifiers: modifiers) == nil)
         model.execute(defaults[1], action: .open)
         precondition(model.snippetForm == nil)
-        await app.tools.plugins.setEnabled(SystemPlugin.snippets.id, true)
-        for _ in 0..<40 where !app.systemPlugins.active(.snippets) { try await Task.sleep(for: .milliseconds(25)) }
+        app.preferences.snippetsEnabled = true
         precondition(commands("snippet").map { $0.target.identifier } == ids)
         precondition(app.preferences.snippetCreateHotKey?.code == 1)
     }
@@ -175,30 +173,10 @@ private enum SnippetLauncherRegression {
         defer { if let monitor { NSEvent.removeMonitor(monitor) } }
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-snippets-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
-        let store = try LocalStore(root: root)
-        let system = SystemPlugin.snippets
-        let directory = root.appending(path: "plugins").appending(path: system.id)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let rules: JSONValue = ["resultLimit": 10, "formats": ["date": "yyyy-MM-dd", "time": "HH:mm", "datetime": "yyyy-MM-dd HH:mm"]]
-        let rulesURL = directory.appending(path: "rules.json")
-        if commandsOnly, let source = ProcessInfo.processInfo.environment["ASKY_SNIPPET_RULES"] {
-            try FileManager.default.copyItem(at: URL(fileURLWithPath: source), to: rulesURL)
-        } else {
-            try rules.canonicalData().write(to: rulesURL)
-        }
-        let record: JSONValue = [
-            "manifest": ["id": .string(system.id), "name": "Snippets", "version": "1", "apiVersion": 3, "entry": "rules.json", "tools": []],
-            "repository": .string(system.repository), "commit": "fixture", "enabled": true, "configuration": [:]
-        ]
-        let plugin = try JSONDecoder().decode(InstalledPlugin.self, from: record.canonicalData())
-        store.setCodableSetting("plugins.installed", [plugin])
         let app = try AppModel(root: root)
         let model = LauncherModel(app: app, searchProviders: [])
         if commandsOnly {
-            if ProcessInfo.processInfo.environment["ASKY_SNIPPET_RULES"] != nil {
-                precondition(app.systemPlugins.snippets?.interface?.version == 4)
-                precondition(model.snippetOperations.count == 4)
-            }
+            precondition(app.preferences.snippetsEnabled && model.snippetOperations.count == 4)
             try await checkCommands(app, model)
             return
         }

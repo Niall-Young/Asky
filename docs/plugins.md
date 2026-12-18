@@ -39,15 +39,14 @@ Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；
 
 | 插件 | API | 说明 | 仓库 |
 | --- | --- | --- | --- |
-| **文本片段** | v3 | 在启动器中搜索、创建和编辑动态模板，支持关键词展开和单条片段快捷键 | [Niall-Young/asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
 | **屏幕取色** | v3 | 用 `co` 取色并复制色值，用 `coh` 搜索取色历史 | [Niall-Young/asky-plugin-color-picker](https://github.com/Niall-Young/asky-plugin-color-picker) |
 | **Browser Search** | v3 | 搜索浏览器书签（`bm`）和已打开的标签页（`st`） | [Niall-Young/asky-plugin-chrome](https://github.com/Niall-Young/asky-plugin-chrome) |
-| **窗口管理** | v3 | 37 项窗口分屏操作、默认别名与检索词、窗口菜单顺序及多窗口场景（Rooms） | [Niall-Young/asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
-| **系统动作** | v3 | macOS 常用系统动作清单、检索词与默认别名 | [Niall-Young/asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
 
 > 要让 AI 使用本机命令行工具，可在 **设置 › AI 能力** 中授权对应命令（如 `lark-cli`、`orca`），并按需添加本机技能目录。
 
-### 插件快捷键冲突
+文本片段、窗口管理和系统动作已内置，可在各自的设置页启用。片段模板和快捷键见[文本片段指南](snippets.md)。
+
+### 快捷键冲突
 
 为分屏指令、多窗口场景或文本片段录制全局快捷键时，Asky 会提示占用组合键的操作，并保留原绑定。只有使用场景互不重叠的应用内操作可以共用快捷键。
 
@@ -77,44 +76,6 @@ Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；
 Safari 和 Dia 扩展仅返回普通网页标签页，排除隐私窗口。扩展通过本机通信响应查询和切换请求。移动 Asky 后请在 Dia 一行重新点击「标签页扩展」以更新程序路径。AI 和 MCP 的浏览器工具仍限 Chrome。
 
 停用插件或关闭数据来源后，Asky 停止浏览器搜索与链接补全，隐藏相关 AI 标签，并停止向 AI 和 MCP 提供 Chrome 工具。直接输入网址、`link` 和 Quicklinks 仍可使用。
-
-### 使用文本片段
-
-启用「文本片段」后，在启动器输入「片段」或 `snippet` 就能找到三个指令。在「设置 › 文本片段 › 指令」中可以分别修改关键词和全局快捷键。
-
-- **搜索文本片段**（`sn`）按空格后，可按名称、关键词、正文或拼音筛选。左侧列出匹配的片段，右侧显示模板原文。
-- **新建文本片段**（`snc`）按回车直接打开编辑器。选中的文字会填入正文，原应用无法提供选区时正文留空。
-- **管理文本片段**（`snm`）按回车打开文本片段设置，可管理已停用的片段。
-
-| 操作 | 默认快捷键 |
-| --- | --- |
-| 粘贴到原输入位置，无可用输入位置时复制 | ↵ |
-| 仅复制展开结果 | ⌘↵ |
-| 打开操作菜单 | ⌘K |
-| 新建空白片段 / 编辑选中片段 | ⌘N / ⌘E |
-| 确认后删除 | ⌃X |
-| 在编辑器中保存 / 取消 | ⌘↵ / Esc |
-
-在「设置 › 插件 › 文本片段」中可以为单个片段录制全局快捷键。全局关键词自动展开默认关闭，启用后需要辅助功能权限。
-
-编辑时打开「插入占位符」，可搜索占位符名称、模板语法或已有片段的名称和关键词。按 ↑ / ↓ 选择，按回车插入，按 Esc 关闭菜单。比如以下片段会在使用时询问姓名和会议类型。
-
-```text
-你好，{argument name="姓名"}。
-明天（{date offset="+1d" format="MM/dd"}）的{argument name="会议" options="设计评审, 需求评审"}请准时参加。
-{cursor}
-```
-
-用 Tab 切换字段，↑ ↓ 选择选项，回车确认，Esc 取消。同名参数只需填写一次。`{argument name="称呼" default="大家"}` 使用默认值。
-
-| 占位符 | 用途 |
-| --- | --- |
-| `{selection}` | 手动执行时原应用中可读取的选中文字 |
-| `{clipboard}`、`{clipboard offset=1}` | 当前剪贴板文本、前一条文本历史。历史记录跳过图片和文件，缺失时展开为空 |
-| `{date}`、`{time}`、`{datetime}`、`{day}` | 日期、时间、日期时间、星期。支持 `{time:HH:mm}` 和 `{time offset="+1h +30m"}` |
-| `{uuid}`、`{cursor}` | 生成 UUID、指定插入后的光标位置 |
-| `{snippet:邮件签名}` | 按名称或关键词嵌套其他片段 |
-| `{selection \| trim \| uppercase}` | 按顺序处理文本，也支持 `lowercase`、`percent-encode`、`json-stringify` |
 
 ### AI 能力（技能与命令行工具）
 
@@ -409,18 +370,15 @@ Asky 支持直接从**公开 GitHub HTTPS 仓库根目录**安装与检查更新
 
 ### API v3 规则包规范
 
-- 仅允许与官方 GitHub 来源配对的系统插件 ID（`asky-snippets`、`asky-color-picker`、`asky-chrome`、`asky-window-management`、`asky-system-actions`）；本地调试可通过「添加 › 本地文件夹」安装对应 ID 目录。
+- 仅允许与官方 GitHub 来源配对的系统插件 ID（`asky-color-picker`、`asky-chrome`）；本地调试可通过「添加 › 本地文件夹」安装对应 ID 目录。
 - 清单固定使用 `apiVersion: 3`、`entry: "rules.json"`、`tools: []`，并省略 `commands`、`configuration`、`instructions`；`rules.json` 上限 **128 KiB**，纯数据读取，无法新增宿主未实现的系统操作。
 - 规则包均不含可执行文件，无需 Apple 代码签名；未附带 Release ZIP 时直接从 GitHub 下载 tag 或 `main` 分支的源码 ZIP，无需本机 Git。
-- 停用后立即撤销对应入口、快捷键、片段展开或系统动作服务，但保留已保存的片段、窗口场景（Rooms）、快捷键与别名；导入配置不会自动安装或开启插件。
+- 停用后立即撤销对应入口和快捷键，保留原有配置。导入配置不会自动安装或开启插件。
 
 | 插件 ID | 规则文件提供的数据 |
 | --- | --- |
-| `asky-snippets` | `formats`（`date` / `time` / `datetime` 格式）、`resultLimit`（1–40） |
 | `asky-color-picker` | `commands.colorPicker` 与可选的 `commands.colorHistory` 各提供 `keyword` 和 `aliases`，旧包由宿主补充历史指令 |
 | `asky-chrome` | `commands.bookmark` 与 `commands.tabs` 各自的 `keyword` 和 `aliases` |
-| `asky-window-management` | `actions`（全量分屏指令及默认别名）、`discovery`（检索词）、`menu`（窗口菜单顺序） |
-| `asky-system-actions` | `actions`（系统动作清单及默认别名）、`discovery`（检索词） |
 
 **实网回归测试**（需先构建 Debug 应用）：
 
@@ -431,7 +389,7 @@ python3 App/Tests/run-settings-regression.py --plugin-tabs --offscreen --command
 
 第二条命令通过离屏插件页安装屏幕取色和 Browser Search。去掉 `--live` 可用本地测试包运行。
 
-旧版文本片段规则仍可使用。2.0.0 起可通过 [API v4 文本片段绑定](plugin-ui.md#文本片段绑定) 声明双栏表单、扩展字段、索引、预览、快捷键和附加设置。该入口只接受经过校验的 JSON。
+旧版文本片段、窗口管理和系统动作的插件 ID 已保留。宿主拒绝安装这些包，SDK 不再支持文本片段专用绑定。
 
 ### 插件快捷键接入规范
 

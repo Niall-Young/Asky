@@ -15,7 +15,7 @@ struct SnippetsExtensionSettingsView: View {
     @Environment(\.colorScheme) private var scheme
 
     private var enabled: Bool {
-        app.systemPlugins.active(.snippets)
+        app.preferences.snippetsEnabled
     }
 
     private var autoExpandEnabled: Bool {
@@ -23,7 +23,7 @@ struct SnippetsExtensionSettingsView: View {
     }
 
     private var filteredSnippets: [Snippet] {
-        SnippetSearch.search(query, in: app.snippets, includeDisabled: true, searchFields: app.systemPlugins.snippets?.interface?.searchFields ?? []).map(\.snippet)
+        SnippetSearch.search(query, in: app.snippets, includeDisabled: true, searchFields: SnippetCommand.searchFields).map(\.snippet)
     }
 
     var body: some View {
@@ -41,12 +41,66 @@ struct SnippetsExtensionSettingsView: View {
                     SettingsButton(L10n.text("新建片段", table: .snippets), systemImage: "plus") {
                         app.onEditSnippet?(nil)
                     }
+                    .disabled(!enabled)
                     .accessibilityIdentifier("snippets-create-button")
                 }
             } content: {
-                ForEach(sections, id: \.self) { section in
-                    content(section)
+                Section {
+                    Toggle(L10n.text("启用文本片段"), isOn: $app.preferences.snippetsEnabled)
+                    Toggle(L10n.text("展开预览", table: .snippets), isOn: $app.preferences.snippetPreviewEnabled)
+                        .disabled(!enabled)
+                        .settingsHighlightTarget("snippet-preference-show_preview", router: app.settingsRouter)
                 }
+                if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Section(L10n.text("指令与快捷键")) {
+                        ForEach(PanelCommand.snippetCommands) { panel in
+                            PanelShortcutRow(app: app, panel: panel)
+                        }
+                    }
+                    .disabled(!enabled)
+                    .opacity(enabled ? 1 : 0.5)
+                }
+                Section(L10n.text("全局自动展开", table: .snippets)) {
+                    Toggle(
+                        L10n.text("全局关键词自动展开", table: .snippets),
+                        isOn: $app.preferences.snippetAutoExpandEnabled
+                    )
+                    .accessibilityIdentifier("snippets-auto-expand-toggle")
+                    .settingsHighlightTarget("snippets-auto-expand", router: app.settingsRouter)
+
+                    if autoExpandEnabled, let state = accessibilityState, state != .authorized {
+                        HStack(spacing: SettingsMetrics.rowSpacing) {
+                            Text(L10n.text("需要辅助功能权限"))
+                            Spacer(minLength: 12)
+                            SettingsButton(L10n.text("去授权")) {
+                                PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
+                            }
+                        }
+                    }
+
+                    SettingsNavigationRow(
+                        L10n.text("排除的应用"),
+                        value: L10n.format("%d 项", app.settings.clipboardExcludedApps.count)
+                    ) {
+                        app.settingsRouter.extensionPath.append(.clipboardExcludedApps)
+                    }
+                }
+                .disabled(!enabled)
+                Section(L10n.text("文本片段")) {
+                    if filteredSnippets.isEmpty {
+                        Text(
+                            query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                ? L10n.text("暂无文本片段", table: .snippets)
+                                : L10n.text("没有匹配的文本片段")
+                        )
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                    } else {
+                        ForEach(filteredSnippets) { snippet in
+                            snippetRow(snippet)
+                        }
+                    }
+                }
+                .disabled(!enabled)
             }
         }
         .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
@@ -54,83 +108,6 @@ struct SnippetsExtensionSettingsView: View {
             state: $accessibilityState,
             refreshOnChange: app.preferences.snippetAutoExpandEnabled
         ))
-    }
-
-    private var sections: [SystemPlugin.SnippetInterface.Section] {
-        app.systemPlugins.snippets?.interface?.settings ?? [.enabled, .commands, .expansion, .collection]
-    }
-
-    private var commands: [PanelCommand] {
-        guard let ids = app.systemPlugins.snippets?.interface?.commands else { return PanelCommand.snippetCommands }
-        return ids.compactMap { id in PanelCommand.snippetCommands.first { $0.id == id } }
-    }
-
-    @ViewBuilder private func content(_ section: SystemPlugin.SnippetInterface.Section) -> some View {
-        switch section {
-        case .enabled:
-            Section {
-                Toggle(L10n.text("启用文本片段"), isOn: app.pluginBinding(.snippets))
-                ForEach(app.systemPlugins.snippets?.interface?.settingsFields ?? []) { field in
-                    if app.showsSnippetField(field.visibleWhen) {
-                        let value = Binding(get: { app.preferences.snippetLayoutSettings[field.id] ?? field.defaultValue },
-                                            set: { app.preferences.snippetLayoutSettings[field.id] = $0 })
-                        PluginPreferenceRow(field: field, value: value)
-                            .settingsHighlightTarget("snippet-preference-" + field.id, router: app.settingsRouter)
-                    }
-                }
-            }
-        case .commands:
-            if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Section(L10n.text("指令与快捷键")) {
-                    ForEach(commands) { panel in
-                        PanelShortcutRow(app: app, panel: panel)
-                    }
-                }
-                .disabled(!enabled)
-                .opacity(enabled ? 1 : 0.5)
-            }
-        case .expansion:
-            Section(L10n.text("全局自动展开", table: .snippets)) {
-                Toggle(
-                    L10n.text("全局关键词自动展开", table: .snippets),
-                    isOn: $app.preferences.snippetAutoExpandEnabled
-                )
-                .accessibilityIdentifier("snippets-auto-expand-toggle")
-                .settingsHighlightTarget("snippets-auto-expand", router: app.settingsRouter)
-
-                if autoExpandEnabled, let state = accessibilityState, state != .authorized {
-                    HStack(spacing: SettingsMetrics.rowSpacing) {
-                        Text(L10n.text("需要辅助功能权限"))
-                        Spacer(minLength: 12)
-                        SettingsButton(L10n.text("去授权")) {
-                            PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
-                        }
-                    }
-                }
-
-                SettingsNavigationRow(
-                    L10n.text("排除的应用"),
-                    value: L10n.format("%d 项", app.settings.clipboardExcludedApps.count)
-                ) {
-                    app.settingsRouter.extensionPath.append(.clipboardExcludedApps)
-                }
-            }
-        case .collection:
-            Section(L10n.text("文本片段")) {
-                if filteredSnippets.isEmpty {
-                    Text(
-                        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            ? L10n.text("暂无文本片段", table: .snippets)
-                            : L10n.text("没有匹配的文本片段")
-                    )
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                } else {
-                    ForEach(filteredSnippets) { snippet in
-                        snippetRow(snippet)
-                    }
-                }
-            }
-        }
     }
 
     private func snippetRow(_ snippet: Snippet) -> some View {
@@ -218,18 +195,16 @@ struct SnippetsExtensionDescriptor: SettingsExtensionDescriptor {
                 destination: .extensionModule(.snippets, highlightID: "snippets-auto-expand")
             ),
         ]
-        for field in app.systemPlugins.snippets?.interface?.settingsFields ?? [] where app.showsSnippetField(field.visibleWhen) {
-            let id = "snippet-preference-" + field.id
-            items.append(SettingsSearchItem(id: id, title: L10n.text(field.label, table: .snippets), breadcrumb: crumb,
-                iconAsset: iconAsset, keywords: [field.label], destination: .extensionModule(.snippets, highlightID: id)))
-        }
+        let previewID = "snippet-preference-show_preview"
+        items.append(SettingsSearchItem(id: previewID, title: L10n.text("展开预览", table: .snippets), breadcrumb: crumb,
+            iconAsset: iconAsset, keywords: ["展开预览"], destination: .extensionModule(.snippets, highlightID: previewID)))
         for snippet in app.snippets {
             items.append(SettingsSearchItem(
                 id: "snippet-\(snippet.id)",
                 title: snippet.name,
                 breadcrumb: crumb,
                 iconAsset: iconAsset,
-                keywords: [snippet.normalizedKeyword, snippet.previewLine, "snippet", "文本片段"].filter { !$0.isEmpty } + (app.systemPlugins.snippets?.interface?.searchFields ?? []).compactMap { snippet.attributes?[$0] },
+                keywords: [snippet.normalizedKeyword, snippet.previewLine, "snippet", "文本片段"].filter { !$0.isEmpty } + SnippetCommand.searchFields.compactMap { snippet.attributes?[$0] },
                 destination: .extensionModule(.snippets, highlightID: "snippet-\(snippet.id)")
             ))
         }

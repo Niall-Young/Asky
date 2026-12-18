@@ -213,27 +213,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         clipboard = ClipboardMonitor(app: model)
         clipboard.start()
         syncPluginBackground()
-        model.onSystemPluginsChange = { [weak self] in
+        model.onLauncherFeaturesChange = { [weak self] in
             guard let self else { return }
             launcherModel.rebuildProviders()
             syncPluginBackground()
-            if !model.systemPlugins.active(.windows) {
+            if !model.preferences.windowManagementEnabled {
                 activeWindowRoomRestoreTask?.cancel()
                 activeWindowRoomRestoreTask = nil
             }
-            launcherModel.systemActionProbeTask?.cancel()
-            launcherModel.systemActionStates = [:]
+            if !model.preferences.snippetsEnabled, launcherModel.snippetForm != nil { launcherModel.snippetForm = nil }
+            if !model.preferences.systemActionsEnabled {
+                launcherModel.systemActionProbeTask?.cancel()
+                launcherModel.nowPlayingTransportTask?.cancel()
+                launcherModel.nowPlayingProbeTask?.cancel()
+                launcherModel.nowPlayingSnapshot = nil
+                launcherModel.systemActionStates = [:]
+            }
             if (launcherModel.filter == .colorHistory && !model.systemPlugins.active(.colorPicker))
-                || (launcherModel.filter == .snippets && !model.systemPlugins.active(.snippets))
-                || (launcherModel.filter == .windowManagement && !model.systemPlugins.active(.windows))
-                || (launcherModel.filter == .systemActions && !model.systemPlugins.active(.systemActions)) {
+                || (launcherModel.filter == .snippets && !model.preferences.snippetsEnabled)
+                || (launcherModel.filter == .windowManagement && !model.preferences.windowManagementEnabled)
+                || (launcherModel.filter == .systemActions && !model.preferences.systemActionsEnabled) {
                 launcherModel.setFilter(.all, query: "")
             } else if launcher.isVisible, launcherModel.pluginUI == nil {
                 launcherModel.update()
             }
         }
         model.onEditSnippet = { [weak self] snippet in
-            guard let self, self.launcherModel.activeForm == nil, self.model.systemPlugins.active(.snippets) else { return }
+            guard let self, self.launcherModel.activeForm == nil, self.model.preferences.snippetsEnabled else { return }
             self.launcherModel.editSnippet(snippet, direct: true)
             self.launcher.show()
         }
@@ -473,7 +479,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             launcherModel.enterPlugin(entry, text: "")
         case .snippet(let id):
-            guard launcherModel.activeForm == nil, model.systemPlugins.active(.snippets),
+            guard launcherModel.activeForm == nil, model.preferences.snippetsEnabled,
                   let item = model.snippets.first(where: { $0.id == id && $0.enabled }) else { return }
             if !launcher.isVisible { launcherModel.capturePasteTarget(ClipboardPasteTarget.capture()) }
             launcherModel.runSnippet(item, direct: !launcher.isVisible)
@@ -493,7 +499,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func syncSnippetExpander() {
         guard let model else { return }
-        guard model.systemPlugins.active(.snippets), let rules = model.systemPlugins.snippets else {
+        guard model.preferences.snippetsEnabled else {
             snippetExpander?.stop()
             snippetExpander = nil
             return
@@ -519,7 +525,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             enabled: model.preferences.snippetAutoExpandEnabled,
             snippets: model.snippets,
             excludedBundleIDs: model.settings.clipboardExcludedApps,
-            formats: rules.formats
+            formats: SnippetRenderContext().formats
         )
     }
 
@@ -535,7 +541,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !launcherModel.isConfirmingPluginCommand else { return }
         switch panel {
         case .command, .systemAction:
-            let kind: AskyCommandLink.Kind = panel.systemPlugin == .systemActions ? .systemAction : .command
+            let kind: AskyCommandLink.Kind = if case .systemAction = panel { .systemAction } else { .command }
             Task { @MainActor in
                 let command = await commandDispatcher.resolve(AskyCommandLink(kind, panel.id))
                 guard launcherModel.activeForm == nil, !launcherModel.isConfirmingPluginCommand,
@@ -558,14 +564,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .snippetManage:
             launcherModel.manageSnippets()
         default:
-            launcher.togglePluginFilter(panel.filter)
+            launcher.toggleLauncherFilter(panel.filter)
         }
     }
 
     // MARK: Window Management HotKeys
 
     private func handleWindowCommandHotKey(_ command: WindowTilingCommandID) {
-        guard model.systemPlugins.active(.windows) else { return }
+        guard model.preferences.windowManagementEnabled else { return }
         let options = model.preferences.windowTilingOptions
         // When Window Search is open with a selected window, tile that exact window.
         if launcher.isVisible, launcherModel.tileSelectedSearchWindow(command) {
@@ -606,13 +612,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Window Room HotKeys & Restoration
 
     private func handleWindowRoomHotKey(_ roomID: UUID) {
-        guard model.systemPlugins.active(.windows),
+        guard model.preferences.windowManagementEnabled,
               let room = model.preferences.windowRoom(id: roomID) else { return }
         restoreWindowRoom(room)
     }
 
     private func restoreWindowRoom(_ room: WindowRoom) {
-        guard model.systemPlugins.active(.windows) else { return }
+        guard model.preferences.windowManagementEnabled else { return }
         let options = model.preferences.windowTilingOptions
         if launcher.isVisible {
             launcher.hide()

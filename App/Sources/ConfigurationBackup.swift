@@ -276,7 +276,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
              "windowCommandAliases", "windowRooms", "windowManagementHotKey"]
         case .quicklinks: ["quicklinks", "quicklinkHotKeys"]
         case .terminal: ["terminalHotKey"]
-        case .snippets: ["snippetLayoutSettings", "snippetHotKeys", "snippetAutoExpandEnabled", "snippetsHotKey", "snippetCreateHotKey", "snippetManageHotKey"]
+        case .snippets: ["snippetsEnabled", "snippetLayoutSettings", "snippetHotKeys", "snippetAutoExpandEnabled", "snippetsHotKey", "snippetCreateHotKey", "snippetManageHotKey"]
         case .clipboard: []
         case .search: ["folderBackspaceBehavior", "showFilesInRootSearch"]
         case .calculator: ["defaultCurrencyCode", "defaultTimeZoneIdentifier", "useNumberGroupingSeparator", "calculationHotKeys"]
@@ -298,6 +298,8 @@ struct AskyConfigurationBackup: Codable, Equatable, Sendable {
     static let maxImportFileBytes = 10 * 1024 * 1024
 
     var schemaVersion: Int
+    // In older exports the window and action flags were dormant plugin-era preferences.
+    var includesBuiltInSwitches: Bool? = true
     // Version 1 is the original complete backup. Older builds must reject partial files.
     var sections: Set<BackupSection>?
     var availableSections: Set<BackupSection> { sections ?? BackupSection.all }
@@ -328,6 +330,7 @@ struct AskyConfigurationBackup: Codable, Equatable, Sendable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        includesBuiltInSwitches = try c.decodeIfPresent(Bool.self, forKey: .includesBuiltInSwitches)
         schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
         if schemaVersion == 2 {
             let list = try c.decode([BackupSection].self, forKey: .sections)
@@ -519,7 +522,8 @@ enum ConfigurationBackupCodec {
             let encoder = JSONEncoder()
             let requiredSettings = try object(encoder.encode(BackupAppSettings(from: AppSettings()))).keys
             // Early v2 command exports omitted plugin shortcuts.
-            let requiredPrefs = Set(try object(encoder.encode(SettingsPreferences())).keys).subtracting(["pluginHotKeys"])
+            var requiredPrefs = Set(try object(encoder.encode(SettingsPreferences())).keys).subtracting(["pluginHotKeys"])
+            if backup.includesBuiltInSwitches != true { requiredPrefs.remove("snippetsEnabled") }
             for key in sections.settingsKeys.intersection(requiredSettings) where settings[key] == nil || settings[key] is NSNull {
                 throw ConfigurationBackupError.missingRequiredField("appSettings." + key)
             }
@@ -1165,6 +1169,11 @@ enum ConfigurationBackupService {
             preservingLocalBookmarkAccess: currentSettings.chromeBookmarkFolderAccess
         )
         var targetPreferences = backup.preferences
+        if backup.includesBuiltInSwitches != true {
+            targetPreferences.snippetsEnabled = currentPreferences.snippetsEnabled
+            targetPreferences.windowManagementEnabled = currentPreferences.windowManagementEnabled
+            targetPreferences.systemActionsEnabled = currentPreferences.systemActionsEnabled
+        }
         targetPreferences.hasInitializedLoginItem = currentPreferences.hasInitializedLoginItem
 
         let targetSnippets: [Snippet]

@@ -10,9 +10,6 @@ extension SystemPlugin {
         switch self {
         case .colorPicker: .colorPicker
         case .chrome: .chrome
-        case .snippets: .snippets
-        case .windows: .windows
-        case .systemActions: .systemActions
         }
     }
 }

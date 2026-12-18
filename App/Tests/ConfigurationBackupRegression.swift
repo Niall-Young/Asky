@@ -37,6 +37,61 @@ enum ConfigurationBackupRegression {
         application.run()
     }
 
+    private static func checkBuiltInMigration(_ root: URL) throws {
+        let sources: Set<DataSourceID> = [.snippets, .windowManagement, .systemActions]
+        let fresh = try AppModel(root: root.appending(path: "fresh"))
+        try require(fresh.preferences.activeSources(in: sources, plugins: fresh.systemPlugins) == sources
+                    && !fresh.preferences.snippetAutoExpandEnabled, "New installation defaults")
+        let old = root.appending(path: "existing")
+        let store = try LocalStore(root: old)
+        var prefs = SettingsPreferences()
+        prefs.windowRooms = [WindowRoom(name: "Work")]
+        prefs.systemActionAliases = ["lock-screen": "myLock"]
+        prefs.snippetLayoutSettings["show_preview"] = "false"
+        store.setCodableSetting(SettingsPreferences.key, prefs)
+        func record(_ id: String, enabled: Bool, version: Int = 3) throws -> InstalledPlugin {
+            var manifest: [String: JSONValue] = ["id": .string(id), "name": "Fixture", "version": "1",
+                "apiVersion": .number(Double(version)), "entry": "rules.json", "tools": []]
+            if version == 4 { manifest["binding"] = "snippets" }
+            return InstalledPlugin(manifest: try JSONDecoder().decode(PluginManifest.self, from: JSONValue.object(manifest).canonicalData()),
+                repository: old.path, commit: "fixture", enabled: enabled, configuration: [:])
+        }
+        let retained = try record("asky-chrome", enabled: false)
+        let records = try [record("asky-snippets", enabled: true, version: 4),
+                           record("asky-window-management", enabled: false), retained]
+        store.setCodableSetting("plugins.installed", records)
+        let app = try AppModel(root: old)
+        try require(store.codableSetting("plugins.installed", as: [InstalledPlugin].self) == [retained],
+                    "Migration must retire only former built-ins")
+        try require(app.preferences.activeSources(in: sources, plugins: app.systemPlugins) == [.snippets]
+                    && app.preferences.activeSources(in: [.systemActions], plugins: app.systemPlugins).isEmpty,
+                    "Built-in and data source switches must both allow access")
+        try require(!app.preferences.snippetPreviewEnabled && app.preferences.windowRooms == prefs.windowRooms
+                    && app.preferences.systemActionAliases == prefs.systemActionAliases, "Migration lost user settings")
+        app.preferences.snippetsEnabled = false
+        app.preferences.windowManagementEnabled = true
+        let reopened = try AppModel(root: old)
+        try require(reopened.preferences.activeSources(in: sources, plugins: reopened.systemPlugins) == [.windowManagement],
+                    "Restart must preserve edits after migration")
+
+        let data = try ConfigurationBackupService.exportData(from: fresh, sections: [.snippets])
+        var legacy = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        legacy.removeValue(forKey: "includesBuiltInSwitches")
+        var values = legacy["preferences"] as! [String: Any]
+        values.removeValue(forKey: "snippetsEnabled")
+        legacy["preferences"] = values
+        let backup = try ConfigurationBackupCodec.decodeAndValidate(JSONSerialization.data(withJSONObject: legacy))
+        try ConfigurationBackupService.applyImport(backup, mode: .replace, into: reopened)
+        try require(!reopened.preferences.snippetsEnabled, "Legacy selective import changed snippet enablement")
+        let oldFull = try ConfigurationBackupCodec.decodeAndValidate(Data(
+            #"{"schemaVersion":1,"appSettings":{},"preferences":{"windowManagementEnabled":false,"systemActionsEnabled":true}}"#.utf8))
+        try ConfigurationBackupService.applyImport(oldFull, mode: .merge, into: reopened)
+        try require(reopened.preferences.windowManagementEnabled && !reopened.preferences.systemActionsEnabled
+                    && !reopened.preferences.snippetsEnabled, "Legacy flags must not override current built-ins")
+        try ConfigurationBackupService.applyImport(ConfigurationBackupCodec.decodeAndValidate(data), mode: .replace, into: reopened)
+        try require(reopened.preferences.snippetsEnabled && !reopened.preferences.systemActionsEnabled, "New selective import")
+    }
+
     private static func run() async throws {
         let baseTemp = FileManager.default.temporaryDirectory.appendingPathComponent("Asky-backup-\(UUID().uuidString)", isDirectory: true)
         let sourceRoot = baseTemp.appendingPathComponent("source", isDirectory: true)
@@ -44,6 +99,8 @@ enum ConfigurationBackupRegression {
         let mergeRoot = baseTemp.appendingPathComponent("merge", isDirectory: true)
         let minimalRoot = baseTemp.appendingPathComponent("minimal", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: baseTemp) }
+
+        try checkBuiltInMigration(baseTemp)
 
         // 0. Default export filename format
         let fixedDate = ISO8601DateFormatter().date(from: "2026-12-11T10:00:00Z")!

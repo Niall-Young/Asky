@@ -115,11 +115,8 @@ extension SettingsTab {
 
     var plugin: SystemPlugin? {
         switch self {
-        case .windows: .windows
         case .colorPicker: .colorPicker
         case .chrome: .chrome
-        case .snippets: .snippets
-        case .systemActions: .systemActions
         default: nil
         }
     }

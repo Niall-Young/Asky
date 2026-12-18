@@ -50,8 +50,8 @@ struct WindowManagementLauncherDomain: LauncherDomainHandler {
     func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {
         guard result.target.kind == "application-window" else { return nil }
         var actions: [LauncherAction] = []
-        if model.app.systemPlugins.active(.windows) {
-            for id in model.app.systemPlugins.windows?.menu ?? [] {
+        if model.app.preferences.windowManagementEnabled {
+            for id in WindowTilingCatalog.menu {
                 let cmd = WindowTilingCatalog.command(id)
                 actions.append(LauncherAction(
                     title: cmd.titleKey,
@@ -119,7 +119,7 @@ extension LauncherModel {
     /// Tiles the currently highlighted window when Window Search (`sw` / `⌃⇧W`) is active.
     @discardableResult
     func tileSelectedSearchWindow(_ command: WindowTilingCommandID) -> Bool {
-        guard app.systemPlugins.active(.windows), filter == .windows,
+        guard app.preferences.windowManagementEnabled, filter == .windows,
               let result = selectedActionResult,
               result.target.kind == "application-window",
               windowSnapshot != nil else { return false }
@@ -278,7 +278,7 @@ extension LauncherModel {
         batches = []
         isSearching = false
         remainingSearchProviders = 0
-        guard app.systemPlugins.active(.windows) else {
+        guard app.preferences.windowManagementEnabled else {
             setFilter(.all, query: "")
             return
         }
@@ -328,11 +328,11 @@ extension LauncherModel {
     }
 
     func matchWindowCommandsAndRooms(for trimmed: String, pinyinQuery: [UInt8]?, inDedicatedScope: Bool = false) -> [SearchResult] {
-        let windowMgmtInLauncher = app.systemPlugins.active(.windows)
+        let windowMgmtInLauncher = app.preferences.windowManagementEnabled
             && (inDedicatedScope || app.preferences.windowManagementShowInLauncher)
-        guard windowMgmtInLauncher, let rules = app.systemPlugins.windows, !trimmed.isEmpty else { return [] }
+        guard windowMgmtInLauncher, !trimmed.isEmpty else { return [] }
         let lowered = trimmed.lowercased()
-        let isSplitDiscovery = rules.discovery.contains(lowered)
+        let isSplitDiscovery = WindowTilingCatalog.discovery.contains(lowered)
         var exactWindowMatches: [SearchResult] = []
         var fuzzyWindowMatches: [SearchResult] = []
         for item in Self.preparedWindowCommands {
@@ -340,9 +340,8 @@ extension LauncherModel {
             guard app.preferences.isWindowCommandVisibleInLauncher(cmd.id) else { continue }
             let customAlias = app.preferences.windowCommandAlias(cmd.id)
             let exactCustomAlias = !customAlias.isEmpty && customAlias.caseInsensitiveCompare(trimmed) == .orderedSame
-            let exactDefaultAlias = customAlias.isEmpty && (rules.actions[cmd.id.rawValue] ?? []).contains {
-                $0.caseInsensitiveCompare(trimmed) == .orderedSame
-            }
+            let exactDefaultAlias = customAlias.isEmpty
+                && WindowTilingCatalog.defaultAliases[cmd.id]?.caseInsensitiveCompare(trimmed) == .orderedSame
             var matched = exactCustomAlias || exactDefaultAlias
             if !matched {
                 if cmd.titleKey.localizedStandardContains(trimmed)
@@ -407,7 +406,7 @@ extension LauncherModel {
     }
 
     func executeWindowRoom(_ r: SearchResult) {
-        guard app.systemPlugins.active(.windows),
+        guard app.preferences.windowManagementEnabled,
               let roomID = UUID(uuidString: r.target.identifier),
               let room = app.preferences.windowRoom(id: roomID) else { return }
         onHide()
@@ -438,14 +437,14 @@ extension LauncherModel {
     }
 
     func executeWindowRoomCapture() {
-        guard app.systemPlugins.active(.windows) else { return }
+        guard app.preferences.windowManagementEnabled else { return }
         onHide()
         app.pendingWindowRoomCapture = true
         app.openSettings(.extensionPath([.module(.windows), .windowRooms]))
     }
 
     func executeWindowCommand(_ r: SearchResult) {
-        guard app.systemPlugins.active(.windows),
+        guard app.preferences.windowManagementEnabled,
               let command = WindowTilingCommandID(rawValue: r.target.identifier) else { return }
         if (command == .previousDisplay || command == .nextDisplay) && !ToolService.launcherHasMultipleDisplays {
             status = L10n.text("当前仅有一块屏幕，无法切换")
@@ -498,7 +497,7 @@ extension LauncherModel {
             do {
                 switch action.kind {
                 case .tileWindow(let command):
-                    guard model.app.systemPlugins.active(.windows) else { return }
+                    guard model.app.preferences.windowManagementEnabled else { return }
                     try await ToolService.applyWindowTilingCommand(
                         command,
                         options: tilingOptions,

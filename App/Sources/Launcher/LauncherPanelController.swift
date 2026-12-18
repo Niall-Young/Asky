@@ -136,7 +136,7 @@ final class LauncherController {
         case search(query: String?)
         case windowSearch(query: String?)
         case menuSearch
-        case pluginFilter(LauncherFilter, query: String?)
+        case launcherFilter(LauncherFilter, query: String?)
         case clipboard(query: String?, scope: ClipboardAccess.SearchScope, openedDirectly: Bool)
     }
 
@@ -380,22 +380,22 @@ final class LauncherController {
         present(mode: .menuSearch, on: targetScreen)
     }
 
-    func togglePluginFilter(_ filter: LauncherFilter) {
+    func toggleLauncherFilter(_ filter: LauncherFilter) {
         if isVisible && !presentation.isClipboard && model.filter == filter {
             hide()
         } else {
-            showPluginFilter(filter)
+            showLauncherFilter(filter)
         }
     }
 
-    func showPluginFilter(_ filter: LauncherFilter, query: String? = nil, on targetScreen: NSScreen? = nil) {
+    func showLauncherFilter(_ filter: LauncherFilter, query: String? = nil, on targetScreen: NSScreen? = nil) {
         if isVisible {
             if presentation.isClipboard {
                 leaveClipboardState()
             }
             searchInitializedInSession = true
             if model.filter != filter {
-                model.enterPluginFilter(filter, directly: true, query: query ?? "")
+                model.enterLauncherFilter(filter, directly: true, query: query ?? "")
             } else if let query {
                 model.setFilter(filter, query: query)
                 model.filterOpenedDirectly = true
@@ -406,7 +406,7 @@ final class LauncherController {
             panel.makeKeyAndOrderFront(nil)
             return
         }
-        present(mode: .pluginFilter(filter, query: query), on: targetScreen)
+        present(mode: .launcherFilter(filter, query: query), on: targetScreen)
     }
 
     private func enterClipboardFromSearch(query: String) {
@@ -622,10 +622,10 @@ final class LauncherController {
             model.enterMenuSearch(directly: true)
             searchInitializedInSession = true
             clipboardInitializedInSession = false
-        case .pluginFilter(let filter, let initialQuery):
+        case .launcherFilter(let filter, let initialQuery):
             startsInClipboard = false
             startsExpanded = true
-            model.enterPluginFilter(filter, directly: true, query: initialQuery ?? "")
+            model.enterLauncherFilter(filter, directly: true, query: initialQuery ?? "")
             searchInitializedInSession = true
             clipboardInitializedInSession = false
         case .clipboard(let initialQuery, let scope, let openedDirectly):

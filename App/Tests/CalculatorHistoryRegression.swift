@@ -109,7 +109,7 @@ private enum CalculatorHistoryRegression {
             try require(!model.hasScope, "disabled command must not enter a panel")
             app.preferences.disabledSearchCommands.remove(panel.id)
             _ = try app.commandCoordinator.resetLauncherKeyword(for: panel.id).get()
-            model.enterPluginFilter(panel.filter, directly: true)
+            model.enterLauncherFilter(panel.filter, directly: true)
             try require(model.filter == panel.filter && model.isDirectFilterSession, "direct hotkey session")
         }
         model.reset()

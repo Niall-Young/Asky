@@ -50,12 +50,7 @@ extension LauncherModel {
                 return false
             }
         }
-        if let operation = snippetOperations.first(where: { operation in
-            if let key = app.systemPlugins.snippets?.interface?.shortcuts?[operation.rawValue] {
-                return !LocalShortcutAction.allCases.contains(where: { $0.overlaps(.execute) && matches($0) }) && PluginShortcut.matches(event, key)
-            }
-            return operation.shortcut.matches(event)
-        }),
+        if let operation = snippetOperations.first(where: { $0.shortcut.matches(event) }),
            selectedActionResult?.target.kind == "snippet" || filter == .snippets {
             if !event.isARepeat { performSnippetOperation(operation) }
             return true

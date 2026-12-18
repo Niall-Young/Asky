@@ -78,7 +78,7 @@ extension LauncherModel {
     ]
 
     var visibleNowPlaying: NowPlayingSnapshot? {
-        guard app.systemPlugins.active(.systemActions),
+        guard app.preferences.systemActionsEnabled,
               app.preferences.systemActionsNowPlayingEnabled,
               !hasScope || filter == .systemActions else { return nil }
         let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -97,7 +97,7 @@ extension LauncherModel {
     }
 
     func probeNowPlayingIfNeeded(for trimmedQuery: String, inSystemActionsPanel: Bool) {
-        guard app.systemPlugins.active(.systemActions),
+        guard app.preferences.systemActionsEnabled,
               app.preferences.systemActionsNowPlayingEnabled else {
             nowPlayingSnapshot = nil
             return
@@ -126,6 +126,7 @@ extension LauncherModel {
     }
 
     func performNowPlayingTransport(_ command: MediaTransportCommand) {
+        guard app.preferences.systemActionsEnabled else { return }
         let actionID: SystemActionID = switch command {
         case .playPause: .playPause
         case .nextTrack: .nextTrack
@@ -138,7 +139,8 @@ extension LauncherModel {
         nowPlayingProbeTask?.cancel()
         nowPlayingTransportTask?.cancel()
         nowPlayingTransportTask = Task { @MainActor [weak self] in
-            guard let self, self.isCurrentAction(revision) else { return }
+            guard !Task.isCancelled, let self, self.isCurrentAction(revision),
+                  self.app.preferences.systemActionsEnabled else { return }
             do {
                 _ = try await ToolService.executeSystemAction(
                     actionID,
@@ -159,7 +161,7 @@ extension LauncherModel {
     }
 
     func activateNowPlayingApp() {
-        guard let bundleID = nowPlayingSnapshot?.bundleIdentifier,
+        guard app.preferences.systemActionsEnabled, let bundleID = nowPlayingSnapshot?.bundleIdentifier,
               let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return }
         onHide()
         let config = NSWorkspace.OpenConfiguration()
@@ -171,14 +173,14 @@ extension LauncherModel {
         batches = []
         isSearching = false
         remainingSearchProviders = 0
-        guard app.systemPlugins.active(.systemActions) else {
+        guard app.preferences.systemActionsEnabled else {
             setFilter(.all, query: "")
             return
         }
         let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         probeNowPlayingIfNeeded(for: trimmed, inSystemActionsPanel: true)
         if trimmed.isEmpty {
-            let visibleActions = app.systemPlugins.systemActions.filter {
+            let visibleActions = SystemActionCatalog.all.filter {
                 app.preferences.isSystemActionEnabled($0.id)
             }
             probeSystemActionStatesIfNeeded(for: visibleActions)
@@ -291,9 +293,8 @@ extension LauncherModel {
     }
 
     func executeSystemAction(_ r: SearchResult, fromLink: Bool = false, explicitVolume: Int? = nil) {
-        guard app.systemPlugins.active(.systemActions),
+        guard app.preferences.systemActionsEnabled,
               let action = SystemActionCatalog.action(rawValue: r.target.identifier),
-              app.systemPlugins.systemActions.contains(where: { $0.id == action.id }),
               app.preferences.isSystemActionEnabled(action.id) else { return }
         let localizedTitle = L10n.text(action.titleKey, table: .systemActions)
         let resolvedVolume = explicitVolume ?? (fromLink ? nil : SystemActionMatcher.splitTrailingVolumeArgument(inputText)?.volume)
@@ -336,8 +337,7 @@ extension LauncherModel {
                 guard await BluetoothActionAuthorization.ensureAccess() else { return }
             }
             do {
-                guard app.systemPlugins.active(.systemActions),
-                      app.systemPlugins.systemActions.contains(where: { $0.id == action.id }),
+                guard app.preferences.systemActionsEnabled,
                       app.preferences.isSystemActionEnabled(action.id) else { return }
                 let execution = try await ToolService.executeSystemAction(
                     action.id,

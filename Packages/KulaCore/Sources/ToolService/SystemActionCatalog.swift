@@ -241,18 +241,7 @@ public struct SystemActionExecutionResult: Equatable, Sendable {
 }
 
 public enum SystemActionCatalog {
-    /// Original 26 action IDs shipped in v1.0.0 of `asky-system-actions`.
-    /// When an installed v1.0.0 rules bundle includes this full baseline, newly introduced built-in actions
-    /// automatically remain available using their catalog `defaultSearchAliases`.
-    public static let v1BaselineIDs: Set<String> = [
-        "dark-mode", "hide-desktop-icons", "show-hidden-files", "hide-dock",
-        "hide-desktop-widgets", "stage-manager", "night-shift", "true-tone",
-        "lock-screen", "display-sleep", "screen-saver", "keep-awake",
-        "low-power-mode", "high-power-mode", "clean-screen", "clean-keyboard",
-        "mute-microphone", "bluetooth-headphones", "eject-disks", "music-playback",
-        "spotify-playback", "focus-mode", "empty-trash", "clear-downloads",
-        "clean-xcode-cache", "quit-other-apps"
-    ]
+    public static let discovery: Set<String> = ["系统动作", "系统开关", "系统控制", "xtdz", "xtkg", "system", "sys"]
 
     public static let all: [SystemAction] = [
         // Appearance & Desktop

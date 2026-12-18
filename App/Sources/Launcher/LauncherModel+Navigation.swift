@@ -63,7 +63,7 @@ extension LauncherModel {
         update()
     }
 
-    func enterPluginFilter(_ category: LauncherFilter, directly: Bool = false, query: String = "") {
+    func enterLauncherFilter(_ category: LauncherFilter, directly: Bool = false, query: String = "") {
         let ownWindow = behindLauncherOwnWindow
         let externalPID = behindLauncherExternalPID
         let pasteTarget = snippetPasteTarget
@@ -284,13 +284,13 @@ extension LauncherModel {
     }
 
     func matchSearchCommands(for trimmed: String, pinyinQuery: [UInt8]?) -> [SearchResult] {
-        let windowMgmtInLauncher = app.systemPlugins.active(.windows) && app.preferences.windowManagementShowInLauncher
+        let windowMgmtInLauncher = app.preferences.windowManagementEnabled && app.preferences.windowManagementShowInLauncher
         var exactMatches: [SearchResult] = []
         var exactTitleMatches: [SearchResult] = []
         var nameMatches: [SearchResult] = []
         for command in Self.preparedSearchCommands where app.isSearchCommandEnabled(command.id) {
             let exact = !trimmed.isEmpty && app.commandKeyword(command.id).caseInsensitiveCompare(trimmed) == .orderedSame
-            // Keep explicit display keywords usable even when the plugin owns discovery.
+            // Keep explicit display keywords usable when window management also lists display actions.
             if windowMgmtInLauncher, !exact,
                (command.id == "windowPreviousDisplay" && app.preferences.isWindowCommandVisibleInLauncher(.previousDisplay))
                 || (command.id == "windowNextDisplay" && app.preferences.isWindowCommandVisibleInLauncher(.nextDisplay)) {
@@ -478,7 +478,7 @@ extension LauncherModel {
     }
 
     func defaultBuiltInSearchCommands() -> [SearchResult] {
-        let windowMgmtInLauncher = app.systemPlugins.active(.windows) && app.preferences.windowManagementShowInLauncher
+        let windowMgmtInLauncher = app.preferences.windowManagementEnabled && app.preferences.windowManagementShowInLauncher
         return AppModel.searchCommands.compactMap { command in
             guard app.isSearchCommandEnabled(command.0),
                   command.0 != "bookmark" || canSearchBookmarks,

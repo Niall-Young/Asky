@@ -72,7 +72,7 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
 }
 @Suite struct PluginTests {
     @Test func repositoryAndManifestValidation() throws {
-        #expect(try PluginManager.repositoryURL("https://github.com/niall-young/asky-plugin-snippets.git/") == SystemPlugin.snippets.repository)
+        #expect(try PluginManager.repositoryURL("https://github.com/niall-young/asky-plugin-color-picker.git/") == SystemPlugin.colorPicker.repository)
         #expect(try PluginManager.repositoryURL("https://github.com/example/asky-plugin-demo.git") == "https://github.com/example/asky-plugin-demo")
         #expect(!PluginManager.officialRepositories.contains { $0.hasSuffix("asky-plugin-orca") || $0.hasSuffix("asky-plugin-lark") })
         for url in ["file:///tmp/repo", "https://user:token@github.com/a/b", "https://github.com/a/b/tree/main", "https://github.com/a/b?token=x"] {

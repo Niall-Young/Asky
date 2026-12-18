@@ -23,8 +23,8 @@ struct SnippetBrowser: View {
     }
 
     private var list: some View {
-        PluginList(model: model, rows: model.snippetRows, columns: layout?.gridColumns ?? 1, subtitle: { item in
-            layout?.subtitle.flatMap { value($0, item) }
+        PluginList(model: model, rows: model.snippetRows, columns: 1, subtitle: { item in
+            item.attributes?["extra.category"]
         }) { snippet in
             ForEach(model.snippetOperations, id: \.self) { operation in
                 let action = operation.action
@@ -36,8 +36,6 @@ struct SnippetBrowser: View {
             }
         }
     }
-
-    private var layout: SystemPlugin.SnippetInterface? { model.app.systemPlugins.snippets?.interface }
 
     private func value(_ source: String, _ snippet: Snippet) -> String? {
         switch source {
@@ -53,11 +51,12 @@ struct SnippetBrowser: View {
     func metadata(_ snippet: Snippet) -> [PluginPage.Metadata] {
         let defaults: [PluginPage.Metadata] = [
             .init(label: "名称", source: "name"), .init(label: "关键词", source: "keyword"),
+            .init(label: "分类", source: "extra.category"),
             .init(label: "快捷键", source: "shortcut", keycap: true), .init(label: "字符数", source: "length"),
             .init(label: "修改时间", source: "updated")
         ]
-        return (layout?.metadata ?? defaults).compactMap { entry in
-            guard model.app.showsSnippetField(entry.visibleWhen), let source = entry.source, let text = value(source, snippet), !text.isEmpty else { return nil }
+        return defaults.compactMap { entry in
+            guard let source = entry.source, let text = value(source, snippet), !text.isEmpty else { return nil }
             let label = !["name","keyword","shortcut"].contains(source) ? L10n.text(entry.label, table: .snippets) : L10n.text(entry.label)
             return .init(label: label, value: text, keycap: entry.keycap ?? false)
         }

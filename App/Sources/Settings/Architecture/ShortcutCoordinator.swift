@@ -97,26 +97,15 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
     case shortcutAlias(UUID, String)
     case applications, files, quickLinks, shortcuts
     case calculator, conversion, currency, calculatorHistory
-    // Only plugins with a dedicated launcher panel need a synthetic panel shortcut.
-    enum PluginPanel: CaseIterable, Sendable {
-        case snippets, windows, systemActions
-
-        var plugin: SystemPlugin {
-            switch self {
-            case .snippets: .snippets
-            case .windows: .windows
-            case .systemActions: .systemActions
-            }
-        }
-    }
-    case plugin(PluginPanel)
+    case snippets, windowManagement, systemActions
     case systemSettings
     case snippetCreate, snippetManage
 
     static let searches: [Self] = [.applications, .files, .quickLinks, .shortcuts]
     static let calculations: [Self] = [.calculator, .conversion, .currency, .calculatorHistory]
-    static let snippetCommands: [Self] = [.plugin(.snippets), .snippetCreate, .snippetManage]
-    static let tools = calculations + [.systemSettings] + PluginPanel.allCases.map(Self.plugin) + [.snippetCreate, .snippetManage]
+    static let snippetCommands: [Self] = [.snippets, .snippetCreate, .snippetManage]
+    static let featurePanels: [Self] = [.snippets, .windowManagement, .systemActions]
+    static let tools = calculations + [.systemSettings] + featurePanels + [.snippetCreate, .snippetManage]
     static let standalone = (AppModel.standaloneCommands + LauncherFilter.commands.filter {
         SystemPlugin.owner(of: $0.0) != nil
     }).map { Self.command(id: $0.0, titleKey: $0.1) }
@@ -124,7 +113,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
     static let keywordCommands = searches + standalone + websites
     static let launcherCommands = keywordCommands + tools
 
-    // User links and individual plugin actions only participate once bound.
+    // User links and individual system actions only participate once bound.
     static func bindings(in preferences: SettingsPreferences) -> [Self] {
         var result = launcherCommands + [.terminal]
         if let actions = preferences.systemActionHotKeys {
@@ -145,8 +134,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
             if id == "bookmark" { return app.hasBrowserBookmarks }
             return true
         case .systemAction(let action):
-            return app.systemPlugins.active(.systemActions)
-                && app.systemPlugins.systemActions.contains(where: { $0.id == action })
+            return app.preferences.systemActionsEnabled
                 && app.preferences.isSystemActionEnabled(action)
         case .shortcutAlias(let uuid, let name):
             return app.settings.enabledSources.contains(.shortcuts)
@@ -160,13 +148,8 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
     }
 
     var systemPlugin: SystemPlugin? {
-        switch self {
-        case .systemAction: .systemActions
-        case .plugin(let panel): panel.plugin
-        case .command(let id, _): SystemPlugin.owner(of: id)
-        case .snippetCreate, .snippetManage: .snippets
-        default: nil
-        }
+        guard case .command(let id, _) = self else { return nil }
+        return SystemPlugin.owner(of: id)
     }
 
     var filter: LauncherFilter {
@@ -180,9 +163,9 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .conversion: .conversion
         case .currency: .currency
         case .calculatorHistory: .calculatorHistory
-        case .plugin(.snippets), .snippetCreate, .snippetManage: .snippets
-        case .plugin(.windows): .windowManagement
-        case .plugin(.systemActions): .systemActions
+        case .snippets, .snippetCreate, .snippetManage: .snippets
+        case .windowManagement: .windowManagement
+        case .systemActions: .systemActions
         case .systemSettings: .systemSettings
         }
     }
@@ -200,7 +183,6 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
     }
 
     var highlightID: String {
-        if case .plugin(let plugin) = self { return "hotkey-plugin-\(plugin.plugin.rawValue)" }
         return "hotkey-\(id)"
     }
 
@@ -211,11 +193,11 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .systemAction(let action): L10n.text(SystemActionCatalog.action(for: action).titleKey, table: .systemActions)
         case .quicklink: L10n.text("快速链接")
         case .shortcutAlias: L10n.text("快捷指令")
-        case .plugin(.snippets): L10n.text("打开文本片段")
+        case .snippets: L10n.text("打开文本片段")
         case .snippetCreate: L10n.text(SnippetCommand.create.entry.1)
         case .snippetManage: L10n.text(SnippetCommand.manage.entry.1)
-        case .plugin(.windows): L10n.text("打开窗口分屏与场景")
-        case .plugin(.systemActions): L10n.text("打开系统动作")
+        case .windowManagement: L10n.text("打开窗口分屏与场景")
+        case .systemActions: L10n.text("打开系统动作")
         case .systemSettings: L10n.text("打开系统设置面板", table: .systemSettings)
         case .applications: L10n.text("搜索应用")
         case .files: L10n.text("搜索文件")
@@ -230,11 +212,11 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
 
     func hotKey(in preferences: SettingsPreferences) -> LauncherActionShortcut? {
         switch self {
-        case .plugin(.snippets): preferences.snippetsHotKey
+        case .snippets: preferences.snippetsHotKey
         case .snippetManage: preferences.snippetManageHotKey
         case .snippetCreate: preferences.snippetCreateHotKey
-        case .plugin(.windows): preferences.windowManagementHotKey
-        case .plugin(.systemActions): preferences.systemActionsHotKey
+        case .windowManagement: preferences.windowManagementHotKey
+        case .systemActions: preferences.systemActionsHotKey
         case .systemSettings: preferences.systemSettingsHotKey
         case .terminal: preferences.terminalHotKey
         case .systemAction: preferences.systemActionHotKeys?[id]
@@ -247,11 +229,11 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
 
     func writeHotKey(_ shortcut: LauncherActionShortcut?, into preferences: inout SettingsPreferences) {
         switch self {
-        case .plugin(.snippets): preferences.snippetsHotKey = shortcut
+        case .snippets: preferences.snippetsHotKey = shortcut
         case .snippetManage: preferences.snippetManageHotKey = shortcut
         case .snippetCreate: preferences.snippetCreateHotKey = shortcut
-        case .plugin(.windows): preferences.windowManagementHotKey = shortcut
-        case .plugin(.systemActions): preferences.systemActionsHotKey = shortcut
+        case .windowManagement: preferences.windowManagementHotKey = shortcut
+        case .systemActions: preferences.systemActionsHotKey = shortcut
         case .systemSettings: preferences.systemSettingsHotKey = shortcut
         case .terminal: preferences.terminalHotKey = shortcut
         case .systemAction: update(&preferences.systemActionHotKeys)
@@ -405,7 +387,6 @@ struct ShortcutCoordinator {
     /// Never write the filtered collections back to the user's settings.
     var activePreferences: SettingsPreferences {
         var result = app.preferences
-        result.windowManagementEnabled = app.systemPlugins.active(.windows)
         for slot in GlobalHotKeySlot.allCases {
             if let command = slot.commandID, !app.isSearchCommandEnabled(command) {
                 slot.write(.unassignedGlobal, into: &result)
@@ -429,7 +410,7 @@ struct ShortcutCoordinator {
             result.pluginHotKeys = result.pluginHotKeys.filter { commands.contains($0.key) && valid($0.value) }
         }
         if !result.snippetHotKeys.isEmpty {
-            let snippets = app.systemPlugins.active(.snippets) ? Set(app.snippets.filter(\.enabled).map(\.id)) : []
+            let snippets = app.preferences.snippetsEnabled ? Set(app.snippets.filter(\.enabled).map(\.id)) : []
             result.snippetHotKeys = result.snippetHotKeys.filter { snippets.contains($0.key) && valid($0.value) }
         }
         result.systemSettingHotKeys = result.systemSettingsEnabled ? result.systemSettingHotKeys.filter {

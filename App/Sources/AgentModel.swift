@@ -456,10 +456,9 @@ final class AgentModel {
 
     var availableCapabilityOptions: [AgentCapabilityOption] {
         AgentCapabilityCatalog.availableOptions(
-            enabledSources: app.settings.enabledSources,
+            enabledSources: app.preferences.activeSources(in: app.settings.enabledSources, plugins: app.systemPlugins),
             webSearchEnabled: app.settings.webSearchEnabled != false,
-            advisorReadsMessages: app.settings.advisorReadsMessages == true,
-            systemPlugins: app.systemPlugins
+            advisorReadsMessages: app.settings.advisorReadsMessages == true
         )
     }
 
@@ -1053,7 +1052,7 @@ final class AgentModel {
                 "用户粘贴的完整文本片段，按编号对应本轮消息中的 [粘贴文本 N]：\n" + MessagePastedText.contextText(submittedPastedTexts)))
         }
         if !submittedCapabilityTags.isEmpty {
-            var activeSources = app.systemPlugins.activeSources(in: app.settings.enabledSources)
+            var activeSources = app.preferences.activeSources(in: app.settings.enabledSources, plugins: app.systemPlugins)
             if app.settings.webSearchEnabled != false { activeSources.insert(.web) }
             if app.settings.advisorReadsMessages != true { activeSources.remove(.messages) }
             context.append(ContextSnippet(

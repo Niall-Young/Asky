@@ -2282,19 +2282,6 @@ enum LauncherWindowRegression {
     private static func checkSearchEdge(_ appearance: NSAppearance.Name) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-edge-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
-        // Install the snippets fixture only in this test's temporary store.
-        let store = try LocalStore(root: root)
-        let system = SystemPlugin.snippets
-        let directory = root.appending(path: "plugins").appending(path: system.id)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let rules: JSONValue = ["resultLimit": 10, "formats": ["date": "yyyy-MM-dd", "time": "HH:mm", "datetime": "yyyy-MM-dd HH:mm"]]
-        try rules.canonicalData().write(to: directory.appending(path: "rules.json"))
-        let record: JSONValue = [
-            "manifest": ["id": .string(system.id), "name": "Snippets", "version": "1", "apiVersion": 3, "entry": "rules.json", "tools": []],
-            "repository": .string(system.repository), "commit": "fixture", "enabled": true, "configuration": [:]
-        ]
-        let plugin = try JSONDecoder().decode(InstalledPlugin.self, from: record.canonicalData())
-        store.setCodableSetting("plugins.installed", [plugin])
         let app = try AppModel(root: root)
         let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
         // Finish plugin discovery before installing fixed rows without starting a new search.

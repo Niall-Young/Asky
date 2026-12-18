@@ -11,11 +11,8 @@ struct PluginIconPlate: View {
 
     private var artwork: Image {
         switch plugin {
-        case .snippets: Image("PluginSnippets")
         case .colorPicker: Image("PluginColorPicker")
         case .chrome: Image("PluginChrome")
-        case .windows: Image("PluginWindowManagement")
-        case .systemActions: Image("PluginSystemActions")
         case nil:
             if let image = customIcon ?? Self.fallback {
                 Image(decorative: image, scale: 1)

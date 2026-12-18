@@ -105,9 +105,7 @@ public struct PluginManifest: Codable, Sendable, Hashable {
     public var apiVersion: Int
     public var capabilities: [String]?
     public var binding: String?
-    public var isBoundCatalog: Bool {
-        apiVersion == 3 || (apiVersion == 4 && id == SystemPlugin.snippets.id && binding == "snippets")
-    }
+    public var isBoundCatalog: Bool { apiVersion == 3 }
     public var minimumHostAPI: Int?
     public var entry: String
     /// Retained to reject legacy instruction fields on rules-only v3 packages.
@@ -124,7 +122,7 @@ public struct PluginManifest: Codable, Sendable, Hashable {
     }
 
     public func validate(at root: URL) throws {
-        guard Self.validID(id) else { throw Self.invalidUI }
+        guard Self.validID(id), !SystemPlugin.retiredIDs.contains(id), binding == nil else { throw Self.invalidUI }
         if apiVersion == 4 && !isBoundCatalog {
             try validateUI(at: root)
             return

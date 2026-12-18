@@ -90,17 +90,8 @@ private enum PluginLauncherRegression {
     static func checkSystemActionSearch() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-action-search-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
-        let source = root.appending(path: "source")
-        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
-        let manifest = #"{"id":"asky-system-actions","name":"System Actions","version":"1","apiVersion":3,"entry":"rules.json","tools":[]}"#
-        let rules = #"{"actions":{"lock-screen":["锁屏","sp","lock","suoping"]},"discovery":["sys"]}"#
-        try manifest.write(to: source.appending(path: "asky-plugin.json"), atomically: true, encoding: .utf8)
-        try rules.write(to: source.appending(path: "rules.json"), atomically: true, encoding: .utf8)
         let app = try AppModel(root: root)
         let model = LauncherModel(app: app, searchProviders: [])
-        try await app.tools.plugins.install(localDirectory: source.path)
-        await app.tools.plugins.setEnabled(SystemPlugin.systemActions.id, true)
-        try await until { app.systemPlugins.active(.systemActions) }
         try await checkBluetoothEnabling(app)
         let id = SystemActionID.lockScreen.rawValue
         app.preferences.systemActionAliases[id] = "myLock"
@@ -122,15 +113,10 @@ private enum PluginLauncherRegression {
             "Disabled action must allow AI fallback"
         )
 
-        // Verify v1.0.0 26-action baseline automatically exposes all 50 built-in actions, inline volume, and confirmation overrides.
-        let baselinePairs = SystemActionCatalog.v1BaselineIDs.sorted().map { "\"\($0)\":[]" }.joined(separator: ",")
-        let baselineRules = "{\"actions\":{\(baselinePairs)},\"discovery\":[\"sys\"]}"
-        try baselineRules.write(to: source.appending(path: "rules.json"), atomically: true, encoding: .utf8)
-        let v2Manifest = #"{"id":"asky-system-actions","name":"System Actions","version":"1.0.1","apiVersion":3,"entry":"rules.json","tools":[]}"#
-        try v2Manifest.write(to: source.appending(path: "asky-plugin.json"), atomically: true, encoding: .utf8)
-        _ = try await app.tools.plugins.update(SystemPlugin.systemActions.id)
-        try await until { app.systemPlugins.systemActions.count == SystemActionCatalog.all.count }
-
+        app.preferences.systemActionsEnabled = false
+        model.inputText = "sys"
+        try require(!model.results.contains { $0.target.kind == "system-action" }, "Disabled system actions leaked")
+        app.preferences.systemActionsEnabled = true
         model.inputText = "设置音量 45"
         try require(
             model.results.first?.target.identifier == SystemActionID.setVolume.rawValue
@@ -151,7 +137,7 @@ private enum PluginLauncherRegression {
         try require(app.preferences.systemActionRequiresConfirmation(sleepAction) == false, "Sleep skips confirmation by default")
         app.preferences.systemActionConfirmationOverrides[SystemActionID.sleep.rawValue] = true
         try require(app.preferences.systemActionRequiresConfirmation(sleepAction) == true, "Confirmation override can enable confirmation")
-        print("System action alias, partial match, title, plugin keywords and disabled fallback passed")
+        print("System action alias, partial match, title, built-in keywords and disabled fallback passed")
     }
 
     static func check(_ appearance: NSAppearance.Name) async throws {

@@ -28,15 +28,10 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
             return ("\(featureCrumb) › \(SettingsTab.calculator.title)", SettingsTab.calculator.iconAsset)
         case "snippets", "snippet-create", "snippet-manage":
             return ("\(featureCrumb) › \(SettingsTab.snippets.title)", SettingsTab.snippets.iconAsset)
-        case "windowManagement":
+        case "windowManagement", "windows":
             return ("\(featureCrumb) › \(SettingsTab.windows.title)", SettingsTab.windows.iconAsset)
-        case "windows":
-            if app.systemPlugins.installed(.windows) {
-                return ("\(featureCrumb) › \(SettingsTab.windows.title)", SettingsTab.windows.iconAsset)
-            }
-            return ("\(launcherCrumb) › \(CommandsAndAliasesTab.search.title)", iconAsset)
         case "systemActions":
-            return ("\(featureCrumb) › \(SettingsTab.systemActions.title)", SettingsTab.systemActions.iconAsset)
+            return ("\(launcherCrumb) › \(SettingsTab.systemActions.title)", SettingsTab.systemActions.iconAsset)
         case "systemSettings":
             return ("\(launcherCrumb) › \(SettingsTab.systemSettings.title)", SettingsTab.systemSettings.iconAsset)
         case "colorPicker", "colorHistory":

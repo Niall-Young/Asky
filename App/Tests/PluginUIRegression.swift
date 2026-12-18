@@ -145,9 +145,7 @@ struct PluginUIRegression {
         await manager.setEnabled("counter", false)
         let remaining = await manager.installed()
         precondition(PluginBackground.scheduled(remaining).isEmpty)
-        if let path = ProcessInfo.processInfo.environment["ASKY_SNIPPET_PACKAGE"] {
-            try await checkCatalog(URL(fileURLWithPath: path), app: app, model: model, root: root)
-        }
+        try await checkSnippets(app: app, model: model, root: root)
         precondition(NSApp.windows.allSatisfy { !$0.isVisible })
     }
 
@@ -448,27 +446,10 @@ struct PluginUIRegression {
         print("Cell forms, calendar, time picker and range validation passed")
     }
 
-    static func checkCatalog(_ package: URL, app: AppModel, model: LauncherModel, root: URL) async throws {
-        let manager = app.tools.plugins
-        let folder = root.appending(path: "catalog")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = folder.appending(path: "rules.json")
-        let manifest = folder.appending(path: "asky-plugin.json")
-        let legacy: JSONValue = ["apiVersion":3, "id":"asky-snippets", "name":"Snippets",
-                                 "version":"1", "entry":"rules.json", "tools":[]]
-        try legacy.canonicalData().write(to: manifest)
-        let original: JSONValue = ["resultLimit":8, "formats":["date":"yyyy","time":"HH","datetime":"yyyy HH"]]
-        try original.canonicalData().write(to: file)
-        try await manager.install(localDirectory: folder.path)
-        await manager.setEnabled("asky-snippets", true)
+    static func checkSnippets(app: AppModel, model: LauncherModel, root: URL) async throws {
         let record = Snippet(name: "Signature", content: "Asky")
         app.upsertSnippet(record)
         app.preferences.snippetHotKeys[record.id] = LauncherActionShortcut(code: 0, modifiers: 256, label: "⌘ A")
-        for name in ["rules.json","asky-plugin.json"] {
-            try Data(contentsOf: package.appending(path: name)).write(to: folder.appending(path: name))
-        }
-        try await manager.install(localDirectory: folder.path)
-        try await wait(model, { app.systemPlugins.snippets?.interface?.form != nil && app.systemPlugins.active(.snippets) })
         model.setFilter(.snippets, query: "")
         model.editSnippet(app.snippets.first)
         guard let form = model.snippetForm else { throw CocoaError(.coderReadCorrupt) }
@@ -495,9 +476,8 @@ struct PluginUIRegression {
         guard let saved = app.snippets.first, saved.attributes?["extra.category"] == "Eng-42" else { throw CocoaError(.coderReadCorrupt) }
         precondition(SnippetBrowser(model: model).metadata(saved).contains { $0.value == "Eng-42" })
         precondition(SettingsSearchIndex.search("Eng-42", app: app).contains { $0.id == "snippet-" + record.id })
-        try await manager.rollback("asky-snippets")
-        try await wait(model, { app.systemPlugins.active(.snippets) && app.systemPlugins.snippets?.interface == nil })
-        precondition(app.snippets.first == saved && app.preferences.snippetHotKeys[record.id]?.label == "⌘ A")
-        print("Snippets v3 → v4 → v3 preserved data, shortcut, extra field, preview and search")
+        let reopened = try AppModel(root: root)
+        precondition(reopened.snippets.first == saved && reopened.preferences.snippetHotKeys[record.id]?.label == "⌘ A")
+        print("Built-in snippets preserved data, shortcut, category, preview and search")
     }
 }

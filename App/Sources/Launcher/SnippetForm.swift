@@ -91,7 +91,7 @@ final class SnippetForm {
     }
 
     func submit(_ model: LauncherModel) {
-        guard model.snippetForm === self, model.app.systemPlugins.active(.snippets) else { return }
+        guard model.snippetForm === self, model.app.preferences.snippetsEnabled else { return }
         if let completion {
             if let index = arguments.firstIndex(where: { values[$0.name, default: ""].isEmpty }) {
                 focusIndex = index
@@ -111,20 +111,6 @@ final class SnippetForm {
             error = problem
             locate("keyword")
             return
-        }
-        for field in (model.app.systemPlugins.snippets?.interface?.form ?? []).flatMap(\.inputs)
-            where field.id.hasPrefix("extra.") && model.app.showsSnippetField(field.visibleWhen) {
-            let value = binding(field).wrappedValue
-            if !field.acceptsFormValue(value) {
-                error = field.label
-                locate(field.id)
-                return
-            }
-            if !value.isEmpty {
-                var attributes = snippet.attributes ?? [:]
-                attributes[field.id] = value
-                snippet.attributes = attributes
-            }
         }
         if let original, !model.app.snippets.contains(original) {
             error = L10n.text("片段已更改，请重新打开", table: .snippets)
@@ -158,8 +144,8 @@ struct SnippetFormView: View {
         LauncherFormLayout(
             icon: !form.isPrompt && form.original == nil ? .snippetCreate : .snippets,
             title: title, isPrompt: form.isPrompt, error: form.error,
-            askAIShortcut: form.isPrompt ? nil : model.actionPreferences.shortcut(.askAI).label,
-            askAI: form.isPrompt ? nil : { model.askAIFromSnippetForm(form) },
+            askAIShortcut: form.isPrompt || !model.canAskAboutSnippets ? nil : model.actionPreferences.shortcut(.askAI).label,
+            askAI: form.isPrompt || !model.canAskAboutSnippets ? nil : { model.askAIFromSnippetForm(form) },
             cancel: model.closeForm, submit: { form.submit(model) }
         ) {
             let fields = nodes
@@ -180,40 +166,27 @@ struct SnippetFormView: View {
         }
     }
 
-    private var layout: SystemPlugin.SnippetInterface? { model.app.systemPlugins.snippets?.interface }
-
-    /// The same native form renderer accepts the old catalog, v4 trees and dynamic prompt fields.
     var nodes: [Field] {
         if form.isPrompt {
             return form.arguments.map {
-                Field($0.name, $0.options.isEmpty ? "text" : (layout?.promptStyle == "select" ? "select" : "choices"),
-                      $0.name, options: $0.options)
+                Field($0.name, $0.options.isEmpty ? "text" : "choices", $0.name, options: $0.options)
             }
         }
-        func resolve(_ field: Field) -> Field {
-            var result = field
-            result.label = ["name","keyword"].contains(field.id) ? L10n.text(field.label) : L10n.text(field.label, table: .snippets)
-            result.prompt = field.prompt.map { L10n.text($0, table: .snippets) }
-            result.children = field.children?.filter { model.app.showsSnippetField($0.visibleWhen) }.map(resolve)
-            if field.type == "preview" {
-                let show = layout?.preview != false && form.original != nil && !form.draft.content.isEmpty
-                result.text = show ? preview : nil
-            }
-            return result
+        var body = [Field("content", "editor", L10n.text("片段内容", table: .snippets))]
+        if model.app.preferences.snippetPreviewEnabled {
+            var field = Field("preview", "preview", L10n.text("展开预览", table: .snippets))
+            if form.original != nil && !form.draft.content.isEmpty { field.text = preview }
+            body.append(field)
         }
-        if let fields = layout?.form { return fields.filter { model.app.showsSnippetField($0.visibleWhen) }.map(resolve) }
-        let properties: [Field] = (layout?.editor ?? [.name, .keyword, .enabled]).map {
-            switch $0 {
-            case .name: Field("name", "text", "名称", prompt: "例如：邮件签名")
-            case .keyword: Field("keyword", "text", "关键词", prompt: "可选，例如 ;sig 或 //date")
-            case .enabled: Field("enabled", "toggle", "启用此片段")
-            }
-        }
-        return [resolve(Field("layout", "columns", "", children: [
-            Field("main", "group", "", children: [
-                Field("content", "editor", "片段内容"), Field("preview", "preview", "展开预览")
-            ]), Field("properties", "group", "", children: properties)
-        ]))]
+        return [Field("layout", "columns", "", children: [
+            Field("body", "group", "", children: body),
+            Field("properties", "group", "", children: [
+                Field("name", "text", L10n.text("名称"), prompt: L10n.text("例如：邮件签名", table: .snippets)),
+                Field("keyword", "text", L10n.text("关键词"), prompt: L10n.text("可选，例如 ;sig 或 //date", table: .snippets)),
+                Field("extra.category", "text", L10n.text("分类", table: .snippets)),
+                Field("enabled", "toggle", L10n.text("启用此片段", table: .snippets))
+            ])
+        ])]
     }
 
     private var preview: String {
@@ -223,8 +196,7 @@ struct SnippetFormView: View {
     }
 
     private var insertionTokens: [PluginFields.Token] {
-        let tokens = layout?.placeholders.map { (token: $0.token, label: $0.label) } ?? Self.tokens
-        var result = tokens.map { PluginFields.Token(text: $0.token, title: L10n.text($0.label, table: .snippets), keywords: $0.token) }
+        var result = Self.tokens.map { PluginFields.Token(text: $0.token, title: L10n.text($0.label, table: .snippets), keywords: $0.token) }
         for snippet in librarySnapshot where snippet.enabled && snippet.id != form.draft.id {
             let token = "{snippet:\(snippet.name)}"
             result.append(.init(text: token, title: snippet.name,
