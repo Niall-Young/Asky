@@ -36,6 +36,22 @@ private enum LauncherFormRegression {
             return model.activeForm?.handle(event, model: model) == true
         }
 
+        model.editSnippet(nil)
+        var settingsOpened = 0
+        let shortcutPanel = LauncherPanel()
+        shortcutPanel.onOpenSettings = { settingsOpened += 1 }
+        shortcutPanel.onActionKey = { model.activeForm?.handle($0, model: model) == true }
+        shortcutPanel.editingForm = true
+        let comma = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+            windowNumber: 0, context: nil, characters: ",", charactersIgnoringModifiers: ",",
+            isARepeat: false, keyCode: 43)!
+        shortcutPanel.sendEvent(comma)
+        precondition(settingsOpened == 1, "Cmd-comma must open Settings from a launcher form")
+        shortcutPanel.editingForm = false
+        shortcutPanel.typeMenuPresented = { true }
+        shortcutPanel.sendEvent(comma)
+        precondition(settingsOpened == 2, "Cmd-comma must open Settings from the type menu")
+
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             NSApp.appearance = NSAppearance(named: appearance)
             let panel = LauncherPanel()

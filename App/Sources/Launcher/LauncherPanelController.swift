@@ -43,29 +43,39 @@ final class LauncherPanel: NSPanel {
 
     override func sendEvent(_ event: NSEvent) {
         if editingForm {
-            if !onActionKey(event) { super.sendEvent(event) }
+            if onActionKey(event) { return }
+            if openSettingsIfMatched(event) { return }
+            super.sendEvent(event)
             return
         }
         if typeMenuPresented() {
-            if event.type != .keyDown || !onActionKey(event) { super.sendEvent(event) }
+            if event.type == .keyDown, onActionKey(event) { return }
+            if openSettingsIfMatched(event) { return }
+            super.sendEvent(event)
             return
         }
         if showingClipboard {
             if event.type == .leftMouseDown { onClipboardMouseDown(event) }
             if onActionKey(event) { return }
-            if actionPreferences().shortcut(.settings).matches(event) { onOpenSettings(); return }
+            if openSettingsIfMatched(event) { return }
             if actionPreferences().shortcut(.clipboardEscape).matches(event),
                (firstResponder as? NSTextView)?.hasMarkedText() != true { onEscape(); return }
             super.sendEvent(event)
             return
         }
         if onActionKey(event) { return }
-        if actionPreferences().shortcut(.settings).matches(event) { onOpenSettings(); return }
+        if openSettingsIfMatched(event) { return }
         if actionPreferences().shortcut(.launcherEscape).matches(event),
            (firstResponder as? NSTextView)?.hasMarkedText() != true { onEscape(); return }
         if event.type == .scrollWheel, !usesNativeScrolling(event.locationInWindow),
            routeScrollWheel(event, at: event.locationInWindow) { return }
         super.sendEvent(event)
+    }
+
+    private func openSettingsIfMatched(_ event: NSEvent) -> Bool {
+        guard actionPreferences().shortcut(.settings).matches(event) else { return false }
+        onOpenSettings()
+        return true
     }
 
     /// Route before the field editor or a SwiftUI row can consume the gesture.
