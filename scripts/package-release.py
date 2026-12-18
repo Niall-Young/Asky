@@ -1,7 +1,7 @@
 from pathlib import Path
 import hashlib, json, plistlib, shutil, subprocess, tempfile
 
-from signing import RELEASE_IDENTITY, check_identity, sign_bundle
+from signing import RELEASE_IDENTITY, check_identity, sign_bundle, verify_release_entitlements
 from notarization import DEFAULT_PROFILE, check_profile, notarize, staple
 from release_version import latest_release_version, next_patch_version, validate_release_version
 
@@ -53,6 +53,7 @@ info.pop('KHSourceRoot', None)
 with info_path.open('wb') as f:
     plistlib.dump(info, f)
 sign_bundle(app, args.signing_identity)
+verify_release_entitlements(app)
 with tempfile.TemporaryDirectory(prefix='asky-notarize-') as temporary:
     archive = Path(temporary) / 'Asky.zip'
     subprocess.run(['ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', str(app), str(archive)], check=True)

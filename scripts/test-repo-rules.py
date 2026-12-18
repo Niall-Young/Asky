@@ -1,22 +1,68 @@
 #!/usr/bin/env python3
-"""Unit tests for scripts/check-repo-rules.py and scripts/release_version.py."""
+"""Unit tests for repository rules and release scripts."""
 from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
+import plistlib
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 import release_version  # noqa: E402
+import signing  # noqa: E402
 
 spec = importlib.util.spec_from_file_location('check_repo_rules', SCRIPTS_DIR / 'check-repo-rules.py')
 assert spec and spec.loader
 rules = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rules)
+
+
+class SigningTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.app = Path(tmp.name) / 'Asky.app'
+        self.runtime = self.app / 'Contents/XPCServices/AskyPluginRuntime.xpc'
+        self.runtime.mkdir(parents=True)
+
+    def test_signs_sandboxed_runtime_before_host(self):
+        with patch.object(signing, 'check_identity', return_value=signing.RELEASE_IDENTITY), \
+                patch.object(signing.subprocess, 'run') as run:
+            signing.sign_bundle(self.app, 'certificate')
+        signed = [call.args[0] for call in run.call_args_list if '--sign' in call.args[0]]
+        self.assertEqual([cmd[-1] for cmd in signed], [str(self.runtime), str(self.app)])
+        for cmd, path in zip(signed, ('PluginService/Runtime.entitlements', 'App/Asky.entitlements')):
+            self.assertEqual(cmd[cmd.index('--sign') + 1], 'certificate')
+            self.assertEqual(cmd[cmd.index('--options') + 1], 'runtime')
+            self.assertIn('--timestamp', cmd)
+            self.assertEqual(cmd[cmd.index('--entitlements') + 1], str(SCRIPTS_DIR.parent / path))
+
+    def test_release_checks_signed_entitlements(self):
+        sandbox = {'com.apple.security.app-sandbox': True}
+        debug = {'com.apple.security.get-task-allow': True}
+        for runtime, host, error in (
+            ({**sandbox, **debug}, {}, 'get-task-allow'),
+            ({}, {}, 'sandboxed'),
+            (sandbox, debug, 'get-task-allow'),
+        ):
+            with self.subTest(runtime=runtime, host=host), \
+                    patch.object(signing.subprocess, 'check_output', side_effect=[
+                        plistlib.dumps(runtime), plistlib.dumps(host)]), \
+                    self.assertRaisesRegex(SystemExit, error):
+                signing.verify_release_entitlements(self.app)
+
+    def test_release_accepts_project_entitlements(self):
+        with patch.object(signing.subprocess, 'check_output', side_effect=[
+            (SCRIPTS_DIR.parent / path).read_bytes()
+            for path in ('PluginService/Runtime.entitlements', 'App/Asky.entitlements')
+        ]) as read:
+            signing.verify_release_entitlements(self.app)
+        self.assertEqual([call.args[0][-1] for call in read.call_args_list], [str(self.runtime), str(self.app)])
 
 
 class RepoRulesTests(unittest.TestCase):
