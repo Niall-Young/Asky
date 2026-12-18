@@ -21,22 +21,32 @@ enum SettingsSearchIndex {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return [] }
         var items = buildItems(app: app)
-        for plugin in plugins where plugin.systemPlugin == nil && PluginSettingsSearch.matches(plugin, query: term) {
-            if plugin.manifest.apiVersion == 4 {
-                let fields = (plugin.manifest.configuration ?? []).map { ($0.key, $0.label) }
-                let commands = (plugin.manifest.commands ?? []).map { ("cmd-" + $0.name, $0.title) }
-                for (key, title) in fields + commands {
+        for plugin in plugins where plugin.systemPlugin == nil {
+            let hasPage = plugin.manifest.apiVersion == 4 && !plugin.manifest.isBoundCatalog
+            if hasPage {
+                func addRow(_ key: String, title: String, keywords: [String] = []) {
                     let id = "plugin-field/" + plugin.id + "/" + key
                     items.append(SettingsSearchItem(id: id, title: title, breadcrumb: plugin.manifest.name,
-                        iconAsset: SettingsTab.extensions.iconAsset, keywords: [plugin.manifest.name],
-                        destination: .tab(.extensions, highlightID: id)))
+                        iconAsset: SettingsTab.extensions.iconAsset, keywords: keywords,
+                        destination: .pluginSettings(id: plugin.id, title: plugin.manifest.name, highlightID: id)))
+                }
+                for field in plugin.manifest.configuration ?? [] {
+                    addRow(field.key, title: field.label)
+                }
+                for command in plugin.manifest.commands ?? [] {
+                    let shortcut = app.preferences.pluginHotKeys[plugin.id + "/" + command.name]?.label
+                    let keyword = plugin.configuration["$keyword." + command.name]?.stringValue ?? command.keyword
+                    addRow("cmd-" + command.name, title: command.title,
+                           keywords: [command.subtitle, keyword, shortcut].compactMap { $0 })
                 }
             }
+            guard PluginSettingsSearch.matches(plugin, query: term) else { continue }
             items.append(SettingsSearchItem(
                 id: "plugin-" + plugin.id, title: plugin.manifest.name,
                 breadcrumb: SettingsTab.extensions.title,
                 iconAsset: SettingsTab.extensions.iconAsset, keywords: [term],
-                destination: .tab(.extensions, highlightID: "plugin-" + plugin.id)
+                destination: hasPage ? .pluginSettings(id: plugin.id, title: plugin.manifest.name)
+                                     : .tab(.extensions, highlightID: "plugin-" + plugin.id)
             ))
         }
         var scored: [(score: Int, item: SettingsSearchItem)] = []

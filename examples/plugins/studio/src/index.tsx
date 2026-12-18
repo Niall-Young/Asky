@@ -178,10 +178,13 @@ const pages = [
   ["ranges", "预订档期", "起止范围", ranges], ["precision", "延时摄影", "精确计时", precision]
 ] as const;
 
-export default function studio({query}: Context) {
+export default function studio(context: Context) {
+  const {command, query} = context;
+  const direct = pages.find(([id]) => id === command);
+  if (direct) return direct[3](context);
   return <List placeholder="搜索工作室功能" empty="没有匹配的功能">
     {pages.filter(([, title, hint]) => matches(title + hint, query)).map(([id, title, hint, open]) =>
-      <Item id={id} title={title} subtitle={hint} section={["projects","board","brief"].includes(id) ? "项目" : "制作"}>
+      <Item id={id} title={hint} subtitle={title} section={["projects","board","brief"].includes(id) ? "项目" : "制作"}>
         <Action title="打开" onAction={() => Navigation.push(open)} />
       </Item>)}
   </List>;

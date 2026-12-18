@@ -19,7 +19,7 @@ PluginSDK/bin/asky-plugin.mjs dev /tmp/asky-demo
 ## 选择模板
 
 - [常用符号](../examples/plugins/symbols)直接提供 JSON，支持搜索和复制。
-- [海盐工作室](../examples/plugins/studio/src/index.tsx) 用虚构的拍摄项目展示列表、网格、详情、两种表单布局和全部 17 种输入字段。安装并启用后，输入 `studio` 和空格打开目录。在「新建项目」把交付张数改成 0 再保存可查看校验反馈。在「编辑邀请函」修改姓名可查看实时预览。
+- [海盐工作室](../examples/plugins/studio/src/index.tsx) 用虚构的拍摄项目展示列表、网格、详情、两种表单布局和全部 17 种输入字段。安装并启用后，在「设置 › 功能 › 海盐工作室」查看目录和 10 条页面命令。右上角的「配置」打开插件设置。在启动器输入 `studio` 和空格打开组件目录，也可以直接搜索「双栏编辑」等页面。在「新建项目」把交付张数改成 0 再保存可查看校验反馈。在「编辑邀请函」修改姓名可查看实时预览。
 - [本地收藏](../examples/plugins/bookmarks/src/index.tsx)用 TSX 组合列表、详情、表单、操作和分类页面。支持筛选、编辑、删除确认、本地存储和配置。
 - [计数器](../examples/plugins/counter/src/index.tsx) 演示无界面命令、菜单栏、网格和跨命令存储。
 - [文本工具](../examples/plugins/text-tools)继续使用 v2 的原生进程，在需要本地可执行文件时参考它。
@@ -34,7 +34,9 @@ PluginSDK/bin/asky-plugin.mjs pack examples/plugins/studio
 
 清单以 [收藏插件](../examples/plugins/bookmarks/asky-plugin.json) 为准。保持插件 ID 和命令名稳定，使用 `apiVersion: 4`、`minimumHostAPI: 4`、`tools: []`。页面命令设置 `mode: "view"` 和 `tool: "ui"`。入口为根目录 JSON 或构建后的 `dist/plugin.js`。图标可以使用 `assets/icon.png`。
 
-配置字段支持 `text`、`boolean`、`enum`。`group` 指定分组标题，`visibleWhen` 引用一个始终可见的布尔配置键。设置页由清单生成，插件卡片的「配置」里可以更改关键词、快捷键和命令启停状态。设置搜索可按字段标签及命令名定位。可见的必填配置缺失时命令不会出现。根搜索与设置索引读取清单及主动声明的本地索引，全程不运行脚本。
+普通 API v4 插件安装后会出现在「设置 › 功能」，停用后仍可在此重新启用。从插件卡片选择「配置」也能进入同一页。Asky 为清单中的每条命令生成一行，显示名称、关键词、快捷键和启用状态。悬停在命令图标或名称上会显示 `subtitle`。设置搜索可以定位到命令或打开相应的配置弹窗。使用原生数据绑定的文本片段继续使用自己的设置页。
+
+配置字段支持 `text`、`boolean`、`enum`。`group` 指定分组标题，`visibleWhen` 引用一个始终可见的布尔配置键。在插件设置页选择「配置」，修改字段后保存。可见的必填配置缺失时命令不会出现。根搜索与设置索引读取清单及主动声明的本地索引，全程不运行脚本。
 
 复杂页面在 `src/index.tsx` 中默认导出同步函数，导入 `h` 和所需组件。函数接收 `command`、`query`、`selection`、`locale`、`settings`、`recordID`、`values` 和 `background`。首版使用自己的 TSX 工厂，支持的属性见 [SDK 类型](../PluginSDK/src/index.ts)。
 
@@ -111,7 +113,7 @@ export default function Editor() {
 ## 无界面与菜单栏命令
 
 - `no-view` 由用户执行，可写入本插件存储并以 `showToast` 返回结果。执行时仍需返回合法页面，宿主不会自动执行页面中的操作。
-- `menu-bar` 可以像页面命令一样打开。用户在插件配置中启用菜单栏显示后，Asky 取页面的 `title` 作为按钮文字，点击打开插件。
+- `menu-bar` 可以像页面命令一样打开。用户在插件设置页的「指令与快捷键」中启用菜单栏显示后，Asky 取页面的 `title` 作为按钮文字，点击打开插件。
 - 两者可在清单中声明 `interval`，范围为 60 到 86400 秒。定时刷新需用户开启。后台调用的 `background` 为 true。关闭插件、关闭选项或卸载后停止。前台正在编辑同一插件时跳过刷新。过期状态不能覆盖更新的数据。
 
 ## 能力和边界

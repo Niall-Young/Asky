@@ -21,7 +21,13 @@ struct SettingsFeatureStack: View {
             case .systemActions: SystemActionsSettingsView(app: app)
             case .systemSettings: SystemSettingsExtensionView(app: app)
             case .terminal: TerminalExtensionSettingsView(app: app)
-            case .extensions: PluginExtensionSettingsView(app: app)
+            case .extensions:
+                if let id = router.selectedPlugin?.id,
+                   let plugin = app.systemPlugins.uiPlugins.first(where: { $0.id == id }) {
+                    PluginSettingsPage(app: app, plugin: plugin).id(id)
+                } else {
+                    PluginExtensionSettingsView(app: app)
+                }
             case .shortcuts: ShortcutsSettingsView(app: app)
             default: EmptyView()
             }

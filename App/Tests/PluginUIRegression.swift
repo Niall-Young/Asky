@@ -29,6 +29,7 @@ struct PluginUIRegression {
     static func check() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
+        checkSystemActionDrafts()
         try await checkFormControls()
         let app = try AppModel(root: root)
         let model = LauncherModel(app: app, searchProviders: [])
@@ -106,6 +107,23 @@ struct PluginUIRegression {
         try await wait(model, { model.pluginUI == nil })
         let plugins = await manager.installed()
         precondition(SettingsSearchIndex.search("显示网址", app: app, plugins: plugins).contains { $0.id == "plugin-bookmarks" })
+        let bookmarks = plugins.first { $0.id == "bookmarks" }!
+        let router = app.settingsRouter
+        let field = SettingsSearchIndex.search("显示网址", app: app, plugins: plugins)
+            .first { $0.id == "plugin-field/bookmarks/show_url" }!
+        router.navigate(to: field.destination)
+        precondition(router.selectedPlugin?.id == bookmarks.id && router.highlightTargetID == field.id)
+        router.selectTab(.extensions)
+        precondition(router.selectedPlugin == nil)
+        try await manager.updateSettings(for: bookmarks, changes: ["$keyword.main": "links"])
+        try await manager.updateSettings(for: bookmarks, changes: ["show_url": false])
+        let updated = await manager.installed()
+        let command = SettingsSearchIndex.search("links", app: app, plugins: updated)
+            .first { $0.id == "plugin-field/bookmarks/cmd-main" }!
+        router.navigate(to: command.destination)
+        precondition(router.selectedPlugin?.id == bookmarks.id && router.highlightTargetID == command.id)
+        precondition(updated.first { $0.id == bookmarks.id }?.configuration["show_url"]?.boolValue == false)
+        router.selectTab(.general)
         let counter = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
             .appending(path: "examples/plugins/counter/build/package")
         try await manager.install(localDirectory: counter.path)
@@ -128,6 +146,28 @@ struct PluginUIRegression {
             try await checkCatalog(URL(fileURLWithPath: path), app: app, model: model, root: root)
         }
         precondition(NSApp.windows.allSatisfy { !$0.isVisible })
+    }
+
+    static func checkSystemActionDrafts() {
+        let volume = SystemActionCatalog.action(for: .volumeUp)
+        var preferences = SettingsPreferences()
+        var draft = SystemActionConfigDraft(action: volume, preferences: preferences)
+        let old = preferences.systemActionVolumeStep
+        draft.volumeStep = 25
+        precondition(old == preferences.systemActionVolumeStep)
+        preferences.systemActionExcludedApps.insert("keep")
+        draft.apply(to: &preferences, for: volume)
+        precondition(preferences.systemActionVolumeStep == 25 && preferences.systemActionExcludedApps == ["keep"])
+        let eject = SystemActionCatalog.action(for: .ejectDisks)
+        draft = SystemActionConfigDraft(action: eject, preferences: preferences)
+        draft.confirmation = !eject.needsConfirmation
+        draft.ejectScope = .diskImagesOnly
+        draft.apply(to: &preferences, for: eject)
+        precondition(preferences.systemActionRequiresConfirmation(eject) == draft.confirmation)
+        precondition(preferences.systemActionEjectScope == .diskImagesOnly)
+        draft.confirmation = eject.needsConfirmation
+        draft.apply(to: &preferences, for: eject)
+        precondition(preferences.systemActionConfirmationOverrides[eject.id.rawValue] == nil)
     }
 
     static func checkFormControls() async throws {

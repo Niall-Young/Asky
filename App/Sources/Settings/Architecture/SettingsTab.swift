@@ -226,6 +226,7 @@ enum CommandsAndAliasesTab: String, CaseIterable, Identifiable, Hashable {
 
 /// Type-safe deep-link destination anywhere in Settings.
 enum SettingsDestination: Hashable {
+    case pluginSettings(id: String, title: String, highlightID: String? = nil)
     case tab(SettingsTab, highlightID: String? = nil)
     case extensionModule(SettingsExtensionID, highlightID: String? = nil)
     case extensionPath([SettingsExtensionRoute], highlightID: String? = nil)

@@ -12,7 +12,7 @@ struct SettingsSidebar: View {
     let updateChrome: () -> Void
 
     @State private var plugins: [InstalledPlugin] = []
-    @State private var hoveredTab: SettingsTab?
+    @State private var hoveredTab: String?
     @State private var hoveredSearchID: String?
     @FocusState private var searchFocused: Bool
     @Environment(\.colorScheme) private var scheme
@@ -80,6 +80,10 @@ struct SettingsSidebar: View {
         .onChange(of: router.selectedTab.plugin.map(app.systemPlugins.installed)) { _, installed in
             if installed == false { router.selectTab(router.selectedTab) }
         }
+        .onChange(of: app.systemPlugins.uiPlugins.map(\.id), initial: true) { _, ids in
+            if let id = router.selectedPlugin?.id, !ids.contains(id) { router.selectTab(.extensions) }
+        }
+        .onChange(of: router.selectedPlugin?.id) { _, _ in updateChrome() }
         .onChange(of: router.selectedTab) { _, _ in
             updateChrome()
         }
@@ -157,59 +161,75 @@ struct SettingsSidebar: View {
                 .sidebarHeaderBlur(inset: Self.headerInset)
 
             ForEach(group.tabs.filter { $0.plugin.map(app.systemPlugins.installed) ?? true }) { tab in
-                let isSelected = router.selectedTab == tab
-                let isHovered = hoveredTab == tab && !isSelected
-                Button {
-                    searchFocused = false
-                    if isSelected { subpageChrome.popToRoot() }
+                let selected = router.selectedTab == tab && router.selectedPlugin == nil
+                sidebarRow(id: tab.rawValue, title: tab.title, asset: tab.iconAsset,
+                           isSelected: selected, compact: compact, proxy: proxy) {
+                    if selected { subpageChrome.popToRoot() }
                     router.selectTab(tab)
-                } label: {
-                    HStack(spacing: 9) {
-                        sidebarIcon(tab.iconAsset, size: 16)
-                        Text(tab.title)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                    }
-                    .font(.system(size: SettingsMetrics.rowTitleSize, weight: isSelected ? .medium : .regular))
-                    .foregroundStyle(isSelected ? ThemeColor.kText : ThemeColor.kTextSubtle)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .frame(minHeight: compact ? 29 : 33)
-                    .background(
-                        isSelected
-                            ? SolidWindowPalette.sidebarSelected(scheme)
-                            : (isHovered ? SolidWindowPalette.sidebarHover(scheme) : Color.clear),
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    )
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.pressless)
-                .sidebarHeaderBlur(inset: Self.headerInset)
-                .onHover { hovering in
-                    if hovering {
-                        hoveredTab = tab
-                    } else if hoveredTab == tab {
-                        hoveredTab = nil
+            }
+            if group == .features {
+                ForEach(app.systemPlugins.uiPlugins) { plugin in
+                    sidebarRow(id: "plugin-" + plugin.id, title: plugin.manifest.name, asset: SettingsTab.extensions.iconAsset,
+                               isSelected: router.selectedPlugin?.id == plugin.id, compact: compact, proxy: proxy) {
+                        router.navigate(to: .pluginSettings(id: plugin.id, title: plugin.manifest.name))
                     }
                 }
-                .accessibilityLabel(tab.title)
-                .accessibilityIdentifier("settings-sidebar-\(tab.rawValue)")
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-                .id(tab)
-                .background {
-                    if isSelected {
-                        GeometryReader { row in
-                            Color.clear.onAppear {
-                                // Keep the selection visible below the pinned header.
-                                guard let viewport = row.bounds(of: .scrollView) else { return }
-                                if viewport.minY + Self.headerInset > 0 {
-                                    let travel = max(1, viewport.height - row.size.height)
-                                    proxy.scrollTo(tab, anchor: UnitPoint(x: 0.5, y: Self.headerInset / travel))
-                                } else if viewport.maxY < row.size.height {
-                                    proxy.scrollTo(tab, anchor: .bottom)
-                                }
-                            }
+            }
+        }
+    }
+
+    private func sidebarRow(id: String, title: String, asset: String, isSelected: Bool,
+                            compact: Bool, proxy: ScrollViewProxy, select: @escaping () -> Void) -> some View {
+        let isHovered = hoveredTab == id && !isSelected
+        return Button {
+            searchFocused = false
+            select()
+        } label: {
+            HStack(spacing: 9) {
+                sidebarIcon(asset, size: 16)
+                Text(title)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: SettingsMetrics.rowTitleSize, weight: isSelected ? .medium : .regular))
+            .foregroundStyle(isSelected ? ThemeColor.kText : ThemeColor.kTextSubtle)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .frame(minHeight: compact ? 29 : 33)
+            .background(
+                isSelected
+                    ? SolidWindowPalette.sidebarSelected(scheme)
+                    : (isHovered ? SolidWindowPalette.sidebarHover(scheme) : Color.clear),
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressless)
+        .sidebarHeaderBlur(inset: Self.headerInset)
+        .onHover { hovering in
+            if hovering {
+                hoveredTab = id
+            } else if hoveredTab == id {
+                hoveredTab = nil
+            }
+        }
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("settings-sidebar-\(id)")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .id(id)
+        .background {
+            if isSelected {
+                GeometryReader { row in
+                    Color.clear.onAppear {
+                        // Keep the selection visible below the pinned header.
+                        guard let viewport = row.bounds(of: .scrollView) else { return }
+                        if viewport.minY + Self.headerInset > 0 {
+                            let travel = max(1, viewport.height - row.size.height)
+                            proxy.scrollTo(id, anchor: UnitPoint(x: 0.5, y: Self.headerInset / travel))
+                        } else if viewport.maxY < row.size.height {
+                            proxy.scrollTo(id, anchor: .bottom)
                         }
                     }
                 }

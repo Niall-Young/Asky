@@ -159,9 +159,7 @@ struct PluginExtensionSettingsView: View {
                             .accessibilityIdentifier("plugin-no-results")
                     } else {
                         let highlight = app.settingsRouter.highlightTargetID ?? ""
-                        let target = entries.first {
-                            $0.id == highlight || $0.installed.map { highlight.hasPrefix("plugin-field/" + $0.id + "/") } == true
-                        }
+                        let target = entries.first { $0.id == highlight }
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 12)], spacing: 12) {
                             ForEach(entries) { entry in
                                 pluginCard(entry)
@@ -174,9 +172,6 @@ struct PluginExtensionSettingsView: View {
                             await Task.yield()
                             guard !Task.isCancelled else { return }
                             proxy.scrollTo(target.id, anchor: .center)
-                            if highlight.hasPrefix("plugin-field/"), target.installed?.manifest.apiVersion == 4 {
-                                editing = target.installed
-                            }
                         }
                     }
                 }
@@ -471,7 +466,13 @@ struct PluginExtensionSettingsView: View {
     private func pluginMenu(_ plugin: InstalledPlugin, availableUpdate: PluginRelease?) -> some View {
         var items: [SettingsMoreMenuItem] = []
         if (plugin.manifest.apiVersion == 4 && !plugin.manifest.isBoundCatalog) || !(plugin.manifest.configuration ?? []).isEmpty {
-            items.append(.action(label("配置"), icon: "gearshape") { editing = plugin })
+            items.append(.action(label("配置"), icon: "gearshape") {
+                if plugin.manifest.apiVersion == 4 && !plugin.manifest.isBoundCatalog {
+                    app.settingsRouter.navigate(to: .pluginSettings(id: plugin.id, title: plugin.manifest.name))
+                } else {
+                    editing = plugin
+                }
+            })
         }
         if let releaseURL = availableUpdate?.pageURL ?? plugin.releasePageURL {
             items.append(.action(label("查看发布说明"), icon: "doc.text") { _ = ToolService.openLauncherURL(releaseURL) })
@@ -616,14 +617,11 @@ struct PluginConfigurationEditor: View {
     @State private var values: [String: JSONValue]
     @State private var error = ""
     private let app: AppModel?
-    @State private var bindings: [String: LauncherActionShortcut]
     init(plugin: InstalledPlugin, manager: PluginManager, app: AppModel? = nil, saved: @escaping () -> Void, close: @escaping () -> Void) {
         self.app = app
-        _bindings = State(initialValue: app?.preferences.pluginHotKeys ?? [:])
         self.plugin = plugin; self.manager = manager; self.saved = saved; self.close = close
         _values = State(initialValue: plugin.configuration)
     }
-    private var commands: [PluginCommand] { plugin.manifest.apiVersion == 4 ? (plugin.manifest.commands ?? []) : [] }
     private var fields: [PluginConfigurationField] {
         (plugin.manifest.configuration ?? []).filter { field in
             guard let key = field.visibleWhen else { return true }
@@ -641,7 +639,7 @@ struct PluginConfigurationEditor: View {
         ) {
             VStack(alignment: .leading, spacing: 8) {
                 SettingsDialogCard {
-                    if fields.count + commands.count + commands.filter(\.supportsBackground).count > 5 {
+                    if fields.count > 5 {
                         ScrollViewReader { proxy in
                             SettingsScrollView { fieldRows }
                                 .frame(height: 280)
@@ -663,20 +661,6 @@ struct PluginConfigurationEditor: View {
     }
     private var fieldRows: some View {
         VStack(spacing: 0) {
-            if let app {
-                ForEach(commands, id: \.name) { command in
-                    commandRow(command, app: app).settingsCardRow()
-                        .id("plugin-field/" + plugin.id + "/cmd-" + command.name)
-                    if command.supportsBackground {
-                        let key = "$background." + command.name
-                        SettingsCardDivider()
-                        Toggle(command.mode == .menuBar ? L10n.text("显示菜单栏图标") : L10n.text("定时刷新"),
-                               isOn: Binding(get: { values[key]?.boolValue == true }, set: { values[key] = .bool($0) }))
-                            .toggleStyle(.settingsSwitch(showsLabel: true)).settingsCardRow()
-                    }
-                    if command != commands.last || !fields.isEmpty { SettingsCardDivider() }
-                }
-            }
             ForEach(Array(fields.enumerated()), id: \.element.id) { index, field in
                 if index > 0 { SettingsCardDivider() }
                 if let group = field.group, index == 0 || fields[index - 1].group != group {
@@ -707,47 +691,11 @@ struct PluginConfigurationEditor: View {
                 .onSubmit(submit)
         }
     }
-    private func commandRow(_ command: PluginCommand, app: AppModel) -> some View {
-        let id = plugin.id + "/" + command.name
-        let keyword = "$keyword." + command.name
-        let disabled = "$disabled." + command.name
-        return SettingsCommandRow(title: command.title) {
-            Text(command.title).lineLimit(1)
-        } controls: {
-            TextField(L10n.text("关键词"), text: Binding(
-                get: { values[keyword]?.stringValue ?? command.keyword ?? "" },
-                set: { values[keyword] = .string($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-            )).frame(width: SettingsMetrics.keywordInputWidth)
-            HotKeyRecorder(label: bindings[id]?.label ?? "", allowsPlainKey: false,
-                           onClear: { bindings[id] = nil },
-                           onRecordingChange: { app.onHotKeyRecordingChange?($0) }) { code, modifiers, label in
-                var preferences = app.preferences
-                preferences.pluginHotKeys = bindings
-                if let name = ShortcutCoordinator.conflictingTitle(in: preferences, for: .pluginCommand(id), code: code, modifiers: modifiers) {
-                    return .rejected(name)
-                }
-                guard app.onHotKeyProbe?(code, modifiers) != false else { return .rejected(L10n.text("组合键已被占用，请换一个")) }
-                bindings[id] = LauncherActionShortcut(code: code, modifiers: modifiers, label: label)
-                return .accepted
-            }.help(app.pluginHotKeyErrors[id] ?? L10n.text("快捷键"))
-            Toggle(command.title, isOn: Binding(get: { values[disabled]?.boolValue != true },
-                                                 set: { values[disabled] = .bool(!$0) }))
-                .labelsHidden().toggleStyle(SettingsCheckboxStyle())
-        }
-    }
-
     private func submit() {
         Task {
             do {
-                try await manager.configure(plugin.id, values: values)
-                if let app {
-                    var keys = app.preferences.pluginHotKeys
-                    for command in commands {
-                        let id = plugin.id + "/" + command.name
-                        keys[id] = bindings[id]
-                    }
-                    if keys != app.preferences.pluginHotKeys { app.preferences.pluginHotKeys = keys }
-                }
+                let keys = Set((plugin.manifest.configuration ?? []).map(\.key))
+                try await manager.updateSettings(for: plugin, changes: values.filter { keys.contains($0.key) })
                 saved()
                 close()
             }

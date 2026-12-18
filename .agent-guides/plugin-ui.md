@@ -6,4 +6,6 @@ Follow the [API v4 guide](../docs/plugin-ui.md) for the shared component contrac
 
 Compare existing components and rendered states before choosing a shared style. Basic forms use the Settings card rows and inset dividers. Two-column forms use the Snippets editor layout. Reuse the AI form calendar, time wheels and range pickers through `FormTemporalInput` and keep the launcher footer clear when a picker opens.
 
+Preview the same plugin in both Settings and the Launcher. Show the Settings sidebar entry, command rows and configuration alongside the Launcher pages. Use hover help for command descriptions and the shared Settings dialog and choice controls for editable parameters.
+
 For native record bindings, preserve existing user data and keep privileged operations in the host. Run the catalog upgrade and rollback regression with `ASKY_SNIPPET_PACKAGE` pointing to the local package.

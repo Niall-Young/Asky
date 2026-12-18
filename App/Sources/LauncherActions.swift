@@ -258,7 +258,13 @@ struct LauncherActionBar: View {
 
     var body: some View {
         HStack {
-            if let primary = model.primaryLauncherAction { actionButton(primary, style: .leading(primary.actionIcon)) }
+            if let primary = model.primaryLauncherAction {
+                if case .pluginUI = primary.kind, primary.icon == "tool" {
+                    actionButton(primary, style: .textOnly)
+                } else {
+                    actionButton(primary, style: .leading(primary.actionIcon))
+                }
+            }
             if let finder = model.finderLauncherAction { actionButton(finder, style: .leading(finder.actionIcon)) }
             Spacer(minLength: 12)
             switch model.secondaryActionPresentation {

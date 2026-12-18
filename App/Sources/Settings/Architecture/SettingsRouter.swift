@@ -7,6 +7,7 @@ import Observation
 @MainActor @Observable
 final class SettingsRouter {
     var selectedTab: SettingsTab = .general
+    private(set) var selectedPlugin: (id: String, title: String)?
     var extensionPath: [SettingsExtensionRoute] = []
     var dataAndMCPSection: DataAndMCPSection { selectedTab == .mcp ? .mcp : .sources }
     var dataAndMCPPath: [DataAndMCPRoute] = []
@@ -67,6 +68,7 @@ final class SettingsRouter {
 
     private func resetNavigation() {
         clearSubpageStacks()
+        selectedPlugin = nil
         pendingAgentRoute = nil
         pendingCommandEditID = nil
         pendingQuicklinkEditID = nil
@@ -78,6 +80,11 @@ final class SettingsRouter {
     func navigate(to destination: SettingsDestination) {
         resetNavigation()
         switch destination {
+        case .pluginSettings(let id, let title, let highlightID):
+            selectedTab = .extensions
+            selectedPlugin = (id, title)
+            triggerHighlight(highlightID)
+
         case .tab(let tab, let highlightID):
             guard selectAvailableTab(tab) else { break }
             if tab == .shortcuts, let highlightID {
@@ -156,6 +163,7 @@ final class SettingsRouter {
 
     /// Window display title reflecting the active tab or deepest extension/subpage route.
     var activePageTitle: String {
+        if let selectedPlugin { return selectedPlugin.title }
         switch selectedTab {
         case .extensions, .search, .clipboard, .shortcuts, .windows, .snippets:
             if let last = extensionPath.last,

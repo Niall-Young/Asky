@@ -132,8 +132,11 @@ struct SystemActionsSettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             Task { await refreshAccessibility() }
         }
-        .sheet(item: $configuringAction) { action in
-            SystemActionConfigSheet(app: app, action: action)
+        .settingsDialog(isPresented: configuringAction != nil) {
+            if let action = configuringAction {
+                SystemActionConfigDialog(app: app, action: action) { configuringAction = nil }
+                    .id(action.id)
+            }
         }
     }
 
@@ -222,132 +225,114 @@ struct SystemActionSettingsRow: View {
     }
 }
 
-private struct SystemActionConfigSheet: View {
-    @Bindable var app: AppModel
+struct SystemActionConfigDraft {
+    var confirmation: Bool
+    var volumeStep: Int
+    var ejectScope: SystemActionEjectScope
+    var excludedApps: Set<String>
+
+    init(action: SystemAction, preferences: SettingsPreferences) {
+        confirmation = preferences.systemActionRequiresConfirmation(action)
+        volumeStep = preferences.systemActionVolumeStep
+        ejectScope = preferences.systemActionEjectScope
+        excludedApps = preferences.systemActionExcludedApps
+    }
+
+    func apply(to preferences: inout SettingsPreferences, for action: SystemAction) {
+        if action.supportsConfirmationToggle {
+            preferences.systemActionConfirmationOverrides[action.id.rawValue] =
+                confirmation == action.needsConfirmation ? nil : confirmation
+        }
+        switch action.id {
+        case .volumeUp, .volumeDown: preferences.systemActionVolumeStep = volumeStep
+        case .ejectDisks: preferences.systemActionEjectScope = ejectScope
+        case .quitOtherApps, .quitAllApps: preferences.systemActionExcludedApps = excludedApps
+        default: break
+        }
+    }
+}
+
+struct SystemActionConfigDialog: View {
+    let app: AppModel
     let action: SystemAction
-    @Environment(\.dismiss) private var dismiss
+    let close: () -> Void
+    @State private var draft: SystemActionConfigDraft
 
-    private static let volumeSteps = [5, 6, 10, 15, 25]
-
-    private var sortedExcludedBundleIDs: [String] {
-        app.preferences.systemActionExcludedApps.sorted()
+    init(app: AppModel, action: SystemAction, close: @escaping () -> Void) {
+        self.app = app
+        self.action = action
+        self.close = close
+        _draft = State(initialValue: SystemActionConfigDraft(action: action, preferences: app.preferences))
     }
 
     var body: some View {
-        let title = L10n.text(action.titleKey, table: .systemActions)
-        let detail = L10n.text(action.detailKey, table: .systemActions)
-
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 10) {
-                LauncherFunctionIcon(kind: .systemAction(action))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(size: 15, weight: .semibold))
-                    Text(detail)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                        .fixedSize(horizontal: false, vertical: true)
+        SettingsDialogScaffold(
+            title: L10n.text(action.titleKey, table: .systemActions),
+            width: SettingsMetrics.dialogWidthCompact,
+            primaryTitle: L10n.text("保存"),
+            primaryAction: {
+                draft.apply(to: &app.preferences, for: action)
+                close()
+            },
+            cancelTitle: L10n.text("取消"),
+            close: close
+        ) {
+            SettingsDialogCard {
+                if action.supportsConfirmationToggle {
+                    Toggle(L10n.text("执行前弹出确认提醒", table: .systemActions), isOn: $draft.confirmation)
+                        .toggleStyle(.settingsSwitch).settingsCardRow()
                 }
-                Spacer(minLength: 8)
-            }
-
-            if action.supportsConfirmationToggle {
-                Divider()
-                Toggle(
-                    L10n.text("执行前弹出确认提醒", table: .systemActions),
-                    isOn: Binding(
-                        get: { app.preferences.systemActionRequiresConfirmation(action) },
-                        set: { newValue in
-                            if newValue == action.needsConfirmation {
-                                app.preferences.systemActionConfirmationOverrides.removeValue(forKey: action.id.rawValue)
-                            } else {
-                                app.preferences.systemActionConfirmationOverrides[action.id.rawValue] = newValue
-                            }
-                        }
-                    )
-                )
-            }
-
-            if action.id == .volumeUp || action.id == .volumeDown {
-                Divider()
-                HStack {
-                    Text(L10n.text("每次调整步长", table: .systemActions))
-                    Spacer()
-                    Picker(
-                        L10n.text("每次调整步长", table: .systemActions),
-                        selection: $app.preferences.systemActionVolumeStep
-                    ) {
-                        ForEach(Self.volumeSteps, id: \.self) { step in
-                            Text("\(step)%").tag(step)
-                        }
+                switch action.id {
+                case .volumeUp, .volumeDown:
+                    if action.supportsConfirmationToggle { SettingsCardDivider() }
+                    LabeledContent(L10n.text("每次调整步长", table: .systemActions)) {
+                        SettingsChoice(selection: $draft.volumeStep, options: [5, 6, 10, 15, 25].map { ($0, "\($0)%") })
                     }
-                    .labelsHidden()
-                    .frame(width: 110)
-                }
-            }
-
-            if action.id == .ejectDisks {
-                Divider()
-                HStack {
-                    Text(L10n.text("推出范围", table: .systemActions))
-                    Spacer()
-                    Picker(
-                        L10n.text("推出范围", table: .systemActions),
-                        selection: $app.preferences.systemActionEjectScope
-                    ) {
-                        Text(L10n.text("所有外置磁盘与映像", table: .systemActions))
-                            .tag(SystemActionEjectScope.allRemovable)
-                        Text(L10n.text("仅磁盘映像（DMG）", table: .systemActions))
-                            .tag(SystemActionEjectScope.diskImagesOnly)
+                    .settingsCardRow()
+                case .ejectDisks:
+                    if action.supportsConfirmationToggle { SettingsCardDivider() }
+                    LabeledContent(L10n.text("推出范围", table: .systemActions)) {
+                        SettingsChoice(selection: $draft.ejectScope, options: [
+                            (.allRemovable, L10n.text("所有外置磁盘与映像", table: .systemActions)),
+                            (.diskImagesOnly, L10n.text("仅磁盘映像（DMG）", table: .systemActions))
+                        ])
                     }
-                    .labelsHidden()
-                    .frame(width: 190)
+                    .settingsCardRow()
+                case .quitOtherApps, .quitAllApps:
+                    if action.supportsConfirmationToggle { SettingsCardDivider() }
+                    exclusions
+                default:
+                    EmptyView()
                 }
             }
-
-            if action.id == .quitOtherApps || action.id == .quitAllApps {
-                Divider()
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(L10n.text("排除的应用", table: .systemActions))
-                            .font(.system(size: 13, weight: .medium))
-                        Spacer()
-                        SettingsButton(L10n.text("添加应用…", table: .systemActions)) {
-                            pickExcludedApplication()
-                        }
-                    }
-                    Text(L10n.text("关闭或退出应用时始终保留以下应用", table: .systemActions))
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-
-                    if sortedExcludedBundleIDs.isEmpty {
-                        Text(L10n.text("未添加额外排除应用（默认保留访达与 Asky）", table: .systemActions))
-                            .font(.system(size: 12))
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
-                            .padding(.vertical, 4)
-                    } else {
-                        ScrollView {
-                            VStack(spacing: 6) {
-                                ForEach(sortedExcludedBundleIDs, id: \.self) { bundleID in
-                                    excludedAppRow(bundleID: bundleID)
-                                }
-                            }
-                        }
-                        .frame(maxHeight: 150)
-                    }
-                }
-            }
-
-            HStack {
-                Spacer()
-                SettingsButton(L10n.text("完成", table: .systemActions)) {
-                    dismiss()
-                }
-                .keyboardShortcut(.defaultAction)
-            }
+            .labeledContentStyle(SettingsLabelStyle())
+            .font(.system(size: SettingsMetrics.rowTitleSize))
         }
-        .padding(20)
-        .frame(width: 420)
+        .accessibilityIdentifier("system-action-config-dialog")
+    }
+
+    @ViewBuilder private var exclusions: some View {
+        HStack(spacing: SettingsMetrics.rowSpacing) {
+            SettingsRowLabel(title: L10n.text("排除的应用", table: .systemActions),
+                             subtitle: draft.excludedApps.isEmpty
+                                ? L10n.text("未添加额外排除应用（默认保留访达与 Asky）", table: .systemActions)
+                                : L10n.text("关闭或退出应用时始终保留以下应用", table: .systemActions))
+            Spacer(minLength: 0)
+            SettingsButton(L10n.text("添加应用…", table: .systemActions), action: pickExcludedApplication)
+        }
+        .settingsCardRow()
+        if !draft.excludedApps.isEmpty {
+            SettingsCardDivider()
+            SettingsScrollView {
+                VStack(spacing: 0) {
+                    ForEach(Array(draft.excludedApps.sorted().enumerated()), id: \.element) { index, bundleID in
+                        if index > 0 { SettingsCardDivider() }
+                        excludedAppRow(bundleID: bundleID).settingsCardRow(compact: true)
+                    }
+                }
+            }
+            .frame(height: min(150, CGFloat(draft.excludedApps.count) * 47))
+        }
     }
 
     private func excludedAppRow(bundleID: String) -> some View {
@@ -356,33 +341,14 @@ private struct SystemActionConfigSheet: View {
         return HStack(spacing: 8) {
             if let appURL {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: appURL.path))
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 18, height: 18)
+                    .resizable().scaledToFit().frame(width: 20, height: 20)
             }
-            Text(displayName)
-                .font(.system(size: 12.5))
-                .fileNameLineLimit(1)
+            Text(displayName).fileNameLineLimit(1)
             Spacer()
-            Button {
-                app.preferences.systemActionExcludedApps.remove(bundleID)
-            } label: {
-                Image(mingCute: "xmark", size: 12)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 12, height: 12)
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .frame(width: 22, height: 22)
+            SettingsButton(L10n.text("移除", table: .systemActions)) {
+                draft.excludedApps.remove(bundleID)
             }
-            .buttonStyle(.pressless)
-            .help(L10n.text("移除", table: .systemActions))
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(ThemeColor.kBackgroundNeutral)
-        )
     }
 
     private func pickExcludedApplication() {
@@ -395,7 +361,7 @@ private struct SystemActionConfigSheet: View {
         guard panel.runModal() == .OK else { return }
         for url in panel.urls {
             if let bundleID = Bundle(url: url)?.bundleIdentifier, !bundleID.isEmpty {
-                app.preferences.systemActionExcludedApps.insert(bundleID)
+                draft.excludedApps.insert(bundleID)
             }
         }
     }

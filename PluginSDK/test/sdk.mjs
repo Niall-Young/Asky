@@ -146,9 +146,15 @@ test("studio opens every component, updates the invitation and excludes password
   let home = send();
   const entries = home.items.map(item => item.id);
   assert.equal(entries.length, 10);
+  const manifest = JSON.parse(read(join(root, "build/package/asky-plugin.json")));
+  assert.deepEqual(manifest.commands.map(c => c.name), ["main", ...entries]);
   for (const id of entries) {
     const page = act(home.items.find(item => item.id === id));
     assert.equal(page.depth, 1);
+    const direct = load(root)({command:id});
+    assert.equal(direct.type, page.type);
+    assert.equal(direct.title, page.title);
+    assert.equal(direct.depth, 0);
     kinds.add(page.type);
     for (const field of fields(page)) kinds.add(field.type);
     if (id === "letter") {
