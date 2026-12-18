@@ -146,6 +146,7 @@ struct LauncherEditorColumns<Editor: View, Details: View>: View {
                 .frame(width: 224, alignment: .leading)
         }
         .font(.system(size: 13))
+        .environment(\.settingsInputStyle, .translucent)
         .padding(.horizontal, GlassWindowLayout.contentInset)
         .padding(.vertical, 8)
     }

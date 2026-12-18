@@ -44,8 +44,12 @@ private enum LauncherFormRegression {
             let presentation = LauncherPresentationState()
             presentation.isPresented = true
             model.editSnippet(nil)
+            // A tinted backdrop makes opaque white and near-black input fills detectable.
+            let backdrop = appearance == .aqua
+                ? [Color(red: 0.87, green: 0.78, blue: 0.73), Color(red: 1, green: 0.83, blue: 0.86)]
+                : [Color(red: 0.23, green: 0.21, blue: 0.21), Color(red: 0.19, green: 0.20, blue: 0.22)]
             let view = NSHostingView(rootView: LauncherView(model: model, presentation: presentation)
-                .background(Color(nsColor: .windowBackgroundColor),
+                .background(LinearGradient(colors: backdrop, startPoint: .leading, endPoint: .trailing),
                             in: RoundedRectangle(cornerRadius: LauncherLayout.shellCornerRadius, style: .circular)))
             panel.contentView = view
             func capture(_ name: String) async throws {
@@ -57,6 +61,18 @@ private enum LauncherFormRegression {
                     throw CocoaError(.fileWriteUnknown)
                 }
                 view.cacheDisplay(in: view.bounds, to: bitmap)
+                if name == "action" || name == "snippet" {
+                    // Compare the empty editor and trailing fields with the backdrop at the same x.
+                    func green(_ x: CGFloat, _ y: CGFloat) -> CGFloat {
+                        bitmap.colorAt(x: Int(x * CGFloat(bitmap.pixelsWide)),
+                                       y: Int(y * CGFloat(bitmap.pixelsHigh)))!.usingColorSpace(.sRGB)!.greenComponent
+                    }
+                    precondition(abs(green(0.3, 0.5) - green(0.3, 0.15)) < 0.04)
+                    let rows = name == "action" ? [0.21, 0.37] : [0.21, 0.36, 0.5]
+                    for y in rows {
+                        precondition(abs(green(0.91, y) - green(0.91, 0.15)) < 0.04)
+                    }
+                }
                 guard let png = bitmap.representation(using: .png, properties: [:]) else {
                     throw CocoaError(.fileWriteUnknown)
                 }

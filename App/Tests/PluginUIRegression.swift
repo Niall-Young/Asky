@@ -415,7 +415,10 @@ struct PluginUIRegression {
                 let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 740, height: 180),
                                     styleMask: .borderless, backing: .buffered, defer: true)
                 panel.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
-                let host = NSHostingView(rootView: fields.environment(\.colorScheme, scheme))
+                // Measure the translucent editor and scroll hint composited over a window.
+                let backdrop = scheme == .light ? 0.83 : 0.24
+                let host = NSHostingView(rootView: fields.background(Color(white: backdrop))
+                    .environment(\.colorScheme, scheme))
                 panel.contentView = host
                 host.layoutSubtreeIfNeeded()
                 try await Task.sleep(for: .milliseconds(150))
@@ -424,16 +427,21 @@ struct PluginUIRegression {
                 precondition(!scroll.hasVerticalScroller && !scroll.hasHorizontalScroller)
                 let clip = scroll.contentView
                 // Sample the middle of the trailing inset, outside the text and inside the border.
-                func indicatorColor() -> CGFloat {
+                func sampleRed(at x: CGFloat) -> CGFloat {
                     let frame = scroll.convert(scroll.bounds, to: host)
-                    let sample = NSRect(x: frame.maxX + 3, y: frame.midY - 1, width: 2, height: 2)
+                    let sample = NSRect(x: x - 1, y: frame.midY - 1, width: 2, height: 2)
                     let pixels = host.bitmapImageRepForCachingDisplay(in: sample)!
                     host.cacheDisplay(in: sample, to: pixels)
                     return pixels.colorAt(x: pixels.pixelsWide / 2, y: pixels.pixelsHigh / 2)!
                         .usingColorSpace(.sRGB)!.redComponent
                 }
+                func indicatorColor() -> CGFloat {
+                    sampleRed(at: scroll.convert(scroll.bounds, to: host).maxX + 4)
+                }
                 precondition(editor.frame.height <= clip.bounds.height + 0.5)
                 let initial = indicatorColor()
+                let outside = sampleRed(at: scroll.convert(scroll.bounds, to: host).minX - 12)
+                precondition(abs(initial - outside) < 0.04, "Editor obscures the window background")
                 editor.string = String(repeating: text + "\n", count: 40)
                 editor.didChangeText()
                 host.layoutSubtreeIfNeeded()

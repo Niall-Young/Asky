@@ -14,6 +14,7 @@ struct LauncherSingleColumn<Content: View>: View {
                 .padding(.bottom, 24)
         }
         .font(.system(size: 13))
+        .environment(\.settingsInputStyle, .translucent)
         .environment(\.settingsInputHeight, 34)
         .environment(\.settingsInputCornerRadius, 13)
         .toggleStyle(LauncherCheckboxStyle())
@@ -93,10 +94,10 @@ struct LauncherInputSurface: ViewModifier {
         content
             .padding(.horizontal, 13)
             .frame(height: 34)
-            .background(ThemeColor.kText.color(for: scheme).opacity(0.015), in: shape)
+            .background(TranslucentInputPalette.fill(scheme), in: shape)
             .overlay {
-                let opacity = contrast == .increased ? 0.65 : focused ? 0.36 : 0.22
-                shape.stroke(ThemeColor.kText.color(for: scheme).opacity(opacity), lineWidth: focused ? 2 : 1)
+                let border = TranslucentInputPalette.border(scheme, focused: focused, contrast: contrast)
+                shape.stroke(border, lineWidth: focused ? 2 : 1)
                     .allowsHitTesting(false)
             }
             .contentShape(Rectangle())

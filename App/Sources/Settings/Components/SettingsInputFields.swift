@@ -121,9 +121,21 @@ private struct SettingsInputSurface: ViewModifier {
     }
 }
 
+enum TranslucentInputPalette {
+    static func fill(_ scheme: ColorScheme) -> Color {
+        ThemeColor.kText.color(for: scheme).opacity(0.015)
+    }
+
+    static func border(_ scheme: ColorScheme, focused: Bool, contrast: ColorSchemeContrast) -> Color {
+        let opacity = contrast == .increased ? 0.65 : focused ? 0.36 : 0.22
+        return ThemeColor.kText.color(for: scheme).opacity(opacity)
+    }
+}
+
 enum SettingsInputStyle {
     case glass
     case solid
+    case translucent
     case borderlessSolid
     case inline
 }
@@ -187,6 +199,13 @@ private struct SettingsInputChrome: ViewModifier {
                         shape.strokeBorder(activeBorder, lineWidth: 1)
                             .allowsHitTesting(false)
                     }
+                }
+        case .translucent:
+            let border = TranslucentInputPalette.border(scheme, focused: focused, contrast: contrast)
+            content.background(fill ?? TranslucentInputPalette.fill(scheme), in: shape)
+                .overlay {
+                    shape.strokeBorder(error ? activeBorder : border, lineWidth: borderWidth)
+                        .allowsHitTesting(false)
                 }
         case .solid:
             let border = SolidWindowPalette.inputBorder(scheme, contrast: contrast)
