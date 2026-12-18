@@ -261,7 +261,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
              "copyPathHotKey", "localShortcuts", "menuSearchHotKey"]
         case .commands:
             ["aliases", "applicationHotKeys", "hiddenApplicationPaths", "hiddenShortcutNames", "commandKeywords", "searchCommandHotKeys",
-             "disabledBuiltInCommands", "disabledSearchCommands",
+             "disabledBuiltInCommands", "disabledSearchCommands", "screenColorFormat",
              "systemActionsEnabled", "disabledSystemActions", "systemActionAliases", "systemActionsHotKey", "systemActionHotKeys",
              "systemActionConfirmationOverrides", "systemActionVolumeStep", "systemActionExcludedApps", "systemActionEjectScope", "systemActionsNowPlayingEnabled",
              "systemSettingsEnabled", "disabledSystemSettings", "systemSettingAliases", "systemSettingHotKeys", "systemSettingsHotKey",

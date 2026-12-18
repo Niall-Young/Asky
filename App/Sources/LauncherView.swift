@@ -145,6 +145,12 @@ struct LauncherView: View {
                 model.update()
             }
         }
+        .onChange(of: model.app.preferences.screenColorFormat) { _, _ in
+            if model.filter == .colorHistory { model.update() }
+        }
+        .onChange(of: model.app.colorHistory.entries.isEmpty) { _, empty in
+            if empty && model.filter == .colorHistory { model.update() }
+        }
         .onChange(of: model.defaultCurrencyCode) { _, _ in model.refreshConversionDefaults() }
         .onChange(of: model.defaultTimeZoneIdentifier) { _, _ in model.refreshConversionDefaults() }
         .onChange(of: model.useNumberGroupingSeparator) { _, _ in model.refreshNumberFormatting() }
@@ -212,6 +218,7 @@ struct LauncherView: View {
     private var scopeAccessibilityLabel: String {
         if let name = model.quicklinkScope?.name { return name }
         if let title = model.pluginScope?.command.title { return title }
+        if model.filter == .colorHistory { return L10n.text("取色历史") }
         if model.filter != .all { return L10n.text(model.filter.title, table: .launcher, comment: "Launcher filter") }
         if model.isTerminalScope { return L10n.text("终端命令") }
         if model.isTabScope { return L10n.text("搜索开启的标签页") }

@@ -81,7 +81,7 @@ enum SettingsExtensionRegistry {
         SearchExtensionDescriptor(),
         ClipboardExtensionDescriptor(),
         SnippetsExtensionDescriptor(),
-        CommandPluginDescriptor(id: .colorPicker, titleKey: "屏幕取色", subtitleKey: "拾取屏幕颜色并复制 HEX 色值"),
+        CommandPluginDescriptor(id: .colorPicker, titleKey: "屏幕取色", subtitleKey: "拾取屏幕颜色并复制色值"),
         CommandPluginDescriptor(id: .chrome, titleKey: "Google Chrome", subtitleKey: "搜索 Chrome 书签和已打开的标签页"),
         WindowManagementExtensionDescriptor(),
         SystemActionsExtensionDescriptor(),

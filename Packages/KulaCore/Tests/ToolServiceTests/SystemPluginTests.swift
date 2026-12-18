@@ -42,6 +42,8 @@ struct SystemPluginTests {
         }
         let state = await manager.systemPlugins()
         #expect(state.commandRule("colorPicker")?.keyword == "pick")
+        #expect(state.commandRule("colorHistory")?.keyword == "coh")
+        #expect(SystemPlugin.owner(of: "colorHistory") == .colorPicker)
         #expect(state.commandRule("tabs")?.aliases == ["tab"])
         #expect(state.commandRule("link") == nil)
         await configure(manager, plugin: .chrome, rules: chrome.replacingOccurrences(of: "st", with: "bm"), version: "2")

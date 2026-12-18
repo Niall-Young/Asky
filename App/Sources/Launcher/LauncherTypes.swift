@@ -78,7 +78,7 @@ final class ShortcutsProvider: SearchProvider, @unchecked Sendable {
 }
 
 enum LauncherFilter: String, CaseIterable, Identifiable {
-    case all, applications, files, quickLinks, shortcuts, calculator, conversion, currency, calculatorHistory, windows, windowManagement, snippets, systemActions, systemSettings, menuItems
+    case all, applications, files, quickLinks, shortcuts, calculator, conversion, currency, calculatorHistory, colorHistory, windows, windowManagement, snippets, systemActions, systemSettings, menuItems
     static let commands: [(String, String, String)] = [
         ("windows", "搜索窗口", "sw"),
         ("windowManagement", "窗口分屏与场景", "wm"),
@@ -89,6 +89,7 @@ enum LauncherFilter: String, CaseIterable, Identifiable {
         ("calculator", "计算", "math"),
         ("conversion", "单位换算", "unit"),
         ("currency", "汇率", "fx"),
+        ("colorHistory", "搜索取色历史", "coh"),
         ("calculatorHistory", "计算与换算历史", "calc"),
         ("files", "搜索文件", "file"),
         ("applications", "搜索应用", "app"),
@@ -115,6 +116,7 @@ enum LauncherFilter: String, CaseIterable, Identifiable {
         case .calculator: "计算"
         case .conversion: "单位换算"
         case .currency: "汇率"
+        case .colorHistory: "取色历史"
         case .calculatorHistory: "计算与换算历史"
         case .all: "全部"
         case .applications: "应用"
@@ -128,7 +130,7 @@ enum LauncherFilter: String, CaseIterable, Identifiable {
         case .windows: source == .app
         case .windowManagement: source == .keyword
         case .menuItems: source == .keyword
-        case .snippets: source == .keyword
+        case .snippets, .colorHistory: source == .keyword
         case .systemActions: source == .keyword
         case .systemSettings: source == .keyword
         case .calculator, .calculatorHistory: source == .calculator

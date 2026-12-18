@@ -39,7 +39,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
   - 本地文件索引默认遵循仓库中的 `.gitignore`、`.ignore` 与 `.git/info/exclude`（可按需关闭），并可在「设置 › 文件搜索 › 忽略规则」中添加目录名、完整路径或 `*.tmp`、`**/[Cc]ache/**` 等通配符规则。
   - 应用、书签、标签页、快速链接和快捷指令使用全宽列表。应用按最近启动优先排列，启用 Google Chrome 插件和对应数据来源后，书签按添加时间倒序排列，标签页显示当前打开的网页。
 - **剪贴板历史与快速预览**：记录纯文本、图片与文件，支持本地图片 OCR 检索、按内容类型筛选、自动粘贴与拖拽。色值在列表中显示为色块，选中后可在右侧色卡查看原始写法。识别到目标应用时，粘贴按钮会显示它的图标和名称。选中图片、视频、PDF、DOCX、RTF、Markdown 或源码文件后按 `⌃Space` 即可快速预览。
-- **计算、换算与取色** 在同一输入框内完成数学计算、单位、汇率和时区换算，启用「屏幕取色」插件后还可以拾取颜色并复制 HEX 色值。
+- **计算、换算与取色** 在同一输入框内完成数学计算、单位、汇率和时区换算，启用「屏幕取色」插件后还可以拾取颜色并搜索取色历史。在「设置 › 屏幕取色」中选择显示和复制格式，默认使用 HEX，也可选 RGB、RGBA、HSL 或 HSLA。
   - 复制数学计算、单位换算或汇率换算的结果或完整算式后，Asky 会将记录保存在本机。输入 `calc` 后按空格，可按算式、数值、单位或币种搜索。清空搜索词即可查看全部记录，右侧会显示选中记录的结果和详情。输入 `math`、`unit` 或 `fx` 后按空格，可分别查看对应的历史。
   - 在「设置 › 计算与换算」中可一键清空历史，或将保留时间设为 1 天、7 天、30 天、90 天。默认不限时间，始终最多保留 200 条。此设置独立于剪贴板和 AI 对话历史。
   - 在启动器主搜索栏输入 `12+1`，卡片左侧显示算式，右侧显示结果 `13`。计算和换算都默认选中结果卡片。按回车复制结果，按 ↓ 可选择下方的「询问 AI」或网页搜索指令。
@@ -69,7 +69,7 @@ Asky 主应用内置轻量插件宿主，可在 **设置 › 插件** 按需安�
 | 插件 | 说明 | 仓库 |
 | --- | --- | --- |
 | **文本片段** | 在启动器里双栏浏览和编辑模板，搜索并插入占位符或已有片段。支持关键词展开、选中文字、剪贴板历史和动态参数 | [asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
-| **屏幕取色** | 选取屏幕上的颜色并复制 HEX 色值 | [asky-plugin-color-picker](https://github.com/Niall-Young/asky-plugin-color-picker) |
+| **屏幕取色** | 按所选格式复制色值，在本机保留最近 200 种取色记录 | [asky-plugin-color-picker](https://github.com/Niall-Young/asky-plugin-color-picker) |
 | **Google Chrome** | 主搜索可匹配普通窗口中已打开的标签页。书签在专门页面搜索 | [asky-plugin-chrome](https://github.com/Niall-Young/asky-plugin-chrome) |
 | **窗口管理** | 37 项窗口分屏操作、快捷键预设与多窗口场景（Rooms）一键归位 | [asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
 | **系统动作** | 50 项 macOS 快捷系统动作（电源会话、应用与桌面管理、媒体与音量控制、蓝牙与外设开关、系统清理）及正在播放小组件、每项独立快捷键与二级参数配置 | [asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
@@ -153,7 +153,7 @@ brew install --cask niall-young/asky/asky
 | 分类检索 / 文件夹浏览 | `app ` / `file ` / `ql ` / `sc ` · 主搜索默认由本地内存映射索引实时同步展示文件结果（可在「设置 › 文件搜索」关闭以切换为「搜索文件」二级入口，或手动重建索引）· 选中文件夹按 `Tab` |
 | 网页搜索 / 终端命令 | `go 关键词`、`gh 关键词` / `> pwd` |
 | 计算 / 单位换算 / 汇率 / 历史 | `math 12+1`、`unit 2 km to m`、`fx 10 USD`、`calc`。在「设置 › 计算与换算」中，每行可修改指令、绑定全局快捷键（默认留空）。未绑定快捷键时，点行内的回转箭头即可恢复默认指令。绑定后，将指针移到该行，点「更多操作」可恢复默认指令或清除快捷键。 |
-| 屏幕取色插件 | `co` 后回车 |
+| 屏幕取色插件 | `co` 后回车取色，`coh` 打开历史，或输入 `coh ff9317` 搜索。选中后回车复制，在「更多」中可按其他格式复制或删除记录 |
 | Google Chrome 插件 | `bm` 加空格搜索书签，`st` 加空格搜索已打开的标签页 |
 | 切屏 | `prev`、`next` 后回车 |
 | 搜索栏 | 输入 `go `、`> ` 或 `ai ` 等内联指令后，左侧图标显示当前指令范围；进入文件夹浏览时，输入框占位符显示当前文件夹名称。 |
@@ -267,7 +267,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search and clipbo
   - Local file indexing respects `.gitignore`, `.ignore`, and `.git/info/exclude` in repositories by default (toggleable), and supports folder names, full paths, and glob patterns such as `*.tmp` or `**/[Cc]ache/**` in **Settings › File Search › Ignore Patterns**.
   - Apps, bookmarks, tabs, Quicklinks, and Shortcuts use full-width lists. Recently launched apps appear first. With the Google Chrome plugin and its data source enabled, bookmarks appear newest first and tab search lists open pages.
 - **Clipboard History & Quick Preview**: Track plain text, images, and files with on-device OCR search, content type filters, auto-paste, and drag-out. Select a color swatch in the list to see a larger preview with the original color notation. When Asky identifies the destination app, the Paste button shows its icon and name. Press `⌃Space` to preview images, videos, PDFs, DOCX, RTF, Markdown, or syntax-highlighted source files.
-- **Calculations, Conversions & Color Picker** Use the same input bar for math, unit, currency and time-zone conversions. The optional Pick Screen Color plugin copies the selected color as a HEX value.
+- **Calculations, Conversions & Color Picker** Use the same input bar for math, unit, currency and time-zone conversions. The optional Pick Screen Color plugin lets you sample colors and search your color history. In Settings › Pick Screen Color, choose the format for display and copying. HEX is the default, with RGB, RGBA, HSL and HSLA also available.
   - Copy a result or full equation to save a calculation, unit conversion or currency conversion. Asky stores these entries on your Mac. Type `calc` and press Space to search by expression, value, unit or currency. Clear the search to see all entries, with the selected result and details on the right. Type `math`, `unit`, or `fx` and press Space to see just that category’s history.
   - In **Settings › Calculations and Conversions**, clear the history or keep entries for 1, 7, 30, or 90 days. The default has no time limit. The 200-entry cap always applies. Clipboard and AI chat history have their own settings.
   - In the main launcher, type `12+1` to see the expression on the left and the result `13` on the right. For both calculations and conversions, the result card is selected by default. Press Return to copy the result or ↓ to select Ask AI or a web search command below the card.
@@ -297,7 +297,7 @@ Use the switch at the top right of each installed plugin’s card to turn it on 
 | Plugin | Description | Repository |
 | --- | --- | --- |
 | **Snippets** | Browse and edit templates in the launcher. Search for placeholders or existing snippets to insert. Supports keyword expansion, selected text, clipboard history and prompted fields | [asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
-| **Pick Screen Color** | Pick a color on screen and copy its HEX value | [asky-plugin-color-picker](https://github.com/Niall-Young/asky-plugin-color-picker) |
+| **Pick Screen Color** | Copy colors in your preferred format and keep the last 200 distinct colors on this Mac | [asky-plugin-color-picker](https://github.com/Niall-Young/asky-plugin-color-picker) |
 | **Google Chrome** | Find open tabs from regular windows in the main search. Search bookmarks on their own page | [asky-plugin-chrome](https://github.com/Niall-Young/asky-plugin-chrome) |
 | **Window Management** | 37 window tiling actions, shortcut presets, and multi-window Rooms layouts | [asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
 | **System Actions** | 50 macOS system actions (power & session, app & desktop management, media & volume controls, Bluetooth & device toggles, cleanup) with a Now Playing widget, per-action hotkeys, and per-action settings | [asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
@@ -381,7 +381,7 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 | Category Filters / Folder Browsing | `app ` / `file ` / `ql ` / `sc ` · Root search shows live memory-mapped local file results inline by default (toggle off for a **Search Files** entry row or rebuild the index in Settings › File Search) · `Tab` on a selected folder |
 | Web Search / Terminal Command | `go keyword`, `gh keyword` / `> pwd` |
 | Calculator / Units / Currency / History | Try `math 12+1`, `unit 2 km to m`, `fx 10 USD` or `calc`. In Settings › Calculations and Conversions, each row pairs a keyword with a global shortcut (unset by default). Click the curved arrow to restore the default keyword. Once a shortcut is set, hover over the row and open More Actions to reset the keyword or clear the shortcut. |
-| Pick Screen Color plugin | `co`, then `Return` |
+| Pick Screen Color plugin | Type `co` and press Return to pick a color. Use `coh` to browse history or `coh ff9317` to search. Press Return to copy the selection or use More to copy in another format or delete the entry. |
 | Google Chrome plugin | `bm` then Space for bookmarks, `st` then Space for open tabs |
 | Switch displays | `prev` or `next`, then `Return` |
 | Search Bar | Type inline commands such as `go `, `> `, or `ai ` to show the active command icon on the left; while browsing a folder, the search placeholder shows the current folder name. |

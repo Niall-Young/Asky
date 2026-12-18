@@ -80,7 +80,7 @@ executable = bundle / "MacOS/LauncherWindowRegression"
 executable.unlink(missing_ok=True)
 shutil.copy2(binary, executable)
 shutil.copy2(products / "Asky.app/Contents/Resources/Assets.car", bundle / "Resources/Assets.car")
-if "--plugin-ui" in sys.argv or "--forms" in sys.argv or "--empty-search" in sys.argv or "--plugins" in sys.argv or "--snippets" in sys.argv or "--quick-actions" in sys.argv:
+if "--color-picker" in sys.argv or "--plugin-ui" in sys.argv or "--forms" in sys.argv or "--empty-search" in sys.argv or "--plugins" in sys.argv or "--snippets" in sys.argv or "--quick-actions" in sys.argv:
     for language in ("en", "zh-Hans"):
         source = root / "App/Resources" / (language + ".lproj")
         shutil.copytree(source, bundle / "Resources" / source.name, dirs_exist_ok=True)

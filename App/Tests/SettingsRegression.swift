@@ -2217,10 +2217,10 @@ enum SettingsRegression {
         let pages: [(SettingsTab, [String])] = [
             (.clipboard, ["cb"]), (.windows, ["wm", "sw"]), (.systemActions, ["sa"]),
             (.commands, ["prev", "next", "link", "ai", "sw", "menu"]),
-            (.colorPicker, ["co"]), (.chrome, ["bm", "st"]),
+            (.colorPicker, ["co", "coh"]), (.chrome, ["bm", "st"]),
             (.builtIn, KeywordCommand.builtIn.map(\.keyword)), (.snippets, ["sn", "snc", "snm"]),
             (.calculator, ["math", "unit", "fx", "calc"]),
-            (.shortcuts, ["sw", "cb", "newchat", "menu", "math", "unit", "fx", "calc", "co", "bm", "st"]
+            (.shortcuts, ["sw", "cb", "newchat", "menu", "math", "unit", "fx", "calc", "co", "coh", "bm", "st"]
                 + PanelCommand.tools.filter { $0.systemPlugin == nil && !PanelCommand.calculations.contains($0) }.map { app.commandKeyword($0.id) })
         ]
         for scheme in [ColorScheme.light, .dark] {

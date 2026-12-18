@@ -276,7 +276,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             launcherModel.systemActionProbeTask?.cancel()
             launcherModel.systemActionStates = [:]
             syncPanelHotKeys()
-            if (launcherModel.filter == .snippets && !model.systemPlugins.active(.snippets))
+            if (launcherModel.filter == .colorHistory && !model.systemPlugins.active(.colorPicker))
+                || (launcherModel.filter == .snippets && !model.systemPlugins.active(.snippets))
                 || (launcherModel.filter == .windowManagement && !model.systemPlugins.active(.windows))
                 || (launcherModel.filter == .systemActions && !model.systemPlugins.active(.systemActions)) {
                 launcherModel.setFilter(.all, query: "")

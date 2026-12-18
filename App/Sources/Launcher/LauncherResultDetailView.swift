@@ -59,6 +59,9 @@ struct LauncherResultDetailView: View {
             filePreviewStage(path: path)
         } else if result.target.kind == "calculator-history" {
             calculatorHistoryPreviewStage
+        } else if let entry = model.colorEntry(for: result) {
+            ColorHistorySwatch(sample: entry.color, radius: 12)
+                .padding(.horizontal, GlassWindowLayout.contentInset)
         }
     }
 
@@ -131,6 +134,16 @@ struct LauncherResultDetailView: View {
             fileMetadata(path: path)
         } else if result.target.kind == "calculator-history" {
             calculatorHistoryMetadata
+        } else if let entry = model.colorEntry(for: result) {
+            let preferred = model.app.preferences.screenColorFormat
+            let formats = [preferred] + ScreenColorFormat.allCases.filter { $0 != preferred }
+            PreviewInformation(rows: formats.map { format in
+                .init(format.rawValue) {
+                    Text(entry.color.formatted(format)).monospacedDigit().textSelection(.enabled)
+                }
+            } + [.init(L10n.text("记录时间", table: .launcher)) {
+                Text(entry.date, format: .dateTime.year().month().day().hour().minute())
+            }])
         }
     }
 

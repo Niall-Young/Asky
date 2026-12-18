@@ -78,6 +78,7 @@ struct LauncherFunctionIcon: View {
             case "newChat": Kind(nil, "message", ToolIconPalette.purple)
             case "clipboard": .clipboard
             case "colorPicker": .colorPicker
+            case "colorHistory": Kind(nil, "eyedropper", ToolIconPalette.pink)
             case "windowPreviousDisplay": .windowTiling(WindowTilingCatalog.command(.previousDisplay))
             case "windowNextDisplay": .windowTiling(WindowTilingCatalog.command(.nextDisplay))
             case "calculator": .calculator

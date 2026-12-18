@@ -154,6 +154,7 @@ struct ResultRow: View {
     enum Category { case standard, browser, command }
     var category = Category.standard
     var alias: String?
+    var sample: ScreenColor?
     var compact = false
     var hovered = false
     @State private var loaded: Loaded?
@@ -240,6 +241,7 @@ struct ResultRow: View {
             } else if compact {
                 Text(primaryTitle)
                     .font(.system(size: 14))
+                    .minimumScaleFactor(sample == nil ? 1 : 0.8)
                     .lineLimit(1)
                     .truncationMode((result.source == .file || result.target.kind == "window-room") ? .middle : .tail)
                     .foregroundStyle(ThemeColor.kText)
@@ -416,6 +418,8 @@ struct ResultRow: View {
             browserIcon
         } else if isAIExtensionResult {
             aiExtensionIcon
+        } else if let sample {
+            ColorHistorySwatch(sample: sample, radius: 5).frame(width: 20, height: 20)
         } else if result.target.kind == "calculator-history" {
             LauncherFunctionIcon(kind: .calculatorHistory)
         } else if result.target.kind == "quick-action" {

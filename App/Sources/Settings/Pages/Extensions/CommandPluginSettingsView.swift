@@ -6,6 +6,14 @@ struct CommandPluginDescriptor: SettingsExtensionDescriptor {
     let titleKey: String
     let subtitleKey: String
     var iconAsset: String { id.sidebarTab.iconAsset }
+
+    func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
+        guard id == .colorPicker else { return [] }
+        return [SettingsSearchItem(id: "color-format", title: L10n.text("默认色值格式"),
+                                   breadcrumb: title, iconAsset: iconAsset,
+                                   keywords: ScreenColorFormat.allCases.map(\.rawValue),
+                                   destination: .extensionModule(id, highlightID: "color-format"))]
+    }
 }
 
 struct CommandPluginSettingsView: View {
@@ -20,6 +28,21 @@ struct CommandPluginSettingsView: View {
             SettingsForm {
                 Section {
                     Toggle(L10n.text("启用"), isOn: app.pluginBinding(plugin))
+                    if plugin == .colorPicker {
+                        LabeledContent(L10n.text("默认色值格式")) {
+                            SettingsChoice(selection: $app.preferences.screenColorFormat,
+                                           options: ScreenColorFormat.allCases.map { ($0, $0.rawValue) })
+                                .fixedSize()
+                        }
+                        .settingsHighlightTarget("color-format", router: app.settingsRouter)
+                        .disabled(!active)
+                        LabeledContent(L10n.text("取色历史")) {
+                            SettingsButton(L10n.text("清空历史"), role: .destructive) {
+                                Task { await confirmClearHistory() }
+                            }
+                            .disabled(app.colorHistory.entries.isEmpty)
+                        }
+                    }
                 }
                 Section(L10n.text("指令与快捷键")) {
                     ForEach(plugin.commandIDs, id: \.self) { id in
@@ -29,6 +52,20 @@ struct CommandPluginSettingsView: View {
                 .disabled(!active)
                 .opacity(active ? 1 : 0.5)
             }
+        }
+    }
+
+    private func confirmClearHistory() async {
+        let alert = AppDialog.make()
+        alert.messageText = L10n.text("清空取色历史？")
+        alert.addButton(withTitle: L10n.text("清空")).hasDestructiveAction = true
+        alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
+        guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return }
+        do {
+            try app.colorHistory.clear()
+            app.settingsToast.showSuccess(L10n.text("已清空"))
+        } catch {
+            app.settingsToast.showError(L10n.text("无法更新取色历史"))
         }
     }
 }

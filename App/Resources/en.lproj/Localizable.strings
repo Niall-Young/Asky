@@ -1261,7 +1261,14 @@
 "没有发现技能" = "No skills found";
 "已发现的技能" = "Discovered Skills";
 
-"拾取屏幕颜色并复制 HEX 色值" = "Pick a screen color and copy its HEX value";
+"拾取屏幕颜色并复制色值" = "Pick a screen color and copy its value";
+"默认色值格式" = "Default color format";
+"取色历史" = "Color History";
+"搜索取色历史" = "Search Color History";
+"暂无取色记录" = "No colors picked yet";
+"复制为 %@" = "Copy as %@";
+"清空取色历史？" = "Clear color history?";
+"无法更新取色历史" = "Couldn’t update color history";
 "搜索 Chrome 书签和已打开的标签页" = "Search Chrome bookmarks and open tabs";
 "读取剪贴板" = "Allow this plugin to read the clipboard?";
 "读取选中文本" = "Allow this plugin to read the selected text?";

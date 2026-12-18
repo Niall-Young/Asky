@@ -192,7 +192,7 @@ extension LauncherModel {
         case "quicklinks": "link"
         case "quicklink-create": "plus"
         case "calculator-history", "math-history", "unit-history", "currency-history": "equal.square"
-        case "color-picker": "eyedropper"
+        case "color-picker", "colorPicker", "colorHistory": "eyedropper"
         case "files", "file-search": "folder"
         case "bookmarks", "bookmark-search": "bookmark"
         case "tabs", "tab-search": "globe"
@@ -292,6 +292,13 @@ extension LauncherModel {
                                    shortcut: Self.fillAnswerShortcut.label, kind: .fillAnswer(answer.answer)),
                     LauncherAction(title: "拷贝计算", icon: "copy",
                                    shortcut: Self.copyCalculationShortcut.label, kind: .copyCalculation(answer.expression))]
+        }
+        if let entry = colorEntry(for: result) {
+            let formats = ScreenColorFormat.allCases.filter { $0 != app.preferences.screenColorFormat }
+            return formats.map { format in
+                LauncherAction(title: L10n.format("复制为 %@", format.rawValue), icon: "copy", shortcut: nil,
+                               kind: .result(.copy(entry.color.formatted(format))), group: .copy)
+            } + [LauncherAction(title: "删除记录", icon: "trash", shortcut: nil, kind: .deleteColor)]
         }
         if result.target.kind == "calculator-history" {
             return [LauncherAction(title: "基于此继续计算", icon: "equal.square", shortcut: nil, kind: .continueCalculation),
@@ -411,6 +418,14 @@ extension LauncherModel {
             guard let result, result.target.kind == "calculator-history",
                   let record = ToolService.calculatorHistory(in: app.store).first(where: { $0.id == result.target.identifier }) else { return }
             setFilter(.all, query: record.expression)
+        case .deleteColor:
+            guard let result, isPermitted(result), let entry = colorEntry(for: result) else { return }
+            let previousSelection = selection
+            do {
+                try app.colorHistory.delete(entry)
+                update()
+                selection = min(previousSelection, max(0, results.count - 1))
+            } catch { status = L10n.text("无法更新取色历史") }
         case .deleteCalculation:
             guard let result, result.target.kind == "calculator-history" else { return }
             let previousSelection = selection

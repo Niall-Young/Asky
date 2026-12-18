@@ -117,7 +117,9 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
     static let calculations: [Self] = [.calculator, .conversion, .currency, .calculatorHistory]
     static let snippetCommands: [Self] = [.plugin(.snippets), .snippetCreate, .snippetManage]
     static let tools = calculations + [.systemSettings] + PluginPanel.allCases.map(Self.plugin) + [.snippetCreate, .snippetManage]
-    static let standalone = AppModel.standaloneCommands.map { Self.command(id: $0.0, titleKey: $0.1) }
+    static let standalone = (AppModel.standaloneCommands + LauncherFilter.commands.filter {
+        SystemPlugin.owner(of: $0.0) != nil
+    }).map { Self.command(id: $0.0, titleKey: $0.1) }
     static let websites = KeywordCommand.builtIn.map { Self.command(id: $0.keyword, titleKey: $0.name) }
     static let keywordCommands = searches + standalone + websites
     static let launcherCommands = keywordCommands + tools

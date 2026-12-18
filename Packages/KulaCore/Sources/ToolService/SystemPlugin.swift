@@ -51,7 +51,12 @@ public enum SystemPlugin: String, CaseIterable, Sendable {
         let decoder = JSONDecoder()
         switch self {
         case .chrome, .colorPicker:
-            let rules = try decoder.decode(CommandRules.self, from: data)
+            var rules = try decoder.decode(CommandRules.self, from: data)
+            // Existing v3 packages only declare the sampler. History is provided by the host.
+            if self == .colorPicker, rules.commands["colorHistory"] == nil {
+                let keyword = rules.commands["colorPicker"]?.keyword.lowercased() == "coh" ? "colors" : "coh"
+                rules.commands["colorHistory"] = CommandRule(keyword: keyword, aliases: ["color history", "颜色历史"])
+            }
             let keywords = rules.commands.values.map { $0.keyword.lowercased() }
             guard Set(rules.commands.keys) == Set(commandIDs),
                   Set(keywords).count == keywords.count,
@@ -82,7 +87,7 @@ public enum SystemPlugin: String, CaseIterable, Sendable {
     /// Standalone commands keep their existing host IDs and shortcut bindings.
     public var commandIDs: [String] {
         switch self {
-        case .colorPicker: ["colorPicker"]
+        case .colorPicker: ["colorPicker", "colorHistory"]
         case .chrome: ["bookmark", "tabs"]
         default: []
         }
@@ -100,7 +105,7 @@ public enum SystemPlugin: String, CaseIterable, Sendable {
     }
 
     struct CommandRules: Decodable, Equatable, Sendable {
-        let commands: [String: CommandRule]
+        var commands: [String: CommandRule]
     }
 
     public struct SnippetRules: Decodable, Equatable, Sendable {

@@ -40,7 +40,7 @@ Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；
 | 插件 | API | 说明 | 仓库 |
 | --- | --- | --- | --- |
 | **文本片段** | v3 | 在启动器中搜索、创建和编辑动态模板，支持关键词展开和单条片段快捷键 | [Niall-Young/asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
-| **屏幕取色** | v3 | 输入 `co` 后按回车，选取屏幕颜色并复制 sRGB HEX 色值 | [Niall-Young/asky-plugin-color-picker](https://github.com/Niall-Young/asky-plugin-color-picker) |
+| **屏幕取色** | v3 | 用 `co` 取色并复制色值，用 `coh` 搜索取色历史 | [Niall-Young/asky-plugin-color-picker](https://github.com/Niall-Young/asky-plugin-color-picker) |
 | **Google Chrome** | v3 | 搜索书签（`bm`）和已打开的标签页（`st`） | [Niall-Young/asky-plugin-chrome](https://github.com/Niall-Young/asky-plugin-chrome) |
 | **窗口管理** | v3 | 37 项窗口分屏操作、默认别名与检索词、窗口菜单顺序及多窗口场景（Rooms） | [Niall-Young/asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
 | **系统动作** | v3 | macOS 常用系统动作清单、检索词与默认别名 | [Niall-Young/asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
@@ -56,6 +56,10 @@ Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；
 ### 屏幕取色与 Google Chrome
 
 从内置版本升级后，请在「设置 › 插件」中安装并启用所需插件。原有关键词、快捷键和单条命令开关将继续生效。屏幕取色支持 `asky://color-picker`，取消时保留原剪贴板内容。
+
+在「设置 › 屏幕取色」中选择默认色值格式（HEX、RGB、RGBA、HSL 或 HSLA）。取色后按该格式复制，历史列表也按该格式显示。已有记录会随设置切换格式。
+
+输入 `coh` 后按回车，或直接输入 `coh ff9317`。历史只保存通过 Asky 取到的最近 200 种颜色，重复取色会更新排序。可用任一支持的格式搜索。选中颜色后按回车复制，或在「更多」中选择其他格式、删除记录。清空取色历史不会删除剪贴板记录。
 
 启用 Google Chrome 和「数据来源 › Chrome 标签与书签」后，主搜索会匹配普通窗口中的标签页。输入 `st` 加空格可单独搜索标签页，输入 `bm` 加空格可搜索书签。书签文件夹在「设置 › 系统权限」中授权，未授权不影响标签页搜索。Chrome 自动化权限由 macOS 按需请求。
 
@@ -386,7 +390,7 @@ Asky 支持直接从**公开 GitHub HTTPS 仓库根目录**安装与检查更新
 | 插件 ID | 规则文件提供的数据 |
 | --- | --- |
 | `asky-snippets` | `formats`（`date` / `time` / `datetime` 格式）、`resultLimit`（1–40） |
-| `asky-color-picker` | `commands.colorPicker` 的默认关键词 `keyword` 和检索别名 `aliases` |
+| `asky-color-picker` | `commands.colorPicker` 与可选的 `commands.colorHistory` 各提供 `keyword` 和 `aliases`，旧包由宿主补充历史指令 |
 | `asky-chrome` | `commands.bookmark` 与 `commands.tabs` 各自的 `keyword` 和 `aliases` |
 | `asky-window-management` | `actions`（全量分屏指令及默认别名）、`discovery`（检索词）、`menu`（窗口菜单顺序） |
 | `asky-system-actions` | `actions`（系统动作清单及默认别名）、`discovery`（检索词） |

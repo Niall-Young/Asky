@@ -12,7 +12,7 @@ enum LauncherCommandArtworkRegression {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let commands = AppModel.searchCommands.map { Kind.searchCommand($0.0) }
         let fallbacks = commands.filter { $0.assetName == nil }
-        precondition(fallbacks.map(\.symbol) == ["message"])
+        precondition(fallbacks.map(\.symbol) == ["message", "eyedropper"])
         precondition(fallbacks.allSatisfy { MingCute.hasSymbol($0.symbol) })
         var kinds = commands.filter { $0.assetName != nil }
         kinds += QuickAction.Preset.allCases.map { Kind.quickAction($0) }

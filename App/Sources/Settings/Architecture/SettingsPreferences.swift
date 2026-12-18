@@ -12,6 +12,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var folderBackspaceBehavior: FolderBackspaceBehavior = .parent
     var showFilesInRootSearch = true
     var launcherWindowMode: LauncherWindowMode = .compact
+    var screenColorFormat: ScreenColorFormat = .hex
     var defaultCurrencyCode = CurrencyPresentation.defaultCode
     var defaultTimeZoneIdentifier = TimeZonePresentation.defaultIdentifier
     var useNumberGroupingSeparator = false
@@ -244,6 +245,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         folderBackspaceBehavior = try c.decodeIfPresent(FolderBackspaceBehavior.self, forKey: .folderBackspaceBehavior) ?? d.folderBackspaceBehavior
         showFilesInRootSearch = try c.decodeIfPresent(Bool.self, forKey: .showFilesInRootSearch) ?? d.showFilesInRootSearch
         launcherWindowMode = try c.decodeIfPresent(LauncherWindowMode.self, forKey: .launcherWindowMode) ?? d.launcherWindowMode
+        let savedFormat = try c.decodeIfPresent(String.self, forKey: .screenColorFormat)
+        screenColorFormat = savedFormat.flatMap(ScreenColorFormat.init(rawValue:)) ?? d.screenColorFormat
         let savedCurrency = try c.decodeIfPresent(String.self, forKey: .defaultCurrencyCode)
         defaultCurrencyCode = savedCurrency.map(CurrencyPresentation.normalizedCode) ?? d.defaultCurrencyCode
         let savedTimeZone = try c.decodeIfPresent(String.self, forKey: .defaultTimeZoneIdentifier)
@@ -333,6 +336,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         systemActionsHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .systemActionsHotKey) ?? d.systemActionsHotKey
         // Older installations could already use the new triggers for custom commands or aliases.
         var defaultsToCheck = [SnippetCommand.create.entry, SnippetCommand.manage.entry]
+        defaultsToCheck += LauncherFilter.commands.filter { $0.0 == "colorHistory" }
         if !c.contains(.calculationHotKeys) {
             defaultsToCheck += LauncherFilter.commands.filter { ["calculator", "conversion", "currency"].contains($0.0) }
         }

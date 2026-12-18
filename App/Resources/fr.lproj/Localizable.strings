@@ -1261,7 +1261,14 @@
 "没有发现技能" = "Aucun skill trouvé";
 "已发现的技能" = "Skills détectés";
 
-"拾取屏幕颜色并复制 HEX 色值" = "Prélever une couleur à l’écran et copier son code HEX";
+"拾取屏幕颜色并复制色值" = "Prélever une couleur à l’écran et copier sa valeur";
+"默认色值格式" = "Format de couleur par défaut";
+"取色历史" = "Historique des couleurs";
+"搜索取色历史" = "Rechercher dans l’historique des couleurs";
+"暂无取色记录" = "Aucune couleur prélevée";
+"复制为 %@" = "Copier au format %@";
+"清空取色历史？" = "Effacer l’historique des couleurs ?";
+"无法更新取色历史" = "Impossible de mettre à jour l’historique des couleurs";
 "搜索 Chrome 书签和已打开的标签页" = "Rechercher dans les favoris et les onglets ouverts de Chrome";
 "读取剪贴板" = "Autoriser ce module à lire le presse-papiers ?";
 "读取选中文本" = "Autoriser cette extension à lire le texte sélectionné ?";

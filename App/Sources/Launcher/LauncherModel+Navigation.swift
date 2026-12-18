@@ -338,7 +338,7 @@ extension LauncherModel {
         let isASCII = query.allSatisfy(\.isASCII)
         if isASCII && lower.count < 3 { return false }
         let aliases: [String] = switch id {
-        case "bookmark", "tabs", "colorPicker":
+        case "bookmark", "tabs", "colorPicker", "colorHistory":
             app.systemPlugins.commandRule(id)?.aliases ?? []
         case "link":
             ["links", "search links"]
@@ -385,11 +385,19 @@ extension LauncherModel {
         Task { @MainActor [app] in
             if afterHiding { try? await Task.sleep(for: .milliseconds(250)) }
             guard app.isSearchCommandEnabled("colorPicker") else { return }
-            ToolService.pickScreenColor(shouldCopy: { app.isSearchCommandEnabled("colorPicker") }) { copied in
-                switch copied {
-                case true: WindowRoomHUD.shared.show(L10n.text("已复制"), kind: .success)
-                case false: WindowRoomHUD.shared.show(L10n.text("无法复制所选颜色，请重试。"), kind: .error)
-                case nil: break
+            let format = app.preferences.screenColorFormat
+            ToolService.pickScreenColor(format: format, shouldCopy: {
+                app.isSearchCommandEnabled("colorPicker")
+            }, onCopy: { color in
+                do {
+                    try app.colorHistory.record(color)
+                    WindowRoomHUD.shared.show("\(L10n.text("已复制")) \(color.formatted(format))", kind: .success)
+                } catch {
+                    WindowRoomHUD.shared.show(L10n.text("无法更新取色历史"), kind: .warning)
+                }
+            }) { copied in
+                if copied == false {
+                    WindowRoomHUD.shared.show(L10n.text("无法复制所选颜色，请重试。"), kind: .error)
                 }
             }
         }

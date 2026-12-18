@@ -514,6 +514,9 @@ final class LauncherModel {
     /// bookmark/tab data, need the Chrome grant. The standalone `link` command only opens the
     /// URL the user typed, so it stays usable with the Chrome source off or unauthorized.
     func isPermitted(_ result: SearchResult) -> Bool {
+        if result.target.kind == "color-history" {
+            return app.isSearchCommandEnabled("colorHistory") && colorEntry(for: result) != nil
+        }
         if result.target.kind == "launcher-alias" {
             return app.preferences.aliases.contains {
                 $0.target == result.target.identifier && $0.alias == result.title && app.preferences.isAliasEnabled($0)
@@ -545,7 +548,7 @@ final class LauncherModel {
     }
     var showsScopeIcon: Bool { hasScope && !showsBackButton }
     var usesSplitResultLayout: Bool {
-        folderScope != nil || filter == .files || filter == .calculatorHistory
+        folderScope != nil || filter == .files || filter == .calculatorHistory || filter == .colorHistory
     }
     var selectedSplitResult: SearchResult? {
         guard usesSplitResultLayout, results.indices.contains(selection) else { return nil }
@@ -630,6 +633,7 @@ final class LauncherModel {
         if let folder = folderScope { searchFolder(folder); return }
         if filter == .windows { searchWindows(); return }
         if filter == .menuItems { searchMenuItems(); return }
+        if filter == .colorHistory { searchColorHistory(); return }
         if filter == .snippets { searchSnippets(); return }
         if filter == .windowManagement { searchWindowManagement(); return }
         if filter == .systemActions { searchSystemActions(); return }
@@ -1190,6 +1194,7 @@ final class LauncherModel {
                 )
             }
             return AgentCapabilityCatalog.tag(for: .systemActions)
+        case .colorHistory: return nil
         case .calculator, .conversion, .currency, .calculatorHistory:
             if includingSelection, let r = selectedActionResult, let rec = calculatorHistoryRecord(for: r) {
                 return AgentCapabilityCatalog.tag(
