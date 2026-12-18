@@ -125,9 +125,9 @@ public actor AICapabilityManager {
             guard let entries = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil,
                                                             options: [.skipsHiddenFiles]) else { continue }
             for entry in entries.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
-                let directory = entry.resolvingSymlinksInPath()
-                let file = directory.appendingPathComponent("SKILL.md")
-                guard fm.fileExists(atPath: file.path), let header = readPrefix(file, bytes: 8 * 1024) else { continue }
+                let directory = entry.resolvingSymlinksInPath().standardizedFileURL
+                guard let file = skillFile("SKILL.md", in: directory),
+                      let header = readPrefix(file, bytes: 8 * 1024) else { continue }
                 let meta = frontMatter(header)
                 let name = (meta["name"] ?? entry.lastPathComponent).trimmingCharacters(in: .whitespaces)
                 guard !name.isEmpty, names.insert(name).inserted else { continue }
@@ -178,6 +178,13 @@ public actor AICapabilityManager {
         return result
     }
 
+    private static func skillFile(_ relative: String, in root: URL) -> URL? {
+        let target = root.appendingPathComponent(relative).resolvingSymlinksInPath().standardizedFileURL
+        guard !relative.hasPrefix("/"), target.path.hasPrefix(root.path + "/"),
+              (try? target.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { return nil }
+        return target
+    }
+
     func readSkill(name rawName: String, file: String?) throws -> JSONValue {
         let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let skill = skills().first(where: { $0.enabled && $0.name == name }) else {
@@ -185,10 +192,7 @@ public actor AICapabilityManager {
         }
         let root = skill.directory.standardizedFileURL
         let relative = (file ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let target = relative.isEmpty ? root.appendingPathComponent("SKILL.md")
-            : root.appendingPathComponent(relative).resolvingSymlinksInPath().standardizedFileURL
-        guard !relative.hasPrefix("/"), target.path.hasPrefix(root.path + "/"),
-              (try? target.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
+        guard let target = Self.skillFile(relative.isEmpty ? "SKILL.md" : relative, in: root),
               let content = Self.readPrefix(target, bytes: Self.maxSkillBytes) else {
             throw ToolError(.targetNotFound, CoreLocalization.format("技能文件不存在或路径无效：%@", relative))
         }
@@ -353,9 +357,10 @@ struct CLIAdapter: ToolAdapter {
             }
             cwd = url
         }
-        let requested = Int(arguments["timeoutSeconds"]?.numberValue ?? Double(AICapabilityManager.defaultTimeout))
+        let timeout = arguments["timeoutSeconds"]?.clampedInt(in: 1...AICapabilityManager.maxTimeout)
+            ?? AICapabilityManager.defaultTimeout
         return Invocation(executable: executable, args: args, cwd: cwd,
-                          timeout: min(max(requested, 1), AICapabilityManager.maxTimeout))
+                          timeout: timeout)
     }
 
     static func display(_ command: String, _ args: [String]) -> String {

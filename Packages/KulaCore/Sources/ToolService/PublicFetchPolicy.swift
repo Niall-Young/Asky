@@ -1,11 +1,10 @@
 import Foundation
 import Darwin
-import CFNetwork
 
 /// Address-level gate for outbound public web fetches.
 ///
 /// One decision function judges the first request and every redirect hop alike: the URL shape must
-/// look public, the host must resolve, and *every* resolved address must be globally routable.
+/// look public, the host must resolve, and for direct connections *every* resolved address must be globally routable.
 /// Resolutions are never cached across hops, so an approval cannot outlive the lookup that made it.
 public enum PublicAddressFamily: String, Sendable, Equatable {
     case ipv4
@@ -148,34 +147,6 @@ public protocol PublicHostResolving: Sendable {
     func addresses(for host: String) -> [ResolvedAddress]
 }
 
-/// Injectable system-proxy state so the gate can be verified offline.
-public protocol SystemProxyInspecting: Sendable {
-    /// True when the user has any system proxy switched on.
-    var isEnabled: Bool { get }
-}
-
-/// Reads the live macOS proxy configuration without changing it.
-public struct SystemProxyState: SystemProxyInspecting {
-    public init() {}
-
-    public var isEnabled: Bool {
-        guard let settings = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any] else {
-            return false
-        }
-        let flags = [
-            kCFNetworkProxiesHTTPEnable, kCFNetworkProxiesHTTPSEnable, kCFNetworkProxiesSOCKSEnable,
-            kCFNetworkProxiesProxyAutoConfigEnable, kCFNetworkProxiesProxyAutoDiscoveryEnable
-        ]
-        return flags.contains { (settings[$0 as String] as? Bool) == true }
-    }
-}
-
-/// The offline default: no proxy, so the address gate stays fully in force.
-public struct NoSystemProxy: SystemProxyInspecting {
-    public init() {}
-    public var isEnabled: Bool { false }
-}
-
 public struct SystemHostResolver: PublicHostResolving {
     public init() {}
 
@@ -234,18 +205,18 @@ public struct PublicFetchPolicy: Sendable {
 
     /// Production gate: it also honours the user's system proxy, because a fake-IP proxy answers every
     /// name with its own reserved range and the proxy performs the real lookup.
-    public static let shared = PublicFetchPolicy(proxyState: SystemProxyState())
+    public static let shared = PublicFetchPolicy(proxyResolver: SystemProxyResolver())
 
     private let shapeAllows: ShapeRule
     private let resolver: any PublicHostResolving
-    private let proxyState: any SystemProxyInspecting
+    private let proxyResolver: (any PublicFetchProxyResolving)?
 
     public init(shapeAllows: @escaping ShapeRule = PublicFetchPolicy.standardShapeAllows,
                 resolver: any PublicHostResolving = SystemHostResolver(),
-                proxyState: any SystemProxyInspecting = NoSystemProxy()) {
+                proxyResolver: (any PublicFetchProxyResolving)? = nil) {
         self.shapeAllows = shapeAllows
         self.resolver = resolver
-        self.proxyState = proxyState
+        self.proxyResolver = proxyResolver
     }
 
     /// Public HTTP(S) URL without credentials, without a bare IP literal and without an
@@ -255,6 +226,10 @@ public struct PublicFetchPolicy: Sendable {
     }
 
     public func decision(for url: URL) -> PublicFetchDecision {
+        decision(for: url, route: proxyResolver?.route(for: url) ?? .direct)
+    }
+
+    func decision(for url: URL, route: @autoclosure () -> PublicFetchProxyRoute) -> PublicFetchDecision {
         guard shapeAllows(url) else { return .denied(.malformedURL) }
         guard let rawHost = url.host?.lowercased(), !rawHost.isEmpty else { return .denied(.malformedURL) }
         let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
@@ -272,11 +247,9 @@ public struct PublicFetchPolicy: Sendable {
             addresses = resolver.addresses(for: host)
         }
         guard !addresses.isEmpty else { return .denied(.unresolvedHost) }
-        // Behind an enabled system proxy the local resolver answers with the proxy's own reserved
-        // range (fake-IP), and the proxy performs the real lookup, so the address class says nothing
-        // about the real destination. The shape gate above still refuses bare IP literals,
-        // credentials and internal-only host suffixes.
-        if proxyState.isEnabled { return .allowed(addresses) }
+        // Only the proxy selected for this URL can interpret fake-IP answers. Exceptions,
+        // scheme mismatches and PAC DIRECT must still pass the full address gate.
+        if case .proxy = route() { return .allowed(addresses) }
         for address in addresses {
             if let rejection = address.classification.rejection {
                 // One non-public answer poisons the whole host: never connect to a mixed record set.

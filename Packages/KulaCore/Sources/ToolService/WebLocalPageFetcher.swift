@@ -883,8 +883,7 @@ public actor WebLocalPageFetcher {
     }
 
     private static func jsonInt(_ value: JSONValue?) -> Int? {
-        guard let n = value?.numberValue, n.isFinite else { return nil }
-        return Int(n)
+        value?.numberValue.flatMap(Int.init(exactly:))
     }
 
     private static func parseTwitterDate(_ raw: String?) -> String? {

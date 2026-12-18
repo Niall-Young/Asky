@@ -145,13 +145,13 @@ public struct GeneratedFileCard: Sendable, Hashable, Codable, Identifiable {
         let resolvedName = (fileName?.isEmpty == false ? fileName! : url.lastPathComponent)
         guard !resolvedName.isEmpty else { return nil }
 
-        let declaredSize = value["byteSize"]?.numberValue.map(Int.init)
+        let declaredSize = value["byteSize"]?.numberValue.flatMap(Int.init(exactly:))
         let diskSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize)
         let byteSize = declaredSize ?? diskSize ?? 0
         let ext = value["fileExtension"]?.stringValue ?? url.pathExtension
         let mime = value["mimeType"]?.stringValue
         let summary = value["summary"]?.stringValue
-        let pageCount = value["pageCount"]?.numberValue.map(Int.init)
+        let pageCount = value["pageCount"]?.numberValue.flatMap(Int.init(exactly:))
         let managed = value["managed"]?.boolValue ?? true
 
         return GeneratedFileCard(

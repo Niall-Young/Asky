@@ -127,7 +127,11 @@ public final class LocalFileIndex: @unchecked Sendable {
     private var buildTask: Task<Void, Never>?
     private var compactionScheduled = false
     private let eventQueue = DispatchQueue(label: "com.asky.local-file-index.events", qos: .userInitiated)
-    public var onChanged: (@Sendable () -> Void)?
+    private let changeHandler = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
+    public var onChanged: (@Sendable () -> Void)? {
+        get { changeHandler.withLock { $0 } }
+        set { changeHandler.withLock { $0 = newValue } }
+    }
 
     public init(cacheDirectory: URL?) {
         self.cacheDirectory = cacheDirectory
@@ -281,6 +285,10 @@ public final class LocalFileIndex: @unchecked Sendable {
         guard installed else { return }
 
         watcherLock.lock()
+        guard state.withLock({ $0.generation == generation }) else {
+            watcherLock.unlock()
+            return
+        }
         compactionScheduled = false
         watcher = LocalDirectoryWatcher(
             paths: snapshot.roots,
@@ -399,18 +407,21 @@ public final class LocalFileIndex: @unchecked Sendable {
         var needsRecursiveWalk = recursive
         while true {
             let probePath = candidatePath
-            let known = state.withLock { s -> Bool in
+            // A package is searchable as a directory but its contents must never enter
+            // the overlay, even when FSEvents reports an internal folder directly.
+            let traversable = state.withLock { s -> Bool? in
                 guard let snapshot = s.snapshot else { return false }
                 if policy.roots.contains(probePath) { return true }
+                if let over = s.overlayEntries[probePath] { return over.isTraverseableDirectory }
                 if let idx = snapshot.findDirectoryIndex(forPath: probePath), !s.isDead(idx) {
-                    return true
+                    return snapshot.isTraverseableDirectory(at: idx)
                 }
-                if let over = s.overlayEntries[probePath], over.isTraverseableDirectory {
-                    return true
-                }
-                return false
+                return nil
             }
-            if known { break }
+            if let traversable {
+                guard traversable else { return false }
+                break
+            }
             let parent = State.parentPath(of: probePath)
             if parent == probePath || !policy.containsInScope(parent) { break }
             candidatePath = parent

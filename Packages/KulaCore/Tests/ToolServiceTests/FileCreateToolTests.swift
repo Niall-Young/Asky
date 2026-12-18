@@ -4,9 +4,25 @@ import Foundation
 import LocalStore
 import PDFKit
 import Testing
-import ToolService
+@testable import ToolService
 
 struct FileCreateToolTests {
+    @Test func documentLinksOnlyUseWebAndMailSchemes() {
+        for raw in ["javascript:alert(1)", "JaVaScRiPt:run", "data:text/html,test", "file:///tmp/test", "//host/path",
+                    "http://example.org", "HTTPS://example.org", "mailto:user@example.org"] {
+            let allowed = ["http", "https", "mailto"].contains(URL(string: raw)?.scheme?.lowercased() ?? "")
+            let links = [DocumentInline.link(label: "<label>", url: raw)]
+            let html = HTMLDocumentRenderer.render(blocks: [.paragraph(links)], title: nil)
+            #expect(html.contains("<a href=") == allowed)
+            #expect(html.contains("&lt;label&gt;"))
+            let rich = DocumentPDFRenderer.buildAttributedString(inlines: links, baseSize: 11, weight: .regular,
+                                                                 color: .black, lineSpacing: 4)
+            #expect(rich.string == "<label>")
+            #expect((rich.attribute(.link, at: 0, effectiveRange: nil) != nil) == allowed)
+            #expect((rich.attribute(.underlineStyle, at: 0, effectiveRange: nil) != nil) == allowed)
+        }
+    }
+
     private func makeTempStore() throws -> (LocalStore, URL) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("AskyFileCreate-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

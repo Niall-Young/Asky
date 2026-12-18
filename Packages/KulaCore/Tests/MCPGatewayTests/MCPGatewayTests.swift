@@ -10,6 +10,7 @@ import MCPLink
 private final class Adapter: ToolAdapter, @unchecked Sendable {
     let definition: ToolDefinition
     let runs = OSAllocatedUnfairLock(initialState: 0)
+    let onRun = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
     init(_ name: String, effect: ToolEffect, source: DataSourceID = .calendar, external: Bool = true) {
         definition = ToolDefinition(name: name, summary: name, source: source, effect: effect,
                                     writeKind: effect == .write ? .create : nil,
@@ -18,6 +19,7 @@ private final class Adapter: ToolAdapter, @unchecked Sendable {
     }
     func execute(_ a: JSONValue) async throws -> AdapterOutput {
         runs.withLock { $0 += 1 }
+        onRun.withLock { $0 }?()
         return AdapterOutput(output: ["ok": true])
     }
 }
@@ -58,6 +60,43 @@ private struct Fixture {
 }
 
 @Suite struct MCPGatewayTests {
+    @Test func restartingAndStoppingDisconnectExistingClientsWithoutReplayingCalls() async throws {
+        let f = try await Fixture.make()
+        let registered = try f.gateway.register(name: "Client")
+        var inst = registered.0
+        inst.enabled = true
+        inst.sources = [.calendar]
+        try MCPInstanceStore(f.store).update(inst)
+        try f.server.start()
+        defer { f.server.stop() }
+        let connect: @Sendable () -> Result<MCPLinkClient, Error> = {
+            Result { try MCPLinkClient(socketPath: f.path, credential: registered.credential) }
+        }
+        let stale = try await blocking(connect).get()
+        try f.server.start()
+        let beforeSend = await blocking { () -> MCPLinkError? in
+            do { _ = try stale.call(tool: "cal_list", arguments: [:]); return nil }
+            catch { return error as? MCPLinkError }
+        }
+        #expect(beforeSend == .closed)
+        #expect(f.read.runs.withLock { $0 } == 0)
+
+        let active = try await blocking(connect).get()
+        let idle = try await blocking(connect).get()
+        f.read.onRun.withLock { $0 = { [weak server = f.server] in server?.stop() } }
+        let afterSend = await blocking { () -> MCPLinkError? in
+            do { _ = try active.call(tool: "cal_list", arguments: [:]); return nil }
+            catch { return error as? MCPLinkError }
+        }
+        #expect(afterSend == .outcomeUnknown)
+        #expect(f.read.runs.withLock { $0 } == 1)
+        let disconnected = await blocking { () -> MCPLinkError? in
+            do { _ = try idle.listTools(); return nil }
+            catch { return error as? MCPLinkError }
+        }
+        #expect(disconnected == .closed)
+    }
+
     @Test func appNotRunningIsRecoverableUnavailable() async {
         let err = await blocking { () -> MCPLinkError? in
             do { _ = try MCPLinkClient(socketPath: "/tmp/kmcp-none-\(UUID().uuidString.prefix(6)).sock", credential: "x"); return nil }

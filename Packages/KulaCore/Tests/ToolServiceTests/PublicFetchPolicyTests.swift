@@ -21,10 +21,6 @@ struct FixedResolver: PublicHostResolving {
     func addresses(for host: String) -> [ResolvedAddress] { values }
 }
 
-struct EnabledProxy: SystemProxyInspecting {
-    var isEnabled: Bool { true }
-}
-
 private struct TableResolver: PublicHostResolving {
     let table: [String: [ResolvedAddress]]
     func addresses(for host: String) -> [ResolvedAddress] { table[host] ?? [] }
@@ -123,10 +119,9 @@ private func denial(_ decision: PublicFetchDecision) -> PublicFetchDenial? {
         }
     }
 
-    @Test func refusesLiteralsThatOnlyAResolverUnderstands() {
-        // inet_pton rejects hex/octal/decimal host forms, so they must fall through to resolution.
-        #expect(ResolvedAddress(literal: "0x7f.0.0.1") == nil)
-        #expect(ResolvedAddress(literal: "2130706433") == nil)
+    @Test func classifiesBSDNumericHostsAsLiterals() {
+        #expect(ResolvedAddress(literal: "0x7f.0.0.1")?.classification == .rejected(.loopback))
+        #expect(ResolvedAddress(literal: "2130706433")?.classification == .rejected(.loopback))
         #expect(ResolvedAddress(literal: "example.com") == nil)
         #expect(ResolvedAddress(family: .ipv4, bytes: [1, 2, 3]) == nil)
         #expect(ResolvedAddress(family: .ipv6, bytes: [UInt8](repeating: 0, count: 4)) == nil)
@@ -145,12 +140,13 @@ private func denial(_ decision: PublicFetchDecision) -> PublicFetchDenial? {
         #expect(throws: URLError.self) { try policy.validate(unresolved) }
     }
 
-    @Test func enabledSystemProxyTrustsShapeOnly() throws {
+    @Test func proxiedURLAcceptsFakeIPAfterShapeChecks() throws {
         // A fake-IP proxy answers every name with its own reserved range; the proxy does the real lookup.
         let fakeIP = try address("198.18.1.54")
         let url = try #require(URL(string: "https://x.com/servasyy_ai/status/1"))
         let proxied = PublicFetchPolicy(resolver: TableResolver(table: ["x.com": [fakeIP]]),
-                                        proxyState: EnabledProxy())
+                                        proxyResolver: FixedRouteProxyResolver(route: .proxy(
+                                            .init(kind: .http, addresses: [fakeIP], port: 8080))))
         let decision = proxied.decision(for: url)
         #expect(decision.isAllowed)
         // The transport needs the resolved addresses to dial, so they must survive the relaxed gate.
@@ -209,10 +205,10 @@ private func denial(_ decision: PublicFetchDecision) -> PublicFetchDenial? {
         #expect(denial(policy.decision(for: scoped)) == PublicFetchDenial.malformedURL)
         #expect(resolver.consulted.isEmpty, "IP literals must never reach the resolver")
 
-        // A hex host only a resolver understands still fails closed.
+        // BSD numeric forms must also be classified before DNS, even with a proxy.
         let hex = try #require(URL(string: "http://0x7f.0.0.1/p"))
-        #expect(denial(policy.decision(for: hex)) == PublicFetchDenial.unresolvedHost)
-        #expect(resolver.consulted == ["0x7f.0.0.1"])
+        #expect(denial(policy.decision(for: hex)) == .nonPublicAddress(loopbackAddress, .loopback))
+        #expect(resolver.consulted.isEmpty)
     }
 
     @Test func redirectTargetsAreJudgedByTheFirstRequestRule() throws {

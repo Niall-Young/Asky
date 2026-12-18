@@ -187,7 +187,7 @@ enum WebXArticleRenderer {
         for range in block["inlineStyleRanges"]?.arrayValue ?? [] {
             guard let offset = intValue(range["offset"]),
                   let length = intValue(range["length"]),
-                  length > 0,
+                  offset >= 0, length > 0, length <= Int.max - offset,
                   let rawStyle = range["style"]?.stringValue else { continue }
             rich.styles.append(.init(offset: offset, length: length, style: canonicalStyle(rawStyle)))
         }
@@ -196,7 +196,7 @@ enum WebXArticleRenderer {
                   (entity["type"]?.stringValue ?? "").uppercased() == "LINK",
                   let offset = intValue(range["offset"]),
                   let length = intValue(range["length"]),
-                  length > 0 else { continue }
+                  offset >= 0, length > 0, length <= Int.max - offset else { continue }
             let href = entity["data"]?["url"]?.stringValue ?? entity["data"]?["href"]?.stringValue ?? ""
             let resolved = absoluteLink(href)
             if !resolved.isEmpty {
@@ -585,13 +585,11 @@ enum WebXArticleRenderer {
     }
 
     private static func intValue(_ value: JSONValue?) -> Int? {
-        guard let n = value?.numberValue, n.isFinite else { return nil }
-        return Int(n)
+        value?.numberValue.flatMap(Int.init(exactly:))
     }
 
     private static func stringOrInt(_ value: JSONValue?) -> String? {
         if let s = value?.stringValue { return s }
-        if let n = value?.numberValue, n.isFinite { return String(Int(n)) }
-        return nil
+        return intValue(value).map(String.init)
     }
 }

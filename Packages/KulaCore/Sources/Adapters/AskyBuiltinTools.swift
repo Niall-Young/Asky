@@ -957,7 +957,7 @@ public struct SystemActionsRunTool: ToolAdapter {
         let title = CoreLocalization.text(action.titleKey)
         let frontPID = await MainActor.run { ToolService.frontmostExternalApplicationPID() }
         let currentState = await ToolService.probeSystemActionStates(for: [action.id])[action.id]
-        let volumePercent = a["volume"]?.numberValue.flatMap { $0.isFinite ? Int($0.rounded()) : nil }
+        let volumePercent = a["volume"]?.clampedInt(in: 0...100, rounding: .toNearestOrAwayFromZero)
         do {
             let result = try await ToolService.executeSystemAction(
                 action.id,

@@ -93,8 +93,15 @@ public actor ChatLinkService {
     private let streamDelegate: LinkStreamDelegate
     private let policy: PublicFetchPolicy
     private let transfer: any PublicFetchTransferring
-    private var requests: [URL: Task<Preview, Error>] = [:]
-    private var waiters: [URL: [UUID: @Sendable (Preview) -> Void]] = [:]
+    private struct PreviewWaiter {
+        let continuation: CheckedContinuation<Preview, Error>
+        let onUpdate: (@Sendable (Preview) -> Void)?
+    }
+    private struct PreviewFlight {
+        let task: Task<Void, Never>
+        var waiters: [UUID: PreviewWaiter]
+    }
+    private var requests: [URL: PreviewFlight] = [:]
     private var faviconTasks: [URL: Task<Data?, Never>] = [:]
 
     public init() {
@@ -123,6 +130,8 @@ public actor ChatLinkService {
         self.policy = policy
         self.transfer = transfer
     }
+
+    deinit { session.invalidateAndCancel() }
 
     // MARK: - Synchronous Cache & Seeding
 
@@ -201,44 +210,48 @@ public actor ChatLinkService {
     // MARK: - Async Preview & Prefetch
 
     public func preview(for url: URL, onUpdate: (@Sendable (Preview) -> Void)? = nil) async throws -> Preview {
+        try Task.checkCancellation()
         guard ChatImageService.supports(url) else { throw URLError(.unsupportedURL) }
         if hasCompletedLookup(for: url), let cached = cachedPreview(for: url) {
             return cached
         }
-        let token = onUpdate.map { callback -> UUID in
-            let id = UUID()
-            waiters[url, default: [:]][id] = callback
-            return id
-        }
-        defer {
-            if let token {
-                waiters[url]?.removeValue(forKey: token)
-                if waiters[url]?.isEmpty == true { waiters.removeValue(forKey: url) }
+        let id = UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let waiter = PreviewWaiter(continuation: continuation, onUpdate: onUpdate)
+                if requests[url] != nil {
+                    requests[url]?.waiters[id] = waiter
+                    return
+                }
+                let task = Task {
+                    let result: Result<Preview, Error>
+                    do { result = .success(try await self.loadPreview(for: url)) }
+                    catch { result = .failure(error) }
+                    // The last waiter may have cancelled and a new flight may own this URL.
+                    guard !Task.isCancelled, let flight = requests.removeValue(forKey: url) else { return }
+                    for waiter in flight.waiters.values { waiter.continuation.resume(with: result) }
+                }
+                requests[url] = PreviewFlight(task: task, waiters: [id: waiter])
             }
+        } onCancel: {
+            Task { await self.cancelPreviewWaiter(id, for: url) }
         }
-        if let request = requests[url] { return try await request.value }
-        let request = Task { try await self.loadPreview(for: url) }
-        requests[url] = request
-        do {
-            let preview = try await request.value
-            requests[url] = nil
-            return preview
-        } catch {
-            requests[url] = nil
-            throw error
-        }
+    }
+
+    private func cancelPreviewWaiter(_ id: UUID, for url: URL) {
+        guard let waiter = requests[url]?.waiters.removeValue(forKey: id) else { return }
+        if requests[url]?.waiters.isEmpty == true { requests.removeValue(forKey: url)?.task.cancel() }
+        waiter.continuation.resume(throwing: CancellationError())
     }
 
     private func notify(_ url: URL, preview: Preview) {
-        guard let callbacks = waiters[url]?.values else { return }
-        for callback in callbacks { callback(preview) }
+        guard let flight = requests[url] else { return }
+        for waiter in flight.waiters.values { waiter.onUpdate?(preview) }
     }
 
     private func notifyOrigin(_ origin: URL) {
-        for (url, callbacks) in waiters where Self.origin(of: url) == origin {
-            if let current = cachedPreview(for: url) {
-                for callback in callbacks.values { callback(current) }
-            }
+        for url in requests.keys where Self.origin(of: url) == origin {
+            if let current = cachedPreview(for: url) { notify(url, preview: current) }
         }
     }
 
@@ -297,6 +310,7 @@ public actor ChatLinkService {
 
         let pageResult = await htmlOutcome
         let socialPreview = await socialOutcome
+        try Task.checkCancellation()
         let pageWasBlocked = pageResult?.0.isBlockedInterstitial == true
         let htmlPreview = Self.mergeSocial(socialPreview, withHTML: pageResult?.0.preview ?? Preview())
         let discoveredIcons = pageWasBlocked ? [] : (pageResult?.0.iconURLs ?? [])
@@ -320,6 +334,7 @@ public actor ChatLinkService {
             favicon = nil
         } else if let origin {
             let rootData = await speculativeRootIcon
+            try Task.checkCancellation()
             let faviconBase = pageWasBlocked ? url : (pageResult?.1 ?? url)
             favicon = await resolveFavicon(origin: origin, pageBase: faviconBase,
                                            discoveredIcons: discoveredIcons, speculativeRootIcon: rootData)
@@ -327,6 +342,7 @@ public actor ChatLinkService {
             favicon = nil
         }
 
+        try Task.checkCancellation()
         let enrichedPreview = Preview(
             title: htmlPreview.title,
             description: htmlPreview.description,

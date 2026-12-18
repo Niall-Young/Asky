@@ -577,7 +577,7 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
             let departDate = departISO.flatMap(parseISO)
 
             var subParts: [String] = []
-            if let meters, meters > 0 { subParts.append(formatDistance(meters)) }
+            if let meters, meters.isFinite, meters > 0 { subParts.append(formatDistance(meters)) }
             if let departDate {
                 subParts.append(CoreLocalization.format("建议 %@ 出发", language: language, formatTime(departDate, calendar: calendar)))
             }
@@ -1371,7 +1371,7 @@ public struct ToolResultCard: Sendable, Hashable, Codable, Identifiable {
     }
 
     private static func formatDuration(_ seconds: Double, language: String? = nil) -> String {
-        let totalMinutes = max(1, Int((seconds / 60).rounded()))
+        let totalMinutes = max(1, Int(exactly: (seconds / 60).rounded()) ?? 1)
         let hours = totalMinutes / 60
         let mins = totalMinutes % 60
         switch CoreLocalization.normalizedLanguage(language) {

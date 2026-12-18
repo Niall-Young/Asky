@@ -74,7 +74,13 @@ public final class MCPLinkServer: Sendable {
 
     private let path: String
     private let gateway: MCPGateway
-    private let state = OSAllocatedUnfairLock<(listenFD: Int32, source: DispatchSourceRead?, connections: Int)>(initialState: (-1, nil, 0))
+    private struct State {
+        var listenFD: Int32 = -1
+        var source: DispatchSourceRead?
+        var connections: [Int32: Connection] = [:]
+    }
+    private let lifecycle = NSLock()
+    private let state = OSAllocatedUnfairLock(initialState: State())
     private let queue = DispatchQueue(label: "asky.mcp.link")
     private let activity = OSAllocatedUnfairLock<(inFlight: Int, last: Date)>(initialState: (0, .distantPast))
 
@@ -83,7 +89,12 @@ public final class MCPLinkServer: Sendable {
         self.gateway = gateway
     }
 
+    deinit { stop() }
+
     public func start() throws {
+        lifecycle.lock()
+        defer { lifecycle.unlock() }
+        stopLocked()
         let dir = (path as NSString).deletingLastPathComponent
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
@@ -103,15 +114,24 @@ public final class MCPLinkServer: Sendable {
         let src = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
         src.setEventHandler { [weak self] in self?.acceptPending(fd) }
         src.setCancelHandler { close(fd) }
-        state.withLock { $0 = (fd, src, 0) }
+        state.withLock { $0 = State(listenFD: fd, source: src) }
         src.activate()
     }
 
     /// Stops listening and removes the socket, so bridges report the app as unavailable.
     public func stop() {
-        let src = state.withLock { s -> DispatchSourceRead? in defer { s.source = nil; s.listenFD = -1 }; return s.source }
-        src?.cancel()
+        lifecycle.withLock { stopLocked() }
+    }
+
+    private func stopLocked() {
+        let old = state.withLock { current in
+            defer { current = State() }
+            return current
+        }
+        guard let source = old.source else { return }
+        source.cancel()
         unlink(path)
+        for connection in old.connections.values { connection.stop() }
     }
 
     private func acceptPending(_ listenFD: Int32) {
@@ -120,17 +140,15 @@ public final class MCPLinkServer: Sendable {
             guard c >= 0 else { return }
             _ = fcntl(c, F_SETNOSIGPIPE, 1)
             _ = fcntl(c, F_SETFL, fcntl(c, F_GETFL) & ~O_NONBLOCK)
+            guard Self.peerIsCurrentUser(c) else { close(c); continue }
+            let connection = makeConnection(c)
             let admitted = state.withLock { s -> Bool in
-                guard s.connections < Self.maxConnections else { return false }
-                s.connections += 1
+                guard s.listenFD == listenFD, s.connections.count < Self.maxConnections else { return false }
+                s.connections[c] = connection
+                connection.start()
                 return true
             }
-            guard admitted, Self.peerIsCurrentUser(c) else {
-                if admitted { state.withLock { $0.connections -= 1 } }
-                close(c)
-                continue
-            }
-            serve(c)
+            if !admitted { close(c) }
         }
     }
 
@@ -145,16 +163,15 @@ public final class MCPLinkServer: Sendable {
         return getpeereid(fd, &uid, &gid) == 0 && uid == getuid()
     }
 
-    private func serve(_ fd: Int32) {
-        let conn = Connection(fd: fd, gateway: gateway, onActivity: { [weak self] began in
+    private func makeConnection(_ fd: Int32) -> Connection {
+        Connection(fd: fd, gateway: gateway, onActivity: { [weak self] began in
             self?.activity.withLock {
                 $0.inFlight += began ? 1 : -1
                 $0.last = Date()
             }
         }) { [weak self] in
-            self?.state.withLock { $0.connections -= 1 }
+            self?.state.withLock { $0.connections[fd] = nil }
         }
-        conn.start()
     }
 }
 
@@ -165,6 +182,11 @@ private final class Connection: @unchecked Sendable {
     let onActivity: @Sendable (Bool) -> Void
     let onClose: @Sendable () -> Void
     private var credential: String?
+    private struct State {
+        var source: DispatchSourceRead?
+        var work: Task<Void, Never>?
+    }
+    private let state = OSAllocatedUnfairLock(initialState: State())
 
     init(fd: Int32, gateway: MCPGateway, onActivity: @escaping @Sendable (Bool) -> Void,
          onClose: @escaping @Sendable () -> Void) {
@@ -174,28 +196,48 @@ private final class Connection: @unchecked Sendable {
         self.onClose = onClose
     }
 
+    func stop() {
+        state.withLock { current in
+            guard let source = current.source else { return }
+            current.source = nil
+            current.work?.cancel()
+            // Wake blocked writes immediately. The source closes the descriptor only after
+            // the suspended batch has resumed, so it cannot write to a reused descriptor.
+            shutdown(fd, SHUT_RDWR)
+            source.cancel()
+        }
+    }
+
     func start() {
         let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: DispatchQueue(label: "asky.mcp.connection"))
         let framer = ConnectionFramer()
-        source.setCancelHandler { [fd, onClose] in close(fd); onClose() }
+        state.withLock { $0.source = source }
+        source.setCancelHandler { [fd, onClose] in onClose(); close(fd) }
         source.setEventHandler { [self] in
             var bytes = [UInt8](repeating: 0, count: 64 * 1024)
             let n = Darwin.read(fd, &bytes, bytes.count)
             if n < 0, errno == EINTR { return }
-            guard n > 0 else { source.cancel(); return }
+            guard n > 0 else { stop(); return }
             var oversized = false
             let lines = framer.value.push(Data(bytes[..<n])) { oversized = true }
-            guard !oversized else { source.cancel(); return }
+            guard !oversized else { stop(); return }
             guard !lines.isEmpty else { return }
             // Pause reads while the batch is handled. The socket supplies backpressure.
-            source.suspend()
-            Task {
-                defer { source.resume() }
-                for line in lines {
-                    onActivity(true)
-                    let keep = await handle(line)
-                    onActivity(false)
-                    if !keep { source.cancel(); return }
+            state.withLock { current in
+                guard current.source != nil else { return }
+                source.suspend()
+                current.work = Task { [self] in
+                    defer {
+                        state.withLock { $0.work = nil }
+                        source.resume()
+                    }
+                    for line in lines {
+                        guard !Task.isCancelled else { return }
+                        onActivity(true)
+                        let keep = await handle(line)
+                        onActivity(false)
+                        if !keep { stop(); return }
+                    }
                 }
             }
         }

@@ -39,6 +39,17 @@ public enum JSONValue: Sendable, Hashable, Codable {
 
     public var stringValue: String? { if case .string(let s) = self { return s }; return nil }
     public var numberValue: Double? { if case .number(let n) = self { return n }; return nil }
+    /// Convert without trapping. Even a finite Double can exceed Int.max, whose
+    /// Double representation is itself one past the largest representable Int.
+    public func clampedInt(in range: ClosedRange<Int>, rounding: FloatingPointRoundingRule = .towardZero) -> Int? {
+        guard let value = numberValue, value.isFinite else { return nil }
+        let rounded = value.rounded(rounding)
+        guard let integer = Int(exactly: rounded) else {
+            return rounded < 0 ? range.lowerBound : range.upperBound
+        }
+        return min(max(integer, range.lowerBound), range.upperBound)
+    }
+
     public var boolValue: Bool? { if case .bool(let b) = self { return b }; return nil }
     public var objectValue: [String: JSONValue]? { if case .object(let o) = self { return o }; return nil }
     public var arrayValue: [JSONValue]? { if case .array(let a) = self { return a }; return nil }

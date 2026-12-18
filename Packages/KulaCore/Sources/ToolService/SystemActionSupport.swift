@@ -803,12 +803,16 @@ enum DisplayFeatureBridge {
 
     private static func client(_ feature: Feature) -> NSObject? {
         _ = dlopen("/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness", RTLD_LAZY)
-        guard let cls = NSClassFromString(feature.className),
-              let method = class_getClassMethod(cls, NSSelectorFromString("new")) else {
-            return nil
-        }
-        typealias New = @convention(c) (AnyClass, Selector) -> AnyObject
-        return unsafeBitCast(method_getImplementation(method), to: New.self)(cls, NSSelectorFromString("new")) as? NSObject
+        guard let cls = NSClassFromString(feature.className) else { return nil }
+        return makeClient(cls)
+    }
+
+    static func makeClient(_ cls: AnyClass) -> NSObject? {
+        let selector = NSSelectorFromString("new")
+        guard let method = class_getClassMethod(cls, selector) else { return nil }
+        typealias New = @convention(c) (AnyClass, Selector) -> Unmanaged<AnyObject>?
+        let create = unsafeBitCast(method_getImplementation(method), to: New.self)
+        return create(cls, selector)?.takeRetainedValue() as? NSObject
     }
 
     private static func boolProperty(_ object: NSObject, _ name: String) -> Bool? {

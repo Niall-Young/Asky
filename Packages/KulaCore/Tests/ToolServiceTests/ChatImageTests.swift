@@ -4,6 +4,23 @@ import Testing
 @testable import ToolService
 
 struct ChatImageTests {
+    @Test func releasingImageServiceKeepsBorrowedSessionUsable() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ImageFixtureProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        weak var released: ChatImageService?
+        do {
+            let service = ChatImageService(session: session, policy: PublicFetchFixture.allowing())
+            released = service
+            #expect(released != nil)
+        }
+        #expect(released == nil)
+        let url = try #require(URL(string: "https://images.example/borrowed/good.png"))
+        let (data, _) = try await session.data(from: url)
+        #expect(!data.isEmpty)
+    }
+
     @Test func publicationChecksDecodeAllImagesRejectTinyIconsAndPopulateTheDisplayCache() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ImageFixtureProtocol.self]

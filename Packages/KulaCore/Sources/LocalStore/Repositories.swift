@@ -37,12 +37,12 @@ public struct ExecutionStore: Sendable {
         (try? db.query("SELECT * FROM executions WHERE request_id = ?", [requestID]))?.first.map(Self.decode)
     }
 
-    /// Most recent completed / in-flight execution with the same digest inside `window` (for write dedupe).
-    public func recent(digest: String, within window: TimeInterval, now: Date = Date()) -> ExecutionRecord? {
+    /// Most recent completed / in-flight execution with the same origin and digest inside `window` (for write dedupe).
+    public func recent(digest: String, origin: String, within window: TimeInterval, now: Date = Date()) -> ExecutionRecord? {
         (try? db.query("""
-            SELECT * FROM executions WHERE args_digest = ? AND updated_at >= ?
+            SELECT * FROM executions WHERE args_digest = ? AND origin = ? AND updated_at >= ?
               AND status IN ('completed','pendingVerification') ORDER BY updated_at DESC LIMIT 1
-            """, [digest, now.addingTimeInterval(-window)]))?.first.map(Self.decode)
+            """, [digest, origin, now.addingTimeInterval(-window)]))?.first.map(Self.decode)
     }
 
     public func upsert(_ r: ExecutionRecord) throws {

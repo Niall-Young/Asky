@@ -50,7 +50,7 @@ public struct MemorySearchTool: ToolAdapter {
     }
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
         let query = try Args.requiredString(a, "query")
-        let limit = max(1, min(20, Int(a["limit"]?.numberValue ?? 8)))
+        let limit = Args.int(a["limit"], default: 8, max: 20)
         let hits = memory.search(query, limit: limit)
         let items: [JSONValue] = hits.map { hit in
             ["file": .string(hit.file), "line": .number(Double(hit.lineNumber)), "snippet": .string(hit.snippet)]

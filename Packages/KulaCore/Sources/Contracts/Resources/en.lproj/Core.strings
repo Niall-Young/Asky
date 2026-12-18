@@ -616,3 +616,5 @@
 "工作目录：%@" = "Working directory: %@";
 "运行 %@" = "Run %@";
 "命令退出码 %d：%@" = "Command exited with code %d: %@";
+"请求标识已被使用" = "This request ID is already in use.";
+"连接已断开，工具执行结果未知，请先核实执行状态" = "Connection lost. Check whether the tool ran before retrying.";

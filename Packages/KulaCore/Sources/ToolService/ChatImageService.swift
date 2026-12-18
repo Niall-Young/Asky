@@ -38,6 +38,7 @@ public actor ChatImageService {
 
     public static let shared = ChatImageService()
     private let session: URLSession
+    private let ownsSession: Bool
     private let policy: PublicFetchPolicy
     private let transfer: any PublicFetchTransferring
     private var cache: [URL: CachedImage] = [:]
@@ -64,6 +65,7 @@ public actor ChatImageService {
         // Image URLs come from untrusted pages, so the connection itself must reach approved addresses only.
         configuration.protocolClasses = [PinnedPublicFetchProtocol.self]
         session = URLSession(configuration: configuration, delegate: PublicPageRedirects(policy: .shared), delegateQueue: nil)
+        ownsSession = true
         policy = .shared
         transfer = SystemFetchTransfer()
         dimensionCacheLimit = Self.defaultDimensionCacheLimit
@@ -73,9 +75,14 @@ public actor ChatImageService {
          transfer: any PublicFetchTransferring = SystemFetchTransfer(),
          dimensionCacheLimit: Int = ChatImageService.defaultDimensionCacheLimit) {
         self.session = session
+        ownsSession = false
         self.policy = policy
         self.transfer = transfer
         self.dimensionCacheLimit = max(1, dimensionCacheLimit)
+    }
+
+    deinit {
+        if ownsSession { session.invalidateAndCancel() }
     }
 
     public static func supports(_ url: URL) -> Bool {

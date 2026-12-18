@@ -72,6 +72,7 @@ public actor AgentHost {
 
     private var process: (any RuntimeProcess)?
     private var startTask: Task<any RuntimeProcess, Error>?
+    private var stopTask: Task<Void, Never>?
     private var readTask: Task<Void, Never>?
     private var idleTask: Task<Void, Never>?
     private var readyWaiter: CheckedContinuation<Void, Error>?
@@ -183,6 +184,7 @@ public actor AgentHost {
     }
 
     private func ensureRunning() async throws -> any RuntimeProcess {
+        while let stopping = stopTask { await stopping.value }
         // Join an in-flight launch first: `process` is set before the handshake/configure completes.
         if let t = startTask { return try await t.value }
         if let p = process, state != .stopping, state != .starting { return p }
@@ -371,6 +373,16 @@ public actor AgentHost {
     }
 
     private func stopProcess() async {
+        if let stopping = stopTask { return await stopping.value }
+        let stopping = Task {
+            await self.finishStopping()
+            self.stopTask = nil
+        }
+        stopTask = stopping
+        await stopping.value
+    }
+
+    private func finishStopping() async {
         idleTask?.cancel()
         idleTask = nil
         guard let p = process else {
@@ -393,10 +405,12 @@ public actor AgentHost {
         escalation.cancel()
         // Leader exited; still sweep any descendants left in the group.
         p.terminate(force: true)
-        readTask?.cancel()
-        readTask = nil
-        if process?.pid == p.pid { process = nil }
-        state = .notRunning
+        if process?.pid == p.pid {
+            readTask?.cancel()
+            readTask = nil
+            process = nil
+            state = .notRunning
+        }
     }
 
     private func processExited(_ p: any RuntimeProcess, code: Int32) {

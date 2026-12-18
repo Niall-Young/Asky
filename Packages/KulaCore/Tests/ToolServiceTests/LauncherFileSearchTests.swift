@@ -3,6 +3,13 @@ import Testing
 @testable import ToolService
 
 @Suite struct LauncherFileSearchTests {
+    @Test func indexChangeHandlerCanBeReplacedDuringNotification() {
+        let index = LocalFileIndex(cacheDirectory: nil)
+        index.onChanged = { [weak index] in index?.onChanged = nil }
+        index.configure(scopes: [], excluded: [], allowProtectedFolders: false)
+        #expect(index.onChanged == nil)
+    }
+
     @Test func folderTypeFilteringPrecedesLimitAndDoesNotGuessFromFolderNames() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -119,6 +126,8 @@ import Testing
         #expect(orcaHits.map(\.title) == ["orca"])
         #expect(index.searchCached("or", limit: 8, requireRootThreshold: true) == [])
         #expect(index.searchCached("SampleTool", limit: 8)?.map(\.title) == ["SampleTool.app"])
+        // A watcher event inside a package must obey the same traversal boundary as the crawl.
+        index.syncDirectories([scopeDir.appending(path: "SampleTool.app/Contents").path])
         #expect(index.searchCached("Info.plist", limit: 8)?.isEmpty == true)
 
         // Reloading a fresh LocalFileIndex against the same cacheDirectory maps file-index-v1.bin in <1ms.
