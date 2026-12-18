@@ -870,6 +870,55 @@ enum LauncherWindowRegression {
                     "Filtered menus must shrink to their content")
         try await checkOtherActions(app: app)
         try await checkSearchFade()
+        try await checkLauncherScrollFade()
+    }
+
+    private static func checkLauncherScrollFade() async throws {
+        let header = LauncherLayout.inputHeight
+        let panel = LauncherPanel()
+        panel.setContentSize(NSSize(width: 180, height: 160))
+        let view = NSHostingView(rootView:
+            VStack(spacing: 0) {
+                Color.clear.frame(height: header)
+                LauncherScrollView(headerHeight: header) {
+                    VStack(spacing: 0) {
+                        ForEach(0..<8, id: \.self) { _ in Color.white.frame(height: 40) }
+                    }
+                }
+            }
+            .frame(width: 180, height: 160)
+            .background(Color.black)
+        )
+        view.sizingOptions = []
+        panel.contentView = view
+        view.layoutSubtreeIfNeeded()
+        guard let scroll = scrollView(in: view) else { throw CocoaError(.coderValueNotFound) }
+
+        func sample(at offset: CGFloat) async throws -> [CGFloat] {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: offset))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            try await Task.sleep(for: .milliseconds(100))
+            view.layoutSubtreeIfNeeded()
+            try require(!panel.isVisible && !NSApp.isActive, "Launcher fade test must stay offscreen")
+            guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            let scale = CGFloat(bitmap.pixelsHigh) / view.bounds.height
+            return try [30, 50, 70].map { y in
+                guard let color = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: Int(CGFloat(y) * scale))?
+                    .usingColorSpace(.sRGB) else { throw CocoaError(.coderValueNotFound) }
+                return color.brightnessComponent
+            }
+        }
+        let top = try await sample(at: 0)
+        let scrolled = try await sample(at: 40)
+        try require(top[0] < 0.02 && top[1] < 0.02 && top[2] > 0.95,
+                    "Resting launcher content below the header must stay opaque: \(top)")
+        try require((0.08...0.40).contains(scrolled[0]) && scrolled[1] > scrolled[0],
+                    "Scrolled launcher content must stay faintly visible beneath the header: \(scrolled)")
+        try require(scrolled[2] > 0.95,
+                    "Content leaving the header must reach full contrast at any scroll travel: \(scrolled)")
     }
 
     private static func checkSearchFade() async throws {

@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Each pane scrolls independently behind its fixed header. Only the first row of
-/// travel changes the mask, so the resting first result stays at full contrast.
+/// Each pane scrolls independently behind its fixed header. Content stays faintly
+/// visible and blurred beneath the header band while fading in smoothly as it
+/// leaves the header; rows below the header always keep full contrast.
 struct LauncherScrollView<Content: View>: View {
     var headerHeight = LauncherLayout.inputHeight
     var topInset: CGFloat = 0
@@ -46,7 +47,7 @@ struct LauncherScrollView<Content: View>: View {
                 let height = max(1, geometry.size.height)
                 let bottomInset = footerHeight > 0 ? footerHeight + max(0, height - overlap) * 0.06 : 0
                 let bottom = max(0, height - bottomInset)
-                let fade = min(bottom, headerHeight + travel) / height
+                let fade = min(bottom, headerHeight) / height
                 LinearGradient(stops: [
                     .init(color: .clear, location: fade * 0.20),
                     .init(color: .black.opacity(0.07), location: fade * 0.36),
