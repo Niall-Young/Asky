@@ -279,6 +279,7 @@ private struct AddCLIDialog: View {
                 }
                 if !suggestions.isEmpty {
                     Text(NSLocalizedString("本机已安装", comment: ""))
+                        .padding(.leading, SettingsMetrics.rowHorizontalPadding)
                         .font(.system(size: SettingsMetrics.sectionHeaderSize, weight: .medium))
                         .foregroundStyle(ThemeColor.kTextSubtle)
                         .padding(.top, 8)

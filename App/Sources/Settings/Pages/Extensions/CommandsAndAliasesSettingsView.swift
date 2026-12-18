@@ -400,6 +400,7 @@ struct CommandsAndAliasesSettingsView: View {
             SettingsCommandRow(title: item.title,
                                editing: focusedCommand == item.id) {
                 AliasTargetIcon(kind: item.kind.rawValue, target: item.target)
+                    .settingsListIcon()
                 Text(item.title).fileNameLineLimit(1).help(item.target)
             } controls: {
                 SettingsKeywordField(

@@ -174,7 +174,7 @@ private struct WindowRoomSettingsRow: View {
                 .action(NSLocalizedString("删除场景", comment: ""), icon: "trash", destructive: true, onDelete),
             ]) {
                 LauncherFunctionIcon(kind: .windowRoom(room.iconSymbol))
-                    .accessibilityHidden(true)
+                    .settingsListIcon()
 
                 VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
                     Text(room.name)
@@ -220,7 +220,7 @@ private struct WindowRoomSettingsRow: View {
                 Text(registrationError)
                     .font(.system(size: SettingsMetrics.errorTextSize))
                     .foregroundStyle(ThemeColor.kTextNegative)
-                    .padding(.leading, 38)
+                    .padding(.leading, SettingsMetrics.listTextInset)
             }
         }
     }

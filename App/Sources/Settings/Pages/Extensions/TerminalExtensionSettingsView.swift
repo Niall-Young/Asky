@@ -17,7 +17,7 @@ struct TerminalExtensionSettingsView: View {
                     let shortcut = CommandShortcut(app: app, panel: .terminal)
                     SettingsCommandRow(title: L10n.text("终端指令"), error: keywordError ?? shortcut.error) {
                         CommandIcon(terminalIcon: ToolService.launcherTerminalIcon(selectedTerminal))
-                            .accessibilityHidden(true)
+                            .settingsListIcon()
                         Text(NSLocalizedString("触发指令", comment: ""))
                     } controls: {
                         SettingsKeywordField(

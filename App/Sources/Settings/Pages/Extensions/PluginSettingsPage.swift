@@ -204,9 +204,9 @@ private struct PluginSettingsCommandRow: View {
                 }
                 .help(command.title)
             } else {
-                HStack(spacing: 8) {
+                HStack(spacing: SettingsMetrics.listIconSpacing) {
                     LauncherFunctionIcon(kind: .pluginCommand(command, logo: app.pluginLogo(plugin.id)))
-                        .accessibilityHidden(true)
+                        .settingsListIcon()
                     Text(command.title).lineLimit(1)
                 }
                 .contentShape(Rectangle())

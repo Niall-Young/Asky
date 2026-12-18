@@ -114,6 +114,7 @@ struct QuickActionsSettingsView: View {
         }
         return SettingsCommandRow(title: item.title, actions: actions) {
             LauncherFunctionIcon(kind: .quickAction(item.preset))
+                .settingsListIcon()
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title).lineLimit(1)
                 if let error = app.quickActionHotKeyErrors[item.id] {

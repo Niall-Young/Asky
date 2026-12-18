@@ -2278,7 +2278,7 @@ enum SettingsRegression {
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         for scheme in [ColorScheme.light, .dark] {
             for width in [SettingsMetrics.detailMinimumWidth, SettingsMetrics.windowInitialSize.width - SettingsMetrics.sidebarWidth] {
-                let size = NSSize(width: width, height: 760)
+                let size = NSSize(width: width, height: 960)
                 let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                                       backing: .buffered, defer: false)
                 window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
@@ -2409,7 +2409,7 @@ enum SettingsRegression {
     private static func assertCommandPages(_ app: AppModel) async throws {
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let pages: [(SettingsTab, [String])] = [
-            (.clipboard, ["cb"]), (.windows, ["wm", "sw"]), (.systemActions, ["sa"]),
+            (.general, []), (.clipboard, ["cb"]), (.windows, ["wm", "sw"]), (.systemActions, ["sa"]),
             (.commands, ["prev", "next", "link", "ai", "menu"]),
             (.colorPicker, ["co", "coh"]), (.chrome, ["bm", "st"]),
             (.builtIn, KeywordCommand.builtIn.map(\.keyword)), (.snippets, ["sn", "snc", "snm"]),
@@ -2419,7 +2419,8 @@ enum SettingsRegression {
         ]
         for scheme in [ColorScheme.light, .dark] {
             for (tab, keywords) in pages {
-                let size = NSSize(width: SettingsMetrics.detailMinimumWidth, height: [.builtIn, .shortcuts].contains(tab) ? 1000 : 680)
+                let size = NSSize(width: SettingsMetrics.detailMinimumWidth,
+                                  height: [.builtIn, .shortcuts, .systemActions].contains(tab) ? 1000 : 680)
                 app.settingsRouter.selectedTab = tab
                 let name = tab.rawValue
                 let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
@@ -2443,7 +2444,8 @@ enum SettingsRegression {
                 let actionAliases = fields.filter {
                     tab == .systemActions && $0.stringValue.isEmpty && $0.bounds.width <= SettingsMetrics.keywordInputWidth
                 }
-                let expected = keywords.count + (tab == .shortcuts ? 1 : 0) + actionAliases.count
+                let hasLauncherShortcut = tab == .shortcuts || tab == .general
+                let expected = keywords.count + (hasLauncherShortcut ? 1 : 0) + actionAliases.count
                 precondition(recorders.count == expected,
                              "Expected \(expected) recorders on \(name), found \(recorders.count)")
                 if tab == .shortcuts {
@@ -2572,6 +2574,9 @@ enum SettingsRegression {
                         Color.clear.frame(height: SettingsMetrics.controlHeight)
                             .background(ChatFormControlMarker(id: "row-\(index)"))
                     }
+                } header: {
+                    Text(SettingsTab.general.title)
+                        .background(ChatFormControlMarker(id: "section-title"))
                 }
             }.frame(width: size.width, height: size.height))
             window.contentView = host
@@ -2581,13 +2586,17 @@ enum SettingsRegression {
                 fatalError("Missing first settings row")
             }
             let frame = row.convert(row.bounds, to: host)
+            guard let title = descendants(host).first(where: { $0.identifier?.rawValue == "section-title" }) else {
+                fatalError("Missing settings section title")
+            }
+            precondition(title.convert(title.bounds, to: host).minX == frame.minX, "Section title must align with row content")
             precondition(!window.isVisible && frame.minX == inset && frame.maxX == size.width - inset,
                          "Unexpected content bounds for \(count) rows: \(frame)")
         }
 
         for scheme in [ColorScheme.light, .dark] {
             for width in [SettingsMetrics.detailMinimumWidth, SettingsMetrics.windowInitialSize.width - SettingsMetrics.sidebarWidth] {
-                let size = NSSize(width: width, height: 540)
+                let size = NSSize(width: width, height: 720)
                 let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                                       backing: .buffered, defer: false)
                 window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
@@ -2617,7 +2626,7 @@ enum SettingsRegression {
         app.preferences.hiddenShortcutNames = ["Play Music"]
         let names = ["Make QR Code", "Play Music", "Save to Notes", "Make QR Code"]
         for scheme in [ColorScheme.light, .dark] {
-            let size = NSSize(width: 708, height: 440)
+            let size = NSSize(width: 708, height: 620)
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                                   backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)

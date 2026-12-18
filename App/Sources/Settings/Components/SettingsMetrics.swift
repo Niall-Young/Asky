@@ -24,6 +24,9 @@ enum SettingsMetrics {
     static let rowVerticalPadding: CGFloat = 11
     static let rowMinHeight: CGFloat = 34
     static let rowSpacing: CGFloat = 12
+    static let listIconSize: CGFloat = 16
+    static let listIconSpacing: CGFloat = 8
+    static let listTextInset = listIconSize + listIconSpacing
     static let rowActionSize: CGFloat = 28
     static let rowActionGlyphSize: CGFloat = 15
     static let subtitleSpacing: CGFloat = 3
@@ -99,7 +102,7 @@ struct SettingsCommandRow<Label: View, Controls: View, Checkbox: View>: View {
         let useColumn = shortcutsPage ? hasActions : Checkbox.self != EmptyView.self
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                HStack(spacing: 8) {
+                HStack(spacing: SettingsMetrics.listIconSpacing) {
                     label
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -273,6 +276,14 @@ struct SettingsCardRow<Content: View>: View {
 }
 
 extension View {
+    /// Scale the artwork and its layout slot together so the label starts just after the tile.
+    func settingsListIcon() -> some View {
+        frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+            .scaleEffect(SettingsMetrics.listIconSize / LauncherIconTile.size)
+            .frame(width: SettingsMetrics.listIconSize, height: SettingsMetrics.listIconSize)
+            .accessibilityHidden(true)
+    }
+
     func settingsCardRow(compact: Bool = false) -> some View {
         frame(maxWidth: .infinity, minHeight: SettingsMetrics.rowMinHeight, alignment: .leading)
             .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)

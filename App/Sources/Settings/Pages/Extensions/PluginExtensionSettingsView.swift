@@ -605,7 +605,10 @@ struct PluginConfigurationEditor: View {
             ForEach(Array(fields.enumerated()), id: \.element.id) { index, field in
                 if index > 0 { SettingsCardDivider() }
                 if let group = field.group, index == 0 || fields[index - 1].group != group {
-                    Text(group).font(.headline).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+                    Text(group).font(.headline)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, SettingsMetrics.rowHorizontalPadding)
+                        .padding(.vertical, 8)
                 }
                 fieldRow(field).settingsCardRow()
                     .id("plugin-field/" + plugin.id + "/" + field.key)

@@ -247,6 +247,7 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
             VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
                 if !section.header.isEmpty {
                     section.header
+                        .padding(.leading, SettingsMetrics.rowHorizontalPadding)
                         .font(.system(size: SettingsMetrics.sectionHeaderSize, weight: .medium))
                         .foregroundStyle(ThemeColor.kTextSubtle)
                         .frame(maxWidth: .infinity, alignment: .leading)

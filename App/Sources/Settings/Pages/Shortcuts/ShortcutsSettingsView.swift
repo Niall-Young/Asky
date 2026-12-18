@@ -339,7 +339,7 @@ struct LauncherSearchCommandRow: View {
                         LauncherFunctionIcon(kind: .searchCommand(commandID))
                     }
                 }
-                .accessibilityHidden(true)
+                .settingsListIcon()
                 Text(displayTitle)
                     .lineLimit(1)
                     .help(displayTitle)

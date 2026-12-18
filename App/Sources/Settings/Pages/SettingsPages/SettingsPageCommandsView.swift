@@ -119,7 +119,7 @@ private struct SettingsPageCommandRow: View {
                 Text(registrationError)
                     .font(.system(size: SettingsMetrics.errorTextSize))
                     .foregroundStyle(ThemeColor.kTextNegative)
-                    .padding(.leading, 34)
+                    .padding(.leading, SettingsMetrics.listTextInset)
             }
         }
         .compactCommandRow()

@@ -81,9 +81,7 @@ struct DataAndMCPSettingsView: View {
                     }
                 )) {
                     HStack(spacing: 10) {
-                        Self.sourceIcon(id)
-                            .frame(width: 24, height: 24)
-                            .accessibilityHidden(true)
+                        Self.sourceIcon(id).settingsListIcon()
                         Text(label)
                     }
                 }

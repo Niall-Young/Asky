@@ -111,7 +111,7 @@ struct SystemSettingCommandRow: View {
             let title = L10n.text(pane.titleKey, table: .systemSettings)
             SettingsCommandRow(title: title, editing: aliasFocus.wrappedValue == pane.id) {
                 LauncherSystemArtwork.systemSetting(pane)
-                    .accessibilityHidden(true)
+                    .settingsListIcon()
                 Text(title).lineLimit(1).help(title)
             } controls: {
                 SettingsKeywordField(
@@ -155,7 +155,7 @@ struct SystemSettingCommandRow: View {
                 Text(registrationError)
                     .font(.system(size: SettingsMetrics.errorTextSize))
                     .foregroundStyle(ThemeColor.kTextNegative)
-                    .padding(.leading, 34)
+                    .padding(.leading, SettingsMetrics.listTextInset)
             }
         }
         .compactCommandRow()

@@ -1,8 +1,10 @@
 ---
-description: Use when styling Settings rows and inputs, plugin form switches, labeled buttons, the chat avatar badge, or the user-selected brand color.
+description: Use when styling Settings headers, rows and inputs, plugin form switches, labeled buttons, the chat avatar badge, or the user-selected brand color.
 ---
 
 When a create or edit form exists in the Launcher, open that form from Settings. Keep dialogs in Settings for workflows without a Launcher equivalent.
+
+Use medium weight (500) for Settings module titles. Align section headings with the leading edge of row content using the shared row inset. Apply `.settingsListIcon()` to command artwork in Settings lists.
 
 Use `LauncherSingleColumn` and `LauncherField` for single-column Launcher forms. Keep their leading checkboxes. Use the small native macOS switch through `.settingsSwitch` in Settings and in two-column forms such as the Snippets editor. Reserve the selected brand color for these switches when on, Settings radio buttons, the soft glow at the bottom of the Settings sidebar, and the user's chat bubbles. Keep the glow behind the list so text and icons stay fully visible. Use neutral colors for other actions and selections, keeping destructive actions visually distinct.
 

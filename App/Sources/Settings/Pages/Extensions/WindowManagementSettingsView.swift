@@ -59,7 +59,7 @@ struct WindowManagementSettingsView: View {
                         action: { app.settingsRouter.extensionPath.append(.windowRooms) }
                     ) {
                         LauncherFunctionIcon(kind: .windowRoom())
-                            .accessibilityHidden(true)
+                            .settingsListIcon()
                     }
                     .accessibilityIdentifier("window-management-rooms-entry")
                 }
@@ -289,7 +289,7 @@ struct WindowCommandSettingsRow: View {
             let title = L10n.text(command.titleKey, table: .windowManagement)
             SettingsCommandRow(title: title, editing: aliasFocus.wrappedValue == command.id) {
                 LauncherFunctionIcon(kind: .windowTiling(command))
-                    .accessibilityHidden(true)
+                    .settingsListIcon()
                 Text(title).lineLimit(1).help(title)
             } controls: {
                 SettingsKeywordField(
@@ -329,7 +329,7 @@ struct WindowCommandSettingsRow: View {
                 Text(registrationError)
                     .font(.system(size: SettingsMetrics.errorTextSize))
                     .foregroundStyle(ThemeColor.kTextNegative)
-                    .padding(.leading, 34)
+                    .padding(.leading, SettingsMetrics.listTextInset)
             }
         }
         .compactCommandRow()

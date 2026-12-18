@@ -62,7 +62,7 @@ struct SystemActionsSettingsView: View {
                     Toggle(isOn: $app.preferences.systemActionsNowPlayingEnabled) {
                         HStack(spacing: SettingsMetrics.rowSpacing) {
                             LauncherFunctionIcon(kind: .nowPlaying)
-                                .accessibilityHidden(true)
+                                .settingsListIcon()
                             SettingsRowLabel(
                                 title: L10n.text("正在播放小组件", table: .systemActions),
                                 subtitle: L10n.text("在系统动作面板与媒体搜索顶部显示当前播放曲目及控制按钮", table: .systemActions),
@@ -179,9 +179,9 @@ struct SystemActionSettingsRow: View {
         let detail = L10n.text(action.detailKey, table: .systemActions)
         let shortcut = CommandShortcut(app: app, panel: .systemAction(action.id))
         SettingsCommandRow(title: title, actions: rowActions, editing: aliasFocus.wrappedValue == action.id, error: shortcut.error) {
-            HStack(spacing: 8) {
+            HStack(spacing: SettingsMetrics.listIconSpacing) {
                 LauncherFunctionIcon(kind: .systemAction(action))
-                    .accessibilityHidden(true)
+                    .settingsListIcon()
                 Text(title).lineLimit(1)
             }
             .contentShape(Rectangle())

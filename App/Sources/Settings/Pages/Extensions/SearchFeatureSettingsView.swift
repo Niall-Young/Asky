@@ -127,12 +127,11 @@ private struct BrowserSearchRow: View {
                         expandedBrowser = expanded ? nil : browser
                     }
                 } label: {
-                    HStack(spacing: 8) {
+                    HStack(spacing: SettingsMetrics.listIconSpacing) {
                         Image("Browser-" + browser.rawValue)
                             .renderingMode(.original)
                             .resizable()
-                            .frame(width: 24, height: 24)
-                            .accessibilityHidden(true)
+                            .settingsListIcon()
                         Text(browser == .chrome ? "Chrome" : browser.name)
                         if selected && app.chromeEnabled {
                             Image(mingCute: "chevron.right", size: 13)
@@ -172,7 +171,7 @@ private struct BrowserSearchRow: View {
                     .accessibilityIdentifier("browser-bookmarks-" + browser.rawValue)
                     tabAccess
                 }
-                .padding(.leading, 32)
+                .padding(.leading, SettingsMetrics.listTextInset)
                 .transition(.opacity)
             }
         }

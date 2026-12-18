@@ -233,13 +233,13 @@ struct SettingsModuleHeader: View {
     let subtitle: String
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 12) {
             SettingsSidebarIcon(tab: tab, size: Self.iconSize)
                 // The full-size exports include the white canvas outside the tile.
                 .clipShape(RoundedRectangle(cornerRadius: Self.iconSize / 4, style: .circular))
-            VStack(spacing: 5) {
+            VStack(spacing: 6) {
                 Text(title)
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.system(size: 20, weight: .medium))
                     .foregroundStyle(ThemeColor.kText)
                     .accessibilityAddTraits(.isHeader)
                 Text(subtitle)
@@ -250,7 +250,7 @@ struct SettingsModuleHeader: View {
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity)
-        .padding(.bottom, 28)
+        .padding(.bottom, 20)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-module-\(tab.rawValue)")
     }
