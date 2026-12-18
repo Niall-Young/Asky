@@ -133,10 +133,9 @@
 "模型能力" = "Capacités du modèle";
 "尚未配置模型" = "Aucun modèle configuré";
 "有未保存的更改" = "Modifications non enregistrées";
-"拉取模型" = "Récupérer les modèles";
 "拉取模型失败" = "Impossible de récupérer les modèles";
 "供应商未返回可用模型" = "Le fournisseur n’a renvoyé aucun modèle disponible";
-"选择模型（已选 %d 个）" = "Choisir les modèles (%d sélectionnés)";
+"选择模型" = "Choisir des modèles";
 "模型名" = "Nom du modèle";
 "智能配置" = "Configuration IA";
 "正在启动…" = "Démarrage";

@@ -77,6 +77,7 @@ enum SettingsRegression {
                 try assertModelProfileCatalog()
                 if CommandLine.arguments.contains("--model-check-only") {
                     try await assertModelProfileRows()
+                    try await assertModelPicker()
                     print("Model capability, profile catalog and offscreen row checks passed")
                     exit(0)
                 }
@@ -3070,6 +3071,64 @@ enum SettingsRegression {
         }
         precondition(destructive == (title == L10n.text("删除")))
         menu.onInvoke(entry.id)
+    }
+
+    private static func assertModelPicker() async throws {
+        var selected = ["saved"]
+        var calls = 0
+        let picker = ModelPicker(title: L10n.text("模型名"),
+                                 names: Binding(get: { selected }, set: { selected = $0 }), preset: nil) {
+            calls += 1
+            return ["recent-a", "recent-b", "other"]
+        }
+        let host = NSHostingView(rootView: picker.frame(width: 540, height: 560))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        func settle() async throws {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(400))
+            host.layoutSubtreeIfNeeded()
+            precondition(!window.isVisible && !NSApp.isActive)
+        }
+        try await settle()
+        guard let anchor = descendants(host).compactMap({ $0 as? SettingsChoiceAnchorView }).first else {
+            fatalError("Missing model select")
+        }
+        precondition(calls == 0 && anchor.bounds.width == 260)
+        anchor.openMenu()
+        try await settle()
+        guard let overlay = descendants(host).compactMap({ $0 as? NSHostingView<ModelPickerOverlay> }).first else {
+            fatalError("Missing model menu")
+        }
+        let menu = overlay.rootView.menu
+        precondition(calls == 1 && menu.results == ["saved", "recent-a", "recent-b", "other"])
+        precondition(descendants(overlay).contains { $0 is NSTextField })
+        menu.query = "RECENT"
+        precondition(menu.highlighted == "recent-a")
+        menu.move(1)
+        precondition(menu.highlighted == "recent-b")
+        menu.choose("recent-b")
+        menu.choose("recent-a")
+        precondition(selected == ["saved", "recent-b", "recent-a"] && menu.expanded && calls == 1)
+        menu.query = " team/manual "
+        menu.choose("team/manual")
+        precondition(menu.query.isEmpty && selected.last == "team/manual")
+        menu.choose("saved")
+        anchor.closeMenu()
+        try await settle()
+        precondition(!anchor.isMenuOpen && selected == ["recent-b", "recent-a", "team/manual"])
+        anchor.openMenu()
+        try await settle()
+        precondition(calls == 2)
+        anchor.closeMenu()
+        try await settle()
+        let fallback = ModelPickerMenu(selected: [], preset: ModelProviderPreset.find("openai"), apply: { _ in })
+        await fallback.refresh { throw ModelDiscovery.Failure.http(404) }
+        precondition(fallback.failure != nil && !fallback.results.isEmpty)
+        fallback.query = "not-a-preset"
+        precondition(fallback.results.isEmpty)
     }
 
     private static func assertModelProfileRows() async throws {

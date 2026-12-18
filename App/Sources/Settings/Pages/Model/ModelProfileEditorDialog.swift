@@ -16,10 +16,6 @@ struct ModelProfileEditorDialog: View {
     @State private var message: String?
     @State private var saving = false
     @State private var loaded = false
-    @State private var fetching = false
-    @State private var selection: ModelSelection?
-    @Environment(\.colorScheme) private var scheme
-    @FocusState private var modelFocused: Bool
 
     private var savedProfile: ModelProfile? {
         guard let initialProfileID else { return nil }
@@ -29,27 +25,11 @@ struct ModelProfileEditorDialog: View {
     private var isNew: Bool { savedProfile == nil }
 
     var body: some View {
-        Group {
-            if let selection {
-                ModelSelectionDialog(selection: selection, apply: { names in
-                    draft.setModels(names)
-                    self.selection = nil
-                }, close: { self.selection = nil })
-            } else {
-                editor
-            }
-        }
-        .task(id: fetching) {
-            if fetching { await fetchModels() }
-        }
-    }
-
-    private var editor: some View {
         SettingsDialogScaffold(
             title: NSLocalizedString(isNew ? "添加 API 供应商" : "编辑 API 供应商", comment: ""),
             width: SettingsMetrics.dialogWidthStandard,
             primaryTitle: NSLocalizedString(saving ? "保存中…" : "保存", comment: ""),
-            primaryDisabled: saving || fetching,
+            primaryDisabled: saving || draft.model.isEmpty,
             primaryAction: { Task { await save() } },
             cancelTitle: NSLocalizedString("取消", comment: ""),
             close: { if !saving { close() } }
@@ -69,16 +49,7 @@ struct ModelProfileEditorDialog: View {
                     }
                     SettingsCardDivider()
                     if let preset = ModelProviderPreset.find(draft.provider) {
-                        SettingsCardRow {
-                            LabeledContent(NSLocalizedString("模型", comment: "")) {
-                                HStack(spacing: 4) {
-                                    let names = draft.selectedModels ?? preset.models
-                                    SettingsChoice(selection: $draft.model, options: names.map { ($0, $0) },
-                                                   searchable: names.count > 8)
-                                    modelActions
-                                }
-                            }
-                        }
+                        modelRow(preset: preset)
                         SettingsCardDivider()
                         SettingsCardRow {
                             LabeledContent(NSLocalizedString("API 地址", comment: "")) {
@@ -95,22 +66,7 @@ struct ModelProfileEditorDialog: View {
                             ), prompt: Text("https://api.example.com/v1"))
                         }
                         SettingsCardDivider()
-                        SettingsCardRow {
-                            LabeledContent(L10n.text("模型名")) {
-                                HStack(spacing: 4) {
-                                    TextField(L10n.text("模型名"), text: Binding(
-                                        get: { draft.model }, set: { draft.editModel($0) }
-                                    ))
-                                    .labelsHidden()
-                                    .textFieldStyle(.plain)
-                                    .focused($modelFocused)
-                                    .padding(.leading, 9)
-                                    modelActions
-                                }
-                                .settingsInputSurface(scheme: scheme, focused: modelFocused, horizontalPadding: 3)
-                                .frame(width: 260)
-                            }
-                        }
+                        modelRow(preset: nil)
                     }
                     if let resolvedEffort = effectiveReasoningEffort {
                         SettingsCardDivider()
@@ -135,7 +91,7 @@ struct ModelProfileEditorDialog: View {
                         )
                     }
                 }
-                .disabled(saving || fetching)
+                .disabled(saving)
 
                 if let message {
                     Text(message)
@@ -153,46 +109,30 @@ struct ModelProfileEditorDialog: View {
         }
     }
 
-    @ViewBuilder
-    private var modelActions: some View {
-        if let models = draft.modelsToSave, models.count > 1 {
-            Button {
-                selection = ModelSelection(available: [], selected: models)
-            } label: {
-                Text("+\(models.count - 1)").font(.callout).padding(4)
+    private func modelRow(preset: ModelProviderPreset?) -> some View {
+        let title = preset == nil ? L10n.text("模型名") : L10n.text("模型")
+        return SettingsCardRow {
+            LabeledContent(title) {
+                ModelPicker(
+                    title: title,
+                    names: Binding(get: { draft.modelTags }, set: { draft.setModels($0) }),
+                    preset: preset,
+                    load: fetchModels
+                )
+                .id(draft.baseURL)
             }
-            .buttonStyle(SettingsChoiceTriggerButtonStyle())
-            .help(L10n.format("选择模型（已选 %d 个）", models.count))
         }
-        SettingsIconButton(systemImage: "arrow.clockwise", isLoading: fetching) {
-            message = nil
-            fetching = true
-        }
-        .help(L10n.text("拉取模型"))
-        .accessibilityLabel(L10n.text("拉取模型"))
     }
 
-    private func fetchModels() async {
-        defer { fetching = false }
-        do {
-            var token = key.trimmingCharacters(in: .whitespacesAndNewlines)
-            if token.isEmpty, let saved = savedProfile,
-               draft.canReuseCredential(savedBaseURL: saved.configuration.baseURL.absoluteString) {
-                token = try await app.readModelCredential(account: saved.configuration.credentialRef) ?? ""
-            }
-            try Task.checkCancellation()
-            let models = try await ModelDiscovery.fetch(address: draft.baseURL, apiKey: token)
-            try Task.checkCancellation()
-            let preserve = savedProfile.map {
-                draft.canReuseCredential(savedBaseURL: $0.configuration.baseURL.absoluteString)
-            } ?? false
-            let selected = draft.modelsToSave ?? (preserve || models.contains(draft.model) ? [draft.model] : [])
-            selection = ModelSelection(available: models, selected: selected)
-        } catch {
-            if !Task.isCancelled {
-                message = (error as? ModelDiscovery.Failure)?.errorDescription ?? L10n.text("拉取模型失败")
-            }
+    private func fetchModels() async throws -> [String] {
+        let address = draft.baseURL
+        var token = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        if token.isEmpty, let saved = savedProfile,
+           draft.canReuseCredential(savedBaseURL: saved.configuration.baseURL.absoluteString) {
+            token = try await app.readModelCredential(account: saved.configuration.credentialRef) ?? ""
         }
+        try Task.checkCancellation()
+        return try await ModelDiscovery.fetch(address: address, apiKey: token)
     }
 
     private var reasoningControl: ModelHTTPConnection.ReasoningControl {
@@ -263,7 +203,7 @@ struct ModelProfileEditorDialog: View {
                     capabilities: sameModel ? previous?.capabilities ?? .init() : .init(),
                     reasoningEffort: effectiveReasoningEffort
                 ),
-                selectedModels: draft.modelsToSave
+                selectedModels: draft.selectedModels
             )
             app.upsertModelProfile(profile, activateIfNone: true)
             if app.modelProfileCatalog.activeID == targetID {

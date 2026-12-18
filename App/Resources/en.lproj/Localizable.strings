@@ -133,10 +133,9 @@
 "模型能力" = "Model Capabilities";
 "尚未配置模型" = "No model configured";
 "有未保存的更改" = "Unsaved changes";
-"拉取模型" = "Fetch Models";
 "拉取模型失败" = "Couldn’t fetch models";
 "供应商未返回可用模型" = "The provider returned no available models";
-"选择模型（已选 %d 个）" = "Choose Models (%d selected)";
+"选择模型" = "Select models";
 "模型名" = "Model name";
 "智能配置" = "AI Settings";
 "正在启动…" = "Starting";
