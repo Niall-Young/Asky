@@ -75,6 +75,7 @@ public struct PluginPage: Decodable, Sendable {
     public struct Item: Decodable, Sendable, Identifiable {
         public let id, title: String
         public let subtitle, detail, section: String?
+        public let icon: PluginIcon?
         public let metadata: [Metadata]?
         public let actions: [Action]?
     }

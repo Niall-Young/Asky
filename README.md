@@ -92,6 +92,7 @@ Chrome 搜索和 AI、MCP 的 Chrome 工具还需要开启「设置 › 数据�
 使用 [API v4](docs/plugin-ui.md) 编写本地工具时，Asky 统一渲染原生界面、设置和快捷键。简单工具只需提供 JSON，交互式工具可以用 TypeScript 和 TSX 组合组件。开发工具需要 Node.js，用户运行插件时无需安装。原生可执行插件继续使用 [API v2](docs/plugins.md)。
 
 - [常用符号](examples/plugins/symbols/symbols.json) 用静态列表实现搜索和复制。
+- [插件图标](docs/plugins.md#插件图标)支持一个 PNG 标志。命令和列表、网格条目可选用[内置 MingCute 图标](docs/plugin-icons.md)，命令还可指定底色。
 - [创建表单](docs/plugin-ui.md#受控表单和事件) 默认按设置页的卡片行排版。用 `Columns` 切换到文本片段式双栏。两种布局都能使用 AI 表单的日历、时间滚轮、时长和起止范围选择器。
 - [海盐工作室](examples/plugins/studio/src/index.tsx) 用虚构的拍摄项目展示列表、网格、详情、两种表单布局和全部 17 种输入字段。启用后输入 `studio` 和空格打开目录。
 - [本地收藏](examples/plugins/bookmarks/src/index.tsx) 演示双栏表单和实时预览。保存后可从启动器首页搜索单条收藏、设置快捷键或复制命令链接。
@@ -324,6 +325,7 @@ Both are only available to Asky's own AI, never to the launcher or external MCP 
 With [API v4](docs/plugin-ui.md), Asky renders native views, settings and shortcuts for local tools. Supply JSON for simple tools or compose components in TypeScript and TSX for interactive tools. Only the developer tools require Node.js. Native executable plugins continue to use [API v2](docs/plugins.md).
 
 - [Symbols](examples/plugins/symbols/symbols.json) uses a static list for search and copy.
+- [Plugin icons](docs/plugins.md#插件图标) support one PNG logo per plugin. Choose [bundled MingCute icons](docs/plugin-icons.md) for commands and list or grid items, and a background color for each command.
 - [Forms](docs/plugin-ui.md#受控表单和事件) use the same grouped rows as Settings by default. Use `Columns` for the two-column Snippets layout. Both layouts support the calendar, time wheels, duration and range pickers used in AI forms.
 - [Sea Salt Studio](examples/plugins/studio/src/index.tsx) uses fictional photo shoots to showcase lists, grids, detail views, both form layouts and all 17 input types. After enabling it, type `studio` followed by a space to open the directory.
 - [Local Bookmarks](examples/plugins/bookmarks/src/index.tsx) demonstrates a two-column form and live preview. Search saved entries in the launcher, assign shortcuts or copy individual command links.

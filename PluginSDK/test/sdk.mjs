@@ -172,3 +172,51 @@ test("studio opens every component, updates the invitation and excludes password
     "divider", "description", "text", "editor", "toggle", "number", "select", "password", "choices",
     "date", "time", "datetime", "duration", "date_range", "time_range", "datetime_range", "tags", "file", "folder"]));
 });
+
+test("plugin logos, command palette and item icons are checked before packaging", async t => {
+  const { PNG } = await import("pngjs");
+  const root = fixture(t, "bookmarks");
+  cpSync(new URL("../../examples/plugins/bookmarks/", import.meta.url), root,
+    { recursive:true, filter: p => !p.endsWith("/build") });
+  const manifest = join(root, "asky-plugin.json");
+  const m = JSON.parse(read(manifest));
+  run("pack", root);
+  assert.deepEqual(readFileSync(join(root, "build/package", m.icon)), readFileSync(join(root, m.icon)));
+  assert.equal(load(root, {items:[{id:"a", name:"A", url:"https://example.org", category:"Tools"}]})().items[0].icon, "link");
+  const entry = join(root, "src/index.tsx");
+  writeFileSync(entry, read(entry).replace('icon="link"', 'icon="custom-reset"'));
+  assert.throws(() => run("check", root), /custom-reset/);
+
+  m.entry = "page.json";
+  delete m.commands[0].indexKey;
+  const page = icon => writeFileSync(join(root, m.entry), JSON.stringify({type:"grid", items:[{id:"a", title:"A", icon}]}));
+  const save = () => writeFileSync(manifest, JSON.stringify(m));
+  save();
+  page("layout_4_line");
+  assert.throws(() => run("pack", root), /icon name/);
+  page("folder");
+  for (const icon of ["assets/logo.png", "magnifyingglass", "constructor", "custom-reset"]) {
+    m.commands[0].icon = icon;
+    save();
+    assert.throws(() => run("check", root), /icon name/);
+  }
+  m.commands[0].icon = "bookmark";
+  m.commands[0].iconColor = "#123456";
+  save();
+  assert.throws(() => run("check", root), /iconColor/);
+  delete m.commands[0].iconColor;
+  m.icon = "../logo.png";
+  save();
+  assert.throws(() => run("check", root), /logo path/);
+  m.icon = "assets/logo.png";
+  save();
+  const png = (width, height = width) => PNG.sync.write(new PNG({width, height, fill:true}));
+  for (const data of [png(39), png(513), png(40, 41), Buffer.alloc(2097153), png(40).subarray(0, 32)]) {
+    writeFileSync(join(root, m.icon), data);
+    assert.throws(() => run("pack", root));
+  }
+  for (const side of [40, 512]) {
+    writeFileSync(join(root, m.icon), png(side));
+    run("check", root);
+  }
+});

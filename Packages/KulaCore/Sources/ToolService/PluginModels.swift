@@ -37,11 +37,25 @@ public struct PluginTool: Codable, Sendable, Hashable {
     public var confirmation: ConfirmationRule
     public var timeoutSeconds: Int?
 }
+// Future icon names and colors are presentation hints. Ignore each independently
+// when decoding both installed records and incoming manifests/pages.
+extension KeyedDecodingContainer {
+    func decodeIfPresent(_ type: PluginIcon.Type, forKey key: Key) throws -> PluginIcon? {
+        try? decode(type, forKey: key)
+    }
+
+    func decodeIfPresent(_ type: PluginIconColor.Type, forKey key: Key) throws -> PluginIconColor? {
+        try? decode(type, forKey: key)
+    }
+}
+
 public struct PluginCommand: Codable, Sendable, Hashable {
     public enum Mode: String, Codable, Sendable { case action, search, view, noView = "no-view", menuBar = "menu-bar" }
     public var name: String
     public var title: String
     public var subtitle: String?
+    public var icon: PluginIcon?
+    public var iconColor: PluginIconColor?
     public var keyword: String?
     public var tool: String
     public var mode: Mode

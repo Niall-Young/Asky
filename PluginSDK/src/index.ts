@@ -1,3 +1,7 @@
+import type { PluginIcon, PluginIconColor } from "./plugin-icons";
+export type { PluginIcon, PluginIconColor } from "./plugin-icons";
+export type CommandIcon = { icon?: PluginIcon; iconColor?: PluginIconColor };
+
 export type Values = Record<string, string>;
 export type Context = {
   command: string; background: boolean; recordID?: string; query: string; settings: Record<string, string | boolean>;
@@ -9,7 +13,7 @@ type ActionProps = {
   onAction?: (values: Values) => void;
 };
 export type Metadata = { label: string; value: string; keycap?: boolean };
-type ItemProps = { metadata?: Metadata[]; id: string; title: string; subtitle?: string; section?: string; detail?: string };
+type ItemProps = { icon?: PluginIcon; metadata?: Metadata[]; id: string; title: string; subtitle?: string; section?: string; detail?: string };
 type FieldProps = {
   id: string; label: string; type: "text" | "editor" | "toggle" | "number" | "select" | "password" | "choices" | "date" | "time" | "datetime" | "duration" | "date_range" | "time_range" | "datetime_range" | "tags" | "file" | "folder";
   components?: ("hour" | "minute" | "second")[];
