@@ -2994,9 +2994,17 @@ enum SettingsRegression {
             baseURL: URL(string: "https://api.deepseek.com")!, modelName: "deepseek-flash", credentialRef: "test"))
         let local = ModelProfile.local(.codex, model: LocalAIModel("local-model"))
         let edit = L10n.text("编辑"), check = L10n.text("检查模型能力"), delete = L10n.text("删除")
-        let summary = ModelSettingsView.capabilitySummary(.init(text: .available, image: .unavailable, tools: .available))
-        precondition(summary.contains(L10n.text("文本") + " ✓") && summary.contains(L10n.text("工具调用") + " ✓"))
-        precondition(summary.contains(L10n.text("图像输入") + " " + L10n.text("不可用")))
+        let name = "glm-5.3-flash"
+        let success = ModelSettingsView.capabilityToast(for: name, capabilities: .init(
+            text: .available, image: .available, tools: .available))
+        precondition(success.kind == .success && success.message.contains(name))
+        precondition(!success.message.contains("✓") && !success.message.contains("\n"))
+        let partial = ModelSettingsView.capabilityToast(for: name, capabilities: .init(
+            text: .available, image: .unavailable, tools: .available))
+        precondition(partial.kind == .warning && partial.message.contains(L10n.text("图像输入")))
+        precondition(!partial.message.contains(L10n.text("工具调用")))
+        let unknown = ModelSettingsView.capabilityToast(for: name, capabilities: .init())
+        precondition(unknown.kind == .warning && unknown.message.contains(L10n.text("未检查")))
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
 
         for profile in [api, local] {

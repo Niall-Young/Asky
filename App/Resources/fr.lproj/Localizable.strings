@@ -296,6 +296,8 @@
 "联系与反馈" = "Contact et retours";
 "邮箱" = "E-mail";
 "无法打开链接，请检查默认浏览器或邮件应用。" = "Impossible d’ouvrir le lien. Vérifiez votre navigateur ou votre app de messagerie par défaut.";
+"%@ 的三项能力均可用" = "%@ prend en charge les trois fonctionnalités";
+"%@ 不支持%@" = "%@ ne prend pas en charge %@";
 "检查模型能力" = "Vérifier les capacités du modèle";
 "工具调用" = "Appel d’outil";
 

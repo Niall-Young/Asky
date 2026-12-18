@@ -158,7 +158,7 @@ struct ModelSettingsView: View {
         }
         func showError(_ message: String) {
             if manual {
-                app.settingsToast.showError(name + "\n" + message)
+                app.settingsToast.showError(name + " · " + message)
             } else if catalog.activeID == profile.id {
                 app.settingsToast.showError(message)
             }
@@ -195,26 +195,33 @@ struct ModelSettingsView: View {
             if !failures.isEmpty {
                 showError(Self.summarizeCapabilityFailures(failures))
             } else if manual {
-                app.settingsToast.showSuccess(name + "\n" + Self.capabilitySummary(updated.configuration.capabilities))
+                let result = Self.capabilityToast(for: name, capabilities: updated.configuration.capabilities)
+                app.settingsToast.show(result.message, kind: result.kind)
             }
         } catch {
             if currentProfile() != nil { showError(error.localizedDescription) }
         }
     }
 
-    static func capabilitySummary(_ capabilities: ModelCapabilities) -> String {
-        func status(_ title: String, _ value: CapabilityStatus) -> String {
-            switch value {
-            case .available: title + " ✓"
-            case .unavailable: title + " " + L10n.text("不可用")
-            case .unknown: title + " " + L10n.text("未检查")
-            }
+    static func capabilityToast(for name: String, capabilities: ModelCapabilities) -> StatusToast {
+        let checks = [
+            (L10n.text("文本"), capabilities.text),
+            (L10n.text("工具调用"), capabilities.tools),
+            (L10n.text("图像输入"), capabilities.image),
+        ]
+        let unsupported = checks.compactMap { $0.1 == .unavailable ? $0.0 : nil }
+        let unchecked = checks.compactMap { $0.1 == .unknown ? $0.0 : nil }
+        if unsupported.isEmpty && unchecked.isEmpty {
+            return StatusToast(message: L10n.format("%@ 的三项能力均可用", name), kind: .success)
         }
-        return [
-            status(L10n.text("文本"), capabilities.text),
-            status(L10n.text("工具调用"), capabilities.tools),
-            status(L10n.text("图像输入"), capabilities.image),
-        ].joined(separator: " · ")
+        var message = name
+        if !unsupported.isEmpty {
+            message = L10n.format("%@ 不支持%@", name, ListFormatter.localizedString(byJoining: unsupported))
+        }
+        if !unchecked.isEmpty {
+            message += " · " + L10n.text("未检查") + " " + ListFormatter.localizedString(byJoining: unchecked)
+        }
+        return StatusToast(message: message, kind: .warning)
     }
 
     private static func summarizeCapabilityFailures(_ failures: [String]) -> String {
