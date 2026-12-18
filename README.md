@@ -69,11 +69,11 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索与
 
 在「设置 › 数据来源」开启「Chrome 标签与书签」，然后在「设置 › 功能 › 浏览器搜索」选择浏览器。默认只选中 Chrome。
 
-点已启用浏览器的图标或名称展开设置。点「允许读取书签…」选择书签文件夹。
+点已启用浏览器的图标或名称展开设置。点「允许读取书签」选择书签文件夹。
 
 Chrome 和 ego(lite) 的标签页搜索使用 macOS 自动化。Safari 扩展随 Asky 安装。点「标签页搜索」，在 Safari 的「设置 › 扩展」中勾选「Asky Browser Search」。
 
-Dia 点「显示扩展文件夹…」，在扩展管理页开启开发者模式，加载访达中显示的 `DiaExtension` 文件夹。详见[浏览器搜索设置](docs/plugins.md#浏览器搜索)。
+Dia 点「显示扩展文件夹」，在扩展管理页开启开发者模式，加载访达中显示的 `DiaExtension` 文件夹。详见[浏览器搜索设置](docs/plugins.md#浏览器搜索)。
 
 AI 和 MCP 的浏览器工具仍只访问 Chrome。停用浏览器搜索或关闭数据来源后，普通链接和 Quicklinks 仍可打开。
 
@@ -128,7 +128,7 @@ brew install --cask niall-young/asky/asky
 
 「模型能力」在当前模型名下方显示文本、工具调用和图像输入的状态。将指针悬停在任一项上可查看状态说明。
 
-点「重新检查」，按钮会显示进度环和「检查中…」。检查结束后，按钮立即恢复为「重新检查」，Asky 会用浮动提示显示结果。刷新本机 AI 时，刷新图标会旋转，完成后会提示结果。
+点「重新检查」，按钮会显示进度环和「检查中」。检查结束后，按钮立即恢复为「重新检查」，Asky 会用浮动提示显示结果。刷新本机 AI 时，刷新图标会旋转，完成后会提示结果。
 
 在聊天输入框点供应商或 Agent 图标，用滑杆调节思考强度。点滑杆上方的模型名，同一弹窗会切换到可搜索的模型列表。按 Esc 可返回滑杆。模型不支持调节强度时，点图标直接打开切换菜单。
 
@@ -322,11 +322,11 @@ All five features are on for new installations. Upgrades preserve the previous s
 
 Enable **Settings › Data Sources › Chrome tabs and bookmarks**, then choose browsers in **Settings › Features › Browser Search**. Only Chrome is selected by default.
 
-Click an enabled browser’s icon or name to expand its settings. Select **Allow Bookmarks…** to choose its bookmark folder.
+Click an enabled browser’s icon or name to expand its settings. Select **Allow Bookmarks** to choose its bookmark folder.
 
 Chrome and ego(lite) use macOS Automation for tabs. The Safari extension comes with Asky. Select **Tab Search**, then enable **Asky Browser Search** in **Safari › Settings › Extensions**.
 
-For Dia, select **Show Folder in Finder…**, enable developer mode in Dia’s extensions page and load the revealed **DiaExtension** folder as an unpacked extension. See [Browser Search settings](docs/plugins.md#浏览器搜索).
+For Dia, select **Show Folder in Finder**, enable developer mode in Dia’s extensions page and load the revealed **DiaExtension** folder as an unpacked extension. See [Browser Search settings](docs/plugins.md#浏览器搜索).
 
 AI and MCP browser tools still access Chrome only. Regular links and Quicklinks still work when Browser Search or its data source is off.
 
@@ -381,7 +381,7 @@ Once launched, Asky lives in the menu bar:
 
 Under **Model Capabilities**, icons below the active model’s name show its support for text, tool calls, and image input. Hover over a capability to read its status.
 
-Click **Check Again** to test the active model. The button shows a spinner and **Checking…** during the check. When it finishes, the button immediately returns to **Check Again** and Asky shows the result in a toast. When you refresh a Local AI provider, the refresh icon spins and Asky shows the result.
+Click **Check Again** to test the active model. The button shows a spinner and **Checking** during the check. When it finishes, the button immediately returns to **Check Again** and Asky shows the result in a toast. When you refresh a Local AI provider, the refresh icon spins and Asky shows the result.
 
 In the chat composer, click the provider or agent icon to adjust reasoning effort with the slider. Click the model name above the slider to search saved profiles in the same popover. Press Esc to return to the slider. If the model has no adjustable effort, the icon opens the profile menu directly.
 

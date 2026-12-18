@@ -126,18 +126,18 @@
 "打开日程" = "Open Event";
 "查看路线" = "View Route";
 "标签已变化或已关闭，请重新搜索。" = "The tab changed or closed. Search again.";
-"检查中…" = "Checking…";
+"检查中…" = "Checking";
 "检查完成" = "Check complete";
 "重新检查" = "Check Again";
-"保存中…" = "Saving…";
+"保存中…" = "Saving";
 "模型能力" = "Model Capabilities";
 "尚未配置模型" = "No model configured";
 "有未保存的更改" = "Unsaved changes";
 "模型名" = "Model name";
 "智能配置" = "AI Settings";
-"正在启动…" = "Starting…";
-"正在检查…" = "Checking…";
-"正在请求…" = "Requesting…";
+"正在启动…" = "Starting";
+"正在检查…" = "Checking";
+"正在请求…" = "Requesting";
 "没有匹配的内容" = "No matching content";
 "浅色" = "Light";
 "消息输入" = "Message input";
@@ -154,7 +154,7 @@
 "稍后" = "Later";
 "等待你的回答" = "Waiting for your answer";
 "等待确认" = "Waiting for confirmation";
-"管理权限…" = "Manage Permissions…";
+"管理权限…" = "Manage Permissions";
 "类型" = "Type";
 "粘贴" = "Paste";
 "系统权限" = "System Permissions";
@@ -168,7 +168,7 @@
 "计算与换算" = "Calculations and Conversions";
 "记录剪贴板历史" = "Record clipboard history";
 "记忆" = "Memory";
-"设置…" = "Settings…";
+"设置…" = "Settings";
 "请填写有效的 https 地址与模型名。" = "Enter a valid HTTPS URL and model name.";
 "请求授权" = "Request Access";
 "请等待当前 AI 任务结束后保存模型设置。" = "Wait for the current AI task to finish before saving model settings.";
@@ -192,7 +192,7 @@
 "完整输出已保存：%@" = "Full output saved: %@";
 "删除附件：%@" = "Remove attachment: %@";
 "本地连接启动失败：%@" = "Local connection failed to start: %@";
-"调用 %@…" = "Calling %@…";
+"调用 %@…" = "Calling %@";
 "添加附件失败：%@" = "Failed to add attachment: %@";
 "请分析这些附件" = "Please analyze these attachments";
 "对话" = "Conversation";
@@ -240,10 +240,10 @@
 "发现新版本 %@" = "Version %@ is available";
 "查看发布说明" = "View Release Notes";
 "检查更新" = "Check for Updates";
-"正在准备…" = "Preparing…";
-"正在下载…" = "Downloading…";
-"正在校验…" = "Verifying…";
-"正在安装…" = "Installing…";
+"正在准备…" = "Preparing";
+"正在下载…" = "Downloading";
+"正在校验…" = "Verifying";
+"正在安装…" = "Installing";
 "自动更新" = "Automatic Updates";
 "下载更新" = "Download Update";
 "取消下载" = "Cancel Download";
@@ -268,7 +268,7 @@
 "请在 Finder 中将 Asky.app 拖入“应用程序”，然后从那里重新打开。" = "Drag Asky.app into Applications in Finder, then open it from there.";
 "打开应用程序文件夹" = "Open Applications Folder";
 
-"正在准备授权…" = "Preparing access…";
+"正在准备授权…" = "Preparing access";
 "拖入列表并开启，然后重启 Asky。" = "Drag into the list, turn on Asky, then restart it.";
 "开启 Asky 后，重新启动应用。" = "Turn on Asky, then restart the app.";
 "仍未生效，请再拖一次。" = "Not active yet. Drag the card again.";
@@ -330,7 +330,7 @@
 /* Notes folder connection */
 "连接备忘录" = "Connect Notes";
 "刷新文件夹" = "Refresh Folders";
-"打开自动化权限设置…" = "Open Automation Settings…";
+"打开自动化权限设置…" = "Open Automation Settings";
 
 "联网搜索" = "Web Search";
 
@@ -414,7 +414,7 @@
 "主动提醒" = "Proactive Reminders";
 "AI 审批模式" = "AI Approval Mode";
 "无法更改登录时启动" = "Couldn't Change Launch at Login";
-"更换…" = "Change…";
+"更换…" = "Change";
 
 "现在" = "Now";
 "稍后提醒" = "Remind later";
@@ -490,11 +490,11 @@
 "添加地点" = "Add location";
 "添加备注" = "Add notes";
 "备注" = "Notes";
-"创建中…" = "Creating…";
+"创建中…" = "Creating";
 "目标日历" = "Destination calendar";
 "回到底部" = "Scroll to bottom";
 "（未安装）" = " (not installed)";
-"正在获取汇率…" = "Fetching exchange rates…";
+"正在获取汇率…" = "Fetching exchange rates";
 "已拷贝路径" = "Path copied";
 "没有可写的日历，请先在系统日历中配置。" = "No writable calendar is available. Set one up in Calendar first.";
 "安排已变化或授权已关闭，请重新检查。" = "The schedule has changed or access was disabled. Check again.";
@@ -596,7 +596,7 @@
 
 "搜索快捷指令" = "Search Shortcuts";
 
-"正在压缩上下文…" = "Compacting context…";
+"正在压缩上下文…" = "Compacting context";
 
 "X 搜索" = "X Search";
 
@@ -716,7 +716,7 @@
 
 "对话仍有任务正在执行，请稍后重试。" = "This conversation still has a running task. Try again shortly.";
 
-"思考中…" = "Thinking…";
+"思考中…" = "Thinking";
 
 "自己填写" = "Write my own";
 "输入你的回答" = "Enter your answer";
@@ -746,7 +746,7 @@
 
 /* Login item authorization */
 "请在系统设置中允许 Asky 登录时启动。" = "Allow Asky to launch at login in System Settings.";
-"打开登录项设置…" = "Open Login Items Settings…";
+"打开登录项设置…" = "Open Login Items Settings";
 "无法确认登录项状态，请在系统设置中检查。" = "Could not confirm the login item status. Check System Settings.";
 
 /* Chat selection */
@@ -842,9 +842,9 @@
 "换算默认值" = "Conversion Defaults";
 "默认目标时区" = "Default Target Time Zone";
 "默认目标货币" = "Default Target Currency";
-"搜索…" = "Search…";
-"搜索时区…" = "Search time zones…";
-"搜索货币…" = "Search currencies…";
+"搜索…" = "Search";
+"搜索时区…" = "Search time zones";
+"搜索货币…" = "Search currencies";
 "无匹配结果" = "No matching results";
 "数字千分位分隔" = "Thousands Separator";
 "目标屏幕当前处于全屏状态，无法移入" = "Target display is currently in full screen and cannot receive windows";
@@ -868,13 +868,13 @@
 "已暂停记录" = "Recording paused";
 "人设" = "Persona";
 "灵魂设定（SOUL.md）" = "Soul Settings (SOUL.md)";
-"编写 Asky 的性格与长期原则…" = "Describe Asky's personality and principles…";
+"编写 Asky 的性格与长期原则…" = "Describe Asky's personality and principles";
 "恢复默认人设模板" = "Restore Default Persona Template";
 "恢复默认人设模板？" = "Restore default persona template?";
 "当前的 SOUL.md 内容将被替换为默认模板" = "Your current SOUL.md content will be replaced with the default template";
-"记忆索引内容…" = "Memory index content…";
+"记忆索引内容…" = "Memory index content";
 "记忆索引（MEMORY.md）" = "Memory Index (MEMORY.md)";
-"主题记忆内容…" = "Topic memory content…";
+"主题记忆内容…" = "Topic memory content";
 "正在回复自己" = "Replying to yourself";
 "正在回复 Asky" = "Replying to Asky";
 "正在回复" = "Replying";
@@ -962,7 +962,7 @@
 "搜索指令、内置网站指令、应用与快捷指令别名" = "Search commands, built-in web commands, app and shortcut aliases";
 "终端触发指令、执行终端与默认工作目录" = "Terminal trigger keyword, preferred app and working directory";
 "功能插件的安装、更新与配置" = "Install, update and configure utility plugins";
-"搜索设置…" = "Search settings…";
+"搜索设置…" = "Search settings";
 "未找到匹配的设置" = "No matching settings";
 "已启用" = "Enabled";
 "已停用" = "Disabled";
@@ -1066,9 +1066,9 @@
 "导出备份" = "Export Backup";
 "导入备份" = "Import Backup";
 "将所选项目保存到一个 JSON 文件" = "Save the selected items in one JSON file";
-"导出…" = "Export…";
+"导出…" = "Export";
 "选择 Asky 备份文件，预览并选择要恢复的项目" = "Preview an Asky backup and choose what to restore";
-"选择文件…" = "Choose File…";
+"选择文件…" = "Choose File";
 "不包含" = "Not Included";
 "对话历史与记忆" = "Chat History & Memory";
 "已安装的插件" = "Installed Plugins";
@@ -1211,7 +1211,7 @@
 "忽略规则" = "Ignore Patterns";
 "遵循 .gitignore 与 .ignore" = "Respect .gitignore and .ignore";
 "输入忽略规则，如 *.tmp 或 **/cache/**" = "Add pattern, e.g. *.tmp or **/cache/**";
-"选择文件夹…" = "Choose Folder…";
+"选择文件夹…" = "Choose Folder";
 
 // Settings page commands (alias / hotkey / launcher entry)
 "在启动器中输入页面名称或别名即可直接打开对应设置页，也可绑定全局快捷键" = "Type a page name or alias in the launcher to open that Settings page directly, or bind a global hotkey";

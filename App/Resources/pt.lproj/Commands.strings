@@ -3,7 +3,7 @@
 "暂无快捷指令" = "Nenhum atalho";
 "请选择" = "Escolher";
 "不能包含空格，不区分大小写。" = "Sem espaços. Ignora maiúsculas.";
-"选择应用…" = "Escolher Aplicativo…";
+"选择应用…" = "Escolher Aplicativo";
 "未找到匹配的指令" = "Nenhum comando correspondente";
 "添加应用别名" = "Adicionar apelido de aplicativo";
 "编辑应用别名" = "Editar apelido de aplicativo";
@@ -12,10 +12,10 @@
 "添加快速链接" = "Adicionar link rápido";
 "例如：Linear 搜索、项目目录" = "ex. Busca Linear, Pasta de Projetos";
 "链接或路径" = "Link ou caminho";
-"选择路径…" = "Escolher caminho…";
+"选择路径…" = "Escolher caminho";
 "关键词（可选）" = "Palavra-chave (opcional)";
 "打开方式" = "Abrir com";
-"默认应用…" = "App padrão…";
+"默认应用…" = "App padrão";
 "使用默认应用" = "Usar app padrão";
 
 "应用别名" = "Aliases de aplicativos";

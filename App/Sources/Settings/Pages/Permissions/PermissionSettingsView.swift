@@ -6,6 +6,7 @@ import ToolService
 /// Keep older asynchronous reads from overwriting the result of a user request.
 @MainActor @Observable
 final class PermissionSettingsModel {
+    static let permissions = SystemPermission.allCases.filter { $0 != .notifications }
     var states: [SystemPermission: PermissionState] = [:]
     var requesting: SystemPermission?
     private var revision = 0
@@ -36,7 +37,7 @@ final class PermissionSettingsModel {
         guard requesting == nil else { return }
         revision += 1
         let currentRevision = revision
-        for permission in SystemPermission.allCases.filter({ $0 != .notifications }) {
+        for permission in Self.permissions {
             let state = await readState(permission)
             guard revision == currentRevision, requesting == nil, !Task.isCancelled else { return }
             states[permission] = state
@@ -52,18 +53,28 @@ struct PermissionSettingsView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
 
+    private var showsChrome: Bool {
+        app.chromeEnabled && app.browserSearch.enabled.contains(.chrome)
+    }
+
+    private var hasPendingStates: Bool {
+        PermissionSettingsModel.permissions.contains { model.states[$0] == nil }
+            || (showsChrome && app.chromeBookmarkAccessState == nil)
+    }
+
     var body: some View {
         SettingsPageScaffold {
             SettingsPageHeader(title: SettingsTab.permissions.title)
         } content: {
             SettingsForm {
-                Section(NSLocalizedString("系统权限", comment: "")) {
-                    ForEach(SystemPermission.allCases.filter { $0 != .notifications }) { permission in
+                Section {
+                    ForEach(PermissionSettingsModel.permissions) { permission in
                         HStack(spacing: SettingsMetrics.rowSpacing) {
                             Text(NSLocalizedString(permission.title, comment: ""))
-                            SettingsStatusBadge(title: tagTitle(model.states[permission]),
-                                                tone: tagTone(model.states[permission]))
-                                .accessibilityLabel(NSLocalizedString(model.states[permission]?.rawValue ?? "正在检查…", comment: ""))
+                            if let state = model.states[permission] {
+                                SettingsStatusBadge(title: tagTitle(state), tone: tagTone(state))
+                                    .accessibilityLabel(NSLocalizedString(state.rawValue, comment: ""))
+                            }
                             Spacer(minLength: 12)
                             if permission.supportsAppDrag {
                                 SettingsButton(NSLocalizedString(model.states[permission] == .authorized ? "重新授权" : "去授权", comment: "")) {
@@ -88,13 +99,15 @@ struct PermissionSettingsView: View {
                         }
                     }
 
-                    if app.chromeEnabled && app.browserSearch.enabled.contains(.chrome) {
+                    if showsChrome {
                         HStack(spacing: SettingsMetrics.rowSpacing) {
                             Text(NSLocalizedString("Chrome 书签与链接搜索", comment: ""))
                                 .help(NSLocalizedString("授权 Chrome 文件夹后启用书签和链接搜索；不读取浏览历史。", comment: ""))
-                            SettingsStatusBadge(title: chromeTagTitle(app.chromeBookmarkAccessState),
-                                                tone: chromeTagTone(app.chromeBookmarkAccessState))
-                                .accessibilityLabel(NSLocalizedString(app.chromeBookmarkAccessState?.rawValue ?? "正在检查…", comment: ""))
+                            if let state = app.chromeBookmarkAccessState {
+                                SettingsStatusBadge(title: NSLocalizedString(state == .authorized ? "已授权" : "未授权", comment: ""),
+                                                    tone: state == .authorized ? .positive : .warning)
+                                    .accessibilityLabel(NSLocalizedString(state.rawValue, comment: ""))
+                            }
                             Spacer(minLength: 12)
                             SettingsButton(NSLocalizedString(app.chromeBookmarkAccessState == .authorized ? "重新授权" : "去授权", comment: ""),
                                            isLoading: requestingChrome, loadingTitle: NSLocalizedString("正在请求…", comment: "")) {
@@ -115,6 +128,14 @@ struct PermissionSettingsView: View {
                         }
                         .disabled(refreshing || requestingChrome || model.requesting != nil)
                     }
+                } header: {
+                    SettingsListHeader(title: NSLocalizedString("系统权限", comment: "")) {
+                        if hasPendingStates {
+                            Text(NSLocalizedString("正在检查…", comment: ""))
+                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                        }
+                    }
                 }
             }
         }
@@ -128,35 +149,17 @@ struct PermissionSettingsView: View {
         }
     }
 
-    private func tagTitle(_ state: PermissionState?) -> String {
+    private func tagTitle(_ state: PermissionState) -> String {
         switch state {
         case .authorized: NSLocalizedString("已授权", comment: "")
         case .perTarget: NSLocalizedString("按需授权", comment: "")
-        case .none: NSLocalizedString("正在检查…", comment: "")
         default: NSLocalizedString("未授权", comment: "")
         }
     }
 
-    private func tagTone(_ state: PermissionState?) -> SettingsStatusBadge.Tone {
+    private func tagTone(_ state: PermissionState) -> SettingsStatusBadge.Tone {
         switch state {
         case .authorized, .perTarget: .positive
-        case .none: .neutral
-        default: .warning
-        }
-    }
-
-    private func chromeTagTitle(_ state: ChromeBookmarkService.AccessState?) -> String {
-        switch state {
-        case .authorized: NSLocalizedString("已授权", comment: "")
-        case .none: NSLocalizedString("正在检查…", comment: "")
-        default: NSLocalizedString("未授权", comment: "")
-        }
-    }
-
-    private func chromeTagTone(_ state: ChromeBookmarkService.AccessState?) -> SettingsStatusBadge.Tone {
-        switch state {
-        case .authorized: .positive
-        case .none: .neutral
         default: .warning
         }
     }

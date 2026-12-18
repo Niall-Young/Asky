@@ -205,9 +205,9 @@
 "标题" = "Title";
 "检查路线：%@" = "Check route: %@";
 "模型 API Key 不存在或为空，请在设置 › 模型中重新保存 Key" = "The model API key is missing or empty. Save it again in Settings › Intelligence.";
-"正在下载…" = "Downloading…";
-"正在安装…" = "Installing…";
-"正在校验…" = "Verifying…";
+"正在下载…" = "Downloading";
+"正在安装…" = "Installing";
+"正在校验…" = "Verifying";
 "正文" = "Body";
 "正文中的单个关键词或短语，如观鹤、报名；多个关键词分别查询" = "A single keyword or phrase in the message body; search multiple keywords separately";
 "没有可写日历，请在系统日历 App 中启用日历账户或创建日历后重试。" = "No writable calendars are available. Enable a calendar account or create a calendar in Calendar and try again.";

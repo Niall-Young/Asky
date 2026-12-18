@@ -16,7 +16,7 @@
 "窗口间距" = "Espacio entre ventanas";
 "跨屏保持比例" = "Mantener proporción entre pantallas";
 "快捷键预设" = "Preajuste de atajos";
-"选择预设…" = "Elegir preajuste…";
+"选择预设…" = "Elegir preajuste";
 "套用" = "Aplicar";
 "套用「%@」快捷键预设？" = "¿Aplicar el preajuste de atajos \"%@\"?";
 "将替换 %d 项已设置的分屏快捷键，其余未包含的指令保持不变" = "Se reemplazarán %d atajos existentes. El resto permanecerá sin cambios";

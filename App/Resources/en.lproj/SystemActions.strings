@@ -144,14 +144,14 @@
 "已暂停" = "Paused";
 "正在播放小组件" = "Now Playing Widget";
 "在系统动作面板与媒体搜索顶部显示当前播放曲目及控制按钮" = "Show current track info and playback controls above System Actions and media searches";
-"动作设置…" = "Action Settings…";
+"动作设置…" = "Action Settings";
 "执行前弹出确认提醒" = "Ask for confirmation before running";
 "每次调整步长" = "Volume Step";
 "推出范围" = "Eject Scope";
 "所有外置磁盘与映像" = "All Removable Disks & Images";
 "仅磁盘映像（DMG）" = "Disk Images Only (DMG)";
 "排除的应用" = "Excluded Apps";
-"添加应用…" = "Add App…";
+"添加应用…" = "Add App";
 "关闭或退出应用时始终保留以下应用" = "Always keep these applications open when quitting apps";
 "未添加额外排除应用（默认保留访达与 Asky）" = "No extra excluded apps (Finder and Asky are always kept)";
 "移除" = "Remove";

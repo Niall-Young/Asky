@@ -16,7 +16,7 @@
 "窗口间距" = "Espaço entre janelas";
 "跨屏保持比例" = "Manter proporção entre monitores";
 "快捷键预设" = "Predefinição de atalhos";
-"选择预设…" = "Escolher predefinição…";
+"选择预设…" = "Escolher predefinição";
 "套用" = "Aplicar";
 "套用「%@」快捷键预设？" = "Aplicar a predefinição de atalhos \"%@\"?";
 "将替换 %d 项已设置的分屏快捷键，其余未包含的指令保持不变" = "%d atalhos existentes serão substituídos. Os demais permanecem inalterados";

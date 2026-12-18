@@ -11,7 +11,7 @@
 "本地文件夹" = "Carpeta local";
 "安装来源" = "Origen de instalación";
 "插件目录" = "Carpeta del complemento";
-"选择文件夹…" = "Elegir carpeta…";
+"选择文件夹…" = "Elegir carpeta";
 "更新到 v%@" = "Actualizar a v%@";
 "发现 1 个插件更新" = "1 actualización de complemento disponible";
 "发现 %d 个插件更新" = "%d actualizaciones de complementos disponibles";
@@ -20,12 +20,12 @@
 "书签已授权" = "Marcadores permitidos";
 "书签搜索" = "Marcadores";
 "标签页搜索" = "Pestañas";
-"允许读取书签…" = "Permitir lectura…";
-"更改文件夹…" = "Cambiar…";
+"允许读取书签…" = "Permitir lectura";
+"更改文件夹…" = "Cambiar";
 "首次搜索时授权" = "Autorizar al buscar";
-"前往 Safari 启用…" = "Activar en Safari…";
-"打开扩展设置…" = "Ajustes de extensión…";
-"显示扩展文件夹…" = "Mostrar carpeta…";
+"前往 Safari 启用…" = "Activar en Safari";
+"打开扩展设置…" = "Ajustes de extensión";
+"显示扩展文件夹…" = "Mostrar carpeta";
 "在 Safari 扩展设置中启用 Asky Browser Search" = "Activa Asky Browser Search en los ajustes de extensiones de Safari";
 "在 Dia 扩展管理页打开开发者模式，加载此文件夹" = "Activa el modo de desarrollador en la página de extensiones de Dia y carga esta carpeta";
 "「%@」已关闭" = "«%@» está desactivado";

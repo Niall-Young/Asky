@@ -11,7 +11,7 @@
 "本地文件夹" = "Local Folder";
 "安装来源" = "Install Source";
 "插件目录" = "Plugin Folder";
-"选择文件夹…" = "Choose Folder…";
+"选择文件夹…" = "Choose Folder";
 "更新到 v%@" = "Update to v%@";
 "发现 1 个插件更新" = "1 plugin update available";
 "发现 %d 个插件更新" = "%d plugin updates available";
@@ -20,12 +20,12 @@
 "书签已授权" = "Bookmarks Allowed";
 "书签搜索" = "Bookmark Search";
 "标签页搜索" = "Tab Search";
-"允许读取书签…" = "Allow Bookmarks…";
-"更改文件夹…" = "Change Folder…";
+"允许读取书签…" = "Allow Bookmarks";
+"更改文件夹…" = "Change Folder";
 "首次搜索时授权" = "Allow on first search";
-"前往 Safari 启用…" = "Enable in Safari…";
-"打开扩展设置…" = "Extension Settings…";
-"显示扩展文件夹…" = "Show Folder in Finder…";
+"前往 Safari 启用…" = "Enable in Safari";
+"打开扩展设置…" = "Extension Settings";
+"显示扩展文件夹…" = "Show Folder in Finder";
 "在 Safari 扩展设置中启用 Asky Browser Search" = "Enable Asky Browser Search in Safari’s extension settings";
 "在 Dia 扩展管理页打开开发者模式，加载此文件夹" = "Enable developer mode in Dia’s extensions page and load this folder";
 "「%@」已关闭" = "“%@” is off";

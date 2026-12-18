@@ -11,7 +11,7 @@
 "本地文件夹" = "Pasta local";
 "安装来源" = "Origem da instalação";
 "插件目录" = "Pasta do plugin";
-"选择文件夹…" = "Escolher pasta…";
+"选择文件夹…" = "Escolher pasta";
 "更新到 v%@" = "Atualizar para v%@";
 "发现 1 个插件更新" = "1 atualização de plugin disponível";
 "发现 %d 个插件更新" = "%d atualizações de plugins disponíveis";
@@ -20,12 +20,12 @@
 "书签已授权" = "Favoritos permitidos";
 "书签搜索" = "Favoritos";
 "标签页搜索" = "Abas";
-"允许读取书签…" = "Permitir leitura…";
-"更改文件夹…" = "Alterar pasta…";
+"允许读取书签…" = "Permitir leitura";
+"更改文件夹…" = "Alterar pasta";
 "首次搜索时授权" = "Autorizar ao buscar";
-"前往 Safari 启用…" = "Ativar no Safari…";
-"打开扩展设置…" = "Ajustes da extensão…";
-"显示扩展文件夹…" = "Mostrar pasta…";
+"前往 Safari 启用…" = "Ativar no Safari";
+"打开扩展设置…" = "Ajustes da extensão";
+"显示扩展文件夹…" = "Mostrar pasta";
 "在 Safari 扩展设置中启用 Asky Browser Search" = "Ative Asky Browser Search nos ajustes de extensões do Safari";
 "在 Dia 扩展管理页打开开发者模式，加载此文件夹" = "Ative o modo de desenvolvedor na página de extensões do Dia e carregue esta pasta";
 "「%@」已关闭" = "“%@” está desativado";

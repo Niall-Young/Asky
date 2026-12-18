@@ -126,18 +126,18 @@
 "打开日程" = "Ouvrir l’événement";
 "查看路线" = "Voir l’itinéraire";
 "标签已变化或已关闭，请重新搜索。" = "L’onglet a changé ou a été fermé. Effectuez une nouvelle recherche.";
-"检查中…" = "Vérification…";
+"检查中…" = "Vérification";
 "检查完成" = "Vérification terminée";
 "重新检查" = "Vérifier à nouveau";
-"保存中…" = "Enregistrement…";
+"保存中…" = "Enregistrement";
 "模型能力" = "Capacités du modèle";
 "尚未配置模型" = "Aucun modèle configuré";
 "有未保存的更改" = "Modifications non enregistrées";
 "模型名" = "Nom du modèle";
 "智能配置" = "Configuration IA";
-"正在启动…" = "Démarrage…";
-"正在检查…" = "Vérification…";
-"正在请求…" = "Requête en cours…";
+"正在启动…" = "Démarrage";
+"正在检查…" = "Vérification";
+"正在请求…" = "Requête en cours";
 "没有匹配的内容" = "Aucun contenu correspondant";
 "浅色" = "Clair";
 "消息输入" = "Saisie du message";
@@ -154,7 +154,7 @@
 "稍后" = "Plus tard";
 "等待你的回答" = "En attente de votre réponse";
 "等待确认" = "En attente de confirmation";
-"管理权限…" = "Gérer les autorisations…";
+"管理权限…" = "Gérer les autorisations";
 "类型" = "Type";
 "粘贴" = "Coller";
 "系统权限" = "Autorisations système";
@@ -168,7 +168,7 @@
 "计算与换算" = "Calculs et conversions";
 "记录剪贴板历史" = "Enregistrer l’historique du presse-papiers";
 "记忆" = "Mémoire";
-"设置…" = "Réglages…";
+"设置…" = "Réglages";
 "请填写有效的 https 地址与模型名。" = "Saisissez une URL HTTPS valide et un nom de modèle.";
 "请求授权" = "Demander l’accès";
 "请等待当前 AI 任务结束后保存模型设置。" = "Attendez la fin de la tâche IA en cours avant d’enregistrer les réglages du modèle.";
@@ -192,7 +192,7 @@
 "完整输出已保存：%@" = "Sortie complète enregistrée : %@";
 "删除附件：%@" = "Supprimer la pièce jointe : %@";
 "本地连接启动失败：%@" = "Échec du démarrage de la connexion locale : %@";
-"调用 %@…" = "Appel de %@…";
+"调用 %@…" = "Appel de %@";
 "添加附件失败：%@" = "Échec de l’ajout de la pièce jointe : %@";
 "请分析这些附件" = "Veuillez analyser ces pièces jointes";
 "对话" = "Conversation";
@@ -240,10 +240,10 @@
 "发现新版本 %@" = "La version %@ est disponible";
 "查看发布说明" = "Voir les notes de version";
 "检查更新" = "Rechercher des mises à jour";
-"正在准备…" = "Préparation…";
-"正在下载…" = "Téléchargement…";
-"正在校验…" = "Vérification…";
-"正在安装…" = "Installation…";
+"正在准备…" = "Préparation";
+"正在下载…" = "Téléchargement";
+"正在校验…" = "Vérification";
+"正在安装…" = "Installation";
 "自动更新" = "Mises à jour automatiques";
 "下载更新" = "Télécharger la mise à jour";
 "取消下载" = "Annuler le téléchargement";
@@ -268,7 +268,7 @@
 "请在 Finder 中将 Asky.app 拖入“应用程序”，然后从那里重新打开。" = "Glissez Asky.app dans Applications depuis le Finder, puis ouvrez-le depuis cet emplacement.";
 "打开应用程序文件夹" = "Ouvrir le dossier Applications";
 
-"正在准备授权…" = "Préparation de l’accès…";
+"正在准备授权…" = "Préparation de l’accès";
 "拖入列表并开启，然后重启 Asky。" = "Glissez la carte dans la liste, activez Asky et relancez l’app.";
 "开启 Asky 后，重新启动应用。" = "Activez Asky et relancez l’app.";
 "仍未生效，请再拖一次。" = "Pas encore actif. Glissez la carte à nouveau.";
@@ -330,7 +330,7 @@
 /* Notes folder connection */
 "连接备忘录" = "Connecter Notes";
 "刷新文件夹" = "Actualiser les dossiers";
-"打开自动化权限设置…" = "Ouvrir les réglages d’Automatisation…";
+"打开自动化权限设置…" = "Ouvrir les réglages d’Automatisation";
 
 "联网搜索" = "Recherche web";
 
@@ -414,7 +414,7 @@
 "主动提醒" = "Rappels proactifs";
 "AI 审批模式" = "Mode d’approbation IA";
 "无法更改登录时启动" = "Impossible de modifier l’ouverture à la session";
-"更换…" = "Modifier…";
+"更换…" = "Modifier";
 
 "现在" = "Maintenant";
 "稍后提醒" = "Rappeler plus tard";
@@ -490,11 +490,11 @@
 "添加地点" = "Ajouter un lieu";
 "添加备注" = "Ajouter des notes";
 "备注" = "Notes";
-"创建中…" = "Création…";
+"创建中…" = "Création";
 "目标日历" = "Calendrier de destination";
 "回到底部" = "Aller en bas";
 "（未安装）" = " (non installé)";
-"正在获取汇率…" = "Récupération des taux de change…";
+"正在获取汇率…" = "Récupération des taux de change";
 "已拷贝路径" = "Chemin copié";
 "没有可写的日历，请先在系统日历中配置。" = "Aucun calendrier modifiable n’est disponible. Configurez-en un d’abord dans Calendrier.";
 "安排已变化或授权已关闭，请重新检查。" = "L’événement a changé ou l’accès a été désactivé. Vérifiez à nouveau.";
@@ -596,7 +596,7 @@
 
 "搜索快捷指令" = "Rechercher des raccourcis";
 
-"正在压缩上下文…" = "Compression du contexte…";
+"正在压缩上下文…" = "Compression du contexte";
 
 "X 搜索" = "Recherche X";
 
@@ -716,7 +716,7 @@
 
 "对话仍有任务正在执行，请稍后重试。" = "Une tâche est toujours en cours dans cette conversation. Réessayez dans un instant.";
 
-"思考中…" = "Réflexion…";
+"思考中…" = "Réflexion";
 
 "自己填写" = "Saisir ma propre réponse";
 "输入你的回答" = "Saisissez votre réponse";
@@ -746,7 +746,7 @@
 
 /* Login item authorization */
 "请在系统设置中允许 Asky 登录时启动。" = "Autorisez Asky à s’ouvrir à la session dans Réglages Système.";
-"打开登录项设置…" = "Ouvrir les réglages d’ouverture…";
+"打开登录项设置…" = "Ouvrir les réglages d’ouverture";
 "无法确认登录项状态，请在系统设置中检查。" = "Impossible de vérifier l’état d’ouverture à la session. Vérifiez dans Réglages Système.";
 
 /* Chat selection */
@@ -842,9 +842,9 @@
 "换算默认值" = "Conversions par défaut";
 "默认目标时区" = "Fuseau horaire cible par défaut";
 "默认目标货币" = "Devise cible par défaut";
-"搜索…" = "Rechercher…";
-"搜索时区…" = "Rechercher un fuseau horaire…";
-"搜索货币…" = "Rechercher une devise…";
+"搜索…" = "Rechercher";
+"搜索时区…" = "Rechercher un fuseau horaire";
+"搜索货币…" = "Rechercher une devise";
 "无匹配结果" = "Aucun résultat correspondant";
 "数字千分位分隔" = "Séparateur de milliers";
 "目标屏幕当前处于全屏状态，无法移入" = "L’écran cible est en plein écran et ne peut pas recevoir de fenêtre";
@@ -868,13 +868,13 @@
 "已暂停记录" = "Enregistrement en pause";
 "人设" = "Persona";
 "灵魂设定（SOUL.md）" = "Paramètres Soul (SOUL.md)";
-"编写 Asky 的性格与长期原则…" = "Décrivez la personnalité et les principes d'Asky…";
+"编写 Asky 的性格与长期原则…" = "Décrivez la personnalité et les principes d'Asky";
 "恢复默认人设模板" = "Restaurer le modèle de persona par défaut";
 "恢复默认人设模板？" = "Restaurer le modèle de persona par défaut ?";
 "当前的 SOUL.md 内容将被替换为默认模板" = "Le contenu actuel de SOUL.md sera remplacé par le modèle par défaut";
-"记忆索引内容…" = "Contenu de l'index de mémoire…";
+"记忆索引内容…" = "Contenu de l'index de mémoire";
 "记忆索引（MEMORY.md）" = "Index de mémoire (MEMORY.md)";
-"主题记忆内容…" = "Contenu de la mémoire du sujet…";
+"主题记忆内容…" = "Contenu de la mémoire du sujet";
 "正在回复自己" = "Réponse à vous-même";
 "正在回复 Asky" = "Réponse à Asky";
 "正在回复" = "Réponse";
@@ -962,7 +962,7 @@
 "搜索指令、内置网站指令、应用与快捷指令别名" = "Commandes de recherche, sites intégrés et alias d'apps";
 "终端触发指令、执行终端与默认工作目录" = "Mot-clé du terminal, application et répertoire de travail";
 "功能插件的安装、更新与配置" = "Installer, mettre à jour et configurer les extensions utilitaires";
-"搜索设置…" = "Rechercher…";
+"搜索设置…" = "Rechercher";
 "未找到匹配的设置" = "Aucun réglage correspondant";
 "已启用" = "Activé";
 "已停用" = "Désactivé";
@@ -1066,9 +1066,9 @@
 "导出备份" = "Exporter une sauvegarde";
 "导入备份" = "Importer une sauvegarde";
 "将所选项目保存到一个 JSON 文件" = "Enregistrer la sélection dans un seul fichier JSON";
-"导出…" = "Exporter…";
+"导出…" = "Exporter";
 "选择 Asky 备份文件，预览并选择要恢复的项目" = "Afficher une sauvegarde Asky et choisir les éléments à restaurer";
-"选择文件…" = "Choisir un fichier…";
+"选择文件…" = "Choisir un fichier";
 "不包含" = "Éléments exclus";
 "对话历史与记忆" = "Historique et mémoire des discussions";
 "已安装的插件" = "Extensions installées";
@@ -1211,7 +1211,7 @@
 "忽略规则" = "Motifs ignorés";
 "遵循 .gitignore 与 .ignore" = "Respecter .gitignore et .ignore";
 "输入忽略规则，如 *.tmp 或 **/cache/**" = "Ajouter un motif, ex. *.tmp ou **/cache/**";
-"选择文件夹…" = "Choisir un dossier…";
+"选择文件夹…" = "Choisir un dossier";
 
 // Settings page commands (alias / hotkey / launcher entry)
 "在启动器中输入页面名称或别名即可直接打开对应设置页，也可绑定全局快捷键" = "Saisissez le nom d’une page ou un alias dans le lanceur pour ouvrir directement cette page des Réglages, ou associez un raccourci global";

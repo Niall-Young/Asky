@@ -205,9 +205,9 @@
 "标题" = "Título";
 "检查路线：%@" = "Comprobar ruta: %@";
 "模型 API Key 不存在或为空，请在设置 › 模型中重新保存 Key" = "La API Key del modelo falta o está vacía. Guárdala de nuevo en Ajustes › Inteligencia.";
-"正在下载…" = "Descargando…";
-"正在安装…" = "Instalando…";
-"正在校验…" = "Verificando…";
+"正在下载…" = "Descargando";
+"正在安装…" = "Instalando";
+"正在校验…" = "Verificando";
 "正文" = "Cuerpo";
 "正文中的单个关键词或短语，如观鹤、报名；多个关键词分别查询" = "Una sola palabra clave o frase del cuerpo del mensaje; busca varias palabras clave por separado";
 "没有可写日历，请在系统日历 App 中启用日历账户或创建日历后重试。" = "No hay calendarios modificables disponibles. Activa una cuenta o crea un calendario en la app Calendario e inténtalo de nuevo.";

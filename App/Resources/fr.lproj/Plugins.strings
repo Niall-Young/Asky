@@ -11,7 +11,7 @@
 "本地文件夹" = "Dossier local";
 "安装来源" = "Source d’installation";
 "插件目录" = "Dossier du module";
-"选择文件夹…" = "Choisir un dossier…";
+"选择文件夹…" = "Choisir un dossier";
 "更新到 v%@" = "Mettre à jour vers v%@";
 "发现 1 个插件更新" = "1 mise à jour de module disponible";
 "发现 %d 个插件更新" = "%d mises à jour de modules disponibles";
@@ -20,12 +20,12 @@
 "书签已授权" = "Signets autorisés";
 "书签搜索" = "Signets";
 "标签页搜索" = "Onglets";
-"允许读取书签…" = "Autoriser…";
-"更改文件夹…" = "Modifier…";
+"允许读取书签…" = "Autoriser";
+"更改文件夹…" = "Modifier";
 "首次搜索时授权" = "Autoriser à la recherche";
-"前往 Safari 启用…" = "Activer dans Safari…";
-"打开扩展设置…" = "Gérer l’extension…";
-"显示扩展文件夹…" = "Afficher le dossier…";
+"前往 Safari 启用…" = "Activer dans Safari";
+"打开扩展设置…" = "Gérer l’extension";
+"显示扩展文件夹…" = "Afficher le dossier";
 "在 Safari 扩展设置中启用 Asky Browser Search" = "Activez Asky Browser Search dans les réglages des extensions de Safari";
 "在 Dia 扩展管理页打开开发者模式，加载此文件夹" = "Activez le mode développeur dans les extensions de Dia et chargez ce dossier";
 "「%@」已关闭" = "« %@ » est désactivé";

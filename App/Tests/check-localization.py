@@ -28,6 +28,10 @@ for language in languages:
         duplicate = [key for key, count in Counter(key for key, _ in pairs).items() if count > 1]
         if duplicate:
             errors.append(f"{path.relative_to(root)}: duplicate keys {duplicate}")
+        # Check displayed copy, since existing lookup keys can contain punctuation.
+        for key, value in pairs:
+            if value.rstrip().endswith(("…", "...")):
+                errors.append(f"{path.relative_to(root)}: trailing ellipsis in display text for {key!r}")
         catalogs[language][path.stem] = dict(pairs)
 
 base_tables = catalogs["zh-Hans"].keys()

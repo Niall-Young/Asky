@@ -3,7 +3,7 @@
 "暂无快捷指令" = "No shortcuts";
 "请选择" = "Choose";
 "不能包含空格，不区分大小写。" = "No spaces. Case-insensitive.";
-"选择应用…" = "Choose App…";
+"选择应用…" = "Choose App";
 "未找到匹配的指令" = "No matching commands";
 "添加应用别名" = "Add App Alias";
 "编辑应用别名" = "Edit App Alias";
@@ -12,10 +12,10 @@
 "添加快速链接" = "Add Quicklink";
 "例如：Linear 搜索、项目目录" = "e.g. Linear Search, Projects Folder";
 "链接或路径" = "Link or Path";
-"选择路径…" = "Choose Path…";
+"选择路径…" = "Choose Path";
 "关键词（可选）" = "Keyword (Optional)";
 "打开方式" = "Open With";
-"默认应用…" = "Default App…";
+"默认应用…" = "Default App";
 "使用默认应用" = "Use Default App";
 
 "应用别名" = "App Aliases";

@@ -144,14 +144,14 @@
 "已暂停" = "Pausado";
 "正在播放小组件" = "Widget Reproduzindo Agora";
 "在系统动作面板与媒体搜索顶部显示当前播放曲目及控制按钮" = "Mostra a faixa atual e controles de mídia acima das Ações do Sistema e buscas de mídia";
-"动作设置…" = "Ajustes da Ação…";
+"动作设置…" = "Ajustes da Ação";
 "执行前弹出确认提醒" = "Pedir confirmação antes de executar";
 "每次调整步长" = "Incremento de Volume";
 "推出范围" = "Escopo de Ejeção";
 "所有外置磁盘与映像" = "Todos os Discos Externos e Imagens";
 "仅磁盘映像（DMG）" = "Apenas Imagens de Disco (DMG)";
 "排除的应用" = "Aplicativos Excluídos";
-"添加应用…" = "Adicionar Aplicativo…";
+"添加应用…" = "Adicionar Aplicativo";
 "关闭或退出应用时始终保留以下应用" = "Manter sempre estes aplicativos abertos ao encerrar";
 "未添加额外排除应用（默认保留访达与 Asky）" = "Nenhum aplicativo extra excluído (Finder e Asky são sempre mantidos)";
 "移除" = "Remover";

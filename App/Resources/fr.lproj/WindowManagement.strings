@@ -16,7 +16,7 @@
 "窗口间距" = "Espacement des fenêtres";
 "跨屏保持比例" = "Conserver les proportions entre écrans";
 "快捷键预设" = "Préréglage de raccourcis";
-"选择预设…" = "Choisir un préréglage…";
+"选择预设…" = "Choisir un préréglage";
 "套用" = "Appliquer";
 "套用「%@」快捷键预设？" = "Appliquer le préréglage de raccourcis « %@ » ?";
 "将替换 %d 项已设置的分屏快捷键，其余未包含的指令保持不变" = "%d raccourcis existants seront remplacés. Les autres restent inchangés";
