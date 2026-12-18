@@ -73,6 +73,8 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
     /// Shortest editor height; taller content expands the editor instead of scrolling inside it.
     var minHeight: CGFloat = 120
     var textInsets = NSSize(width: 12, height: 10)
+    /// Lets insertion actions use the native selection after SwiftUI finishes mounting the view.
+    var onAttach: ((NSTextView) -> Void)?
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll: NSScrollView = scrollsContent ? NSScrollView() : SettingsPassthroughScrollView()
@@ -130,6 +132,12 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
         context.coordinator.lastEditable = canEdit
         context.coordinator.lastPlaceholder = placeholder
         applyStyling(to: editor, replacingText: true, refreshStorageAttributes: true, updateTypography: true)
+        if onAttach != nil {
+            DispatchQueue.main.async { [weak coordinator = context.coordinator] in
+                guard let coordinator, let editor = coordinator.editor else { return }
+                coordinator.parent.onAttach?(editor)
+            }
+        }
         return scroll
     }
 

@@ -248,7 +248,6 @@ private struct PluginTextEditor: View {
     let tokens: [PluginFields.Token]
     let attach: (NSTextView) -> Void
     @State private var editor: NSTextView?
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -272,85 +271,10 @@ private struct PluginTextEditor: View {
                         }).fixedSize().frame(height: 18)
                 }
             }
-            PluginBodyEditor(text: $text, focused: $focused, label: label) { view in
+            LauncherMultilineEditor(text: $text, isFocused: $focused, label: label) { view in
                 editor = view
                 attach(view)
             }
-            .padding(.horizontal, 8)
-            .overlay {
-                if let editor, let clip = editor.enclosingScrollView?.contentView {
-                    EditorScrollIndicator(editor: editor, clip: clip)
-                }
-            }
-            .padding(.vertical, 8)
-            .frame(minHeight: 100, maxHeight: .infinity)
-            .settingsInputChrome(scheme: scheme, focused: focused)
-        }
-    }
-}
-
-private final class PluginBodyTextView: NSTextView {
-    override func cursorUpdate(with event: NSEvent) {
-        guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
-        super.cursorUpdate(with: event)
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
-        super.mouseMoved(with: event)
-    }
-}
-
-private struct PluginBodyEditor: NSViewRepresentable {
-    @Binding var text: String
-    @Binding var focused: Bool
-    let label: String
-    let attach: (NSTextView) -> Void
-
-    func makeNSView(context: Context) -> NSScrollView {
-        let scroll = PluginBodyTextView.scrollableTextView()
-        let view = scroll.documentView as! PluginBodyTextView
-        scroll.drawsBackground = false
-        scroll.hasVerticalScroller = false
-        scroll.hasHorizontalScroller = false
-        scroll.contentView.postsBoundsChangedNotifications = true
-        view.postsFrameChangedNotifications = true
-        view.drawsBackground = false
-        view.isRichText = false
-        view.allowsUndo = true
-        view.isAutomaticQuoteSubstitutionEnabled = false
-        view.isAutomaticDashSubstitutionEnabled = false
-        view.font = .systemFont(ofSize: 14)
-        view.string = text
-        view.delegate = context.coordinator
-        view.setAccessibilityLabel(label)
-        DispatchQueue.main.async { [weak view] in
-            guard let view else { return }
-            attach(view)
-            if focused, view.window?.isKeyWindow == true { view.window?.makeFirstResponder(view) }
-        }
-        return scroll
-    }
-
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
-        context.coordinator.owner = self
-        guard let view = scroll.documentView as? NSTextView else { return }
-        if !view.hasMarkedText(), view.string != text { view.string = text }
-        if focused && !context.coordinator.wasFocused && view.window?.isKeyWindow == true {
-            view.window?.makeFirstResponder(view)
-        }
-        context.coordinator.wasFocused = focused
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
-        var owner: PluginBodyEditor
-        var wasFocused = false
-        init(_ owner: PluginBodyEditor) { self.owner = owner }
-        func textDidBeginEditing(_ notification: Notification) { owner.focused = true }
-        func textDidChange(_ notification: Notification) {
-            if let view = notification.object as? NSTextView { owner.text = view.string }
         }
     }
 }

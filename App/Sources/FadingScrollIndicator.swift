@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import SwiftUI
 
 /// Shared geometry and colors for the app's custom, interactive scroll indicator.
@@ -259,37 +258,6 @@ struct FadingScrollIndicator: View {
                     if !dragging { dragProgress = nil }
                 }
             }
-    }
-}
-
-/// Track the clip view independently of the document, which also resizes as text wraps.
-struct EditorScrollIndicator: View {
-    let editor: NSTextView
-    let clip: NSClipView
-    @State private var bounds = CGRect.zero
-    @State private var total: CGFloat = 0
-    @State private var target = ScrollIndicatorTarget()
-
-    var body: some View {
-        let center = NotificationCenter.default
-        GeometryReader { geometry in
-            if bounds.height > 0, total > bounds.height + 0.5 {
-                FadingScrollIndicator(offset: bounds.minY, viewport: bounds.height, total: total,
-                                      axis: .vertical, target: target)
-                    .frame(width: geometry.size.width, height: geometry.size.height)
-            }
-        }
-        .accessibilityHidden(true)
-        .onAppear(perform: measure)
-        .onReceive(center.publisher(for: NSView.boundsDidChangeNotification, object: clip)
-            .merge(with: center.publisher(for: NSView.frameDidChangeNotification, object: editor))
-            .receive(on: DispatchQueue.main)) { _ in measure() }
-    }
-
-    private func measure() {
-        bounds = clip.bounds
-        total = editor.frame.height
-        target.attach(editor.enclosingScrollView)
     }
 }
 

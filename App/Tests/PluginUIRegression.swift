@@ -425,6 +425,10 @@ struct PluginUIRegression {
                 guard let editor, let scroll = editor.enclosingScrollView else { throw CocoaError(.coderValueNotFound) }
                 precondition(!panel.isVisible && !panel.isKeyWindow)
                 precondition(!scroll.hasVerticalScroller && !scroll.hasHorizontalScroller)
+                let indicators = scroll.subviews.compactMap { $0 as? AppKitScrollIndicatorView }
+                precondition(indicators.count == 1 && indicators[0].axes == .vertical)
+                precondition(editor.textContainerOrigin.y == 8 &&
+                             editor.textContainerOrigin.x + (editor.textContainer?.lineFragmentPadding ?? 0) == 8)
                 let clip = scroll.contentView
                 // Sample the middle of the trailing inset, outside the text and inside the border.
                 func sampleRed(at x: CGFloat) -> CGFloat {
@@ -436,11 +440,12 @@ struct PluginUIRegression {
                         .usingColorSpace(.sRGB)!.redComponent
                 }
                 func indicatorColor() -> CGFloat {
-                    sampleRed(at: scroll.convert(scroll.bounds, to: host).maxX + 4)
+                    let edge = scroll.convert(scroll.bounds, to: host).maxX
+                    return sampleRed(at: edge - ScrollIndicatorStyle.edgeInset - ScrollIndicatorStyle.thickness / 2)
                 }
                 precondition(editor.frame.height <= clip.bounds.height + 0.5)
                 let initial = indicatorColor()
-                let outside = sampleRed(at: scroll.convert(scroll.bounds, to: host).minX - 12)
+                let outside = sampleRed(at: scroll.convert(scroll.bounds, to: host).minX - 4)
                 precondition(abs(initial - outside) < 0.04, "Editor obscures the window background")
                 editor.string = String(repeating: text + "\n", count: 40)
                 editor.didChangeText()
@@ -545,6 +550,15 @@ struct PluginUIRegression {
             let host = NSHostingView(rootView: view.frame(width: 760, height: 420)
                 .background(scheme == .light ? Color.white : Color(white: 0.13)).environment(\.colorScheme, scheme))
             host.frame = NSRect(x: 0, y: 0, width: 760, height: 420)
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(150))
+            guard let editor = form.editor, editor.isDescendant(of: host) else { throw CocoaError(.coderValueNotFound) }
+            editor.setSelectedRange(NSRange(location: 1, length: 2))
+            form.insert("{cursor}")
+            precondition(form.draft.content == "A{cursor}y" && editor.string == form.draft.content)
+            editor.setSelectedRange(NSRange(location: 1, length: 8))
+            form.insert("sk")
+            precondition(form.draft.content == record.content)
             host.layoutSubtreeIfNeeded()
             guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw CocoaError(.coderReadCorrupt) }
             host.cacheDisplay(in: host.bounds, to: bitmap)

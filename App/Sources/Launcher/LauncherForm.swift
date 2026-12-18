@@ -152,6 +152,24 @@ struct LauncherEditorColumns<Editor: View, Details: View>: View {
     }
 }
 
+struct LauncherMultilineEditor: View {
+    @Binding var text: String
+    @Binding var isFocused: Bool
+    let label: String
+    var onAttach: ((NSTextView) -> Void)?
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        SettingsMultilineTextEditor(
+            text: $text, isFocused: $isFocused, accessibilityLabel: label,
+            scrollsContent: true, minHeight: 0, textInsets: NSSize(width: 8, height: 8),
+            onAttach: onAttach
+        )
+        .frame(maxWidth: .infinity, minHeight: 100, maxHeight: .infinity)
+        .settingsInputChrome(scheme: scheme, focused: isFocused)
+    }
+}
+
 struct LauncherEditorField<Field: Hashable>: View {
     let title: String
     let prompt: String

@@ -1,4 +1,3 @@
-import AppKit
 import Contracts
 import SwiftUI
 import Theme
@@ -47,7 +46,6 @@ final class QuickActionForm {
 struct QuickActionEditor: View {
     let model: LauncherModel
     @Bindable var form: QuickActionForm
-    @Environment(\.colorScheme) private var scheme
     private enum Field { case prompt, name, alias }
     @FocusState private var field: Field?
 
@@ -78,7 +76,7 @@ struct QuickActionEditor: View {
                         }
                     }
                     .frame(minHeight: 18)
-                    SettingsMultilineTextEditor(
+                    LauncherMultilineEditor(
                         text: $form.draft.prompt,
                         isFocused: Binding(
                             get: { field == .prompt },
@@ -87,14 +85,8 @@ struct QuickActionEditor: View {
                                 else if field == .prompt { field = nil }
                             }
                         ),
-                        placeholder: "",
-                        accessibilityLabel: L10n.text("自定义提示词"),
-                        scrollsContent: true,
-                        minHeight: 0,
-                        textInsets: NSSize(width: 8, height: 8)
+                        label: L10n.text("自定义提示词")
                     )
-                    .frame(maxWidth: .infinity, minHeight: 100, maxHeight: .infinity)
-                    .settingsInputChrome(scheme: scheme, focused: field == .prompt)
                 } details: {
                     details
                 }
