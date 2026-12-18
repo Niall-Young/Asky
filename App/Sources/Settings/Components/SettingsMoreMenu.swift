@@ -166,15 +166,16 @@ private struct SettingsMoreMenuAnchorReader: NSViewRepresentable {
 struct SettingsRowActions: View {
     let items: [SettingsMoreMenuItem]
     var rowTitle: String? = nil
+    var alwaysUseMenu = false
 
     var body: some View {
         let available = items.filter { item in
             if case .action(_, _, _, false, _, _) = item { return true }
             return false
         }
-        if available.count == 1, let action = available.first {
+        if !alwaysUseMenu, available.count == 1, let action = available.first {
             SettingsRowActionButton(item: action)
-        } else if available.count > 1 {
+        } else if !available.isEmpty {
             let more = L10n.text("更多操作")
             SettingsMoreMenu(items: items)
                 .accessibilityLabel(rowTitle.map { more + " " + $0 } ?? more)

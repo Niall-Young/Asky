@@ -1,5 +1,4 @@
 import AppKit
-import ApplicationServices
 import SwiftUI
 import Adapters
 @testable import AgentHost
@@ -34,6 +33,7 @@ enum SettingsRegression {
         let lazyCommands = CommandLine.arguments.contains("--lazy-command-sections")
         let offscreen = lazyCommands || commandRows || CommandLine.arguments.contains("--command-reset")
             || keywordFocus || dialogSurfaces || buttonStates || cardInsets
+            || CommandLine.arguments.contains("--model-check-only")
             || CommandLine.arguments.contains("--architecture") || CommandLine.arguments.contains("--toast")
         application.setActivationPolicy(offscreen ? .prohibited : (preview ? .regular : .accessory))
         Task { @MainActor in
@@ -75,7 +75,8 @@ enum SettingsRegression {
                 }
                 try assertModelProfileCatalog()
                 if CommandLine.arguments.contains("--model-check-only") {
-                    print("Model capability HTTP diagnostics & profile catalog regression passed")
+                    try await assertModelProfileRows()
+                    print("Model capability, profile catalog and offscreen row checks passed")
                     exit(0)
                 }
                 if CommandLine.arguments.contains("--toast") {
@@ -2917,13 +2918,60 @@ enum SettingsRegression {
         print("Settings clear-history system alert regression passed in light and dark")
     }
 
+    private static func invokeModelAction(_ title: String, from anchor: SettingsMoreMenuAnchorView) {
+        anchor.openMenu()
+        guard let menu = SettingsMoreMenuPresenter.shared.activeOverlay?.model,
+              let entry = menu.entries.first(where: { $0.title == title && $0.isSelectable }),
+              case .action(_, _, let destructive, _) = entry.kind else {
+            fatalError("Missing model profile action: \(title)")
+        }
+        precondition(destructive == (title == L10n.text("删除")))
+        menu.onInvoke(entry.id)
+    }
+
+    private static func assertModelProfileRows() async throws {
+        let api = ModelProfile(provider: "deepseek", configuration: ModelConfiguration(
+            baseURL: URL(string: "https://api.deepseek.com")!, modelName: "deepseek-flash", credentialRef: "test"))
+        let local = ModelProfile.local(.codex, model: LocalAIModel("local-model"))
+        let edit = L10n.text("编辑"), delete = L10n.text("删除")
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+
+        for profile in [api, local] {
+            let names = ModelProfileCatalog().modelNames(for: profile, localModels: [])
+            var selected: String?
+            var actions: [String] = []
+            let row = ModelProfileRow(
+                profile: profile, isSelected: profile == api, names: names,
+                onSelect: { selected = $0 }, onEdit: { actions.append(edit) }, onDelete: { actions.append(delete) }
+            )
+            let host = NSHostingView(rootView: row.settingsCardRow().frame(width: 519, height: 200))
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = host
+            try await Task.sleep(for: .milliseconds(150))
+            host.layoutSubtreeIfNeeded()
+            let views = descendants(host)
+            let anchors = views.compactMap { $0 as? SettingsMoreMenuAnchorView }
+            let expected = profile == api ? [edit, delete] : [delete]
+            precondition(anchors.count == 1 && anchors[0].itemTitles == expected)
+            if profile == api {
+                guard let choice = views.compactMap({ $0 as? SettingsChoiceAnchorView }).first else {
+                    fatalError("Missing inline model picker")
+                }
+                precondition(choice.convert(choice.bounds, to: host).minX < 100)
+                choice.selectItem(at: 1)
+                precondition(selected == names[1])
+            }
+            for title in expected {
+                invokeModelAction(title, from: anchors[0])
+                try await Task.sleep(for: .milliseconds(250))
+            }
+            precondition(actions == expected && !window.isVisible && !NSApp.isActive)
+        }
+    }
+
     private static func assertModelProfileDeleteDialog(_ model: AppModel) async throws {
         AppDialogPresenter.installIfNeeded()
-        AXUIElementSetAttributeValue(
-            AXUIElementCreateApplication(getpid()),
-            "AXEnhancedUserInterface" as CFString,
-            kCFBooleanTrue
-        )
         let first = ModelProfile(
             provider: "deepseek",
             configuration: ModelConfiguration(
@@ -2950,50 +2998,23 @@ enum SettingsRegression {
         defer { window.close() }
         try await Task.sleep(for: .milliseconds(350))
 
-        func findAccessibilityElement(id: String, in root: AnyObject) -> NSObject? {
-            var visited = Set<ObjectIdentifier>()
-            func walk(_ node: AnyObject) -> NSObject? {
-                guard visited.insert(ObjectIdentifier(node)).inserted else { return nil }
-                if let obj = node as? NSObject {
-                    if obj.responds(to: #selector(NSAccessibilityProtocol.accessibilityIdentifier)),
-                       let ident = obj.perform(#selector(NSAccessibilityProtocol.accessibilityIdentifier))?.takeUnretainedValue() as? String,
-                       ident == id {
-                        return obj
-                    }
-                    if obj.responds(to: #selector(NSAccessibilityProtocol.accessibilityChildren)),
-                       let children = obj.perform(#selector(NSAccessibilityProtocol.accessibilityChildren))?.takeUnretainedValue() as? [AnyObject] {
-                        for child in children {
-                            if let match = walk(child) { return match }
-                        }
-                    }
-                }
-                if let view = node as? NSView {
-                    for subview in view.subviews {
-                        if let match = walk(subview) { return match }
-                    }
-                }
-                return nil
-            }
-            return walk(root)
-        }
-
-        guard let content = window.contentView else { fatalError("Missing settings window contentView") }
-        content.layoutSubtreeIfNeeded()
-        let targetDeleteID = "model-profile-delete-\(second.id)"
-        var deleteButton: NSObject?
-        for _ in 0..<40 {
-            if let found = findAccessibilityElement(id: targetDeleteID, in: content) {
-                deleteButton = found
-                break
-            }
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        guard let deleteButton else {
-            fatalError("Missing delete button for model profile \(second.id)")
+        func requestDelete() {
+            func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+            guard let content = window.contentView else { fatalError("Missing settings window contentView") }
+            content.layoutSubtreeIfNeeded()
+            let views = descendants(content)
+            guard let choice = views.compactMap({ $0 as? SettingsChoiceAnchorView }).first(where: {
+                $0.itemTitles.contains(second.configuration.modelName)
+            }) else { fatalError("Missing target model choice") }
+            let y = choice.convert(choice.bounds, to: content).midY
+            guard let anchor = views.compactMap({ $0 as? SettingsMoreMenuAnchorView }).first(where: {
+                abs($0.convert($0.bounds, to: content).midY - y) <= 1
+            }) else { fatalError("Missing target model actions") }
+            invokeModelAction(L10n.text("删除"), from: anchor)
         }
 
         // 1. Clicking Cancel keeps both profiles.
-        _ = deleteButton.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
+        requestDelete()
         let cancelSheet = try await waitForDestructiveSheet(in: window)
         cancelSheet.cancel.performClick(nil)
         try await Task.sleep(for: .milliseconds(250))
@@ -3001,10 +3022,7 @@ enum SettingsRegression {
                      "Cancelling delete confirmation must keep both model profiles")
 
         // 2. Clicking Delete removes the targeted profile via appDialog's derived Binding.
-        guard let refreshedButton = findAccessibilityElement(id: targetDeleteID, in: content) else {
-            fatalError("Missing delete button after cancel")
-        }
-        _ = refreshedButton.perform(#selector(NSAccessibilityProtocol.accessibilityPerformPress))
+        requestDelete()
         let confirmSheet = try await waitForDestructiveSheet(in: window)
         confirmSheet.confirm.performClick(nil)
         for _ in 0..<50 where model.modelProfileCatalog.profiles.count != 1 {

@@ -6,15 +6,10 @@ enum SettingsPalette {
     static func separator(_ scheme: ColorScheme) -> Color {
         SolidWindowPalette.separator(scheme)
     }
-    /// Brand accent for Settings switches and radio buttons.
+    /// Brand accent for Settings switches and the sidebar glow.
     @MainActor
     static func brandTint(_ scheme: ColorScheme) -> Color {
         BrandTheme.shared.color.color(for: scheme)
-    }
-    /// Label and glyph color drawn on a filled brand surface.
-    @MainActor
-    static func brandForeground(_ scheme: ColorScheme) -> Color {
-        BrandTheme.shared.color.foreground(for: scheme)
     }
     static func focusBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard) -> Color {
         SolidWindowPalette.focusBorder(scheme, contrast: contrast)

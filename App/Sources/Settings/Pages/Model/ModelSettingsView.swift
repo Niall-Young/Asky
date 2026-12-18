@@ -232,7 +232,7 @@ struct ModelSettingsView: View {
     }
 }
 
-private struct ModelProfileRow: View {
+struct ModelProfileRow: View {
     let profile: ModelProfile
     let isSelected: Bool
     let names: [String]
@@ -240,7 +240,7 @@ private struct ModelProfileRow: View {
     let onEdit: () -> Void
     let onDelete: () -> Void
 
-    @State private var rowHovered = false
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
 
     @State private var customName: String?
@@ -254,41 +254,43 @@ private struct ModelProfileRow: View {
     }
     private var trimmedName: String { (customName ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    private var actions: [SettingsMoreMenuItem] {
+        var items: [SettingsMoreMenuItem] = []
+        if profile.configuration.localProvider == nil {
+            items.append(.action(NSLocalizedString("编辑", comment: ""), icon: "edit-3", onEdit))
+        }
+        items.append(.action(NSLocalizedString("删除", comment: ""), icon: "trash", destructive: true, onDelete))
+        return items
+    }
+
     var body: some View {
-        HStack(spacing: SettingsMetrics.rowSpacing) {
+        let label = "\(providerTitle) · \(name)"
+        HStack(spacing: 4) {
             Button { onSelect(name) } label: {
                 HStack(spacing: SettingsMetrics.rowSpacing) {
                     radioIndicator
                     ModelProviderIcon(image: profile.providerIcon)
-                    Text(providerTitle)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer(minLength: 0)
                 }
                 .frame(height: SettingsMetrics.controlHeight)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.pressless)
-            .onHover { rowHovered = $0 }
-            .accessibilityLabel("\(providerTitle), \(name)")
+            .help(providerTitle)
+            .accessibilityLabel(label)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
 
             modelControl
-                .help(name)
+                .help(label)
                 .onChange(of: name) { _, _ in customName = nil }
 
-            HStack(spacing: 4) {
-                if profile.configuration.localProvider == nil {
-                    SettingsIconButton(systemImage: "edit-3", action: onEdit)
-                        .help(NSLocalizedString("编辑", comment: ""))
-                        .accessibilityLabel(NSLocalizedString("编辑", comment: ""))
-                }
-                SettingsIconButton(systemImage: "trash", action: onDelete)
-                    .help(NSLocalizedString("删除", comment: ""))
-                    .accessibilityLabel(NSLocalizedString("删除", comment: ""))
-                    .accessibilityIdentifier("model-profile-delete-\(profile.id)")
-            }
-            .settingsTrailingIcon()
+            Spacer(minLength: 0)
+                .frame(height: SettingsMetrics.controlHeight)
+                .contentShape(Rectangle())
+                .onTapGesture { onSelect(name) }
+                .accessibilityHidden(true)
+
+            SettingsRowActions(items: actions, rowTitle: label, alwaysUseMenu: true)
+                .settingsTrailingIcon()
         }
     }
 
@@ -342,24 +344,15 @@ private struct ModelProfileRow: View {
     }
 
     private var radioIndicator: some View {
-        ZStack {
-            if isSelected {
-                Circle()
-                    .fill(SettingsPalette.brandTint(scheme))
-                    .frame(width: 18, height: 18)
-                Circle()
-                    .fill(SettingsPalette.brandForeground(scheme))
-                    .frame(width: 7, height: 7)
-            } else {
-                Circle()
-                    .strokeBorder(
-                        rowHovered ? ThemeColor.kTextSubtle.color(for: scheme) : ThemeColor.kBorder.color(for: scheme),
-                        lineWidth: 1.5
-                    )
-                    .frame(width: 18, height: 18)
+        Circle()
+            .strokeBorder(SolidWindowPalette.inputBorder(scheme, contrast: contrast), lineWidth: 1)
+            .frame(width: 16, height: 16)
+            .overlay {
+                if isSelected {
+                    Circle().fill(ThemeColor.kText).frame(width: 8, height: 8)
+                }
             }
-        }
-        .accessibilityHidden(true)
+            .accessibilityHidden(true)
     }
 }
 
