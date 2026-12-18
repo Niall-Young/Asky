@@ -1,6 +1,10 @@
 import SwiftUI
 import ToolService
 
+extension SearchBrowser {
+    static var keywords: [String] { allCases.map(\.name) + ["egolite"] }
+}
+
 extension SystemPlugin {
     var module: SettingsExtensionID {
         switch self {
@@ -82,7 +86,7 @@ enum SettingsExtensionRegistry {
         ClipboardExtensionDescriptor(),
         SnippetsExtensionDescriptor(),
         CommandPluginDescriptor(id: .colorPicker, titleKey: "屏幕取色", subtitleKey: "拾取屏幕颜色并复制色值"),
-        CommandPluginDescriptor(id: .chrome, titleKey: SettingsTab.chrome.title, subtitleKey: "搜索 Chrome 书签和已打开的标签页"),
+        CommandPluginDescriptor(id: .chrome, titleKey: SettingsTab.chrome.title, subtitleKey: "搜索浏览器书签和已打开的标签页"),
         WindowManagementExtensionDescriptor(),
         SystemActionsExtensionDescriptor(),
         SystemSettingsExtensionDescriptor(),
@@ -147,7 +151,8 @@ enum SettingsExtensionRegistry {
                 title: descriptor.title,
                 breadcrumb: installed ? (group?.title ?? hubBreadcrumb) : hubBreadcrumb,
                 iconAsset: descriptor.iconAsset,
-                keywords: [descriptor.titleKey, descriptor.subtitleKey, descriptor.subtitle, descriptor.id.rawValue],
+                keywords: [descriptor.titleKey, descriptor.subtitleKey, descriptor.subtitle, descriptor.id.rawValue]
+                    + (descriptor.id == .chrome ? SearchBrowser.keywords : []),
                 destination: .extensionModule(descriptor.id)
             ))
             guard installed else { continue }

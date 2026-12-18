@@ -138,7 +138,8 @@ struct PluginExtensionSettingsView: View {
     }
     private func matchesOfficial(_ source: String) -> Bool {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return term.isEmpty || [officialName(source), officialDescription(source), source].contains {
+        let browsers = SystemPlugin.official(source) == .chrome ? SearchBrowser.keywords : []
+        return term.isEmpty || ([officialName(source), officialDescription(source), source] + browsers).contains {
             $0.localizedStandardContains(term) || PinyinMatcher.matches(term, in: $0)
         }
     }

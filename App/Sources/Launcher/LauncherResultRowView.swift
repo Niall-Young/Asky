@@ -307,7 +307,9 @@ struct ResultRow: View {
     private var browserTitle: some View {
         let address = result.subtitle
         let host = URL(string: address)?.host
-        let detail = result.source == .chromeTab ? host ?? address : address
+        let location = result.source == .chromeTab ? host ?? address : address
+        let detail = [SearchBrowser.source(for: result)?.name, location == result.title ? nil : location]
+            .compactMap { $0 }.joined(separator: " · ")
         return HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(result.title)
                 .font(.system(size: 14))
@@ -315,7 +317,7 @@ struct ResultRow: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if !detail.isEmpty, result.title != address, result.title != detail {
+            if !detail.isEmpty, result.title != detail {
                 CappedWidthLayout(maxWidth: 300) {
                     Text(detail)
                         .font(.system(size: 12))

@@ -179,7 +179,7 @@ final class LauncherModel {
     let app: AppModel
     let apps: AppsProvider
     let files: SpotlightProvider
-    let chrome = ChromeTabsProvider()
+    var chrome = ChromeTabsProvider()
     let shortcuts: ShortcutsProvider
     var coordinator: SearchCoordinator
     var tabCoordinator: SearchCoordinator?
@@ -348,7 +348,8 @@ final class LauncherModel {
 
     private func rebuildChromeProviders() {
         chromeAccessTask?.cancel()
-        chromeBookmarkAccessAllowed = app.chromeEnabled && (chromeAccessOverride ?? (searchProviders != nil || app.chromeBookmarkAccessState == .authorized))
+        chrome = ChromeTabsProvider(bridge: .init(browsers: app.browserSearch.enabled))
+        chromeBookmarkAccessAllowed = app.chromeEnabled && (chromeAccessOverride ?? (searchProviders != nil || app.hasBrowserBookmarks))
         configureProviders()
         guard app.isSearchCommandEnabled("bookmark"), searchProviders == nil, chromeAccessOverride == nil else { return }
         chromeAccessTask = Task { [weak self] in
@@ -386,13 +387,14 @@ final class LauncherModel {
             return
         }
         let reader = SettingsReader(store: app.store)
+        let sources = app.browserSearch
         let useTabs = canSearchTabs
         let revision = chromeRevision
         let links = LinksProvider(knownSites: { [chrome] in
             guard !Task.isCancelled else { return [] }
             let settings = reader.load()
             guard settings.enabledSources.contains(.chrome) else { return [] }
-            return ((try? ChromeBookmarkService.read(accessBookmark: settings.chromeBookmarkFolderAccess)) ?? []).map(\.url)
+            return ((try? sources.bookmarks(chromeAccess: settings.chromeBookmarkFolderAccess)) ?? []).map(\.url)
                 + (useTabs ? chrome.cachedURLs : [])
         })
         configuredShowFilesInRootSearch = app.preferences.showFilesInRootSearch
@@ -408,7 +410,7 @@ final class LauncherModel {
                 try Task.checkCancellation()
                 let settings = reader.load()
                 guard settings.enabledSources.contains(.chrome) else { return [] }
-                return try ChromeBookmarkService.read(accessBookmark: settings.chromeBookmarkFolderAccess)
+                return try sources.bookmarks(chromeAccess: settings.chromeBookmarkFolderAccess)
             }, onFailure: { [weak self] query, _ in
                 Task { @MainActor in
                     guard let self, revision == self.chromeRevision, self.isBookmarkScope, self.inputText.trimmingCharacters(in: .whitespacesAndNewlines) == query else { return }
@@ -1169,7 +1171,17 @@ final class LauncherModel {
         case .copy(let s):
             copyLauncherResult(s, for: r)
         case .openURL(let url):
-            if urlOpener(url) { onHide() }
+            if r.source == .bookmark, let browser = SearchBrowser.source(for: r) {
+                guard app.browserSearch.enabled.contains(browser), canSearchBookmarks else { return }
+                Task {
+                    guard let application = NSWorkspace.shared.urlForApplication(withBundleIdentifier: browser.bundleID) else {
+                        status = L10n.text("无法打开链接，请检查网址或默认浏览器。")
+                        return
+                    }
+                    do { try await quicklinkTargetOpener(url, application); onHide() }
+                    catch { status = L10n.text("无法打开链接，请检查网址或默认浏览器。") }
+                }
+            } else if urlOpener(url) { onHide() }
             else { status = L10n.text("无法打开链接，请检查网址或默认浏览器。") }
         case .runTerminal(let command):
             runTerminal(command)

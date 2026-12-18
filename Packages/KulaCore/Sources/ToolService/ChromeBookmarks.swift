@@ -6,6 +6,7 @@ public struct ChromeBookmark: Sendable, Hashable {
     public let title: String
     public let url: URL
     public let addedAt: Date?
+    public var browser: SearchBrowser = .chrome
 
     public init(title: String, url: URL, addedAt: Date? = nil) {
         self.title = title
@@ -14,7 +15,7 @@ public struct ChromeBookmark: Sendable, Hashable {
     }
 }
 
-/// Local Chrome bookmark files only. Never reads history or starts the browser.
+/// Local bookmark files only. Never reads history or starts the browser.
 public enum ChromeBookmarkService {
     private struct FileStamp: Equatable, Sendable {
         let path: String
@@ -46,13 +47,13 @@ public enum ChromeBookmarkService {
         } catch { throw ReadFailure.permissionDenied }
     }
 
-    public static func accessState(root: URL = defaultRoot, accessBookmark: Data? = nil) -> AccessState {
+    public static func accessState(root: URL = defaultRoot, accessBookmark: Data? = nil, browser: SearchBrowser = .chrome) -> AccessState {
         do {
             let folder = try resolve(root: root, accessBookmark: accessBookmark)
             let accessed = folder.startAccessingSecurityScopedResource()
             defer { if accessed { folder.stopAccessingSecurityScopedResource() } }
             _ = try FileManager.default.attributesOfItem(atPath: folder.path)
-            _ = try read(root: folder)
+            _ = try read(root: folder, browser: browser)
             return .authorized
         } catch ReadFailure.permissionDenied { return .denied }
         catch ReadFailure.invalidFolder { return .invalidFolder }
@@ -74,7 +75,7 @@ public enum ChromeBookmarkService {
         (try? read(root: root)) ?? []
     }
 
-    public static func read(root: URL = defaultRoot, accessBookmark: Data? = nil) throws -> [ChromeBookmark] {
+    public static func read(root: URL = defaultRoot, accessBookmark: Data? = nil, browser: SearchBrowser = .chrome) throws -> [ChromeBookmark] {
         let root = try resolve(root: root, accessBookmark: accessBookmark)
         let accessed = root.startAccessingSecurityScopedResource()
         defer { if accessed { root.stopAccessingSecurityScopedResource() } }
@@ -102,7 +103,8 @@ public enum ChromeBookmarkService {
             throw ReadFailure.invalidFolder
         }
         let profiles: [URL]
-        do { profiles = try profileDirectories(in: root) }
+        let names = browser == .safari ? ["Bookmarks.plist"] : ["Bookmarks", "AccountBookmarks"]
+        do { profiles = browser == .safari ? [root] : try profileDirectories(in: root) }
         catch let failure as ReadFailure { throw failure }
         catch {
             if (error as NSError).code == NSFileReadNoSuchFileError { return [] }
@@ -110,7 +112,7 @@ public enum ChromeBookmarkService {
         }
         var files: [(URL, FileStamp)] = []
         for profile in profiles.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }).prefix(16) {
-            for name in ["Bookmarks", "AccountBookmarks"] {
+            for name in names {
                 guard !Task.isCancelled else { return [] }
                 let file = profile.appendingPathComponent(name)
                 do {
@@ -124,8 +126,10 @@ public enum ChromeBookmarkService {
                 }
             }
         }
+        if files.isEmpty && browser != .chrome { throw ReadFailure.invalidFolder }
+        let cacheKey = browser.rawValue + ":" + root.path
         let stamps = files.map(\.1)
-        if let cached = cache.withLock({ $0[root.path] }), cached.stamps == stamps {
+        if let cached = cache.withLock({ $0[cacheKey] }), cached.stamps == stamps {
             return cached.bookmarks
         }
         var seen = Set<URL>()
@@ -139,7 +143,9 @@ public enum ChromeBookmarkService {
                 if (error as NSError).code == NSFileReadNoSuchFileError { continue }
                 throw classify(error)
             }
-            for bookmark in decode(data) where seen.insert(bookmark.url).inserted {
+            let decoded = browser == .safari ? try decodeSafari(data) : decode(data)
+            for var bookmark in decoded where seen.insert(bookmark.url).inserted {
+                bookmark.browser = browser
                 bookmarks.append(bookmark)
                 if bookmarks.count >= 20_000 { break }
             }
@@ -149,10 +155,33 @@ public enum ChromeBookmarkService {
             let snapshot = CachedRead(stamps: stamps, bookmarks: bookmarks)
             cache.withLock { store in
                 if store.count >= 8 { store.removeAll() }
-                store[root.path] = snapshot
+                store[cacheKey] = snapshot
             }
         }
         return bookmarks
+    }
+
+    static func decodeSafari(_ data: Data) throws -> [ChromeBookmark] {
+        guard data.count <= 8 * 1024 * 1024,
+              let root = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              let children = root["Children"] as? [[String: Any]] else { throw ReadFailure.unreadable }
+        var pending = Array(children.prefix(40_000).reversed())
+        var visited = 0
+        var results: [ChromeBookmark] = []
+        while let node = pending.popLast(), visited < 40_000, results.count < 20_000 {
+            try Task.checkCancellation()
+            visited += 1
+            if node["Title"] as? String == "com.apple.ReadingList" { continue }
+            if let items = node["Children"] as? [[String: Any]] {
+                pending += items.prefix(40_000 - visited - pending.count).reversed()
+            } else if node["WebBookmarkType"] as? String == "WebBookmarkTypeLeaf",
+                      let raw = node["URLString"] as? String, let url = LauncherWebURL.parse(raw) {
+                let title = (node["URIDictionary"] as? [String: Any])?["title"] as? String ?? ""
+                results.append(ChromeBookmark(title: title.isEmpty ? raw : title, url: url,
+                                              addedAt: node["DateAdded"] as? Date))
+            }
+        }
+        return results
     }
 
     public static func decode(_ data: Data) -> [ChromeBookmark] {

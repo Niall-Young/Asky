@@ -41,7 +41,7 @@ Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；
 | --- | --- | --- | --- |
 | **文本片段** | v3 | 在启动器中搜索、创建和编辑动态模板，支持关键词展开和单条片段快捷键 | [Niall-Young/asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
 | **屏幕取色** | v3 | 用 `co` 取色并复制色值，用 `coh` 搜索取色历史 | [Niall-Young/asky-plugin-color-picker](https://github.com/Niall-Young/asky-plugin-color-picker) |
-| **Browser Search** | v3 | 搜索 Chrome 书签（`bm`）和已打开的标签页（`st`） | [Niall-Young/asky-plugin-chrome](https://github.com/Niall-Young/asky-plugin-chrome) |
+| **Browser Search** | v3 | 搜索浏览器书签（`bm`）和已打开的标签页（`st`） | [Niall-Young/asky-plugin-chrome](https://github.com/Niall-Young/asky-plugin-chrome) |
 | **窗口管理** | v3 | 37 项窗口分屏操作、默认别名与检索词、窗口菜单顺序及多窗口场景（Rooms） | [Niall-Young/asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
 | **系统动作** | v3 | macOS 常用系统动作清单、检索词与默认别名 | [Niall-Young/asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
 
@@ -61,9 +61,22 @@ Asky 主应用内置轻量级插件宿主，不随包捆绑具体插件实现；
 
 输入 `coh` 后按回车，或直接输入 `coh ff9317`。历史只保存通过 Asky 取到的最近 200 种颜色，重复取色会更新排序。可用任一支持的格式搜索。选中颜色后按回车复制，或在「更多」中选择其他格式、删除记录。清空取色历史不会删除剪贴板记录。
 
-启用 Browser Search 和「数据来源 › Chrome 标签与书签」后，主搜索会匹配普通窗口中的标签页。输入 `st` 加空格可单独搜索标签页，输入 `bm` 加空格可搜索书签。书签文件夹在「设置 › 系统权限」中授权，未授权不影响标签页搜索。Chrome 自动化权限由 macOS 按需请求。
+#### Browser Search
 
-停用插件或关闭数据来源后，Asky 停止 Chrome 搜索与链接补全，隐藏相关 AI 标签，并停止向 AI 和 MCP 提供 Chrome 工具。直接输入网址、`link` 和 Quicklinks 仍可使用。
+启用插件和「数据来源 › Chrome 标签与书签」后，在「设置 › 功能 › Browser Search」选择浏览器。默认只选中 Chrome。主搜索匹配普通窗口中的标签页，`st` 加空格可单独搜索标签页，`bm` 加空格可搜索书签。结果显示来源浏览器，回车在原浏览器打开书签或切换标签页。
+
+点击每个浏览器旁的「授权书签」选择对应目录。授权与浏览器选择仅保存在本机。书签和标签页可分别使用。
+
+| 浏览器 | 书签目录 | 标签页 |
+| --- | --- | --- |
+| Chrome | `~/Library/Application Support/Google/Chrome` | 首次使用时允许 macOS 自动化 |
+| Safari | `~/Library/Safari` 中的 `Bookmarks.plist` | 点「标签页扩展」，在 Safari 中启用 Asky Browser Search |
+| Dia | `~/Library/Application Support/Dia/User Data` | 点「标签页扩展」注册本机通信程序。在 Dia 的扩展管理页打开开发者模式，选择加载已解压的扩展，选取访达中显示的 `DiaExtension` 文件夹 |
+| ego(lite) | `~/Library/Application Support/Citro Labs/ego lite` | 首次使用时允许 macOS 自动化 |
+
+Safari 和 Dia 扩展仅返回普通网页标签页，排除隐私窗口。扩展通过本机通信响应查询和切换请求。移动 Asky 后请在 Dia 一行重新点击「标签页扩展」以更新程序路径。AI 和 MCP 的浏览器工具仍限 Chrome。
+
+停用插件或关闭数据来源后，Asky 停止浏览器搜索与链接补全，隐藏相关 AI 标签，并停止向 AI 和 MCP 提供 Chrome 工具。直接输入网址、`link` 和 Quicklinks 仍可使用。
 
 ### 使用文本片段
 

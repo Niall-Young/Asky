@@ -681,15 +681,14 @@ extension LauncherModel {
     }
 
     func switchChromeTab(_ r: SearchResult) {
-        let parts = r.target.identifier.split(separator: ":").map(String.init)
-        guard parts.count == 2 else { return }
+        guard let target = BrowserTabTarget(r.target.identifier) else { return }
         let expected = r.subtitle
         chromeSwitchTask?.cancel()
         let revision = inputRevision
         chromeSwitchTask = Task {
             guard app.isSearchCommandEnabled("tabs"), isCurrentAction(revision) else { return }
             do {
-                _ = try await LauncherChromeBridge().activate(windowID: parts[0], tabID: parts[1], expectedURL: expected)
+                try await LauncherChromeBridge(browsers: app.browserSearch.enabled).activate(target, expectedURL: expected)
                 guard isCurrentAction(revision) else { return }
                 onHide()
             } catch {

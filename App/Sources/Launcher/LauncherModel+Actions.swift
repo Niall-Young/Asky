@@ -175,6 +175,7 @@ extension LauncherModel {
             action: action,
             source: result.source,
             targetIdentifier: result.target.identifier,
+            browser: SearchBrowser.source(for: result),
             terminalBundleID: terminalApplication.rawValue,
             shortcut: actionPreferences.shortcut(.execute).label
         )

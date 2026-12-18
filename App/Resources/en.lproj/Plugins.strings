@@ -16,3 +16,7 @@
 "发现 1 个插件更新" = "1 plugin update available";
 "发现 %d 个插件更新" = "%d plugin updates available";
 "本地" = "Local";
+"浏览器" = "Browsers";
+"标签页扩展" = "Tab Extension";
+"书签已授权" = "Bookmarks Allowed";
+"授权书签" = "Allow Bookmarks";

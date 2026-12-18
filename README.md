@@ -71,13 +71,13 @@ Asky 主应用内置轻量插件宿主，可在 **设置 › 插件** 按需安�
 | --- | --- | --- |
 | **文本片段** | 在启动器里双栏浏览和编辑模板，搜索并插入占位符或已有片段。支持关键词展开、选中文字、剪贴板历史和动态参数 | [asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
 | **屏幕取色** | 按所选格式复制色值，在本机保留最近 200 种取色记录 | [asky-plugin-color-picker](https://github.com/Niall-Young/asky-plugin-color-picker) |
-| **Browser Search** | 主搜索可匹配 Chrome 普通窗口中已打开的标签页。Chrome 书签在专门页面搜索 | [asky-plugin-chrome](https://github.com/Niall-Young/asky-plugin-chrome) |
+| **Browser Search** | 搜索 Chrome、Safari、Dia 和 ego(lite) 的普通标签页与书签 | [asky-plugin-chrome](https://github.com/Niall-Young/asky-plugin-chrome) |
 | **窗口管理** | 37 项窗口分屏操作、快捷键预设与多窗口场景（Rooms）一键归位 | [asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
 | **系统动作** | 50 项 macOS 快捷系统动作（电源会话、应用与桌面管理、媒体与音量控制、蓝牙与外设开关、系统清理）及正在播放小组件、每项独立快捷键与二级参数配置 | [asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
 
 从内置版本升级后，请在「设置 › 插件」按需安装并手动启用「屏幕取色」和「Browser Search」。原有关键词、快捷键和命令开关会保留。
 
-Browser Search 和 AI、MCP 的 Chrome 工具还需要开启「设置 › 数据来源 › Chrome 标签与书签」。停用插件或关闭数据来源后，普通链接和 Quicklinks 仍可打开。
+在「设置 › 数据来源」开启「Chrome 标签与书签」，然后在「设置 › 功能 › Browser Search」选择浏览器。默认只选中 Chrome。每个浏览器单独授权书签文件夹。Chrome 和 ego(lite) 的标签页使用 macOS 自动化，Safari 和 Dia 需要[设置标签页扩展](docs/plugins.md#browser-search)。AI 和 MCP 的浏览器工具仍只访问 Chrome。停用插件或关闭数据来源后，普通链接和 Quicklinks 仍可打开。
 
 #### AI 能力：技能与命令行工具
 
@@ -307,13 +307,13 @@ Use the switch at the top right of each installed plugin’s card to turn it on 
 | --- | --- | --- |
 | **Snippets** | Browse and edit templates in the launcher. Search for placeholders or existing snippets to insert. Supports keyword expansion, selected text, clipboard history and prompted fields | [asky-plugin-snippets](https://github.com/Niall-Young/asky-plugin-snippets) |
 | **Pick Screen Color** | Copy colors in your preferred format and keep the last 200 distinct colors on this Mac | [asky-plugin-color-picker](https://github.com/Niall-Young/asky-plugin-color-picker) |
-| **Browser Search** | Find open tabs from regular Chrome windows in the main search. Search Chrome bookmarks on their own page | [asky-plugin-chrome](https://github.com/Niall-Young/asky-plugin-chrome) |
+| **Browser Search** | Find regular tabs and bookmarks from Chrome, Safari, Dia and ego(lite) | [asky-plugin-chrome](https://github.com/Niall-Young/asky-plugin-chrome) |
 | **Window Management** | 37 window tiling actions, shortcut presets, and multi-window Rooms layouts | [asky-plugin-window-management](https://github.com/Niall-Young/asky-plugin-window-management) |
 | **System Actions** | 50 macOS system actions (power & session, app & desktop management, media & volume controls, Bluetooth & device toggles, cleanup) with a Now Playing widget, per-action hotkeys, and per-action settings | [asky-plugin-system-actions](https://github.com/Niall-Young/asky-plugin-system-actions) |
 
 If you used the built-in versions, install and enable **Pick Screen Color** or **Browser Search** in **Settings › Plugins** after upgrading. Asky keeps your keywords, shortcuts and individual command switches.
 
-Browser Search and Chrome tools for AI and MCP also require **Settings › Data Sources › Chrome tabs and bookmarks**. Regular links and Quicklinks still work when the plugin or data source is off.
+Enable **Settings › Data Sources › Chrome tabs and bookmarks**, then choose browsers in **Settings › Features › Browser Search**. Only Chrome is selected by default. Grant bookmark folder access separately for each browser. Chrome and ego(lite) use macOS Automation for tabs. For Safari, select **Tab Extension** and enable **Asky Browser Search**. For Dia, select **Tab Extension**, enable developer mode in Dia’s extensions page and load the revealed **DiaExtension** folder as an unpacked extension. AI and MCP browser tools still access Chrome only. Regular links and Quicklinks still work when the plugin or data source is off.
 
 #### AI Capabilities: Skills and Command-Line Tools
 

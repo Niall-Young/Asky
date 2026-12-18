@@ -20,6 +20,57 @@ packages:
   KulaCore:
     path: Packages/KulaCore
 targets:
+  BrowserSearchSafari:
+    type: app-extension
+    platform: macOS
+    sources:
+      - BrowserSearch/Safari/RequestHandler.swift
+      - Packages/KulaCore/Sources/ToolService/BrowserMailbox.swift
+      - path: BrowserSearch/Safari/manifest.json
+        buildPhase: resources
+      - path: BrowserSearch/DiaExtension/background.js
+        buildPhase: resources
+    info:
+      path: BrowserSearch/Safari/Info.plist
+      properties:
+        CFBundleDisplayName: Asky Browser Search
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.Safari.web-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).RequestHandler
+    entitlements:
+      path: BrowserSearch/Safari/BrowserSearch.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.application-groups: [V8GVW783CK.app.asky.browser]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.kulahere.KulaHere.BrowserSearch
+        SKIP_INSTALL: YES
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "Developer ID Application: Niall Young (V8GVW783CK)"
+        DEVELOPMENT_TEAM: V8GVW783CK
+      configs:
+        Release:
+          OTHER_CODE_SIGN_FLAGS: "$(inherited) --timestamp"
+  asky-dia:
+    type: tool
+    platform: macOS
+    sources:
+      - BrowserSearch/Dia/main.swift
+      - Packages/KulaCore/Sources/ToolService/BrowserMailbox.swift
+    settings:
+      base:
+        SKIP_INSTALL: YES
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "Developer ID Application: Niall Young (V8GVW783CK)"
+        DEVELOPMENT_TEAM: V8GVW783CK
+      configs:
+        Release:
+          OTHER_CODE_SIGN_FLAGS: "$(inherited) --timestamp"
   AskyPluginRuntime:
     type: xpc-service
     platform: macOS
@@ -59,6 +110,9 @@ targets:
       - path: App/Resources/ThirdParty
         type: folder
         buildPhase: resources
+      - path: BrowserSearch/DiaExtension
+        type: folder
+        buildPhase: resources
       - path: PluginSupport
         type: folder
         buildPhase: resources
@@ -77,7 +131,7 @@ targets:
         NSRemindersFullAccessUsageDescription: Asky 在你明确要求时读取或创建提醒事项
         NSBluetoothAlwaysUsageDescription: Asky 使用蓝牙查看已配对耳机的连接状态，并在你操作时连接或断开耳机
         NSContactsUsageDescription: Asky 用于在你发起的任务中确认联系人
-        NSAppleEventsUsageDescription: Asky 用于列出与切换 Chrome 标签、在授权的备忘录文件夹中搜索与追加内容
+        NSAppleEventsUsageDescription: Asky 用于列出与切换浏览器标签、在授权的备忘录文件夹中搜索与追加内容
         # Development diagnostics can locate source fixtures through this path.
         KHSourceRoot: $(SRCROOT)
         CFBundleURLTypes:
@@ -89,6 +143,7 @@ targets:
       path: App/Asky.entitlements
       properties:
         com.apple.security.automation.apple-events: true
+        com.apple.security.application-groups: [V8GVW783CK.app.asky.browser]
         com.apple.security.personal-information.calendars: true
         com.apple.security.personal-information.addressbook: true
     settings:
@@ -126,6 +181,12 @@ targets:
           ln -sf asky-mcp "$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/kulahere-mcp"
         basedOnDependencyAnalysis: false
     dependencies:
+      - target: BrowserSearchSafari
+        embed: true
+      - target: asky-dia
+        copy:
+          destination: executables
+        link: false
       - target: AskyPluginRuntime
         embed: true
       - package: MarkdownUI

@@ -283,6 +283,11 @@ private enum PluginSettingsRegression {
                 app.settingsRouter.navigate(to: app.searchCommandDestination(id))
                 try require(app.settingsRouter.selectedTab.plugin == plugin, "Wrong destination for \(id)")
             }
+            if plugin == .chrome {
+                try require(app.browserSearch.enabled == [.chrome], "Default sources")
+                app.browserSearch.enabled = Set(SearchBrowser.allCases)
+                try require(SettingsSearchIndex.search("egolite", app: app).contains { $0.title == "Browser Search" }, "Browser lookup")
+            }
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                 app.preferences.appearance = appearance == .aqua ? "light" : "dark"
                 window.appearance = NSAppearance(named: appearance)
@@ -314,6 +319,11 @@ private enum PluginSettingsRegression {
         try require(await links.resolve(.init(.command, "colorPicker")) != nil, "Color picker link")
         try require(app.commandKeyword("colorPicker") == "pick", "Existing trigger was reset")
         let reopened = try AppModel(root: root)
+        try require(reopened.browserSearch.enabled == Set(SearchBrowser.allCases), "Persistence")
+        app.browserSearch.enabled = []
+        try require(!launcher.canSearchBookmarks && !launcher.canSearchTabs, "No browser selected")
+        app.browserSearch.enabled = [.dia]
+        try require(launcher.canSearchBookmarks && launcher.canSearchTabs, "One browser selected")
         try require(plugins.allSatisfy(reopened.systemPlugins.active), "Activation lost on restart")
         // Exercise the visible launcher's refresh policy without ordering any panel onscreen.
         launcher.prepareForPresentation()

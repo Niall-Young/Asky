@@ -229,6 +229,7 @@ struct LauncherAction {
         action: ResultAction,
         source: SearchSource,
         targetIdentifier: String? = nil,
+        browser: SearchBrowser? = nil,
         terminalBundleID: String? = nil,
         shortcut: String? = nil,
         group: LauncherActionGroup? = nil
@@ -251,11 +252,12 @@ struct LauncherAction {
             ("在访达中显示", "folder", .application(bundleID: "com.apple.finder", fallback: "folder"))
         case .switchTo:
             ("切换标签页", "globe",
-             source == .chromeTab ? .application(bundleID: "com.google.Chrome", fallback: "globe") : nil)
+             source == .chromeTab ? .application(bundleID: (browser ?? .chrome).bundleID, fallback: "globe") : nil)
         case .copy:
             ("复制结果", "copy", nil)
         case .openURL(let url):
-            ("打开链接", "link", .defaultAppForURL(url, fallback: "link"))
+            ("打开链接", "link", browser.map { .application(bundleID: $0.bundleID, fallback: "link") }
+                ?? .defaultAppForURL(url, fallback: "link"))
         case .runTerminal:
             ("运行命令", "terminal",
              terminalBundleID.map { .application(bundleID: $0, fallback: "terminal") })

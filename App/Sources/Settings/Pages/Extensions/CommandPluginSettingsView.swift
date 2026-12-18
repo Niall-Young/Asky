@@ -44,6 +44,37 @@ struct CommandPluginSettingsView: View {
                         }
                     }
                 }
+                if plugin == .chrome {
+                    Section(L10n.text("浏览器", table: .plugins)) {
+                        ForEach(SearchBrowser.allCases, id: \.self) { browser in
+                            LabeledContent(browser.name) {
+                                let selected = app.browserSearch.enabled.contains(browser)
+                                if selected {
+                                    if browser == .dia || browser == .safari {
+                                        SettingsButton(L10n.text("标签页扩展", table: .plugins)) {
+                                            Task {
+                                                do { try await BrowserExtension.configure(browser) }
+                                                catch { app.settingsToast.showError(L10n.text("操作未完成", table: .plugins)) }
+                                            }
+                                        }
+                                    }
+                                    let authorized = app.browserBookmarkStates[browser] == .authorized
+                                    SettingsButton(L10n.text(authorized ? "书签已授权" : "授权书签", table: .plugins)) {
+                                        Task { await app.authorizeChromeBookmarkFolder(browser) }
+                                    }
+                                }
+                                Toggle(browser.name, isOn: Binding(get: {
+                                    app.browserSearch.enabled.contains(browser)
+                                }, set: { value in
+                                    if value { app.browserSearch.enabled.insert(browser) }
+                                    else { app.browserSearch.enabled.remove(browser) }
+                                }))
+                                .labelsHidden().toggleStyle(.settingsSwitch(showsLabel: false))
+                            }
+                        }
+                    }
+                    .disabled(!app.chromeEnabled)
+                }
                 Section(L10n.text("指令与快捷键")) {
                     ForEach(plugin.commandIDs, id: \.self) { id in
                         LauncherSearchCommandRow(app: app, commandID: id)

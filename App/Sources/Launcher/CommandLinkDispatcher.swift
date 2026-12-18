@@ -227,7 +227,7 @@ struct CommandLinkDispatcher {
         }
         if let entry = AppModel.searchCommands.first(where: { $0.0 == id }) {
             guard app.isSearchCommandEnabled(id),
-                  id != "bookmark" || app.chromeBookmarkAccessState == .authorized else { return nil }
+                  id != "bookmark" || app.hasBrowserBookmarks else { return nil }
             let title = L10n.text(entry.1)
             if id == "newChat" {
                 guard text.isEmpty else { return nil }

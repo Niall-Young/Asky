@@ -1,32 +1,57 @@
 import AppKit
 import Contracts
 
-/// Google Chrome tabs via Apple Events. Incognito windows are never enumerated; no page content or history.
+/// Launcher tab search uses normal Chromium windows or a browser extension with explicit private-tab filtering.
 public struct LauncherChromeBridge: Sendable {
     public static let bundleID = "com.google.Chrome"
+    let browsers: Set<SearchBrowser>
     let runner: SystemScriptRunner
-    public init(runner: SystemScriptRunner = .shared) { self.runner = runner }
+    public init(runner: SystemScriptRunner = .shared, browsers: Set<SearchBrowser> = [.chrome]) {
+        self.runner = runner
+        self.browsers = browsers
+    }
 
     public struct Tab: Sendable, Hashable {
         public var windowID: String
         public var tabID: String
         public var title: String
         public var url: String
-        public var ref: TargetRef { TargetRef(kind: "chromeTab", identifier: "\(windowID):\(tabID)") }
+        public var browser: SearchBrowser = .chrome
+        public var ref: TargetRef {
+            let prefix = browser == .chrome ? "" : browser.rawValue + ":"
+            return TargetRef(kind: "chromeTab", identifier: prefix + "\(windowID):\(tabID)")
+        }
     }
 
     /// Never launches Chrome just to list tabs.
-    public var isRunning: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: Self.bundleID).isEmpty }
+    public var isRunning: Bool { browsers.contains(where: \.isRunning) }
 
     public func tabs() async throws -> [Tab] {
         try Task.checkCancellation()
-        guard isRunning else { return [] }
+        if browsers == [.chrome] { return try await chromiumTabs(.chrome) }
+        return await withTaskGroup(of: [Tab].self) { group in
+            for browser in browsers where browser.isRunning {
+                group.addTask {
+                    switch browser {
+                    case .chrome, .ego: return (try? await chromiumTabs(browser)) ?? []
+                    case .dia, .safari: return (try? await BrowserExtension.request(browser)) ?? []
+                    }
+                }
+            }
+            var result: [Tab] = []
+            for await tabs in group { result += tabs }
+            return result.sorted { $0.browser.rawValue < $1.browser.rawValue }
+        }
+    }
+
+    private func chromiumTabs(_ browser: SearchBrowser) async throws -> [Tab] {
+        guard browser.isRunning else { return [] }
         let src = """
         \(SystemScript.joinHandler)
-        tell application id "\(Self.bundleID)"
+        tell application id "\(browser.bundleID)"
           set out to {}
           repeat with w in windows
-            if mode of w is not "incognito" then
+            if mode of w is "normal" then
               set wid to (id of w) as text
               repeat with t in tabs of w
                 set end of out to my kjoin({wid, (id of t) as text, title of t, URL of t}, \(SystemScript.us))
@@ -37,21 +62,38 @@ public struct LauncherChromeBridge: Sendable {
         end tell
         """
         return SystemScript.parseRecords(try await runner.run(src), fields: 4).map {
-            Tab(windowID: $0[0], tabID: $0[1], title: $0[2], url: $0[3])
+            Tab(windowID: $0[0], tabID: $0[1], title: $0[2], url: $0[3], browser: browser)
         }
     }
 
     /// Re-validates the target (exists, not incognito, same URL if given) right before switching.
     public func activate(windowID: String, tabID: String, expectedURL: String?) async throws -> Tab {
         try Task.checkCancellation()
-        guard isRunning else { throw ToolError(.unavailable, CoreLocalization.text("Chrome 未运行")) }
+        return try await activateChromium(.chrome, windowID: windowID, tabID: tabID, expectedURL: expectedURL)
+    }
+
+    public func activate(_ target: BrowserTabTarget, expectedURL: String) async throws {
+        try Task.checkCancellation()
+        guard browsers.contains(target.browser) else { throw CancellationError() }
+        switch target.browser {
+        case .chrome, .ego:
+            _ = try await activateChromium(target.browser, windowID: target.windowID, tabID: target.tabID, expectedURL: expectedURL)
+        case .safari, .dia:
+            let items = try await BrowserExtension.request(target.browser, target: target, url: expectedURL)
+            guard items.contains(where: { $0.windowID == target.windowID && $0.tabID == target.tabID && $0.url == expectedURL })
+            else { throw ToolError(.targetNotFound, CoreLocalization.text("找不到该标签页")) }
+        }
+    }
+
+    private func activateChromium(_ browser: SearchBrowser, windowID: String, tabID: String, expectedURL: String?) async throws -> Tab {
+        guard browser.isRunning else { throw ToolError(.unavailable, CoreLocalization.text("目标应用未运行")) }
         guard let w = Int(windowID), let t = Int(tabID) else { throw ToolError(.invalidArguments, CoreLocalization.text("标签标识无效")) }
         let check = expectedURL.map { "if URL of tb is not \(SystemScript.literal($0)) then error \(SystemScript.literal(CoreLocalization.text("标签页已变化"))) number -1728" } ?? ""
         let src = """
         \(SystemScript.joinHandler)
-        tell application id "\(Self.bundleID)"
+        tell application id "\(browser.bundleID)"
           set w to window id \(w)
-          if mode of w is "incognito" then error \(SystemScript.literal(CoreLocalization.text("无痕窗口不可访问"))) number -1728
+          if mode of w is not "normal" then error \(SystemScript.literal(CoreLocalization.text("无痕窗口不可访问"))) number -1728
           set tb to tab id \(t) of w
           \(check)
           set idx to 0
@@ -72,7 +114,7 @@ public struct LauncherChromeBridge: Sendable {
         guard let f = SystemScript.parseRecords(try await runner.run(src), fields: 4).first else {
             throw ToolError(.targetNotFound, CoreLocalization.text("找不到该标签页"))
         }
-        return Tab(windowID: f[0], tabID: f[1], title: f[2], url: f[3])
+        return Tab(windowID: f[0], tabID: f[1], title: f[2], url: f[3], browser: browser)
     }
 
 

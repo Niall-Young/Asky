@@ -142,7 +142,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         switch self {
         case .command(let id, _):
             guard app.isSearchCommandEnabled(id), !app.preferences.disabledBuiltInCommands.contains(id) else { return false }
-            if id == "bookmark" { return app.chromeBookmarkAccessState == .authorized }
+            if id == "bookmark" { return app.hasBrowserBookmarks }
             return true
         case .systemAction(let action):
             return app.systemPlugins.active(.systemActions)

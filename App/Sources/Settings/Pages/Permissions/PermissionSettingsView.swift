@@ -88,7 +88,7 @@ struct PermissionSettingsView: View {
                         }
                     }
 
-                    if app.chromeEnabled {
+                    if app.chromeEnabled && app.browserSearch.enabled.contains(.chrome) {
                         HStack(spacing: SettingsMetrics.rowSpacing) {
                             Text(NSLocalizedString("Chrome 书签与链接搜索", comment: ""))
                                 .help(NSLocalizedString("授权 Chrome 文件夹后启用书签和链接搜索；不读取浏览历史。", comment: ""))

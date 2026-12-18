@@ -47,7 +47,12 @@ public enum ResultAction: Sendable, Hashable, Codable {
 }
 
 public struct SearchResult: Sendable, Hashable, Identifiable {
-    public var id: String { "\(source.rawValue):\(target.identifier)" }
+    public var id: String {
+        if source == .bookmark && target.kind.hasPrefix("bookmark.") {
+            return "\(target.kind):\(target.identifier)"
+        }
+        return "\(source.rawValue):\(target.identifier)"
+    }
     public var source: SearchSource
     public var target: TargetRef
     public var title: String

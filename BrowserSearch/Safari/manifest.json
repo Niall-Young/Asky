@@ -1,0 +1,8 @@
+{
+  "manifest_version": 2,
+  "name": "Asky Browser Search",
+  "version": "1.0.0",
+  "permissions": ["tabs", "nativeMessaging"],
+  "background": { "scripts": ["background.js"], "persistent": true },
+  "incognito": "not_allowed"
+}

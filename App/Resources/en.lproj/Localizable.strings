@@ -1246,7 +1246,7 @@
 "复制为 %@" = "Copy as %@";
 "清空取色历史？" = "Clear color history?";
 "无法更新取色历史" = "Couldn’t update color history";
-"搜索 Chrome 书签和已打开的标签页" = "Search Chrome bookmarks and open tabs";
+"搜索浏览器书签和已打开的标签页" = "Search browser bookmarks and open tabs";
 "读取剪贴板" = "Allow this plugin to read the clipboard?";
 "读取选中文本" = "Allow this plugin to read the selected text?";
 "定时刷新" = "Refresh periodically";

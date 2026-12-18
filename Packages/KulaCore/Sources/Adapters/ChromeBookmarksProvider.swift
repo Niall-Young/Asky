@@ -36,7 +36,7 @@ public struct ChromeBookmarksProvider: SearchProvider {
         }
         func result(for bookmark: ChromeBookmark, score: Double) -> SearchResult {
             let url = bookmark.url.absoluteString
-            return SearchResult(source: .bookmark, target: TargetRef(kind: "url", identifier: url),
+            return SearchResult(source: .bookmark, target: TargetRef(kind: "bookmark." + bookmark.browser.rawValue, identifier: url),
                                    title: bookmark.title, subtitle: url,
                                    actions: [.openURL(bookmark.url), .copy(url)], score: score)
         }

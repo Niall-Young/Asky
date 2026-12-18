@@ -561,40 +561,61 @@ final class AppModel {
         onOpenSettings?()
     }
 
+    var browserSearch: BrowserSearchSettings {
+        didSet {
+            guard oldValue != browserSearch else { return }
+            store.setCodableSetting(BrowserSearchSettings.key, browserSearch)
+            chromeConfigurationChanged()
+            syncHotKeys()
+        }
+    }
+    private(set) var browserBookmarkStates: [SearchBrowser: ChromeBookmarkService.AccessState] = [:]
+    var hasBrowserBookmarks: Bool { browserBookmarkStates.values.contains(.authorized) }
+
     var chromeEnabled: Bool { systemPlugins.active(.chrome) && settings.enabledSources.contains(.chrome) }
     @ObservationIgnored var onChromeConfigurationChange: (() -> Void)?
     @ObservationIgnored private var chromeRevision = 0
 
     private func chromeConfigurationChanged() {
         chromeRevision += 1
-        chromeBookmarkAccessState = nil
+        browserBookmarkStates = [:]
         if !chromeEnabled { Task { [tools] in await tools.cancelRequests(for: .chrome) } }
         onChromeConfigurationChange?()
     }
 
-    private(set) var chromeBookmarkAccessState: ChromeBookmarkService.AccessState?
+    var chromeBookmarkAccessState: ChromeBookmarkService.AccessState? { browserBookmarkStates[.chrome] }
 
     @discardableResult
     func refreshChromeBookmarkAccess() async -> ChromeBookmarkService.AccessState {
         guard chromeEnabled else { return .denied }
         let revision = chromeRevision
         let access = settings.chromeBookmarkFolderAccess
-        let state = await Task.detached(priority: .userInitiated) {
-            ChromeBookmarkService.accessState(accessBookmark: access)
+        let sources = browserSearch
+        let states = await Task.detached(priority: .userInitiated) {
+            var result: [SearchBrowser: ChromeBookmarkService.AccessState] = [:]
+            for browser in sources.enabled {
+                let grant = browser == .chrome ? access : sources.folders[browser]
+                result[browser] = browser != .chrome && grant == nil ? .denied
+                    : ChromeBookmarkService.accessState(root: browser.bookmarkRoot, accessBookmark: grant, browser: browser)
+            }
+            return result
         }.value
         guard !Task.isCancelled, revision == chromeRevision, chromeEnabled, access == settings.chromeBookmarkFolderAccess else {
-            return chromeBookmarkAccessState ?? .denied
+            return hasBrowserBookmarks ? .authorized : .denied
         }
-        if chromeBookmarkAccessState != state {
-            chromeBookmarkAccessState = state
+        if browserBookmarkStates != states {
+            browserBookmarkStates = states
             syncHotKeys()
         }
-        return state
+        return hasBrowserBookmarks ? .authorized : .denied
     }
 
-    func authorizeChromeBookmarkFolder() async {
-        guard chromeEnabled, let access = await ToolService.chooseChromeBookmarkFolder(), chromeEnabled else { return }
-        settings.chromeBookmarkFolderAccess = access
+    func authorizeChromeBookmarkFolder(_ browser: SearchBrowser = .chrome) async {
+        guard chromeEnabled, browserSearch.enabled.contains(browser),
+              let access = await ToolService.chooseChromeBookmarkFolder(browser), chromeEnabled,
+              browserSearch.enabled.contains(browser) else { return }
+        if browser == .chrome { settings.chromeBookmarkFolderAccess = access }
+        else { browserSearch.folders[browser] = access }
         await refreshChromeBookmarkAccess()
     }
 
@@ -868,7 +889,7 @@ final class AppModel {
 
     func isSearchCommandEnabled(_ id: String) -> Bool {
         guard !preferences.disabledSearchCommands.contains(id) else { return false }
-        if SystemPlugin.owner(of: id) == .chrome { return chromeEnabled }
+        if SystemPlugin.owner(of: id) == .chrome { return chromeEnabled && !browserSearch.enabled.isEmpty }
         return isCommandAvailable(id)
     }
 
@@ -902,6 +923,7 @@ final class AppModel {
         AppDialogPresenter.installIfNeeded()
         let store = try LocalStore(root: root)
         self.store = store
+        self.browserSearch = store.codableSetting(BrowserSearchSettings.key, as: BrowserSearchSettings.self) ?? .init()
         colorHistory = ColorHistory(store: store)
         avatarLibrary = AgentAvatarLibrary(store: store)
         conversationHistory = ConversationHistoryService(store: store)
