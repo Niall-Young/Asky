@@ -42,9 +42,7 @@ struct SearchFeatureSettingsView: View {
 
     var body: some View {
         let active = app.preferences[keyPath: feature.enabledKey]
-        SettingsPageScaffold {
-            SettingsPageHeader(title: feature.module.title)
-        } content: {
+        SettingsPageScaffold(tab: feature.module.sidebarTab) {
             SettingsForm {
                 Section {
                     Toggle(feature == .browserSearch ? L10n.text("启用浏览器搜索", table: .plugins) : L10n.text("启用"),

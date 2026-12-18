@@ -7,9 +7,7 @@ struct ClipboardExtensionSettingsView: View {
     @Bindable var app: AppModel
 
     var body: some View {
-        SettingsPageScaffold {
-            SettingsPageHeader(title: SettingsExtensionID.clipboard.title)
-        } content: {
+        SettingsPageScaffold(tab: .clipboard) {
             SettingsForm {
                 Section(L10n.text("指令与快捷键")) {
                     LauncherSearchCommandRow(app: app, commandID: "clipboard")

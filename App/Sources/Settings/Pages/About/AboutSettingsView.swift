@@ -9,31 +9,11 @@ struct AboutSettingsView: View {
     private var updater: AppUpdater { app.updater }
 
     var body: some View {
-        SettingsPageScaffold {
-            SettingsPageHeader(title: SettingsTab.about.title)
-        } content: {
+        SettingsPageScaffold(
+            tab: .about, title: "Asky",
+            subtitle: NSLocalizedString("搜索、剪贴板与 AI，一个快捷键呼出", comment: "")
+        ) {
             SettingsForm {
-                Section {
-                    VStack(spacing: 12) {
-                        Image(nsImage: NSApp.applicationIconImage)
-                            .resizable()
-                            .scaledToFit()
-                            // The system icon includes a transparent margin around the 52 pt tile.
-                            .frame(width: 64, height: 64)
-                            .frame(width: 52, height: 52)
-                            .accessibilityHidden(true)
-                        VStack(spacing: 4) {
-                            Text(verbatim: "Asky").font(.title2.weight(.semibold))
-                            Text(NSLocalizedString("搜索、剪贴板与 AI，一个快捷键呼出", comment: ""))
-                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
-                                .multilineTextAlignment(.center)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                }
-
                 Section(NSLocalizedString("软件更新", comment: "")) {
                     HStack(alignment: .center, spacing: 16) {
                         VStack(alignment: .leading, spacing: 4) {

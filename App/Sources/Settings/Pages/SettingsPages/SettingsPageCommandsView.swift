@@ -29,9 +29,7 @@ struct SettingsPageCommandsView: View {
     }
 
     var body: some View {
-        SettingsPageScaffold {
-            SettingsPageHeader(title: SettingsTab.settingsPages.title)
-        } content: {
+        SettingsPageScaffold(tab: .settingsPages) {
             SettingsForm {
                 SettingsToolbarBar(
                     query: $query,

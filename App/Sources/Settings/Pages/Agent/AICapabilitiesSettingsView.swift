@@ -34,9 +34,7 @@ struct AICapabilitiesSettingsView: View {
     private var manager: AICapabilityManager { app.tools.capabilities }
 
     var body: some View {
-        SettingsPageScaffold {
-            SettingsPageHeader(title: SettingsTab.aiCapabilities.title)
-        } content: {
+        SettingsPageScaffold(tab: .aiCapabilities) {
             SettingsForm {
                 cliSection
                 directoriesSection

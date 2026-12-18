@@ -3521,6 +3521,30 @@ enum SettingsRegression {
         precondition(labels.isSuperset(of: DataAndMCPSettingsView.exposableSources))
     }
 
+    private static func assertModuleHeader(_ tab: SettingsTab) {
+        let icon = NSImage(named: tab.headerIconAsset)
+        precondition(icon?.size == NSSize(width: 48, height: 48) && icon?.isTemplate == false,
+                     "Missing full-size module icon for \(tab)")
+        for scheme in [ColorScheme.light, .dark] {
+            for scale in [1, 2] {
+                let header = SettingsModuleHeader(tab: tab, title: tab.title, subtitle: nil)
+                    .frame(width: 320)
+                    .environment(\.colorScheme, scheme)
+                    .environment(\.displayScale, CGFloat(scale))
+                let renderer = ImageRenderer(content: header)
+                renderer.scale = CGFloat(scale)
+                guard let image = renderer.cgImage else { fatalError("Missing header for \(tab)") }
+                let bitmap = NSBitmapImageRep(cgImage: image)
+                func opaque(_ x: Int, _ y: Int) -> Bool {
+                    bitmap.colorAt(x: x * scale, y: y * scale)!.alphaComponent > 0.5
+                }
+                // A centered 48 pt tile spans x = 136..<184 and has transparent corners.
+                precondition(!opaque(135, 24) && opaque(136, 24) && opaque(183, 24) && !opaque(184, 24))
+                precondition(!opaque(136, 0) && !opaque(183, 47), "White canvas visible around \(tab)")
+            }
+        }
+    }
+
     private static func assertSettingsArchitecture(_ model: AppModel) async throws {
         // 1. Sidebar ownership and declarative extension registry parity
         let allGroupedTabs = SettingsSidebarGroup.allCases.flatMap(\.tabs)
@@ -3528,6 +3552,7 @@ enum SettingsRegression {
                      "Each page must have exactly one sidebar entry")
         precondition(Set(allGroupedTabs) == Set(SettingsTab.allCases),
                      "Every SettingsTab must appear in a sidebar group")
+        for tab in allGroupedTabs { assertModuleHeader(tab) }
         let registeredExtensionIDs = SettingsExtensionRegistry.all.map(\.id)
         precondition(registeredExtensionIDs.count == SettingsExtensionID.allCases.count
                      && Set(registeredExtensionIDs) == Set(SettingsExtensionID.allCases),
@@ -3721,8 +3746,10 @@ enum SettingsRegression {
                             let center = SettingsMetrics.headerHeight + SettingsMetrics.controlHeight / 2
                             let sidebarY = content.isFlipped ? sidebarRect.midY : content.bounds.height - sidebarRect.midY
                             let toolbarY = content.isFlipped ? rect.midY : content.bounds.height - rect.midY
-                            precondition(abs(sidebarY - center) <= 1 && abs(toolbarY - center - SettingsMetrics.contentTopSpacing) <= 1,
-                                         "Settings searches must use standard input height, got centers \(sidebarY), \(toolbarY)")
+                            let header = NSHostingView(rootView: SettingsModuleHeader(tab: tab, title: tab.title, subtitle: nil))
+                            let expectedY = center + SettingsMetrics.contentTopSpacing + header.fittingSize.height + SettingsMetrics.sectionSpacing
+                            precondition(abs(sidebarY - center) <= 1 && abs(toolbarY - expectedY) <= 1,
+                                         "Search toolbar must follow the module header, got centers \(sidebarY), \(toolbarY)")
                         }
                         let views = descendants(content)
                         let filter = views.first { $0 is SettingsSolidSegmentedControlView }

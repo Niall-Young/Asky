@@ -13,9 +13,7 @@ struct QuickActionsSettingsView: View {
     private var settings: QuickActionSettings { app.preferences.quickActions }
 
     var body: some View {
-        SettingsPageScaffold {
-            SettingsPageHeader(title: SettingsTab.quickActions.title)
-        } content: {
+        SettingsPageScaffold(tab: .quickActions) {
             SettingsForm {
                 Section {
                     Toggle(isOn: $app.preferences.quickActions.enabled) {

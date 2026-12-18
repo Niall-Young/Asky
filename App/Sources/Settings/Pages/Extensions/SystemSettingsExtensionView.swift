@@ -35,9 +35,7 @@ struct SystemSettingsExtensionView: View {
     }
 
     var body: some View {
-        SettingsPageScaffold {
-            SettingsPageHeader(title: SettingsTab.systemSettings.title)
-        } content: {
+        SettingsPageScaffold(tab: .systemSettings) {
             SettingsForm {
                 SettingsToolbarBar(
                     query: $query,

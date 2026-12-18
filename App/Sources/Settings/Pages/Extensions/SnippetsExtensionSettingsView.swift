@@ -27,9 +27,7 @@ struct SnippetsExtensionSettingsView: View {
     }
 
     var body: some View {
-        SettingsPageScaffold {
-            SettingsPageHeader(title: SettingsTab.snippets.title)
-        } content: {
+        SettingsPageScaffold(tab: .snippets) {
             SettingsForm {
                 SettingsToolbarBar(
                     query: $query,

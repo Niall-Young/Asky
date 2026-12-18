@@ -14,9 +14,7 @@ struct BackupSettingsView: View {
     @State private var showingBackupError = false
 
     var body: some View {
-        SettingsPageScaffold {
-            SettingsPageHeader(title: SettingsTab.backup.title)
-        } content: {
+        SettingsPageScaffold(tab: .backup) {
             SettingsForm {
                 Section(L10n.text("导出")) {
                     HStack {

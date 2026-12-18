@@ -132,9 +132,7 @@ struct CommandsAndAliasesSettingsView: View {
         @Bindable var router = app.settingsRouter
         let apps = showsApplications ? LauncherCatalogItem.rows(applications, kind: .app, preferences: app.preferences, query: query, resolvedPaths: resolvedPaths) : []
         let actions = showsShortcuts ? LauncherCatalogItem.rows(shortcuts, kind: .shortcut, preferences: app.preferences, query: query) : []
-        SettingsPageScaffold {
-            SettingsPageHeader(title: selectedTab.title)
-        } content: {
+        SettingsPageScaffold(tab: selectedTab.sidebarTab) {
             ScrollViewReader { proxy in
                 SettingsForm {
                     SettingsToolbarBar(

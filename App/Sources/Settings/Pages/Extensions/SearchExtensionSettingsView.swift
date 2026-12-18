@@ -11,9 +11,7 @@ struct SearchExtensionSettingsView: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        SettingsPageScaffold {
-            SettingsPageHeader(title: SettingsExtensionID.search.title)
-        } content: {
+        SettingsPageScaffold(tab: .search) {
             SettingsForm {
                 Section(L10n.text("指令与快捷键")) {
                     LauncherSearchCommandRow(app: app, commandID: "files")
@@ -82,9 +80,7 @@ struct CalculatorSettingsView: View {
     @Bindable var app: AppModel
 
     var body: some View {
-        SettingsPageScaffold {
-            SettingsPageHeader(title: SettingsTab.calculator.title)
-        } content: {
+        SettingsPageScaffold(tab: .calculator) {
             SettingsForm {
                 Section(L10n.text("指令与快捷键")) {
                     ForEach(PanelCommand.calculations) { panel in

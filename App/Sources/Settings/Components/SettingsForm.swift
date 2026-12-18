@@ -64,6 +64,7 @@ struct SettingsScrollView<Content: View>: View {
 /// Shared page margins for section lists and standalone document editors.
 struct SettingsPageScrollView<Content: View>: View {
     @Environment(\.settingsScrollTopInset) private var topInset
+    @Environment(\.settingsModuleHeader) private var moduleHeader
     var topPadding: CGFloat? = nil
     @ViewBuilder var content: () -> Content
 
@@ -71,6 +72,7 @@ struct SettingsPageScrollView<Content: View>: View {
         // Segmented lists with explicit padding already start below the pinned controls.
         SettingsScrollView(topInset: topPadding == nil ? topInset : 0) {
             VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+                if topPadding == nil { moduleHeader }
                 content()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -113,6 +115,7 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
     private var lazyRows = false
     /// Set by `SettingsPageScaffold` so content starts below a header it scrolls beneath.
     @Environment(\.settingsScrollTopInset) private var topInset
+    @Environment(\.settingsModuleHeader) private var moduleHeader
 
     init(@ViewBuilder hero: () -> Hero, @ViewBuilder leading: () -> Leading,
          @ViewBuilder interlude: () -> Interlude, @ViewBuilder content: () -> Content) {
@@ -166,6 +169,11 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
                             .listRowInsets(EdgeInsets())
                             .listRowBackground(Color.clear)
                     }
+                    if let moduleHeader {
+                        moduleHeader
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets())
+                    }
                     if hasHero {
                         hero
                     }
@@ -197,10 +205,13 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
             // Keep filters and search accessible at every scroll position. Each segment
             // owns its scroll view so a shorter list never inherits a previous offset.
             VStack(spacing: 0) {
-                hero
-                    .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
-                    .padding(.top, topInset + SettingsMetrics.contentTopSpacing)
-                    .padding(.bottom, 8)
+                VStack(spacing: SettingsMetrics.sectionSpacing) {
+                    moduleHeader
+                    hero
+                }
+                .padding(.horizontal, SettingsMetrics.contentHorizontalPadding)
+                .padding(.top, topInset + SettingsMetrics.contentTopSpacing)
+                .padding(.bottom, 8)
                 SettingsSegmentedSlideDeck(index: slideIndex) {
                     SettingsPageScrollView(topPadding: 8) {
                         sectionsStack

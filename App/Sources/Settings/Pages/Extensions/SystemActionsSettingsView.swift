@@ -38,9 +38,7 @@ struct SystemActionsSettingsView: View {
     }
 
     var body: some View {
-        SettingsPageScaffold {
-            SettingsPageHeader(title: SettingsTab.systemActions.title)
-        } content: {
+        SettingsPageScaffold(tab: .systemActions) {
             SettingsForm {
                 SettingsToolbarBar(
                     query: $query,

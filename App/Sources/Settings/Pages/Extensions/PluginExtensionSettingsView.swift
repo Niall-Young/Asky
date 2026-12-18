@@ -106,9 +106,7 @@ struct PluginExtensionSettingsView: View {
     }
 
     var body: some View {
-        SettingsPageScaffold {
-            SettingsPageHeader(title: SettingsExtensionID.plugins.title)
-        } content: {
+        SettingsPageScaffold(tab: .extensions) {
             ScrollViewReader { proxy in
                 SettingsPageScrollView {
                     toolbar

@@ -124,9 +124,7 @@ struct AgentSettingsView: View {
     }
 
     private var rootView: some View {
-        SettingsPageScaffold {
-            SettingsPageHeader(title: SettingsTab.agent.title)
-        } content: {
+        SettingsPageScaffold(tab: .agent) {
             SettingsForm {
             AgentIdentityCardsRow(
                 soulDateText: soulDateText,

@@ -18,9 +18,7 @@ struct WindowManagementSettingsView: View {
     }
 
     var body: some View {
-        SettingsPageScaffold {
-            SettingsPageHeader(title: SettingsTab.windows.title)
-        } content: {
+        SettingsPageScaffold(tab: .windows) {
             SettingsForm {
                 Section {
                     Toggle(

@@ -24,9 +24,7 @@ struct ShortcutsSettingsView: View {
     }
 
     var body: some View {
-        SettingsPageScaffold {
-            SettingsPageHeader(title: SettingsTab.shortcuts.title)
-        } content: {
+        SettingsPageScaffold(tab: .shortcuts) {
             @Bindable var router = app.settingsRouter
             SettingsForm(slideIndex: router.shortcutScope.rawValue) {
                 SettingsSegmentedControl(

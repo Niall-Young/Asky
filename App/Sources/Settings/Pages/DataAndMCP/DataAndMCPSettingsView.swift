@@ -31,9 +31,7 @@ struct DataAndMCPSettingsView: View {
     }
 
     private var rootView: some View {
-        SettingsPageScaffold {
-            SettingsPageHeader(title: app.settingsRouter.dataAndMCPSection.title)
-        } content: {
+        SettingsPageScaffold(tab: app.settingsRouter.dataAndMCPSection == .mcp ? .mcp : .dataAndMCP) {
             SettingsForm {
                 if app.settingsRouter.dataAndMCPSection == .sources {
                     sourcesSections

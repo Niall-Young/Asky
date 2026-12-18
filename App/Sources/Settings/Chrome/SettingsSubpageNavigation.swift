@@ -180,6 +180,8 @@ private struct SettingsScrollTopInsetKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    @Entry var settingsModuleHeader: SettingsModuleHeader? = nil
+
     /// Top padding a `SettingsForm` keeps so its first row starts below the pinned page header
     /// while still scrolling beneath it.
     var settingsScrollTopInset: CGFloat {
@@ -223,73 +225,73 @@ struct SettingsTopEdgeFade: View {
     }
 }
 
+/// The module identity scrolls with the first section, leaving the title bar free for window controls.
+struct SettingsModuleHeader: View {
+    static let iconSize: CGFloat = 48
+    let tab: SettingsTab
+    let title: String
+    let subtitle: String?
+
+    var body: some View {
+        VStack(spacing: 12) {
+            SettingsSidebarIcon(tab: tab, size: Self.iconSize)
+                // The full-size exports include the white canvas outside the tile.
+                .clipShape(RoundedRectangle(cornerRadius: Self.iconSize / 4, style: .circular))
+            VStack(spacing: 6) {
+                Text(title)
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundStyle(ThemeColor.kText)
+                    .accessibilityAddTraits(.isHeader)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.system(size: SettingsMetrics.rowTitleSize))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                }
+            }
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
+        .padding(.bottom, 12)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("settings-module-\(tab.rawValue)")
+    }
+}
+
 /// Hosts a Settings page whose header floats above its content: scrolling content travels beneath
 /// the header and fades out, instead of being clipped below a divider line.
 struct SettingsPageScaffold<Header: View, Content: View>: View {
+    private let moduleHeader: SettingsModuleHeader?
     @ViewBuilder var header: Header
     @ViewBuilder var content: Content
 
+    init(tab: SettingsTab, title: String? = nil, subtitle: String? = nil,
+         @ViewBuilder content: () -> Content) where Header == SettingsTitlebarDragArea {
+        self.moduleHeader = SettingsModuleHeader(tab: tab, title: title ?? tab.title, subtitle: subtitle)
+        self.header = SettingsTitlebarDragArea()
+        self.content = content()
+    }
+
     init(@ViewBuilder header: () -> Header,
          @ViewBuilder content: () -> Content) {
+        self.moduleHeader = nil
         self.header = header()
         self.content = content()
     }
 
     var body: some View {
         content
+            .environment(\.settingsModuleHeader, moduleHeader)
             .environment(\.settingsScrollTopInset, SettingsPageLayout.headerHeight)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .top) {
                 SettingsTopEdgeFade()
             }
-            .overlay(alignment: .top) { header }
+            .overlay(alignment: .top) { header.frame(height: SettingsPageLayout.headerHeight) }
     }
 }
 
-/// Unified 52pt page header rendered inside each Settings page so the circular back button
-/// and title slide together seamlessly with the page content.
-struct SettingsPageHeader: View {
-    let title: String
-    var onBack: (() -> Void)? = nil
-    var trailingAction: SettingsSubpageTrailingAction? = nil
-
-    var body: some View {
-        ZStack {
-            SettingsTitlebarDragArea()
-
-            HStack(spacing: 10) {
-                if let onBack {
-                    Button(action: onBack) {
-                        Image(nsImage: MingCute.image("chevron.left", size: 12))
-                            .foregroundStyle(ThemeColor.kText)
-                            .frame(width: 26, height: 26)
-                    }
-                    .buttonStyle(GlassCircleButtonStyle())
-                    .help(NSLocalizedString("返回", comment: ""))
-                    .accessibilityLabel(NSLocalizedString("返回", comment: ""))
-                }
-
-                Text(title)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(ThemeColor.kText)
-                    .lineLimit(1)
-
-                Spacer(minLength: 12)
-
-                if let trailingAction {
-                    SettingsButton(trailingAction.title, action: trailingAction.action)
-                        .disabled(trailingAction.isDisabled)
-                }
-            }
-            .padding(.leading, onBack == nil ? SettingsMetrics.contentHorizontalPadding : 16)
-            .padding(.trailing, 56)
-        }
-        .frame(height: SettingsPageLayout.headerHeight)
-    }
-}
-
-/// Header for a drilled-in sub-page: renders `SettingsPageHeader` directly inside the sliding
-/// sub-page so the back button and title move together with the page.
+/// Drill-down titles and navigation actions stay pinned as the subpage slides in.
 struct SettingsSubpageHeader: View {
     let title: String
     let refreshKey: AnyHashable
@@ -313,10 +315,37 @@ struct SettingsSubpageHeader: View {
     }
 
     var body: some View {
-        SettingsPageHeader(title: title, onBack: onBack, trailingAction: trailingAction)
-            .onAppear { chrome?.pushTitle(id: titleEntryID, title: title, depth: subpageDepth) }
-            .onChange(of: title) { _, newTitle in chrome?.updateTitle(id: titleEntryID, title: newTitle, depth: subpageDepth) }
-            .onDisappear { chrome?.popTitle(id: titleEntryID) }
+        ZStack {
+            SettingsTitlebarDragArea()
+
+            HStack(spacing: 10) {
+                Button(action: onBack) {
+                    Image(nsImage: MingCute.image("chevron.left", size: 12))
+                        .foregroundStyle(ThemeColor.kText)
+                        .frame(width: 26, height: 26)
+                }
+                .buttonStyle(GlassCircleButtonStyle())
+                .help(NSLocalizedString("返回", comment: ""))
+                .accessibilityLabel(NSLocalizedString("返回", comment: ""))
+
+                Text(title)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(ThemeColor.kText)
+                    .lineLimit(1)
+
+                Spacer(minLength: 12)
+
+                if let trailingAction {
+                    SettingsButton(trailingAction.title, action: trailingAction.action)
+                        .disabled(trailingAction.isDisabled)
+                }
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, 56)
+        }
+        .onAppear { chrome?.pushTitle(id: titleEntryID, title: title, depth: subpageDepth) }
+        .onChange(of: title) { _, newTitle in chrome?.updateTitle(id: titleEntryID, title: newTitle, depth: subpageDepth) }
+        .onDisappear { chrome?.popTitle(id: titleEntryID) }
     }
 }
 

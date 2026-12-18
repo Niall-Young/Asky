@@ -21,9 +21,7 @@ struct ModelSettingsView: View {
 
     var body: some View {
         let catalog = app.modelProfileCatalog
-        SettingsPageScaffold {
-            SettingsPageHeader(title: SettingsTab.model.title)
-        } content: {
+        SettingsPageScaffold(tab: .model) {
             SettingsForm {
                 Section(NSLocalizedString("本机 AI", comment: "")) {
                     ForEach(LocalAIProvider.allCases, id: \.self) { provider in

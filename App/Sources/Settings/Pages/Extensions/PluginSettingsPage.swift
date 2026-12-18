@@ -25,9 +25,7 @@ struct PluginSettingsPage: View {
     }
 
     var body: some View {
-        SettingsPageScaffold {
-            SettingsPageHeader(title: plugin.manifest.name)
-        } content: {
+        SettingsPageScaffold(tab: .extensions, title: plugin.manifest.name) {
             let filtered = commands
             SettingsForm {
                 SettingsToolbarBar(query: $query, focus: $searchFocused, placeholder: "搜索指令或名称",

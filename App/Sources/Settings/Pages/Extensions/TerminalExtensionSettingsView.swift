@@ -11,9 +11,7 @@ struct TerminalExtensionSettingsView: View {
     @State private var terminals: [LauncherTerminalApplication] = []
 
     var body: some View {
-        SettingsPageScaffold {
-            SettingsPageHeader(title: SettingsExtensionID.terminal.title)
-        } content: {
+        SettingsPageScaffold(tab: .terminal) {
             SettingsForm {
                 Section(NSLocalizedString("终端指令", comment: "")) {
                     let shortcut = CommandShortcut(app: app, panel: .terminal)

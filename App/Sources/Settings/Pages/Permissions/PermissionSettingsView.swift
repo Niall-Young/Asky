@@ -63,9 +63,7 @@ struct PermissionSettingsView: View {
     }
 
     var body: some View {
-        SettingsPageScaffold {
-            SettingsPageHeader(title: SettingsTab.permissions.title)
-        } content: {
+        SettingsPageScaffold(tab: .permissions) {
             SettingsForm {
                 Section {
                     ForEach(PermissionSettingsModel.permissions) { permission in
