@@ -301,6 +301,66 @@ extension View {
 
 // MARK: - Unified Inline Keyword / Alias Editor
 
+struct SettingsKeywordTip: PreferenceKey {
+    struct Hint {
+        let text: String
+        let field: Anchor<CGRect>
+    }
+
+    static let defaultValue: Hint? = nil
+    static func reduce(value: inout Hint?, nextValue: () -> Hint?) {
+        value = nextValue() ?? value
+    }
+}
+
+extension View {
+    /// Draw above the scroll view so the first row's hint isn't clipped by its card.
+    func settingsKeywordTooltip() -> some View {
+        overlayPreferenceValue(SettingsKeywordTip.self) { tip in
+            if let tip {
+                GeometryReader { geometry in
+                    let field = geometry[tip.field]
+                    if field.midY >= SettingsPageLayout.headerHeight, field.midY <= geometry.size.height {
+                        SettingsKeywordTooltip(text: tip.text, field: field, size: geometry.size)
+                    }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+private struct SettingsKeywordTooltip: View {
+    let text: String
+    let field: CGRect
+    let size: CGSize
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        Color.clear.frame(maxWidth: 320).overlay(alignment: .topLeading) {
+            Text(verbatim: text)
+                .font(.system(size: 12))
+                .foregroundStyle(ThemeColor.kText)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(SolidWindowPalette.settingsDialogBackground(scheme), in: shape)
+                .overlay(shape.strokeBorder(SolidWindowPalette.settingsDialogBorder(scheme, contrast: contrast)))
+                .shadow(color: .black.opacity(0.14), radius: 6, y: 2)
+                .alignmentGuide(.leading) { hint in
+                    -max(0, min(field.midX - hint.width / 2, size.width - hint.width))
+                }
+                .alignmentGuide(.top) { hint in
+                    let above = field.minY - hint.height - 3
+                    return above >= SettingsPageLayout.headerHeight ? -above : -(field.maxY + 3)
+                }
+        }
+    }
+}
+
 /// Shared monospaced trigger-keyword editor used uniformly across Search Commands, Built-in Commands,
 /// and Window Command Aliases.
 struct SettingsKeywordField<FocusID: Hashable>: View {
@@ -342,16 +402,23 @@ struct SettingsKeywordField<FocusID: Hashable>: View {
 
     @ViewBuilder
     private var field: some View {
+        let padding: CGFloat = 6
+        let font = NSFont.monospacedSystemFont(ofSize: 13.5, weight: .regular)
+        let overflow = focused && (draft as NSString).size(withAttributes: [.font: font]).width > width - 2 * padding
         let base = TextField(placeholder, text: $draft)
             .labelsHidden()
             .accessibilityLabel(accessibilityLabel)
             .textFieldStyle(.plain)
-            .font(.system(size: 13.5, design: .monospaced))
+            .font(Font(font))
+            .lineLimit(1)
+            .truncationMode(.tail)
             .focused(focus, equals: focusValue)
-            // Leave room for eight monospaced characters and the caret without scrolling on focus.
-            .settingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: 6)
+            .settingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: padding)
             .environment(\.settingsInputStyle, .inline)
             .frame(width: width)
+            .anchorPreference(key: SettingsKeywordTip.self, value: .bounds) { bounds in
+                overflow ? .init(text: draft, field: bounds) : nil
+            }
             // Keep a 3pt gap to the recorder inside the row's standard 8pt spacing.
             .padding(.trailing, -5)
             .onSubmit(commit)

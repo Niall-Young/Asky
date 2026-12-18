@@ -2645,17 +2645,25 @@ enum SettingsRegression {
     private static func assertKeywordFocus() async throws {
         struct Fixture: View {
             @FocusState var focus: String?
+            let onTip: (String?) -> Void
             var body: some View {
-                VStack {
-                    ForEach([";qq", ";gmail", ";163mail"], id: \.self) { keyword in
+                VStack(spacing: 12) {
+                    ForEach([";qq", ";gmail", ";163mail", "askyquick"], id: \.self) { keyword in
                         SettingsKeywordField(placeholder: "", accessibilityLabel: keyword, identifier: nil,
                                              initialValue: keyword, width: SettingsMetrics.keywordInputWidth,
                                              focus: $focus, focusValue: keyword, onCommit: { .success($0) })
                     }
                 }
+                .frame(width: 360, height: 300)
+                .background(SolidWindowPalette.settingsWindowBackground(.light))
+                .overlayPreferenceValue(SettingsKeywordTip.self) { tip in
+                    Color.clear.onChange(of: tip?.text, initial: true) { _, text in onTip(text) }
+                }
+                .settingsKeywordTooltip()
             }
         }
-        let host = NSHostingView(rootView: Fixture())
+        var tip: String?
+        let host = NSHostingView(rootView: Fixture { tip = $0 })
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = host
@@ -2663,19 +2671,37 @@ enum SettingsRegression {
         host.layoutSubtreeIfNeeded()
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let fields = descendants(host).compactMap { $0 as? NSTextField }.filter(\.isEditable)
-        precondition(Set(fields.map(\.stringValue)) == [";qq", ";gmail", ";163mail"])
+        precondition(Set(fields.map(\.stringValue)) == [";qq", ";gmail", ";163mail", "askyquick"])
         for field in fields {
             let value = field.stringValue
             let font = field.font
+            let frame = field.convert(field.bounds, to: host)
+            precondition(field.lineBreakMode == .byTruncatingTail && tip == nil)
             precondition(window.makeFirstResponder(field))
+            try await Task.sleep(for: .milliseconds(50))
+            host.layoutSubtreeIfNeeded()
+            precondition(field.convert(field.bounds, to: host) == frame)
+            precondition(tip == (value == "askyquick" ? value : nil))
             guard let editor = field.currentEditor() as? NSTextView else { fatalError("missing keyword editor") }
+            precondition(editor.textContainerOrigin.x == 0, "keyword shifted on focus: \(value)")
+            if value == "askyquick" {
+                for replacement in ["askyquicklong", "askg", value] {
+                    editor.insertText(replacement, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+                    try await Task.sleep(for: .milliseconds(50))
+                    precondition(tip == (replacement == "askg" ? nil : replacement))
+                    precondition(field.currentEditor() === editor && editor.string == replacement)
+                }
+            }
             editor.setSelectedRange(NSRange(location: value.utf16.count, length: 0))
             editor.scrollRangeToVisible(editor.selectedRange())
             precondition(editor.font == font && editor.string == value)
-            precondition(editor.textContainerOrigin.x == 0, "keyword shifted on focus: \(value)")
+            if value != "askyquick" { precondition(editor.textContainerOrigin.x == 0) }
             precondition(window.makeFirstResponder(nil) && field.stringValue == value)
+            try await Task.sleep(for: .milliseconds(50))
+            precondition(tip == nil && field.convert(field.bounds, to: host) == frame)
         }
-        print("Offscreen keyword focus preserved font, text origin and value")
+        precondition(!window.isVisible && !NSApp.isActive)
+        print("Offscreen keyword focus, truncation, live overflow hint and editing passed")
     }
 
     private static func assertSettingsClickOutsideEndsEditing(_ window: NSWindow) {

@@ -201,6 +201,8 @@ brew install --cask niall-young/asky/asky
 
 > 终端、快速链接、快速操作、单个系统动作和多窗口场景也支持在各自的设置页同时配置指令词或别名与全局快捷键。终端快捷键只打开输入框，不会自动执行命令。
 >
+> 行内输入框放不下完整的别名或指令词时，末尾会显示省略号。聚焦输入框即可在提示框中看到全文，内容会随输入更新。
+>
 > 将指针停在系统动作的图标或名称上即可查看说明。只有可配置的动作才提供「动作设置」。
 >
 > 在设置中创建或编辑文本片段、快速操作、自定义快速链接和插件列表记录时，会直接打开启动器中的同一份表单。按 `⌘↵` 保存，按 `Esc` 取消。插件配置仍在设置中完成。
@@ -458,6 +460,8 @@ In **Settings › Advanced › Backup**, choose from 12 categories to export a s
 > Click Create Shortcut to open the macOS Shortcuts editor. The list refreshes when you return to Asky.
 
 > You can also pair a keyword or alias with a global shortcut in the settings for Terminal, Quicklinks, Quick Actions, individual system actions, and Window Rooms. The Terminal shortcut opens the input field without running a command.
+>
+> Long aliases and keywords end in an ellipsis when they don’t fit in the inline field. Focus the field to see the full text in a tooltip that updates as you type.
 >
 > Hover over a system action’s icon or name to see its description. Action Settings is available only for actions with configurable options.
 >
