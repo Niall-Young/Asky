@@ -8,6 +8,8 @@ struct ModelProfile: Identifiable, Hashable, Codable, Sendable {
     var id: String
     var provider: String
     var configuration: ModelConfiguration
+    /// Model IDs saved by the provider editor. Older profiles use the preset or their custom model.
+    var selectedModels: [String]?
 
     init(id: String = UUID().uuidString, provider: String, configuration: ModelConfiguration) {
         self.id = id
@@ -16,7 +18,12 @@ struct ModelProfile: Identifiable, Hashable, Codable, Sendable {
     }
 
     var resolvedProviderID: String {
-        ModelConfigurationDraft(
+        if selectedModels?.contains(configuration.modelName) == true,
+           let preset = ModelProviderPreset.find(provider),
+           ModelProviderPreset.normalizedURL(preset.baseURL) == ModelProviderPreset.normalizedURL(configuration.baseURL.absoluteString) {
+            return provider
+        }
+        return ModelConfigurationDraft(
             provider: provider,
             baseURL: configuration.baseURL.absoluteString,
             model: configuration.modelName,
@@ -62,7 +69,17 @@ struct ModelProfile: Identifiable, Hashable, Codable, Sendable {
         return ([name] + parts.map { $0.capitalized }).joined(separator: " ")
     }
 
-    var menuDetails: String { configuration.modelName + " · " + providerDisplayName }
+    var menuDetails: String { configuration.modelName + " · " + providerTitle }
+
+    var providerTitle: String {
+        if configuration.localProvider == nil, resolvedProviderID == "custom",
+           let host = configuration.baseURL.host { return host }
+        return providerDisplayName
+    }
+
+    var choiceID: ModelChoiceID {
+        ModelChoiceID(profileID: id, modelName: configuration.modelName)
+    }
 
     var providerDisplayName: String {
         if let local = configuration.localProvider { return local.title }
@@ -71,6 +88,12 @@ struct ModelProfile: Identifiable, Hashable, Codable, Sendable {
         }
         return NSLocalizedString("完全自定义", comment: "")
     }
+}
+
+/// A model is scoped to its saved connection, even when two accounts list the same name.
+struct ModelChoiceID: Hashable, Sendable {
+    var profileID: String
+    var modelName: String?
 }
 
 /// Persisted list of configured model profiles and the currently selected (active) profile ID.
@@ -90,7 +113,7 @@ struct ModelProfileCatalog: Hashable, Codable, Sendable {
 
     func modelNames(for profile: ModelProfile, localModels: [LocalAIModel]) -> [String] {
         guard let provider = profile.configuration.localProvider else {
-            return ModelProviderPreset.find(profile.resolvedProviderID)?.models ?? []
+            return profile.selectedModels ?? ModelProviderPreset.find(profile.resolvedProviderID)?.models ?? []
         }
         let taken = Set(profiles.filter { $0.id != profile.id && $0.configuration.localProvider == provider }
             .map(\.configuration.modelName))
@@ -98,6 +121,30 @@ struct ModelProfileCatalog: Hashable, Codable, Sendable {
         let names = localModels.map(\.id).filter { !taken.contains($0) }
         // Keep showing the saved model even if a CLI refresh no longer returns it.
         return names.contains(current) ? names : [current] + names
+    }
+
+    func modelChoices(localCatalogs: [LocalAIProvider: LocalAICatalog]) -> [ModelProfile] {
+        profiles.flatMap { profile in
+            let local = profile.configuration.localProvider.flatMap { localCatalogs[$0] }
+            let names = modelNames(for: profile, localModels: local?.models ?? [])
+            var seen = Set<String>()
+            return (names.isEmpty ? [profile.configuration.modelName] : names).compactMap { name -> ModelProfile? in
+                guard !name.isEmpty, seen.insert(name).inserted else { return nil }
+                var choice = profile
+                choice.configuration.modelName = name
+                return choice
+            }
+        }
+    }
+
+    /// Resolve against the current catalog, never the capabilities of a menu snapshot.
+    mutating func select(_ choice: ModelChoiceID, localCatalogs: [LocalAIProvider: LocalAICatalog]) -> ModelProfile? {
+        guard let profile = profiles.first(where: { $0.id == choice.profileID }) else { return nil }
+        let local = profile.configuration.localProvider.flatMap { localCatalogs[$0] }
+        let name = choice.modelName ?? profile.configuration.modelName
+        guard name == profile.configuration.modelName ||
+              modelNames(for: profile, localModels: local?.models ?? []).contains(name) else { return nil }
+        return switchModel(in: profile, to: name, localModels: local?.models ?? [])
     }
 
     /// Switch in place so quick actions and Keychain references keep their profile ID.

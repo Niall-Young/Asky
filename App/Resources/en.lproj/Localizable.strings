@@ -819,7 +819,7 @@
 "快速排列窗口，保存并恢复常用布局" = "Arrange windows and save layouts to restore later";
 "在启动器中做计算，换算单位、货币和时区" = "Calculate and convert units, currencies and time zones";
 "从启动器在常用终端中执行命令" = "Run commands in your preferred terminal from the launcher";
-"连接本机 AI 或云端服务，选择对话使用的模型" = "Connect local or cloud AI and choose a model for chat";
+"连接本机 AI 或管理 API 供应商" = "Connect local AI or manage API providers";
 "选中文字，快速翻译、改写或总结" = "Translate, rewrite or summarize selected text";
 "自定义智能体的个性、记忆和执行权限" = "Customize your agent’s personality, memory and permissions";
 "选择 AI 可以使用的技能和命令行工具" = "Choose which skills and command-line tools AI can use";

@@ -6,7 +6,7 @@
 "总结" = "Résumer";
 "添加快速操作" = "Ajouter une action rapide";
 "删除快速操作？" = "Supprimer cette action rapide ?";
-"当前模型" = "Modèle actif";
+"当前 AI 对话模型" = "Modèle de la conversation IA en cours";
 "默认模型" = "Modèle par défaut";
 "对比改动" = "Comparer les modifications";
 "置入" = "Insérer";

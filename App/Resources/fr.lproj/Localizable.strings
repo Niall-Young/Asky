@@ -819,7 +819,7 @@
 "快速排列窗口，保存并恢复常用布局" = "Disposez vos fenêtres et enregistrez vos agencements favoris";
 "在启动器中做计算，换算单位、货币和时区" = "Calculez et convertissez des unités, des devises et des fuseaux horaires";
 "从启动器在常用终端中执行命令" = "Exécutez des commandes dans votre terminal depuis le lanceur";
-"连接本机 AI 或云端服务，选择对话使用的模型" = "Connectez une IA locale ou en ligne et choisissez un modèle de chat";
+"连接本机 AI 或管理 API 供应商" = "Connectez une IA locale ou gérez les fournisseurs d’API";
 "选中文字，快速翻译、改写或总结" = "Traduisez, reformulez ou résumez le texte sélectionné";
 "自定义智能体的个性、记忆和执行权限" = "Personnalisez le caractère, la mémoire et les droits de votre agent";
 "选择 AI 可以使用的技能和命令行工具" = "Choisissez les compétences et outils en ligne de commande de l’IA";

@@ -33,6 +33,11 @@ struct QuickAction: Codable, Equatable, Identifiable, Sendable {
     var enabled = true
     var replace = false
     var profileID = ""
+    var modelName: String?
+    var modelChoice: ModelChoiceID {
+        get { ModelChoiceID(profileID: profileID, modelName: modelName) }
+        set { profileID = newValue.profileID; modelName = newValue.modelName }
+    }
 
     var title: String { preset?.title ?? name }
     var instructions: String { prompt.isEmpty ? preset?.prompt ?? "" : prompt }
@@ -49,6 +54,11 @@ struct QuickActionSettings: Codable, Equatable, Sendable {
         QuickAction(id: $0.rawValue, preset: $0, replace: $0 == .grammar)
     }
     var profileID = ""
+    var modelName: String?
+    var modelChoice: ModelChoiceID {
+        get { ModelChoiceID(profileID: profileID, modelName: modelName) }
+        set { profileID = newValue.profileID; modelName = newValue.modelName }
+    }
     var effort: ReasoningEffort?
     var language = ""
     var useAppleTranslation: Bool = {
@@ -61,8 +71,16 @@ struct QuickActionSettings: Codable, Equatable, Sendable {
         return actions.first { $0.id == id && $0.enabled && $0.isValid }
     }
 
-    func modelID(for action: QuickAction) -> String {
-        action.profileID.isEmpty ? profileID : action.profileID
+    func modelChoice(for action: QuickAction) -> ModelChoiceID {
+        action.profileID.isEmpty ? modelChoice : action.modelChoice
+    }
+
+    /// Older explicit choices only stored a profile ID, when each profile had one model.
+    mutating func preserveLegacyChoices(for profile: ModelProfile) {
+        if profileID == profile.id, modelName == nil { modelName = profile.configuration.modelName }
+        for index in actions.indices where actions[index].profileID == profile.id && actions[index].modelName == nil {
+            actions[index].modelName = profile.configuration.modelName
+        }
     }
 
     var targetLanguage: String {

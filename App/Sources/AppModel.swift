@@ -1160,6 +1160,34 @@ final class AppModel {
             finished: { [weak self] in await MainActor.run { self?.onModelAuthenticationFinished?() } })
     }
 
+    var localCatalogs: [LocalAIProvider: LocalAICatalog] = [:]
+    @ObservationIgnored private var catalogLoads: [LocalAIProvider: Task<LocalAICatalog?, Never>] = [:]
+
+    func loadLocalModels(for provider: LocalAIProvider) async {
+        guard localCatalogs[provider] == nil else { return }
+        let load = catalogLoads[provider] ?? Task { try? await LocalAICatalog.connect(provider) }
+        catalogLoads[provider] = load
+        let result = await load.value
+        guard catalogLoads[provider] == load else { return }
+        catalogLoads[provider] = nil
+        if localCatalogs[provider] == nil { localCatalogs[provider] = result }
+    }
+
+    func loadConfiguredLocalModels() async {
+        let providers = Set(modelProfileCatalog.profiles.compactMap(\.configuration.localProvider))
+        await withTaskGroup(of: Void.self) { group in
+            for provider in providers {
+                group.addTask { await self.loadLocalModels(for: provider) }
+            }
+        }
+    }
+
+    func configuration(for choice: ModelChoiceID) -> ModelConfiguration? {
+        if choice.profileID.isEmpty { return modelConfiguration }
+        var catalog = modelProfileCatalog
+        return catalog.select(choice, localCatalogs: localCatalogs)?.configuration
+    }
+
     private(set) var modelConfigurationRevision = 0
 
     var modelConfiguration: ModelConfiguration? {

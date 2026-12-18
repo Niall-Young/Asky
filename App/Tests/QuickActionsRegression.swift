@@ -19,14 +19,14 @@ enum QuickActionsRegression {
 
         let app = try AppModel(root: root)
         let item = QuickAction(name: "邮件润色", prompt: "Preserve names.\nUse a friendly tone.", alias: "testmail",
-                               shortcut: .init(code: 9, modifiers: 4352, label: "⌃⌘ V"), profileID: "override")
+                               shortcut: .init(code: 9, modifiers: 4352, label: "⌃⌘ V"), profileID: "override", modelName: "specific")
         app.preferences.quickActions.profileID = "shared"
         app.preferences.quickActions.actions.append(item)
         let reopened = try AppModel(root: root)
         let settings = reopened.preferences.quickActions
         precondition(settings.active(item.id) == item)
-        precondition(settings.modelID(for: item) == "override")
-        precondition(settings.modelID(for: summary) == "shared")
+        precondition(settings.modelChoice(for: item) == ModelChoiceID(profileID: "override", modelName: "specific"))
+        precondition(settings.modelChoice(for: summary) == ModelChoiceID(profileID: "shared", modelName: nil))
         precondition(reopened.commandCoordinator.quickActionAliasProblem("TESTMAIL", excluding: item.id) == nil)
         precondition(reopened.commandCoordinator.quickActionAliasProblem("TESTMAIL", excluding: summary.id) == nil)
         precondition(reopened.commandCoordinator.quicklinkKeywordProblem("testmail", excludingQuicklinkID: UUID()) == nil)

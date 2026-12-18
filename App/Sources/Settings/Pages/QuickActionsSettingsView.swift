@@ -46,8 +46,8 @@ struct QuickActionsSettingsView: View {
                     }
                 }
                 Section(L10n.text("模型")) {
-                    QuickActionModelPicker(app: app, selection: $app.preferences.quickActions.profileID,
-                                           defaultTitle: L10n.text("当前模型", table: .quickActions))
+                    QuickActionModelPicker(app: app, selection: $app.preferences.quickActions.modelChoice,
+                                           defaultTitle: L10n.text("当前 AI 对话模型", table: .quickActions))
                     if let config = defaultConfiguration {
                         if let effort = config.resolvedEffort(settings.effort ?? config.reasoningEffort) {
                             LabeledContent(L10n.text("思考强度")) {
@@ -74,7 +74,7 @@ struct QuickActionsSettingsView: View {
                 }
             }
         }
-        .onChange(of: settings.profileID) { _, _ in app.preferences.quickActions.effort = nil }
+        .onChange(of: settings.modelChoice) { _, _ in app.preferences.quickActions.effort = nil }
         .task(id: settings.useAppleTranslation) {
             if #available(macOS 26, *), settings.useAppleTranslation {
                 let supported = await Self.appleLanguages()
@@ -93,8 +93,7 @@ struct QuickActionsSettingsView: View {
     }
 
     private var defaultConfiguration: ModelConfiguration? {
-        if settings.profileID.isEmpty { return app.modelConfiguration }
-        return app.modelProfileCatalog.profiles.first { $0.id == settings.profileID }?.configuration
+        app.configuration(for: settings.modelChoice)
     }
 
     private var languageOptions: [(String, String)] {
@@ -153,21 +152,33 @@ struct QuickActionsSettingsView: View {
 
 struct QuickActionModelPicker: View {
     let app: AppModel
-    @Binding var selection: String
+    @Binding var selection: ModelChoiceID
     let defaultTitle: String
 
     var body: some View {
+        let catalog = app.modelProfileCatalog
+        let choices = catalog.modelChoices(localCatalogs: app.localCatalogs)
+        let current = Binding<ModelChoiceID>(get: {
+            if selection.modelName == nil,
+               let profile = catalog.profiles.first(where: { $0.id == selection.profileID }) {
+                return profile.choiceID
+            }
+            return selection
+        }, set: { selection = $0 })
         LabeledContent(L10n.text("模型")) {
-            SettingsChoice(selection: $selection, options: options)
+            SettingsChoice(selection: current, options: options(choices, selected: current.wrappedValue),
+                           searchable: choices.count > 8)
+        }
+        .task(id: catalog.profiles.compactMap(\.configuration.localProvider)) {
+            await app.loadConfiguredLocalModels()
         }
     }
 
-    private var options: [(String, String)] {
-        let profiles = app.modelProfileCatalog.profiles
-        var values = [("", defaultTitle)]
-        if !selection.isEmpty && !profiles.contains(where: { $0.id == selection }) {
-            values.append((selection, L10n.text("尚未配置模型")))
+    private func options(_ choices: [ModelProfile], selected: ModelChoiceID) -> [(ModelChoiceID, String)] {
+        var values = [(ModelChoiceID(profileID: "", modelName: nil), defaultTitle)]
+        if !selected.profileID.isEmpty && !choices.contains(where: { $0.choiceID == selected }) {
+            values.append((selected, L10n.text("尚未配置模型")))
         }
-        return values + profiles.map { ($0.id, $0.configuration.modelName + " · " + $0.providerDisplayName) }
+        return values + choices.map { ($0.choiceID, $0.menuDetails) }
     }
 }

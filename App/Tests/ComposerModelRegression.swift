@@ -119,7 +119,30 @@ enum ComposerModelRegression {
         localProfile.configuration.localProvider = nil
         localProfile.provider = "custom"
         precondition(localProfile.menuTitle == "gpt-5.6-luna")
-        let choices = [glm] + deepSeek + [fixed]
+        // One saved provider must expose every model and keep pins independent of chat.
+        app.modelProfileCatalog = ModelProfileCatalog(profiles: [deepSeek[0]], activeID: deepSeek[0].id)
+        let single = ComposerModelMenu()
+        single.open(model: model, trigger: CGRect(x: 350, y: 360, width: 80, height: 28),
+                    containerSize: CGSize(width: 524, height: 430))
+        precondition(single.choices?.options.map(\.title) == deepSeek.map(\.menuTitle))
+        let defaults = QuickActionSettings()
+        let followChat = defaults.modelChoice(for: QuickAction())
+        let pinned = deepSeek[0].choiceID
+        app.preferences.quickActions.actions[0].profileID = pinned.profileID
+        single.choices?.onSelect(1)
+        try await Task.sleep(for: .milliseconds(150))
+        precondition(app.configuration(for: followChat)?.modelName == deepSeek[1].configuration.modelName)
+        precondition(app.preferences.quickActions.actions[0].modelChoice == pinned)
+        precondition(app.configuration(for: pinned)?.modelName == deepSeek[0].configuration.modelName)
+        precondition(app.modelConfiguration?.modelName == deepSeek[1].configuration.modelName)
+        precondition(model.modelCatalog.activeID == pinned.profileID && model.modelCatalog.profiles.count == 1)
+        await model.switchModel(to: pinned.profileID, name: "removed")
+        precondition(app.modelConfiguration?.modelName == deepSeek[1].configuration.modelName)
+        var limitedGLM = glm
+        limitedGLM.selectedModels = [glm.configuration.modelName]
+        var limitedOpenAI = fixed
+        limitedOpenAI.selectedModels = [fixed.configuration.modelName]
+        let choices = [limitedGLM, deepSeek[0], limitedOpenAI]
         app.modelProfileCatalog = ModelProfileCatalog(profiles: choices, activeID: glm.id)
         for profile in profiles {
             precondition(profile.providerIcon === NSImage(named: "ModelProvider-" + profile.provider))
@@ -225,7 +248,7 @@ enum ComposerModelRegression {
         model.reasoningEffort = .high
         try await wait()
         let next = try await openModels()
-        next.onSelect(choices.count - 1)
+        next.onSelect(next.options.count - 1)
         try await wait()
         precondition(!state.mounted && !state.showing && model.reasoningEffort == nil && modelMenu.choices == nil)
         anchor(host)!.openMenu()

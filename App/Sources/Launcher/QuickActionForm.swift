@@ -115,8 +115,10 @@ struct QuickActionEditor: View {
 
     @ViewBuilder private var options: some View {
         if form.draft.preset != .translate || !model.app.preferences.quickActions.useAppleTranslation {
-            QuickActionModelPicker(app: model.app, selection: $form.draft.profileID,
-                                   defaultTitle: L10n.text("默认模型", table: .quickActions))
+            QuickActionModelPicker(app: model.app, selection: $form.draft.modelChoice,
+                                   defaultTitle: model.app.preferences.quickActions.profileID.isEmpty
+                                       ? L10n.text("当前 AI 对话模型", table: .quickActions)
+                                       : L10n.text("默认模型", table: .quickActions))
         }
         if form.draft.preset != .summarize {
             LabeledContent(L10n.text("快速操作", table: .quickActions)) {

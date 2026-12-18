@@ -6,7 +6,7 @@
 "总结" = "Summarize";
 "添加快速操作" = "Add Quick Action";
 "删除快速操作？" = "Delete Quick Action?";
-"当前模型" = "Active Model";
+"当前 AI 对话模型" = "Current AI Chat Model";
 "默认模型" = "Default Model";
 "对比改动" = "Compare Changes";
 "置入" = "Insert";

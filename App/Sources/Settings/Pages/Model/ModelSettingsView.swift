@@ -9,10 +9,9 @@ private struct ModelProfileEditorTarget: Identifiable {
 }
 
 struct ModelSettingsView: View {
-    let app: AppModel
+    @Bindable var app: AppModel
     @State private var editor: ModelProfileEditorTarget?
     @State private var pendingDelete: ModelProfile?
-    @State private var localCatalogs: [LocalAIProvider: LocalAICatalog] = [:]
     @State private var checks: [String: UUID] = [:]
 
     private var catalog: ModelProfileCatalog {
@@ -25,7 +24,7 @@ struct ModelSettingsView: View {
             SettingsForm {
                 Section(NSLocalizedString("本机 AI", comment: "")) {
                     ForEach(LocalAIProvider.allCases, id: \.self) { provider in
-                        LocalAIProviderRow(app: app, provider: provider, result: $localCatalogs[provider])
+                        LocalAIProviderRow(app: app, provider: provider, result: $app.localCatalogs[provider])
                     }
                 }
                 Section(NSLocalizedString("已配置供应商", comment: "")) {
@@ -36,9 +35,6 @@ struct ModelSettingsView: View {
                         ForEach(catalog.profiles) { profile in
                             ModelProfileRow(
                                 profile: profile,
-                                isSelected: profile.id == catalog.activeID,
-                                names: catalog.modelNames(for: profile, localModels: localModels(for: profile)),
-                                onSelect: { name in Task { await selectProfile(profile, modelName: name) } },
                                 checking: checks[profile.id] != nil,
                                 onCheck: { Task { await probeCapabilities(for: profile, manual: true) } },
                                 onEdit: { editor = ModelProfileEditorTarget(profileID: profile.id) },
@@ -99,31 +95,6 @@ struct ModelSettingsView: View {
         }
     }
 
-    private func localModels(for profile: ModelProfile) -> [LocalAIModel] {
-        guard let provider = profile.configuration.localProvider else { return [] }
-        return localCatalogs[provider]?.models ?? []
-    }
-
-    private func selectProfile(_ profile: ModelProfile, modelName: String) async {
-        let changingModel = profile.configuration.modelName != modelName
-        guard changingModel || catalog.activeID != profile.id else { return }
-        if let agent = app.agent, await agent.state == .busy {
-            app.settingsToast.showError(NSLocalizedString("请等待当前 AI 任务结束后切换模型", comment: ""))
-            return
-        }
-        var next = catalog
-        guard let selected = next.switchModel(in: profile, to: modelName, localModels: localModels(for: profile)) else {
-            app.settingsToast.showError(NSLocalizedString("部分模型不可用，请重新选择", comment: ""))
-            return
-        }
-        if changingModel { checks[profile.id] = nil }
-        app.modelProfileCatalog = next
-        await app.agent?.shutdown()
-        if changingModel, selected.configuration.localProvider == nil {
-            await probeCapabilities(for: selected)
-        }
-    }
-
     private func deleteProfile(_ profile: ModelProfile) async {
         if catalog.activeID == profile.id, let agent = app.agent, await agent.state == .busy {
             app.settingsToast.showError(NSLocalizedString("请等待当前 AI 任务结束后删除当前模型", comment: ""))
@@ -167,7 +138,7 @@ struct ModelSettingsView: View {
             if let provider = profile.configuration.localProvider {
                 let result = try await LocalAICatalog.connect(provider)
                 guard let current = currentProfile() else { return }
-                localCatalogs[provider] = result
+                app.localCatalogs[provider] = result
                 guard let model = result.models.first(where: { $0.id == profile.configuration.modelName })
                 else { throw LocalAIError.unavailable }
                 updated = .local(provider, model: model, existing: current)
@@ -236,27 +207,10 @@ struct ModelSettingsView: View {
 
 struct ModelProfileRow: View {
     let profile: ModelProfile
-    let isSelected: Bool
-    let names: [String]
-    let onSelect: (String) -> Void
     let checking: Bool
     let onCheck: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
-
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.colorScheme) private var scheme
-
-    @State private var customName: String?
-    @FocusState private var nameFocused: Bool
-
-    private var name: String { profile.configuration.modelName }
-    private var providerTitle: String {
-        if profile.configuration.localProvider == nil, profile.resolvedProviderID == "custom",
-           let host = profile.configuration.baseURL.host { return host }
-        return profile.providerDisplayName
-    }
-    private var trimmedName: String { (customName ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var actions: [SettingsMoreMenuItem] {
         var items: [SettingsMoreMenuItem] = []
@@ -269,94 +223,13 @@ struct ModelProfileRow: View {
     }
 
     var body: some View {
-        let label = "\(providerTitle) · \(name)"
-        HStack(spacing: 4) {
-            Button { onSelect(name) } label: {
-                HStack(spacing: SettingsMetrics.rowSpacing) {
-                    radioIndicator
-                    ModelProviderIcon(image: profile.providerIcon)
-                }
-                .frame(height: SettingsMetrics.controlHeight)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.pressless)
-            .help(providerTitle)
-            .accessibilityLabel(label)
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
-
-            modelControl
-                .help(label)
-                .onChange(of: name) { _, _ in customName = nil }
-
+        HStack(spacing: SettingsMetrics.rowSpacing) {
+            ModelProviderIcon(image: profile.providerIcon)
+            Text(profile.providerTitle).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
-                .frame(height: SettingsMetrics.controlHeight)
-                .contentShape(Rectangle())
-                .onTapGesture { onSelect(name) }
-                .accessibilityHidden(true)
-
-            SettingsRowActions(items: actions, rowTitle: label, alwaysUseMenu: true)
+            SettingsRowActions(items: actions, rowTitle: profile.providerTitle, alwaysUseMenu: true)
                 .settingsTrailingIcon()
         }
-    }
-
-    @ViewBuilder
-    private var modelControl: some View {
-        if names.count > 1 {
-            SettingsChoice(
-                selection: Binding(get: { name }, set: { onSelect($0) }),
-                options: names.map { ($0, $0) },
-                searchable: names.count > 8
-            )
-            .accessibilityLabel(NSLocalizedString("模型", comment: ""))
-        } else if profile.configuration.localProvider != nil {
-            Button { onSelect(name) } label: {
-                Text(name).lineLimit(1).padding(.horizontal, 8)
-                    .frame(height: SettingsMetrics.controlHeight)
-            }
-            .buttonStyle(.pressless)
-        } else if let binding = Binding($customName) {
-            HStack(spacing: 4) {
-                TextField(NSLocalizedString("模型名", comment: ""), text: binding)
-                    .textFieldStyle(.plain)
-                    .focused($nameFocused)
-                    .settingsInputSurface(scheme: scheme, focused: nameFocused)
-                    .onAppear { nameFocused = true }
-                    .onSubmit { commitName() }
-                    .onExitCommand { customName = nil }
-                SettingsIconButton(systemImage: "checkmark", action: commitName)
-                    .disabled(trimmedName.isEmpty)
-                    .accessibilityLabel(NSLocalizedString("保存", comment: ""))
-                SettingsIconButton(systemImage: "xmark") { customName = nil }
-                    .accessibilityLabel(NSLocalizedString("取消", comment: ""))
-            }
-        } else {
-            Button { customName = name } label: {
-                Text(name)
-                    .lineLimit(1)
-                    .padding(.horizontal, 8)
-                    .frame(height: SettingsMetrics.controlHeight)
-            }
-            .buttonStyle(SettingsChoiceTriggerButtonStyle())
-            .accessibilityLabel(NSLocalizedString("模型名", comment: ""))
-            .accessibilityValue(name)
-        }
-    }
-
-    private func commitName() {
-        guard !trimmedName.isEmpty else { return }
-        onSelect(trimmedName)
-        customName = nil
-    }
-
-    private var radioIndicator: some View {
-        Circle()
-            .strokeBorder(SolidWindowPalette.inputBorder(scheme, contrast: contrast), lineWidth: 1)
-            .frame(width: 16, height: 16)
-            .overlay {
-                if isSelected {
-                    Circle().fill(ThemeColor.kText).frame(width: 8, height: 8)
-                }
-            }
-            .accessibilityHidden(true)
+        .frame(minHeight: SettingsMetrics.controlHeight)
     }
 }

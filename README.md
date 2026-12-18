@@ -124,7 +124,7 @@ brew install --cask niall-young/asky/asky
 1. **打开入口**：通过菜单栏图标或全局快捷键唤起快速搜索、剪贴板历史与 AI 助手（不配置模型即可使用全部本地功能）。
 2. **系统权限**：自动粘贴、窗口搜索、应用菜单搜索与窗口分屏需要辅助功能权限；文件极速本地索引如需覆盖「桌面、文稿、下载」可授予完全磁盘访问权限，均可在「设置 › 系统权限」或「设置 › 文件搜索」点击授权并按引导拖入 `Asky.app` 开启。
 3. **快捷键**：在「设置 › 快捷键」录制自定义组合键或双击修饰键（`⌃` / `⌥` / `⇧` / `⌘`）。录制时会提示冲突并保留原绑定。窗口管理预设会跳过冲突项并显示数量。
-4. **AI 模型（可选）** 在「设置 › 智能 › 模型配置」中添加兼容 OpenAI 的 API 服务，或在「本机 AI」中连接已配置的 Codex、Claude Code、Cursor 或 OpenCode 2。在「已配置供应商」中，点单选按钮或图标即可使用该行模型。点模型名可切换模型，自定义 API 可直接输入模型名。点行末的「更多操作」可编辑 API 配置或删除该行配置。快速操作可单独指定模型。
+4. **AI 模型（可选）** 在「设置 › 智能 › 模型配置」中添加兼容 OpenAI 的 API 服务，或在「本机 AI」中连接已配置的 Codex、Claude Code、Cursor 或 OpenCode 2。「已配置供应商」按名称列出连接，点行末的「更多操作」可编辑 API 配置或移除连接。
 
 在任意供应商行末选择「更多操作 › 检查模型能力」，可检查文本、工具调用和图像输入，不会切换当前模型。三项能力均可用时，浮动提示只显示一句确认。否则，提示会指出不支持的能力或检查失败的原因。
 
@@ -132,7 +132,9 @@ brew install --cask niall-young/asky/asky
 
 在聊天输入框点供应商或 Agent 图标，用滑杆调节思考强度。点滑杆上方的模型名，同一弹窗会切换到可搜索的模型列表。按 Esc 可返回滑杆。模型不支持调节强度时，点图标直接打开切换菜单。
 
-列表用图标标识供应商或 Agent，显示模型简称。也可以用供应商名称或完整模型 ID 搜索。
+列表显示各供应商配置的模型和已连接的本机 AI 提供的模型。可按供应商名称、模型简称或完整模型 ID 搜索。
+
+快速操作默认使用「当前 AI 对话模型」，随聊天中的模型选择更新。也可以为所有快速操作或单个操作指定固定模型。
 
 本机 AI 沿用命令行工具的账号和计费方式，请先在对应工具中完成登录或配置。Codex 与 Claude Code 可调用 Asky 工具，Cursor 与 OpenCode 目前仅接入文本。模型请求可能发往远程服务，详见[隐私说明](PRIVACY.md)。
 
@@ -378,15 +380,17 @@ Once launched, Asky lives in the menu bar:
 1. **Open Surfaces**: Launch Quick Search, Clipboard History, or AI Assistant from the menu bar or global shortcuts (all local features work without an AI model).
 2. **System Permissions**: Auto-paste, window search, app menu search, and window tiling require Accessibility permission; grant Full Disk Access if you want the local file index to include Desktop, Documents, and Downloads. Grant either in Settings › System Permissions (or Settings › File Search) by dragging `Asky.app` into System Settings.
 3. **Shortcuts**: Customize key combinations or modifier double-taps (`⌃` / `⌥` / `⇧` / `⌘`) in Settings › Shortcuts. If a shortcut conflicts, Asky shows which action uses it and keeps the previous binding. Window Management presets skip conflicting shortcuts and report how many were skipped.
-4. **AI model (optional)** In Settings › Intelligence › Model Configuration, add an OpenAI-compatible API service or connect Codex, Claude Code, Cursor, or OpenCode 2 under Local AI. Under Configured Providers, click the radio button or icon to use the model shown. Click the model name to switch models or enter a name for a custom API. Open More Actions at the end of the row to edit an API configuration or remove the profile. Quick Actions can use a separate model.
+4. **AI model (optional)** In Settings › Intelligence › Model Configuration, add an OpenAI-compatible API service or connect Codex, Claude Code, Cursor, or OpenCode 2 under Local AI. Configured Providers lists each connection by name. Open More Actions at the end of a row to edit an API configuration or remove the connection.
 
 Choose **More Actions › Check Model Capabilities** on any provider row to check text, tool calls, and image input without switching the active model. A toast confirms that all three checks passed, lists unsupported capabilities, or explains why the check failed.
 
 When you refresh a Local AI provider, the refresh icon spins and Asky shows the result.
 
-In the chat composer, click the provider or agent icon to adjust reasoning effort with the slider. Click the model name above the slider to search saved profiles in the same popover. Press Esc to return to the slider. If the model has no adjustable effort, the icon opens the profile menu directly.
+In the chat composer, click the provider or agent icon to adjust reasoning effort with the slider. Click the model name above the slider to search models in the same popover. Press Esc to return to the slider. If the model has no adjustable effort, the icon opens the model menu directly.
 
-Icons identify the provider or agent next to each short model name. You can also search by provider name or full model ID.
+The list includes models configured for each API provider and models available from connected Local AI tools. Search by provider name, short model name, or full model ID.
+
+Quick Actions defaults to **Current AI Chat Model** and follows model changes in chat. You can also pin a model for all Quick Actions or for an individual action.
 
 Sign in to or configure the command-line tool first. Local AI uses that tool’s account and billing settings. Codex and Claude Code can call Asky tools. Cursor and OpenCode currently support text only. Requests may reach remote services. See the [privacy policy](PRIVACY.md).
 

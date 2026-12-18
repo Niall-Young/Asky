@@ -164,11 +164,26 @@ final class AgentModel {
 
     var canSwitchModel: Bool { !isRunning && app.activeConversationIDs.isEmpty }
 
-    func switchModel(to id: String) async {
-        guard canSwitchModel, app.modelProfileCatalog.activeID != id,
-              await app.agent?.state != .busy else { return }
-        guard canSwitchModel, app.modelProfileCatalog.activeID != id else { return }
-        app.selectModelProfile(id: id)
+    func modelChoices(in catalog: ModelProfileCatalog) -> [ModelProfile] {
+        catalog.modelChoices(localCatalogs: app.localCatalogs)
+    }
+
+    func loadConfiguredLocalModels() async { await app.loadConfiguredLocalModels() }
+
+    func switchModel(to id: String, name: String? = nil) async {
+        guard canSwitchModel, await app.agent?.state != .busy, canSwitchModel else { return }
+        var catalog = app.modelProfileCatalog
+        let active = catalog.activeProfile?.choiceID
+        let previous = catalog.profiles.first { $0.id == id }
+        let choice = ModelChoiceID(profileID: id, modelName: name)
+        guard let selected = catalog.select(choice, localCatalogs: app.localCatalogs),
+              selected.choiceID != active else { return }
+        if let previous, previous.choiceID != selected.choiceID {
+            var settings = app.preferences.quickActions
+            settings.preserveLegacyChoices(for: previous)
+            if settings != app.preferences.quickActions { app.preferences.quickActions = settings }
+        }
+        app.modelProfileCatalog = catalog
         await app.agent?.shutdown()
     }
 

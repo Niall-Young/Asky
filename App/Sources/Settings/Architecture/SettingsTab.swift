@@ -102,7 +102,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .windows: L10n.text("快速排列窗口，保存并恢复常用布局")
         case .calculator: L10n.text("在启动器中做计算，换算单位、货币和时区")
         case .terminal: L10n.text("从启动器在常用终端中执行命令")
-        case .model: L10n.text("连接本机 AI 或云端服务，选择对话使用的模型")
+        case .model: L10n.text("连接本机 AI 或管理 API 供应商")
         case .quickActions: L10n.text("选中文字，快速翻译、改写或总结")
         case .agent: L10n.text("自定义智能体的个性、记忆和执行权限")
         case .aiCapabilities: L10n.text("选择 AI 可以使用的技能和命令行工具")

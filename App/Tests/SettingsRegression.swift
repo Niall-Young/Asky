@@ -1456,6 +1456,12 @@ enum SettingsRegression {
         let models = [LocalAIModel("first", efforts: ["high"]), LocalAIModel("second", efforts: ["medium"], images: true)]
         let codex = ModelProfile.local(.codex, model: models[0])
         var local = ModelProfileCatalog(profiles: [first, codex], activeID: first.id)
+        let localCatalogs = [LocalAIProvider.codex: try LocalAICatalog(models)]
+        let options = local.modelChoices(localCatalogs: localCatalogs)
+        precondition(options.filter { $0.id == codex.id }.map(\.configuration.modelName) == ["first", "second"])
+        var snapshot = local
+        precondition(snapshot.select(options.last!.choiceID, localCatalogs: [:]) == nil)
+        precondition(snapshot.select(options.last!.choiceID, localCatalogs: localCatalogs)?.currentEffort == .medium)
         guard local.modelNames(for: codex, localModels: models) == ["first", "second"],
               let selected = local.switchModel(in: codex, to: "second", localModels: models),
               local.profiles.map(\.id) == [first.id, codex.id],
@@ -3035,13 +3041,15 @@ enum SettingsRegression {
         precondition(unknown.kind == .warning && unknown.message.contains(L10n.text("未检查")))
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
 
-        for profile in [api, local] {
-            let names = ModelProfileCatalog().modelNames(for: profile, localModels: [])
-            var selected: String?
+        var custom = api
+        custom.provider = "custom"
+        custom.configuration.baseURL = URL(string: "https://proxy.example/v1")!
+        precondition(api.providerTitle == "DeepSeek" && local.providerTitle == LocalAIProvider.codex.title)
+        precondition(custom.providerTitle == "proxy.example")
+        for profile in [api, custom, local] {
             var actions: [String] = []
             let row = ModelProfileRow(
-                profile: profile, isSelected: profile == api, names: names,
-                onSelect: { selected = $0 }, checking: false, onCheck: { actions.append(check) },
+                profile: profile, checking: false, onCheck: { actions.append(check) },
                 onEdit: { actions.append(edit) }, onDelete: { actions.append(delete) }
             )
             let host = NSHostingView(rootView: row.settingsCardRow().frame(width: 519, height: 200))
@@ -3052,22 +3060,13 @@ enum SettingsRegression {
             host.layoutSubtreeIfNeeded()
             let views = descendants(host)
             let anchors = views.compactMap { $0 as? SettingsMoreMenuAnchorView }
-            let expected = profile == api ? [edit, check, delete] : [check, delete]
+            let expected = profile == local ? [check, delete] : [edit, check, delete]
             precondition(anchors.count == 1 && anchors[0].itemTitles == expected)
-            if profile == api {
-                guard let choice = views.compactMap({ $0 as? SettingsChoiceAnchorView }).first else {
-                    fatalError("Missing inline model picker")
-                }
-                precondition(choice.convert(choice.bounds, to: host).minX < 100)
-                choice.selectItem(at: 1)
-                precondition(selected == names[1])
-            }
-            let selectionBeforeActions = selected
+            precondition(!views.contains { $0 is SettingsChoiceAnchorView })
             for title in expected {
                 invokeModelAction(title, from: anchors[0])
                 try await Task.sleep(for: .milliseconds(250))
             }
-            precondition(selected == selectionBeforeActions)
             precondition(actions == expected && !window.isVisible && !NSApp.isActive)
         }
     }
@@ -3105,13 +3104,12 @@ enum SettingsRegression {
             guard let content = window.contentView else { fatalError("Missing settings window contentView") }
             content.layoutSubtreeIfNeeded()
             let views = descendants(content)
-            guard let choice = views.compactMap({ $0 as? SettingsChoiceAnchorView }).first(where: {
-                $0.itemTitles.contains(second.configuration.modelName)
-            }) else { fatalError("Missing target model choice") }
-            let y = choice.convert(choice.bounds, to: content).midY
-            guard let anchor = views.compactMap({ $0 as? SettingsMoreMenuAnchorView }).first(where: {
-                abs($0.convert($0.bounds, to: content).midY - y) <= 1
-            }) else { fatalError("Missing target model actions") }
+            let anchors = views.compactMap { $0 as? SettingsMoreMenuAnchorView }
+                .filter { $0.itemTitles.contains(L10n.text("删除")) }
+                .sorted { $0.convert($0.bounds, to: content).midY < $1.convert($1.bounds, to: content).midY }
+            guard anchors.count == 2, let anchor = content.isFlipped ? anchors.last : anchors.first else {
+                fatalError("Missing target provider actions")
+            }
             invokeModelAction(L10n.text("删除"), from: anchor)
         }
 

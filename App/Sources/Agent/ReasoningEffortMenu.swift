@@ -66,7 +66,8 @@ private struct ComposerModelChoice: View {
     var showModels: (() -> Void)?
 
     var body: some View {
-        let canSwitch = catalog.profiles.count > 1 && model.canSwitchModel
+        let choices = model.modelChoices(in: catalog)
+        let canSwitch = choices.count > 1 && model.canSwitchModel
         let label = ComposerModelLabel(profile: active, effort: effort, expanded: effort != nil, showsChevron: canSwitch)
         Group {
             if canSwitch, let showModels {
@@ -75,13 +76,13 @@ private struct ComposerModelChoice: View {
                     .accessibilityValue(active.menuDetails)
             } else if canSwitch {
                 SettingsChoice(
-                    selection: Binding(get: { active.id }, set: { id in
-                        Task<Void, Never> { await model.switchModel(to: id) }
+                    selection: Binding(get: { active.choiceID }, set: { choice in
+                        Task<Void, Never> { await model.switchModel(to: choice.profileID, name: choice.modelName) }
                     }),
-                    options: catalog.profiles.map { ($0.id, $0.menuTitle) },
-                    images: Dictionary(catalog.profiles.map { ($0.id, $0.providerIcon) }, uniquingKeysWith: { first, _ in first }),
+                    options: choices.map { ($0.choiceID, $0.menuTitle) },
+                    images: Dictionary(choices.map { ($0.choiceID, $0.providerIcon) }, uniquingKeysWith: { first, _ in first }),
                     searchable: true,
-                    searchKeywords: Dictionary(catalog.profiles.map { ($0.id, $0.menuDetails) }, uniquingKeysWith: { first, _ in first }),
+                    searchKeywords: Dictionary(choices.map { ($0.choiceID, $0.menuDetails) }, uniquingKeysWith: { first, _ in first }),
                     triggerLabel: AnyView(label),
                     menuRows: AgentMenuLayout.rows
                 )
@@ -103,23 +104,28 @@ struct ReasoningEffortPicker: View {
     var body: some View {
         let catalog = model.modelCatalog
         if let active = catalog.activeProfile {
-            if let effort = active.currentEffort {
-                Button {
-                    if !isHiddenForOverlay { showing = true }
-                } label: {
-                    ComposerModelLabel(profile: active, effort: effort)
+            Group {
+                if let effort = active.currentEffort {
+                    Button {
+                        if !isHiddenForOverlay { showing = true }
+                    } label: {
+                        ComposerModelLabel(profile: active, effort: effort)
+                    }
+                    .buttonStyle(ComposerTriggerButtonStyle())
+                    .actionArrowCursor()
+                    .opacity(isHiddenForOverlay ? 0 : 1)
+                    .allowsHitTesting(!isHiddenForOverlay)
+                    .help(active.menuDetails)
+                    .accessibilityLabel(NSLocalizedString("思考强度", comment: ""))
+                    .accessibilityValue(active.menuDetails + " · " + effort.localizedTitle)
+                    .anchorPreference(key: ReasoningEffortMenuAnchorKey.self, value: .bounds) { $0 }
+                    .accessibilityIdentifier("reasoning-effort-trigger")
+                } else {
+                    ComposerModelChoice(model: model, catalog: catalog, active: active, effort: nil)
                 }
-                .buttonStyle(ComposerTriggerButtonStyle())
-                .actionArrowCursor()
-                .opacity(isHiddenForOverlay ? 0 : 1)
-                .allowsHitTesting(!isHiddenForOverlay)
-                .help(active.menuDetails)
-                .accessibilityLabel(NSLocalizedString("思考强度", comment: ""))
-                .accessibilityValue(active.menuDetails + " · " + effort.localizedTitle)
-                .anchorPreference(key: ReasoningEffortMenuAnchorKey.self, value: .bounds) { $0 }
-                .accessibilityIdentifier("reasoning-effort-trigger")
-            } else {
-                ComposerModelChoice(model: model, catalog: catalog, active: active, effort: nil)
+            }
+            .task(id: catalog.profiles.compactMap(\.configuration.localProvider)) {
+                await model.loadConfiguredLocalModels()
             }
         }
     }
@@ -826,9 +832,9 @@ final class ComposerModelMenu {
 
     func open(model: AgentModel, trigger: CGRect, containerSize: CGSize) {
         let catalog = model.modelCatalog
-        let profiles = catalog.profiles
+        let profiles = model.modelChoices(in: catalog)
         guard model.canSwitchModel, profiles.count > 1,
-              let selected = profiles.firstIndex(where: { $0.id == catalog.activeID }) else { return }
+              let selected = profiles.firstIndex(where: { $0.choiceID == catalog.activeProfile?.choiceID }) else { return }
         let menuID = UUID()
         let menu = SettingsChoiceOverlayModel(
             id: menuID,
@@ -841,8 +847,8 @@ final class ComposerModelMenu {
             onSelect: { [weak self] index in
                 guard let self, self.choices?.id == menuID, profiles.indices.contains(index) else { return }
                 self.close()
-                let id = profiles[index].id
-                Task { await model.switchModel(to: id) }
+                let choice = profiles[index].choiceID
+                Task { await model.switchModel(to: choice.profileID, name: choice.modelName) }
             },
             onRequestClose: { [weak self] in self?.close() }
         )

@@ -126,10 +126,15 @@ final class QuickActionRunner {
                         return fail(L10n.text("请检查 Apple 翻译的语言包或切换到 AI 模型", table: .quickActions), recovery: .quickActions)
                     }
                 } else {
-                    let profileID = settings.modelID(for: action)
-                    let profile = app.modelProfileCatalog.profiles.first { $0.id == profileID }
-                    guard let cfg = profileID.isEmpty ? app.modelConfiguration : profile?.configuration else {
-                        return fail(L10n.text("尚未配置模型"), recovery: profileID.isEmpty ? .model : .quickActions)
+                    let choice = settings.modelChoice(for: action)
+                    if let profile = app.modelProfileCatalog.profiles.first(where: { $0.id == choice.profileID }),
+                       let provider = profile.configuration.localProvider,
+                       let name = choice.modelName, name != profile.configuration.modelName {
+                        await app.loadLocalModels(for: provider)
+                        try Task.checkCancellation()
+                    }
+                    guard let cfg = app.configuration(for: choice) else {
+                        return fail(L10n.text("尚未配置模型"), recovery: choice.profileID.isEmpty ? .model : .quickActions)
                     }
                     let config = try await app.launchConfiguration(for: cfg,
                         effort: action.profileID.isEmpty ? settings.effort : nil)
