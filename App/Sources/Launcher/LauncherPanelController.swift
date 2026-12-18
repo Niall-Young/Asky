@@ -130,8 +130,6 @@ final class LauncherController {
     private var sessionPasteTarget: ClipboardPasteTarget = .unavailable
     private var searchInitializedInSession = false
     private var clipboardInitializedInSession = false
-    /// The full-width toolbar's top-left corner; every surface is placed from it.
-    private var origin = NSPoint.zero
 
     enum InitialMode {
         case search(query: String?)
@@ -612,12 +610,6 @@ final class LauncherController {
         let screen = targetScreen ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         if let f = screen?.visibleFrame {
             presentation.maxShellHeight = LauncherLayout.expandedHeight(forVisibleHeight: f.height)
-            // Anchor near the top of the pointer screen, leaving room for results below.
-            // NSWindow rounds origins and sizes independently to whole points.
-            // A fractional top anchor plus a fractional spring height can round
-            // their sum to alternating top edges (a visible one-point jump).
-            origin = NSPoint(x: (f.midX - LauncherLayout.toolbarWidth / 2).rounded(),
-                             y: (f.maxY - f.height * LauncherLayout.topInsetFraction).rounded())
         } else {
             presentation.maxShellHeight = LauncherLayout.expandedHeight
         }
@@ -678,7 +670,7 @@ final class LauncherController {
         targetShellHeight = shellHeight
         resultReveal.set(Double(shellHeight))
         // Install first content at its final screen frame, not at the origin.
-        layoutSurfaces()
+        layoutSurfaces(at: screen.map { WindowSnapPlacement.launcher.topLeft(in: $0.visibleFrame, size: panel.frame.size) })
         if hosting == nil {
             let view = NSHostingView(rootView: AnyView(LauncherView(
                 model: model,
@@ -810,11 +802,16 @@ final class LauncherController {
         layoutSurfaces()
     }
 
-    /// Places every surface from the toolbar origin. Child windows follow the
-    /// parent's origin automatically, so they are reset after each shell move.
-    private func layoutSurfaces() {
+    /// Only a new presentation resets the anchor. Use the actual top edge
+    /// throughout expansion and mode switches, including after a header drag.
+    private func layoutSurfaces(at initial: NSPoint? = nil) {
         let width = LauncherLayout.toolbarWidth
         let height = shellHeight.rounded()
+        var origin = initial ?? NSPoint(x: panel.frame.minX, y: panel.frame.maxY)
+        if initial == nil, height > panel.frame.height, let visible = panel.screen?.visibleFrame {
+            // A compact launcher can be dropped too low for the results to fit.
+            origin.y = max(origin.y, min(visible.maxY, visible.minY + height))
+        }
         let frame = NSRect(x: origin.x, y: origin.y - height, width: width, height: height)
         if panel.frame != frame {
             // The display link already animates the frame. Commit the glass,

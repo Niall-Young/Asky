@@ -516,18 +516,6 @@ struct GlassCircleButtonStyle: ButtonStyle {
     }
 }
 
-/// Keeps title-bar gaps draggable on systems before WindowDragGesture.
-extension View {
-    @ViewBuilder
-    func compatibleWindowDrag() -> some View {
-        if #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility {
-            self.gesture(WindowDragGesture()).allowsWindowActivationEvents()
-        } else {
-            self.background(WindowDragArea())
-        }
-    }
-}
-
 struct WindowDragArea: NSViewRepresentable {
     func makeNSView(context: Context) -> DragView { DragView() }
     func updateNSView(_ view: DragView, context: Context) {}

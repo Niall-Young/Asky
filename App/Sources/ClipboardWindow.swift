@@ -545,9 +545,9 @@ final class ClipboardController {
         if let frame = screen?.visibleFrame {
             let width = min(WindowMetrics.launcherWidth, frame.width - 32)
             let height = LauncherLayout.expandedHeight(forVisibleHeight: frame.height)
-            let x = (frame.midX - width / 2).rounded()
-            let top = (frame.maxY - frame.height * LauncherLayout.topInsetFraction).rounded()
-            panel.setFrame(NSRect(x: x, y: top - height, width: width, height: height), display: false)
+            let size = NSSize(width: width, height: height)
+            let anchor = WindowSnapPlacement.launcher.topLeft(in: frame, size: size)
+            panel.setFrame(NSRect(x: anchor.x, y: anchor.y - height, width: width, height: height), display: false)
         }
         updateLayout()
         let host = NSHostingView(rootView: ClipboardHistoryView(controller: self))
@@ -1116,9 +1116,8 @@ struct ClipboardShellContentView: View {
         }
     }
 
-    @ViewBuilder
     private var header: some View {
-        let content = HStack(spacing: LauncherLayout.iconSpacing) {
+        HStack(spacing: LauncherLayout.iconSpacing) {
             LauncherBackButton(action: controller.returnToLauncher)
             LauncherSearchField(text: $controller.query, fontSize: LauncherLayout.inputFontSize,
                                 textColor: NSColor(ThemeColor.kText.color(for: scheme)),
@@ -1139,14 +1138,8 @@ struct ClipboardShellContentView: View {
         }
         .padding(.horizontal, GlassWindowLayout.contentInset)
         .frame(height: LauncherLayout.inputHeight)
+        .background(WindowSnapDragArea(placement: .launcher))
         .contentShape(Rectangle())
-
-        if controller.isHostedInLauncher {
-            content
-        } else {
-            // Standalone clipboard panels drag by the header gaps.
-            content.compatibleWindowDrag()
-        }
     }
 }
 

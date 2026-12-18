@@ -712,8 +712,10 @@ private struct PreviewWindowChrome<Content: View>: View {
                     Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                .allowsHitTesting(false)
+                .background(WindowSnapDragArea(placement: chromeState.origin == .launcher ? .launcher : nil,
+                                               onDoubleClick: { perform(.previewExpand) }))
                 .contentShape(.rect)
-                .background(PreviewHeaderDragArea { perform(.previewExpand) })
 
                 Button(action: close) {
                     Image(mingCute: "xmark", size: 12.5)
@@ -927,32 +929,6 @@ struct PreviewActionBar: View {
             return .mingCute("arrow.clockwise")
         default:
             return .mingCute("arrow.up.right")
-        }
-    }
-}
-
-private struct PreviewHeaderDragArea: NSViewRepresentable {
-    let onDoubleClick: () -> Void
-
-    func makeNSView(context: Context) -> DragView {
-        let view = DragView()
-        view.onDoubleClick = onDoubleClick
-        return view
-    }
-
-    func updateNSView(_ view: DragView, context: Context) {
-        view.onDoubleClick = onDoubleClick
-    }
-
-    final class DragView: NSView {
-        var onDoubleClick: (() -> Void)?
-        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-        override func mouseDown(with event: NSEvent) {
-            if event.clickCount == 2 {
-                onDoubleClick?()
-                return
-            }
-            window?.performDrag(with: event)
         }
     }
 }

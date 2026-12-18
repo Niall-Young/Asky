@@ -139,16 +139,8 @@ final class SettingsSubpageChrome {
 }
 
 /// Transparent background drag area so empty header space drags the Settings window.
-struct SettingsTitlebarDragArea: NSViewRepresentable {
-    func makeNSView(context: Context) -> DragNSView { DragNSView() }
-    func updateNSView(_ nsView: DragNSView, context: Context) {}
-
-    final class DragNSView: NSView {
-        override var mouseDownCanMoveWindow: Bool { true }
-        override func mouseDown(with event: NSEvent) {
-            window?.performDrag(with: event)
-        }
-    }
+struct SettingsTitlebarDragArea: View {
+    var body: some View { WindowSnapDragArea(placement: .settings) }
 }
 
 /// Circular close button pinned to the top-right of the Settings header.

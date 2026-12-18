@@ -168,6 +168,7 @@ struct LauncherView: View {
                 } else if model.showsScopeIcon {
                     commandIcon
                         .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+                        .allowsHitTesting(false)
                         .accessibilityLabel(scopeAccessibilityLabel)
                 } else {
                     searchIcon
@@ -199,6 +200,7 @@ struct LauncherView: View {
             }
             .padding(.horizontal, GlassWindowLayout.contentInset)
             .frame(height: inputHeight)
+            .background(WindowSnapDragArea(placement: .launcher))
             .contentShape(Rectangle())
             .zIndex(1)
 

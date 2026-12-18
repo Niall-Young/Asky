@@ -78,13 +78,15 @@ struct LauncherFormLayout<Content: View>: View {
                 if singleColumn {
                     LauncherBackButton(action: cancel)
                 } else {
-                    LauncherFunctionIcon(kind: icon)
+                    LauncherFunctionIcon(kind: icon).allowsHitTesting(false)
                     Text(title).font(.system(size: 16, weight: .medium)).lineLimit(1)
+                        .allowsHitTesting(false)
                 }
                 Spacer()
             }
             .padding(.horizontal, GlassWindowLayout.contentInset)
             .frame(height: LauncherLayout.secondaryHeaderHeight)
+            .background(WindowSnapDragArea(placement: .launcher))
             .contentShape(Rectangle())
             .zIndex(1)
 
