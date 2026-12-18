@@ -100,7 +100,7 @@ GitHub 安装优先使用 Release ZIP，提供 SHA-256 校验文件时会验证�
 
 - [常用符号](examples/plugins/symbols/symbols.json) 用静态列表实现搜索和复制。
 - [插件图标](docs/plugins.md#插件图标)支持一个 PNG 标志。命令和列表、网格条目可选用[内置 MingCute 图标](docs/plugin-icons.md)，命令还可指定底色。
-- [创建表单](docs/plugin-ui.md#受控表单和事件) 默认使用启动器的单列布局，标签右对齐，输入框居中。用 `Columns` 切换到文本片段式双栏。两种布局都能使用 AI 表单的日历、时间滚轮、时长和起止范围选择器。
+- [创建表单](docs/plugin-ui.md#受控表单和事件) 默认使用启动器的单列布局，标签右对齐，与输入框一起居中。用 `Columns` 切换到文本片段式双栏。两种布局都能使用 AI 表单的日历、时间滚轮、时长和起止范围选择器。
 - [海盐工作室](examples/plugins/studio/src/index.tsx) 用虚构的拍摄项目展示列表、网格、详情、两种表单布局和全部 17 种输入字段。在「设置 › 功能 › 海盐工作室」可配置目录和 10 个页面的关键词、快捷键及启用状态。右上角可配置工作室或新增项目。悬停项目行可从「更多操作」编辑或删除项目，改动会同步到启动器。启用后在启动器输入 `studio` 和空格打开目录。
 - [本地收藏](examples/plugins/bookmarks/src/index.tsx) 演示双栏表单和实时预览。保存后可从启动器首页搜索单条收藏、设置快捷键或复制命令链接。
 - [计数器](examples/plugins/counter/src/index.tsx) 演示无界面命令和菜单栏按钮。菜单栏和定时刷新默认关闭。
@@ -351,7 +351,7 @@ With [API v4](docs/plugin-ui.md), Asky renders native views, settings and shortc
 
 - [Symbols](examples/plugins/symbols/symbols.json) uses a static list for search and copy.
 - [Plugin icons](docs/plugins.md#插件图标) support one PNG logo per plugin. Choose [bundled MingCute icons](docs/plugin-icons.md) for commands and list or grid items, and a background color for each command.
-- [Forms](docs/plugin-ui.md#受控表单和事件) use a single column with right-aligned labels and centered inputs by default. Use `Columns` for the two-column Snippets layout. Both layouts support the calendar, time wheels, duration and range pickers used in AI forms.
+- [Forms](docs/plugin-ui.md#受控表单和事件) use a single column by default. The right-aligned labels and inputs are centered together. Use `Columns` for the two-column Snippets layout. Both layouts support the calendar, time wheels, duration and range pickers used in AI forms.
 - [Sea Salt Studio](examples/plugins/studio/src/index.tsx) uses fictional photo shoots to showcase lists, grids, detail views, both form layouts and all 17 input types. In Settings › Features › 海盐工作室, set keywords, record shortcuts or toggle individual commands for the directory and its 10 pages. Use the top-right buttons to configure the studio or add a project. Hover over a project and open the More menu to edit or delete it. The launcher shows the same projects. Once enabled, type `studio` followed by a space in the launcher to open the directory.
 - [Local Bookmarks](examples/plugins/bookmarks/src/index.tsx) demonstrates a two-column form and live preview. Search saved entries in the launcher, assign shortcuts or copy individual command links.
 - [Counter](examples/plugins/counter/src/index.tsx) demonstrates headless commands and a menu bar button. Menu bar display and scheduled refresh are off by default.

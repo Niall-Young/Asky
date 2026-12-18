@@ -1,7 +1,7 @@
 import SwiftUI
 import Theme
 
-/// Keep the controls centered on the window, independent of the length of translated labels.
+/// Keep labels and controls centered as a group across all rows.
 struct LauncherSingleColumn<Content: View>: View {
     @ViewBuilder let content: Content
 
@@ -22,8 +22,11 @@ struct LauncherSingleColumn<Content: View>: View {
 }
 
 private struct LauncherFieldStyle: LabeledContentStyle {
+    private let labelGap: CGFloat = 24
+    private let standardLabelWidth: CGFloat = 48
+
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 24) {
+        HStack(spacing: labelGap) {
             configuration.label
                 .font(.system(size: 12))
                 .foregroundStyle(ThemeColor.kTextSubtle)
@@ -34,6 +37,8 @@ private struct LauncherFieldStyle: LabeledContentStyle {
                 .frame(width: 362, alignment: .leading)
             Spacer(minLength: 0).frame(maxWidth: .infinity)
         }
+        // Balance a four-character label and its gap, including on rows without a label.
+        .padding(.leading, standardLabelWidth + labelGap)
     }
 }
 
