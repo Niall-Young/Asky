@@ -611,6 +611,17 @@ struct ChatLinkCard: View {
         ChatLinkCoverCache.shared.store(image, for: imageURL, recordCoverSize: true)
     }
 
+    /// Shares the decoded OG cover bitmap and resolution pipeline with other preview surfaces (e.g. clipboard detail).
+    @MainActor
+    static func cachedCoverImage(for imageURL: URL) -> NSImage? {
+        ChatLinkCoverCache.shared.image(for: imageURL)
+    }
+
+    @MainActor
+    static func loadCoverImage(for imageURL: URL) async -> NSImage? {
+        await resolveCover(from: imageURL)
+    }
+
     /// Installs a controllable in-flight cover resolution gate (used by scroll-anchor concurrency regressions).
     @MainActor
     static func holdCoverResolution(for imageURL: URL) -> @MainActor (NSImage?) -> Void {

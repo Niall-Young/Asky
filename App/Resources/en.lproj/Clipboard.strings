@@ -26,3 +26,8 @@
 "仅搜索剪贴板中的文件记录" = "Search file items in clipboard history";
 "仅搜索剪贴板中的视频记录" = "Search video items in clipboard history";
 "询问 AI" = "Ask AI";
+"链接" = "Link";
+"URL" = "URL";
+"字数" = "Characters";
+"HEX" = "HEX";
+"粘贴为纯文本" = "Paste as Plain Text";

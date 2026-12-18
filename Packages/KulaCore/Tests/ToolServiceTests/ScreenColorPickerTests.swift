@@ -32,6 +32,7 @@ struct ScreenColorPickerTests {
         #expect(red.formatted(.hsl) == "hsl(0, 100%, 50%)")
         #expect(ScreenColor(.black)?.formatted(.hsl) == "hsl(0, 0%, 0%)")
         #expect(ScreenColor(.white)?.formatted(.hsl) == "hsl(0, 0%, 100%)")
+        #expect(ScreenColor(red: 130, green: 87, blue: 243).formatted(.hex) == "#8257F3")
         let sample = NSColor(srgbRed: 1, green: 0, blue: 1, alpha: 0.2)
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }

@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import LocalStore
+import ToolService
 
 /// A preview derived from explicit color syntax. Clipboard storage remains plain text.
 struct ClipboardColor {
@@ -14,9 +15,22 @@ struct ClipboardColor {
         let channels = [red, green, blue] + (alpha < 1 ? [alpha] : [])
         return "#" + channels.map { String(format: "%02X", Int(($0 * 255).rounded())) }.joined()
     }
+    private var screenColor: ScreenColor {
+        func byte(_ value: Double) -> UInt8 { UInt8((Self.clamp(value) * 255).rounded()) }
+        return ScreenColor(red: byte(red), green: byte(green), blue: byte(blue), alpha: byte(alpha))
+    }
+    /// Formats match the screen color picker; HEX keeps its alpha suffix when translucent.
+    func formatted(_ format: ScreenColorFormat) -> String {
+        format == .hex ? hex : screenColor.formatted(format)
+    }
 
     init?(item: ClipboardItem) {
-        guard item.kind == .text, let original = item.text, original.utf8.count <= 2048 else { return nil }
+        guard item.kind == .text, let original = item.text else { return nil }
+        self.init(text: original)
+    }
+
+    init?(text original: String) {
+        guard original.utf8.count <= 2048 else { return nil }
         let token = original.trimmingCharacters(in: .whitespacesAndNewlines)
         guard token.utf8.count <= 128, let rgba = Self.parse(token), rgba.allSatisfy(\.isFinite) else { return nil }
         text = original

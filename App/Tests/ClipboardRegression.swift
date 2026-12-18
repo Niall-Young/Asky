@@ -79,6 +79,14 @@ enum ClipboardRegression {
                     try await verifyDetailImageLoading()
                     exit(0)
                 }
+                if CommandLine.arguments.contains("--links") {
+                    try await verifyLinkPresentation()
+                    exit(0)
+                }
+                if CommandLine.arguments.contains("--type-actions") {
+                    try await verifyTypeSpecificActions()
+                    exit(0)
+                }
                 let root = FileManager.default.temporaryDirectory.appending(path: "Asky-clipboard-\(UUID())")
                 let app = try AppModel(root: root)
                 let store = ClipboardStore(app.store)
@@ -1252,10 +1260,25 @@ enum ClipboardRegression {
         try await waitForSearch(controller)
         try await Task.sleep(for: .milliseconds(100))
         precondition(controller.hasPasteTarget, "our own composer must be a paste target")
+        let textActions: [ClipboardHistoryAction] = [.preview, .copy, .pasteKeepingOpen, .pastePlainText,
+                                                     .askAI, .delete, .clearAll]
+        precondition(controller.actionKinds == textActions,
+                     "text items with a paste target offer plain-text paste: \(controller.actionKinds)")
         controller.submitSelection(copyOnly: false)
         try await Task.sleep(for: .milliseconds(500))
         precondition(!controller.isVisible && editor.string == "LeftPASTERight" && draft == editor.string,
                      "Return must insert at the composer cursor and update its draft binding")
+        editor.setSelectedRange(NSRange(location: 4, length: 0))
+        controller.show()
+        try await waitForSearch(controller)
+        try await Task.sleep(for: .milliseconds(100))
+        precondition(controller.hasPasteTarget)
+        controller.performSelectedAction(controller.actionKinds.firstIndex(of: .pastePlainText)!)
+        try await Task.sleep(for: .milliseconds(500))
+        precondition(!controller.isVisible && editor.string == "LeftPASTEPASTERight" && draft == editor.string,
+                     "Paste as Plain Text must insert the item text at the composer cursor")
+        editor.string = "LeftPASTERight"
+        draft = editor.string
         editor.setSelectedRange(NSRange(location: 4, length: 5))
         controller.show()
         try await waitForSearch(controller)
@@ -1904,6 +1927,233 @@ enum ClipboardRegression {
                      "the newer history-restore change must be re-screened without reading its content")
         precondition(rows() == 2, "the newer history-restore change must not be recorded")
         print("Clipboard read gate: disabled, excluded, concealed and restored changes read no content and are never backfilled; changes arriving mid-screen or mid-read are discarded and re-screened")
+    }
+
+    static func verifyTypeSpecificActions() async throws {
+        func label(_ key: String, table: String? = nil) -> String {
+            NSLocalizedString(key, tableName: table, comment: "")
+        }
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-type-actions-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 36,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let png = bitmap.representation(using: .png, properties: [:])!
+        let imageFile = root.appending(path: "fixture.png")
+        try png.write(to: imageFile)
+        let textItem = ClipboardItem(kind: .text, text: "Plain text", byteSize: 10, contentHash: "text")
+        let linkItem = ClipboardItem(kind: .text, text: "https://example.com/page", byteSize: 24, contentHash: "link")
+        let colorItem = ClipboardItem(kind: .text, text: "#8257F3", byteSize: 7, contentHash: "color")
+        let imageItem = ClipboardItem(kind: .image, filePath: imageFile.path, byteSize: png.count, contentHash: "image")
+        let items = [textItem, linkItem, colorItem, imageItem]
+        let controller = ClipboardController(app: app, pasteTargetProvider: { .unavailable })
+        func reset(_ index: Int) {
+            controller.items = items
+            controller.selection = index
+        }
+
+        reset(0)
+        precondition(controller.actionKinds == [.preview, .copy, .askAI, .delete, .clearAll],
+                     "plain text keeps the shared actions: \(controller.actionKinds)")
+        reset(1)
+        precondition(controller.actionKinds == [.preview, .copy, .askAI, .delete, .clearAll],
+                     "links are plain text and keep the shared actions: \(controller.actionKinds)")
+        reset(2)
+        let colorActions: [ClipboardHistoryAction] = [.preview, .copy]
+            + ScreenColorFormat.allCases.map { .copyColor($0) }
+            + [.askAI, .delete, .clearAll]
+        precondition(controller.actionKinds == colorActions,
+                     "colors add a copy action per color format: \(controller.actionKinds)")
+        reset(3)
+        precondition(controller.actionKinds == [.preview, .copy, .copyImage(.png), .copyImage(.tiff),
+                                                .askAI, .delete, .clearAll],
+                     "images add copy actions for PNG and TIFF only: \(controller.actionKinds)")
+        precondition(ClipboardHistoryAction.copyImage(.png).localizedTitle == L10n.format("复制为 %@", "PNG"))
+        precondition(ClipboardHistoryAction.copyColor(.rgba).localizedTitle == L10n.format("复制为 %@", "RGBA"))
+        precondition(ClipboardHistoryAction.pastePlainText.localizedTitle == label("粘贴为纯文本", table: "Clipboard"))
+
+        guard let color = ClipboardColor(item: colorItem) else { preconditionFailure("color fixture must parse") }
+        let opaque = ScreenColor(red: 0x82, green: 0x57, blue: 0xF3)
+        for format in ScreenColorFormat.allCases {
+            let expected = format == .hex ? "#8257F3" : opaque.formatted(format)
+            precondition(color.formatted(format) == expected, "Clipboard color format \(format.rawValue)")
+        }
+        let translucent = ClipboardItem(kind: .text, text: "#FF880080", byteSize: 9, contentHash: "alpha-color")
+        guard let alphaColor = ClipboardColor(item: translucent) else { preconditionFailure("alpha color must parse") }
+        let alphaScreen = ScreenColor(red: 255, green: 136, blue: 0, alpha: 128)
+        precondition(alphaColor.formatted(.hex) == "#FF880080", "HEX keeps alpha for translucent colors")
+        precondition(alphaColor.formatted(.rgba) == alphaScreen.formatted(.rgba))
+        precondition(alphaColor.formatted(.hsla) == alphaScreen.formatted(.hsla))
+
+        // A color notation published with a swatch image must stay a color text record.
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        app.settings.clipboardEnabled = true
+        app.settings.clipboardExcludedApps = []
+        let monitor = ClipboardMonitor(app: app)
+        let monitorStore = ClipboardStore(app.store)
+        board.clearContents()
+        board.setData(png, forType: .png)
+        board.setString("#8257F3", forType: .string)
+        monitor.poll(pasteboard: board)
+        await ClipboardWrites.finishPending()
+        let recordedColor = monitorStore.recent(limit: 10).first { $0.text == "#8257F3" }
+        precondition(recordedColor?.kind == .text && ClipboardColor(item: recordedColor!)?.hex == "#8257F3",
+                     "a color with a swatch image must record as a color text item")
+        board.clearContents()
+        board.setData(png, forType: .png)
+        board.setString("photo_2026.png", forType: .string)
+        monitor.poll(pasteboard: board)
+        await ClipboardWrites.finishPending()
+        precondition(monitorStore.recent(limit: 10).contains { $0.kind == .image },
+                     "an image with an ordinary filename text must remain an image item")
+
+        reset(2)
+        controller.isActionsMenuPresented = true
+        controller.actionSearchQuery = "rgba"
+        precondition(controller.actionKinds == [.copyColor(.rgba)], "color format actions are searchable")
+        controller.actionSearchQuery = "only-missing"
+        precondition(controller.actionKinds.isEmpty)
+        controller.actionSearchQuery = ""
+        controller.isActionsMenuPresented = false
+
+        let originalClipboard = NSPasteboard.general.pasteboardItems?.map { item in
+            item.types.compactMap { type in item.data(forType: type).map { (type, $0) } }
+        } ?? []
+        defer {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.writeObjects(originalClipboard.map { values in
+                let item = NSPasteboardItem()
+                for (type, data) in values { item.setData(data, forType: type) }
+                return item
+            })
+            WindowRoomHUD.shared.dismiss()
+        }
+        reset(2)
+        controller.performSelectedAction(controller.actionKinds.firstIndex(of: .copyColor(.rgba))!)
+        precondition(NSPasteboard.general.string(forType: .string) == color.formatted(.rgba) &&
+                     NSPasteboard.general.data(forType: .png) == nil,
+                     "Copy Color as RGBA writes the formatted color text")
+        reset(3)
+        controller.performSelectedAction(controller.actionKinds.firstIndex(of: .copyImage(.tiff))!)
+        let tiff = NSPasteboard.general.data(forType: .tiff)
+        precondition(NSPasteboard.general.data(forType: .png) == nil &&
+                     tiff.flatMap { NSBitmapImageRep(data: $0)?.pixelsWide } == 64,
+                     "Copy as TIFF writes only TIFF image data")
+        print("Clipboard type-specific actions passed: text, links, colors, images and copy results")
+    }
+
+    static func verifyLinkPresentation() async throws {
+        func containsText(_ rootView: NSView, _ needle: String) -> Bool {
+            var visited = Set<ObjectIdentifier>()
+            func inspect(_ node: AnyObject) -> Bool {
+                guard visited.insert(ObjectIdentifier(node)).inserted else { return false }
+                if let element = node as? NSAccessibilityProtocol {
+                    if let label = element.accessibilityLabel(), label.contains(needle) { return true }
+                    if let value = element.accessibilityValue() as? String, value.contains(needle) { return true }
+                    if let title = element.accessibilityTitle(), title.contains(needle) { return true }
+                    if let children = element.accessibilityChildren() as? [AnyObject] {
+                        for child in children where inspect(child) { return true }
+                    }
+                }
+                if let field = node as? NSTextField, field.stringValue.contains(needle) { return true }
+                if let text = node as? NSTextView, text.string.contains(needle) { return true }
+                if let view = node as? NSView {
+                    for subview in view.subviews where inspect(subview) { return true }
+                }
+                return false
+            }
+            return inspect(rootView)
+        }
+
+        // Only a whole-item http(s) link is treated as a link; prose, emails, colors and files stay plain text.
+        let xURL = URL(string: "https://x.com/biggernyabela/status/123")!
+        let douyinURL = URL(string: "https://www.douyin.com/?recommend=1")!
+        let link = ClipboardItem(kind: .text, text: xURL.absoluteString, byteSize: xURL.absoluteString.utf8.count,
+                                 sourceApp: "Google Chrome", sourceBundleID: "com.google.Chrome", contentHash: "link-x")
+        precondition(ClipboardAccess.linkURL(for: link)?.absoluteString == xURL.absoluteString)
+        let bareLink = ClipboardItem(kind: .text, text: " www.douyin.com/video/1 ", byteSize: 1, contentHash: "link-bare")
+        precondition(ClipboardAccess.linkURL(for: bareLink)?.absoluteString == "https://www.douyin.com/video/1")
+        for value in ["Read https://x.com/a", "hello@example.org", "#FF8800", "plain text"] {
+            let item = ClipboardItem(kind: .text, text: value, byteSize: 1, contentHash: value)
+            precondition(ClipboardAccess.linkURL(for: item) == nil, "Must stay plain text: \(value)")
+        }
+        let fileLink = ClipboardItem(kind: .file, text: xURL.absoluteString, filePath: "/tmp/a",
+                                     byteSize: 1, contentHash: "file-link")
+        precondition(ClipboardAccess.linkURL(for: fileLink) == nil)
+
+        // Known websites reuse bundled brand artwork; unknown hosts fall back to fetched favicons.
+        precondition(CommandIcon.siteKeyword(for: xURL) == "x")
+        precondition(CommandIcon.brandAsset(for: xURL) == "CommandX")
+        precondition(CommandIcon.brandAsset(for: douyinURL) == "CommandDouyin")
+        precondition(CommandIcon.brandAsset(for: URL(string: "https://www.bilibili.com/video/BV1")!) == "CommandBilibili")
+        precondition(CommandIcon.brandAsset(for: URL(string: "https://news.example.org/post")!) == nil)
+
+        // Info panel rows vary by item type.
+        let linkModel = ClipboardInformationModel(item: link)
+        precondition(linkModel.isLink && !linkModel.isColor)
+        precondition(linkModel.linkURLText == xURL.absoluteString)
+        precondition(linkModel.characterCount == nil && linkModel.colorHex == nil
+                        && linkModel.dimensionsText == nil && !linkModel.showsSizeRow)
+
+        let textValue = "Hello, Asky!"
+        let textItem = ClipboardItem(kind: .text, text: textValue, byteSize: textValue.utf8.count, contentHash: "text-info")
+        let textModel = ClipboardInformationModel(item: textItem)
+        precondition(!textModel.isLink && !textModel.isColor)
+        precondition(textModel.characterCount == textValue.count)
+        precondition(textModel.linkURLText == nil && textModel.colorHex == nil
+                        && textModel.dimensionsText == nil && !textModel.showsSizeRow)
+
+        let colorValue = "#FF8800"
+        let colorItem = ClipboardItem(kind: .text, text: colorValue, byteSize: colorValue.utf8.count, contentHash: "color-info")
+        let colorModel = ClipboardInformationModel(item: colorItem)
+        precondition(colorModel.isColor && !colorModel.isLink && colorModel.colorHex == "#FF8800")
+        precondition(colorModel.characterCount == nil && colorModel.linkURLText == nil && !colorModel.showsSizeRow)
+
+        let imageItem = ClipboardItem(kind: .image, filePath: "/tmp/missing-info.png", byteSize: 2048, contentHash: "img-info")
+        let imageModel = ClipboardInformationModel(item: imageItem)
+        precondition(imageModel.dimensionsText != nil && imageModel.showsSizeRow && imageModel.byteSize == 2048)
+        precondition(imageModel.characterCount == nil && imageModel.linkURLText == nil && !imageModel.isLink)
+
+        let fileItem = ClipboardItem(kind: .file, filePath: "/tmp/missing-info-file", byteSize: 12, contentHash: "file-info")
+        let fileModel = ClipboardInformationModel(item: fileItem)
+        precondition(fileModel.dimensionsText == nil && fileModel.showsSizeRow && fileModel.characterCount == nil)
+
+        // Link detail renders the copied link text itself: even with OG metadata available, no preview is fetched.
+        let ogURL = URL(string: "https://og.example.test/article")!
+        let coverURL = URL(string: "https://og.example.test/cover.png")!
+        let cover = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 640, pixelsHigh: 360,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let coverData = cover.representation(using: .png, properties: [:])!
+        _ = try await ChatImageService.shared.seedImageData(coverData, for: coverURL)
+        let ogDescription = "A longer open graph description for the clipboard link preview."
+        ChatLinkService.shared.seed(url: ogURL, title: "OG Title", description: ogDescription,
+                                    image: coverURL, markCompleted: true)
+        let ogPreview = ChatLinkService.shared.cachedPreview(for: ogURL)
+        precondition(ogPreview?.image == coverURL && ogPreview?.title == "OG Title"
+                        && ogPreview?.description == ogDescription)
+
+        let ogItem = ClipboardItem(kind: .text, text: ogURL.absoluteString, byteSize: 1, contentHash: "og-link")
+        precondition(ClipboardInformationModel(item: ogItem).linkURLText == ogURL.absoluteString)
+        let ogHost = NSHostingView(rootView: ClipboardListDetail(item: ogItem))
+        ogHost.frame = NSRect(x: 0, y: 0, width: 460, height: 480)
+        let ogWindow = NSWindow(contentRect: ogHost.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        ogWindow.contentView = ogHost
+        ogHost.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(400))
+        ogHost.layoutSubtreeIfNeeded()
+        precondition(ChatLinkCard.cachedCoverImage(for: coverURL) == nil,
+                     "clipboard link detail must never decode an OG cover image")
+        precondition(!containsText(ogHost, "OG Title"),
+                     "clipboard link detail must not render OG metadata")
+        precondition(containsText(ogHost, ogURL.absoluteString),
+                     "clipboard link detail must show the copied link text itself")
+        ogWindow.contentView = nil
+
+        print("Clipboard link classification, brand icons, type-specific info rows and plain link text passed")
     }
 
     static func verifyDetailImageLoading() async throws {

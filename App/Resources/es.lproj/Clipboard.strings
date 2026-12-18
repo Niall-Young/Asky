@@ -26,3 +26,8 @@
 "仅搜索剪贴板中的文件记录" = "Buscar archivos en el historial del portapapeles";
 "仅搜索剪贴板中的视频记录" = "Buscar vídeos en el historial del portapapeles";
 "询问 AI" = "Preguntar a la IA";
+"链接" = "Enlace";
+"URL" = "URL";
+"字数" = "Caracteres";
+"HEX" = "HEX";
+"粘贴为纯文本" = "Pegar como texto sin formato";

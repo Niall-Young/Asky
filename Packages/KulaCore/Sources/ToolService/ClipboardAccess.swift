@@ -6,6 +6,19 @@ import ImageIO
 import os
 import Resources
 
+/// Explicit image encodings offered by clipboard “Copy as” actions.
+public enum ClipboardImageFormat: String, CaseIterable, Sendable {
+    case png = "PNG"
+    case tiff = "TIFF"
+
+    fileprivate var pasteboardType: NSPasteboard.PasteboardType {
+        switch self {
+        case .png: .png
+        case .tiff: .tiff
+        }
+    }
+}
+
 /// Native clipboard boundary. History never requires an agent or paste permission.
 @MainActor
 public enum ClipboardAccess {
@@ -627,6 +640,44 @@ public enum ClipboardAccess {
         guard let image = NSImage(contentsOfFile: path), let data = image.tiffRepresentation else { return false }
         pasteboard.clearContents()
         return markRestored(item, on: pasteboard, success: pasteboard.setData(data, forType: .tiff))
+    }
+
+    /// Copy an image using one explicit pasteboard encoding, replacing any other representations.
+    @discardableResult
+    public static func copy(_ item: ClipboardItem, as format: ClipboardImageFormat,
+                            to pasteboard: NSPasteboard = .general) -> Bool {
+        guard item.kind == .image, isAvailable(item), let path = item.filePath,
+              let data = imageData(atPath: path, format: format) else { return false }
+        pasteboard.clearContents()
+        return markRestored(item, on: pasteboard, success: pasteboard.setData(data, forType: format.pasteboardType))
+    }
+
+    /// Copy a text representation derived from a history item, such as another color notation.
+    @discardableResult
+    public static func copyText(_ text: String, from item: ClipboardItem,
+                                to pasteboard: NSPasteboard = .general) -> Bool {
+        guard item.kind == .text, isAvailable(item), !text.isEmpty else { return false }
+        pasteboard.clearContents()
+        return markRestored(item, on: pasteboard, success: pasteboard.setString(text, forType: .string))
+    }
+
+    /// Copy the item as plain text only, without any other pasteboard representations.
+    @discardableResult
+    public static func copyPlainText(_ item: ClipboardItem, to pasteboard: NSPasteboard = .general) -> Bool {
+        guard item.kind == .text, let text = item.text else { return false }
+        return copyText(text, from: item, to: pasteboard)
+    }
+
+    private static func imageData(atPath path: String, format: ClipboardImageFormat) -> Data? {
+        guard let raw = FileManager.default.contents(atPath: path) else { return nil }
+        switch format {
+        case .png:
+            if raw.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return raw }
+            return NSBitmapImageRep(data: raw)?.representation(using: .png, properties: [:])
+        case .tiff:
+            if raw.starts(with: [0x49, 0x49, 0x2A, 0x00]) || raw.starts(with: [0x4D, 0x4D, 0x00, 0x2A]) { return raw }
+            return NSBitmapImageRep(data: raw)?.representation(using: .tiff, properties: [:])
+        }
     }
 
     /// Eager pasteboard data for an AppKit drag. Chromium/Electron targets (Feishu, browsers) ignore lazy

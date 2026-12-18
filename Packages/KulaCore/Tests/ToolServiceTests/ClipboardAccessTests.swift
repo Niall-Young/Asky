@@ -242,6 +242,63 @@ struct ClipboardAccessTests {
         #expect(NSBitmapImageRep(data: try Data(contentsOf: nativeURL))?.pixelsWide == 640)
     }
 
+    @Test func copyAsImageFormatsWriteOnlyTheRequestedEncoding() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 36,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let png = try #require(bitmap.representation(using: .png, properties: [:]))
+        let jpeg = try #require(bitmap.representation(using: .jpeg, properties: [:]))
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+        for (name, data) in [("original.png", png), ("original.jpeg", jpeg)] {
+            let file = root.appending(path: name)
+            try data.write(to: file)
+            let item = ClipboardItem(kind: .image, filePath: file.path, byteSize: data.count,
+                                     contentHash: "image-\(name)")
+            for format in ClipboardImageFormat.allCases {
+                #expect(ClipboardAccess.copy(item, as: format, to: pb))
+                let type: NSPasteboard.PasteboardType = format == .png ? .png : .tiff
+                let restoreType = NSPasteboard.PasteboardType("app.asky.clipboard-history-restore")
+                #expect(Set(pb.pasteboardItems?.first?.types ?? []) == [type, restoreType])
+                let copied = try #require(pb.data(forType: type))
+                #expect(NSBitmapImageRep(data: copied)?.pixelsWide == 64)
+                #expect(NSBitmapImageRep(data: copied)?.pixelsHigh == 36)
+                #expect(ClipboardAccess.snapshot(from: pb).restoredFromHistory)
+            }
+        }
+        let missing = ClipboardItem(kind: .image, filePath: root.appending(path: "missing.img").path,
+                                    byteSize: 12, contentHash: "missing")
+        pb.clearContents()
+        pb.setString("keep", forType: .string)
+        #expect(!ClipboardAccess.copy(missing, as: .png, to: pb))
+        #expect(pb.string(forType: .string) == "keep")
+        let text = ClipboardItem(kind: .text, text: "plain", byteSize: 5, contentHash: "text")
+        #expect(!ClipboardAccess.copy(text, as: .png, to: pb))
+        #expect(pb.string(forType: .string) == "keep")
+    }
+
+    @Test func copyAsTextWritesPlainStringAndRestoreMarker() throws {
+        let pb = NSPasteboard.withUniqueName()
+        defer { pb.releaseGlobally() }
+        let item = ClipboardItem(kind: .text, text: "#8257F3", byteSize: 7, contentHash: "color")
+        #expect(ClipboardAccess.copyText("#8257F3", from: item, to: pb))
+        #expect(pb.string(forType: .string) == "#8257F3")
+        let types = Set(pb.pasteboardItems?.first?.types ?? [])
+        #expect(types == [.string, NSPasteboard.PasteboardType("app.asky.clipboard-history-restore")])
+        #expect(ClipboardAccess.snapshot(from: pb).restoredFromHistory)
+        #expect(!ClipboardAccess.copyText("", from: item, to: pb))
+        #expect(pb.string(forType: .string) == "#8257F3")
+        #expect(ClipboardAccess.copyPlainText(item, to: pb))
+        #expect(pb.string(forType: .string) == "#8257F3")
+        let image = ClipboardItem(kind: .image, filePath: "/missing/image.img", byteSize: 12, contentHash: "image")
+        #expect(!ClipboardAccess.copyPlainText(image, to: pb))
+        #expect(!ClipboardAccess.copyText("#000000", from: image, to: pb))
+        #expect(pb.string(forType: .string) == "#8257F3")
+    }
+
     @Test func revealableFilesRequiresExistingOriginalFiles() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

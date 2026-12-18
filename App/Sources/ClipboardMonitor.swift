@@ -128,6 +128,9 @@ final class ClipboardMonitor {
         let sourcePaths = snapshot.sourceFileURLs.map(\.path)
         let image = snapshot.image
         let text = snapshot.text
+        // Some color pickers publish a swatch image alongside the color notation.
+        // A complete color string is more specific than its preview bitmap, so keep the color as text.
+        let colorText = text.flatMap(ClipboardColor.init(text:)) != nil
         if files.isEmpty, image == nil, let text, timer == nil, text.utf8.count <= 4096 {
             // A one-shot, non-running monitor supports synchronous small text reads.
             guard let item = Self.textItem(text, sourceApp: sourceApp, sourceBundleID: sourceBundleID) else { return }
@@ -151,7 +154,7 @@ final class ClipboardMonitor {
                                                   byteSize: data.count, sourceApp: sourceApp, sourceBundleID: sourceBundleID,
                                                   contentHash: "files:" + Self.hash(data))
                     item = ClipboardAccess.isAvailable(reference) ? reference : nil
-                } else if let image {
+                } else if let image, !colorText {
                     item = Self.prepareImage(image, in: dir, sourceApp: sourceApp, sourceBundleID: sourceBundleID,
                                              sourceFilePaths: sourcePaths)
                 } else {

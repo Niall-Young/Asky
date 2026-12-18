@@ -8,6 +8,10 @@ public enum ScreenColorFormat: String, Codable, CaseIterable, Sendable {
 public struct ScreenColor: Codable, Hashable, Sendable {
     public let red, green, blue, alpha: UInt8
 
+    public init(red: UInt8, green: UInt8, blue: UInt8, alpha: UInt8 = 255) {
+        (self.red, self.green, self.blue, self.alpha) = (red, green, blue, alpha)
+    }
+
     @MainActor
     public init?(_ color: NSColor) {
         guard let rgb = color.usingColorSpace(.sRGB) else { return nil }

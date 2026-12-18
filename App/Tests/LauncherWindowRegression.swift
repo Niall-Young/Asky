@@ -458,8 +458,11 @@ enum LauncherWindowRegression {
         ]
         for (item, title) in previewable {
             clipboard.select(item)
-            try require(clipboard.actionKinds == [.preview, .copy, .delete, .clearAll],
-                        "supported clipboard entries show Quick Preview first")
+            let expected: [ClipboardHistoryAction] = item.kind == .image
+                ? [.preview, .copy, .copyImage(.png), .copyImage(.tiff), .delete, .clearAll]
+                : [.preview, .copy, .delete, .clearAll]
+            try require(clipboard.actionKinds == expected,
+                        "supported clipboard entries show Quick Preview first and image copy formats")
             let preview = try await open(title, from: clipboardPanel)
             if item.filePaths == [csv.path] { try await checkText(csvText, in: preview, highlighted: false) }
             else if item.filePaths == [video.path] { try await checkVideo(in: preview) }
@@ -1243,7 +1246,8 @@ enum LauncherWindowRegression {
             previewRenderer.scale = CGFloat(scale)
             try require(previewRenderer.cgImage != nil, "PreviewActionBar must render with leading icons at \(scale)x")
 
-            for kind in [ClipboardHistoryAction.preview, .copy, .pasteKeepingOpen, .askAI, .delete, .clearAll] {
+            for kind in [ClipboardHistoryAction.preview, .copy, .copyImage(.png), .copyImage(.tiff),
+                         .copyColor(.hex), .copyColor(.rgba), .pasteKeepingOpen, .pastePlainText, .askAI, .delete, .clearAll] {
                 let iconRenderer = ImageRenderer(
                     content: LauncherActionIconView(icon: kind.actionIcon(destinationIcon: NSApp.applicationIconImage), size: 18)
                         .environment(\.colorScheme, scheme)

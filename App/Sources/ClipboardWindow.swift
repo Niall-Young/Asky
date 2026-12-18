@@ -43,8 +43,9 @@ private final class ClipboardPanel: NSPanel {
     }
 }
 
-enum ClipboardHistoryAction {
-    case preview, askAI, copy, pasteKeepingOpen, delete, clearAll
+enum ClipboardHistoryAction: Equatable {
+    case preview, askAI, copy, pasteKeepingOpen, pastePlainText, delete, clearAll
+    case copyImage(ClipboardImageFormat), copyColor(ScreenColorFormat)
 
     var title: String {
         switch self {
@@ -52,13 +53,23 @@ enum ClipboardHistoryAction {
         case .askAI: "询问 AI"
         case .copy: "复制到剪贴板"
         case .pasteKeepingOpen: "粘贴并保持窗口开启"
+        case .pastePlainText: "粘贴为纯文本"
+        case .copyImage(let format): "复制为 \(format.rawValue)"
+        case .copyColor(let format): "复制为 \(format.rawValue)"
         case .delete: "删除记录"
         case .clearAll: "清空全部"
         }
     }
 
     var localizedTitle: String {
-        NSLocalizedString(title, tableName: "Clipboard", comment: "Clipboard action")
+        switch self {
+        case .copyImage(let format):
+            L10n.format("复制为 %@", format.rawValue)
+        case .copyColor(let format):
+            L10n.format("复制为 %@", format.rawValue)
+        default:
+            NSLocalizedString(title, tableName: "Clipboard", comment: "Clipboard action")
+        }
     }
 
     var shortcut: LocalShortcutAction? {
@@ -67,6 +78,7 @@ enum ClipboardHistoryAction {
         case .askAI: .askAI
         case .copy: .clipboardCopy
         case .pasteKeepingOpen: .clipboardPasteKeepingOpen
+        case .pastePlainText, .copyImage, .copyColor: nil
         case .delete: .delete
         case .clearAll: nil
         }
@@ -80,8 +92,8 @@ enum ClipboardHistoryAction {
         switch self {
         case .preview: .mingCute("eye")
         case .askAI: .mingCute("sparkles")
-        case .copy: .mingCute("copy")
-        case .pasteKeepingOpen:
+        case .copy, .copyImage, .copyColor: .mingCute("copy")
+        case .pasteKeepingOpen, .pastePlainText:
             destinationIcon.map { .appImage($0, fallback: "paste") } ?? .mingCute("paste")
         case .delete: .mingCute("trash")
         case .clearAll: .mingCute("eraser")
@@ -169,8 +181,19 @@ final class ClipboardController {
     }
 
     private var availableActionKinds: [ClipboardHistoryAction] {
-        var actions: [ClipboardHistoryAction] = hasPasteTarget ? [.copy, .pasteKeepingOpen, .askAI, .delete, .clearAll] : [.copy, .askAI, .delete, .clearAll]
-        if selectedPreviewFile != nil { actions.insert(.preview, at: 0) }
+        var actions: [ClipboardHistoryAction] = []
+        if selectedPreviewFile != nil { actions.append(.preview) }
+        actions.append(.copy)
+        if let item = selectedItem {
+            if item.kind == .image {
+                actions.append(contentsOf: ClipboardImageFormat.allCases.map { .copyImage($0) })
+            } else if ClipboardColor(item: item) != nil {
+                actions.append(contentsOf: ScreenColorFormat.allCases.map { .copyColor($0) })
+            }
+        }
+        if hasPasteTarget { actions.append(.pasteKeepingOpen) }
+        if hasPasteTarget, selectedItem?.kind == .text { actions.append(.pastePlainText) }
+        actions.append(contentsOf: [.askAI, .delete, .clearAll])
         return actions
     }
     var isDragging: Bool { dragSource.active }
@@ -593,7 +616,11 @@ final class ClipboardController {
             if let file = PreviewFile(clipboardItem: item), file.isAvailable { showPreview(file, for: item) }
         case .askAI: askAIWithSelectedItem()
         case .copy: copy(item)
+        case .copyImage(let format): copy(item, imageFormat: format)
+        case .copyColor(let format):
+            if let color = ClipboardColor(item: item) { copy(color.formatted(format), from: item) }
         case .pasteKeepingOpen: pasteSelection(keepingOpen: true)
+        case .pastePlainText: pasteSelection(plainText: true)
         case .delete: delete(item)
         case .clearAll: Task { await clearAll() }
         }
@@ -831,9 +858,10 @@ final class ClipboardController {
     }
 
     /// Release keyboard focus for the original app before dispatching its paste shortcut.
-    func pasteSelection(keepingOpen: Bool = false) {
+    func pasteSelection(keepingOpen: Bool = false, plainText: Bool = false) {
         guard let item = selectedItem else { return }
-        guard ClipboardAccess.copy(item) else {
+        let copied = plainText ? ClipboardAccess.copyPlainText(item) : ClipboardAccess.copy(item)
+        guard copied else {
             refresh()
             status = StatusToast(message: NSLocalizedString("无法复制：原始内容已不可用", comment: ""), kind: .error)
             return
@@ -887,7 +915,18 @@ final class ClipboardController {
     }
 
     func copy(_ item: ClipboardItem) {
-        let copied = ClipboardAccess.copy(item)
+        finishCopy(ClipboardAccess.copy(item))
+    }
+
+    func copy(_ item: ClipboardItem, imageFormat: ClipboardImageFormat) {
+        finishCopy(ClipboardAccess.copy(item, as: imageFormat))
+    }
+
+    func copy(_ text: String, from item: ClipboardItem) {
+        finishCopy(ClipboardAccess.copyText(text, from: item))
+    }
+
+    private func finishCopy(_ copied: Bool) {
         if copied {
             hide()
             status = StatusToast(message: NSLocalizedString("已复制", comment: ""), kind: .success)
@@ -1284,12 +1323,15 @@ private struct ClipboardListView: View {
 private struct ClipboardHistoryRow: View {
     @State private var loadedKey: String?
     @State private var loadedImage: CGImage?
+    @State private var loadedFavicon: NSImage?
     let item: ClipboardItem
     let controller: ClipboardController
     @State private var hovering = false
     private var selected: Bool { controller.selectedItem?.id == item.id }
     private var thumbPath: String? { item.thumbPath ?? item.filePath }
     private var thumbLoadKey: String { "\(item.id)|\(thumbPath ?? "")" }
+    private var linkURL: URL? { ClipboardAccess.linkURL(for: item) }
+    private var faviconLoadKey: String { "\(item.id)|\(linkURL?.absoluteString ?? "")" }
     private var displayImage: CGImage? {
         guard item.kind == .image else { return nil }
         if loadedKey == thumbLoadKey { return loadedImage }
@@ -1306,7 +1348,15 @@ private struct ClipboardHistoryRow: View {
         return raw.replacingOccurrences(of: "\n", with: " ")
     }
 
+    private var linkFallbackIcon: some View {
+        Image(mingCute: "link", size: 18)
+            .foregroundStyle(ThemeColor.kIconSubtle)
+            .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+            .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 6))
+    }
+
     var body: some View {
+        let linkURL = self.linkURL
         HStack(spacing: LauncherLayout.iconSpacing) {
             Group {
                 if item.kind == .image {
@@ -1317,6 +1367,16 @@ private struct ClipboardHistoryRow: View {
                     }
                 } else if let value = ClipboardColor(item: item) {
                     ColorRowSwatch(color: value.color)
+                } else if let linkURL {
+                    if let asset = CommandIcon.brandAsset(for: linkURL) {
+                        Image(asset).renderingMode(.original).resizable().scaledToFit()
+                    } else if let loadedFavicon {
+                        Image(nsImage: loadedFavicon).resizable().scaledToFit()
+                            .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+                            .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 6))
+                    } else {
+                        linkFallbackIcon
+                    }
                 } else if item.kind == .text {
                     Image(mingCute: "doc.on.clipboard", size: 18)
                         .foregroundStyle(ThemeColor.kIconSubtle)
@@ -1353,6 +1413,17 @@ private struct ClipboardHistoryRow: View {
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : [.isButton])
         .accessibilityAction { controller.select(item) }
         .accessibilityAction(named: NSLocalizedString("复制", comment: "")) { controller.copy(item) }
+        .task(id: faviconLoadKey) {
+            loadedFavicon = nil
+            guard let linkURL, CommandIcon.brandAsset(for: linkURL) == nil else { return }
+            if let cached = ChatLinkService.shared.cachedFavicon(for: linkURL) {
+                loadedFavicon = NSImage(data: cached)
+                return
+            }
+            let data = await ChatLinkService.shared.favicon(for: linkURL)
+            guard !Task.isCancelled else { return }
+            loadedFavicon = data.flatMap(NSImage.init(data:))
+        }
         .task(id: thumbLoadKey) {
             guard item.kind == .image else { return }
             let key = thumbLoadKey
@@ -1481,14 +1552,46 @@ struct ClipboardListDetail: View {
     }
 }
 
-private struct ClipboardInformation: View {
+/// Type-specific metadata rows for the clipboard detail panel.
+/// Storage stays flat (text/image/file); only relevant fields are surfaced per item.
+struct ClipboardInformationModel: Equatable {
+    let isColor: Bool
+    let isLink: Bool
+    let typeName: String?
+    let linkURLText: String?
+    let colorHex: String?
+    let characterCount: Int?
+    let dimensionsText: String?
+    let showsSizeRow: Bool
+    let byteSize: Int?
+
+    init(item: ClipboardItem) {
+        let info = ClipboardAccess.information(for: item)
+        let color = ClipboardColor(item: item)
+        let linkURL = color == nil ? ClipboardAccess.linkURL(for: item) : nil
+        isColor = color != nil
+        isLink = linkURL != nil
+        typeName = info.typeName
+        linkURLText = linkURL == nil ? nil : item.text?.trimmingCharacters(in: .whitespacesAndNewlines)
+        colorHex = color?.hex
+        characterCount = color == nil && linkURL == nil && item.kind == .text ? (item.text?.count ?? 0) : nil
+        dimensionsText = item.kind == .image ? (info.pixelDimensions ?? "—") : nil
+        showsSizeRow = item.kind == .image || item.kind == .file
+        byteSize = info.byteSize
+    }
+}
+
+struct ClipboardInformation: View {
     let item: ClipboardItem
     let isColor: Bool
     private func label(_ key: String) -> String { NSLocalizedString(key, tableName: "Clipboard", comment: "") }
 
     var body: some View {
-        let info = ClipboardAccess.information(for: item)
-        PreviewInformation(
+        PreviewInformation(rows: rows(ClipboardInformationModel(item: item)))
+    }
+
+    private func rows(_ model: ClipboardInformationModel) -> [PreviewInformation.Row] {
+        var rows: [PreviewInformation.Row] = [
             .init(label("来源")) {
                 HStack(spacing: 6) {
                     if let icon = ClipboardAccess.sourceIcon(bundleID: item.sourceBundleID, name: item.sourceApp) {
@@ -1498,20 +1601,44 @@ private struct ClipboardInformation: View {
                 }
             },
             .init(label("类型")) {
-                if isColor {
+                if model.isColor {
                     Text(label("颜色"))
+                } else if model.isLink {
+                    Text(label("链接"))
                 } else {
-                    Text(info.typeName ?? label(item.kind == .image ? "图片" : item.kind == .file ? "文件" : "文本"))
+                    Text(model.typeName ?? label(item.kind == .image ? "图片" : item.kind == .file ? "文件" : "文本"))
                 }
-            },
-            isColor ? nil : .init(label("尺寸")) { Text(info.pixelDimensions ?? "—") },
-            isColor ? nil : .init(label("大小")) {
-                Text(info.byteSize.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "—")
-            },
-            .init(label("复制时间")) {
-                Text(item.createdAt, format: .dateTime.year().month().day().hour().minute())
             }
-        )
+        ]
+        if let text = model.linkURLText {
+            rows.append(.init(label("URL")) {
+                Text(text)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                    .help(text)
+            })
+        } else if let hex = model.colorHex {
+            rows.append(.init(label("HEX")) {
+                Text(hex).textSelection(.enabled)
+            })
+        } else if let count = model.characterCount {
+            rows.append(.init(label("字数")) {
+                Text("\(count)").monospacedDigit()
+            })
+        }
+        if let dimensions = model.dimensionsText {
+            rows.append(.init(label("尺寸")) { Text(dimensions) })
+        }
+        if model.showsSizeRow {
+            rows.append(.init(label("大小")) {
+                Text(model.byteSize.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "—")
+            })
+        }
+        rows.append(.init(label("复制时间")) {
+            Text(item.createdAt, format: .dateTime.year().month().day().hour().minute())
+        })
+        return rows
     }
 }
 
