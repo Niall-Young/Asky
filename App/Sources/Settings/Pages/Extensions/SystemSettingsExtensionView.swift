@@ -8,7 +8,6 @@ import ToolService
 struct SystemSettingsExtensionView: View {
     @Bindable var app: AppModel
     @State private var query = ""
-    @FocusState private var searchFocused: Bool
     @FocusState private var focusedAlias: SystemSettingID?
 
     private var enabled: Bool { app.preferences.systemSettingsEnabled }
@@ -35,18 +34,13 @@ struct SystemSettingsExtensionView: View {
     }
 
     var body: some View {
-        SettingsPageScaffold(tab: .systemSettings) {
+        SettingsPageScaffold(tab: .systemSettings,
+            search: .init(query: $query, prompt: L10n.text("搜索系统设置项或关键词", table: .systemSettings),
+                          identifier: "system-setting-search")) {
             SettingsForm {
-                SettingsToolbarBar(
-                    query: $query,
-                    focus: $searchFocused,
-                    placeholder: "搜索系统设置项或关键词",
-                    placeholderTable: .systemSettings,
-                    searchIdentifier: "system-setting-search"
-                ) {
-                    if !enabled {
-                        SettingsStatusBadge(title: L10n.text("已停用"), tone: .warning)
-                    }
+                if !enabled {
+                    SettingsStatusBadge(title: L10n.text("已停用"), tone: .warning)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             } content: {
                 Section {

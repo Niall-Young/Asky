@@ -11,7 +11,6 @@ struct SystemActionsSettingsView: View {
     @State private var query = ""
     @State private var accessibilityState: PermissionState?
     @State private var configuringAction: SystemAction?
-    @FocusState private var searchFocused: Bool
     @FocusState private var focusedAlias: SystemActionID?
     @Environment(\.colorScheme) private var scheme
 
@@ -38,18 +37,13 @@ struct SystemActionsSettingsView: View {
     }
 
     var body: some View {
-        SettingsPageScaffold(tab: .systemActions) {
+        SettingsPageScaffold(tab: .systemActions,
+            search: .init(query: $query, prompt: L10n.text("搜索系统动作或关键词", table: .systemActions),
+                          identifier: "system-action-search")) {
             SettingsForm {
-                SettingsToolbarBar(
-                    query: $query,
-                    focus: $searchFocused,
-                    placeholder: "搜索系统动作或关键词",
-                    placeholderTable: .systemActions,
-                    searchIdentifier: "system-action-search"
-                ) {
-                    if !enabled {
-                        SettingsStatusBadge(title: L10n.text("已停用"), tone: .warning)
-                    }
+                if !enabled {
+                    SettingsStatusBadge(title: L10n.text("已停用"), tone: .warning)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             } content: {
                 Section {

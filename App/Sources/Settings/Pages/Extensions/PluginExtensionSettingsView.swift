@@ -46,7 +46,6 @@ struct PluginExtensionSettingsView: View {
         }
     }
     @State private var query = ""
-    @FocusState private var searchFocused: Bool
     @State private var plugins: [InstalledPlugin] = []
     @State private var adding = false
     @State private var addSource = AddSource.github
@@ -106,7 +105,9 @@ struct PluginExtensionSettingsView: View {
     }
 
     var body: some View {
-        SettingsPageScaffold(tab: .extensions) {
+        SettingsPageScaffold(tab: .extensions,
+            search: .init(query: $query, prompt: L10n.text("搜索插件或命令"),
+                          identifier: "plugin-search")) {
             ScrollViewReader { proxy in
                 SettingsPageScrollView {
                     toolbar
@@ -180,28 +181,21 @@ struct PluginExtensionSettingsView: View {
         }
     }
     private var toolbar: some View {
-        SettingsToolbarBar(
-            query: $query,
-            focus: $searchFocused,
-            placeholder: "搜索插件或命令",
-            searchIdentifier: "plugin-search",
-            trailingWhenStacked: true
-        ) {
-            HStack(spacing: 8) {
-                if plugins.contains(where: { !$0.isLocal }) {
-                    SettingsButton(label("检查更新"), isLoading: checkingUpdates) {
-                        startUpdateCheck(manual: true)
-                    }
-                    .accessibilityLabel(label("检查更新"))
-                    .accessibilityIdentifier("plugin-check-updates")
-                    .disabled(busy || checkingUpdates)
+        HStack(spacing: 8) {
+            if plugins.contains(where: { !$0.isLocal }) {
+                SettingsButton(label("检查更新"), isLoading: checkingUpdates) {
+                    startUpdateCheck(manual: true)
                 }
-                SettingsButton(pluginLabel("添加功能插件"), systemImage: "plus") { openAddDialog() }
-                    .accessibilityLabel(pluginLabel("添加功能插件"))
-                    .accessibilityIdentifier("plugin-add")
-                    .disabled(busy)
+                .accessibilityLabel(label("检查更新"))
+                .accessibilityIdentifier("plugin-check-updates")
+                .disabled(busy || checkingUpdates)
             }
+            SettingsButton(pluginLabel("添加功能插件"), systemImage: "plus") { openAddDialog() }
+                .accessibilityLabel(pluginLabel("添加功能插件"))
+                .accessibilityIdentifier("plugin-add")
+                .disabled(busy)
         }
+        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
     @ViewBuilder

@@ -2,6 +2,7 @@
 
 "关闭" = "Close";
 "放大窗口" = "Expand Window";
+"搜索分屏指令或名称" = "Search tiling commands or names";
 "搜索场景或应用" = "Search rooms or apps";
 "暂无场景" = "No rooms yet";
 "从当前窗口创建" = "From Open Windows";

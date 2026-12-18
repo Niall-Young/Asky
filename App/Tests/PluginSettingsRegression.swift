@@ -393,10 +393,20 @@ private enum PluginSettingsRegression {
         let options = AgentCapabilityCatalog.availableOptions(enabledSources: app.preferences.activeSources(in: [.chrome, .plugins]),
             webSearchEnabled: false, advisorReadsMessages: false)
         try require(options.isEmpty, "Disabled browser search must not offer composer capabilities")
+        var searches: [String: () -> Void] = [:]
+        SettingsPageSearch.onSearchButton = { id, _, expand in searches[id] = expand }
+        defer { SettingsPageSearch.onSearchButton = nil }
+        func openSearch(_ id: String) async throws {
+            try await until { searches[id] != nil }
+            searches[id]?()
+            try await Task.sleep(for: .milliseconds(220))
+        }
         let window = SettingsWindow.make(app: app)
         window.isReleasedWhenClosed = false
         defer { window.close() }
         let content = window.contentView!
+        content.layoutSubtreeIfNeeded()
+        try await openSearch("plugin-search")
         for appearance in ["light", "dark"] {
             app.preferences.appearance = appearance
             window.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
@@ -451,6 +461,12 @@ private enum PluginSettingsRegression {
                     to: URL(filePath: "build/plugin-catalog-\(appearance)\(suffix).png"))
             }
         }
+        app.settingsRouter.navigate(to: .pluginSettings(id: studio.id, title: studio.manifest.name))
+        try await openSearch("plugin-command-search")
+        try require(descendants(content).compactMap { $0 as? NSTextField }.contains {
+            ($0.placeholderString ?? $0.placeholderAttributedString?.string) == L10n.text("搜索指令或名称")
+        }, "Missing plugin command search")
+        try require(!window.isVisible && !window.isKeyWindow, "Window must remain offscreen")
     }
 
     static func check() async throws {
@@ -473,6 +489,9 @@ private enum PluginSettingsRegression {
         window.makeKeyAndOrderFront(nil)
         defer { window.close() }
         try await until { switches(window).count == 2 }
+        try await until { controls(window).contains { $0.id == "plugin-search-open" } }
+        controls(window).first { $0.id == "plugin-search-open" }?.performClick()
+        try await Task.sleep(for: .milliseconds(220))
         guard let search = descendants(window.contentView!).compactMap({ $0 as? NSTextField }).first(where: { $0.placeholderString == NSLocalizedString("搜索插件或命令", comment: "") }) else {
             throw NSError(domain: "PluginSettings", code: 3, userInfo: [NSLocalizedDescriptionKey: "Missing shared search"])
         }

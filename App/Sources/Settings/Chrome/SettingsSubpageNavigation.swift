@@ -260,18 +260,22 @@ struct SettingsModuleHeader: View {
 /// the header and fades out, instead of being clipped below a divider line.
 struct SettingsPageScaffold<Header: View, Content: View>: View {
     private let moduleHeader: SettingsModuleHeader?
+    private let search: SettingsPageSearch?
     @ViewBuilder var header: Header
     @ViewBuilder var content: Content
 
     init(tab: SettingsTab, title: String? = nil, subtitle: String? = nil,
+         search: SettingsPageSearch? = nil,
          @ViewBuilder content: () -> Content) where Header == SettingsTitlebarDragArea {
+        self.search = search
         self.moduleHeader = SettingsModuleHeader(tab: tab, title: title ?? tab.title, subtitle: subtitle ?? tab.moduleDescription)
         self.header = SettingsTitlebarDragArea()
         self.content = content()
     }
 
-    init(@ViewBuilder header: () -> Header,
+    init(search: SettingsPageSearch? = nil, @ViewBuilder header: () -> Header,
          @ViewBuilder content: () -> Content) {
+        self.search = search
         self.moduleHeader = nil
         self.header = header()
         self.content = content()
@@ -285,7 +289,19 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
             .overlay(alignment: .top) {
                 SettingsTopEdgeFade()
             }
-            .overlay(alignment: .top) { header.frame(height: SettingsPageLayout.headerHeight) }
+            .overlay(alignment: .top) {
+                HStack(spacing: 0) {
+                    header.frame(maxWidth: .infinity)
+                    if let search {
+                        search
+                        // The window owns the close button, 12 pt from the trailing edge.
+                        SettingsTitlebarDragArea().frame(width: 8 + SettingsMetrics.controlHeight + 12)
+                    } else if moduleHeader == nil {
+                        SettingsTitlebarDragArea().frame(width: 56)
+                    }
+                }
+                .frame(height: SettingsPageLayout.headerHeight)
+            }
     }
 }
 
@@ -339,7 +355,6 @@ struct SettingsSubpageHeader: View {
                 }
             }
             .padding(.leading, 16)
-            .padding(.trailing, 56)
         }
         .onAppear { chrome?.pushTitle(id: titleEntryID, title: title, depth: subpageDepth) }
         .onChange(of: title) { _, newTitle in chrome?.updateTitle(id: titleEntryID, title: newTitle, depth: subpageDepth) }

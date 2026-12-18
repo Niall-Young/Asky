@@ -10,7 +10,6 @@ struct SnippetsExtensionSettingsView: View {
 
     @State private var query = ""
     @State private var accessibilityState: PermissionState?
-    @FocusState private var searchFocused: Bool
     @FocusState private var focusedKeyword: String?
     @Environment(\.colorScheme) private var scheme
 
@@ -27,21 +26,16 @@ struct SnippetsExtensionSettingsView: View {
     }
 
     var body: some View {
-        SettingsPageScaffold(tab: .snippets) {
+        SettingsPageScaffold(tab: .snippets,
+            search: .init(query: $query, prompt: L10n.text("搜索片段名称、关键词或内容", table: .snippets),
+                          identifier: "snippets-search")) {
             SettingsForm {
-                SettingsToolbarBar(
-                    query: $query,
-                    focus: $searchFocused,
-                    placeholder: "搜索片段名称、关键词或内容",
-                    placeholderTable: .snippets,
-                    searchIdentifier: "snippets-search"
-                ) {
-                    SettingsButton(L10n.text("新建片段", table: .snippets), systemImage: "plus") {
-                        app.onOpenLauncherForm?(.snippet(SnippetForm(editing: nil)))
-                    }
-                    .disabled(!enabled)
-                    .accessibilityIdentifier("snippets-create-button")
+                SettingsButton(L10n.text("新建片段", table: .snippets), systemImage: "plus") {
+                    app.onOpenLauncherForm?(.snippet(SnippetForm(editing: nil)))
                 }
+                .disabled(!enabled)
+                .accessibilityIdentifier("snippets-create-button")
+                .frame(maxWidth: .infinity, alignment: .trailing)
             } content: {
                 Section {
                     Toggle(L10n.text("启用文本片段"), isOn: $app.preferences.snippetsEnabled)

@@ -111,8 +111,6 @@ struct SettingsSidebar: View {
                 surface: .settings
             )
             .padding(.horizontal, 12)
-            .environment(\.settingsInputFill, usesTransparency
-                         ? SolidWindowPalette.settingsInputBackground(scheme).opacity(0.55) : nil)
             .padding(.bottom, Self.searchBottomPadding)
             .onSubmit {
                 if let first = searchResults.first { openResult(first) }

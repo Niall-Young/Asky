@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import Theme
 
@@ -9,6 +10,7 @@ struct SettingsSearchField: View {
 
     nonisolated static let menuHeight: CGFloat = 44
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @Binding var query: String
     let focus: FocusState<Bool>.Binding
     let placeholder: String
@@ -21,7 +23,15 @@ struct SettingsSearchField: View {
             switch surface {
             case .settings:
                 field(clearIconSize: 16)
-                    .settingsInputSurface(scheme: scheme, focused: focus.wrappedValue)
+                    .padding(.horizontal, 12)
+                    .frame(height: SettingsMetrics.controlHeight)
+                    .nativeGlassBackground(in: Capsule())
+                    .overlay {
+                        if focus.wrappedValue {
+                            Capsule().strokeBorder(SettingsPalette.focusBorder(scheme, contrast: contrast))
+                                .allowsHitTesting(false)
+                        }
+                    }
             case .menu(let inset):
                 field(clearIconSize: 14)
                     .padding(.horizontal, inset)
@@ -62,6 +72,67 @@ struct SettingsSearchField: View {
         }
         .font(.system(size: SettingsMetrics.rowTitleSize))
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// The page owns its filter. An active filter stays visible while editing a result.
+struct SettingsPageSearch: View {
+    #if DEBUG
+    // Offscreen hosting views don't expose SwiftUI buttons in their accessibility tree.
+    static var onSearchButton: ((String, CGRect, @escaping () -> Void) -> Void)?
+    #endif
+
+    @Binding var query: String
+    let prompt: String
+    let identifier: String
+    @State private var expanded = false
+    @FocusState private var focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var fieldWidth: CGFloat {
+        let width = (prompt as NSString).size(withAttributes: [
+            .font: NSFont.systemFont(ofSize: SettingsMetrics.rowTitleSize)
+        ]).width
+        return max(SettingsMetrics.searchFieldWidth, ceil(width) + 60)
+    }
+
+    private func expand() { expanded = true }
+
+    var body: some View {
+        let open = expanded || !query.isEmpty
+        let size = SettingsMetrics.controlHeight
+        ZStack(alignment: .trailing) {
+            if open {
+                SettingsSearchField(query: $query, focus: $focused, placeholder: prompt,
+                                    identifier: identifier, surface: .settings)
+                    .onAppear { focused = true }
+                    .onExitCommand {
+                        query = ""
+                        focused = false
+                        expanded = false
+                    }
+            } else {
+                Button(action: expand) {
+                    Image(mingCute: "magnifyingglass", size: 16)
+                        .foregroundStyle(ThemeColor.kIconSubtle)
+                        .frame(width: size, height: size)
+                }
+                .buttonStyle(GlassCircleButtonStyle())
+                .help(prompt)
+                .accessibilityLabel(prompt)
+                .accessibilityIdentifier(identifier + "-open")
+                #if DEBUG
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                    Self.onSearchButton?(identifier, frame, expand)
+                }
+                #endif
+            }
+        }
+        .frame(width: open ? fieldWidth : size, height: size, alignment: .trailing)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: open)
+        .onChange(of: query.isEmpty && !focused) { _, idle in
+            if idle { expanded = false }
+        }
     }
 }
 

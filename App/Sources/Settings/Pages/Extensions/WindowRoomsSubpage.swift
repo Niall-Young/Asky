@@ -14,7 +14,6 @@ struct WindowRoomsSubpage: View {
     @State private var query = ""
     @State private var shortcutWidth: CGFloat = 0
     @State private var dialog: Dialog?
-    @FocusState private var searchFocused: Bool
     @Environment(\.colorScheme) private var scheme
 
     private var enabled: Bool { app.preferences.windowManagementEnabled }
@@ -32,30 +31,25 @@ struct WindowRoomsSubpage: View {
     }
 
     var body: some View {
-        SettingsPageScaffold {
+        SettingsPageScaffold(
+            search: .init(query: $query, prompt: L10n.text("搜索场景或应用", table: .windowManagement),
+                          identifier: "window-rooms-search")) {
             SettingsSubpageHeader(title: L10n.text("多窗口场景"), onBack: onBack)
         } content: {
             SettingsForm {
-                SettingsToolbarBar(
-                    query: $query,
-                    focus: $searchFocused,
-                    placeholder: "搜索场景或应用",
-                    placeholderTable: .windowManagement,
-                    searchIdentifier: "window-rooms-search"
-                ) {
-                    HStack(spacing: 8) {
-                        SettingsButton(L10n.text("从当前窗口创建", table: .windowManagement)) {
-                            query = ""
-                            app.onOpenLauncherForm?(.capture(WindowRoomCaptureForm(app: app)))
-                        }
-                        .accessibilityIdentifier("window-rooms-capture-button")
-                        SettingsButton(L10n.text("手动创建", table: .windowManagement)) {
-                            dialog = .editor(nil)
-                        }
-                        .accessibilityIdentifier("window-rooms-manual-add-button")
+                HStack(spacing: 8) {
+                    SettingsButton(L10n.text("从当前窗口创建", table: .windowManagement)) {
+                        query = ""
+                        app.onOpenLauncherForm?(.capture(WindowRoomCaptureForm(app: app)))
                     }
-                    .disabled(!enabled)
+                    .accessibilityIdentifier("window-rooms-capture-button")
+                    SettingsButton(L10n.text("手动创建", table: .windowManagement)) {
+                        dialog = .editor(nil)
+                    }
+                    .accessibilityIdentifier("window-rooms-manual-add-button")
                 }
+                .disabled(!enabled)
+                .frame(maxWidth: .infinity, alignment: .trailing)
             } content: {
                 let rooms = filteredRooms
                 Section {

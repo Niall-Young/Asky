@@ -8,7 +8,6 @@ struct SettingsPageCommandsView: View {
     @Bindable var app: AppModel
 
     @State private var query = ""
-    @FocusState private var searchFocused: Bool
     @FocusState private var focusedAlias: SettingsTab?
 
     private var groups: [(group: SettingsSidebarGroup, tabs: [SettingsTab])] {
@@ -29,17 +28,10 @@ struct SettingsPageCommandsView: View {
     }
 
     var body: some View {
-        SettingsPageScaffold(tab: .settingsPages) {
+        SettingsPageScaffold(tab: .settingsPages,
+            search: .init(query: $query, prompt: L10n.text("搜索设置页面或别名"),
+                          identifier: "settings-page-search")) {
             SettingsForm {
-                SettingsToolbarBar(
-                    query: $query,
-                    focus: $searchFocused,
-                    placeholder: "搜索设置页面或别名",
-                    searchIdentifier: "settings-page-search"
-                ) {
-                    EmptyView()
-                }
-            } content: {
                 let sections = groups
                 if sections.isEmpty {
                     Section {

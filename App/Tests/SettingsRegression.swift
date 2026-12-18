@@ -1891,11 +1891,18 @@ enum SettingsRegression {
         model.settingsRouter.selectTab(.shortcutAliases)
         try await Task.sleep(for: .milliseconds(300))
         precondition(keywords().contains("sc") && !keywords().contains("app"))
+        var expandSearch: (() -> Void)?
+        SettingsPageSearch.onSearchButton = { id, _, expand in
+            if id == "command-search" { expandSearch = expand }
+        }
+        defer { SettingsPageSearch.onSearchButton = nil }
         model.settingsRouter.selectTab(.builtIn)
         try await Task.sleep(for: .milliseconds(400))
         precondition(model.settingsRouter.commandsTab == .builtIn)
         precondition(keywords().contains("go") && !keywords().contains("ql"))
         try capture("built-in")
+        expandSearch?()
+        try await Task.sleep(for: .milliseconds(220))
         guard let search = fields().first(where: { $0.placeholderString == NSLocalizedString("搜索指令或名称", comment: "") }) else {
             fatalError("missing global command search")
         }
@@ -3870,6 +3877,9 @@ enum SettingsRegression {
         }
 
         // 6. Exercise the fixed-width native window at its default and minimum heights.
+        var searchButton: (id: String, frame: CGRect, expand: () -> Void)?
+        SettingsPageSearch.onSearchButton = { searchButton = ($0, $1, $2) }
+        defer { SettingsPageSearch.onSearchButton = nil }
         let window = SettingsWindow.make(app: model)
         window.isReleasedWhenClosed = false
         window.contentView?.layoutSubtreeIfNeeded()
@@ -3883,6 +3893,81 @@ enum SettingsRegression {
             preconditionFailure("Missing Settings split view")
         }
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let searches: [SettingsTab: (String, String)] = [
+            .apps: ("command-search", L10n.text("搜索指令或名称")),
+            .builtIn: ("command-search", L10n.text("搜索指令或名称")),
+            .commands: ("command-search", L10n.text("搜索指令或名称")),
+            .quicklinks: ("command-search", L10n.text("搜索指令或名称")),
+            .shortcutAliases: ("command-search", L10n.text("搜索指令或名称")),
+            .settingsPages: ("settings-page-search", L10n.text("搜索设置页面或别名")),
+            .extensions: ("plugin-search", L10n.text("搜索插件或命令")),
+            .snippets: ("snippets-search", L10n.text("搜索片段名称、关键词或内容", table: .snippets)),
+            .systemSettings: ("system-setting-search", L10n.text("搜索系统设置项或关键词", table: .systemSettings)),
+            .systemActions: ("system-action-search", L10n.text("搜索系统动作或关键词", table: .systemActions))
+        ]
+        func checkSearch(_ id: String, prompt: String) async throws {
+            func field(_ text: String) -> NSTextField? {
+                descendants(content).compactMap { $0 as? NSTextField }.first {
+                    ($0.placeholderString ?? $0.placeholderAttributedString?.string) == text
+                }
+            }
+            precondition(field(prompt) == nil, "Page search must start collapsed for \(id)")
+            guard let button = searchButton, button.id == id else { preconditionFailure("Missing search button \(id)") }
+            precondition(button.frame.size == NSSize(width: 32, height: 32)
+                         && abs(button.frame.midY - SettingsPageLayout.headerHeight / 2) <= 1
+                         && abs(content.bounds.width - button.frame.maxX - 52) <= 1, "Unexpected search frame \(button.frame)")
+            searchButton = nil
+            button.expand()
+            try await Task.sleep(for: .milliseconds(220))
+            content.layoutSubtreeIfNeeded()
+            guard let local = field(prompt), let sidebar = field(L10n.text("搜索设置…")) else {
+                preconditionFailure("Missing page or global search for \(id)")
+            }
+            let rect = local.convert(local.bounds, to: content)
+            let width = (prompt as NSString).size(withAttributes: [.font: local.font ?? NSFont.systemFont(ofSize: 14)]).width
+            let sidebarRect = sidebar.convert(sidebar.bounds, to: content)
+            let sidebarY = content.isFlipped ? sidebarRect.midY : content.bounds.height - sidebarRect.midY
+            let localY = content.isFlipped ? rect.midY : content.bounds.height - rect.midY
+            precondition(rect.width >= width && rect.minX > SettingsMetrics.sidebarWidth && rect.maxX <= content.bounds.width - 52,
+                         "Clipped search prompt \(prompt) at \(rect), required \(width)")
+            let sidebarCenter = SettingsMetrics.headerHeight + SettingsMetrics.controlHeight / 2
+            precondition(abs(sidebarY - sidebarCenter) <= 1 && abs(localY - SettingsPageLayout.headerHeight / 2) <= 1,
+                         "Search moved out of its header")
+            if id == "settings-page-search" {
+                guard let editor = local.currentEditor() else { preconditionFailure("Search did not gain focus") }
+                editor.insertText("no-page-matches-84729")
+                try await Task.sleep(for: .milliseconds(100))
+                precondition(window.makeFirstResponder(sidebar))
+                try await Task.sleep(for: .milliseconds(200))
+                precondition(field(prompt) === local && !local.stringValue.isEmpty && router.searchQuery.isEmpty)
+                precondition(window.makeFirstResponder(local))
+                guard let input = local.currentEditor() as? NSTextView else { preconditionFailure("Missing search editor") }
+                input.selectAll(nil)
+                input.deleteBackward(nil)
+                try await Task.sleep(for: .milliseconds(100))
+                precondition(field(prompt) === local && local.stringValue.isEmpty)
+                precondition(window.makeFirstResponder(sidebar))
+                try await Task.sleep(for: .milliseconds(200))
+                precondition(field(prompt) == nil && searchButton?.id == id)
+                searchButton?.expand()
+                try await Task.sleep(for: .milliseconds(220))
+                guard let reopened = field(prompt)?.currentEditor() else { preconditionFailure("Search did not reopen") }
+                reopened.insertText("askg")
+                try await Task.sleep(for: .milliseconds(80))
+                let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                    isARepeat: false, keyCode: 53)!
+                window.sendEvent(escape)
+                for _ in 0..<20 {
+                    try await Task.sleep(for: .milliseconds(50))
+                    content.layoutSubtreeIfNeeded()
+                    if field(prompt) == nil { break }
+                }
+                precondition(field(prompt) == nil, "Search still mounted after Escape, value: \(field(prompt)?.stringValue ?? "")")
+            }
+            precondition(!window.isVisible && !window.isKeyWindow)
+        }
         let snapshots = CommandLine.arguments.contains("--snapshots")
         for appearance in ["light", "dark"] {
             model.preferences.appearance = appearance
@@ -3892,6 +3977,7 @@ enum SettingsRegression {
                 precondition(content.bounds.size == size)
                 assertDetailFillsPane(split, window: window)
                 for tab in SettingsTab.allCases {
+                    searchButton = nil
                     router.selectTab(tab)
                     try await Task.sleep(for: .milliseconds(snapshots ? 320 : 100))
                     content.layoutSubtreeIfNeeded()
@@ -3901,37 +3987,10 @@ enum SettingsRegression {
                     if tab == .general {
                         assertSettingsSurfaces(window)
                     }
-                    if tab == .commands || tab == .builtIn || tab == .extensions {
-                        let key = tab == .extensions ? "搜索插件或命令" : "搜索指令或名称"
-                        let prompt = NSLocalizedString(key, comment: "")
-                        let fields = descendants(content).compactMap { $0 as? NSTextField }
-                        guard let field = fields.first(where: { ($0.placeholderString ?? $0.placeholderAttributedString?.string) == prompt }) else {
-                            fatalError("Missing search field for \(tab)")
-                        }
-                        let width = (prompt as NSString).size(withAttributes: [.font: field.font ?? NSFont.systemFont(ofSize: 14)]).width
-                        let rect = field.convert(field.bounds, to: content)
-                        precondition(rect.width >= width && rect.minX > SettingsMetrics.sidebarWidth && rect.maxX < size.width,
-                                     "Clipped search prompt \(prompt) at \(rect), required \(width)")
-                        if tab == .builtIn, #available(macOS 15, *), !SurfaceCompatibility.useMacOS14Compatibility {
-                            guard let sidebar = fields.first(where: { $0.placeholderString == L10n.text("搜索设置…") }) else {
-                                fatalError("Missing Settings sidebar search")
-                            }
-                            let sidebarRect = sidebar.convert(sidebar.bounds, to: content)
-                            let center = SettingsMetrics.headerHeight + SettingsMetrics.controlHeight / 2
-                            let sidebarY = content.isFlipped ? sidebarRect.midY : content.bounds.height - sidebarRect.midY
-                            let toolbarY = content.isFlipped ? rect.midY : content.bounds.height - rect.midY
-                            let header = NSHostingView(rootView: SettingsModuleHeader(tab: tab, title: tab.title, subtitle: tab.moduleDescription))
-                            let expectedY = center + SettingsMetrics.contentTopSpacing + header.fittingSize.height + SettingsMetrics.sectionSpacing
-                            precondition(abs(sidebarY - center) <= 1 && abs(toolbarY - expectedY) <= 1,
-                                         "Search toolbar must follow the module header, got centers \(sidebarY), \(toolbarY)")
-                        }
-                        let views = descendants(content)
-                        let filter = views.first { $0 is SettingsSolidSegmentedControlView }
-                        if let filter {
-                            let frame = filter.convert(filter.bounds, to: content)
-                            precondition(!frame.intersects(rect) && frame.maxX <= size.width && frame.minX >= SettingsMetrics.sidebarWidth,
-                                         "Filter overlaps search or extends outside detail pane")
-                        }
+                    if let (id, prompt) = searches[tab] {
+                        try await checkSearch(id, prompt: prompt)
+                    } else {
+                        precondition(searchButton == nil, "Unexpected page search")
                     }
                     if snapshots {
                         let name = "build/settings-layout-\(appearance)-\(Int(size.width))x\(Int(size.height))-\(tab.rawValue).png"
@@ -3940,6 +3999,19 @@ enum SettingsRegression {
                         try bitmap.representation(using: .png, properties: [:])!.write(to: URL(filePath: name))
                     }
                 }
+            }
+            for (route, id, prompt) in [
+                (SettingsExtensionRoute.windowRooms, "window-rooms-search", "搜索场景或应用"),
+                (.windowTilingCommands, "window-command-search", "搜索分屏指令或名称")
+            ] {
+                router.navigate(to: .extensionPath([.module(.windows), route]))
+                try await Task.sleep(for: .milliseconds(300))
+                try await checkSearch(id, prompt: L10n.text(prompt, table: .windowManagement))
+                router.selectTab(.windows)
+                try await Task.sleep(for: .milliseconds(300))
+                precondition(!descendants(content).compactMap { $0 as? NSTextField }.contains {
+                    ($0.placeholderString ?? $0.placeholderAttributedString?.string) == L10n.text(prompt, table: .windowManagement)
+                })
             }
             for ext in SettingsExtensionID.allCases {
                 router.navigate(to: .extensionModule(ext))

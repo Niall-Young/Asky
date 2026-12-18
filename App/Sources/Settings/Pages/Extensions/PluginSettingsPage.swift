@@ -9,7 +9,6 @@ struct PluginSettingsPage: View {
     @Bindable var app: AppModel
     let plugin: InstalledPlugin
     @State private var query = ""
-    @FocusState private var searchFocused: Bool
     @State private var configuring = false
 
     private var commands: [PluginCommand] {
@@ -27,12 +26,13 @@ struct PluginSettingsPage: View {
     var body: some View {
         SettingsPageScaffold(
             tab: .extensions, title: plugin.manifest.name,
-            subtitle: L10n.text("管理此插件的指令、关键词和快捷键")
+            subtitle: L10n.text("管理此插件的指令、关键词和快捷键"),
+            search: .init(query: $query, prompt: L10n.text("搜索指令或名称"),
+                          identifier: "plugin-command-search")
         ) {
             let filtered = commands
             SettingsForm {
-                SettingsToolbarBar(query: $query, focus: $searchFocused, placeholder: "搜索指令或名称",
-                                   searchIdentifier: "plugin-command-search") {
+                if !(plugin.manifest.configuration ?? []).isEmpty || plugin.manifest.settingsList != nil {
                     HStack(spacing: 8) {
                         if !(plugin.manifest.configuration ?? []).isEmpty {
                             SettingsButton(L10n.text("配置"), systemImage: "gearshape") { configuring = true }
@@ -44,6 +44,7 @@ struct PluginSettingsPage: View {
                                 .accessibilityIdentifier("plugin-create-item")
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             } content: {
                 Section {

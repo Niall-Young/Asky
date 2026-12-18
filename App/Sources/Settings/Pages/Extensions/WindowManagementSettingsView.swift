@@ -202,7 +202,6 @@ struct WindowTilingCommandsSubpage: View {
     @Bindable var app: AppModel
     let onBack: () -> Void
     @State private var query = ""
-    @FocusState private var searchFocused: Bool
     @FocusState private var focusedAlias: WindowTilingCommandID?
 
     private var enabled: Bool { app.preferences.windowManagementEnabled }
@@ -226,19 +225,15 @@ struct WindowTilingCommandsSubpage: View {
     }
 
     var body: some View {
-        SettingsPageScaffold {
+        SettingsPageScaffold(
+            search: .init(query: $query, prompt: L10n.text("搜索分屏指令或名称", table: .windowManagement),
+                          identifier: "window-command-search")) {
             SettingsSubpageHeader(title: L10n.text("分屏指令与快捷键", table: .windowManagement), onBack: onBack)
         } content: {
             SettingsForm {
-                SettingsToolbarBar(
-                    query: $query,
-                    focus: $searchFocused,
-                    placeholder: "搜索分屏指令或名称",
-                    searchIdentifier: "window-command-search"
-                ) {
-                    if !enabled {
-                        SettingsStatusBadge(title: L10n.text("窗口分屏已停用", table: .windowManagement), tone: .warning)
-                    }
+                if !enabled {
+                    SettingsStatusBadge(title: L10n.text("窗口分屏已停用", table: .windowManagement), tone: .warning)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             } content: {
                 let groups = filteredGroups

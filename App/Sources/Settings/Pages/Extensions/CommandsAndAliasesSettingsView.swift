@@ -21,7 +21,6 @@ struct CommandsAndAliasesSettingsView: View {
     @State private var query = ""
     @State private var editor: AliasDraft?
     @State private var appHotKeyEditor: AppHotKeyDraft?
-    @FocusState private var searchFocused: Bool
     @FocusState private var focusedCommand: String?
 
     private var isSearching: Bool {
@@ -132,18 +131,14 @@ struct CommandsAndAliasesSettingsView: View {
         @Bindable var router = app.settingsRouter
         let apps = showsApplications ? LauncherCatalogItem.rows(applications, kind: .app, preferences: app.preferences, query: query, resolvedPaths: resolvedPaths) : []
         let actions = showsShortcuts ? LauncherCatalogItem.rows(shortcuts, kind: .shortcut, preferences: app.preferences, query: query) : []
-        SettingsPageScaffold(tab: selectedTab.sidebarTab) {
+        SettingsPageScaffold(tab: selectedTab.sidebarTab,
+            search: .init(query: $query, prompt: L10n.text("搜索指令或名称"),
+                          identifier: "command-search")) {
             ScrollViewReader { proxy in
                 SettingsForm {
-                    SettingsToolbarBar(
-                        query: $query,
-                        focus: $searchFocused,
-                        placeholder: "搜索指令或名称",
-                        searchIdentifier: "command-search"
-                    ) {
-                        if selectedTab == .shortcut {
-                            SettingsButton(L10n.text("创建快捷指令", table: .commands), systemImage: "plus") { openShortcutEditor() }
-                        }
+                    if selectedTab == .shortcut {
+                        SettingsButton(L10n.text("创建快捷指令", table: .commands), systemImage: "plus") { openShortcutEditor() }
+                            .frame(maxWidth: .infinity, alignment: .trailing)
                     }
                 } content: {
                     let searches = isSearching || selectedTab == .search ? filteredSearchCommands : []

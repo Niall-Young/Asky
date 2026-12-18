@@ -149,61 +149,6 @@ struct SettingsRowLabel: View {
     }
 }
 
-/// Measure the localized prompt with space for the magnifier and input insets.
-/// The same field keeps focus when resizing moves the actions to a second line.
-struct SettingsToolbarBar<Trailing: View>: View {
-    @Binding var query: String
-    let focus: FocusState<Bool>.Binding
-    let placeholder: String
-    var placeholderTable: AppStringsTable = .localizable
-    let searchIdentifier: String
-    var trailingWhenStacked = false
-    @ViewBuilder var trailing: () -> Trailing
-
-    var body: some View {
-        let prompt = L10n.text(placeholder, table: placeholderTable)
-        let textWidth = (prompt as NSString).size(withAttributes: [
-            .font: NSFont.systemFont(ofSize: SettingsMetrics.rowTitleSize)
-        ]).width
-        SettingsToolbarLayout(fieldWidth: max(SettingsMetrics.searchFieldWidth, ceil(textWidth) + 60),
-                              trailingWhenStacked: trailingWhenStacked) {
-            SettingsSearchField(
-                query: $query,
-                focus: focus,
-                placeholder: prompt,
-                identifier: searchIdentifier,
-                surface: .settings
-            )
-            trailing()
-        }
-    }
-}
-
-struct SettingsToolbarLayout: Layout {
-    let fieldWidth: CGFloat
-    var trailingWhenStacked = false
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let actions = subviews.dropFirst().first?.sizeThatFits(.unspecified) ?? .zero
-        let width = proposal.width ?? fieldWidth + 16 + actions.width
-        let stacked = actions.width > 0 && fieldWidth + 16 + actions.width > width
-        return CGSize(width: width, height: stacked
-            ? SettingsMetrics.controlHeight + 12 + actions.height
-            : max(SettingsMetrics.controlHeight, actions.height))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let actions = subviews.dropFirst().first
-        let size = actions?.sizeThatFits(.unspecified) ?? .zero
-        let stacked = size.width > 0 && fieldWidth + 16 + size.width > bounds.width
-        let width = stacked ? bounds.width : min(fieldWidth, bounds.width)
-        subviews.first?.place(at: bounds.origin, proposal: .init(width: width, height: SettingsMetrics.controlHeight))
-        let actionX = stacked && !trailingWhenStacked ? bounds.minX : max(bounds.minX, bounds.maxX - size.width)
-        actions?.place(at: CGPoint(x: actionX, y: bounds.maxY - size.height),
-                       proposal: .init(width: min(size.width, bounds.width), height: size.height))
-    }
-}
-
 /// Shared inline status pill used across Permissions, Extensions, Plugins, and Shortcuts.
 struct SettingsStatusBadge: View {
     enum Tone {
