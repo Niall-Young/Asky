@@ -30,7 +30,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var snippetExpander: SnippetExpansionService?
     private var reminders: ProactiveReminders!
     private var activeWindowRoomRestoreTask: Task<Void, Never>?
-    private var lastWindowAccessibilityPromptAt: ContinuousClock.Instant?
     private var statusItem: NSStatusItem?
     private var settingsWindow: SettingsWindowController!
     private var pressure: MemoryPressureMonitor?
@@ -307,6 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ChatMathRenderer.purgeCache()
         ChatLinkCard.purgeImageCache()
         GeneratedFilePreviewCache.shared.purge()
+        LauncherActionAppIconCache.purge()
         if critical {
             ChatMarkdownCaches.purge()
             Task { await ChatImageService.shared.purgeDataCache() }
@@ -631,17 +631,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func presentWindowAccessibilityAlertIfNeeded() async {
-        let now = ContinuousClock.now
-        if let last = lastWindowAccessibilityPromptAt, last.duration(to: now) < .seconds(3) { return }
-        lastWindowAccessibilityPromptAt = now
-        let alert = AppDialog.make()
-        alert.messageText = NSLocalizedString("窗口操作需要辅助功能权限，请在系统设置中允许 Asky", comment: "")
-        alert.addButton(withTitle: NSLocalizedString("前往系统权限", comment: ""))
-        alert.addButton(withTitle: NSLocalizedString("好", comment: "")).keyEquivalent = "\u{1b}"
-        NSApp.activate()
-        if await AppDialog.present(alert) == .alertFirstButtonReturn {
-            model.openSettings(.permissions)
-        }
+        await AccessibilityAlertPresenter.present(for: model)
     }
 
     // MARK: Menu bar
