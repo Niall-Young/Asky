@@ -94,7 +94,7 @@ struct WindowSnapDragArea: NSViewRepresentable {
                                                            name: name, object: window)
                 }
             }
-            guides?.show(on: screen, target: target, owner: window)
+            guides?.show(on: screen, target: target, topAligned: point.y == target.y, owner: window)
             point.y = min(point.y, screen.visibleFrame.maxY)
             window.setFrameTopLeftPoint(point)
         }
@@ -136,14 +136,16 @@ final class WindowSnapGuides: NSPanel {
         animationBehavior = .none
         collectionBehavior = [.transient, .ignoresCycle, .fullScreenAuxiliary, .canJoinAllSpaces]
         level = owner.level
+        appearance = owner.effectiveAppearance
         contentView = lines
     }
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
-    func show(on screen: NSScreen, target: NSPoint, owner: NSWindow) {
+    func show(on screen: NSScreen, target: NSPoint, topAligned: Bool, owner: NSWindow) {
         guard owner.isVisible else { return }
+        lines.topAligned = topAligned
         let bounds = screen.frame
         let anchor = NSRect(x: target.x - bounds.minX, y: target.y - bounds.minY,
                             width: owner.frame.width, height: 0)
@@ -156,6 +158,13 @@ final class WindowSnapGuides: NSPanel {
 
     final class Lines: NSView {
         var anchor = NSRect.zero
+        private var topY: CGFloat { anchor.maxY + 3 }
+        var topAligned = false {
+            didSet {
+                guard oldValue != topAligned else { return }
+                setNeedsDisplay(NSRect(x: 0, y: topY - 2, width: bounds.width, height: 4))
+            }
+        }
 
         override func draw(_ dirtyRect: NSRect) {
             let path = NSBezierPath()
@@ -163,11 +172,15 @@ final class WindowSnapGuides: NSPanel {
                 path.move(to: NSPoint(x: x, y: 0))
                 path.line(to: NSPoint(x: x, y: bounds.height))
             }
-            path.move(to: NSPoint(x: 0, y: anchor.maxY + 3))
-            path.line(to: NSPoint(x: bounds.width, y: anchor.maxY + 3))
             path.lineWidth = 2
             path.setLineDash([8, 12], count: 2, phase: 0)
             NSColor.gray.withAlphaComponent(0.55).setStroke()
+            path.stroke()
+
+            path.removeAllPoints()
+            path.move(to: NSPoint(x: 0, y: topY))
+            path.line(to: NSPoint(x: bounds.width, y: topY))
+            if topAligned { BrandTheme.shared.color.nsColor.setStroke() }
             path.stroke()
         }
     }

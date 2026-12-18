@@ -11,6 +11,7 @@ private enum WindowSnapRegression {
                 try checkDrag()
                 for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                     NSApp.appearance = NSAppearance(named: appearance)
+                    try checkGuideColors(scheme: appearance == .darkAqua ? .dark : .light)
                     try await checkHeaders()
                 }
                 print("PASS: window snapping and offscreen header hit testing in both appearances")
@@ -52,6 +53,39 @@ private enum WindowSnapRegression {
         let guides = WindowSnapGuides(owner: LauncherPanel())
         try require(!guides.canBecomeKey && !guides.canBecomeMain && guides.ignoresMouseEvents && !guides.isVisible,
                     "guides must not take focus or intercept the drag")
+    }
+
+    static func checkGuideColors(scheme: ColorScheme) throws {
+        let original = BrandTheme.shared.color
+        defer { BrandTheme.shared.color = original }
+        let lines = WindowSnapGuides.Lines(frame: NSRect(x: 0, y: 0, width: 80, height: 80))
+        lines.anchor = NSRect(x: 20, y: 37, width: 40, height: 0)
+        func sample(aligned: Bool) throws -> (top: NSColor, side: NSColor) {
+            lines.topAligned = aligned
+            guard let bitmap = lines.bitmapImageRepForCachingDisplay(in: lines.bounds) else {
+                throw CocoaError(.coderValueNotFound)
+            }
+            lines.cacheDisplay(in: lines.bounds, to: bitmap)
+            let scale = bitmap.pixelsWide / 80
+            guard let top = bitmap.colorAt(x: 4 * scale, y: 40 * scale)?.usingColorSpace(.sRGB),
+                  let side = bitmap.colorAt(x: 18 * scale, y: 76 * scale)?.usingColorSpace(.sRGB) else {
+                throw CocoaError(.coderValueNotFound)
+            }
+            return (top, side)
+        }
+        let idle = try sample(aligned: false)
+        try require(idle.top == idle.side && idle.top.alphaComponent > 0, "neutral guides before snapping")
+        for color in [BrandColor.purple, .green] {
+            BrandTheme.shared.color = color
+            let snapped = try sample(aligned: true)
+            let expected = NSColor(color.color(for: scheme)).usingColorSpace(.sRGB)!
+            try require(abs(snapped.top.redComponent - expected.redComponent) < 0.02 &&
+                        abs(snapped.top.greenComponent - expected.greenComponent) < 0.02 &&
+                        abs(snapped.top.blueComponent - expected.blueComponent) < 0.02 &&
+                        snapped.side == idle.side, "only the top guide uses the selected brand color")
+            let released = try sample(aligned: false)
+            try require(released.top == idle.top, "top guide returns to neutral after release")
+        }
     }
 
     static func checkHeaders() async throws {
