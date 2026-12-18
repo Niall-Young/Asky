@@ -255,7 +255,7 @@ Debug 主程序使用 Developer ID Application 签名，Safari 扩展使用同�
 ./scripts/check.sh
 ```
 
-构建 Debug 版后，运行 `python3 App/Tests/run-launcher-window-regression.py --command-artwork` 可离屏检查命令图标和剪贴板类型筛选图标在浅色和深色模式下的 1×、2× 显示效果。将 `--command-artwork` 换成 `--forms` 可离屏检查文本片段、快速操作、快速链接和从当前窗口创建场景的表单，换成 `--snippets --commands-only` 可离屏检查文本片段指令。
+构建 Debug 版后，运行 `python3 App/Tests/run-launcher-window-regression.py --command-artwork` 可离屏检查命令、剪贴板类型筛选、设置侧栏及对应搜索结果的图标在浅色和深色模式下的 1×、2× 显示效果。将 `--command-artwork` 换成 `--forms` 可离屏检查文本片段、快速操作、快速链接和从当前窗口创建场景的表单，换成 `--snippets --commands-only` 可离屏检查文本片段指令。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -506,7 +506,7 @@ Run repository rule checks and unit tests (pass `--app` to also build the Debug 
 ./scripts/check.sh
 ```
 
-After a Debug build, run `python3 App/Tests/run-launcher-window-regression.py --command-artwork` to check command and clipboard filter icons offscreen at 1× and 2× in light and dark modes. Replace `--command-artwork` with `--forms` to check the forms for Snippets, Quick Actions, Quicklinks and creating Window Rooms from open windows or `--snippets --commands-only` to test snippet commands offscreen.
+After a Debug build, run `python3 App/Tests/run-launcher-window-regression.py --command-artwork` to check icons for commands, clipboard filters, Settings sidebar items and their search results offscreen at 1× and 2× in light and dark modes. Replace `--command-artwork` with `--forms` to check the forms for Snippets, Quick Actions, Quicklinks and creating Window Rooms from open windows or `--snippets --commands-only` to test snippet commands offscreen.
 
 | Directory | Responsibility |
 | --- | --- |

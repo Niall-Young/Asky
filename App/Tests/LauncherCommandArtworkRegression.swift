@@ -10,6 +10,7 @@ enum LauncherCommandArtworkRegression {
 
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
+        verifySettingsSidebar()
         let commands = AppModel.searchCommands.map { Kind.searchCommand($0.0) }
         let fallbacks = commands.filter { $0.assetName == nil }
         precondition(fallbacks.map(\.symbol) == ["message"])
@@ -154,6 +155,48 @@ enum LauncherCommandArtworkRegression {
             }
         }
         print("Verified \(names.count) command icons, \(sources.count) data sources and custom window artwork at 1x and 2x in both appearances")
+    }
+
+    private static func verifySettingsSidebar() {
+        let monochrome: Set<SettingsTab> = [.general, .shortcuts, .permissions, .systemActions, .systemSettings]
+        for tab in SettingsTab.allCases {
+            let name = tab.sidebarIconAsset
+            guard let asset = NSImage(named: name) else { fatalError("Missing sidebar icon: \(name)") }
+            precondition(!asset.isTemplate && asset.size == NSSize(width: 16, height: 16), name)
+            for scheme in [ColorScheme.light, .dark] {
+                for scale in [1, 2] {
+                    let image = NSBitmapImageRep(data: pixels(SettingsSidebarIcon(tab: tab), scheme, scale))!
+                    let edge = 16 * scale
+                    precondition(image.pixelsWide == edge && image.pixelsHigh == edge, name)
+                    precondition(image.colorAt(x: edge / 2, y: edge / 2)!.alphaComponent > 0.9, name)
+                    for x in [0, edge - 1] {
+                        for y in [0, edge - 1] {
+                            precondition(image.colorAt(x: x, y: y)!.alphaComponent < 0.05, "Opaque corner: \(name)")
+                        }
+                    }
+                    var colored = false
+                    for y in 0..<edge {
+                        for x in 0..<edge {
+                            let color = image.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+                            if color.alphaComponent > 0.5 && color.saturationComponent > 0.1 { colored = true }
+                        }
+                    }
+                    precondition(colored == !monochrome.contains(tab), "Unexpected sidebar palette: \(name)")
+                    let search = SettingsSidebarIcon.searchResult(tab.iconAsset)
+                    let result = NSBitmapImageRep(data: pixels(search, scheme, scale))!
+                    let expected = NSBitmapImageRep(data: pixels(SettingsSidebarIcon(tab: tab, size: 15), scheme, scale))!
+                    precondition(result.pixelsWide == 15 * scale && result.pixelsHigh == 15 * scale, name)
+                    // Fractional dark-mode outlines can round differently in a conditional SwiftUI view.
+                    let interior = (2 * scale)..<(13 * scale)
+                    for y in interior {
+                        for x in interior {
+                            precondition(result.colorAt(x: x, y: y) == expected.colorAt(x: x, y: y), name)
+                        }
+                    }
+                }
+            }
+        }
+        print("Verified \(SettingsTab.allCases.count) settings sidebar icons and search results at 1x and 2x in both appearances")
     }
 
     private static func verifyPluginIcons() throws {

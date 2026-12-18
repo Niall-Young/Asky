@@ -81,6 +81,8 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
+    var sidebarIconAsset: String { "SettingsSidebar-" + rawValue }
+
     var iconAsset: String {
         switch self {
         case .general: "Settings-advanced"

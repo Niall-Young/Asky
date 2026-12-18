@@ -158,7 +158,7 @@ struct SettingsSidebar: View {
 
             ForEach(group.tabs) { tab in
                 let selected = router.selectedTab == tab && router.selectedPlugin == nil
-                sidebarRow(id: tab.rawValue, title: tab.title, asset: tab.iconAsset,
+                sidebarRow(id: tab.rawValue, title: tab.title, icon: tab,
                            isSelected: selected, compact: compact, proxy: proxy) {
                     if selected { subpageChrome.popToRoot() }
                     router.selectTab(tab)
@@ -166,7 +166,7 @@ struct SettingsSidebar: View {
             }
             if group == .features {
                 ForEach(app.uiPlugins) { plugin in
-                    sidebarRow(id: "plugin-" + plugin.id, title: plugin.manifest.name, asset: SettingsTab.extensions.iconAsset,
+                    sidebarRow(id: "plugin-" + plugin.id, title: plugin.manifest.name, icon: .extensions,
                                isSelected: router.selectedPlugin?.id == plugin.id, compact: compact, proxy: proxy) {
                         router.navigate(to: .pluginSettings(id: plugin.id, title: plugin.manifest.name))
                     }
@@ -175,7 +175,7 @@ struct SettingsSidebar: View {
         }
     }
 
-    private func sidebarRow(id: String, title: String, asset: String, isSelected: Bool,
+    private func sidebarRow(id: String, title: String, icon: SettingsTab, isSelected: Bool,
                             compact: Bool, proxy: ScrollViewProxy, select: @escaping () -> Void) -> some View {
         let isHovered = hoveredTab == id && !isSelected
         return Button {
@@ -183,7 +183,7 @@ struct SettingsSidebar: View {
             select()
         } label: {
             HStack(spacing: 9) {
-                sidebarIcon(asset, size: 16)
+                SettingsSidebarIcon(tab: icon)
                 Text(title)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -233,15 +233,6 @@ struct SettingsSidebar: View {
         }
     }
 
-    private func sidebarIcon(_ asset: String, size: CGFloat) -> some View {
-        Image(asset)
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
-    }
-
     private func openResult(_ item: SettingsSearchItem) {
         searchFocused = false
         router.searchQuery = ""
@@ -267,8 +258,7 @@ struct SettingsSidebar: View {
                             openResult(item)
                         } label: {
                             HStack(alignment: .center, spacing: 9) {
-                                sidebarIcon(item.iconAsset, size: 15)
-                                    .foregroundStyle(ThemeColor.kIconSubtle)
+                                SettingsSidebarIcon.searchResult(item.iconAsset)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(item.title)
                                         .font(.system(size: 13.5))
@@ -295,6 +285,50 @@ struct SettingsSidebar: View {
             }
             .padding(.top, 4)
         }
+    }
+}
+
+struct SettingsSidebarIcon: View {
+    let tab: SettingsTab
+    var size: CGFloat = 16
+    @Environment(\.colorScheme) private var scheme
+
+    // Search entries can represent a different feature from the page they open.
+    private static let tabsByGlyph = Dictionary(uniqueKeysWithValues: SettingsTab.allCases.map { ($0.iconAsset, $0) })
+
+    @ViewBuilder
+    static func searchResult(_ glyph: String) -> some View {
+        if let tab = tabsByGlyph[glyph] {
+            SettingsSidebarIcon(tab: tab, size: 15)
+        } else {
+            Image(glyph)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 15, height: 15)
+                .foregroundStyle(ThemeColor.kIconSubtle)
+                .accessibilityHidden(true)
+        }
+    }
+
+    var body: some View {
+        Image(tab.sidebarIconAsset)
+            .renderingMode(.original)
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+            .overlay {
+                if scheme == .dark {
+                    switch tab {
+                    case .apps, .builtIn, .shortcutAliases, .calculator, .terminal, .mcp:
+                        RoundedRectangle(cornerRadius: size / 4, style: .circular)
+                            .strokeBorder(.white.opacity(0.22), lineWidth: 0.65 * size / 16)
+                    default:
+                        EmptyView()
+                    }
+                }
+            }
+            .accessibilityHidden(true)
     }
 }
 
