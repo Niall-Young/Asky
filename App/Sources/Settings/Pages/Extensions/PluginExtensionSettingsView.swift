@@ -139,7 +139,7 @@ struct PluginExtensionSettingsView: View {
                             proxy.scrollTo(target.id, anchor: .center)
                         }
                     }
-                    if !isSearching { addRow }
+                    if !isSearching && !entries.isEmpty { addRow }
                 }
                 .font(.system(size: SettingsMetrics.rowTitleSize))
                 .foregroundStyle(ThemeColor.kText)
@@ -190,10 +190,18 @@ struct PluginExtensionSettingsView: View {
             VStack(spacing: 12) {
                 Text(pluginLabel("尚未安装插件"))
                     .foregroundStyle(ThemeColor.kTextSubtle)
-                SettingsButton(pluginLabel("阅读插件开发指南"), isProminent: true) {
-                    _ = ToolService.openLauncherURL(URL(string: "https://github.com/Niall-Young/Asky/blob/main/docs/plugins.md")!)
+                HStack(spacing: 8) {
+                    SettingsButton(pluginLabel("阅读插件开发指南")) {
+                        _ = ToolService.openLauncherURL(URL(string: "https://github.com/Niall-Young/Asky/blob/main/docs/plugins.md")!)
+                    }
+                    .accessibilityIdentifier("plugin-development-guide")
+                    SettingsButton(label("添加"), systemImage: "plus", isProminent: true) {
+                        openAddDialog()
+                    }
+                    .accessibilityIdentifier("plugin-add")
+                    .accessibilityLabel(pluginLabel("添加功能插件"))
+                    .disabled(busy)
                 }
-                .accessibilityIdentifier("plugin-development-guide")
             }
         }
         .multilineTextAlignment(.center)
