@@ -158,10 +158,6 @@
 "粘贴" = "Pegar";
 "系统权限" = "Permisos del sistema";
 "系统限制，无法请求" = "Restringido por el sistema. No se puede solicitar acceso.";
-"组合键已被占用或无法注册，请选择其他快捷键。" = "Este atajo está en uso o no se pudo registrar. Elige otro atajo.";
-"组合键已被占用，请选择其他快捷键，或从菜单栏打开 AI 对话。" = "Este atajo está en uso. Elige otro atajo o abre Chat con IA desde la barra de menús.";
-"组合键已被占用，请选择其他快捷键，或从菜单栏打开剪贴板。" = "Este atajo está en uso. Elige otro atajo o abre Portapapeles desde la barra de menús.";
-"组合键已被占用，请选择其他快捷键，或从菜单栏打开搜索窗口。" = "Este atajo está en uso. Elige otro atajo o abre Buscar ventanas desde la barra de menús.";
 "终端" = "Terminal";
 "终端命令" = "Comandos de terminal";
 "编辑" = "Editar";
@@ -177,14 +173,12 @@
 "请等待当前 AI 任务结束后保存模型设置。" = "Espera a que termine la tarea actual de IA antes de guardar los ajustes del modelo.";
 "跟随系统" = "Seguir al sistema";
 "输入你的任务" = "Escribe tu tarea";
-"这个别名或关键词已存在。" = "Este alias o palabra clave ya existe.";
 "退出 Asky" = "Salir de Asky";
 "尚未添加搜索目录" = "Aún no se han añadido carpetas de búsqueda";
 "上传文件" = "Subir archivos";
 "选择功能" = "Elegir una función";
 "选择要加入文件搜索范围的文件夹。" = "Elige una carpeta para incluirla en las búsquedas de archivos.";
 "通用" = "General";
-"基础设置" = "Configuración básica";
 "通知" = "Notificaciones";
 "通讯录" = "Contactos";
 "重做" = "Rehacer";
@@ -199,11 +193,6 @@
 "本地连接启动失败：%@" = "No se pudo iniciar la conexión local: %@";
 "调用 %@…" = "Llamando a %@…";
 "添加附件失败：%@" = "No se pudo añadir el archivo adjunto: %@";
-"正在运行快捷指令：%@…" = "Ejecutando atajo: %@…";
-"快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开剪贴板。" = "No se pudo registrar el atajo: %@. Elige otro atajo o abre Portapapeles desde la barra de menús.";
-"快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开 AI 对话。" = "No se pudo registrar el atajo: %@. Elige otro atajo o abre Chat con IA desde la barra de menús.";
-"快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开搜索窗口。" = "No se pudo registrar el atajo: %@. Elige otro atajo o abre Buscar ventanas desde la barra de menús.";
-"来源" = "Fuentes";
 "请分析这些附件" = "Analiza estos archivos adjuntos";
 "对话" = "Conversación";
 
@@ -422,7 +411,6 @@
 "触发指令" = "Activador";
 "执行命令的终端" = "Terminal para comandos";
 "指令不能为空、包含空格或使用 bm，当前仍使用 %@。" = "El activador no puede estar vacío, contener espacios ni ser bm; por ahora se usa %@.";
-"该指令与已有指令或别名重名，输入时将优先进入终端。" = "Este activador coincide con un comando o alias existente; el terminal tendrá prioridad.";
 "主动提醒" = "Recordatorios proactivos";
 "AI 审批模式" = "Modo de aprobación de IA";
 "无法更改登录时启动" = "No se pudo cambiar «Abrir al iniciar sesión»";
@@ -620,10 +608,6 @@
 "单位换算" = "Conversión de unidades";
 "汇率" = "Conversión de divisas";
 "计算历史" = "Historial de cálculos";
-
-"暂无计算与换算记录" = "Aún no hay cálculos ni conversiones";
-
-"基于此继续计算" = "Seguir calculando";
 
 "删除记录" = "Eliminar registro";
 
@@ -903,7 +887,6 @@
 "移除粘贴文本" = "Eliminar texto pegado";
 "打开" = "Abrir";
 "预览" = "Vista previa";
-"放大窗口" = "Ampliar ventana";
 "还原窗口" = "Restaurar ventana";
 "放大" = "Acercar";
 "缩小" = "Alejar";
@@ -968,7 +951,6 @@
 "需要辅助功能权限" = "Se requiere permiso de Accesibilidad";
 "选项" = "Opciones";
 "未设置" = "Sin asignar";
-"组合键已被其他应用占用" = "El atajo ya está en uso por otra app";
 "前往系统权限" = "Abrir permisos";
 
 "常规" = "General";
@@ -983,7 +965,6 @@
 "功能插件的安装、更新与配置" = "Instalar, actualizar y configurar plugins de utilidades";
 "搜索设置…" = "Buscar ajustes…";
 "未找到匹配的设置" = "No hay ajustes coincidentes";
-"全部" = "Todo";
 "已启用" = "Activado";
 "已停用" = "Desactivado";
 "已设 %d 项" = "%d configurados";
@@ -1002,7 +983,6 @@
 
 "系统动作" = "Acciones del sistema";
 "已启用 %d 项" = "%d activadas";
-"屏幕清洁" = "Limpiar pantalla";
 
 "快速链接" = "Enlaces rápidos";
 "编辑快速链接" = "Editar enlace rápido";
@@ -1135,8 +1115,6 @@
 "图片大小不能超过 5 MB" = "La imagen no debe superar los 5 MB";
 "图片宽和高均须为 128–2048 像素" = "El ancho y el alto deben estar entre 128 y 2048 píxeles";
 "请选择背景透明且主体可见的 PNG 图片" = "Selecciona un PNG con fondo transparente y un sujeto visible";
-"组合键已被占用，请选择其他快捷键" = "El atajo ya está en uso. Elige otro";
-"快捷键注册失败：%@" = "Error al registrar el atajo: %@";
 "无法恢复场景「%@」" = "No se puede restaurar la escena «%@»";
 "执行权限" = "Permisos de ejecución";
 "访问权限" = "Permisos de acceso";
@@ -1238,7 +1216,6 @@
 
 // Settings page commands (alias / hotkey / launcher entry)
 "在启动器中输入页面名称或别名即可直接打开对应设置页，也可绑定全局快捷键" = "Escribe el nombre de una página o un alias en el lanzador para abrir esa página de Ajustes directamente, o asigna un atajo global";
-"清除快捷键" = "Borrar atajo";
 "在启动器中显示此设置入口" = "Mostrar esta entrada de Ajustes en el lanzador";
 "系统设置" = "Ajustes del Sistema";
 "搜索设置页面或别名" = "Buscar páginas de Ajustes o alias";

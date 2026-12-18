@@ -198,6 +198,7 @@ def check_localization(root: Path) -> list[Finding]:
         "clipboard": "Clipboard",
         "plugins": "Plugins",
         "systemActions": "SystemActions",
+        "systemSettings": "SystemSettings",
         "windowManagement": "WindowManagement",
         "snippets": "Snippets",
         "quickActions": "QuickActions",

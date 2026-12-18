@@ -418,6 +418,10 @@ def collect_required_tests(matched_hotspots: list[tuple[HotspotRule, list[str]]]
 
     if any(f.endswith('.swift') or f.endswith('.strings') or f == 'project.yml' for f in changed_files):
         add('./scripts/check.sh')
+    if any(f in {'App/Sources/ChatForm.swift', 'App/Sources/ModelProviderPreset.swift',
+                 'App/Tests/ChatFormParserRegression.swift', 'App/Tests/ModelProviderRegression.swift',
+                 'App/Tests/run-agent-reply-regression.py'} for f in changed_files):
+        add('python3 App/Tests/run-agent-reply-regression.py --chat-form-parser --model-provider')
     for rule, _ in matched_hotspots:
         for cmd in rule.tests:
             add(cmd)

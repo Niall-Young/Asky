@@ -771,7 +771,8 @@ enum ClipboardRegression {
                 let modifiedComma = NSEvent.keyEvent(with: .keyDown, location: .zero,
                     modifierFlags: [.command, .shift], timestamp: 0, windowNumber: 0, context: nil,
                     characters: "<", charactersIgnoringModifiers: ",", isARepeat: false, keyCode: 43)!
-                precondition(!SettingsShortcut.matches(modifiedComma), "extra modifiers must not open Settings")
+                precondition(!launcher.actionPreferences().shortcut(.settings).matches(modifiedComma),
+                             "extra modifiers must not open Settings")
                 if CommandLine.arguments.contains("--settings-shortcut") {
                     controller.hide()
                     try? FileManager.default.removeItem(at: root)

@@ -158,10 +158,6 @@
 "粘贴" = "Paste";
 "系统权限" = "System Permissions";
 "系统限制，无法请求" = "Restricted by the system. Can't request access.";
-"组合键已被占用或无法注册，请选择其他快捷键。" = "This shortcut is in use or couldn't be registered. Choose another shortcut.";
-"组合键已被占用，请选择其他快捷键，或从菜单栏打开 AI 对话。" = "This shortcut is in use. Choose another shortcut or open AI Chat from the menu bar.";
-"组合键已被占用，请选择其他快捷键，或从菜单栏打开剪贴板。" = "This shortcut is in use. Choose another shortcut or open Clipboard from the menu bar.";
-"组合键已被占用，请选择其他快捷键，或从菜单栏打开搜索窗口。" = "This shortcut is in use. Choose another shortcut or open Search Windows from the menu bar.";
 "终端" = "Terminal";
 "终端命令" = "Terminal Commands";
 "编辑" = "Edit";
@@ -177,14 +173,12 @@
 "请等待当前 AI 任务结束后保存模型设置。" = "Wait for the current AI task to finish before saving model settings.";
 "跟随系统" = "Follow System";
 "输入你的任务" = "Enter your task";
-"这个别名或关键词已存在。" = "This alias or keyword already exists.";
 "退出 Asky" = "Quit Asky";
 "尚未添加搜索目录" = "No search folders added yet";
 "上传文件" = "Upload Files";
 "选择功能" = "Choose a Feature";
 "选择要加入文件搜索范围的文件夹。" = "Choose a folder to include in file searches.";
 "通用" = "General";
-"基础设置" = "Basic Settings";
 "通知" = "Notifications";
 "通讯录" = "Contacts";
 "重做" = "Redo";
@@ -199,11 +193,6 @@
 "本地连接启动失败：%@" = "Local connection failed to start: %@";
 "调用 %@…" = "Calling %@…";
 "添加附件失败：%@" = "Failed to add attachment: %@";
-"正在运行快捷指令：%@…" = "Running shortcut: %@…";
-"快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开剪贴板。" = "Shortcut registration failed: %@. Choose another shortcut or open Clipboard from the menu bar.";
-"快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开 AI 对话。" = "Shortcut registration failed: %@. Choose another shortcut or open AI Chat from the menu bar.";
-"快捷键注册失败：%@。请选择其他快捷键，或从菜单栏打开搜索窗口。" = "Shortcut registration failed: %@. Choose another shortcut or open Search Windows from the menu bar.";
-"来源" = "Sources";
 "请分析这些附件" = "Please analyze these attachments";
 "对话" = "Conversation";
 
@@ -422,7 +411,6 @@
 "触发指令" = "Trigger";
 "执行命令的终端" = "Terminal for commands";
 "指令不能为空、包含空格或使用 bm，当前仍使用 %@。" = "The trigger can't be empty, contain spaces, or be bm; %@ is used for now.";
-"该指令与已有指令或别名重名，输入时将优先进入终端。" = "This trigger matches an existing command or alias; the terminal takes priority.";
 "主动提醒" = "Proactive Reminders";
 "AI 审批模式" = "AI Approval Mode";
 "无法更改登录时启动" = "Couldn't Change Launch at Login";
@@ -620,10 +608,6 @@
 "单位换算" = "Unit Conversion";
 "汇率" = "Currency Conversion";
 "计算历史" = "Calculation History";
-
-"暂无计算与换算记录" = "No calculations or conversions yet";
-
-"基于此继续计算" = "Continue Calculating";
 
 "删除记录" = "Delete Record";
 
@@ -903,7 +887,6 @@
 "移除粘贴文本" = "Remove pasted text";
 "打开" = "Open";
 "预览" = "Preview";
-"放大窗口" = "Expand Window";
 "还原窗口" = "Restore Window";
 "放大" = "Zoom In";
 "缩小" = "Zoom Out";
@@ -968,7 +951,6 @@
 "需要辅助功能权限" = "Accessibility permission required";
 "选项" = "Options";
 "未设置" = "Not set";
-"组合键已被其他应用占用" = "Shortcut is already used by another app";
 "前往系统权限" = "Open Permissions";
 
 "常规" = "General";
@@ -983,7 +965,6 @@
 "功能插件的安装、更新与配置" = "Install, update and configure utility plugins";
 "搜索设置…" = "Search settings…";
 "未找到匹配的设置" = "No matching settings";
-"全部" = "All";
 "已启用" = "Enabled";
 "已停用" = "Disabled";
 "已设 %d 项" = "%d set";
@@ -1002,7 +983,6 @@
 
 "系统动作" = "System Actions";
 "已启用 %d 项" = "%d enabled";
-"屏幕清洁" = "Clean Screen";
 
 "快速链接" = "Quicklinks";
 "编辑快速链接" = "Edit Quicklink";
@@ -1135,8 +1115,6 @@
 "图片大小不能超过 5 MB" = "The image must be 5 MB or smaller";
 "图片宽和高均须为 128–2048 像素" = "Width and height must each be 128–2048 pixels";
 "请选择背景透明且主体可见的 PNG 图片" = "Choose a PNG with a transparent background and a visible subject";
-"组合键已被占用，请选择其他快捷键" = "Shortcut is already in use. Choose another one";
-"快捷键注册失败：%@" = "Failed to register shortcut: %@";
 "无法恢复场景「%@」" = "Unable to restore scene “%@”";
 "执行权限" = "Execution Permissions";
 "访问权限" = "Access Permissions";
@@ -1238,7 +1216,6 @@
 
 // Settings page commands (alias / hotkey / launcher entry)
 "在启动器中输入页面名称或别名即可直接打开对应设置页，也可绑定全局快捷键" = "Type a page name or alias in the launcher to open that Settings page directly, or bind a global hotkey";
-"清除快捷键" = "Clear Hotkey";
 "在启动器中显示此设置入口" = "Show this Settings entry in the launcher";
 "系统设置" = "System Settings";
 "搜索设置页面或别名" = "Search Settings pages or aliases";

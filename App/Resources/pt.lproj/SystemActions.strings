@@ -1,6 +1,5 @@
 // System Actions localization strings.
 
-"系统动作" = "Ações do sistema";
 "搜索系统动作或关键词" = "Pesquisar ações do sistema ou palavras-chave";
 "启用系统动作" = "Ativar ações do sistema";
 "部分开关需要辅助功能权限" = "Alguns controles exigem permissão de Acessibilidade";
@@ -60,7 +59,6 @@
 "永久删除废纸篓中的全部项目" = "Remove permanentemente todos os itens do Lixo";
 "将下载文件夹中的全部内容移入废纸篓" = "Move todo o conteúdo de Downloads para o Lixo";
 "将 Xcode DerivedData 目录移入废纸篓" = "Move o conteúdo de DerivedData do Xcode para o Lixo";
-"退出其他普通应用，保留当前应用、Asky 与访达" = "Encerra outros apps mantendo o app ativo, o Asky e o Finder";
 "推出所有外置磁盘？" = "Ejetar todos os discos externos?";
 "将安全推出当前挂载的所有可移除外置磁盘，未保存的文件可能会受影响" = "Todos os discos removíveis montados serão ejetados; arquivos não salvos podem ser afetados";
 "推出磁盘" = "Ejetar discos";
@@ -73,7 +71,6 @@
 "将把 ~/Library/Developer/Xcode/DerivedData 中的内容移入废纸篓" = "O conteúdo de ~/Library/Developer/Xcode/DerivedData será movido para o Lixo";
 "清理缓存" = "Limpar cache";
 "关闭其他应用？" = "Encerrar outros apps?";
-"将退出除当前应用、Asky 与访达外的其他已打开应用" = "Todos os apps abertos, exceto o app atual, o Asky e o Finder, serão encerrados";
 "屏幕清洁" = "Limpar tela";
 
 "显示桌面" = "Mostrar Mesa";
@@ -157,5 +154,4 @@
 "添加应用…" = "Adicionar Aplicativo…";
 "关闭或退出应用时始终保留以下应用" = "Manter sempre estes aplicativos abertos ao encerrar";
 "未添加额外排除应用（默认保留访达与 Asky）" = "Nenhum aplicativo extra excluído (Finder e Asky são sempre mantidos)";
-"完成" = "Concluído";
 "移除" = "Remover";
