@@ -31,6 +31,7 @@ struct PluginUIRegression {
         defer { try? FileManager.default.removeItem(at: root) }
         checkSystemActionDrafts()
         try await checkFormControls()
+        try await checkEditorScrolling()
         let app = try AppModel(root: root)
         let model = LauncherModel(app: app, searchProviders: [])
         try await checkStudio(app, model: model)
@@ -247,6 +248,60 @@ struct PluginUIRegression {
         draft.confirmation = eject.needsConfirmation
         draft.apply(to: &preferences, for: eject)
         precondition(preferences.systemActionConfirmationOverrides[eject.id.rawValue] == nil)
+    }
+
+    static func checkEditorScrolling() async throws {
+        typealias Field = PluginPage.Field
+        let body = Field("content", "editor", "交付备注")
+        let columns = Field("columns", "columns", "", children: [
+            Field("main", "group", "", children: [body]),
+            Field("details", "group", "", children: [Field("name", "text", "名称")])
+        ])
+        for scheme in [ColorScheme.light, .dark] {
+            for twoColumns in [false, true] {
+                var editor: NSTextView?
+                var text = "保留原始文件名，另附一份低分辨率预览。"
+                let fields = PluginFields(nodes: [twoColumns ? columns : body], focused: .constant(nil),
+                    binding: { field in
+                        field.id == body.id ? Binding(get: { text }, set: { text = $0 }) : .constant("")
+                    }, attachEditor: { editor = $0 }, submit: {})
+                let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 740, height: 180),
+                                    styleMask: .borderless, backing: .buffered, defer: true)
+                panel.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+                let host = NSHostingView(rootView: fields.environment(\.colorScheme, scheme))
+                panel.contentView = host
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(150))
+                guard let editor, let scroll = editor.enclosingScrollView else { throw CocoaError(.coderValueNotFound) }
+                precondition(!panel.isVisible && !panel.isKeyWindow)
+                precondition(!scroll.hasVerticalScroller && !scroll.hasHorizontalScroller)
+                let clip = scroll.contentView
+                // Sample the middle of the trailing inset, outside the text and inside the border.
+                func indicatorColor() -> CGFloat {
+                    let frame = scroll.convert(scroll.bounds, to: host)
+                    let sample = NSRect(x: frame.maxX + 3, y: frame.midY - 1, width: 2, height: 2)
+                    let pixels = host.bitmapImageRepForCachingDisplay(in: sample)!
+                    host.cacheDisplay(in: sample, to: pixels)
+                    return pixels.colorAt(x: pixels.pixelsWide / 2, y: pixels.pixelsHigh / 2)!
+                        .usingColorSpace(.sRGB)!.redComponent
+                }
+                precondition(editor.frame.height <= clip.bounds.height + 0.5)
+                let initial = indicatorColor()
+                editor.string = String(repeating: text + "\n", count: 40)
+                editor.didChangeText()
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(100))
+                precondition(editor.frame.height > clip.bounds.height && !scroll.hasVerticalScroller)
+                clip.scroll(to: CGPoint(x: 0, y: (editor.frame.height - clip.bounds.height) / 2))
+                scroll.reflectScrolledClipView(clip)
+                precondition(clip.bounds.minY > 0 && !scroll.hasVerticalScroller)
+                try await Task.sleep(for: .milliseconds(120))
+                precondition(abs(indicatorColor() - initial) > 0.04, "Missing scroll position hint")
+                try await Task.sleep(for: .milliseconds(620))
+                precondition(abs(indicatorColor() - initial) < 0.02, "Scroll hint did not fade out")
+                panel.contentView = nil
+            }
+        }
     }
 
     static func checkFormControls() async throws {

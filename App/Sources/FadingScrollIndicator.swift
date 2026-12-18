@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// A position hint for overflowing content. Exclude fixed controls from both heights.
@@ -26,5 +27,34 @@ struct FadingScrollIndicator: View {
                 do { try await Task.sleep(for: .milliseconds(450)) } catch { return }
                 withAnimation(.easeOut(duration: 0.15)) { visible = false }
             }
+    }
+}
+
+/// Track the clip view independently of the document, which also resizes as text wraps.
+struct EditorScrollIndicator: View {
+    let editor: NSTextView
+    let clip: NSClipView
+    @State private var bounds = CGRect.zero
+    @State private var total: CGFloat = 0
+
+    var body: some View {
+        let center = NotificationCenter.default
+        Color.clear
+            .overlay(alignment: .top) {
+                if bounds.height > 0, total > bounds.height + 0.5 {
+                    FadingScrollIndicator(offset: bounds.minY, viewport: bounds.height, total: total)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onAppear(perform: measure)
+            .onReceive(center.publisher(for: NSView.boundsDidChangeNotification, object: clip)
+                .merge(with: center.publisher(for: NSView.frameDidChangeNotification, object: editor))
+                .receive(on: DispatchQueue.main)) { _ in measure() }
+    }
+
+    private func measure() {
+        bounds = clip.bounds
+        total = editor.frame.height
     }
 }

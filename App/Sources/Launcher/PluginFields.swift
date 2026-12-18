@@ -79,10 +79,10 @@ struct PluginFields: View {
                     LauncherEditorColumns {
                         node(columns[0])
                     } details: {
-                        ScrollView { node(columns[1]).padding(.horizontal, 2) }
+                        SettingsScrollView { node(columns[1]).padding(.horizontal, 2) }
                     }
                 } else {
-                    ScrollView {
+                    SettingsScrollView {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(Section.cards(nodes)) { section in
                                 if !section.title.isEmpty {
@@ -127,7 +127,7 @@ struct PluginFields: View {
         case "preview":
             if let text = field.text, !text.isEmpty {
                 if !field.label.isEmpty { Text(field.label).foregroundStyle(ThemeColor.kTextSubtle) }
-                ScrollView {
+                SettingsScrollView {
                     Text(text).font(.system(size: 13)).textSelection(.enabled)
                         .foregroundStyle(ThemeColor.kTextSubtle).frame(maxWidth: .infinity, alignment: .topLeading)
                 }.frame(maxHeight: 120)
@@ -264,8 +264,16 @@ private struct PluginTextEditor: View {
             PluginBodyEditor(text: $text, focused: $focused, label: label) { view in
                 editor = view
                 attach(view)
-            }.padding(8).frame(minHeight: 100, maxHeight: .infinity)
-                .settingsInputChrome(scheme: scheme, focused: focused)
+            }
+            .padding(.horizontal, 8)
+            .overlay {
+                if let editor, let clip = editor.enclosingScrollView?.contentView {
+                    EditorScrollIndicator(editor: editor, clip: clip)
+                }
+            }
+            .padding(.vertical, 8)
+            .frame(minHeight: 100, maxHeight: .infinity)
+            .settingsInputChrome(scheme: scheme, focused: focused)
         }
     }
 }
@@ -292,6 +300,10 @@ private struct PluginBodyEditor: NSViewRepresentable {
         let scroll = PluginBodyTextView.scrollableTextView()
         let view = scroll.documentView as! PluginBodyTextView
         scroll.drawsBackground = false
+        scroll.hasVerticalScroller = false
+        scroll.hasHorizontalScroller = false
+        scroll.contentView.postsBoundsChangedNotifications = true
+        view.postsFrameChangedNotifications = true
         view.drawsBackground = false
         view.isRichText = false
         view.allowsUndo = true

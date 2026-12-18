@@ -100,7 +100,7 @@ struct PluginDetail: View {
                     }
                 }
                 if rows.count > 6 {
-                    ScrollView { PreviewInformation(rows: rows).lineLimit(1) }.frame(maxHeight: 164)
+                    SettingsScrollView { PreviewInformation(rows: rows).lineLimit(1) }.frame(maxHeight: 164)
                 } else { PreviewInformation(rows: rows).lineLimit(1) }
             }
         }
