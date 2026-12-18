@@ -47,6 +47,7 @@ enum LauncherCommandArtworkRegression {
         kinds.append(custom)
         kinds += fallbacks
         kinds += SystemSettingCatalog.all.map(Kind.systemSetting)
+        try verifyPluginIcons()
         await verifySystemSettings()
 
         let sources: [(DataSourceID, Kind)] = [
@@ -153,6 +154,56 @@ enum LauncherCommandArtworkRegression {
             }
         }
         print("Verified \(names.count) command icons, \(sources.count) data sources and custom window artwork at 1x and 2x in both appearances")
+    }
+
+    private static func verifyPluginIcons() throws {
+        let root = URL(filePath: FileManager.default.currentDirectoryPath)
+        let example = root.appending(path: "examples/plugins/bookmarks")
+        let data = try Data(contentsOf: example.appending(path: "asky-plugin.json"))
+        let manifest = try JSONDecoder().decode(PluginManifest.self, from: data)
+        let logo = NSImage(contentsOf: example.appending(path: manifest.icon!))!
+        var command = manifest.commands!.first!
+        let tile = Kind.pluginCommand(command, logo: logo)
+        precondition(tile.logo == nil && tile.assetName == nil && tile.symbol == "bookmark")
+        precondition(tile.background == ToolIconPalette.orange)
+        command.iconColor = nil
+        precondition(Kind.pluginCommand(command, logo: logo).background == ToolIconPalette.blue)
+        command.icon = nil
+        let original = Kind.pluginCommand(command, logo: logo)
+        let fallback = Kind.pluginCommand(command, logo: nil)
+        precondition(original.logo === logo && fallback.assetName == Kind.plugin.assetName)
+        for icon in PluginIcon.allCases {
+            precondition(MingCute.hasSymbol(icon.symbol))
+            _ = MingCute.image(icon.symbol)
+        }
+        for scheme in [ColorScheme.light, .dark] {
+            let expected = Image(nsImage: logo).renderingMode(.original).resizable().scaledToFit()
+                .frame(width: 20, height: 20).frame(width: 24, height: 24)
+            for scale in [1, 2] {
+                precondition(pixels(LauncherFunctionIcon(kind: original), scheme, scale) == pixels(expected, scheme, scale))
+                precondition(pixels(LauncherFunctionIcon(kind: fallback), scheme, scale)
+                             == pixels(LauncherFunctionIcon(kind: .plugin), scheme, scale))
+            }
+            let result = SearchResult(source: .keyword, target: .init(kind: "plugin-command", identifier: "bookmarks/main"),
+                                      title: command.title, actions: [.open])
+            let row = ResultRow(result: result, selected: false, keyword: nil, pluginIcon: tile, category: .command)
+                .frame(width: 300)
+            let image = NSBitmapImageRep(data: pixels(row, scheme, 2))!
+            for x in 0..<48 {
+                let pixel = image.colorAt(x: Int(LauncherLayout.rowHorizontalPadding * 2) + x, y: image.pixelsHigh / 2)!
+                precondition((pixel.alphaComponent > 0.5) == (3..<45).contains(x))
+            }
+            let strip = HStack(spacing: 12) {
+                LauncherFunctionIcon(kind: original)
+                LauncherFunctionIcon(kind: tile)
+                LauncherFunctionIcon(kind: fallback)
+            }
+            .padding(12)
+            .background(scheme == .light ? Color.white : Color.black)
+            let file = scheme == .light ? "plugin-icons-light.png" : "plugin-icons-dark.png"
+            try pixels(strip, scheme, 3).write(to: root.appending(path: "build/" + file))
+        }
+        print("Verified \(PluginIcon.allCases.count) bundled plugin glyphs, logo, command tile and fallback")
     }
 
     private static func verifySystemSettings() async {

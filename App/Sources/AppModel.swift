@@ -179,6 +179,35 @@ final class AppModel {
     let colorHistory: ColorHistory
     let avatarLibrary: AgentAvatarLibrary
     let tools: ToolService
+
+    // Share decoded images (including missing artwork) across settings and launcher rows.
+    // Local reinstallations can change the commit without bumping the manifest version.
+    private struct PluginLogo {
+        let version, commit, path: String
+        let image: NSImage?
+    }
+    private var pluginLogos: [String: PluginLogo] = [:]
+
+    func pluginLogo(_ id: String) -> NSImage? { pluginLogos[id]?.image }
+
+    private func reloadPluginLogos() async {
+        var current: [String: PluginLogo] = [:]
+        for plugin in await tools.plugins.installed() {
+            guard let path = plugin.manifest.icon else { continue }
+            let version = plugin.manifest.version
+            if let cached = pluginLogos[plugin.id], cached.version == version,
+               cached.commit == plugin.commit, cached.path == path {
+                current[plugin.id] = cached
+            } else {
+                let data = await tools.plugins.iconData(for: plugin.id)
+                let image = data.flatMap { NSImage(data: $0) }
+                current[plugin.id] = PluginLogo(version: version, commit: plugin.commit, path: path,
+                                                image: image?.isValid == true ? image : nil)
+            }
+        }
+        pluginLogos = current
+    }
+
     @ObservationIgnored var onSystemPluginsChange: (() -> Void)?
     private(set) var systemActionMatcher: SystemActionMatcher?
     private(set) var systemPlugins: SystemPluginState {
@@ -952,10 +981,12 @@ final class AppModel {
         terminal = TerminalRunner(spillDirectory: store.outputDirectory)
         settingsRouter.isInstalled = { [weak self] in self?.systemPlugins.installed($0) == true }
         Task { [weak self, changes = tools.plugins.systemPluginChanges] in
+            await self?.reloadPluginLogos()
             for await snapshot in changes {
                 pluginStateBox.withLock { $0 = snapshot }
                 guard let self else { break }
                 self.systemPlugins = snapshot
+                await self.reloadPluginLogos()
             }
         }
     }

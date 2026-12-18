@@ -62,7 +62,6 @@ struct PluginExtensionSettingsView: View {
     @State private var operationInProgress: Operation?
     private var busy: Bool { operationInProgress != nil }
     @State private var editing: InstalledPlugin?
-    @State private var icons: [String: NSImage] = [:]
     @State private var availableUpdates: [String: PluginRelease] = [:]
     @State private var checkingUpdates = false
     @State private var updateCheckTask: Task<Void, Never>?
@@ -270,7 +269,7 @@ struct PluginExtensionSettingsView: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 10) {
                 HStack(spacing: 10) {
-                    pluginIcon(repository: source, systemPlugin: installed?.systemPlugin)
+                    pluginIcon(repository: source, installed: installed)
                     VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
                         HStack(spacing: 6) {
                             Text(entry.title).fontWeight(.medium).lineLimit(1).help(entry.title)
@@ -496,11 +495,11 @@ struct PluginExtensionSettingsView: View {
         })
         return SettingsRowActions(items: items).disabled(busy)
     }
-    private func pluginIcon(repository: String, systemPlugin: SystemPlugin? = nil) -> some View {
+    private func pluginIcon(repository: String, installed: InstalledPlugin?) -> some View {
         Group {
-            if let plugin = systemPlugin ?? SystemPlugin.official(repository) {
+            if let plugin = installed?.systemPlugin ?? SystemPlugin.official(repository) {
                 PluginIconPlate(plugin: plugin)
-            } else if let icon = icons[repository] {
+            } else if let installed, let icon = app.pluginLogo(installed.id) {
                 Image(nsImage: icon).renderingMode(.original).resizable().scaledToFit()
             } else {
                 Image("Plugin").renderingMode(.original).resizable().scaledToFit()
@@ -510,15 +509,7 @@ struct PluginExtensionSettingsView: View {
         .accessibilityHidden(true)
     }
     private func reload() async {
-        let installed = await manager.installed()
-        var artwork: [String: NSImage] = [:]
-        for plugin in installed {
-            if let data = await manager.iconData(for: plugin.id), let image = NSImage(data: data), image.isValid {
-                artwork[plugin.repository] = image
-            }
-        }
-        icons = artwork
-        plugins = installed
+        plugins = await manager.installed()
     }
     private func startUpdateCheck(manual: Bool) {
         guard plugins.contains(where: { !$0.isLocal }) else {
@@ -712,6 +703,7 @@ struct PluginConfigurationEditor: View {
         let keyword = "$keyword." + command.name
         let disabled = "$disabled." + command.name
         return SettingsCommandRow(title: command.title) {
+            LauncherFunctionIcon(kind: .pluginCommand(command, logo: app.pluginLogo(plugin.id)))
             Text(command.title).lineLimit(1)
         } controls: {
             TextField(L10n.text("关键词"), text: Binding(

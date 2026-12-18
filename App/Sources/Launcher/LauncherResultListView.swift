@@ -105,6 +105,7 @@ struct LauncherResultListView: View {
                                 result: r,
                                 selected: i == model.selection,
                                 keyword: model.keyword(for: r),
+                                pluginIcon: model.pluginResultIcon(r),
                                 shortcutBadge: model.windowCommandShortcutLabel(for: r),
                                 terminalApplication: model.terminalApplication,
                                 applicationIconPath: model.windowApplicationPath(for: r),
@@ -228,6 +229,7 @@ struct LauncherResultListView: View {
                                     )
                                 } else {
                                     ResultRow(result: r, selected: i == model.selection, keyword: model.keyword(for: r),
+                                              pluginIcon: model.pluginResultIcon(r),
                                               shortcutBadge: model.windowCommandShortcutLabel(for: r),
                                               terminalApplication: model.terminalApplication,
                                               applicationIconPath: model.windowApplicationPath(for: r),
