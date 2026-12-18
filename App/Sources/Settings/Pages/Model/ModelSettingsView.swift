@@ -259,6 +259,7 @@ private struct ModelProfileRow: View {
             Button { onSelect(name) } label: {
                 HStack(spacing: SettingsMetrics.rowSpacing) {
                     radioIndicator
+                    ModelProviderIcon(image: profile.providerIcon)
                     Text(providerTitle)
                         .lineLimit(1)
                         .truncationMode(.middle)

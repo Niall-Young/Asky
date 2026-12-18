@@ -21,14 +21,6 @@ extension ReasoningEffort {
 
 extension ModelProfile {
     var currentEffort: ReasoningEffort? { configuration.resolvedEffort(configuration.reasoningEffort) }
-
-    @MainActor var providerIcon: NSImage {
-        let id = configuration.localProvider?.rawValue ?? resolvedProviderID
-        guard id != "custom", let image = NSImage(named: "ModelProvider-\(id)") else {
-            return MingCute.image("brain")
-        }
-        return image
-    }
 }
 
 private struct ComposerModelLabel: View {
@@ -39,13 +31,9 @@ private struct ComposerModelLabel: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            Image(nsImage: profile.providerIcon)
-                .resizable()
-                .scaledToFit()
-                .frame(width: AgentMenuLayout.iconSize, height: AgentMenuLayout.iconSize)
+            ModelProviderIcon(image: profile.providerIcon, size: AgentMenuLayout.iconSize)
                 .frame(width: expanded ? AgentMenuLayout.iconSlotWidth : nil)
                 .padding(.trailing, expanded ? AgentMenuLayout.iconSpacing - 5 : 0)
-                .accessibilityHidden(true)
             if expanded {
                 Text(profile.menuTitle)
                     .truncationMode(.middle)

@@ -121,16 +121,16 @@ enum ComposerModelRegression {
         precondition(localProfile.menuTitle == "gpt-5.6-luna")
         let choices = [glm] + deepSeek + [fixed]
         app.modelProfileCatalog = ModelProfileCatalog(profiles: choices, activeID: glm.id)
-        let icons = ModelProviderPreset.all.map(\.id) + LocalAIProvider.allCases.map(\.rawValue)
-        for name in icons {
-            precondition(NSImage(named: "ModelProvider-" + name)?.isTemplate == true, name)
+        for profile in profiles {
+            precondition(profile.providerIcon === NSImage(named: "ModelProvider-" + profile.provider))
+            precondition(profile.providerIcon.isTemplate, profile.provider)
         }
-        precondition(deepSeek.count >= 2 && deepSeek[0].providerIcon === deepSeek[1].providerIcon)
-        precondition(deepSeek[0].providerIcon === NSImage(named: "ModelProvider-deepseek"))
         for provider in LocalAIProvider.allCases {
             var local = glm
             local.configuration.localProvider = provider
-            precondition(local.providerIcon === NSImage(named: "ModelProvider-" + provider.rawValue))
+            precondition(provider.providerIcon === NSImage(named: "ModelProvider-" + provider.rawValue))
+            precondition(provider.providerIcon.isTemplate, provider.rawValue)
+            precondition(local.providerIcon === provider.providerIcon)
         }
         precondition(model.reasoningEffort == .low)
         let control = NSHostingView(rootView: ReasoningEffortPicker(model: model, showing: .constant(false)))
