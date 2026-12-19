@@ -43,7 +43,7 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
                         if columns == 1, let group = item.listGroup, index == 0 || rows[index - 1].listGroup != group {
                             Text(group).foregroundStyle(ThemeColor.kTextSubtle).frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        row(item, at: index).launcherSearchBlur().id(item.id)
+                        row(item, at: index).id(item.id)
                     }
                 }
                 .padding(.horizontal, LauncherLayout.listHorizontalPadding)

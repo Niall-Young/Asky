@@ -89,7 +89,6 @@ struct LauncherResultListView: View {
             .padding(.top, 6)
             .padding(.bottom, 4)
             .frame(height: LauncherLayout.sectionHeaderHeight, alignment: .bottom)
-            .launcherSearchBlur()
     }
 
     private var splitBody: some View {
@@ -115,7 +114,6 @@ struct LauncherResultListView: View {
                                 compact: true,
                                 hovered: hoveredSplitID == r.id
                             )
-                            .launcherSearchBlur()
                             .contentShape(Rectangle())
                             .onHover { inside in
                                 guard !model.isActionsMenuPresented, !model.typeMenu.isPresented,
@@ -204,7 +202,6 @@ struct LauncherResultListView: View {
                         NowPlayingLauncherCard(model: model, snapshot: nowPlaying)
                             .padding(.top, topPadding == 0 ? LauncherLayout.listTopPadding : 0)
                             .padding(.bottom, 6)
-                            .launcherSearchBlur()
                     }
                     ForEach(rows) { row in
                         switch row {
@@ -241,7 +238,6 @@ struct LauncherResultListView: View {
                                 }
                             }
                             .buttonStyle(.pressless)
-                            .launcherSearchBlur()
                             .accessibilityLabel(i == 0 && model.hasAnswerCard ? model.answerCardLabel : r.launcherRowTitle)
                             .accessibilityAddTraits(i == model.selection ? .isSelected : [])
                             .onHover { inside in

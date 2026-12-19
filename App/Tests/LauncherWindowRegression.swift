@@ -894,7 +894,7 @@ enum LauncherWindowRegression {
         view.layoutSubtreeIfNeeded()
         guard let scroll = scrollView(in: view) else { throw CocoaError(.coderValueNotFound) }
 
-        func sample(at offset: CGFloat) async throws -> [CGFloat] {
+        func sample(at offset: CGFloat, ys: [CGFloat] = [30, 50, 70]) async throws -> [CGFloat] {
             scroll.contentView.scroll(to: NSPoint(x: 0, y: offset))
             scroll.reflectScrolledClipView(scroll.contentView)
             try await Task.sleep(for: .milliseconds(100))
@@ -905,8 +905,8 @@ enum LauncherWindowRegression {
             }
             view.cacheDisplay(in: view.bounds, to: bitmap)
             let scale = CGFloat(bitmap.pixelsHigh) / view.bounds.height
-            return try [30, 50, 70].map { y in
-                guard let color = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: Int(CGFloat(y) * scale))?
+            return try ys.map { y in
+                guard let color = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: Int(y * scale))?
                     .usingColorSpace(.sRGB) else { throw CocoaError(.coderValueNotFound) }
                 return color.brightnessComponent
             }
@@ -915,10 +915,24 @@ enum LauncherWindowRegression {
         let scrolled = try await sample(at: 40)
         try require(top[0] < 0.02 && top[1] < 0.02 && top[2] > 0.95,
                     "Resting launcher content below the header must stay opaque: \(top)")
-        try require((0.08...0.40).contains(scrolled[0]) && scrolled[1] > scrolled[0] && scrolled[1] < 0.36,
+        try require((0.06...0.20).contains(scrolled[0]) && scrolled[1] > scrolled[0] && scrolled[1] < 0.52,
                     "Scrolled launcher content must stay faint beneath the header: \(scrolled)")
         try require(scrolled[2] > 0.95,
                     "Content leaving the header must reach full contrast at any scroll travel: \(scrolled)")
+
+        // White content fills the header band at this offset: the fade must ease in
+        // across the band instead of snapping opaque at its lower edge.
+        let ys = stride(from: 4.0, through: 72.0, by: 4.0).map { CGFloat($0) }
+        let profile = try await sample(at: 64, ys: ys)
+        let band = Array(zip(ys, profile)).filter { $0.0 <= header }
+        try require(band.filter({ $0.0 <= 44 }).allSatisfy { $0.1 < 0.40 },
+                    "Content beneath the search text must stay faint: \(profile)")
+        try require(zip(band, band.dropFirst()).allSatisfy { $0.1 <= $1.1 },
+                    "Header fade must increase monotonically toward the header's lower edge: \(profile)")
+        let maxStep = zip(band, band.dropFirst()).map { abs($1.1 - $0.1) }.max() ?? 1
+        try require(maxStep < 0.22,
+                    "Header fade must ease in without an abrupt opacity step (max 4 pt step \(maxStep)): \(profile)")
+        try require(profile.last! > 0.95, "Content below the header must stay opaque: \(profile)")
     }
 
     private static func checkSearchFade() async throws {

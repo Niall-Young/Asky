@@ -1405,7 +1405,6 @@ private struct ClipboardHistoryRow: View {
                         selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
                     in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
         .contentShape(RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
-        .launcherSearchBlur()
         .overlay(ClipboardCardMouseSurface(
             copy: { controller.copy(item) },
             select: { controller.select(item) }, requiresDoubleClick: true,

@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// Each pane scrolls independently behind its fixed header. Content stays faintly
-/// visible and blurred beneath the header band while fading in smoothly as it
-/// leaves the header; rows below the header always keep full contrast.
+/// visible beneath the header band while fading in smoothly as it leaves the
+/// header; rows below the header always keep full contrast.
 struct LauncherScrollView<Content: View>: View {
     var headerHeight = LauncherLayout.inputHeight
     var topInset: CGFloat = 0
@@ -16,6 +16,17 @@ struct LauncherScrollView<Content: View>: View {
 
     private var travel: CGFloat {
         min(LauncherLayout.rowHeight, max(0, -contentFrame.minY))
+    }
+
+    /// Slow ramp under the search text, accelerating smoothly to full contrast
+    /// exactly at the header's lower edge so rows never snap opaque as they leave.
+    private func headerFadeStops(fade: CGFloat) -> [Gradient.Stop] {
+        (0...10).map { step in
+            let t = CGFloat(step) / 10
+            let ramp = max(0, (t - 0.5) / 0.5)
+            let opacity = 0.2 * t + 0.8 * ramp * ramp
+            return .init(color: .black.opacity(opacity), location: fade * t)
+        }
     }
 
     var body: some View {
@@ -50,14 +61,7 @@ struct LauncherScrollView<Content: View>: View {
                 let bottomInset = footerHeight > 0 ? footerHeight + max(0, height - overlap) * 0.06 : 0
                 let bottom = max(0, height - bottomInset)
                 let fade = min(bottom, headerHeight) / height
-                // Keep content almost hidden beneath the header band, matching the
-                // settings sidebar fade so rows do not ghost through the search field.
-                LinearGradient(stops: [
-                    .init(color: .clear, location: 0),
-                    .init(color: .black.opacity(0.12), location: fade * 0.30),
-                    .init(color: .black.opacity(0.22), location: fade * 0.80),
-                    .init(color: .black.opacity(0.32), location: fade * 0.90),
-                    .init(color: .black, location: fade),
+                LinearGradient(stops: headerFadeStops(fade: fade) + [
                     .init(color: .black, location: bottom / height),
                     .init(color: footerHeight > 0 ? .clear : .black,
                           location: max(0, 1 - footerHeight * fadeEnd / height))
@@ -80,16 +84,6 @@ struct LauncherScrollView<Content: View>: View {
             }
             .padding(.bottom, footerHeight)
             .accessibilityHidden(true)
-        }
-    }
-}
-
-extension View {
-    func launcherSearchBlur(headerHeight: CGFloat = LauncherLayout.inputHeight) -> some View {
-        visualEffect { content, geometry in
-            let center = geometry.frame(in: .scrollView).midY
-            let depth = min(1, max(0, 1 - center / headerHeight))
-            return content.blur(radius: 5 * depth)
         }
     }
 }
