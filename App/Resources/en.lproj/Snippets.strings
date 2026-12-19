@@ -53,5 +53,6 @@
 "全部标签" = "All Tags";
 "已选 %d 个标签" = "%d tags selected";
 "筛选标签" = "Filter tags";
+"创建 %@" = "Create %@";
 "输入或选择标签" = "Type or pick a tag";
 "没有匹配的标签" = "No matching tags";

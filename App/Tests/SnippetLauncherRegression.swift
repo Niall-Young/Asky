@@ -476,6 +476,28 @@ private enum SnippetLauncherRegression {
         press(kVK_ANSI_E)
         precondition(model.snippetForm?.draft.id == meeting.id && !model.isActionsMenuPresented)
         try await capture("editor")
+        // The category combo box opens its suggestions on focus, without a click on the chevron.
+        func findMarker(_ view: NSView, _ id: String) -> NSView? {
+            if view.identifier?.rawValue == id { return view }
+            for child in view.subviews {
+                if let hit = findMarker(child, id) { return hit }
+            }
+            return nil
+        }
+        let comboField = allTextFields(panel.contentView!).filter { $0.isEditable && $0.isEnabled }
+            .first { ($0.placeholderAttributedString?.string ?? $0.placeholderString ?? "").contains("标签") }
+        precondition(comboField != nil, "Missing category combo box")
+        click(comboField!)
+        try await Task.sleep(for: .milliseconds(400))
+        precondition(findMarker(panel.contentView!, "plugin-combo-option-工作") != nil,
+                     "Focusing the category field must open the existing tag suggestions")
+        try await capture("tag-suggest")
+        // Typed text that matches no existing tag offers to create it.
+        model.snippetForm?.draft.attributes = [SnippetCommand.categoryField: "新标签"]
+        try await Task.sleep(for: .milliseconds(400))
+        precondition(findMarker(panel.contentView!, "plugin-combo-create") != nil,
+                     "Typing an unmatched tag must offer to create it")
+        try await capture("tag-create")
         model.snippetForm?.draft.name = "草稿"
         press(kVK_Escape, flags: [])
         precondition(model.selectedSnippet?.name == meeting.name)

@@ -53,5 +53,6 @@
 "全部标签" = "Toutes les étiquettes";
 "已选 %d 个标签" = "%d étiquettes sélectionnées";
 "筛选标签" = "Filtrer les étiquettes";
+"创建 %@" = "Créer %@";
 "输入或选择标签" = "Saisissez ou choisissez une étiquette";
 "没有匹配的标签" = "Aucune étiquette correspondante";

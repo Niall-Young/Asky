@@ -55,6 +55,16 @@ enum BrandColor: String, CaseIterable, Codable, Sendable {
         color(for: scheme).opacity(scheme == .dark ? 0.16 : 0.08)
     }
 
+    /// Pastel variant for tag rings and pills: keeps the hue but lifts it toward white.
+    func softened(for scheme: ColorScheme, amount: Double = 0.3) -> Color {
+        let base = scheme == .dark ? hex.dark : hex.light
+        func channel(_ shift: UInt32) -> Double {
+            let value = Double((base >> shift) & 0xFF)
+            return (value + (255 - value) * amount) / 255
+        }
+        return Color(.sRGB, red: channel(16), green: channel(8), blue: channel(0), opacity: 1)
+    }
+
     private static func color(_ rgb: UInt32) -> Color {
         Color(.sRGB, red: Double((rgb >> 16) & 0xFF) / 255,
               green: Double((rgb >> 8) & 0xFF) / 255,

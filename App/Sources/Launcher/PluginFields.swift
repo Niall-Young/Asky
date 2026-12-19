@@ -248,7 +248,33 @@ struct PluginFields: View {
     }
 }
 
-/// Free text that can also pick an existing option from a menu: typing creates, choosing reuses.
+/// Live suggestion state for a combo box, kept outside the view so the open overlay
+/// re-reads it on every keystroke instead of holding a stale snapshot.
+@MainActor @Observable
+private final class PluginComboSuggestions {
+    var query = ""
+    var options: [String] = []
+
+    var matches: [String] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return options }
+        return options.filter { $0.localizedStandardContains(term) || PinyinMatcher.matches(term, in: $0) }
+    }
+
+    /// Typed text that no existing option covers becomes a new tag.
+    var created: String? {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return nil }
+        return options.contains { $0.compare(term, options: [.caseInsensitive]) == .orderedSame } ? nil : term
+    }
+
+    var isEmpty: Bool { matches.isEmpty && created == nil }
+    /// Set when a row is picked so the resulting text change does not reopen the list.
+    var justPicked = false
+}
+
+/// Free text that suggests existing options as you type: picking reuses one, typing a new
+/// value offers to create it. The list opens on focus, so no click is needed.
 private struct PluginComboField: View {
     let title: String
     let prompt: String
@@ -258,6 +284,12 @@ private struct PluginComboField: View {
     let index: String
     let showsLabel: Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.formPickerOverlay) private var overlay
+    @State private var anchorBox = ChatBubbleAnchorBox()
+    @State private var suggestions = PluginComboSuggestions()
+
+    private var pickerID: String { "plugin-combo-" + index }
+    private var isOpen: Bool { overlay?.isOpen(pickerID) == true }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -269,22 +301,133 @@ private struct PluginComboField: View {
                     .font(.system(size: 14))
                     .focused(focus, equals: index)
                     .accessibilityLabel(title)
-                if !options.isEmpty {
-                    SettingsChoice(selection: $text, options: options.map { ($0, $0) }, searchable: true,
-                                   triggerLabel: AnyView(
-                                       Image(mingCute: "chevron.down", size: 14)
-                                           .foregroundStyle(ThemeColor.kIconSubtle)
-                                           .frame(width: 24, height: 24)
-                                           .contentShape(Rectangle())
-                                   ),
-                                   onOpenChanged: { open in if !open { focus.wrappedValue = index } })
-                        .accessibilityLabel(title)
+                Button { toggleMenu() } label: {
+                    Image(mingCute: "chevron.down", size: 14)
+                        .foregroundStyle(ThemeColor.kIconSubtle)
+                        .rotationEffect(.degrees(isOpen ? 180 : 0))
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.pressless)
+                .accessibilityLabel(title)
+                .accessibilityIdentifier("plugin-combo-trigger-" + index)
             }
-            .settingsInputSurface(scheme: scheme, focused: focus.wrappedValue == index)
+            .settingsInputSurface(scheme: scheme, focused: focus.wrappedValue == index || isOpen)
+            .background(ChatBubbleAnchorReader(box: anchorBox).allowsHitTesting(false))
         }
         .contentShape(Rectangle())
         .onTapGesture { focus.wrappedValue = index }
+        .onAppear {
+            suggestions.options = options
+            suggestions.query = text
+        }
+        .onChange(of: options) { _, value in
+            suggestions.options = value
+            sync()
+        }
+        .onChange(of: text) { _, value in
+            suggestions.query = value
+            guard focus.wrappedValue == index else { return }
+            sync()
+        }
+        .onChange(of: focus.wrappedValue) { _, value in
+            guard value == index else { return }
+            suggestions.query = text
+            sync()
+        }
+        .onDisappear { overlay?.dismiss(animated: false) }
+    }
+
+    private func toggleMenu() {
+        if isOpen {
+            overlay?.dismiss()
+        } else {
+            focus.wrappedValue = index
+            sync()
+        }
+    }
+
+    /// Opens the list, or refreshes the one already showing; nothing to suggest closes it.
+    private func sync() {
+        guard !suggestions.justPicked else {
+            suggestions.justPicked = false
+            return
+        }
+        guard let overlay else { return }
+        guard !suggestions.isEmpty, let anchor = anchorBox.swiftUIFrameInWindow() else {
+            if overlay.isOpen(pickerID) { overlay.dismiss() }
+            return
+        }
+        let model = suggestions
+        let width = max(200, anchor.width)
+        let pick: (String) -> Void = { picked in
+            model.justPicked = true
+            text = picked
+            overlay.dismiss()
+        }
+        let content = { AnyView(PluginComboSuggestionList(model: model, width: width, pick: pick)) }
+        if overlay.isOpen(pickerID) {
+            overlay.notifyChanged()
+        } else {
+            overlay.toggle(id: pickerID, anchor: anchor,
+                           preferredSize: CGSize(width: width, height: CGFloat(model.matches.count + (model.created == nil ? 0 : 1)) * 34 + 12),
+                           content: content)
+        }
+    }
+}
+
+private struct PluginComboSuggestionList: View {
+    let model: PluginComboSuggestions
+    let width: CGFloat
+    let pick: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(model.matches, id: \.self) { tag in
+                PluginComboSuggestionRow(tag: tag, title: tag, identifier: "plugin-combo-option-" + tag, pick: pick)
+            }
+            if let created = model.created {
+                PluginComboSuggestionRow(tag: created,
+                                         title: L10n.format("创建 %@", table: .snippets, comment: "Combo box create row", created),
+                                         identifier: "plugin-combo-create", pick: pick)
+            }
+        }
+        .padding(6)
+        .frame(width: width)
+    }
+}
+
+private struct PluginComboSuggestionRow: View {
+    let tag: String
+    let title: String
+    let identifier: String
+    let pick: (String) -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button { pick(tag) } label: {
+            HStack(spacing: 8) {
+                LauncherTagDot(tag: tag)
+                Text(verbatim: title)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .font(.system(size: 14, weight: .medium))
+            .foregroundStyle(ThemeColor.kText)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 34)
+            .background {
+                if hovered {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(ThemeColor.kInteractionHover)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressless)
+        .onHover { hovered = $0 }
+        .background(ChatFormControlMarker(id: identifier).allowsHitTesting(false))
+        .accessibilityIdentifier(identifier)
     }
 }
 

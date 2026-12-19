@@ -101,19 +101,49 @@ struct LauncherTagAnchorKey: PreferenceKey {
     }
 }
 
+/// Stable per-tag hue. One brand color is picked from the tag name, so the same tag keeps
+/// its color in the filter menu, the detail panel and the editor instead of reshuffling.
+enum SnippetTagTint {
+    static func brand(for tag: String) -> BrandColor {
+        var hash: UInt32 = 2166136261
+        for byte in tag.utf8 { hash = (hash ^ UInt32(byte)) &* 16777619 }
+        let hues = BrandColor.allCases
+        return hues[Int(hash % UInt32(hues.count))]
+    }
+
+    static func color(for tag: String, scheme: ColorScheme) -> Color {
+        brand(for: tag).softened(for: scheme)
+    }
+}
+
+/// Colored ring that identifies a tag without repeating its name.
+struct LauncherTagDot: View {
+    let tag: String
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Circle()
+            .strokeBorder(SnippetTagTint.color(for: tag, scheme: scheme), lineWidth: 2.5)
+            .frame(width: 14, height: 14)
+            .accessibilityHidden(true)
+    }
+}
+
 /// Tag pill used wherever a snippet tag is shown as a value.
 struct LauncherTagChip: View {
     let text: String
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        let hue = SnippetTagTint.brand(for: text).color(for: scheme)
         Text(verbatim: text)
             .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(ThemeColor.kTextLink)
+            .foregroundStyle(hue)
             .lineLimit(1)
             .truncationMode(.middle)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(ThemeColor.kTextLink.opacity(0.14), in: Capsule())
+            .background(hue.opacity(0.14), in: Capsule())
     }
 }
 
@@ -246,7 +276,9 @@ struct LauncherTagMenuOverlay: View {
         return Button { menu.activate(row, toggle: toggle, clear: clear) } label: {
             HStack(spacing: 8) {
                 LauncherTagCheckBox(isOn: isOn)
-                if row.tag == nil {
+                if let tag = row.tag {
+                    LauncherTagDot(tag: tag)
+                } else {
                     Image(mingCute: "tag", size: 16).accessibilityHidden(true)
                 }
                 Text(row.title)
