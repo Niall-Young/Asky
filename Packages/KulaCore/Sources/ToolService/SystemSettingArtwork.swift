@@ -34,9 +34,11 @@ enum SystemSettingArtwork {
             // A secondary URL can open a different pane (e.g. VPN -> Network).
             guard let bundleID = SystemSettingCatalog.pane(for: id).preferenceURLs.first?.path,
                   let path = extensionPaths[bundleID] else { return nil }
-            return ToolService.rasterizedIcon(NSWorkspace.shared.icon(forFile: path), pixelSize: 96)
+            return ToolService.rasterizedIconIfPossible(NSWorkspace.shared.icon(forFile: path),
+                                                        pixelSize: ToolService.launcherArtworkPixels)
         }
         guard let type = UTType(identifier), type.isDeclared else { return nil }
-        return ToolService.rasterizedIcon(NSWorkspace.shared.icon(for: type), pixelSize: 96)
+        return ToolService.rasterizedIconIfPossible(NSWorkspace.shared.icon(for: type),
+                                                    pixelSize: ToolService.launcherArtworkPixels)
     }
 }

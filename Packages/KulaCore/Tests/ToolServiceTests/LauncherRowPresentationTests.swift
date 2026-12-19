@@ -14,7 +14,8 @@ import Testing
         let loaded = try #require(await ToolService.loadLauncherPresentation(for: request))
         #expect(loaded.fileType == "PDF")
         let bitmap = try #require(loaded.icon?.representations.first as? NSBitmapImageRep)
-        #expect(bitmap.pixelsWide == 96 && bitmap.pixelsHigh == 96)
+        #expect(bitmap.pixelsWide == ToolService.launcherArtworkPixels
+                && bitmap.pixelsHigh == ToolService.launcherArtworkPixels)
         #expect(ToolService.cachedLauncherPresentation(for: request)?.icon === loaded.icon)
     }
 

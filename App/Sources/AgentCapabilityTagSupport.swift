@@ -351,8 +351,9 @@ struct CapabilityLogo: View {
             if let command {
                 commandLogo(command)
             } else if let image = ToolService.dataSourceApplicationIcon(tag.source) {
-                // Fit the colored Chrome disc, not its white surround. Other native
-                // icons use the full macOS tile on ToolService's 96 px canvas.
+                // Fit the colored Chrome disc, not its white surround. Other native icons use
+                // the full macOS tile. Both ratios are canvas-to-artwork proportions, so they
+                // hold at any raster size of ToolService's square artwork canvas.
                 let chrome = tag.source == .chrome
                 Image(nsImage: image).renderingMode(.original).resizable().scaledToFit()
                     .scaleEffect(96 / (chrome ? 62 : 78))

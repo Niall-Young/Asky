@@ -549,8 +549,8 @@ public enum ClipboardAccess {
         let key = path as NSString
         if let cached = fileIconCache.object(forKey: key) { return cached }
         let raw = NSWorkspace.shared.icon(forFile: path)
-        let icon = ToolService.rasterizedIcon(raw, pixelSize: cachedIconPixels)
-        fileIconCache.setObject(icon, forKey: key, cost: cachedIconPixels * cachedIconPixels * 4)
+        guard let icon = ToolService.rasterizedIconIfPossible(raw, pixelSize: cachedIconPixels) else { return raw }
+        fileIconCache.setObject(icon, forKey: key, cost: ToolService.artworkCost(of: icon))
         return icon
     }
 
@@ -565,11 +565,13 @@ public enum ClipboardAccess {
     public static func sourceIcon(bundleID: String?, name: String?) -> NSImage? {
         let key = ((bundleID ?? "") + "|" + (name ?? "")) as NSString
         if let cached = sourceIconCache.object(forKey: key) { return cached.image }
-        let icon = resolveIcon(bundleID: bundleID, name: name).map {
-            ToolService.rasterizedIcon($0, pixelSize: cachedIconPixels)
+        let raw = resolveIcon(bundleID: bundleID, name: name)
+        guard let icon = raw.flatMap({ ToolService.rasterizedIconIfPossible($0, pixelSize: cachedIconPixels) }) else {
+            // A missing icon is cheap to remember; an unrasterizable one must stay out of the cache.
+            if raw == nil { sourceIconCache.setObject(SourceIconEntry(nil), forKey: key, cost: 1) }
+            return raw
         }
-        sourceIconCache.setObject(SourceIconEntry(icon), forKey: key,
-                                  cost: icon == nil ? 1 : cachedIconPixels * cachedIconPixels * 4)
+        sourceIconCache.setObject(SourceIconEntry(icon), forKey: key, cost: ToolService.artworkCost(of: icon))
         return icon
     }
 

@@ -40,6 +40,11 @@ private final class PresentationCache: @unchecked Sendable {
         return cache
     }()
 
+    func store(_ value: LauncherRowPresentation, for request: LauncherArtworkRequest) {
+        entries.setObject(PresentationEntry(value), forKey: request.cacheKey,
+                          cost: ToolService.artworkCost(of: value.icon))
+    }
+
     func value(for request: LauncherArtworkRequest) -> LauncherRowPresentation? {
         guard let entry = entries.object(forKey: request.cacheKey) else { return nil }
         let ttl: Duration
@@ -86,13 +91,13 @@ private actor LauncherArtworkWorker {
             return LauncherRowPresentation(icon: path.flatMap(Self.bitmap), fileType: type)
         }
         guard !Task.isCancelled else { return nil }
-        PresentationCache.shared.entries.setObject(PresentationEntry(value), forKey: request.cacheKey,
-                                                   cost: value.icon == nil ? 1 : 96 * 96 * 4)
+        PresentationCache.shared.store(value, for: request)
         return value
     }
 
     private static func bitmap(for path: String) -> NSImage? {
-        ToolService.rasterizedIcon(NSWorkspace.shared.icon(forFile: path), pixelSize: 96)
+        ToolService.rasterizedIconIfPossible(NSWorkspace.shared.icon(forFile: path),
+                                             pixelSize: ToolService.launcherArtworkPixels)
     }
 }
 
@@ -100,6 +105,11 @@ extension ToolService {
     /// Cache-only: safe to call while SwiftUI constructs a row, with no system reads.
     public static func cachedLauncherPresentation(for request: LauncherArtworkRequest) -> LauncherRowPresentation? {
         PresentationCache.shared.value(for: request)
+    }
+
+    /// Synchronous insert for main-actor callers that must answer without awaiting the worker.
+    static func storeLauncherPresentation(_ value: LauncherRowPresentation, for request: LauncherArtworkRequest) {
+        PresentationCache.shared.store(value, for: request)
     }
 
     public static func loadLauncherPresentation(for request: LauncherArtworkRequest) async -> LauncherRowPresentation? {

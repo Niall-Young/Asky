@@ -122,7 +122,7 @@ private actor LauncherFileDetailWorker {
         }()
 
         let largeIcon = autoreleasepool {
-            ToolService.rasterizedIcon(NSWorkspace.shared.icon(forFile: path), pixelSize: 288)
+            ToolService.rasterizedIconIfPossible(NSWorkspace.shared.icon(forFile: path), pixelSize: 288)
         }
 
         var imageThumbnail: CGImage?

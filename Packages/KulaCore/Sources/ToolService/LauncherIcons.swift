@@ -3,23 +3,31 @@ import Contracts
 import UniformTypeIdentifiers
 
 extension ToolService {
-    private static let launcherIconPixels = 96
+    /// Rows, tiles and settings badges never draw this artwork above 32 pt, so a 64 px canvas
+    /// stays crisp at 2x while costing under half of the former 96 px bitmap.
+    public static let launcherArtworkPixels = 64
 
-    @MainActor private static let launcherIcons: NSCache<NSString, NSImage> = {
-        let cache = NSCache<NSString, NSImage>()
-        cache.countLimit = 128
-        cache.totalCostLimit = 6 * 1024 * 1024
-        return cache
-    }()
+    /// Byte cost of one cached bitmap, measured from the bitmap itself so a changed canvas
+    /// size can never leave the cache accounting stale.
+    static func artworkCost(of icon: NSImage?) -> Int {
+        guard let rep = icon?.representations.first as? NSBitmapImageRep else { return 1 }
+        return max(1, rep.pixelsWide * rep.pixelsHigh * max(1, rep.bitsPerPixel / 8))
+    }
 
     /// Rasterizes a multi-representation system icon to a single bounded bitmap so
     /// caches never retain 512px/1024px ICNS representations in memory.
     public nonisolated static func rasterizedIcon(_ source: NSImage, pixelSize: Int) -> NSImage {
+        rasterizedIconIfPossible(source, pixelSize: pixelSize) ?? source
+    }
+
+    /// Returns nil when the bounded bitmap cannot be created, so callers can keep the
+    /// unrasterized source out of every cache.
+    public nonisolated static func rasterizedIconIfPossible(_ source: NSImage, pixelSize: Int) -> NSImage? {
         autoreleasepool {
             guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixelSize, pixelsHigh: pixelSize,
                                              bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                              colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
-                  let context = NSGraphicsContext(bitmapImageRep: rep) else { return source }
+                  let context = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = context
             source.draw(in: NSRect(x: 0, y: 0, width: pixelSize, height: pixelSize))
@@ -33,7 +41,6 @@ extension ToolService {
     }
 
     @MainActor public static func purgeIconCaches() {
-        launcherIcons.removeAllObjects()
         purgeLauncherPresentationCache()
         purgeLauncherFileDetailCache()
     }
@@ -51,11 +58,13 @@ extension ToolService {
     }
 
     /// Presentation-only system reads stay in the native service boundary.
+    /// Shares the row presentation cache, so the same artwork is never held in two caches.
     @MainActor public static func launcherIcon(filePath: String) -> NSImage {
-        if let cached = launcherIcons.object(forKey: filePath as NSString) { return cached }
-        let icon = rasterizedIcon(NSWorkspace.shared.icon(forFile: filePath), pixelSize: launcherIconPixels)
-        launcherIcons.setObject(icon, forKey: filePath as NSString,
-                                cost: launcherIconPixels * launcherIconPixels * 4)
+        let request = LauncherArtworkRequest.file(path: filePath)
+        if let cached = cachedLauncherPresentation(for: request)?.icon { return cached }
+        let source = NSWorkspace.shared.icon(forFile: filePath)
+        guard let icon = rasterizedIconIfPossible(source, pixelSize: launcherArtworkPixels) else { return source }
+        storeLauncherPresentation(LauncherRowPresentation(icon: icon, fileType: nil), for: request)
         return icon
     }
 

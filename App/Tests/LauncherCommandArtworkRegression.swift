@@ -333,7 +333,8 @@ enum LauncherCommandArtworkRegression {
             if pane.id == .wifi {
                 let path = "/System/Library/ExtensionKit/Extensions/Wi-Fi.appex"
                 if FileManager.default.fileExists(atPath: path) {
-                    let expected = ToolService.rasterizedIcon(NSWorkspace.shared.icon(forFile: path), pixelSize: 96)
+                    let expected = ToolService.rasterizedIcon(NSWorkspace.shared.icon(forFile: path),
+                                                             pixelSize: ToolService.launcherArtworkPixels)
                     precondition(loaded.icon?.tiffRepresentation == expected.tiffRepresentation,
                                  "Wi-Fi must use its own extension artwork")
                 }
