@@ -167,6 +167,13 @@ private enum SnippetLauncherRegression {
         precondition(app.preferences.snippetCreateHotKey?.code == 1)
 
         // Tag filter: the category field drives a multi-select filter over the snippet list.
+        model.setFilter(.snippets, query: "")
+        precondition(model.showsSnippetTagFilter && model.snippetTags.isEmpty && model.snippetRows.isEmpty)
+        model.toggleSnippetTagMenu()
+        precondition(model.snippetTagMenu.isPresented && !model.snippetTagMenu.hasTags)
+        precondition(model.snippetTagMenu.matches == [.all])
+        model.snippetTagMenu.close()
+        precondition(!model.snippetTagMenu.isPresented)
         var work = Snippet(name: "标签工作", content: "work")
         work.attributes = [SnippetCommand.categoryField: "工作"]
         var life = Snippet(name: "标签生活", content: "life")
@@ -437,6 +444,16 @@ private enum SnippetLauncherRegression {
         model.inputText = ""
         model.refreshSnippets(select: meeting.id)
         try await capture("browser")
+        if var tagged = app.snippets.first(where: { $0.name == "项目进度" }) {
+            tagged.attributes = [SnippetCommand.categoryField: "工作"]
+            app.upsertSnippet(tagged)
+        }
+        model.refreshSnippets(select: meeting.id)
+        press(kVK_ANSI_P)
+        precondition(model.snippetTagMenu.isPresented && model.snippetTagMenu.matches == [.all, .tag("工作")])
+        try await capture("tag-menu")
+        press(kVK_Escape, flags: [])
+        precondition(!model.snippetTagMenu.isPresented)
         press(kVK_ANSI_K)
         precondition(model.isActionsMenuPresented
             && model.secondaryActions.count == 6

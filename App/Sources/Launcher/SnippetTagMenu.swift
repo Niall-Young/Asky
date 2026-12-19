@@ -27,7 +27,9 @@ enum LauncherTagRow: Hashable {
 final class LauncherTagMenu {
     @ObservationIgnored weak var mainField: NSTextField?
     private var tags: [String] = []
-    var isPresented: Bool { !tags.isEmpty }
+    private var isOpen = false
+    var isPresented: Bool { isOpen }
+    var hasTags: Bool { !tags.isEmpty }
     var query = "" {
         didSet { highlighted = matches.first }
     }
@@ -44,12 +46,14 @@ final class LauncherTagMenu {
 
     func open(_ options: [String]) {
         tags = options
+        isOpen = true
         query = ""
         highlighted = .all
     }
 
     func close() {
-        guard isPresented else { return }
+        guard isOpen else { return }
+        isOpen = false
         tags = []
         query = ""
         highlighted = nil
@@ -200,9 +204,11 @@ struct LauncherTagMenuOverlay: View {
         GeometryReader { geometry in
             let rect = geometry[anchor]
             let rows = menu.matches
-            let divided = rows.count > 1 && rows.first == .all
+            let showsEmptyHint = !menu.hasTags && rows.first == .all
+            let divided = (rows.count > 1 || showsEmptyHint) && rows.first == .all
             let dividerHeight = divided ? SettingsChoiceLayout.dividerHeight + 16 : 0
-            let height = CGFloat(max(1, rows.count)) * 36 + dividerHeight + 2 * SettingsChoiceLayout.dividerInset
+            let height = CGFloat(max(1, rows.count) + (showsEmptyHint ? 1 : 0)) * 36
+                + dividerHeight + 2 * SettingsChoiceLayout.dividerInset
             let headerHeight = SettingsChoiceLayout.searchHeaderTotalHeight
             let listHeight = min(height, max(36, geometry.size.height - rect.minY - headerHeight - SettingsChoiceLayout.edgeMargin))
             let size = CGSize(width: max(188, rect.width), height: listHeight + headerHeight)
@@ -214,7 +220,7 @@ struct LauncherTagMenuOverlay: View {
                                   alignment: .topTrailing, showsCollapsedSurface: false) {
                 EmptyView()
             } menu: {
-                menuContent(rows: rows, divided: divided, listHeight: listHeight)
+                menuContent(rows: rows, divided: divided, showsEmptyHint: showsEmptyHint, listHeight: listHeight)
                     .frame(width: size.width, height: size.height, alignment: .top)
             }
             .position(x: rect.maxX - size.width / 2, y: rect.minY + size.height / 2)
@@ -222,7 +228,7 @@ struct LauncherTagMenuOverlay: View {
         }
     }
 
-    private func menuContent(rows: [LauncherTagRow], divided: Bool, listHeight: CGFloat) -> some View {
+    private func menuContent(rows: [LauncherTagRow], divided: Bool, showsEmptyHint: Bool, listHeight: CGFloat) -> some View {
         VStack(spacing: 0) {
             SettingsChoiceSearchHeader(query: $menu.query, placeholder: L10n.text("搜索…"),
                                        accessibilityLabel: L10n.text("筛选标签", table: .snippets)) {
@@ -240,6 +246,11 @@ struct LauncherTagMenuOverlay: View {
                             self.row(row).id(row)
                             if divided && row == .all {
                                 SettingsChoiceMenuDivider().padding(.vertical, 8)
+                                if showsEmptyHint {
+                                    Text(L10n.text("暂无标签", table: .snippets))
+                                        .foregroundStyle(ThemeColor.kTextSubtle)
+                                        .frame(height: 36)
+                                }
                             }
                         }
                     }

@@ -181,7 +181,7 @@ extension LauncherModel {
         return tags.sorted { $0.localizedCompare($1) == .orderedAscending }
     }
 
-    var showsSnippetTagFilter: Bool { filter == .snippets && !snippetTags.isEmpty }
+    var showsSnippetTagFilter: Bool { filter == .snippets }
 
     var snippetTagFilterTitle: String {
         switch selectedSnippetTags.count {
