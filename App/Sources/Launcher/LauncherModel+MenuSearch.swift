@@ -22,6 +22,7 @@ struct MenuSearchLauncherDomain: LauncherDomainHandler {
             return LauncherAction(
                 title: "前往系统权限",
                 icon: "gearshape",
+                actionIcon: .asky,
                 shortcut: shortcut,
                 kind: .result(action)
             )
@@ -31,7 +32,7 @@ struct MenuSearchLauncherDomain: LauncherDomainHandler {
             return LauncherAction(
                 title: "执行菜单项",
                 icon: "line.2.horizontal",
-                actionIcon: appPath.flatMap { $0.isEmpty ? nil : .applicationBundle(path: $0, fallback: "line.2.horizontal") },
+                actionIcon: appPath.map { .applicationBundle(path: $0) } ?? .command(.menuItems),
                 shortcut: shortcut,
                 kind: .result(action)
             )

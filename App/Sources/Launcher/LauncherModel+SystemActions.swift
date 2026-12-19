@@ -67,7 +67,8 @@ struct SystemActionsLauncherDomain: LauncherDomainHandler {
         } else {
             label = "执行"
         }
-        return LauncherAction(title: label, icon: "sparkles", shortcut: model.actionPreferences.shortcut(.execute).label, kind: .result(action))
+        return LauncherAction(title: label, icon: "sparkles", actionIcon: .command(.systemAction(sysAction)),
+                              shortcut: model.actionPreferences.shortcut(.execute).label, kind: .result(action))
     }
 }
 

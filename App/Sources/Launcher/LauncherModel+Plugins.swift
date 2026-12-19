@@ -46,7 +46,8 @@ struct PluginsLauncherDomain: LauncherDomainHandler {
 
     func primaryAction(for result: SearchResult, action: ResultAction, in model: LauncherModel) -> LauncherAction? {
         guard ["plugin-command", "plugin-run"].contains(result.target.kind) else { return nil }
-        return LauncherAction(title: result.title, icon: "tool", shortcut: model.actionPreferences.shortcut(.execute).label, kind: .result(action))
+        return LauncherAction(title: result.title, icon: "tool", actionIcon: .command(model.pluginResultIcon(result) ?? .plugin),
+                              shortcut: model.actionPreferences.shortcut(.execute).label, kind: .result(action))
     }
 }
 

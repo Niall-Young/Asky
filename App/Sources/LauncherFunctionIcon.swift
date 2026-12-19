@@ -193,3 +193,11 @@ struct LauncherFunctionIcon: View {
         .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
     }
 }
+
+/// Action icons compare command artwork by identity so a re-render never swaps logos.
+extension LauncherFunctionIcon.Kind: Equatable {
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.assetName == rhs.assetName && lhs.symbol == rhs.symbol
+            && lhs.background == rhs.background && lhs.logo === rhs.logo
+    }
+}

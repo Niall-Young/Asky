@@ -496,13 +496,13 @@ struct PluginExtensionSettingsView: View {
         if plugin.isLocal {
             let folder = URL(filePath: plugin.repository)
             items.append(.action(label("在访达中显示"),
-                                 actionIcon: .application(bundleID: "com.apple.finder", fallback: "folder"),
+                                 actionIcon: .application(bundleID: "com.apple.finder"),
                                  disabled: !FileManager.default.fileExists(atPath: folder.path)) {
                 ToolService.revealInFinder(folder)
             })
         } else if let url = URL(string: plugin.repository) {
             items.append(.action(label("在 GitHub 查看项目"),
-                                 actionIcon: .asset("GitHubMark", fallback: "globe")) { _ = ToolService.openLauncherURL(url) })
+                                 actionIcon: .asset("GitHubMark")) { _ = ToolService.openLauncherURL(url) })
         }
         items.append(.divider)
         items.append(.action(label("卸载"), icon: "trash", destructive: true) {

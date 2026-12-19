@@ -2003,8 +2003,8 @@ enum ClipboardRegression {
         for format in ClipboardImageFormat.allCases {
             let action = ClipboardHistoryAction.pasteImage(format)
             precondition(action.localizedTitle == L10n.format("粘贴为 %@", table: .clipboard, format.rawValue))
-            precondition(action.actionIcon(destinationIcon: destination) == .appImage(destination, fallback: "paste"))
-            precondition(action.actionIcon(destinationIcon: nil) == .mingCute("paste"))
+            precondition(action.actionIcon(destinationIcon: destination) == .appImage(destination))
+            precondition(action.actionIcon(destinationIcon: nil) == .glyph("paste"))
         }
         precondition(ClipboardHistoryAction.copyColor(.rgba).localizedTitle == L10n.format("复制为 %@", "RGBA"))
         precondition(ClipboardHistoryAction.pastePlainText.localizedTitle == label("粘贴为纯文本", table: "Clipboard"))

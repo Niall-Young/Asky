@@ -1109,8 +1109,8 @@ enum LauncherWindowRegression {
         }
         let text = try render(LauncherActionLabel(title: "打开链接", shortcut: "↵"))
         let logo = try render(LauncherActionLabel(title: "打开链接", shortcut: "↵",
-                                                 style: .leading(.appImage(solid, fallback: "link"))))
-        let glyph = try render(LauncherActionLabel(title: "打开链接", shortcut: "↵", style: .leading(.mingCute("link"))))
+                                                 style: .leading(.appImage(solid))))
+        let glyph = try render(LauncherActionLabel(title: "打开链接", shortcut: "↵", style: .leading(.glyph("link"))))
         try require(text.pixelsHigh == 32 * scale && glyph.pixelsWide - text.pixelsWide == 21 * scale,
                     "Text-only footer buttons must omit the icon slot and keep the 12 pt leading inset")
         try require(logo.pixelsWide == glyph.pixelsWide && logo.pixelsHigh == 32 * scale,
@@ -1142,17 +1142,14 @@ enum LauncherWindowRegression {
         try require(url == model.commandLink(for: model.results[0])?.url &&
                     action.shortcut == app.preferences.shortcut(.copyCommandLink).label,
                     "Direct action must preserve the selected command URL and shortcut")
-        try require(action.actionIcon == .mingCute("copy") && SnippetOperation.copy.action.actionIcon == action.actionIcon,
+        try require(action.actionIcon == .glyph("copy") && SnippetOperation.copy.action.actionIcon == action.actionIcon,
                     "Copy Deep Link and Copy Expanded Text must share the copy icon")
-        try require(SnippetOperation.edit.action.actionIcon == .mingCute("edit-3") &&
+        try require(SnippetOperation.edit.action.actionIcon == .glyph("edit-3") &&
                     MingCute.assets["edit-3"] == "MingCute-edit_3", "Edit Snippet must use the MingCute edit-3 glyph")
         let create = SnippetOperation.create.action
-        try require(create.actionIcon == .mingCute("plus") && MingCute.assets["plus"] == "MingCute-add",
-                    "New Snippet must keep the plain plus in the footer")
-        try require(LauncherActionsMenu.icon(for: create) == .mingCute("add-circle-dash") &&
-                    MingCute.assets["add-circle-dash"] == "MingCute-add_circle_dash" &&
-                    MingCute.image("add-circle-dash", size: 18).isTemplate,
-                    "New Snippet must use the dashed add circle in the Launcher menu")
+        try require(create.actionIcon == .command(.snippetCreate) &&
+                    LauncherActionsMenu.icon(for: create) == .command(.snippetCreate),
+                    "New Snippet must show the snippet command artwork in the footer and the menu")
         try require(!model.toggleActionsMenu() && !model.isActionsMenuPresented, "No single-item More menu")
         model.selection = 1
         try require(model.toggleActionsMenu() && model.isActionsMenuPresented, "Two actions must keep More")
@@ -1163,29 +1160,29 @@ enum LauncherWindowRegression {
                                           title: "Notes", actions: [.open, .revealInFinder], score: 1))
         model.selection = 3
         try require(model.finderLauncherAction != nil && model.toggleActionsMenu(), "Keep Reveal in Finder in the footer")
-        try require(model.primaryLauncherAction?.actionIcon.resolvedAppImage() != nil,
+        try require(model.primaryLauncherAction?.actionIcon.resolvedImage().size.width ?? 0 > 0,
                     "App primary action must resolve the selected application's logo")
-        try require(model.finderLauncherAction?.actionIcon.resolvedAppImage() != nil,
+        try require(model.finderLauncherAction?.actionIcon.resolvedImage().size.width ?? 0 > 0,
                     "Reveal in Finder action must resolve Finder's application logo")
         let initial = model.secondaryActions
-        try require(initial.first { $0.title == "拷贝" }?.actionIcon == .mingCute("copy"),
+        try require(initial.first { $0.title == "拷贝" }?.actionIcon == .glyph("copy"),
                     "Copying the app itself must keep the double-page icon")
         for title in ["复制路径", "复制文件名", "复制 Bundle ID"] {
-            try require(initial.first { $0.title == title }?.actionIcon == .mingCute("doc.on.clipboard"),
+            try require(initial.first { $0.title == title }?.actionIcon == .glyph("doc.on.clipboard"),
                         "Expected the clipboard icon for \(title)")
         }
-        try require(initial.first { $0.title == "展示文件信息" }?.actionIcon == .mingCute("info.circle") &&
-                    initial.first { $0.title == "显示包内容" }?.actionIcon == .mingCute("package"),
+        try require(initial.first { $0.title == "展示文件信息" }?.actionIcon == .glyph("info.circle") &&
+                    initial.first { $0.title == "显示包内容" }?.actionIcon == .glyph("package"),
                     "Inspection actions must keep their information and package icons")
-        try require(initial.first { $0.title == "设置应用别名" }?.actionIcon == .mingCute("gearshape") &&
-                    initial.first { $0.title == "设置全局快捷键" }?.actionIcon == .mingCute("gearshape"),
+        try require(initial.first { $0.title == "设置应用别名" }?.actionIcon == .glyph("gearshape") &&
+                    initial.first { $0.title == "设置全局快捷键" }?.actionIcon == .glyph("gearshape"),
                     "Unconfigured actions must share the settings icon")
         let path = model.results[model.selection].target.identifier
         app.preferences.aliases = [LauncherAlias(alias: "notes", kind: "app", target: path)]
         app.preferences.setApplicationHotKey(SnippetOperation.edit.shortcut, forPath: path)
         let actions = model.secondaryActions
-        try require(actions.first { $0.title == "编辑应用别名" }?.actionIcon == .mingCute("edit-3") &&
-                    actions.first { $0.title == "编辑全局快捷键" }?.actionIcon == .mingCute("edit-3"),
+        try require(actions.first { $0.title == "编辑应用别名" }?.actionIcon == .glyph("edit-3") &&
+                    actions.first { $0.title == "编辑全局快捷键" }?.actionIcon == .glyph("edit-3"),
                     "Configured actions must share the edit-3 icon")
         let scheme: ColorScheme = NSApp.appearance?.name == .darkAqua ? .dark : .light
         for scale in [1, 2] {

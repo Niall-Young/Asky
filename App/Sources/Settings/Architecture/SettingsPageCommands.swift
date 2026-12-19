@@ -114,7 +114,7 @@ struct SettingsPagesLauncherDomain: LauncherDomainHandler {
 
     func primaryAction(for result: SearchResult, action: ResultAction, in model: LauncherModel) -> LauncherAction? {
         guard result.target.kind == SettingsPageCommands.resultKind else { return nil }
-        return LauncherAction(title: "打开", icon: "arrow.up.right",
+        return LauncherAction(title: "打开", icon: "arrow.up.right", actionIcon: .asky,
                               shortcut: model.actionPreferences.shortcut(.execute).label, kind: .result(action))
     }
 

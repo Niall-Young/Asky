@@ -12,6 +12,8 @@ Use `LauncherActionLabel` with its default text and shortcut for form buttons (i
 
 Use `MoreActionRowLabel` for expanded Launcher, Clipboard and Content Preview menu rows. Keep the icon on the left and shortcuts right-aligned. Settings menu rows keep their own compact layout with leading icons.
 
-When an action targets a specific application (such as pasting into a captured app, opening an app or file/URL in its handler app, or revealing in Finder), show that application's logo. Otherwise choose a monochrome MingCute glyph by action. Reuse the same icon for related actions, even within one menu. Use `doc.on.clipboard` for copying a path, filename or bundle ID, `copy` for other copy actions, `gearshape` for configuration, `edit-3` for editing and `delete-3` for clearing a shortcut in Settings.
+Every action carries the logo of the thing it acts on, and `LauncherActionIcon` resolves it without a fallback path. An action that targets an application (pasting into a captured app, opening an app or file/URL in its handler app, revealing in Finder) uses `.application`/`.applicationBundle`/`.defaultAppForFile`/`.defaultAppForURL`; an action that belongs to an Asky command uses `.command` with the same `LauncherFunctionIcon.Kind` as its result row; an action Asky performs on its own behalf uses `.asky`. Never attach a MingCute stand-in to an application or command case, and never add a "if the icon is missing" branch — AppKit always answers with a real icon.
+
+Use `.glyph` only for operations that act on nothing but the selection. Reuse the same glyph for related actions, even within one menu. Use `doc.on.clipboard` for copying a path, filename or bundle ID, `copy` for other copy actions, `gearshape` for configuration, `edit-3` for editing and `delete-3` for clearing a shortcut in Settings.
 
 Use `add-circle-dash` only for plus icons inside the Launcher's glass More menu. Keep the plain `plus` on footer and Settings buttons.

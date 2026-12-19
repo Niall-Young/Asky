@@ -841,7 +841,7 @@ struct PreviewActionBar: View {
                 title: state.isExpanded ? "还原窗口" : "全屏",
                 shortcut: shortcut,
                 tableName: state.isExpanded ? "Localizable" : "WindowManagement",
-                style: .leading(.mingCute(state.isExpanded ? "fullscreen.exit" : "arrow.up.left.and.arrow.down.right"))
+                style: .leading(.glyph(state.isExpanded ? "fullscreen.exit" : "arrow.up.left.and.arrow.down.right"))
             )
         }
         .buttonStyle(LauncherActionButtonStyle())
@@ -915,20 +915,20 @@ struct PreviewActionBar: View {
     private func actionIcon(for action: LocalShortcutAction) -> LauncherActionIcon {
         switch action {
         case .previewSave:
-            return .mingCute("arrow.down.to.line")
+            return .glyph("arrow.down.to.line")
         case .previewOpen:
             if let url = state.file?.url {
-                return .defaultAppForFile(path: url.path, fallback: "arrow.up.right")
+                return .defaultAppForFile(path: url.path)
             }
-            return .mingCute("arrow.up.right")
+            return .glyph("arrow.up.right")
         case .previewCopy:
-            return .mingCute(state.copiedFeedback ? "checkmark" : "copy")
+            return .glyph(state.copiedFeedback ? "checkmark" : "copy")
         case .previewSource:
-            return .mingCute(state.showingHTMLSource ? "globe" : "chevron.left.forwardslash.chevron.right")
+            return .glyph(state.showingHTMLSource ? "globe" : "chevron.left.forwardslash.chevron.right")
         case .previewZoomReset:
-            return .mingCute("arrow.clockwise")
+            return .glyph("arrow.clockwise")
         default:
-            return .mingCute("arrow.up.right")
+            return .glyph("arrow.up.right")
         }
     }
 }

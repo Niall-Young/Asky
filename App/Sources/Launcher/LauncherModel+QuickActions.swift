@@ -29,6 +29,7 @@ struct QuickActionsLauncherDomain: LauncherDomainHandler {
         guard result.target.kind == "quick-action",
               let item = model.app.preferences.quickActions.active(result.target.identifier) else { return nil }
         return LauncherAction(title: item.replacesSelection ? "替换" : "预览", icon: "sparkles",
+                              actionIcon: .command(.quickAction(QuickAction.Preset(rawValue: result.target.identifier))),
                               shortcut: model.actionPreferences.shortcut(.execute).label, kind: .result(action), table: item.replacesSelection ? .quickActions : .localizable)
     }
 

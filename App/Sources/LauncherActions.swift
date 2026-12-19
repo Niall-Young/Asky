@@ -3,45 +3,49 @@ import SwiftUI
 import Contracts
 import Theme
 import ToolService
+import UniformTypeIdentifiers
 
+/// Every action names the logo of the thing it acts on, so rendering has exactly one path
+/// per case. There is no fallback: an action that targets an application resolves that
+/// application's artwork, and an action that belongs to Asky uses Asky's own artwork.
 enum LauncherActionIcon: Equatable {
-    case mingCute(String)
-    case asset(String, fallback: String)
-    case appImage(NSImage, fallback: String)
-    case application(bundleID: String, fallback: String)
-    case applicationBundle(path: String, fallback: String)
-    case defaultAppForFile(path: String, fallback: String)
-    case defaultAppForURL(URL, fallback: String)
+    /// The action's own glyph, for operations that act on nothing but the selection.
+    case glyph(String)
+    /// Bundled Asky command artwork, shared with the result row for the same command.
+    case command(LauncherFunctionIcon.Kind)
+    /// Asky's own logo, for operations Asky performs on its own behalf.
+    case asky
+    /// A bundled named asset.
+    case asset(String)
+    /// An already resolved image.
+    case appImage(NSImage)
+    /// The logo of the application that performs the action.
+    case application(bundleID: String)
+    case applicationBundle(path: String)
+    case defaultAppForFile(path: String)
+    case defaultAppForURL(URL)
 
-    var fallbackSymbol: String {
-        switch self {
-        case .mingCute(let symbol),
-             .asset(_, let symbol),
-             .appImage(_, let symbol),
-             .application(_, let symbol),
-             .applicationBundle(_, let symbol),
-             .defaultAppForFile(_, let symbol),
-             .defaultAppForURL(_, let symbol):
-            return symbol
-        }
-    }
-
+    /// The artwork for the image-backed cases. Total by construction: AppKit always
+    /// answers with a real icon, even when the specific application is unavailable.
     @MainActor
-    func resolvedAppImage() -> NSImage? {
+    func resolvedImage() -> NSImage {
         switch self {
-        case .mingCute:
-            return nil
-        case .asset(let name, _):
-            return NSImage(named: name)
-        case .appImage(let image, _):
+        case .glyph, .command, .asky:
+            preconditionFailure("\(self) is not image-backed")
+        case .asset(let name):
+            guard let image = NSImage(named: name) else {
+                preconditionFailure("Missing action asset: \(name)")
+            }
+            return image
+        case .appImage(let image):
             return LauncherActionAppIconCache.rasterized(image)
-        case .application(let bundleID, _):
+        case .application(let bundleID):
             return LauncherActionAppIconCache.icon(forBundleIdentifier: bundleID)
-        case .applicationBundle(let path, _):
+        case .applicationBundle(let path):
             return LauncherActionAppIconCache.icon(forApplicationPath: path)
-        case .defaultAppForFile(let path, _):
+        case .defaultAppForFile(let path):
             return LauncherActionAppIconCache.defaultAppIcon(forFilePath: path)
-        case .defaultAppForURL(let url, _):
+        case .defaultAppForURL(let url):
             return LauncherActionAppIconCache.defaultAppIcon(for: url)
         }
     }
@@ -71,44 +75,45 @@ enum LauncherActionAppIconCache {
         return bitmap
     }
 
-    static func icon(forApplicationPath path: String) -> NSImage? {
-        guard !path.isEmpty else { return nil }
+    /// AppKit answers with a real icon even for a path that no longer exists, so this never fails.
+    static func icon(forApplicationPath path: String) -> NSImage {
         let key = "path:\(path)" as NSString
         if let cached = cache.object(forKey: key) { return cached }
-        guard FileManager.default.fileExists(atPath: path) else { return nil }
         let bitmap = ToolService.rasterizedIcon(NSWorkspace.shared.icon(forFile: path), pixelSize: 64)
         cache.setObject(bitmap, forKey: key)
         return bitmap
     }
 
-    static func icon(forBundleIdentifier bundleID: String) -> NSImage? {
+    static func icon(forBundleIdentifier bundleID: String) -> NSImage {
         let key = "bundle:\(bundleID)" as NSString
         if let cached = cache.object(forKey: key) { return cached }
         let resolvedPath = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)?.path
             ?? (bundleID == "com.apple.finder" ? "/System/Library/CoreServices/Finder.app" : nil)
-        guard let path = resolvedPath, let bitmap = icon(forApplicationPath: path) else { return nil }
+        let bitmap = resolvedPath.map { ToolService.rasterizedIcon(NSWorkspace.shared.icon(forFile: $0), pixelSize: 64) }
+            ?? ToolService.rasterizedIcon(NSWorkspace.shared.icon(for: .applicationBundle), pixelSize: 64)
         cache.setObject(bitmap, forKey: key)
         return bitmap
     }
 
-    static func defaultAppIcon(forFilePath filePath: String) -> NSImage? {
-        guard !filePath.isEmpty else { return nil }
+    /// The handler application's logo, or the file's own artwork when nothing handles it.
+    static func defaultAppIcon(forFilePath filePath: String) -> NSImage {
         let cacheKey = "default:file:\(filePath)" as NSString
         if let cached = cache.object(forKey: cacheKey) { return cached }
-        guard FileManager.default.fileExists(atPath: filePath) else { return nil }
         let url = URL(fileURLWithPath: filePath)
-        guard let appURL = NSWorkspace.shared.urlForApplication(toOpen: url),
-              let bitmap = icon(forApplicationPath: appURL.path) else { return nil }
+        let bitmap = NSWorkspace.shared.urlForApplication(toOpen: url)
+            .map { ToolService.rasterizedIcon(NSWorkspace.shared.icon(forFile: $0.path), pixelSize: 64) }
+            ?? ToolService.rasterizedIcon(NSWorkspace.shared.icon(forFile: filePath), pixelSize: 64)
         cache.setObject(bitmap, forKey: cacheKey)
         return bitmap
     }
 
-    static func defaultAppIcon(for url: URL) -> NSImage? {
+    static func defaultAppIcon(for url: URL) -> NSImage {
         let scheme = (url.scheme ?? "").lowercased()
         let cacheKey = (!scheme.isEmpty ? "url:\(scheme)" : "url:\(url.absoluteString)") as NSString
         if let cached = cache.object(forKey: cacheKey) { return cached }
-        guard let appURL = NSWorkspace.shared.urlForApplication(toOpen: url),
-              let bitmap = icon(forApplicationPath: appURL.path) else { return nil }
+        let bitmap = NSWorkspace.shared.urlForApplication(toOpen: url)
+            .map { ToolService.rasterizedIcon(NSWorkspace.shared.icon(forFile: $0.path), pixelSize: 64) }
+            ?? ToolService.rasterizedIcon(NSWorkspace.shared.icon(for: .applicationBundle), pixelSize: 64)
         cache.setObject(bitmap, forKey: cacheKey)
         return bitmap
     }
@@ -119,40 +124,35 @@ struct LauncherActionIconView: View {
     var size: CGFloat = 16
     var appLogoSize: CGFloat?
 
-    @State private var resolved: (icon: LauncherActionIcon, image: NSImage?)?
-
-    private var image: NSImage? {
-        switch icon {
-        case .appImage, .asset: return icon.resolvedAppImage()
-        default: return resolved?.icon == icon ? resolved?.image : nil
-        }
-    }
-
     var body: some View {
-        content.onChange(of: icon, initial: true) { _, value in
-            switch value {
-            case .application, .applicationBundle, .defaultAppForFile, .defaultAppForURL:
-                resolved = (value, value.resolvedAppImage())
-            default:
-                resolved = nil
-            }
-        }
+        content.accessibilityHidden(true)
     }
 
     @ViewBuilder private var content: some View {
-        if let nsImage = image {
-            let logoSize = appLogoSize ?? size
-            Image(nsImage: nsImage)
-                .resizable()
-                .interpolation(.high)
-                .scaledToFit()
-                .frame(width: logoSize, height: logoSize)
+        switch icon {
+        case .glyph(let symbol):
+            Image(mingCute: symbol, size: size)
+        case .command(let kind):
+            // Command artwork is authored at tile size, so scale the tile rather than the slot.
+            LauncherFunctionIcon(kind: kind)
+                .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+                .scaleEffect((appLogoSize ?? size) / LauncherIconTile.size)
                 .frame(width: size, height: size)
-                .accessibilityHidden(true)
-        } else {
-            Image(mingCute: icon.fallbackSymbol, size: size)
-                .accessibilityHidden(true)
+        case .asky:
+            logo(Image("AskyLogo"))
+        case .asset, .appImage, .application, .applicationBundle, .defaultAppForFile, .defaultAppForURL:
+            logo(Image(nsImage: icon.resolvedImage()))
         }
+    }
+
+    private func logo(_ image: Image) -> some View {
+        let logoSize = appLogoSize ?? size
+        return image
+            .resizable()
+            .interpolation(.high)
+            .scaledToFit()
+            .frame(width: logoSize, height: logoSize)
+            .frame(width: size, height: size)
     }
 }
 
@@ -214,7 +214,7 @@ struct LauncherAction {
     ) {
         self.title = title
         self.icon = icon
-        self.actionIcon = actionIcon ?? .mingCute(icon)
+        self.actionIcon = actionIcon ?? .glyph(icon)
         self.shortcut = shortcut
         self.kind = kind
         self.localizationTable = table
@@ -240,33 +240,33 @@ struct LauncherAction {
             switch source {
             case .app:
                 ("打开应用", "arrow.up.right",
-                 targetIdentifier.flatMap { $0.isEmpty ? nil : .applicationBundle(path: $0, fallback: "arrow.up.right") })
+                 targetIdentifier.flatMap { $0.isEmpty ? nil : .applicationBundle(path: $0) })
             case .clipboard:
                 ("复制", "copy", nil)
             case .file:
                 ("打开", "arrow.up.right",
-                 targetIdentifier.flatMap { $0.isEmpty ? nil : .defaultAppForFile(path: $0, fallback: "arrow.up.right") })
+                 targetIdentifier.flatMap { $0.isEmpty ? nil : .defaultAppForFile(path: $0) })
             default:
                 ("打开", "arrow.up.right", nil)
             }
         case .revealInFinder:
-            ("在访达中显示", "folder", .application(bundleID: "com.apple.finder", fallback: "folder"))
+            ("在访达中显示", "folder", .application(bundleID: "com.apple.finder"))
         case .switchTo:
             ("切换标签页", "globe",
-             source == .chromeTab ? .application(bundleID: (browser ?? .chrome).bundleID, fallback: "globe") : nil)
+             source == .chromeTab ? .application(bundleID: (browser ?? .chrome).bundleID) : .command(.tabs))
         case .copy:
             ("复制结果", "copy", nil)
         case .openURL(let url):
-            ("打开链接", "link", browser.map { .application(bundleID: $0.bundleID, fallback: "link") }
-                ?? .defaultAppForURL(url, fallback: "link"))
+            ("打开链接", "link", browser.map { .application(bundleID: $0.bundleID) }
+                ?? .defaultAppForURL(url))
         case .runTerminal:
             ("运行命令", "terminal",
-             terminalBundleID.map { .application(bundleID: $0, fallback: "terminal") })
+             terminalBundleID.map { .application(bundleID: $0) })
         case .runShortcut:
             ("运行快捷指令", "square.stack.3d.up",
-             .application(bundleID: "com.apple.shortcuts", fallback: "square.stack.3d.up"))
+             .application(bundleID: "com.apple.shortcuts"))
         case .askAI:
-            ("询问 AI", "sparkles", nil)
+            ("询问 AI", "sparkles", .command(.ai))
         }
         self.init(
             title: presentation.0,
@@ -286,11 +286,7 @@ struct LauncherActionBar: View {
     var body: some View {
         HStack {
             if let primary = model.primaryLauncherAction {
-                if case .pluginUI = primary.kind, primary.icon == "tool" {
-                    actionButton(primary, style: .textOnly)
-                } else {
-                    actionButton(primary, style: .leading(primary.actionIcon))
-                }
+                actionButton(primary, style: .leading(primary.actionIcon))
             }
             if let finder = model.finderLauncherAction { actionButton(finder, style: .leading(finder.actionIcon)) }
             Spacer(minLength: 12)
@@ -517,7 +513,7 @@ struct LauncherActionsMenu: View {
     @Environment(\.colorScheme) private var colorScheme
 
     static func icon(for action: LauncherAction) -> LauncherActionIcon {
-        action.actionIcon == .mingCute("plus") ? .mingCute("add-circle-dash") : action.actionIcon
+        action.actionIcon == .glyph("plus") ? .glyph("add-circle-dash") : action.actionIcon
     }
 
     var body: some View {

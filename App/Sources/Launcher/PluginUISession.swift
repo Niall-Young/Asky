@@ -303,6 +303,7 @@ final class PluginUISession {
         default: action.confirm == nil ? "tool" : "trash"
         }
         return LauncherAction(title: action.title, icon: icon,
+                              actionIcon: .command(model?.pluginIcon(command) ?? .plugin),
                               shortcut: index == 0 ? "↵" : action.shortcut.map(PluginShortcut.label),
                               kind: .pluginUI(generation, index), searchKeywords: action.section.map { [$0] } ?? [])
     }

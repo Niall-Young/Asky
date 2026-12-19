@@ -217,6 +217,7 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
         return LauncherAction(
             title: "询问 AI",
             icon: "sparkles",
+            actionIcon: .command(.ai),
             shortcut: model.actionPreferences.shortcut(.execute).label,
             kind: .result(action),
             table: .launcher

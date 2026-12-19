@@ -52,7 +52,9 @@ enum SnippetOperation: String, CaseIterable {
         case .create: ("新建片段", "plus")
         case .delete: ("删除片段", "trash")
         }
-        return LauncherAction(title: title, icon: icon, shortcut: shortcut.label,
+        return LauncherAction(title: title, icon: icon,
+                              actionIcon: self == .create ? .command(.snippetCreate) : .glyph(icon),
+                              shortcut: shortcut.label,
                               kind: .snippet(self), table: self == .copy ? .launcher : .snippets)
     }
 }
@@ -79,9 +81,9 @@ struct SnippetsLauncherDomain: LauncherDomainHandler {
         let canPaste = model.snippetPasteTarget.canPaste
         let icon = canPaste ? "paste" : "copy"
         let actionIcon: LauncherActionIcon = if canPaste, let appIcon = model.snippetPasteTarget.destination?.icon {
-            .appImage(appIcon, fallback: "paste")
+            .appImage(appIcon)
         } else {
-            .mingCute(icon)
+            .glyph(icon)
         }
         return LauncherAction(title: canPaste ? "粘贴片段" : "复制片段",
                               icon: icon, actionIcon: actionIcon, shortcut: shortcut, kind: .result(action))

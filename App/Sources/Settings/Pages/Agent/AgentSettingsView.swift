@@ -250,7 +250,7 @@ struct AgentSettingsView: View {
                 chooseGeneratedFilesDirectory(initial: folderURL)
             },
             .action(NSLocalizedString("在访达中打开目录", comment: ""),
-                    actionIcon: .application(bundleID: "com.apple.finder", fallback: "folder")) {
+                    actionIcon: .application(bundleID: "com.apple.finder")) {
                 GeneratedFileService.openOutputDirectory(folderURL)
             }
         ]

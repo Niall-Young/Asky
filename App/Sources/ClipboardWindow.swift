@@ -90,13 +90,13 @@ enum ClipboardHistoryAction: Equatable {
 
     func actionIcon(destinationIcon: NSImage?) -> LauncherActionIcon {
         switch self {
-        case .preview: .mingCute("eye")
-        case .askAI: .mingCute("sparkles")
-        case .copy, .copyColor: .mingCute("copy")
+        case .preview: .glyph("eye")
+        case .askAI: .command(.ai)
+        case .copy, .copyColor: .glyph("copy")
         case .pasteKeepingOpen, .pastePlainText, .pasteImage:
-            destinationIcon.map { .appImage($0, fallback: "paste") } ?? .mingCute("paste")
-        case .delete: .mingCute("trash")
-        case .clearAll: .mingCute("eraser")
+            destinationIcon.map { .appImage($0) } ?? .glyph("paste")
+        case .delete: .glyph("trash")
+        case .clearAll: .glyph("eraser")
         }
     }
 }
@@ -1184,12 +1184,12 @@ private struct ClipboardActionBar: View {
                         shortcut: controller.shortcutPreferences.shortcut(.paste).label,
                         tableName: "Clipboard",
                         titleArgument: destination?.name,
-                        style: .leading(destination?.icon.map { .appImage($0, fallback: "paste") } ?? .mingCute("paste"))
+                        style: .leading(destination?.icon.map { .appImage($0) } ?? .glyph("paste"))
                     )
                 } else {
                     LauncherActionLabel(
                         title: "复制到剪贴板", shortcut: controller.shortcutPreferences.shortcut(.clipboardCopy).label,
-                        tableName: "Clipboard", style: .leading(.mingCute("copy"))
+                        tableName: "Clipboard", style: .leading(.glyph("copy"))
                     )
                 }
             }
@@ -1198,7 +1198,7 @@ private struct ClipboardActionBar: View {
                 Button { controller.revealSelectionInFinder(showUnavailableStatus: true) } label: {
                     LauncherActionLabel(
                         title: "在访达中显示", shortcut: controller.shortcutPreferences.shortcut(.reveal).label,
-                        tableName: "Clipboard", style: .leading(.application(bundleID: "com.apple.finder", fallback: "folder"))
+                        tableName: "Clipboard", style: .leading(.application(bundleID: "com.apple.finder"))
                     )
                 }
                 .buttonStyle(LauncherActionButtonStyle())

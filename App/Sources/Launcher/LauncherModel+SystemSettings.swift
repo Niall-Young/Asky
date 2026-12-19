@@ -20,6 +20,7 @@ struct SystemSettingsLauncherDomain: LauncherDomainHandler {
         return LauncherAction(
             title: "打开系统设置",
             icon: "arrow.up.right",
+            actionIcon: .application(bundleID: "com.apple.systempreferences"),
             shortcut: model.actionPreferences.shortcut(.execute).label,
             kind: .result(action)
         )

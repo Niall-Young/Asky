@@ -30,19 +30,25 @@ struct WindowManagementLauncherDomain: LauncherDomainHandler {
             return LauncherAction(
                 title: "切换窗口",
                 icon: "web",
-                actionIcon: appPath.flatMap { $0.isEmpty ? nil : .applicationBundle(path: $0, fallback: "web") },
+                actionIcon: appPath.map { .applicationBundle(path: $0) } ?? .command(.windows),
                 shortcut: shortcut,
                 kind: .result(action)
             )
         }
         if result.target.kind == "window-command" {
-            return LauncherAction(title: result.title, icon: "layout_4_line", shortcut: shortcut, kind: .result(action))
+            let command = WindowTilingCatalog.command(rawValue: result.target.identifier)
+            return LauncherAction(title: result.title, icon: "layout_4_line",
+                                  actionIcon: command.map { .command(.windowTiling($0)) } ?? .command(.windows),
+                                  shortcut: shortcut, kind: .result(action))
         }
         if result.target.kind == "window-room" {
-            return LauncherAction(title: L10n.text("恢复场景"), icon: "layout_4_line", shortcut: shortcut, kind: .result(action))
+            return LauncherAction(title: L10n.text("恢复场景"), icon: "layout_4_line",
+                                  actionIcon: .command(.windowRoom(model.windowRoomIconSymbol(for: result) ?? WindowRoom.defaultIconSymbol)),
+                                  shortcut: shortcut, kind: .result(action))
         }
         if result.target.kind == "window-room-capture" {
-            return LauncherAction(title: L10n.text("新建场景"), icon: "plus", shortcut: shortcut, kind: .result(action))
+            return LauncherAction(title: L10n.text("新建场景"), icon: "plus",
+                                  actionIcon: .command(.windowRoomCapture), shortcut: shortcut, kind: .result(action))
         }
         return nil
     }
@@ -56,6 +62,7 @@ struct WindowManagementLauncherDomain: LauncherDomainHandler {
                 actions.append(LauncherAction(
                     title: cmd.titleKey,
                     icon: cmd.sfSymbol,
+                    actionIcon: .command(.windowTiling(cmd)),
                     shortcut: model.app.preferences.windowHotKey(for: id)?.label,
                     kind: .tileWindow(id),
                     table: .windowManagement
@@ -64,8 +71,10 @@ struct WindowManagementLauncherDomain: LauncherDomainHandler {
         }
         if model.windowActionCanMoveDisplay {
             actions.append(LauncherAction(title: "切换到上一块屏幕", icon: "arrow.left.to.line",
+                actionIcon: .command(.windowTiling(WindowTilingCatalog.command(.previousDisplay))),
                 shortcut: model.actionPreferences.shortcut(.windowPreviousDisplay).label, kind: .moveWindowDisplay(-1)))
             actions.append(LauncherAction(title: "切换到下一块屏幕", icon: "arrow.right.to.line",
+                actionIcon: .command(.windowTiling(WindowTilingCatalog.command(.nextDisplay))),
                 shortcut: model.actionPreferences.shortcut(.windowNextDisplay).label, kind: .moveWindowDisplay(1)))
         }
         let isMinimized = model.windowSnapshot?.isMinimized(result.target.identifier) == true

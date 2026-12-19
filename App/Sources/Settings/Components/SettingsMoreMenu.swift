@@ -33,7 +33,7 @@ struct SettingsMoreMenuEntry: Identifiable {
     var actionIcon: LauncherActionIcon?
 
     var resolvedActionIcon: LauncherActionIcon? {
-        actionIcon ?? icon.map { .mingCute($0) }
+        actionIcon ?? icon.map { .glyph($0) }
     }
 
     var isSelectable: Bool {
@@ -195,7 +195,7 @@ private struct SettingsRowActionButton: View {
         if case .action(let title, let icon, let actionIcon, false, let destructive, let handler) = item {
             Button(action: handler) {
                 LauncherActionIconView(
-                    icon: actionIcon ?? icon.map { .mingCute($0) } ?? .mingCute("ellipsis.vertical"),
+                    icon: actionIcon ?? icon.map { .glyph($0) } ?? .glyph("ellipsis.vertical"),
                     size: SettingsMetrics.rowActionGlyphSize
                 )
                 .frame(width: SettingsMetrics.rowActionSize, height: SettingsMetrics.rowActionSize)

@@ -52,7 +52,7 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
         return LauncherAction(
             title: "打开应用",
             icon: "arrow.up.right",
-            actionIcon: path.isEmpty ? nil : .applicationBundle(path: path, fallback: "arrow.up.right"),
+            actionIcon: .applicationBundle(path: path),
             shortcut: model.actionPreferences.shortcut(.execute).label,
             kind: .result(action)
         )

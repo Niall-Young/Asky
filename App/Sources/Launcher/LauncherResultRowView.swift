@@ -313,7 +313,7 @@ struct ResultRow: View {
                 browserText(detail: URL(string: address)?.host ?? address)
                     .help(address)
                 if let browser {
-                    LauncherActionIconView(icon: .application(bundleID: browser.bundleID, fallback: "globe"), size: 16)
+                    LauncherActionIconView(icon: .application(bundleID: browser.bundleID), size: 16)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(browser.name)
                         .help(browser.name)

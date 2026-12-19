@@ -156,6 +156,7 @@ extension LauncherModel {
 
     private func createQuicklinkAction(primary: Bool) -> LauncherAction {
         LauncherAction(title: "添加快速链接", icon: primary ? "plus" : "add-circle-dash",
+                       actionIcon: .command(.quickLinks),
                        shortcut: primary ? actionPreferences.shortcut(.execute).label : nil,
                        kind: .createQuicklink, table: .commands)
     }
@@ -166,25 +167,36 @@ extension LauncherModel {
         if filter == .snippets && results.isEmpty { return SnippetOperation.create.action }
         guard let result = selectedActionResult, let action = result.primaryAction else { return nil }
         if QuitAskyCommand.isResult(result) {
-            return LauncherAction(title: "退出 Asky", icon: "power", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
+            return LauncherAction(title: "退出 Asky", icon: "power", actionIcon: .command(.quit),
+                                  shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
         }
         for handler in Self.domainHandlers {
             if let primary = handler.primaryAction(for: result, action: action, in: self) {
                 return primary
             }
         }
-        if ["search-command", "keyword-match"].contains(result.target.kind) {
-            let commandIcon = Self.searchCommandActionIcon(for: result.target.identifier)
-            return LauncherAction(title: result.title, icon: commandIcon, shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
+        if result.target.kind == "search-command" {
+            return LauncherAction(title: result.title, icon: "magnifyingglass",
+                                  actionIcon: .command(.searchCommand(result.target.identifier)),
+                                  shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
+        }
+        if result.target.kind == "keyword-match" {
+            let brand = URL(string: result.target.identifier).flatMap { CommandIcon.brandAsset(for: $0) }
+            return LauncherAction(title: result.title, icon: "magnifyingglass",
+                                  actionIcon: brand.map { .asset($0) } ?? .command(.link),
+                                  shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
         }
         if result.target.kind == Self.fileSearchKind {
-            return LauncherAction(title: "搜索文件", icon: "folder", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
+            return LauncherAction(title: "搜索文件", icon: "folder", actionIcon: .command(.files),
+                                  shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
         }
         if result.target.kind == "tab-search" {
-            return LauncherAction(title: "搜索开启的标签页", icon: "globe", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
+            return LauncherAction(title: "搜索开启的标签页", icon: "globe", actionIcon: .command(.tabs),
+                                  shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
         }
         if result.target.kind == Self.bookmarkSearchKind {
-            return LauncherAction(title: "搜索书签", icon: "bookmark", shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
+            return LauncherAction(title: "搜索书签", icon: "bookmark", actionIcon: .command(.bookmark),
+                                  shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
         }
         return LauncherAction(
             action: action,
@@ -194,27 +206,6 @@ extension LauncherModel {
             terminalBundleID: terminalApplication.rawValue,
             shortcut: actionPreferences.shortcut(.execute).label
         )
-    }
-
-    private static func searchCommandActionIcon(for identifier: String) -> String {
-        switch identifier {
-        case "newChat": "message"
-        case "clipboard": "doc.on.clipboard"
-        case "snippets", "snippet-manage": "note.text"
-        case "snippet-create": "plus"
-        case "windows": "layout_4_line"
-        case "menu-search": "line.2.horizontal"
-        case "system-actions": "bolt"
-        case "quicklinks": "link"
-        case "quicklink-create": "plus"
-        case "calculator-history", "math-history", "unit-history", "currency-history": "equal.square"
-        case "color-picker", "colorPicker", "colorHistory": "eyedropper"
-        case "files", "file-search": "folder"
-        case "bookmarks", "bookmark-search": "bookmark"
-        case "tabs", "tab-search": "globe"
-        case "shortcuts": "square.stack.3d.up"
-        default: "magnifyingglass"
-        }
     }
 
     var finderLauncherAction: LauncherAction? {
@@ -253,6 +244,7 @@ extension LauncherModel {
         let scopedAskAction = LauncherAction(
             title: "询问 AI",
             icon: "sparkles",
+            actionIcon: .command(.ai),
             shortcut: actionPreferences.shortcut(.askAI).label,
             kind: .askAIScoped,
             table: .launcher
@@ -277,6 +269,7 @@ extension LauncherModel {
             let scopedGrouped = LauncherAction(
                 title: "询问 AI",
                 icon: "sparkles",
+                actionIcon: .command(.ai),
                 shortcut: actionPreferences.shortcut(.askAI).label,
                 kind: .askAIScoped,
                 table: .launcher,
