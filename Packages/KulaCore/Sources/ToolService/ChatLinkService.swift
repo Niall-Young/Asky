@@ -163,6 +163,52 @@ public actor ChatLinkService {
         return snapshot.withLock { $0.favicons[origin] }
     }
 
+    /// How long a root icon probe may hold the page's declared icons back. A prompt
+    /// /favicon.ico still wins without any page request; a hanging one no longer costs a full timeout.
+    private static let faviconRootGrace = Duration.milliseconds(500)
+
+    private enum RootIconProbe: Sendable {
+        case icon(Data)
+        case failed
+        case pending
+    }
+
+    /// Resumes exactly once with the root probe result, or .pending when the grace window expires first.
+    private final class RootIconRace: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<RootIconProbe, Never>?
+        private var settled: RootIconProbe?
+        private var isResolved = false
+
+        func settle(_ probe: RootIconProbe) {
+            lock.lock()
+            guard !isResolved else { lock.unlock(); return }
+            isResolved = true
+            if let continuation {
+                self.continuation = nil
+                lock.unlock()
+                continuation.resume(returning: probe)
+            } else {
+                settled = probe
+                lock.unlock()
+            }
+        }
+
+        func wait() async -> RootIconProbe {
+            await withCheckedContinuation { continuation in
+                lock.lock()
+                if let settled {
+                    self.settled = nil
+                    lock.unlock()
+                    continuation.resume(returning: settled)
+                } else {
+                    self.continuation = continuation
+                    lock.unlock()
+                }
+            }
+        }
+    }
+
     /// Resolve only the origin favicon for a link without loading full page metadata.
     /// Reuses the shared origin cache, tries `/favicon.ico` first, then the page's declared
     /// `<link rel="icon">` and standard parent-domain fallbacks.
@@ -177,7 +223,22 @@ public actor ChatLinkService {
 
         let rootIconURL = origin.appendingPathComponent("favicon.ico")
         let task = Task<Data?, Never> {
-            if let rootIcon = await self.fetchFaviconData(from: rootIconURL) { return rootIcon }
+            // The root probe races a short grace window: a prompt icon still costs exactly one
+            // request, while a slow one no longer delays the page's declared icons.
+            let race = RootIconRace()
+            let rootTask = Task { await self.fetchFaviconData(from: rootIconURL) }
+            Task {
+                let data = await rootTask.value
+                race.settle(data.map(RootIconProbe.icon) ?? .failed)
+            }
+            Task {
+                try? await Task.sleep(for: Self.faviconRootGrace)
+                race.settle(.pending)
+            }
+            let probe = await race.wait()
+            if Task.isCancelled { return nil }
+            if case .icon(let rootIcon) = probe { return rootIcon }
+
             if let (html, base) = try? await self.fetchHeadHTML(from: url) {
                 let page = Self.parseHTML(html, base: base, fallbackURL: url)
                 if !page.isBlockedInterstitial {
@@ -192,6 +253,8 @@ public actor ChatLinkService {
                 if let data = await self.fetchFaviconData(from: origin.appendingPathComponent(path)) { return data }
             }
             if let data = await self.fetchParentFavicon(for: url, excluding: origin) { return data }
+            // A slow root probe keeps running: never report a miss while it may still answer.
+            if case .pending = probe, let late = await rootTask.value { return late }
             return nil
         }
         faviconTasks[origin] = task
@@ -207,6 +270,45 @@ public actor ChatLinkService {
         }
         if result != nil { notifyOrigin(origin) }
         return result
+    }
+
+    /// Warm origin icons for a result list so rows can draw them from cache on first paint.
+    /// Skips origins that are already cached, known-missing or in flight, and leaves the
+    /// shared origin cache cap unchanged.
+    public nonisolated func prefetchFavicons(for urls: [URL], limit: Int = 24, maxConcurrent: Int = 6) {
+        guard limit > 0, maxConcurrent > 0 else { return }
+        var seen = Set<URL>()
+        var collected: [URL] = []
+        for url in urls {
+            guard collected.count < limit else { break }
+            guard ChatImageService.supports(url), let origin = Self.origin(of: url),
+                  seen.insert(origin).inserted else { continue }
+            collected.append(url)
+        }
+        let targets = collected
+        guard !targets.isEmpty else { return }
+        let pending = snapshot.withLock { state in
+            targets.filter { url in
+                guard let origin = Self.origin(of: url) else { return false }
+                return state.favicons[origin] == nil && !state.missingFavicons.contains(origin)
+            }
+        }
+        guard !pending.isEmpty else { return }
+        Task { [self] in
+            await withTaskGroup(of: Void.self) { group in
+                var index = 0
+                while index < pending.count, index < maxConcurrent {
+                    let url = pending[index]
+                    group.addTask { _ = await self.favicon(for: url) }
+                    index += 1
+                }
+                while await group.next() != nil, index < pending.count {
+                    let url = pending[index]
+                    group.addTask { _ = await self.favicon(for: url) }
+                    index += 1
+                }
+            }
+        }
     }
 
     /// Seed known metadata (e.g. from web_search or web_read_page) without overwriting richer HTML values.

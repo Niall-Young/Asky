@@ -196,6 +196,42 @@ final class ChatLinkServiceTests: XCTestCase {
         XCTAssertEqual(LinkFixtureProtocol.count(for: rootURL), 1)
     }
 
+    func testFaviconOnlyLookupDoesNotWaitForHangingRootIcon() async throws {
+        LinkFixtureProtocol.reset()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [LinkFixtureProtocol.self]
+        let service = ChatLinkService(configuration: config, policy: PublicFetchFixture.allowing(shapeAllows: { _ in true }))
+
+        let url = URL(string: "https://hang-root.example.test/article")!
+        let started = ContinuousClock.now
+        let icon = await service.favicon(for: url)
+        let elapsed = started.duration(to: .now)
+        XCTAssertNotNil(icon)
+        // The root probe hangs until its own timeout; declared icons must not wait for it.
+        XCTAssertLessThan(elapsed, .seconds(2))
+        XCTAssertEqual(LinkFixtureProtocol.count(for: url), 1)
+    }
+
+    func testPrefetchWarmsOriginIconsOncePerOrigin() async throws {
+        LinkFixtureProtocol.reset()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [LinkFixtureProtocol.self]
+        let service = ChatLinkService(configuration: config, policy: PublicFetchFixture.allowing(shapeAllows: { _ in true }))
+
+        let first = URL(string: "https://fast.example.test/post-1")!
+        let second = URL(string: "https://fast.example.test/post-2")!
+        let declared = URL(string: "https://declared.example.test/article")!
+        service.prefetchFavicons(for: [first, second, declared])
+        for _ in 0..<400 where service.cachedFavicon(for: first) == nil || service.cachedFavicon(for: declared) == nil {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let warmed = service.cachedFavicon(for: first)
+        XCTAssertNotNil(warmed)
+        XCTAssertEqual(service.cachedFavicon(for: second), warmed)
+        XCTAssertNotNil(service.cachedFavicon(for: declared))
+        XCTAssertEqual(LinkFixtureProtocol.count(for: URL(string: "https://fast.example.test/favicon.ico")!), 1)
+    }
+
     func testFaviconOnlyLookupUsesParentDeclaredIconWhenSubdomainHasNone() async throws {
         LinkFixtureProtocol.reset()
         let config = URLSessionConfiguration.ephemeral
@@ -846,6 +882,18 @@ private final class LinkFixtureProtocol: URLProtocol, @unchecked Sendable {
                 """.utf8)
                 respond(url: url, status: 200, mime: "text/html; charset=utf-8", body: html)
             }
+            return
+        }
+
+        if host == "hang-root.example.test" {
+            // The root probe never answers, so only the declared-icon fallback can resolve an icon.
+            if path == "/favicon.ico" { return }
+            if path == "/assets/site.png" {
+                respond(url: url, status: 200, mime: "image/png", body: Self.png)
+                return
+            }
+            let html = Data("<html><head><link rel=\"icon\" href=\"/assets/site.png\"></head><body></body></html>".utf8)
+            respond(url: url, status: 200, mime: "text/html; charset=utf-8", body: html)
             return
         }
 

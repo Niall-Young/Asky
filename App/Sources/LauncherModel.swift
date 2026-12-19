@@ -66,6 +66,8 @@ final class LauncherModel {
     @ObservationIgnored var windowActionTasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored var isPresented = false
     @ObservationIgnored private var needsProviderRefresh = false
+    /// Last browser-row icon batch handed to the shared favicon cache.
+    @ObservationIgnored private var prefetchedSiteIconKey: String?
     var isConfirmingAction = false
     var nowPlayingProbeTask: Task<Void, Never>?
 
@@ -1179,6 +1181,25 @@ final class LauncherModel {
         if filter != .all && filter != .windows && filter != .menuItems && filter != .snippets { merged = Array(merged.prefix(filter.displayLimit)) }
         if results != merged { results = merged }
         selection = min(selection, max(0, results.count - 1))
+        prefetchSiteIcons()
+    }
+
+    /// Warm site icons for browser rows so they draw from the shared cache on first paint
+    /// instead of flashing the bookmark placeholder while each row fetches its own favicon.
+    private func prefetchSiteIcons() {
+        guard isBookmarkScope || isTabScope else { return }
+        var urls: [URL] = []
+        for result in results.prefix(24) {
+            guard [.bookmark, .chromeTab].contains(result.source),
+                  let url = URL(string: result.subtitle),
+                  CommandIcon.siteKeyword(for: url) == nil else { continue }
+            urls.append(url)
+        }
+        guard !urls.isEmpty else { return }
+        let key = urls.map(\.absoluteString).joined(separator: "\n")
+        guard key != prefetchedSiteIconKey else { return }
+        prefetchedSiteIconKey = key
+        ChatLinkService.shared.prefetchFavicons(for: urls)
     }
 
     var groupedResultSections: LauncherResultSections? {
