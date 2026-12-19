@@ -40,7 +40,7 @@ command += [str(path) for path in sorted(products.glob("*.o"))]
 artifacts = derived_data / "LauncherRegression" if "ASKY_DERIVED_DATA" in os.environ else root / "build"
 artifacts.mkdir(parents=True, exist_ok=True)
 binary = artifacts / "quit-asky-regression"
-command += ["-lsqlite3", "-o", str(binary)]
+command += ["-lsqlite3", "-lcurl", "-o", str(binary)]
 environment = os.environ.copy()
 environment.setdefault("DEVELOPER_DIR", "/Applications/Xcode.app/Contents/Developer")
 sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], env=environment, text=True).strip()

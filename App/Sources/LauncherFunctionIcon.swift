@@ -80,7 +80,7 @@ struct LauncherFunctionIcon: View {
         static let clipboard = Kind("clipboard", "doc.on.clipboard", ToolIconPalette.cyan)
         static let windowRoomCapture = Kind("window-room-capture", WindowRoom.defaultIconSymbol, ToolIconPalette.indigo)
         static let nowPlaying = Kind("now-playing", "music.note", ToolIconPalette.blue)
-        static let settingsPage = Kind(nil, "settings_3", ToolIconPalette.blue)
+        static let settingsPage = Kind(nil, "gearshape", ToolIconPalette.blue)
 
         static func pluginCommand(_ command: PluginCommand?, logo: NSImage?) -> Self {
             if let icon = command?.icon {
