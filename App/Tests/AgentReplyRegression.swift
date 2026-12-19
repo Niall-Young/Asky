@@ -1261,6 +1261,34 @@ enum AgentReplyRegression {
                      "Wrapped IME anchor \(settledRect) must stay inside \(scrollScreenRect)")
         editor.unmarkText()
 
+        // Expanded layout: a spelling that still fits one line must not resize the composer.
+        editor.selectAll(nil)
+        editor.insertText(String(repeating: "文", count: 80), replacementRange: editor.selectedRange())
+        try await waitLayout()
+        editor.selectAll(nil)
+        let commitText = "中文输入"
+        let commitWidth = (commitText as NSString).size(withAttributes: [.font: editor.font!]).width
+        let fillCount = Int((container.containerSize.width - commitWidth - 10) / glyphWidth)
+        editor.insertText(String(repeating: "文", count: fillCount), replacementRange: editor.selectedRange())
+        try await waitLayout()
+        let expandedFrame = scroll.convert(scroll.bounds, to: nil)
+        precondition(expandedFrame.width > singleLineFrame.width + 10, "Composer must be expanded for this check")
+        precondition(layout.usedRect(for: container).height <= singleLineHeight, "The fill must stay on one line")
+        compose("zhongwenshuru")
+        try await waitLayout()
+        let duringComposition = scroll.convert(scroll.bounds, to: nil)
+        precondition(duringComposition == expandedFrame,
+                     "A temporary spelling must not resize the expanded composer: \(expandedFrame) -> \(duringComposition)")
+        let expandedAnchor = editor.firstRect(forCharacterRange: editor.markedRange(), actualRange: nil)
+        assertRectInsideWindow(expandedAnchor, label: "expanded-composition")
+        precondition(window.convertToScreen(duringComposition).contains(expandedAnchor),
+                     "expanded-composition: IME anchor outside editor")
+        editor.insertText(commitText, replacementRange: editor.markedRange())
+        try await waitLayout()
+        precondition(!editor.hasMarkedText(), "Composition must be committed")
+        precondition(scroll.convert(scroll.bounds, to: nil) == expandedFrame,
+                     "Committing the shorter Chinese must leave the composer unchanged")
+
         print("Composer IME regression passed: inline=\(singleLineFrame), wrapped=\(scroll.frame.height)")
     }
 

@@ -191,6 +191,8 @@ private final class ComposerTextView: NSTextView {
     var handleMentionKey: (NSEvent) -> Bool = { _ in false }
     var isSingleLine = true
     var isCompact = false
+    /// True while a temporary IME spelling overflows the last line without needing more height.
+    var holdsCompositionOverflow = false
     var shortcuts = SettingsPreferences()
     var submit: () -> Void = {}
     var focusChanged: (Bool) -> Void = { _ in }
@@ -372,6 +374,34 @@ private final class ComposerTextView: NSTextView {
         return keepInline
     }
 
+    /// Height the committed text needs while an IME spelling is still in flight.
+    func committedContentHeight() -> CGFloat {
+        guard hasMarkedText(), let storage = textStorage, let container = textContainer else {
+            return naturalContentHeight()
+        }
+        let marked = markedRange()
+        guard marked.location != NSNotFound, marked.length > 0 else { return naturalContentHeight() }
+        let committed = NSTextStorage(attributedString: storage)
+        committed.deleteCharacters(in: marked)
+        let layout = NSLayoutManager()
+        layout.delegate = lineLayoutDelegate
+        let measuring = NSTextContainer(size: container.containerSize)
+        measuring.lineFragmentPadding = container.lineFragmentPadding
+        committed.addLayoutManager(layout)
+        layout.addTextContainer(measuring)
+        layout.ensureLayout(for: measuring)
+        return ceil(layout.usedRect(for: measuring).height + textContainerInset.height * 2)
+    }
+
+    // The expanded composer wraps, so a spelling at the end of a full line would grow it and
+    // shrink it back on commit. A spelling that still fits one line only overflows temporarily.
+    func compositionFitsOneLine() -> Bool {
+        guard hasMarkedText(), let storage = textStorage, let container = textContainer else { return false }
+        let range = markedRange()
+        guard range.location != NSNotFound, range.length > 0 else { return false }
+        return ceil(storage.attributedSubstring(from: range).size().width) <= container.containerSize.width
+    }
+
     func pinScrollToTop() {
         guard let scroll = enclosingScrollView else { return }
         if scroll.contentView.bounds.origin != .zero {
@@ -383,8 +413,12 @@ private final class ComposerTextView: NSTextView {
     override func scrollToVisible(_ rect: NSRect) -> Bool {
         if isSingleLine && hasMarkedText() { return false }
         if isCompact || isSingleLine || naturalContentHeight() <= Self.maxEditorHeight {
-            pinScrollToTop()
-            return false
+            // A held composition keeps its overflow inside the unchanged composer, so the
+            // spelling has to scroll into view instead of pinning back to the top.
+            if !holdsCompositionOverflow {
+                pinScrollToTop()
+                return false
+            }
         }
         return super.scrollToVisible(rect)
     }
@@ -1313,6 +1347,7 @@ struct ComposerTextEditor: NSViewRepresentable {
 
         func updateHeight() {
             guard let editor, let scroll = editor.enclosingScrollView else { return }
+            editor.holdsCompositionOverflow = false
             syncLayoutMetrics(for: editor, in: scroll)
             if parent.isCompact {
                 lastNeedsScroll = false
@@ -1330,6 +1365,23 @@ struct ComposerTextEditor: NSViewRepresentable {
                 return
             }
             let natural = editor.naturalContentHeight()
+            // Same rule as the single-line field: while the spelling itself still fits one line,
+            // keep the committed height and scroll the overflow inside the composer.
+            let holdsComposition = editor.hasMarkedText() && editor.compositionFitsOneLine()
+            editor.holdsCompositionOverflow = holdsComposition
+            if holdsComposition {
+                if editor.frame.height < natural {
+                    editor.setFrameSize(NSSize(width: editor.frame.width, height: natural))
+                }
+                editor.scrollRangeToVisible(editor.markedRange())
+                scroll.reflectScrolledClipView(scroll.contentView)
+                let committed = editor.committedContentHeight()
+                let heldHeight = min(ComposerTextView.maxEditorHeight, max(ComposerTextView.minEditorHeight, committed))
+                if abs(parent.height - heldHeight) > 1 {
+                    DispatchQueue.main.async { [weak self] in self?.parent.height = heldHeight }
+                }
+                return
+            }
             let needsScroll = natural > ComposerTextView.maxEditorHeight
             let scrollableChanged = lastNeedsScroll != needsScroll
             lastNeedsScroll = needsScroll
