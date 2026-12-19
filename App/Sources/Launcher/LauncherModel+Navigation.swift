@@ -34,6 +34,7 @@ extension LauncherModel {
 
     func setFilter(_ value: LauncherFilter, query: String? = nil) {
         typeMenu.close()
+        snippetTagMenu.close()
         fileType = .all
         let text = query ?? inputText
         isClipboardScope = false
@@ -53,7 +54,10 @@ extension LauncherModel {
             menuSearchOpenedDirectly = false
         }
         if value != filter { filterOpenedDirectly = false }
-        if value != .snippets { snippetRows = [] }
+        if value != .snippets {
+            snippetRows = []
+            selectedSnippetTags.removeAll()
+        }
         filter = value
         filterText = text
         if value == .all { inputState.replaceRawQuery(text, keywords: app.keywords, bookmarksEnabled: canSearchBookmarks) }

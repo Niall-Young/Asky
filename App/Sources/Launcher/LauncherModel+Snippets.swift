@@ -5,7 +5,8 @@ import LocalStore
 import ToolService
 
 enum SnippetCommand: String, CaseIterable {
-    static let searchFields = ["extra.category"]
+    static let categoryField = "extra.category"
+    static let searchFields = [categoryField]
 
     case search = "snippets"
     case create = "snippet-create"
@@ -150,10 +151,64 @@ extension LauncherModel {
         isSearching = false
         remainingSearchProviders = 0
         guard app.preferences.snippetsEnabled else { setFilter(.all, query: ""); return }
+        let available = Set(snippetTags)
+        if !selectedSnippetTags.isSubset(of: available) {
+            selectedSnippetTags.formIntersection(available)
+        }
         let matches = SnippetSearch.search(inputText, in: app.snippets, searchFields: SnippetCommand.searchFields)
-        snippetRows = matches.map(\.snippet)
-        direct = matches.map(Self.snippetSearchResult)
+        let visible = selectedSnippetTags.isEmpty ? matches : matches.filter { match in
+            Self.category(of: match.snippet).map { selectedSnippetTags.contains($0) } ?? false
+        }
+        snippetRows = visible.map(\.snippet)
+        direct = visible.map(Self.snippetSearchResult)
         publish()
+    }
+
+    /// The category field doubles as the snippet tag.
+    static func category(of snippet: Snippet) -> String? {
+        let value = snippet.attributes?[SnippetCommand.categoryField]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return value.isEmpty ? nil : value
+    }
+
+    /// Distinct tags across the snippets the browser can list.
+    var snippetTags: [String] {
+        var seen = Set<String>()
+        var tags: [String] = []
+        for snippet in app.snippets where snippet.enabled {
+            guard let tag = Self.category(of: snippet), seen.insert(tag).inserted else { continue }
+            tags.append(tag)
+        }
+        return tags.sorted { $0.localizedCompare($1) == .orderedAscending }
+    }
+
+    var showsSnippetTagFilter: Bool { filter == .snippets && !snippetTags.isEmpty }
+
+    var snippetTagFilterTitle: String {
+        switch selectedSnippetTags.count {
+        case 0: return L10n.text("全部标签", table: .snippets)
+        case 1: return selectedSnippetTags.first ?? ""
+        default: return L10n.format("已选 %d 个标签", table: .snippets, comment: "Snippet tag filter button", selectedSnippetTags.count)
+        }
+    }
+
+    func toggleSnippetTagMenu() {
+        guard showsSnippetTagFilter else { return }
+        if snippetTagMenu.isPresented { snippetTagMenu.close(); return }
+        closeActionsMenu()
+        snippetTagMenu.open(snippetTags)
+    }
+
+    func toggleSnippetTag(_ tag: String) {
+        guard showsSnippetTagFilter else { return }
+        if selectedSnippetTags.contains(tag) { selectedSnippetTags.remove(tag) }
+        else { selectedSnippetTags.insert(tag) }
+        update()
+    }
+
+    func clearSnippetTags() {
+        guard !selectedSnippetTags.isEmpty else { return }
+        selectedSnippetTags.removeAll()
+        update()
     }
 
     var selectedSnippet: Snippet? {

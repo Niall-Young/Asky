@@ -101,6 +101,9 @@ final class LauncherModel {
         set { activeForm = newValue.map(LauncherForm.snippet) }
     }
     var snippetRows: [Snippet] = []
+    let snippetTagMenu = LauncherTagMenu()
+    /// Categories picked in the snippet tag filter; empty means every tag.
+    var selectedSnippetTags: Set<String> = []
     var snippetPasteTarget: ClipboardPasteTarget = .unavailable
     var isClipboardScope = false
     var clipboardScopeText = ""
@@ -555,6 +558,8 @@ final class LauncherModel {
         pendingApplicationLaunch = false
         activeForm = nil
         snippetRows = []
+        snippetTagMenu.close()
+        selectedSnippetTags.removeAll()
         snippetPasteTarget = .unavailable
         isClipboardScope = false
         clipboardScopeText = ""

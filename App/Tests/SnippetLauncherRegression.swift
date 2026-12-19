@@ -165,6 +165,42 @@ private enum SnippetLauncherRegression {
         app.preferences.snippetsEnabled = true
         precondition(commands("snippet").map { $0.target.identifier } == ids)
         precondition(app.preferences.snippetCreateHotKey?.code == 1)
+
+        // Tag filter: the category field drives a multi-select filter over the snippet list.
+        var work = Snippet(name: "标签工作", content: "work")
+        work.attributes = [SnippetCommand.categoryField: "工作"]
+        var life = Snippet(name: "标签生活", content: "life")
+        life.attributes = [SnippetCommand.categoryField: "生活"]
+        var blank = Snippet(name: "标签空白分类", content: "blank")
+        blank.attributes = [SnippetCommand.categoryField: "  "]
+        let untagged = Snippet(name: "标签未分类", content: "untagged")
+        for snippet in [work, life, blank, untagged] { app.upsertSnippet(snippet) }
+        model.setFilter(.snippets, query: "")
+        precondition(model.showsSnippetTagFilter && Set(model.snippetTags) == ["工作", "生活"])
+        precondition(model.snippetRows.count == 4)
+        precondition(model.snippetTagFilterTitle == L10n.text("全部标签", table: .snippets))
+        model.toggleSnippetTag("工作")
+        precondition(model.snippetRows.map(\.id) == [work.id])
+        model.toggleSnippetTag("生活")
+        precondition(Set(model.snippetRows.map(\.id)) == [work.id, life.id])
+        precondition(model.snippetTagFilterTitle
+            == L10n.format("已选 %d 个标签", table: .snippets, comment: "Snippet tag filter button", 2))
+        model.toggleSnippetTag("工作")
+        precondition(model.snippetRows.map(\.id) == [life.id])
+        model.clearSnippetTags()
+        precondition(model.snippetRows.count == 4)
+        model.toggleSnippetTagMenu()
+        precondition(model.snippetTagMenu.isPresented && model.snippetTagMenu.matches.count == 3)
+        model.snippetTagMenu.query = "生活"
+        precondition(model.snippetTagMenu.matches.map(\.tag) == ["生活"])
+        model.snippetTagMenu.query = ""
+        app.deleteSnippet(id: work.id)
+        model.update()
+        precondition(model.snippetTags == ["生活"] && model.snippetRows.count == 3)
+        model.toggleSnippetTag("生活")
+        precondition(model.snippetRows.map(\.id) == [life.id])
+        model.setFilter(.all, query: "")
+        precondition(!model.snippetTagMenu.isPresented && model.selectedSnippetTags.isEmpty)
     }
 
     static func check() async throws {

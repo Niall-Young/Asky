@@ -50,3 +50,7 @@
 "插入链接" = "Insert Link";
 "清除格式" = "Clear Formatting";
 "输入链接地址" = "Enter link address";
+"全部标签" = "All Tags";
+"已选 %d 个标签" = "%d tags selected";
+"筛选标签" = "Filter tags";
+"没有匹配的标签" = "No matching tags";

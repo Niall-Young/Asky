@@ -43,7 +43,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 
 #### 内置工具
 
-- **[文本片段](docs/snippets.md)**：双栏富文本编辑、分类搜索与动态占位符，支持全局关键词展开
+- **[文本片段](docs/snippets.md)**：双栏富文本编辑、分类搜索、标签多选筛选与动态占位符，支持全局关键词展开
 - **窗口管理**：分屏、快捷键预设与多窗口场景
 - **系统动作**：控制音量、外观与媒体播放，可单独配置快捷键与确认选项
 - **屏幕取色**：按所选格式复制色值，保留最近 200 种颜色
@@ -117,7 +117,7 @@ brew install --cask niall-young/asky/asky
 | 快速预览 | 选中文件或剪贴板项按 `⌃Space`；`⌃⌘F` 全屏，`⌘K` 打开「更多」（含 `⌘S` 另存为、`⌘O` 打开、`⇧⌘C` 复制全部文本） |
 | 搜索窗口 | `⌃⇧W` 或 `sw` 后按空格；`⇧←` / `⇧→` 跨屏移动 |
 | 搜索应用菜单 | `menu` 后按空格，按菜单路径分组浏览 |
-| 文本片段 | `sn` 后按空格搜索，`snc` 新建，`snm` 管理；列表中 `⌘N` 新建、`⌘E` 编辑、`⌘↵` 保存、`⌘K` 更多操作 |
+| 文本片段 | `sn` 后按空格搜索，`snc` 新建，`snm` 管理；列表中 `⌘N` 新建、`⌘E` 编辑、`⌘↵` 保存、`⌘K` 更多操作、`⌘P` 按标签筛选 |
 | 窗口管理 | `wm` 后按空格（或全局快捷键）浏览分屏与多窗口场景 |
 | 系统动作 | `sa` 后按空格（或全局快捷键）浏览开关与正在播放；支持内联音量，如 `设置音量 50` |
 | 系统设置 | `ss` 后按空格浏览，或直接搜索系统设置项 |
@@ -219,7 +219,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search, clipboard
 
 #### Built-in tools
 
-- **[Snippets](docs/snippets.md)**: two-column rich-text editor, category search, and dynamic placeholders, with global keyword expansion
+- **[Snippets](docs/snippets.md)**: two-column rich-text editor, category search, multi-select tag filtering, and dynamic placeholders, with global keyword expansion
 - **Window Management**: tiling, shortcut presets, and multi-window scenes
 - **System Actions**: control volume, appearance, and media playback, each with its own shortcut and confirmation options
 - **Pick Screen Color**: copy colors in your preferred format and keep the last 200 distinct colors
@@ -293,7 +293,7 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Quick Preview | Press `⌃Space` on a supported file or clipboard item; `⌃⌘F` toggles fullscreen, `⌘K` opens More (`⌘S` save copy, `⌘O` open, `⇧⌘C` copy all text) |
 | Search Windows | Press `⌃⇧W` or type `sw` then Space; `⇧←` / `⇧→` move across displays |
 | Search App Menus | Type `menu` then Space to browse commands grouped by menu path |
-| Snippets | `sn` then Space to search, `snc` to create, `snm` to manage; in the list `⌘N` create, `⌘E` edit, `⌘↵` save, `⌘K` more actions |
+| Snippets | `sn` then Space to search, `snc` to create, `snm` to manage; in the list `⌘N` create, `⌘E` edit, `⌘↵` save, `⌘K` more actions, `⌘P` filter by tag |
 | Window Management | Type `wm` then Space (or use its global shortcut) for tiling and Window Rooms |
 | System Actions | Type `sa` then Space (or use its global shortcut) for enabled actions and Now Playing; inline volume works, e.g. `Set Volume 50` |
 | System Settings | Type `ss` then Space to browse, or search for a macOS settings pane directly |

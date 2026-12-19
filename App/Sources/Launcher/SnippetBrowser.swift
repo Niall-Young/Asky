@@ -9,7 +9,8 @@ struct SnippetBrowser: View {
     var body: some View {
         HStack(spacing: 0) {
             if model.snippetRows.isEmpty {
-                SearchEmptyState(title: L10n.text(model.inputText.isEmpty ? "暂无文本片段" : "没有匹配的文本片段", table: .launcher))
+                SearchEmptyState(title: L10n.text(model.inputText.isEmpty && model.selectedSnippetTags.isEmpty
+                                                   ? "暂无文本片段" : "没有匹配的文本片段", table: .launcher))
             } else {
                 list.frame(width: 272)
                 Rectangle().fill(ThemeColor.kBorder).frame(width: 1)

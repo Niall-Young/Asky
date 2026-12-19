@@ -177,6 +177,7 @@ final class LauncherController {
             if self.model.activeForm != nil { self.model.closeForm() }
             else if self.presentation.isClipboard { self.clipboard.escape() }
             else if self.model.typeMenu.isPresented { self.model.typeMenu.close() }
+            else if self.model.snippetTagMenu.isPresented { self.model.snippetTagMenu.close() }
             else if self.model.isActionsMenuPresented { self.model.closeActionsMenu() }
             else if self.model.hasScope { self.model.leaveCommand() }
             else { self.hide() }
@@ -205,7 +206,8 @@ final class LauncherController {
         }
         panel.typeMenuPresented = { [weak self] in
             guard let self else { return false }
-            return self.presentation.isClipboard ? self.clipboard.typeMenu.isPresented : self.model.typeMenu.isPresented
+            if self.presentation.isClipboard { return self.clipboard.typeMenu.isPresented }
+            return self.model.typeMenu.isPresented || self.model.snippetTagMenu.isPresented
         }
         panel.onActionKey = { [weak self] event in
             guard let self else { return false }
@@ -215,7 +217,9 @@ final class LauncherController {
             if self.presentation.isClipboard {
                 return self.clipboard.handleActionKey(event)
             }
-            if self.model.typeMenu.isPresented { return self.model.handleActionKey(event) }
+            if self.model.typeMenu.isPresented || self.model.snippetTagMenu.isPresented {
+                return self.model.handleActionKey(event)
+            }
             return self.handlePreviewKey(event) || self.model.handleActionKey(event)
         }
         panel.onClipboardMouseDown = { [weak self] event in
@@ -469,6 +473,7 @@ final class LauncherController {
         ContentPreviewWindow.quick.dismiss(from: panel)
         model.closeActionsMenu()
         model.typeMenu.close()
+        model.snippetTagMenu.close()
         if model.activeForm != nil {
             model.closeForm()
         }
@@ -569,7 +574,8 @@ final class LauncherController {
     }
 
     private func previewAction(for event: NSEvent) -> LauncherAction? {
-        guard !model.typeMenu.isPresented, model.actionPreferences.shortcut(.launcherPreview).matches(event),
+        guard !model.typeMenu.isPresented, !model.snippetTagMenu.isPresented,
+              model.actionPreferences.shortcut(.launcherPreview).matches(event),
               (panel.firstResponder as? NSTextView)?.hasMarkedText() != true else { return nil }
         return model.previewLauncherAction
     }

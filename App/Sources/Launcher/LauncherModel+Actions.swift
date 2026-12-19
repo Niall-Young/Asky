@@ -24,7 +24,14 @@ extension LauncherModel {
             if !event.isARepeat { toggleTypeMenu() }
             return true
         }
+        if showsSnippetTagFilter && matches(.typeFilter) {
+            if !event.isARepeat { toggleSnippetTagMenu() }
+            return true
+        }
         if typeMenu.isPresented { return typeMenu.handleKey(event, apply: selectFileType) }
+        if snippetTagMenu.isPresented {
+            return snippetTagMenu.handleKey(event, toggle: toggleSnippetTag, clear: clearSnippetTags)
+        }
         if matches(.launcherEscape) {
             guard isActionsMenuPresented else { return false }
             closeActionsMenu(); return true

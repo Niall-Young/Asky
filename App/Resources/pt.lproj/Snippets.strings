@@ -50,3 +50,7 @@
 "插入链接" = "Inserir link";
 "清除格式" = "Limpar formatação";
 "输入链接地址" = "Digite o endereço do link";
+"全部标签" = "Todas as etiquetas";
+"已选 %d 个标签" = "%d etiquetas selecionadas";
+"筛选标签" = "Filtrar etiquetas";
+"没有匹配的标签" = "Nenhuma etiqueta correspondente";
