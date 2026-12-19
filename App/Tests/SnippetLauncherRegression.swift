@@ -208,6 +208,17 @@ private enum SnippetLauncherRegression {
         precondition(model.snippetRows.map(\.id) == [life.id])
         model.setFilter(.all, query: "")
         precondition(!model.snippetTagMenu.isPresented && model.selectedSnippetTags.isEmpty)
+
+        // The category field is a combo box: existing tags are offered, typed text creates a new one.
+        model.editSnippet(nil)
+        guard let form = model.snippetForm else { preconditionFailure("Missing snippet form") }
+        let combo = SnippetFormView(model: model, form: form).nodes.flatMap(\.inputs)
+            .first { $0.id == SnippetCommand.categoryField }
+        precondition(combo?.type == "combo" && combo?.options == ["生活"])
+        precondition(form.binding(combo!).wrappedValue == "")
+        form.binding(combo!).wrappedValue = "新标签"
+        precondition(form.draft.attributes?[SnippetCommand.categoryField] == "新标签")
+        model.closeForm()
     }
 
     static func check() async throws {
@@ -447,6 +458,8 @@ private enum SnippetLauncherRegression {
         if var tagged = app.snippets.first(where: { $0.name == "项目进度" }) {
             tagged.attributes = [SnippetCommand.categoryField: "工作"]
             app.upsertSnippet(tagged)
+            model.refreshSnippets(select: tagged.id)
+            try await capture("tag-detail")
         }
         model.refreshSnippets(select: meeting.id)
         press(kVK_ANSI_P)

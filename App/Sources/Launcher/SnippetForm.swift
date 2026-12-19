@@ -29,7 +29,9 @@ final class SnippetForm {
             case "name": return self.draft.name
             case "keyword": return self.draft.keyword
             case "enabled": return String(self.draft.enabled)
-            default: return self.draft.attributes?[id] ?? field.defaultValue
+            default:
+                // A combo box must never fall back to its first option when the record has no value yet.
+                return self.draft.attributes?[id] ?? (field.type == "combo" ? "" : field.defaultValue)
             }
         }, set: { value in
             self.error = nil
@@ -186,10 +188,22 @@ struct SnippetFormView: View {
             Field("properties", "group", "", children: [
                 Field("name", "text", L10n.text("名称"), prompt: L10n.text("例如：邮件签名", table: .snippets)),
                 Field("keyword", "text", L10n.text("关键词"), prompt: L10n.text("可选，例如 ;sig 或 //date", table: .snippets)),
-                Field("extra.category", "text", L10n.text("分类", table: .snippets)),
+                Field("extra.category", "combo", L10n.text("分类", table: .snippets),
+                      prompt: L10n.text("输入或选择标签", table: .snippets), options: tagOptions),
                 Field("enabled", "toggle", L10n.text("启用此片段", table: .snippets))
             ])
         ])]
+    }
+
+    /// Existing tags offered by the category combo box; typed text still creates a new one.
+    private var tagOptions: [String] {
+        var seen = Set<String>()
+        var tags: [String] = []
+        for snippet in model.app.snippets {
+            guard let tag = LauncherModel.category(of: snippet), seen.insert(tag).inserted else { continue }
+            tags.append(tag)
+        }
+        return tags.sorted { $0.localizedCompare($1) == .orderedAscending }
     }
 
     private var insertionTokens: [PluginFields.Token] {

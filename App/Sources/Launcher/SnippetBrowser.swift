@@ -16,7 +16,8 @@ struct SnippetBrowser: View {
                 Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
                     .padding(.top, 12).padding(.bottom, LauncherLayout.actionBarHeight + 12)
                 if let snippet = model.selectedSnippet {
-                    PluginDetail(text: snippet.content, metadata: metadata(snippet)).id(snippet.id)
+                    PluginDetail(text: snippet.content, metadata: metadata(snippet),
+                                 chipSources: [SnippetCommand.categoryField]).id(snippet.id)
                 }
             }
         }
@@ -24,9 +25,7 @@ struct SnippetBrowser: View {
     }
 
     private var list: some View {
-        PluginList(model: model, rows: model.snippetRows, columns: 1, subtitle: { item in
-            item.attributes?["extra.category"]
-        }, iconBox: { _ in "list-check-3" }) { snippet in
+        PluginList(model: model, rows: model.snippetRows, columns: 1, iconBox: { _ in "list-check-3" }) { snippet in
             ForEach(model.snippetOperations, id: \.self) { operation in
                 let action = operation.action
                 Button(role: action.isNegative ? .destructive : nil) {
@@ -59,7 +58,7 @@ struct SnippetBrowser: View {
         return defaults.compactMap { entry in
             guard let source = entry.source, let text = value(source, snippet), !text.isEmpty else { return nil }
             let label = !["name","keyword","shortcut"].contains(source) ? L10n.text(entry.label, table: .snippets) : L10n.text(entry.label)
-            return .init(label: label, value: text, keycap: entry.keycap ?? false)
+            return .init(label: label, value: text, source: source, keycap: entry.keycap ?? false)
         }
     }
 }

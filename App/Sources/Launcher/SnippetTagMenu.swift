@@ -101,37 +101,19 @@ struct LauncherTagAnchorKey: PreferenceKey {
     }
 }
 
-/// Tag outline drawn inline so the filter needs no extra bundled asset.
-struct LauncherTagGlyph: View {
-    var body: some View {
-        LauncherTagShape()
-            .stroke(ThemeColor.kIcon, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
-            .frame(width: 16, height: 16)
-            .accessibilityHidden(true)
-    }
-}
+/// Tag pill used wherever a snippet tag is shown as a value.
+struct LauncherTagChip: View {
+    let text: String
 
-private struct LauncherTagShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let width = rect.width
-        let height = rect.height
-        let shoulder = rect.minX + width * 0.42
-        let right = rect.maxX - width * 0.08
-        let top = rect.minY + height * 0.14
-        let bottom = rect.maxY - height * 0.14
-        let radius = (bottom - top) * 0.28
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX + width * 0.08, y: rect.midY))
-        path.addLine(to: CGPoint(x: shoulder, y: top))
-        path.addLine(to: CGPoint(x: right - radius, y: top))
-        path.addQuadCurve(to: CGPoint(x: right, y: top + radius), control: CGPoint(x: right, y: top))
-        path.addLine(to: CGPoint(x: right, y: bottom - radius))
-        path.addQuadCurve(to: CGPoint(x: right - radius, y: bottom), control: CGPoint(x: right, y: bottom))
-        path.addLine(to: CGPoint(x: shoulder, y: bottom))
-        path.closeSubpath()
-        let hole = height * 0.09
-        path.addEllipse(in: CGRect(x: shoulder + width * 0.10, y: rect.midY - hole, width: hole * 2, height: hole * 2))
-        return path
+    var body: some View {
+        Text(verbatim: text)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(ThemeColor.kTextLink)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(ThemeColor.kTextLink.opacity(0.14), in: Capsule())
     }
 }
 
@@ -164,7 +146,7 @@ struct LauncherTagButton: View {
         Button(action: toggle) {
             HStack(spacing: 10) {
                 HStack(spacing: 8) {
-                    LauncherTagGlyph()
+                    Image(mingCute: "tag", size: 16).accessibilityHidden(true)
                     Text(title)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -204,11 +186,9 @@ struct LauncherTagMenuOverlay: View {
         GeometryReader { geometry in
             let rect = geometry[anchor]
             let rows = menu.matches
-            let showsEmptyHint = !menu.hasTags && rows.first == .all
-            let divided = (rows.count > 1 || showsEmptyHint) && rows.first == .all
+            let divided = rows.count > 1 && rows.first == .all
             let dividerHeight = divided ? SettingsChoiceLayout.dividerHeight + 16 : 0
-            let height = CGFloat(max(1, rows.count) + (showsEmptyHint ? 1 : 0)) * 36
-                + dividerHeight + 2 * SettingsChoiceLayout.dividerInset
+            let height = CGFloat(max(1, rows.count)) * 36 + dividerHeight + 2 * SettingsChoiceLayout.dividerInset
             let headerHeight = SettingsChoiceLayout.searchHeaderTotalHeight
             let listHeight = min(height, max(36, geometry.size.height - rect.minY - headerHeight - SettingsChoiceLayout.edgeMargin))
             let size = CGSize(width: max(188, rect.width), height: listHeight + headerHeight)
@@ -220,7 +200,7 @@ struct LauncherTagMenuOverlay: View {
                                   alignment: .topTrailing, showsCollapsedSurface: false) {
                 EmptyView()
             } menu: {
-                menuContent(rows: rows, divided: divided, showsEmptyHint: showsEmptyHint, listHeight: listHeight)
+                menuContent(rows: rows, divided: divided, listHeight: listHeight)
                     .frame(width: size.width, height: size.height, alignment: .top)
             }
             .position(x: rect.maxX - size.width / 2, y: rect.minY + size.height / 2)
@@ -228,7 +208,7 @@ struct LauncherTagMenuOverlay: View {
         }
     }
 
-    private func menuContent(rows: [LauncherTagRow], divided: Bool, showsEmptyHint: Bool, listHeight: CGFloat) -> some View {
+    private func menuContent(rows: [LauncherTagRow], divided: Bool, listHeight: CGFloat) -> some View {
         VStack(spacing: 0) {
             SettingsChoiceSearchHeader(query: $menu.query, placeholder: L10n.text("搜索…"),
                                        accessibilityLabel: L10n.text("筛选标签", table: .snippets)) {
@@ -246,11 +226,6 @@ struct LauncherTagMenuOverlay: View {
                             self.row(row).id(row)
                             if divided && row == .all {
                                 SettingsChoiceMenuDivider().padding(.vertical, 8)
-                                if showsEmptyHint {
-                                    Text(L10n.text("暂无标签", table: .snippets))
-                                        .foregroundStyle(ThemeColor.kTextSubtle)
-                                        .frame(height: 36)
-                                }
                             }
                         }
                     }
@@ -271,7 +246,9 @@ struct LauncherTagMenuOverlay: View {
         return Button { menu.activate(row, toggle: toggle, clear: clear) } label: {
             HStack(spacing: 8) {
                 LauncherTagCheckBox(isOn: isOn)
-                LauncherTagGlyph()
+                if row.tag == nil {
+                    Image(mingCute: "tag", size: 16).accessibilityHidden(true)
+                }
                 Text(row.title)
                     .lineLimit(1)
                     .truncationMode(.middle)

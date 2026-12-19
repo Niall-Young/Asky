@@ -166,6 +166,10 @@ struct PluginFields: View {
                     SettingsChoice(selection: value, options: options, searchable: true).focused($focus, equals: field.id)
                 }
             }
+        case "combo":
+            PluginComboField(title: field.label, prompt: field.prompt ?? "", text: value,
+                             options: field.options ?? [], focus: $focus, index: field.id,
+                             showsLabel: !singleColumn)
         case "choices", "tags":
             if !singleColumn { Text(field.label).font(.system(size: 13, weight: .medium)) }
             ForEach(field.options ?? [], id: \.self) { option in
@@ -241,6 +245,46 @@ struct PluginFields: View {
             if !multiple { value.wrappedValue = option; submit() }
         })
         .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// Free text that can also pick an existing option from a menu: typing creates, choosing reuses.
+private struct PluginComboField: View {
+    let title: String
+    let prompt: String
+    @Binding var text: String
+    let options: [String]
+    let focus: FocusState<String?>.Binding
+    let index: String
+    let showsLabel: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if showsLabel { Text(title).frame(minHeight: 18) }
+            HStack(spacing: 4) {
+                TextField(title, text: $text, prompt: Text(prompt).foregroundStyle(ThemeColor.kTextSubtlest))
+                    .labelsHidden()
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 14))
+                    .focused(focus, equals: index)
+                    .accessibilityLabel(title)
+                if !options.isEmpty {
+                    SettingsChoice(selection: $text, options: options.map { ($0, $0) }, searchable: true,
+                                   triggerLabel: AnyView(
+                                       Image(mingCute: "chevron.down", size: 14)
+                                           .foregroundStyle(ThemeColor.kIconSubtle)
+                                           .frame(width: 24, height: 24)
+                                           .contentShape(Rectangle())
+                                   ),
+                                   onOpenChanged: { open in if !open { focus.wrappedValue = index } })
+                        .accessibilityLabel(title)
+                }
+            }
+            .settingsInputSurface(scheme: scheme, focused: focus.wrappedValue == index)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { focus.wrappedValue = index }
     }
 }
 

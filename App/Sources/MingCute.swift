@@ -12,6 +12,7 @@ enum MingCute {
         "checklist": "MingCute-list_check",
         "list-check-3": "MingCute-list_check_3",
         "pin": "MingCute-pin",
+        "tag": "MingCute-tag",
         "pin.fill": "MingCute-filled-pin",
         "chevron.left": "MingCute-left",
         "chevron.right": "MingCute-right",
