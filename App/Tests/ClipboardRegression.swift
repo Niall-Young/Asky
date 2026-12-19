@@ -1232,7 +1232,10 @@ enum ClipboardRegression {
             onTextChanged: { text in
                 draft = text
             }, pasteAttachment: { pasteboard in
-                if pasteboard.data(forType: .png) != nil { attachmentPastes += 1; return true }
+                if pasteboard.availableType(from: [.png, .tiff]) != nil {
+                    attachmentPastes += 1
+                    return true
+                }
                 return false
             }, pasteLongText: { _ in false },
             submit: { preconditionFailure("paste must never submit the message") }))
@@ -1299,12 +1302,39 @@ enum ClipboardRegression {
         let imageResult = await target.paste(expectedChangeCount: ClipboardAccess.changeCount)
         precondition(imageResult == .posted && attachmentPastes == 1 && draft == "LeftPASTERight",
                      "local paste must invoke the composer's existing image attachment handler")
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 36,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let png = bitmap.representation(using: .png, properties: [:])!
+        let file = root.appending(path: "paste.png")
+        try png.write(to: file)
+        let image = ClipboardItem(kind: .image, filePath: file.path, byteSize: png.count, contentHash: "paste-image")
+        try ClipboardStore(app.store).insert(image)
+        for format in ClipboardImageFormat.allCases {
+            controller.show()
+            try await waitForSearch(controller)
+            controller.select(image)
+            controller.toggleActionsMenu()
+            controller.actionSearchQuery = format.rawValue
+            precondition(controller.actionKinds == [.pasteImage(format)])
+            let previousCount = attachmentPastes
+            controller.performSelectedAction(0)
+            try await Task.sleep(for: .milliseconds(500))
+            let type: NSPasteboard.PasteboardType = format == .png ? .png : .tiff
+            precondition(!controller.isVisible && attachmentPastes == previousCount + 1,
+                         "Paste as must deliver the image to the captured editor exactly once")
+            // The pasteboard can advertise synthesized TIFF for PNG. Check the item's declared types.
+            let declared = NSPasteboard.general.pasteboardItems?.first?.types
+            precondition(declared?.filter { $0 == .png || $0 == .tiff } == [type])
+            precondition(NSPasteboard.general.data(forType: type).flatMap { NSBitmapImageRep(data: $0)?.pixelsWide } == 64)
+        }
+        let delivered = attachmentPastes
         editor.isEditable = false
         precondition(!ClipboardPasteTarget.capture().canPaste, "read-only text is not an input")
         editor.isEditable = true
         window.orderOut(nil)
         let closedResult = await target.paste(expectedChangeCount: ClipboardAccess.changeCount)
-        precondition(closedResult == .unavailable && attachmentPastes == 1,
+        precondition(closedResult == .unavailable && attachmentPastes == delivered,
                      "a hidden target must not be reopened by a stale paste")
         print("PASS: local composer cursor insertion, binding, selection replacement, keep-open, attachment dispatch, clipboard race, read-only and hidden target")
     }
@@ -1967,10 +1997,15 @@ enum ClipboardRegression {
         precondition(controller.actionKinds == colorActions,
                      "colors add a copy action per color format: \(controller.actionKinds)")
         reset(3)
-        precondition(controller.actionKinds == [.preview, .copy, .copyImage(.png), .copyImage(.tiff),
-                                                .askAI, .delete, .clearAll],
-                     "images add copy actions for PNG and TIFF only: \(controller.actionKinds)")
-        precondition(ClipboardHistoryAction.copyImage(.png).localizedTitle == L10n.format("复制为 %@", "PNG"))
+        precondition(controller.actionKinds == [.preview, .copy, .askAI, .delete, .clearAll],
+                     "image paste formats require a paste target")
+        let destination = NSImage(size: NSSize(width: 16, height: 16))
+        for format in ClipboardImageFormat.allCases {
+            let action = ClipboardHistoryAction.pasteImage(format)
+            precondition(action.localizedTitle == L10n.format("粘贴为 %@", table: .clipboard, format.rawValue))
+            precondition(action.actionIcon(destinationIcon: destination) == .appImage(destination, fallback: "paste"))
+            precondition(action.actionIcon(destinationIcon: nil) == .mingCute("paste"))
+        }
         precondition(ClipboardHistoryAction.copyColor(.rgba).localizedTitle == L10n.format("复制为 %@", "RGBA"))
         precondition(ClipboardHistoryAction.pastePlainText.localizedTitle == label("粘贴为纯文本", table: "Clipboard"))
 
@@ -2036,12 +2071,6 @@ enum ClipboardRegression {
         precondition(NSPasteboard.general.string(forType: .string) == color.formatted(.rgba) &&
                      NSPasteboard.general.data(forType: .png) == nil,
                      "Copy Color as RGBA writes the formatted color text")
-        reset(3)
-        controller.performSelectedAction(controller.actionKinds.firstIndex(of: .copyImage(.tiff))!)
-        let tiff = NSPasteboard.general.data(forType: .tiff)
-        precondition(NSPasteboard.general.data(forType: .png) == nil &&
-                     tiff.flatMap { NSBitmapImageRep(data: $0)?.pixelsWide } == 64,
-                     "Copy as TIFF writes only TIFF image data")
         print("Clipboard type-specific actions passed: text, links, colors, images and copy results")
     }
 

@@ -458,11 +458,8 @@ enum LauncherWindowRegression {
         ]
         for (item, title) in previewable {
             clipboard.select(item)
-            let expected: [ClipboardHistoryAction] = item.kind == .image
-                ? [.preview, .copy, .copyImage(.png), .copyImage(.tiff), .delete, .clearAll]
-                : [.preview, .copy, .delete, .clearAll]
-            try require(clipboard.actionKinds == expected,
-                        "supported clipboard entries show Quick Preview first and image copy formats")
+            try require(clipboard.actionKinds == [.preview, .copy, .askAI, .delete, .clearAll],
+                        "without a paste target, previewable entries offer copy and omit paste formats")
             let preview = try await open(title, from: clipboardPanel)
             if item.filePaths == [csv.path] { try await checkText(csvText, in: preview, highlighted: false) }
             else if item.filePaths == [video.path] { try await checkVideo(in: preview) }
@@ -477,7 +474,7 @@ enum LauncherWindowRegression {
         try require(ContentPreviewWindow.quick.window?.isVisible == false, "a batch of files has no single-file preview")
         for item in entries.dropFirst(5) {
             clipboard.select(item)
-            try require(clipboard.actionKinds == [.copy, .delete, .clearAll],
+            try require(clipboard.actionKinds == [.copy, .askAI, .delete, .clearAll],
                         "clipboard multi-file records and folders omit Quick Preview")
         }
         clipboard.select(entries[0])
@@ -1246,7 +1243,7 @@ enum LauncherWindowRegression {
             previewRenderer.scale = CGFloat(scale)
             try require(previewRenderer.cgImage != nil, "PreviewActionBar must render with leading icons at \(scale)x")
 
-            for kind in [ClipboardHistoryAction.preview, .copy, .copyImage(.png), .copyImage(.tiff),
+            for kind in [ClipboardHistoryAction.preview, .copy, .pasteImage(.png), .pasteImage(.tiff),
                          .copyColor(.hex), .copyColor(.rgba), .pasteKeepingOpen, .pastePlainText, .askAI, .delete, .clearAll] {
                 let iconRenderer = ImageRenderer(
                     content: LauncherActionIconView(icon: kind.actionIcon(destinationIcon: NSApp.applicationIconImage), size: 18)

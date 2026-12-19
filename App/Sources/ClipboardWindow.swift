@@ -45,7 +45,7 @@ private final class ClipboardPanel: NSPanel {
 
 enum ClipboardHistoryAction: Equatable {
     case preview, askAI, copy, pasteKeepingOpen, pastePlainText, delete, clearAll
-    case copyImage(ClipboardImageFormat), copyColor(ScreenColorFormat)
+    case pasteImage(ClipboardImageFormat), copyColor(ScreenColorFormat)
 
     var title: String {
         switch self {
@@ -54,7 +54,7 @@ enum ClipboardHistoryAction: Equatable {
         case .copy: "复制到剪贴板"
         case .pasteKeepingOpen: "粘贴并保持窗口开启"
         case .pastePlainText: "粘贴为纯文本"
-        case .copyImage(let format): "复制为 \(format.rawValue)"
+        case .pasteImage(let format): "粘贴为 \(format.rawValue)"
         case .copyColor(let format): "复制为 \(format.rawValue)"
         case .delete: "删除记录"
         case .clearAll: "清空全部"
@@ -63,8 +63,8 @@ enum ClipboardHistoryAction: Equatable {
 
     var localizedTitle: String {
         switch self {
-        case .copyImage(let format):
-            L10n.format("复制为 %@", format.rawValue)
+        case .pasteImage(let format):
+            L10n.format("粘贴为 %@", table: .clipboard, format.rawValue)
         case .copyColor(let format):
             L10n.format("复制为 %@", format.rawValue)
         default:
@@ -78,7 +78,7 @@ enum ClipboardHistoryAction: Equatable {
         case .askAI: .askAI
         case .copy: .clipboardCopy
         case .pasteKeepingOpen: .clipboardPasteKeepingOpen
-        case .pastePlainText, .copyImage, .copyColor: nil
+        case .pastePlainText, .pasteImage, .copyColor: nil
         case .delete: .delete
         case .clearAll: nil
         }
@@ -92,8 +92,8 @@ enum ClipboardHistoryAction: Equatable {
         switch self {
         case .preview: .mingCute("eye")
         case .askAI: .mingCute("sparkles")
-        case .copy, .copyImage, .copyColor: .mingCute("copy")
-        case .pasteKeepingOpen, .pastePlainText:
+        case .copy, .copyColor: .mingCute("copy")
+        case .pasteKeepingOpen, .pastePlainText, .pasteImage:
             destinationIcon.map { .appImage($0, fallback: "paste") } ?? .mingCute("paste")
         case .delete: .mingCute("trash")
         case .clearAll: .mingCute("eraser")
@@ -185,8 +185,8 @@ final class ClipboardController {
         if selectedPreviewFile != nil { actions.append(.preview) }
         actions.append(.copy)
         if let item = selectedItem {
-            if item.kind == .image {
-                actions.append(contentsOf: ClipboardImageFormat.allCases.map { .copyImage($0) })
+            if item.kind == .image, hasPasteTarget {
+                actions.append(contentsOf: ClipboardImageFormat.allCases.map { .pasteImage($0) })
             } else if ClipboardColor(item: item) != nil {
                 actions.append(contentsOf: ScreenColorFormat.allCases.map { .copyColor($0) })
             }
@@ -616,11 +616,11 @@ final class ClipboardController {
             if let file = PreviewFile(clipboardItem: item), file.isAvailable { showPreview(file, for: item) }
         case .askAI: askAIWithSelectedItem()
         case .copy: copy(item)
-        case .copyImage(let format): copy(item, imageFormat: format)
+        case .pasteImage(let format): pasteSelection(as: .image(format))
         case .copyColor(let format):
             if let color = ClipboardColor(item: item) { copy(color.formatted(format), from: item) }
         case .pasteKeepingOpen: pasteSelection(keepingOpen: true)
-        case .pastePlainText: pasteSelection(plainText: true)
+        case .pastePlainText: pasteSelection(as: .plainText)
         case .delete: delete(item)
         case .clearAll: Task { await clearAll() }
         }
@@ -857,10 +857,18 @@ final class ClipboardController {
         if copyOnly { copySelection() } else if hasPasteTarget { pasteSelection() }
     }
 
+    enum PasteFormat {
+        case original, plainText, image(ClipboardImageFormat)
+    }
+
     /// Release keyboard focus for the original app before dispatching its paste shortcut.
-    func pasteSelection(keepingOpen: Bool = false, plainText: Bool = false) {
+    func pasteSelection(keepingOpen: Bool = false, as format: PasteFormat = .original) {
         guard let item = selectedItem else { return }
-        let copied = plainText ? ClipboardAccess.copyPlainText(item) : ClipboardAccess.copy(item)
+        let copied = switch format {
+        case .original: ClipboardAccess.copy(item)
+        case .plainText: ClipboardAccess.copyPlainText(item)
+        case .image(let encoding): ClipboardAccess.copy(item, as: encoding)
+        }
         guard copied else {
             refresh()
             status = StatusToast(message: NSLocalizedString("无法复制：原始内容已不可用", comment: ""), kind: .error)
@@ -916,10 +924,6 @@ final class ClipboardController {
 
     func copy(_ item: ClipboardItem) {
         finishCopy(ClipboardAccess.copy(item))
-    }
-
-    func copy(_ item: ClipboardItem, imageFormat: ClipboardImageFormat) {
-        finishCopy(ClipboardAccess.copy(item, as: imageFormat))
     }
 
     func copy(_ text: String, from item: ClipboardItem) {

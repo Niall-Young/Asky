@@ -6,7 +6,7 @@ import ImageIO
 import os
 import Resources
 
-/// Explicit image encodings offered by clipboard “Copy as” actions.
+/// Explicit image encodings offered by clipboard “Paste as” actions.
 public enum ClipboardImageFormat: String, CaseIterable, Sendable {
     case png = "PNG"
     case tiff = "TIFF"

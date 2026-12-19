@@ -30,4 +30,5 @@
 "URL" = "URL";
 "字数" = "Caractères";
 "HEX" = "HEX";
+"粘贴为 %@" = "Coller au format %@";
 "粘贴为纯文本" = "Coller en texte brut";
