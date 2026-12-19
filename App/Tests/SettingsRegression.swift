@@ -60,6 +60,11 @@ enum SettingsRegression {
                     try await assertCommandSearchFocus()
                     exit(0)
                 }
+                if CommandLine.arguments.contains("--backup-info-tooltip") {
+                    try await assertBackupInfoTooltip()
+                    print("Backup exclusion info tooltip passed")
+                    exit(0)
+                }
                 if CommandLine.arguments.contains("--authorization-only") {
                     let parent = NSWindow(contentRect: NSRect(x: 120, y: 180, width: 720, height: 480),
                                           styleMask: [.titled], backing: .buffered, defer: false)
@@ -4402,5 +4407,165 @@ enum SettingsRegression {
         precondition(app.settingsToast.current == nil)
         precondition(window.contentView?.subviews.count == 1,
                      "Dismissed toast overlay must detach from Settings window (subviews: \(window.contentView?.subviews.count ?? -1))")
+    }
+
+    /// The “不包含” rows explain themselves through hover and click; a dead icon there is a repeat regression.
+    private static func assertBackupInfoTooltip() async throws {
+        precondition(CGPreflightPostEventAccess(),
+                     "Backup info tooltip regression needs Accessibility access to move the pointer")
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-backup-tooltip-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = try AppModel(root: root)
+        model.preferences.appearance = "light"
+        NSApp.setActivationPolicy(.regular)
+        let window = SettingsWindow.make(app: model)
+        window.isReleasedWhenClosed = false
+        window.setFrameOrigin(NSPoint(x: 100, y: 100))
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(800))
+        model.settingsRouter.selectTab(.backup)
+        try await Task.sleep(for: .milliseconds(1000))
+
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let content = window.contentView!
+        guard let scroll = descendants(content).compactMap({ $0 as? NSScrollView })
+            .first(where: { $0.frame.width > 400 }), let document = scroll.documentView else {
+            preconditionFailure("Missing backup settings scroll view")
+        }
+        let targetY = max(0, document.frame.height - scroll.contentView.bounds.height)
+        for step in 1...24 {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: targetY * CGFloat(step) / 24))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        try await Task.sleep(for: .milliseconds(400))
+        content.layoutSubtreeIfNeeded()
+
+        // Locate the MCP row's info button through the in-process accessibility tree.
+        func axChildren(_ element: AXUIElement) -> [AXUIElement] {
+            var value: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value) == .success,
+                  let children = value as? [AXUIElement] else { return [] }
+            return children
+        }
+        func axString(_ element: AXUIElement, _ attribute: String) -> String? {
+            var value: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
+            return value as? String
+        }
+        func axRect(_ element: AXUIElement) -> CGRect? {
+            var positionValue: CFTypeRef?
+            var sizeValue: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &positionValue) == .success,
+                  AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &sizeValue) == .success,
+                  let positionAX = positionValue, let sizeAX = sizeValue else { return nil }
+            var position = CGPoint.zero
+            var size = CGSize.zero
+            AXValueGetValue(positionAX as! AXValue, .cgPoint, &position)
+            AXValueGetValue(sizeAX as! AXValue, .cgSize, &size)
+            return CGRect(origin: position, size: size)
+        }
+        var iconQuartzRect: CGRect?
+        func findIcon(_ element: AXUIElement, depth: Int) {
+            guard iconQuartzRect == nil, depth < 40 else { return }
+            if axString(element, kAXIdentifierAttribute as String) == "backup-exclusion-info-Settings-mcp" {
+                iconQuartzRect = axRect(element)
+                return
+            }
+            for child in axChildren(element) { findIcon(child, depth: depth + 1) }
+        }
+        findIcon(AXUIElementCreateApplication(getpid()), depth: 0)
+        guard let rect = iconQuartzRect, rect.width > 4, rect.height > 4 else {
+            preconditionFailure("Missing backup exclusion info button in the accessibility tree")
+        }
+        let screenHeight = NSScreen.screens[0].frame.maxY
+        let center = NSPoint(x: rect.midX, y: screenHeight - rect.midY)
+        let away = NSPoint(x: center.x - 260, y: center.y)
+        let originalPointer = NSEvent.mouseLocation
+
+        @MainActor func movePointer(_ point: NSPoint) {
+            let quartz = CGPoint(x: point.x, y: screenHeight - point.y)
+            CGWarpMouseCursorPosition(quartz)
+            CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
+                    mouseCursorPosition: quartz, mouseButton: .left)?.post(tap: .cghidEventTap)
+        }
+        defer { movePointer(originalPointer) }
+        @MainActor func click(_ point: NSPoint) {
+            let quartz = CGPoint(x: point.x, y: screenHeight - point.y)
+            movePointer(point)
+            usleep(50_000)
+            CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown,
+                    mouseCursorPosition: quartz, mouseButton: .left)?.post(tap: .cghidEventTap)
+            usleep(40_000)
+            CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp,
+                    mouseCursorPosition: quartz, mouseButton: .left)?.post(tap: .cghidEventTap)
+        }
+        @MainActor func snapshot() -> NSBitmapImageRep {
+            content.layoutSubtreeIfNeeded()
+            let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
+            content.cacheDisplay(in: content.bounds, to: bitmap)
+            return bitmap
+        }
+        @MainActor func changedPixels(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep, in rect: NSRect) -> Int {
+            let scale = CGFloat(a.pixelsWide) / content.bounds.width
+            let crop = CGRect(x: rect.minX * scale, y: (content.bounds.height - rect.maxY) * scale,
+                              width: rect.width * scale, height: rect.height * scale).integral
+            guard let pa = a.bitmapData, let pb = b.bitmapData else { return -1 }
+            let bytesPerPixel = a.bitsPerPixel / 8
+            var changed = 0
+            for y in Int(crop.minY)..<Int(crop.maxY) {
+                for x in Int(crop.minX)..<Int(crop.maxX) {
+                    let ia = y * a.bytesPerRow + x * bytesPerPixel
+                    let ib = y * b.bytesPerRow + x * bytesPerPixel
+                    if abs(Int(pa[ia]) - Int(pb[ib])) + abs(Int(pa[ia + 1]) - Int(pb[ib + 1]))
+                        + abs(Int(pa[ia + 2]) - Int(pb[ib + 2])) > 24 { changed += 1 }
+                }
+            }
+            return changed
+        }
+        @MainActor func settle(_ milliseconds: Int) async {
+            try? await Task.sleep(for: .milliseconds(milliseconds))
+        }
+
+        let iconWindowCenter = window.convertPoint(fromScreen: center)
+        let iconWindow = NSRect(x: iconWindowCenter.x - 14, y: iconWindowCenter.y - 14, width: 28, height: 28)
+        let iconContent = content.convert(iconWindow, from: nil)
+        let bubbleContent = content.isFlipped
+            ? NSRect(x: iconContent.minX - 260, y: iconContent.minY - 50, width: 560, height: 46)
+            : NSRect(x: iconContent.minX - 260, y: iconContent.maxY + 4, width: 560, height: 46)
+
+        movePointer(away)
+        await settle(500)
+        let baseline = snapshot()
+        await settle(100)
+        precondition(changedPixels(baseline, snapshot(), in: bubbleContent) == 0,
+                     "Baseline must be stable before hovering")
+
+        movePointer(center)
+        await settle(400)
+        let hovered = snapshot()
+        precondition(changedPixels(baseline, hovered, in: bubbleContent) > 80,
+                     "Hovering a backup exclusion info icon must show its detail bubble")
+
+        movePointer(away)
+        await settle(400)
+        precondition(changedPixels(baseline, snapshot(), in: bubbleContent) < 20,
+                     "Leaving the info icon must hide the hover bubble")
+
+        click(center)
+        await settle(250)
+        movePointer(away)
+        await settle(400)
+        precondition(changedPixels(baseline, snapshot(), in: bubbleContent) > 80,
+                     "Clicking the info icon must pin its detail bubble after the pointer leaves")
+
+        click(center)
+        await settle(200)
+        movePointer(away)
+        await settle(500)
+        precondition(changedPixels(baseline, snapshot(), in: bubbleContent) < 20,
+                     "Clicking the info icon again must dismiss the pinned bubble")
     }
 }

@@ -12,6 +12,7 @@ struct BackupSettingsView: View {
     @State private var backupErrorTitle = ""
     @State private var backupErrorMessage = ""
     @State private var showingBackupError = false
+    @State private var pinnedExclusion: String?
 
     var body: some View {
         SettingsPageScaffold(tab: .backup) {
@@ -51,20 +52,27 @@ struct BackupSettingsView: View {
 
                 Section(L10n.text("不包含")) {
                     BackupExclusion(asset: "Settings-clipboard", title: "剪贴板历史",
-                                    detail: "仅备份剪贴板设置，复制过的内容留在本机")
+                                    detail: "仅备份剪贴板设置，复制过的内容留在本机",
+                                    pinnedTitle: $pinnedExclusion)
                     BackupExclusion(asset: "MingCute-chat_2", title: "对话历史与记忆",
-                                    detail: "对话、附件、人设与记忆文件留在本机")
+                                    detail: "对话、附件、人设与记忆文件留在本机",
+                                    pinnedTitle: $pinnedExclusion)
                     BackupExclusion(asset: "Settings-plugins", title: "已安装的插件",
-                                    detail: "换机后需重新安装插件")
+                                    detail: "换机后需重新安装插件",
+                                    pinnedTitle: $pinnedExclusion)
                     BackupExclusion(asset: "Settings-mcp", title: "MCP 授权",
-                                    detail: "新设备需重新授权 MCP 客户端")
+                                    detail: "新设备需重新授权 MCP 客户端",
+                                    pinnedTitle: $pinnedExclusion)
                     BackupExclusion(asset: "Settings-permissions", title: "系统权限",
-                                    detail: "系统权限和文件夹访问授权仅在本机有效")
+                                    detail: "系统权限和文件夹访问授权仅在本机有效",
+                                    pinnedTitle: $pinnedExclusion)
                     BackupExclusion(asset: "MingCute-lock", title: "密码与 API 密钥",
-                                    detail: "备份不读取钥匙串。换机后需重新填写模型密钥")
+                                    detail: "备份不读取钥匙串。换机后需重新填写模型密钥",
+                                    pinnedTitle: $pinnedExclusion)
                 }
             }
         }
+        .backupExclusionDetailTooltip()
         .settingsDialog(isPresented: pendingImportPreview != nil) {
             if let preview = pendingImportPreview {
                 ConfigurationImportConfirmDialog(
@@ -327,89 +335,124 @@ private struct BackupExclusion: View {
     let asset: String
     let title: String
     let detail: String
+    @Binding var pinnedTitle: String?
 
     var body: some View {
         HStack(spacing: 10) {
             BackupTile(asset: asset)
             Text(L10n.text(title))
             Spacer()
-            BackupInfoIcon(title: L10n.text(title), detail: L10n.text(detail))
-                .frame(width: 28, height: 28)
+            BackupInfoButton(title: L10n.text(title), detail: L10n.text(detail),
+                             identifier: "backup-exclusion-info-" + asset,
+                             pinnedTitle: $pinnedTitle)
         }
     }
 }
 
-/// Register the tooltip on the full icon view inside the scrolling settings card.
-private struct BackupInfoIcon: NSViewRepresentable {
+/// In-window hover tip instead of an AppKit tooltip: native tooltips wait ~1.6 s before appearing
+/// and their registered rects go stale inside SwiftUI's scrolling settings card.
+private struct BackupInfoButton: View {
     let title: String
     let detail: String
+    let identifier: String
+    @Binding var pinnedTitle: String?
 
-    func makeNSView(context: Context) -> BackupInfoImageView {
-        BackupInfoImageView(image: MingCute.image("info.circle", size: 15, canvas: 28))
-    }
+    @State private var hovering = false
+    @State private var hoverVisible = false
+    @State private var showTask: Task<Void, Never>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    func updateNSView(_ view: BackupInfoImageView, context: Context) {
-        view.contentTintColor = ThemeColor.kIconSubtle.nsColor(for: context.environment.colorScheme)
-        view.toolTipText = detail
-        view.setAccessibilityLabel(title)
-        view.setAccessibilityHelp(detail)
+    private var isPinned: Bool { pinnedTitle == identifier }
+    private var showsDetail: Bool { isPinned || hoverVisible }
+
+    var body: some View {
+        SettingsIconButton(systemImage: "info.circle") {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
+                pinnedTitle = isPinned ? nil : identifier
+            }
+        }
+        .onHover { inside in
+            hovering = inside
+            showTask?.cancel()
+            showTask = nil
+            if inside {
+                if let pinned = pinnedTitle, pinned != identifier {
+                    pinnedTitle = nil
+                }
+                showTask = Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(120))
+                    guard !Task.isCancelled, hovering else { return }
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.12)) {
+                        hoverVisible = true
+                    }
+                }
+            } else {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.1)) {
+                    hoverVisible = false
+                }
+            }
+        }
+        .onDisappear {
+            showTask?.cancel()
+            showTask = nil
+            hoverVisible = false
+        }
+        .anchorPreference(key: BackupExclusionDetailTip.self, value: .bounds) { anchor in
+            showsDetail ? BackupExclusionDetailTip.Tip(text: detail, icon: anchor) : nil
+        }
+        .accessibilityLabel(title)
+        .accessibilityHint(detail)
+        .accessibilityValue(isPinned ? detail : "")
+        .accessibilityIdentifier(identifier)
     }
 }
 
-/// AppKit registers a tool tip rect once, when the text is assigned, from the position the view has
-/// at that moment. SwiftUI places this icon after `updateNSView` and the enclosing clip view keeps
-/// scrolling it, so re-register whenever the geometry, the hierarchy or the scroll offset changes.
-private final class BackupInfoImageView: NSImageView {
-    var toolTipText: String = "" {
-        didSet {
-            guard toolTipText != oldValue else { return }
-            refreshToolTip()
+private struct BackupExclusionDetailTip: PreferenceKey {
+    struct Tip {
+        let text: String
+        let icon: Anchor<CGRect>
+    }
+
+    static let defaultValue: Tip? = nil
+    static func reduce(value: inout Tip?, nextValue: () -> Tip?) {
+        value = nextValue() ?? value
+    }
+}
+
+private extension View {
+    /// Draw above the scroll view so the card's clip shape and scrolling never cut the bubble.
+    func backupExclusionDetailTooltip() -> some View {
+        overlayPreferenceValue(BackupExclusionDetailTip.self) { tip in
+            if let tip {
+                GeometryReader { geometry in
+                    let icon = geometry[tip.icon]
+                    if icon.midY >= SettingsPageLayout.headerHeight, icon.midY <= geometry.size.height {
+                        BackupExclusionDetailBubble(text: tip.text, icon: icon, size: geometry.size)
+                    }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
         }
     }
+}
 
-    private var clipBoundsObserver: NSObjectProtocol?
+private struct BackupExclusionDetailBubble: View {
+    let text: String
+    let icon: CGRect
+    let size: CGSize
 
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        observeEnclosingClipView()
-        refreshToolTip()
-    }
-
-    override func viewDidMoveToSuperview() {
-        super.viewDidMoveToSuperview()
-        observeEnclosingClipView()
-    }
-
-    override func setFrameOrigin(_ newOrigin: NSPoint) {
-        super.setFrameOrigin(newOrigin)
-        refreshToolTip()
-    }
-
-    override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        refreshToolTip()
-    }
-
-    /// Scrolling moves the icon inside the window without touching its frame, so follow the clip view.
-    private func observeEnclosingClipView() {
-        if let clipBoundsObserver {
-            NotificationCenter.default.removeObserver(clipBoundsObserver)
-            self.clipBoundsObserver = nil
+    var body: some View {
+        Color.clear.frame(maxWidth: 320).overlay(alignment: .topLeading) {
+            TooltipBubble(text: text)
+                .alignmentGuide(.leading) { hint in
+                    -max(8, min(icon.midX - hint.width / 2, size.width - hint.width - 8))
+                }
+                .alignmentGuide(.top) { hint in
+                    let above = icon.minY - hint.height - 6
+                    return above >= SettingsPageLayout.headerHeight ? -above : -(icon.maxY + 6)
+                }
         }
-        guard window != nil, let clip = enclosingScrollView?.contentView else { return }
-        clip.postsBoundsChangedNotifications = true
-        clipBoundsObserver = NotificationCenter.default.addObserver(
-            forName: NSView.boundsDidChangeNotification, object: clip, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refreshToolTip() }
-        }
-    }
-
-    private func refreshToolTip() {
-        guard window != nil, !toolTipText.isEmpty, !bounds.isEmpty else { return }
-        // Re-assigning forces AppKit to register a fresh rect at the current position.
-        toolTip = nil
-        toolTip = toolTipText
     }
 }
 
