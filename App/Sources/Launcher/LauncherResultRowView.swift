@@ -473,7 +473,7 @@ struct ResultRow: View {
                   let pane = SystemSettingCatalog.pane(rawValue: result.target.identifier) {
             LauncherSystemArtwork.systemSetting(pane)
         } else if result.target.kind == SettingsPageCommands.resultKind {
-            LauncherFunctionIcon(kind: .settingsPage)
+            LauncherFunctionIcon(kind: .settingsPage(result.target.identifier))
         } else if result.target.kind == "search-command" {
             LauncherFunctionIcon(kind: .searchCommand(result.target.identifier))
         } else if result.target.kind == LauncherModel.fileSearchKind {

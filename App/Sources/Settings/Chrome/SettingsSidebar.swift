@@ -319,14 +319,9 @@ struct SettingsSidebarIcon: View {
             .scaledToFit()
             .frame(width: size, height: size)
             .overlay {
-                if scheme == .dark {
-                    switch tab {
-                    case .apps, .builtIn, .shortcutAliases, .calculator, .terminal, .mcp:
-                        RoundedRectangle(cornerRadius: size / 4, style: .circular)
-                            .strokeBorder(.white.opacity(0.22), lineWidth: min(1, 0.65 * size / 16))
-                    default:
-                        EmptyView()
-                    }
+                if scheme == .dark, tab.iconNeedsDarkSurfaceRim {
+                    RoundedRectangle(cornerRadius: size / 4, style: .circular)
+                        .strokeBorder(.white.opacity(0.22), lineWidth: min(1, 0.65 * size / 16))
                 }
             }
             .accessibilityHidden(true)

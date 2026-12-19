@@ -42,12 +42,27 @@ struct LauncherFunctionIcon: View {
         let logo: NSImage?
         let symbol: String
         let background: Color
+        /// Settings header exports include the white canvas outside the tile.
+        let clipsAssetToTile: Bool
+        let needsDarkSurfaceRim: Bool
 
         private init(_ key: String?, _ symbol: String, _ background: Color, logo: NSImage? = nil) {
             self.logo = logo
             self.assetName = key.map { "Launcher-" + $0 }
             self.symbol = symbol
             self.background = background
+            self.clipsAssetToTile = false
+            self.needsDarkSurfaceRim = false
+        }
+
+        private init(assetName: String, symbol: String, background: Color,
+                     clipsAssetToTile: Bool, needsDarkSurfaceRim: Bool) {
+            self.logo = nil
+            self.assetName = assetName
+            self.symbol = symbol
+            self.background = background
+            self.clipsAssetToTile = clipsAssetToTile
+            self.needsDarkSurfaceRim = needsDarkSurfaceRim
         }
 
         static let applications = Kind("applications", "app.badge", ToolIconPalette.blue)
@@ -80,7 +95,15 @@ struct LauncherFunctionIcon: View {
         static let clipboard = Kind("clipboard", "doc.on.clipboard", ToolIconPalette.cyan)
         static let windowRoomCapture = Kind("window-room-capture", WindowRoom.defaultIconSymbol, ToolIconPalette.indigo)
         static let nowPlaying = Kind("now-playing", "music.note", ToolIconPalette.blue)
-        static let settingsPage = Kind(nil, "gearshape", ToolIconPalette.blue)
+        static let settingsPageFallback = Kind(nil, "gearshape", ToolIconPalette.blue)
+
+        /// Settings page commands reuse the module header artwork shown in Settings.
+        static func settingsPage(_ identifier: String) -> Self {
+            guard let tab = SettingsTab(rawValue: identifier) else { return .settingsPageFallback }
+            return Kind(assetName: tab.headerIconAsset, symbol: "gearshape",
+                        background: ToolIconPalette.blue, clipsAssetToTile: true,
+                        needsDarkSurfaceRim: tab.iconNeedsDarkSurfaceRim)
+        }
 
         static func pluginCommand(_ command: PluginCommand?, logo: NSImage?) -> Self {
             if let icon = command?.icon {
@@ -171,11 +194,27 @@ struct LauncherFunctionIcon: View {
 
     let kind: Kind
     @Environment(\.launcherCommandIconScale) private var commandScale
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Group {
             if let image = kind.logo ?? kind.assetName.flatMap({ NSImage(named: $0) }) {
-                Image(nsImage: image).renderingMode(.original).resizable().scaledToFit()
+                if kind.clipsAssetToTile {
+                    Image(nsImage: image).renderingMode(.original).resizable().scaledToFit()
+                        .frame(width: LauncherIconTile.size, height: LauncherIconTile.size)
+                        .clipShape(RoundedRectangle(cornerRadius: LauncherIconTile.toolCornerRadius,
+                                                    style: .circular))
+                        .overlay {
+                            if kind.needsDarkSurfaceRim, scheme == .dark {
+                                RoundedRectangle(cornerRadius: LauncherIconTile.toolCornerRadius,
+                                                 style: .circular)
+                                    .strokeBorder(.white.opacity(0.22),
+                                                  lineWidth: min(1, 0.65 * LauncherIconTile.size / 16))
+                            }
+                        }
+                } else {
+                    Image(nsImage: image).renderingMode(.original).resizable().scaledToFit()
+                }
             } else {
                 ZStack {
                     LauncherIconClip(radius: LauncherIconTile.toolCornerRadius)
@@ -199,5 +238,7 @@ extension LauncherFunctionIcon.Kind: Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.assetName == rhs.assetName && lhs.symbol == rhs.symbol
             && lhs.background == rhs.background && lhs.logo === rhs.logo
+            && lhs.clipsAssetToTile == rhs.clipsAssetToTile
+            && lhs.needsDarkSurfaceRim == rhs.needsDarkSurfaceRim
     }
 }

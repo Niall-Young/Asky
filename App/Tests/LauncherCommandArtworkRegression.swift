@@ -14,6 +14,7 @@ enum LauncherCommandArtworkRegression {
         let size = LauncherLayout.searchIconSize
         precondition(mark.isTemplate && mark.size == NSSize(width: size, height: size))
         verifySettingsSidebar()
+        try verifySettingsPageArtwork()
         let commands = AppModel.searchCommands.map { Kind.searchCommand($0.0) }
         let fallbacks = commands.filter { $0.assetName == nil }
         precondition(fallbacks.map(\.symbol) == ["message"])
@@ -209,6 +210,64 @@ enum LauncherCommandArtworkRegression {
             }
         }
         print("Verified \(SettingsTab.allCases.count) settings sidebar icons and search results at 1x and 2x in both appearances")
+    }
+
+    /// Launcher results for "Asky 设置" pages must show each page's own artwork.
+    private static func verifySettingsPageArtwork() throws {
+        let unknown = Kind.settingsPage("missing-page")
+        precondition(unknown.assetName == nil && unknown.symbol == "gearshape")
+        let tabs = SettingsPageCommands.allTabs
+        precondition(!tabs.isEmpty)
+        var rowIcons = Set<Data>()
+        for tab in tabs {
+            let kind = Kind.settingsPage(tab.rawValue)
+            precondition(kind.assetName == tab.headerIconAsset, tab.rawValue)
+            precondition(kind.needsDarkSurfaceRim == tab.iconNeedsDarkSurfaceRim, tab.rawValue)
+            guard let image = kind.assetName.flatMap({ NSImage(named: $0) }) else {
+                fatalError("Missing launcher settings artwork: \(tab.headerIconAsset)")
+            }
+            precondition(!image.isTemplate, tab.headerIconAsset)
+            let result = SearchResult(
+                source: .keyword,
+                target: TargetRef(kind: SettingsPageCommands.resultKind, identifier: tab.rawValue),
+                title: tab.title, subtitle: SettingsPageCommands.groupTitle, actions: [.open]
+            )
+            for scheme in [ColorScheme.light, .dark] {
+                for scale in [1, 2] {
+                    let rendered = NSBitmapImageRep(data: pixels(
+                        LauncherFunctionIcon(kind: kind)
+                            .environment(\.colorScheme, scheme)
+                            .environment(\.displayScale, CGFloat(scale)), scheme, scale
+                    ))!
+                    precondition(rendered.pixelsWide == 24 * scale && rendered.pixelsHigh == 24 * scale)
+                    let mid = 12 * scale
+                    precondition(rendered.colorAt(x: 0, y: mid)!.alphaComponent == 0, "Missing row inset")
+                    precondition(rendered.colorAt(x: mid, y: mid)!.alphaComponent == 1,
+                                 "Empty settings tile: \(tab.rawValue)")
+                    let inset = mid - Int(LauncherIconTile.size) * scale / 2
+                    for x in [inset, rendered.pixelsWide - inset - 1] {
+                        for y in [inset, rendered.pixelsHigh - inset - 1] {
+                            precondition(rendered.colorAt(x: x, y: y)!.alphaComponent < 0.05,
+                                         "Opaque corner in \(tab.headerIconAsset) @\(scale)x at (\(x), \(y))")
+                        }
+                    }
+                }
+            }
+            let row = ResultRow(result: result, selected: false, keyword: nil, category: .command)
+                .frame(width: 300)
+            let bitmap = NSBitmapImageRep(data: pixels(row, .light, 2))!
+            let glyph = bitmap.cgImage!.cropping(to: CGRect(
+                x: Int(LauncherLayout.rowHorizontalPadding * 2),
+                y: Int((LauncherLayout.rowHeight - LauncherLayout.rowIconSize) * 2),
+                width: Int(LauncherLayout.rowIconSize * 2), height: Int(LauncherLayout.rowIconSize * 2)
+            ))!
+            guard let pixels = glyph.dataProvider?.data as Data? else {
+                fatalError("Unable to read settings page row artwork: \(tab.rawValue)")
+            }
+            rowIcons.insert(pixels)
+        }
+        precondition(rowIcons.count == tabs.count, "Settings pages share launcher artwork")
+        print("Verified \(tabs.count) settings page launcher icons at 1x and 2x in both appearances")
     }
 
     private static func verifyPluginIcons() throws {

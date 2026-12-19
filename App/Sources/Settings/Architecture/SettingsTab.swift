@@ -117,6 +117,14 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
     var sidebarIconAsset: String { "SettingsSidebar-" + rawValue }
     var headerIconAsset: String { "SettingsHeader-" + rawValue }
 
+    /// Light or dark tiles that blur into dark surfaces need a hairline rim to stay defined.
+    var iconNeedsDarkSurfaceRim: Bool {
+        switch self {
+        case .apps, .builtIn, .shortcutAliases, .calculator, .terminal, .mcp: true
+        default: false
+        }
+    }
+
     var iconAsset: String {
         switch self {
         case .general: "Settings-advanced"
