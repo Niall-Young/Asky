@@ -291,21 +291,10 @@ private struct SettingsKeywordTooltip: View {
     let text: String
     let field: CGRect
     let size: CGSize
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         Color.clear.frame(maxWidth: 320).overlay(alignment: .topLeading) {
-            Text(verbatim: text)
-                .font(.system(size: 12))
-                .foregroundStyle(ThemeColor.kText)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(SolidWindowPalette.settingsDialogBackground(scheme), in: shape)
-                .overlay(shape.strokeBorder(SolidWindowPalette.settingsDialogBorder(scheme, contrast: contrast)))
-                .shadow(color: .black.opacity(0.14), radius: 6, y: 2)
+            TooltipBubble(text: text)
                 .alignmentGuide(.leading) { hint in
                     -max(0, min(field.midX - hint.width / 2, size.width - hint.width))
                 }

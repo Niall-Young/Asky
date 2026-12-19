@@ -32,11 +32,10 @@ struct LauncherEditorToolbarTooltip: ViewModifier {
             }
             .overlay(alignment: alignment) {
                 if visible {
-                    LauncherEditorTooltipBubble(title: title, shortcut: shortcut)
+                    TooltipBubble(text: title, shortcut: shortcut)
                         .fixedSize()
                         .offset(y: -34)
                         .transition(.opacity)
-                        .allowsHitTesting(false)
                 }
             }
             .onDisappear {
@@ -50,35 +49,6 @@ struct LauncherEditorToolbarTooltip: ViewModifier {
 extension View {
     func launcherEditorToolbarTooltip(title: String, shortcut: String, alignment: Alignment = .top) -> some View {
         modifier(LauncherEditorToolbarTooltip(title: title, shortcut: shortcut, alignment: alignment))
-    }
-}
-
-struct LauncherEditorTooltipBubble: View {
-    let title: String
-    let shortcut: String
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Text(title)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(ThemeColor.kText)
-            Text(shortcut)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 2)
-                .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(SolidWindowPalette.cardBackground(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(SolidWindowPalette.cardBorder(scheme), lineWidth: 1)
-                .allowsHitTesting(false)
-        }
-        .accessibilityHidden(true)
     }
 }
 
