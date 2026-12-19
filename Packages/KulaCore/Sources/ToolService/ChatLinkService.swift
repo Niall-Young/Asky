@@ -311,6 +311,16 @@ public actor ChatLinkService {
         }
     }
 
+    /// Seed an origin icon resolved locally (e.g. from a browser's own favicon database).
+    /// An icon that is already cached wins, so a local seed never churns a resolved icon.
+    public nonisolated func seedFavicon(_ data: Data, for url: URL) {
+        guard ChatImageService.supports(url), let origin = Self.origin(of: url) else { return }
+        snapshot.withLock { state in
+            guard state.favicons[origin] == nil else { return }
+            Self.storeFavicon(data, for: origin, in: &state)
+        }
+    }
+
     /// Seed known metadata (e.g. from web_search or web_read_page) without overwriting richer HTML values.
     public nonisolated func seed(url: URL, title: String?, siteName: String? = nil, publishedAt: String? = nil,
                                  description: String? = nil, image: URL? = nil, markCompleted: Bool = false,

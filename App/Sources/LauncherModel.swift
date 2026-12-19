@@ -1185,21 +1185,43 @@ final class LauncherModel {
     }
 
     /// Warm site icons for browser rows so they draw from the shared cache on first paint
-    /// instead of flashing the bookmark placeholder while each row fetches its own favicon.
+    /// instead of flashing the bookmark placeholder. Chromium browsers answer from their own
+    /// favicon database; only what that cannot resolve falls back to the network.
     private func prefetchSiteIcons() {
         guard isBookmarkScope || isTabScope else { return }
         var urls: [URL] = []
+        var byBrowser: [SearchBrowser: [URL]] = [:]
         for result in results.prefix(24) {
             guard [.bookmark, .chromeTab].contains(result.source),
                   let url = URL(string: result.subtitle),
                   CommandIcon.siteKeyword(for: url) == nil else { continue }
             urls.append(url)
+            if let browser = SearchBrowser.source(for: result), browser != .safari {
+                byBrowser[browser, default: []].append(url)
+            }
         }
         guard !urls.isEmpty else { return }
         let key = urls.map(\.absoluteString).joined(separator: "\n")
         guard key != prefetchedSiteIconKey else { return }
         prefetchedSiteIconKey = key
-        ChatLinkService.shared.prefetchFavicons(for: urls)
+        let sources = app.browserSearch
+        let chromeAccess = app.settings.chromeBookmarkFolderAccess
+        Task {
+            var pending = Set(urls.map(\.absoluteString))
+            for (browser, browserURLs) in byBrowser {
+                let grant = browser == .chrome ? chromeAccess : sources.folders[browser]
+                let icons = await ChromiumFaviconService.loadIcons(for: browserURLs, browser: browser,
+                                                                   root: browser.bookmarkRoot, accessBookmark: grant)
+                for (raw, data) in icons {
+                    guard let url = URL(string: raw) else { continue }
+                    ChatLinkService.shared.seedFavicon(data, for: url)
+                    pending.remove(raw)
+                }
+            }
+            let remaining = urls.filter { pending.contains($0.absoluteString) }
+            guard !remaining.isEmpty else { return }
+            ChatLinkService.shared.prefetchFavicons(for: remaining)
+        }
     }
 
     var groupedResultSections: LauncherResultSections? {
