@@ -159,6 +159,7 @@ struct ResultRow: View {
     var compact = false
     var hovered = false
     @State private var loaded: Loaded?
+    @State private var loadedFavicon: NSImage?
 
     private var isQuicklinkResult: Bool {
         quicklink != nil || LauncherModel.isQuicklinkKind(result.target.kind)
@@ -226,6 +227,14 @@ struct ResultRow: View {
             return nil
         default: return nil
         }
+    }
+
+    /// Site icon source for browser rows that have no bundled brand artwork.
+    private var siteIconURL: URL? {
+        guard category == .browser, let url = URL(string: result.subtitle),
+              ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil,
+              CommandIcon.siteKeyword(for: url) == nil else { return nil }
+        return url
     }
 
     private var presentation: LauncherRowPresentation? {
@@ -303,27 +312,34 @@ struct ResultRow: View {
             guard !Task.isCancelled, let value else { return }
             loaded = Loaded(request: request, presentation: value)
         }
+        .task(id: siteIconURL) {
+            loadedFavicon = nil
+            guard let url = siteIconURL else { return }
+            if let cached = ChatLinkService.shared.cachedFavicon(for: url) {
+                loadedFavicon = NSImage(data: cached)
+                return
+            }
+            let data = await ChatLinkService.shared.favicon(for: url)
+            guard !Task.isCancelled else { return }
+            loadedFavicon = data.flatMap(NSImage.init(data:))
+        }
     }
 
+    /// Tab and bookmark rows both end with the owning browser's logo; tabs shorten the
+    /// address to its host, bookmarks keep the full middle-truncated link.
     @ViewBuilder private var browserTitle: some View {
         let address = result.subtitle
         let browser = SearchBrowser.source(for: result)
-        if result.source == .chromeTab {
-            HStack(spacing: 8) {
-                browserText(detail: URL(string: address)?.host ?? address)
-                    .help(address)
-                if let browser {
-                    LauncherActionIconView(icon: .application(bundleID: browser.bundleID), size: 16)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(browser.name)
-                        .help(browser.name)
-                }
-            }
-        } else {
-            let detail = [browser?.name, address == result.title ? nil : address]
-                .compactMap { $0 }.joined(separator: " · ")
+        let detail = result.source == .chromeTab ? (URL(string: address)?.host ?? address) : address
+        HStack(spacing: 8) {
             browserText(detail: detail)
                 .help(address)
+            if let browser {
+                LauncherActionIconView(icon: .application(bundleID: browser.bundleID), size: 16)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(browser.name)
+                    .help(browser.name)
+            }
         }
     }
 
@@ -349,13 +365,13 @@ struct ResultRow: View {
         }
     }
 
-    // Keep browsing local. Reuse bundled brands or an already cached site icon.
+    // Bundled brands first, then the site's own favicon (cached or fetched), then the source icon.
     @ViewBuilder private var browserIcon: some View {
         let url = URL(string: result.subtitle)
+        let cached = url.flatMap { ChatLinkService.shared.cachedFavicon(for: $0) }.flatMap(NSImage.init(data:))
         if let url, let key = CommandIcon.siteKeyword(for: url) {
             CommandIcon(keyword: key)
-        } else if let url, let data = ChatLinkService.shared.cachedFavicon(for: url),
-                  let image = NSImage(data: data) {
+        } else if let image = loadedFavicon ?? cached {
             Image(nsImage: image).resizable().scaledToFit().frame(width: 20, height: 20)
         } else {
             LauncherFunctionIcon(kind: result.source == .bookmark ? .bookmark : .tabs)
