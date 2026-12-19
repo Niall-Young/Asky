@@ -31,9 +31,14 @@ final class LauncherTagMenu {
     var isPresented: Bool { isOpen }
     var hasTags: Bool { !tags.isEmpty }
     var query = "" {
-        didSet { highlighted = matches.first }
+        didSet {
+            highlighted = matches.first
+            scrollRevision &+= 1
+        }
     }
     var highlighted: LauncherTagRow?
+    /// Bumped when the highlight moves without the pointer, so a hovered row never scrolls the list.
+    var scrollRevision = 0
 
     var matches: [LauncherTagRow] {
         let rows: [LauncherTagRow] = [.all] + tags.map(LauncherTagRow.tag)
@@ -49,6 +54,7 @@ final class LauncherTagMenu {
         isOpen = true
         query = ""
         highlighted = .all
+        scrollRevision &+= 1
     }
 
     func close() {
@@ -70,6 +76,7 @@ final class LauncherTagMenu {
         guard !rows.isEmpty else { return }
         let index = highlighted.flatMap(rows.firstIndex(of:)) ?? 0
         highlighted = rows[(index + delta + rows.count) % rows.count]
+        scrollRevision &+= 1
     }
 
     func activate(_ row: LauncherTagRow?, toggle: (String) -> Void, clear: () -> Void) {
@@ -211,6 +218,7 @@ struct LauncherTagMenuOverlay: View {
     let selection: Set<String>
     let toggle: (String) -> Void
     let clear: () -> Void
+    @State private var hoverGate = PointerHoverGate()
 
     var body: some View {
         GeometryReader { geometry in
@@ -262,12 +270,16 @@ struct LauncherTagMenuOverlay: View {
                     .padding(SettingsChoiceLayout.dividerInset)
                 }
                 .frame(height: listHeight)
-                .onChange(of: menu.highlighted, initial: true) { _, row in
-                    guard let row else { return }
-                    let atEdge = row == rows.first || row == rows.last
+                .onChange(of: menu.scrollRevision, initial: true) { _, _ in
+                    guard let row = menu.highlighted else { return }
+                    let matches = menu.matches
+                    let atEdge = row == matches.first || row == matches.last
                     proxy.scrollTo(row, anchor: atEdge ? .center : nil)
                 }
             }
+            // Rows appearing or moving under a resting pointer are not pointer movement.
+            .onChange(of: menu.isPresented) { _, _ in hoverGate.reset() }
+            .onChange(of: menu.query) { _, _ in hoverGate.reset() }
         }
     }
 
@@ -295,7 +307,7 @@ struct LauncherTagMenuOverlay: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressless)
-        .onHover { if $0 { menu.highlighted = row } }
+        .onHover { if $0, hoverGate.allowsHover() { menu.highlighted = row } }
         .accessibilityAddTraits(isOn ? .isSelected : [])
         .accessibilityIdentifier("snippet-tag-option-\(row.tag ?? "all")")
     }

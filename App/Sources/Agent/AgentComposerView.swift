@@ -60,6 +60,7 @@ struct Composer: View {
     @State private var cachedQuotes: [MessageQuote] = []
     @State private var quoteDismissTask: Task<Void, Never>?
     @State private var mentionSelectionIndex = 0
+    @State private var mentionScrollRevision = 0
     @State private var dismissedMentionQuery: String?
     @State private var capabilityEditor = ComposerCapabilityEditor()
     @State private var editorSelection = NSRange(location: 0, length: 0)
@@ -148,6 +149,7 @@ struct Composer: View {
                     ComposerCapabilityMentionMenu(
                         options: options,
                         selectedIndex: $mentionSelectionIndex,
+                        scrollRevision: mentionScrollRevision,
                         onSelect: selectCapabilityOption
                     )
                     .offset(y: spaceBelow >= menuHeight + 8 ? targetHeight + 8 : -menuHeight - 8)
@@ -470,9 +472,11 @@ struct Composer: View {
         switch event.keyCode {
         case 125: // Down arrow
             mentionSelectionIndex = (mentionSelectionIndex + 1) % options.count
+            mentionScrollRevision &+= 1
             return true
         case 126: // Up arrow
             mentionSelectionIndex = (mentionSelectionIndex - 1 + options.count) % options.count
+            mentionScrollRevision &+= 1
             return true
         case 36, 76, 48: // Return, Keypad Enter, Tab
             let idx = min(mentionSelectionIndex, options.count - 1)

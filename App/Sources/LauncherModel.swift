@@ -206,6 +206,8 @@ final class LauncherModel {
     @ObservationIgnored var actionsMenuFrame = CGRect.zero
     var isActionsMenuPresented = false
     var actionSelection = 0
+    /// Bumped only by keyboard navigation, so a row the pointer highlights never scrolls the menu.
+    var actionScrollRevision = 0
     var actionSearchQuery = "" {
         didSet {
             if actionSearchQuery != oldValue {
@@ -1237,6 +1239,7 @@ final class LauncherModel {
                 return
             }
             actionSelection = min(max(actionSelection + delta, 0), count - 1)
+            actionScrollRevision &+= 1
             return
         }
         guard !results.isEmpty else { return }

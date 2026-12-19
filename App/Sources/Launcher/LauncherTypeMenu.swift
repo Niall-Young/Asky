@@ -82,9 +82,14 @@ final class LauncherTypeMenu<Option: LauncherTypeOption> {
     private var options: [Option] = []
     var isPresented: Bool { !options.isEmpty }
     var query = "" {
-        didSet { highlighted = matches.first }
+        didSet {
+            highlighted = matches.first
+            scrollRevision &+= 1
+        }
     }
     var highlighted: Option?
+    /// Bumped when the highlight moves without the pointer, so a hovered row never scrolls the list.
+    var scrollRevision = 0
     var matches: [Option] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return options }
@@ -97,6 +102,7 @@ final class LauncherTypeMenu<Option: LauncherTypeOption> {
         options = choices
         query = ""
         highlighted = choices.contains(selected) ? selected : choices.first
+        scrollRevision &+= 1
     }
 
     func close() {
@@ -116,6 +122,7 @@ final class LauncherTypeMenu<Option: LauncherTypeOption> {
         guard !rows.isEmpty else { return }
         let index = highlighted.flatMap(rows.firstIndex(of:)) ?? 0
         highlighted = rows[(index + delta + rows.count) % rows.count]
+        scrollRevision &+= 1
     }
 
     func choose(_ option: Option?, apply: (Option) -> Void) {
@@ -183,6 +190,7 @@ struct LauncherTypeMenuOverlay<Option: LauncherTypeOption>: View {
     @Bindable var menu: LauncherTypeMenu<Option>
     let selected: Option
     let apply: (Option) -> Void
+    @State private var hoverGate = PointerHoverGate()
 
     var body: some View {
         GeometryReader { geometry in
@@ -234,12 +242,16 @@ struct LauncherTypeMenuOverlay<Option: LauncherTypeOption>: View {
                     .padding(SettingsChoiceLayout.dividerInset)
                 }
                 .frame(height: listHeight)
-                .onChange(of: menu.highlighted, initial: true) { _, option in
-                    guard let option else { return }
-                    let atEdge = option == rows.first || option == rows.last
+                .onChange(of: menu.scrollRevision, initial: true) { _, _ in
+                    guard let option = menu.highlighted else { return }
+                    let matches = menu.matches
+                    let atEdge = option == matches.first || option == matches.last
                     proxy.scrollTo(option, anchor: atEdge ? .center : nil)
                 }
             }
+            // Rows appearing or moving under a resting pointer are not pointer movement.
+            .onChange(of: menu.isPresented) { _, _ in hoverGate.reset() }
+            .onChange(of: menu.query) { _, _ in hoverGate.reset() }
         }
     }
 
@@ -254,7 +266,7 @@ struct LauncherTypeMenuOverlay<Option: LauncherTypeOption>: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.pressless)
-        .onHover { if $0 { menu.highlighted = option } }
+        .onHover { if $0, hoverGate.allowsHover() { menu.highlighted = option } }
         .accessibilityAddTraits(option == selected ? .isSelected : [])
     }
 }

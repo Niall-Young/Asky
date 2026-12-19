@@ -519,6 +519,8 @@ final class PreviewChromeState {
         }
     }
     var selection = 0
+    /// Bumped only by keyboard navigation, so a row the pointer highlights never scrolls the menu.
+    var menuScrollRevision = 0
     var actionSearchQuery = "" {
         didSet { if actionSearchQuery != oldValue { selection = 0 } }
     }
@@ -558,8 +560,12 @@ final class PreviewChromeState {
         let items = filteredMenuActions
         switch event.keyCode {
         case 53: isMenuPresented = false
-        case 125: selection = min(selection + 1, max(0, items.count - 1))
-        case 126: selection = max(0, selection - 1)
+        case 125:
+            selection = min(selection + 1, max(0, items.count - 1))
+            menuScrollRevision &+= 1
+        case 126:
+            selection = max(0, selection - 1)
+            menuScrollRevision &+= 1
         case 36, 76:
             if !event.isARepeat, items.indices.contains(selection) { perform(items[selection]) }
         default: return false
@@ -760,6 +766,7 @@ struct PreviewActionBar: View {
     let perform: (LocalShortcutAction) -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hoverGate = PointerHoverGate()
 
     var body: some View {
         GeometryReader { geometry in
@@ -817,7 +824,8 @@ struct PreviewActionBar: View {
                             if searchable {
                                 SearchableActionsMenu(
                                     query: $state.actionSearchQuery, isPresented: state.isMenuPresented,
-                                    height: height, listHeight: listHeight, selection: state.selection,
+                                    height: height, listHeight: listHeight,
+                                    scrollRevision: state.menuScrollRevision, highlightedRow: { state.selection },
                                     lastID: actions.indices.last, identifier: "content-preview-actions"
                                 ) {
                                     menu
@@ -900,7 +908,7 @@ struct PreviewActionBar: View {
                 .focusable(false)
                 .background(state.selection == index ? ThemeColor.kInteractionHover.color(for: scheme) : Color.clear,
                             in: RoundedRectangle(cornerRadius: 10))
-                .onHover { if $0 { state.selection = index } }
+                .onHover { if $0, hoverGate.allowsHover() { state.selection = index } }
                 .accessibilityAddTraits(state.selection == index ? .isSelected : [])
                 .id(MoreActionsRowID(index))
                 .accessibilityIdentifier("content-preview-\(action.rawValue)")
@@ -910,6 +918,9 @@ struct PreviewActionBar: View {
         .padding(.bottom, state.origin == .launcher ? 6 : 8)
         .foregroundStyle(ThemeColor.kText)
         .accessibilityIdentifier("content-preview-actions-menu")
+        // Rows appearing or moving under a resting pointer are not pointer movement.
+        .onChange(of: state.isMenuPresented) { _, _ in hoverGate.reset() }
+        .onChange(of: state.actionSearchQuery) { _, _ in hoverGate.reset() }
     }
 
     private func actionIcon(for action: LocalShortcutAction) -> LauncherActionIcon {

@@ -511,6 +511,7 @@ struct MoreActionRowLabel: View {
 struct LauncherActionsMenu: View {
     @Bindable var model: LauncherModel
     @Environment(\.colorScheme) private var colorScheme
+    @State private var hoverGate = PointerHoverGate()
 
     static func icon(for action: LauncherAction) -> LauncherActionIcon {
         action.actionIcon == .glyph("plus") ? .glyph("add-circle-dash") : action.actionIcon
@@ -542,7 +543,7 @@ struct LauncherActionsMenu: View {
                     .focusable(false)
                     .background(model.actionSelection == index ? ThemeColor.kInteractionHover.color(for: colorScheme) : Color.clear,
                                 in: RoundedRectangle(cornerRadius: 10))
-                    .onHover { if $0 { model.actionSelection = index } }
+                    .onHover { if $0, hoverGate.allowsHover() { model.actionSelection = index } }
                     .accessibilityAddTraits(model.actionSelection == index ? .isSelected : [])
                     .id(MoreActionsRowID(index))
                     .accessibilityIdentifier("launcher-action-\(index)")
@@ -555,6 +556,9 @@ struct LauncherActionsMenu: View {
         .frame(idealWidth: LauncherLayout.searchableActionsMenuWidth, maxWidth: .infinity)
         .foregroundStyle(ThemeColor.kText)
         .accessibilityIdentifier("launcher-actions-menu")
+        // Rows appearing or moving under a resting pointer are not pointer movement.
+        .onChange(of: model.isActionsMenuPresented) { _, _ in hoverGate.reset() }
+        .onChange(of: model.actionSearchQuery) { _, _ in hoverGate.reset() }
     }
 }
 
@@ -611,7 +615,10 @@ struct SearchableActionsMenu<Rows: View>: View {
     let isPresented: Bool
     let height: CGFloat
     let listHeight: CGFloat
-    let selection: Int?
+    /// Bumped only by keyboard navigation, so a row the pointer highlights never scrolls the list.
+    let scrollRevision: Int
+    /// Highlighted row read when the request arrives, so the list never scrolls to a stale row.
+    let highlightedRow: () -> Int?
     let lastID: Int?
     let identifier: String
     @ViewBuilder let rows: () -> Rows
@@ -626,8 +633,8 @@ struct SearchableActionsMenu<Rows: View>: View {
                     ScrollViewReader { proxy in
                         SearchResultsScrollView(bottomFade: 14) { rows() }
                             .focusable(false)
-                            .onChange(of: selection) { _, selected in
-                                guard let selected else { return }
+                            .onChange(of: scrollRevision) { _, _ in
+                                guard let selected = highlightedRow() else { return }
                                 let atEdge = selected == 0 || selected == lastID
                                 proxy.scrollTo(MoreActionsRowID(selected), anchor: atEdge ? .center : nil)
                             }
@@ -823,7 +830,8 @@ struct LauncherMorphingActions: View {
             SearchableActionsMenu(
                 query: $model.actionSearchQuery, isPresented: model.isActionsMenuPresented,
                 height: menuHeight, listHeight: Self.listHeight(for: actions),
-                selection: model.actionSelection, lastID: actions.indices.last, identifier: "launcher-actions"
+                scrollRevision: model.actionScrollRevision, highlightedRow: { model.actionSelection },
+                lastID: actions.indices.last, identifier: "launcher-actions"
             ) {
                 LauncherActionsMenu(model: model)
             }

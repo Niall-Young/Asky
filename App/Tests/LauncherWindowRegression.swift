@@ -45,6 +45,7 @@ enum LauncherWindowRegression {
             return
         }
         let actionsLayoutOnly = CommandLine.arguments.contains("--actions-layout")
+        let menuScrollOnly = CommandLine.arguments.contains("--menu-scroll")
         let secondaryActionsOnly = CommandLine.arguments.contains("--secondary-actions")
         let unifiedClipboardOnly = CommandLine.arguments.contains("--unified-clipboard")
         let searchEdgeOnly = CommandLine.arguments.contains("--search-edge")
@@ -64,6 +65,8 @@ enum LauncherWindowRegression {
                     if lifecycleOnly {
                         try checkShortcutKeyCaps()
                         try await checkLifecycle()
+                    } else if menuScrollOnly {
+                        try await checkActionsMenuPointerScroll()
                     } else if actionsLayoutOnly {
                         try await checkActionsLayout()
                     } else if secondaryActionsOnly {
@@ -858,13 +861,24 @@ enum LauncherWindowRegression {
                     "Scrolling must preserve the full row width even with always-visible scroll bars")
         try require(abs(scroll.contentSize.height + LauncherActionsSearchFooter.totalHeight - height) < 1,
                     "Search must sit below the scrollable list")
-        model.actionSelection = actions.count - 1
+        for _ in 1..<actions.count { model.move(1) }
         try await Task.sleep(for: .milliseconds(150))
-        try require(scroll.documentVisibleRect.maxY >= document.bounds.maxY - 1,
-                    "The last action and its bottom padding must scroll into view")
-        model.actionSelection = 0
+        try require(model.actionSelection == actions.count - 1 &&
+                    scroll.documentVisibleRect.maxY >= document.bounds.maxY - 1,
+                    "Keyboard navigation must scroll the last action and its bottom padding into view")
+        for _ in 1..<actions.count { model.move(-1) }
         try await Task.sleep(for: .milliseconds(150))
         try require(scroll.documentVisibleRect.minY < 1, "Returning to the first action must restore the top inset")
+        // Scrolling slides rows under a resting pointer. Highlighting one of them must never scroll
+        // the list back, or the menu fights the user's scroll and never settles.
+        for _ in 1..<actions.count { model.move(1) }
+        try await Task.sleep(for: .milliseconds(150))
+        let scrolledToBottom = scroll.documentVisibleRect
+        model.actionSelection = 0
+        try await Task.sleep(for: .milliseconds(200))
+        try require(scroll.documentVisibleRect == scrolledToBottom,
+                    "A row the pointer highlights must not scroll the menu: \(scroll.documentVisibleRect) moved from \(scrolledToBottom)")
+        try checkPointerHoverGate()
         model.actionSearchQuery = "copy bundle"
         let filtered = model.filteredSecondaryActions
         let shortHeight = LauncherMorphingActions.menuHeight(for: filtered, availableHeight: 460)
@@ -873,6 +887,74 @@ enum LauncherWindowRegression {
         try await checkOtherActions(app: app)
         try await checkSearchFade()
         try await checkLauncherScrollFade()
+    }
+
+    private static func checkPointerHoverGate() throws {
+        var pointer = NSPoint.zero
+        let gate = PointerHoverGate(location: { pointer })
+        try require(gate.allowsHover(), "the first hover must count as pointer movement")
+        try require(!gate.allowsHover(), "rows sliding under a resting pointer must not count as pointer movement")
+        pointer.x += 1
+        try require(gate.allowsHover(), "moving the pointer must allow hover again")
+        gate.reset()
+        try require(!gate.allowsHover(), "content appearing under a resting pointer must not count as pointer movement")
+    }
+
+    /// Real pointer and wheel events: scrolling a menu under a resting pointer must keep moving
+    /// down and must leave the highlighted row alone.
+    private static func checkActionsMenuPointerScroll() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-menu-scroll-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let model = LauncherModel(app: app, searchProviders: [])
+        model.results = [SearchResult(source: .app,
+                                      target: TargetRef(kind: "app", identifier: "/System/Applications/Notes.app"),
+                                      title: "Notes", actions: [.open, .revealInFinder], score: 1)]
+        try require(model.toggleActionsMenu(), "Application actions must open")
+        let actions = model.filteredSecondaryActions
+        let height = LauncherMorphingActions.menuHeight(for: actions, availableHeight: 460)
+        let panel = LauncherPanel()
+        panel.onBlur = {}
+        let size = NSSize(width: LauncherLayout.searchableActionsMenuWidth, height: height)
+        // Keep the menu clear of the Dock and menu bar so system events reach it.
+        let visible = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        panel.setFrame(NSRect(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2,
+                              width: size.width, height: size.height), display: true)
+        let view = NSHostingView(rootView: LauncherMorphingActions(model: model, menuHeight: height))
+        panel.contentView = view
+        panel.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        defer { panel.orderOut(nil) }
+        try await Task.sleep(for: .milliseconds(700))
+        guard let scroll = scrollView(in: view), scroll.documentView != nil else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        let oldPointer = CGEvent(source: nil)!.location
+        defer { CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: oldPointer,
+                        mouseButton: .left)?.post(tap: .cghidEventTap) }
+        let rect = panel.convertToScreen(scroll.convert(scroll.bounds, to: nil))
+        let point = CGPoint(x: rect.midX, y: NSScreen.screens[0].frame.maxY - rect.midY)
+        CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point,
+                mouseButton: .left)?.post(tap: .cghidEventTap)
+        try await Task.sleep(for: .milliseconds(400))
+        let highlighted = model.actionSelection
+        let start = scroll.contentView.bounds.origin.y
+        print("menu scroll: panel=\(panel.frame) key=\(panel.isKeyWindow) active=\(NSApp.isActive) pointer=\(point) highlighted=\(highlighted) start=\(start)")
+        // The pointer stays parked over the list, so every row that scrolls past it hovers for real.
+        let wheelPoint = scroll.convert(NSPoint(x: scroll.bounds.midX, y: scroll.bounds.midY), to: nil)
+        for _ in 0..<3 {
+            let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                wheel1: -60, wheel2: 0, wheel3: 0)!
+            try require(panel.routeScrollWheel(NSEvent(cgEvent: wheel)!, at: wheelPoint),
+                        "the menu must route wheel events to its list")
+            try await Task.sleep(for: .milliseconds(120))
+        }
+        try await Task.sleep(for: .milliseconds(600))
+        try require(scroll.contentView.bounds.origin.y > start,
+                    "Scrolling must move the menu list: \(scroll.contentView.bounds.origin.y) stayed at \(start)")
+        try require(model.actionSelection == highlighted,
+                    "Rows sliding under a resting pointer must not change the highlighted row: \(model.actionSelection) was \(highlighted)")
+        print("actions menu: wheel scrolling under a resting pointer keeps moving and keeps the highlighted row")
     }
 
     private static func checkLauncherScrollFade() async throws {

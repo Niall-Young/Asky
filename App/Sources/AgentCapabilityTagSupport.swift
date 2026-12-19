@@ -513,7 +513,10 @@ struct SentCapabilityBadge: Hashable {
 struct ComposerCapabilityMentionMenu: View {
     let options: [AgentCapabilityOption]
     @Binding var selectedIndex: Int
+    /// Bumped only by keyboard navigation, so a row the pointer highlights never scrolls the list.
+    let scrollRevision: Int
     let onSelect: (AgentCapabilityOption) -> Void
+    @State private var hoverGate = PointerHoverGate()
 
     private typealias Layout = AgentMenuLayout
 
@@ -553,16 +556,18 @@ struct ComposerCapabilityMentionMenu: View {
                         .accessibilityLabel(option.title)
                         .accessibilityHint(option.subtitle)
                         .accessibilityAddTraits(index == selectedIndex ? .isSelected : [])
-                        .onHover { if $0 { selectedIndex = index } }
+                        .onHover { if $0, hoverGate.allowsHover() { selectedIndex = index } }
                         .id(option.id)
                     }
                 }
             }
             .scrollBounceBehavior(.basedOnSize)
-            .onChange(of: selectedIndex) { _, index in
-                if options.indices.contains(index) { proxy.scrollTo(options[index].id) }
+            .onChange(of: scrollRevision) { _, _ in
+                if options.indices.contains(selectedIndex) { proxy.scrollTo(options[selectedIndex].id) }
             }
             .onChange(of: options.map(\.id)) { _, ids in
+                // Rows appearing or moving under a resting pointer are not pointer movement.
+                hoverGate.reset()
                 if let first = ids.first { proxy.scrollTo(first, anchor: .top) }
             }
         }
