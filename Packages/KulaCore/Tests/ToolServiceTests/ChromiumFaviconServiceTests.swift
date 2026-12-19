@@ -50,6 +50,21 @@ final class ChromiumFaviconServiceTests: XCTestCase {
         XCTAssertEqual(icons["https://example.test/page"], ChatLinkService.faviconThumbnail(large))
     }
 
+    func testCachedSnapshotStillAnswersURLsItNeverCovered() throws {
+        let icon = Self.png(width: 32, red: 1)
+        try makeDatabase(mappings: [("https://example.test/page", 1), ("https://other.test/page", 2)],
+                         bitmaps: [(1, 32, icon), (2, 32, icon)])
+
+        let first = ChromiumFaviconService.icons(for: [URL(string: "https://example.test/page")!],
+                                                browser: .chrome, root: root)
+        XCTAssertEqual(first["https://example.test/page"], ChatLinkService.faviconThumbnail(icon))
+
+        // The first read leaves a snapshot behind; a URL it never covered must still reach the database.
+        let second = ChromiumFaviconService.icons(for: [URL(string: "https://other.test/page")!],
+                                                 browser: .chrome, root: root)
+        XCTAssertEqual(second["https://other.test/page"], ChatLinkService.faviconThumbnail(icon))
+    }
+
     func testUnknownOriginMissingDatabaseAndSafariResolveNothing() throws {
         try makeDatabase(mappings: [("https://example.test/page", 1)],
                          bitmaps: [(1, 32, Self.png(width: 32, red: 1))])

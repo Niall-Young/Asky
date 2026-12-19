@@ -89,6 +89,9 @@ public actor ChatLinkService {
     private static let acceptLanguage = "zh-CN,zh;q=0.9,en;q=0.8"
 
     private let snapshot = OSAllocatedUnfairLock(initialState: SnapshotState())
+    /// Answers an origin icon from a local source (a browser's own favicon database) without any network.
+    public typealias LocalIconProvider = @Sendable (URL) -> Data?
+    private let localIconProvider = OSAllocatedUnfairLock<LocalIconProvider?>(initialState: nil)
     private let session: URLSession
     private let streamDelegate: LinkStreamDelegate
     private let policy: PublicFetchPolicy
@@ -218,6 +221,13 @@ public actor ChatLinkService {
             (state.favicons[origin], state.missingFavicons.contains(origin))
         }
         if let cached = existing.0 { return cached }
+        // A browser's own icon database answers first, so a row never waits on the network for an
+        // icon the browser already stored. A local miss simply continues to the network path.
+        if let local = localIconProvider.withLock({ $0 })?(url) {
+            snapshot.withLock { state in Self.storeFavicon(local, for: origin, in: &state) }
+            notifyOrigin(origin)
+            return local
+        }
         if existing.1 { return nil }
         if let task = faviconTasks[origin] { return await task.value }
 
@@ -309,6 +319,11 @@ public actor ChatLinkService {
                 }
             }
         }
+    }
+
+    /// Register the local icon source consulted before any network request. Passing `nil` removes it.
+    public nonisolated func setLocalIconProvider(_ provider: LocalIconProvider?) {
+        localIconProvider.withLock { $0 = provider }
     }
 
     /// Seed an origin icon resolved locally (e.g. from a browser's own favicon database).

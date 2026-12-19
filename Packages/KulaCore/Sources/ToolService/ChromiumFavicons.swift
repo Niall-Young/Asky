@@ -67,22 +67,29 @@ public enum ChromiumFaviconService {
         guard !databases.isEmpty else { return [:] }
         let stamps = databases.map { stamp(of: $0) }
         let key = browser.rawValue + ":" + folder.path
-        if let cached = cache.withLock({ $0[key] }), cached.stamps == stamps {
-            return requested.reduce(into: [String: Data]()) { result, url in
-                if let icon = cached.icons[url] { result[url] = icon }
-            }
-        }
+        // A snapshot only answers for the URLs it already covered: a row asking for anything else
+        // must still reach the database instead of being treated as a miss.
+        let reusable = cache.withLock { $0[key] }.flatMap { $0.stamps == stamps ? $0 : nil }
 
         var icons: [String: Data] = [:]
-        var pending = requested
+        var pending: Set<String> = []
+        for url in requested {
+            if let icon = reusable?.icons[url] { icons[url] = icon }
+            else if reusable?.misses.contains(url) != true { pending.insert(url) }
+        }
+        guard !pending.isEmpty else { return icons }
+
         for database in databases where !pending.isEmpty {
             for (url, icon) in read(database: database, urls: Array(pending)) {
                 icons[url] = icon
                 pending.remove(url)
             }
         }
-        if icons.count + pending.count <= maxCachedURLs {
-            let snapshot = CachedRead(stamps: stamps, icons: icons, misses: pending)
+        let covered = (reusable?.icons.count ?? 0) + (reusable?.misses.count ?? 0) + icons.count + pending.count
+        if covered <= maxCachedURLs {
+            let snapshot = CachedRead(stamps: stamps,
+                                      icons: (reusable?.icons ?? [:]).merging(icons) { _, fresh in fresh },
+                                      misses: (reusable?.misses ?? []).union(pending))
             cache.withLock { store in
                 if store.count >= 8 { store.removeAll() }
                 store[key] = snapshot

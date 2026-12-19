@@ -582,7 +582,37 @@ final class AppModel {
         chromeRevision += 1
         browserBookmarkStates = [:]
         if !chromeEnabled { Task { [tools] in await tools.cancelRequests(for: .chrome) } }
+        registerLocalFaviconProvider()
         onChromeConfigurationChange?()
+    }
+
+    private struct LocalFaviconSource: Sendable {
+        let browser: SearchBrowser
+        let root: URL
+        let grant: Data?
+    }
+
+    /// Let rows answer site icons from each browser's own favicon database before any network request.
+    /// Safari has no readable icon database, so it keeps using the network path.
+    func registerLocalFaviconProvider() {
+        let sources = browserSearch
+        let chromeAccess = settings.chromeBookmarkFolderAccess
+        let entries = sources.enabled.filter { $0 != .safari }.map { browser in
+            LocalFaviconSource(browser: browser, root: browser.bookmarkRoot,
+                               grant: browser == .chrome ? chromeAccess : sources.folders[browser])
+        }
+        guard !entries.isEmpty else {
+            ChatLinkService.shared.setLocalIconProvider(nil)
+            return
+        }
+        ChatLinkService.shared.setLocalIconProvider { url in
+            for entry in entries {
+                let icons = ChromiumFaviconService.icons(for: [url], browser: entry.browser,
+                                                         root: entry.root, accessBookmark: entry.grant)
+                if let icon = icons[url.absoluteString] { return icon }
+            }
+            return nil
+        }
     }
 
     var chromeBookmarkAccessState: ChromeBookmarkService.AccessState? { browserBookmarkStates[.chrome] }
@@ -1019,6 +1049,7 @@ final class AppModel {
                 await self.reloadPluginLogos()
             }
         }
+        registerLocalFaviconProvider()
     }
 
     func start() async {
