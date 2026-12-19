@@ -246,6 +246,7 @@ final class LauncherModel {
     let chromeAccessOverride: Bool?
     var chromeBookmarkAccessAllowed = false
     var searchTask: Task<Void, Never>?
+    var fileIndexRefreshTask: Task<Void, Never>?
     var defaultAppsTask: Task<Void, Never>?
     var currencyTask: Task<Void, Never>?
     var terminalTask: Task<Void, Never>?
@@ -308,15 +309,23 @@ final class LauncherModel {
             files.onIndexChanged = { [weak self] in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
+                    // Folder browsing reads the folder directly, not the index.
+                    if self.folderScope != nil { return }
                     let hasQuery = !self.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     // A stream of filesystem events must not restart a pending recents query or
                     // pull selection back to the first row while the user browses it.
-                    if self.filter == .files, !hasQuery, self.folderScope == nil,
-                       self.isSearching || !self.results.isEmpty { return }
-                    guard self.filter == .files || (self.filter == .all && self.app.preferences.showFilesInRootSearch && hasQuery) else {
+                    if self.filter == .files, !hasQuery {
+                        if self.isSearching || !self.results.isEmpty { return }
+                        self.refreshProvidersIfPresented()
                         return
                     }
-                    self.refreshProvidersIfPresented()
+                    guard self.filter == .files
+                        || (self.filter == .all && self.app.preferences.showFilesInRootSearch && hasQuery) else {
+                        return
+                    }
+                    // Replacing cached file rows in place keeps the selection, scroll position
+                    // and running search; update() would snap the list back to the first row.
+                    self.scheduleFileIndexRefresh()
                 }
             }
         }
@@ -394,6 +403,43 @@ final class LauncherModel {
     private func refreshProvidersIfPresented() {
         guard isPresented else { needsProviderRefresh = true; return }
         update()
+    }
+
+    /// FSEvents deliver bursts when the index catches up at launch and updates while the user
+    /// is scrolling. Coalesce them into an in-place refresh of cached file rows.
+    private func scheduleFileIndexRefresh() {
+        guard isPresented else { needsProviderRefresh = true; return }
+        fileIndexRefreshTask?.cancel()
+        let revision = inputRevision
+        fileIndexRefreshTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
+            guard let self, self.isCurrentAction(revision), self.isPresented else { return }
+            self.refreshFileRowsInPlace()
+        }
+    }
+
+    private func refreshFileRowsInPlace() {
+        guard filter == .all || filter == .files,
+              folderScope == nil, quicklinkScope == nil, pluginScope == nil, !isClipboardScope,
+              !inputState.hasScope, inputState.pendingKeyword == nil,
+              filter.includes(.file), searchSources.contains(.file),
+              !isShowingDefaultExpandedResults else { return }
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let activeType = filter == .files ? fileType : .all
+        let fileLimit = filter == .all ? 5 : filter.providerLimit
+        guard let warmFiles = files.searchCached(trimmed, limit: fileLimit, type: activeType,
+                                                 requireRootThreshold: filter == .all) else { return }
+        // Without full-disk coverage Spotlight supplements the file rows; leave those
+        // rows to the running query instead of replacing them with cache-only matches.
+        let cacheOwnsFileRows = files.isAuthoritativeCache || warmFiles.count >= fileLimit
+            || (filter == .all && !LocalFileIndex.satisfiesRootSearchThreshold(trimmed))
+        guard cacheOwnsFileRows else { return }
+        let currentFiles = batches.first { $0.provider == .file }?.results ?? []
+        guard currentFiles != warmFiles else { return }
+        batches.removeAll { $0.provider == .file }
+        batches.append(SearchBatch(queryID: QueryID(0), provider: .file, results: warmFiles))
+        publish()
     }
 
     private func rebuildChromeProviders() {
@@ -546,6 +592,8 @@ final class LauncherModel {
         bookmarkCoordinator?.cancel()
         tabCoordinator?.cancel()
         searchTask?.cancel()
+        fileIndexRefreshTask?.cancel()
+        fileIndexRefreshTask = nil
         defaultAppsTask?.cancel()
         defaultAppsTask = nil
         currencyTask?.cancel()
@@ -720,6 +768,8 @@ final class LauncherModel {
         status = nil
         selection = 0
         searchTask?.cancel()
+        fileIndexRefreshTask?.cancel()
+        fileIndexRefreshTask = nil
         defaultAppsTask?.cancel()
         defaultAppsTask = nil
         isShowingDefaultExpandedResults = false

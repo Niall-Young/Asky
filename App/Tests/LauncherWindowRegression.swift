@@ -88,6 +88,8 @@ enum LauncherWindowRegression {
                         try await checkResultMotion()
                     } else if CommandLine.arguments.contains("--alias-results") {
                         try await checkAliasResults()
+                    } else if CommandLine.arguments.contains("--file-index-refresh") {
+                        try await checkFileIndexRefresh()
                     } else if CommandLine.arguments.contains("--command-actions") {
                         try await checkCommandActions()
                     } else if CommandLine.arguments.contains("--shortcut-keycaps") {
@@ -2101,6 +2103,82 @@ enum LauncherWindowRegression {
                 }
             }
         }
+    }
+
+    private static func checkFileIndexRefresh() async throws {
+        // /private/tmp stays indexable without Full Disk Access, unlike the var/folders temp dir.
+        let root = URL(filePath: "/tmp").appending(path: "Asky-file-index-refresh-\(UUID())")
+        let scope = root.appending(path: "scope")
+        let store = root.appending(path: "store")
+        try FileManager.default.createDirectory(at: scope, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for index in 0..<5 {
+            try Data().write(to: scope.appending(path: "needle-project-\(index).txt"))
+        }
+        let app = try AppModel(root: store)
+        app.settings.fileScopes = [scope.path]
+        app.settings.excludedDirectories = []
+        let model = LauncherModel(app: app)
+        await model.pluginCatalogTask?.value
+        for _ in 0..<200 {
+            if model.files.localIndex.hasReadySnapshot { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        try require(model.files.localIndex.hasReadySnapshot, "isolated file index must finish its snapshot")
+        let controller = LauncherController(model: model)
+        #if DEBUG
+        controller.suppressAutoDismiss = true
+        #endif
+        controller.show()
+        guard let panel = NSApp.windows.first(where: { $0 is LauncherPanel && $0.isVisible }) as? LauncherPanel,
+              let content = panel.contentView else { throw NSError(domain: "FileIndexRefresh", code: 1) }
+        panel.onBlur = {}
+        defer { controller.hide() }
+        model.query = "needle"
+        for _ in 0..<240 {
+            if model.results.filter({ $0.source == .file }).count == 5, !model.isSearching { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        try require(model.results.filter({ $0.source == .file }).count == 5,
+                    "all indexed files must appear in root search: \(model.results.map(\.title))")
+        try await Task.sleep(for: .milliseconds(200))
+        guard let scroll = scrollView(in: content),
+              let victim = model.results.last(where: { $0.source == .file }) else {
+            throw NSError(domain: "FileIndexRefresh", code: 2)
+        }
+        let selectionIndex = min(3, model.results.count - 1)
+        model.selection = selectionIndex
+        try await Task.sleep(for: .milliseconds(400))
+        let listRect = scroll.convert(scroll.bounds, to: nil)
+        let wheelPoint = NSPoint(x: listRect.midX, y: listRect.midY)
+        for _ in 0..<2 {
+            let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                             wheel1: -60, wheel2: 0, wheel3: 0)!
+            _ = panel.routeScrollWheel(NSEvent(cgEvent: cg)!, at: wheelPoint)
+            try await Task.sleep(for: .milliseconds(80))
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        let before = scroll.contentView.bounds.origin
+        try require(before.y > 40, "fixture list must scroll away from the top: \(before)")
+        try FileManager.default.removeItem(atPath: victim.target.identifier)
+        try Data().write(to: scope.appending(path: "needle-project-extra.txt"))
+        model.files.localIndex.syncDirectories([scope.path])
+        var refreshed = false
+        for _ in 0..<120 {
+            try await Task.sleep(for: .milliseconds(25))
+            try require(model.selection == selectionIndex,
+                        "file index refresh must preserve the selection: \(model.selection) expected \(selectionIndex)")
+            try require(abs(scroll.contentView.bounds.origin.y - before.y) < 0.5,
+                        "file index refresh must preserve the scroll position: \(scroll.contentView.bounds.origin.y) expected \(before.y)")
+            let titles = model.results.filter { $0.source == .file }.map(\.title)
+            if !titles.contains(URL(filePath: victim.target.identifier).lastPathComponent),
+               titles.contains("needle-project-extra.txt") {
+                refreshed = true
+                break
+            }
+        }
+        try require(refreshed, "in-place file index refresh must update the visible file rows: \(model.results.map(\.title))")
+        print("file index refresh: deleted and added files refreshed in place without moving selection or scroll")
     }
 
     private static func checkAliasResults() async throws {
