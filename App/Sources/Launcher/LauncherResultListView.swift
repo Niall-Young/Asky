@@ -376,6 +376,7 @@ struct LauncherResultSections {
         case .link: L10n.text("链接")
         case .bookmark: L10n.text("书签")
         case .chromeTab: L10n.text("标签页", table: .launcher)
+        case .contact: L10n.text("联系人", table: .launcher)
         case .shortcut: L10n.text("快捷指令")
         case .keyword: L10n.text("默认搜索")
         case .askAI: "AI"

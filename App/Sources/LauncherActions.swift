@@ -234,6 +234,7 @@ struct LauncherAction {
     }
     var isNegative: Bool { Self.isNegativeKind(kind) }
     let title: String
+    let titleArgument: String?
     let icon: String
     let actionIcon: LauncherActionIcon
     let shortcut: String?
@@ -244,6 +245,7 @@ struct LauncherAction {
 
     init(
         title: String,
+        titleArgument: String? = nil,
         icon: String,
         actionIcon: LauncherActionIcon? = nil,
         shortcut: String?,
@@ -253,6 +255,7 @@ struct LauncherAction {
         searchKeywords: [String] = []
     ) {
         self.title = title
+        self.titleArgument = titleArgument
         self.icon = icon
         self.actionIcon = actionIcon ?? .glyph(icon)
         self.shortcut = shortcut
@@ -263,7 +266,8 @@ struct LauncherAction {
     }
 
     var localizedTitle: String {
-        L10n.text(title, table: localizationTable, comment: "Launcher action")
+        let format = L10n.text(title, table: localizationTable, comment: "Launcher action")
+        return titleArgument.map { String(format: format, $0) } ?? format
     }
 
     init(
@@ -353,7 +357,7 @@ struct LauncherActionBar: View {
         Button { model.performLauncherAction(action) } label: {
             LauncherActionLabel(title: action.title, shortcut: action.shortcut,
                                 tableName: action.localizationTable.rawValue, isNegative: action.isNegative,
-                                style: style)
+                                titleArgument: action.titleArgument, style: style)
         }
         .buttonStyle(LauncherActionButtonStyle())
     }
@@ -581,6 +585,7 @@ struct LauncherActionsMenu: View {
                     Button { model.performLauncherAction(action) } label: {
                         MoreActionRowLabel(icon: Self.icon(for: action), title: action.localizedTitle,
                                            shortcut: action.shortcut, minimumGap: 0)
+                            .truncationMode(action.titleArgument == nil ? .tail : .middle)
                             .foregroundStyle(action.isNegative ? ThemeColor.kTextNegative : ThemeColor.kText)
                     }
                     .buttonStyle(.pressless)

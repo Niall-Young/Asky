@@ -97,4 +97,91 @@ import Foundation
         #expect(built.person.nickname == "老爸")
         #expect(ContactsBridge.match(query: "爸", in: [built], limit: 5).map(\.name) == ["老爸"])
     }
+
+    @Test func pinyinDoesNotRequirePhoneticFields() {
+        let rows = [
+            record(id: "name", name: "张小明"),
+            record(id: "nickname", name: "王先生", nickname: "老爸"),
+            record(id: "company", name: "Alice", organization: "杭州家居")
+        ]
+        for query in ["zhang", "zxm", "zhang xiao ming", "ＺＸＭ"] {
+            #expect(ContactsBridge.match(query: query, in: rows, limit: 10).map(\.id) == ["name"])
+        }
+        #expect(ContactsBridge.match(query: "laoba", in: rows, limit: 10).map(\.id) == ["nickname"])
+        #expect(ContactsBridge.match(query: "hzjj", in: rows, limit: 10).map(\.id) == ["company"])
+        #expect(ContactsBridge.match(query: "Alice 杭州", in: rows, limit: 10).map(\.id) == ["company"])
+    }
+
+    @Test func directNamesRankAbovePinyinAndHandles() {
+        let rows = [
+            record(id: "email", name: "A", emails: ["other@example.org", "zhang@example.org"]),
+            record(id: "pinyin", name: "张三"),
+            record(id: "substring", name: "Xzhang"),
+            record(id: "prefix", name: "Zhang Li"),
+            record(id: "exact", name: "Zhāng")
+        ]
+        #expect(ContactsBridge.match(query: "zhang", in: rows, limit: 10).map(\.id)
+                == ["exact", "prefix", "substring", "pinyin", "email"])
+        #expect(ContactsBridge.match(query: "zhang", in: rows, limit: 2).map(\.id) == ["exact", "prefix"])
+        #expect(ContactsBridge.match(query: "zhang", in: rows, limit: -1).isEmpty)
+    }
+
+    @Test func browseIsStableAndBounded() {
+        let rows = [record(id: "z", name: "Zed"), record(id: "b", name: "Alice"), record(id: "a", name: "Alice")]
+        #expect(ContactsBridge.browse(rows, limit: 2).map(\.id) == ["a", "b"])
+        #expect(ContactsBridge.browse(rows, limit: 0).isEmpty)
+        #expect(ContactsBridge.browse([], limit: 20).isEmpty)
+    }
+
+    @Test func handlesAndThumbnailsStayInMemoryOnTheirOwnRow() throws {
+        let row = record(id: "one", name: "Alex", phones: ["555-0100", "+1 (555) 0123"],
+                         emails: ["a@example.org", "b+tag@example.org"])
+        #expect(ContactsBridge.match(query: "５５５ ０１２３", in: [row], limit: 1).map(\.id) == ["one"])
+        #expect(ContactsBridge.match(query: "B+TAG@", in: [row], limit: 1).map(\.id) == ["one"])
+        var person = row.person
+        #expect(person.thumbnailImageData == nil)
+        person.thumbnailImageData = Data([1, 2, 3])
+        let hit = try #require(ContactsSearchProvider.result(person))
+        #expect(hit.target.identifier == "one")
+        #expect(hit.subtitle == "555-0100")
+        #expect(hit.contact?.phones == person.phones)
+        #expect(hit.contact?.emails == person.emails)
+        #expect(hit.contact?.thumbnailImageData == person.thumbnailImageData)
+    }
+
+    @Test func providerNeverLoadsUnauthorizedEmptyRootOrInvalidLimits() async {
+        let unavailable = ContactsSearchProvider(category: true, authorized: { false }) { _, _, _ in
+            Issue.record("Accessed an unauthorized store")
+            return []
+        }
+        #expect(await unavailable.search("Alex", limit: 3).isEmpty)
+        #expect(await unavailable.search("", limit: 3).isEmpty)
+        let rows = (0..<10).map { record(id: String($0), name: "Alex \($0)").person }
+        let root = ContactsSearchProvider(category: false, authorized: { true }) { query, limit, allowEmpty in
+            #expect(query == "Alex" && !allowEmpty)
+            #expect(limit == 4)
+            return rows
+        }
+        #expect(await root.search("   ", limit: 8).isEmpty)
+        #expect(await root.search("Alex", limit: 0).isEmpty)
+        #expect(await root.search("Alex", limit: 8).count == 4)
+        let category = ContactsSearchProvider(category: true, authorized: { true }) { query, limit, allowEmpty in
+            #expect(query.isEmpty && allowEmpty && limit == 8)
+            return rows
+        }
+        #expect(await category.search("", limit: 8).count == 8)
+    }
+
+    @Test func handoffURLsEncodeRecipientsWithoutAddingParameters() {
+        let mail = "first-last+tag@example.org"
+        #expect(ContactDestination.email.url(for: mail)?.absoluteString == "mailto:first-last%2Btag@example.org")
+        #expect(ContactDestination.message.url(for: mail)?.absoluteString == "sms:first-last%2Btag@example.org")
+        #expect(ContactDestination.call.url(for: "+1 (555) 01-23")?.absoluteString == "tel:%2B15550123")
+        #expect(ContactDestination.faceTime.url(for: "555-0123")?.absoluteString == "facetime:5550123")
+        #expect(ContactDestination.card.url(for: "abc:ABPerson")?.absoluteString == "addressbook://abc%3AABPerson")
+        #expect(ContactDestination.email.url(for: "a?bcc=x&body=#%@example.org")?.absoluteString
+                == "mailto:a%3Fbcc%3Dx%26body%3D%23%25@example.org")
+        #expect(ContactDestination.email.url(for: "a@example.org\nbcc:other@example.org") == nil)
+        #expect(ContactDestination.message.url(for: "  ") == nil)
+    }
 }

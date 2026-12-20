@@ -380,6 +380,8 @@ extension LauncherModel {
             ["files", "search files"]
         case "applications":
             ["applications", "apps", "search apps"]
+        case "contacts":
+            ["contact", "contacts", "search contacts", "联系人", "通讯录", "通訊錄", "聯絡人"]
         case "menuItems":
             ["menus", "menu items", "app menu", "search menu"]
         default:

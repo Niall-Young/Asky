@@ -61,6 +61,7 @@ private enum LauncherFolderRegression {
         try require(!rows.contains { ["Excluded", ".hidden", "Logo.svg"].contains($0.title) }, "listing must respect exclusions, hidden files and depth")
         let app = try AppModel(root: root.appending(path: "store"))
         let model = LauncherModel(app: app, searchProviders: [FolderFixtureProvider(folder: folder)])
+        model.contactsPermission = { .denied }
         let controller = LauncherController(model: model)
         controller.show()
         defer { controller.hide() }
@@ -211,7 +212,7 @@ private enum LauncherFolderRegression {
             model.setFilter(splitFilter, query: "")
             try require(model.usesSplitResultLayout, "\(splitFilter) must use split result layout")
         }
-        for listFilter in [LauncherFilter.all, .applications, .quickLinks, .shortcuts, .windows, .windowManagement, .menuItems, .systemActions] {
+        for listFilter in [LauncherFilter.all, .applications, .quickLinks, .shortcuts, .contacts, .windows, .windowManagement, .menuItems, .systemActions] {
             model.setFilter(listFilter, query: "")
             try require(!model.usesSplitResultLayout, "\(listFilter) must keep single-column layout")
         }

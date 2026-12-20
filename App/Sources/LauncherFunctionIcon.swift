@@ -137,6 +137,7 @@ struct LauncherFunctionIcon: View {
             case "currency": .currency
             case "calculatorHistory": .calculatorHistory
             case "windows": .windows
+            case "contacts": Kind(nil, "person.crop.circle", ToolIconPalette.blue)
             case "menuItems": .menuItems
             case "tabs": .tabs
             case "bookmark": .bookmark

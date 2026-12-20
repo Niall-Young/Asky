@@ -1,7 +1,7 @@
 import Foundation
 
 public enum SearchSource: String, Sendable, Codable, CaseIterable {
-    case app, file, link, bookmark, chromeTab, clipboard, keyword, calculator, conversion, currency, timeZone, terminal, shortcut, askAI
+    case app, file, contact, link, bookmark, chromeTab, clipboard, keyword, calculator, conversion, currency, timeZone, terminal, shortcut, askAI
 }
 
 /// Only web URLs may become launcher links; arbitrary schemes are never inferred.
@@ -53,6 +53,19 @@ public struct SearchResult: Sendable, Hashable, Identifiable {
         }
         return "\(source.rawValue):\(target.identifier)"
     }
+    /// In-memory only. Never encode handles or photos into the target identifier.
+    public struct ContactDetails: Sendable, Hashable {
+        public let phones: [String]
+        public let emails: [String]
+        public let thumbnailImageData: Data?
+
+        public init(phones: [String], emails: [String], thumbnailImageData: Data?) {
+            self.phones = phones
+            self.emails = emails
+            self.thumbnailImageData = thumbnailImageData
+        }
+    }
+    public var contact: ContactDetails?
     public var source: SearchSource
     public var target: TargetRef
     public var title: String

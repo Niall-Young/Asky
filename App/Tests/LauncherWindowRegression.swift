@@ -140,6 +140,7 @@ enum LauncherWindowRegression {
         typealias Mode = LauncherController.InitialMode
         precondition(Mode.search(query: nil).usesLauncherInputSource)
         precondition(Mode.launcherFilter(.files, query: "notes").usesLauncherInputSource)
+        precondition(Mode.launcherFilter(.contacts, query: nil).usesLauncherInputSource)
         for mode in [Mode.command(query: ""), .windowSearch(query: nil), .menuSearch,
                      .launcherFilter(.menuItems, query: nil), .launcherFilter(.windows, query: nil),
                      .clipboard(query: nil, scope: .all, openedDirectly: true)] {

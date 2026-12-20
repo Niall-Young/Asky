@@ -34,7 +34,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 
 ### 核心功能
 
-- **快速搜索与 Quicklinks**：统一检索应用、本地文件、macOS 系统设置、应用窗口与前台菜单栏命令，支持拼音匹配、分类过滤、文件夹浏览、网页搜索、终端命令，以及带 `{query}`、`{clipboard}` 和时间占位符的自定义 Quicklinks。文件搜索默认列出最近使用或最近修改的项目，选中即可在右侧预览；索引遵循 `.gitignore` 等忽略规则，并支持自定义通配符。
+- **快速搜索与 Quicklinks**：统一检索应用、本地文件、已授权的联系人、macOS 系统设置、应用窗口与前台菜单栏命令，支持拼音匹配、分类过滤、文件夹浏览、网页搜索、终端命令，以及带 `{query}`、`{clipboard}` 和时间占位符的自定义 Quicklinks。文件搜索默认列出最近使用或最近修改的项目，选中即可在右侧预览；索引遵循 `.gitignore` 等忽略规则，并支持自定义通配符。
 - **剪贴板历史与快速预览**：记录文本、图片与文件，支持图片 OCR 检索、内容类型筛选、自动粘贴与拖拽。有可粘贴的目标时，可在「更多」中将图片粘贴为 PNG 或 TIFF。选中图片、视频、PDF、DOCX、RTF、Markdown 或源码文件，按 `⌃Space` 即可快速预览。
 - **计算、换算与取色**：在同一输入框完成数学计算、单位、汇率与时区换算（如 `12+1`、`1美元 in 日元`、`UTC 8 in Tokyo`），并保留本机历史供搜索；也可拾取屏幕颜色，按 HEX、RGB、RGBA、HSL 或 HSLA 格式显示和复制。
 - **原生 AI 助手**：支持本机 AI 命令行工具（Codex、Claude Code、Cursor、OpenCode 2）与兼容 OpenAI 的模型服务，内置免 Key 联网检索和本地 Markdown 记忆。可拖入截图、PDF 等附件并支持 OCR，也能调用日历、提醒事项、备忘录、通讯录、地图与短信草稿等系统能力，并与文本片段、浏览器书签与标签页、Quicklinks、窗口场景、系统动作、系统设置、计算换算及剪贴板历史双向联动。
@@ -117,6 +117,7 @@ brew install --cask niall-young/asky/asky
 | 快速操作 | 选中文字后按操作的全局快捷键，或在启动器搜索操作名；`Return` 置入，`⌘C` 复制，`⌘R` 重试，`⌘D` 查看改动 |
 | 快速预览 | 选中文件或剪贴板项按 `⌃Space`；`⌃⌘F` 全屏，`⌘K` 打开「更多」（含 `⌘S` 另存为、`⌘O` 打开、`⇧⌘C` 复制全部文本） |
 | 搜索窗口 | `⌃⇧W` 或 `sw` 后按空格；`⇧←` / `⇧→` 跨屏移动 |
+| 搜索联系人 | 输入 `contact` 后按空格，首次进入时按提示授权。可按姓名、昵称、单位、拼音、电话或邮箱搜索。`Return` 打开联系人，`⌘K` 选择号码或邮箱进行复制、发邮件、发信息、拨号或 FaceTime 通话 |
 | 搜索应用菜单 | `menu` 后按空格，按菜单路径分组浏览 |
 | 文本片段 | `sn` 后按空格搜索，`snc` 新建，`snm` 管理；列表中 `⌘N` 新建、`⌘E` 编辑、`⌘↵` 保存、`⌘K` 更多操作、`⌘P` 按标签筛选 |
 | 窗口管理 | `wm` 后按空格（或全局快捷键）浏览分屏与多窗口场景 |
@@ -211,7 +212,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search, clipboard
 
 ### Features
 
-- **Quick Search & Quicklinks**: Search apps, local files, macOS System Settings panes, open windows, and frontmost app menu commands — with Chinese Pinyin matching, category filters, folder browsing, web search, terminal commands, and custom Quicklinks supporting `{query}`, `{clipboard}`, and date/time placeholders. File Search opens with recently used or recently modified items, with a preview pane for the selection; indexing respects `.gitignore` and supports custom glob patterns.
+- **Quick Search & Quicklinks**: Search apps, local files, contacts (with permission), macOS System Settings panes, open windows, and frontmost app menu commands — with Chinese Pinyin matching, category filters, folder browsing, web search, terminal commands, and custom Quicklinks supporting `{query}`, `{clipboard}`, and date/time placeholders. File Search opens with recently used or recently modified items, with a preview pane for the selection; indexing respects `.gitignore` and supports custom glob patterns.
 - **Clipboard History & Quick Preview**: Track plain text, images, and files with on-device OCR search, content type filters, auto-paste, and drag-out. When a paste target is available, open **More** to paste an image as PNG or TIFF. Press `⌃Space` to preview images, videos, PDFs, DOCX, RTF, Markdown, or source files.
 - **Calculations, Conversions & Color Picker**: Do math, unit, currency, and time-zone conversions in the same input bar (e.g. `12+1`, `1 USD in JPY`, `UTC 8 in Tokyo`), with searchable local history; or pick a screen color and display or copy it as HEX, RGB, RGBA, HSL, or HSLA.
 - **Native AI Assistant**: Connect locally installed AI command-line tools (Codex, Claude Code, Cursor, OpenCode 2) or OpenAI-compatible model services, with keyless web research and local Markdown memory built in. Attach screenshots, PDFs, and more (with OCR), and use Calendar, Reminders, Notes, Contacts, Maps, and Messages drafts — plus two-way integrations with Snippets, browser bookmarks and tabs, Quicklinks, Window Rooms, System Actions, Asky Settings, Calculator/Conversions, and Clipboard History.
@@ -294,6 +295,7 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Quick Actions | Press an action’s global shortcut over selected text, or search for it; `Return` inserts, `⌘C` copies, `⌘R` retries, `⌘D` toggles changes |
 | Quick Preview | Press `⌃Space` on a supported file or clipboard item; `⌃⌘F` toggles fullscreen, `⌘K` opens More (`⌘S` save copy, `⌘O` open, `⇧⌘C` copy all text) |
 | Search Windows | Press `⌃⇧W` or type `sw` then Space; `⇧←` / `⇧→` move across displays |
+| Search Contacts | Type `contact` then Space and grant access when prompted. Search by name, nickname, organization, Pinyin, phone number, or email. Press `Return` to open the contact or `⌘K` to choose a number or address to copy, email, message, call, or FaceTime. |
 | Search App Menus | Type `menu` then Space to browse commands grouped by menu path |
 | Snippets | `sn` then Space to search, `snc` to create, `snm` to manage; in the list `⌘N` create, `⌘E` edit, `⌘↵` save, `⌘K` more actions, `⌘P` filter by tag |
 | Window Management | Type `wm` then Space (or use its global shortcut) for tiling and Window Rooms |

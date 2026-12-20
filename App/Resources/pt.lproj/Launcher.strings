@@ -186,3 +186,13 @@
 "已在搜索中隐藏 %@" = "%@ oculto da pesquisa";
 "系统设置" = "Ajustes do Sistema";
 "插件" = "Plugins";
+"联系人" = "Contatos";
+"暂无联系人" = "Nenhum contato";
+"需要通讯录权限以搜索联系人" = "É necessário permitir o acesso aos Contatos para pesquisar";
+"在通讯录中打开" = "Abrir nos Contatos";
+"复制电话 %@" = "Copiar telefone %@";
+"复制邮箱 %@" = "Copiar e-mail %@";
+"发送邮件给 %@" = "Enviar e-mail para %@";
+"拨打 %@" = "Ligar para %@";
+"发送信息给 %@" = "Enviar mensagem para %@";
+"FaceTime %@" = "FaceTime com %@";

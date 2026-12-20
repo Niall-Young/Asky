@@ -18,6 +18,7 @@ final class LauncherModel {
         PluginsLauncherDomain(),
         WindowManagementLauncherDomain(),
         MenuSearchLauncherDomain(),
+        ContactsLauncherDomain(),
         SnippetsLauncherDomain(),
         SystemActionsLauncherDomain(),
         SystemSettingsLauncherDomain(),
@@ -29,7 +30,11 @@ final class LauncherModel {
     static let fileSearchKind = "file-search"
 
     let applicationOpener: @MainActor (URL) async throws -> Void
-    let resultCopier: @MainActor (String) -> Bool
+    private let copyResultOverride: (@MainActor (String) -> Bool)?
+    func resultCopier(_ value: String, transient: Bool = false) -> Bool {
+        if let copyResultOverride { return copyResultOverride(value) }
+        return transient ? ClipboardAccess.copyTransient(value) : ToolService.copyCalculatorResult(value)
+    }
     let urlOpener: @MainActor (URL) -> Bool
     let quicklinkTargetOpener: @MainActor (URL, URL) async throws -> Void
     let clipboardTextProvider: @MainActor () -> String
@@ -77,6 +82,11 @@ final class LauncherModel {
     var windowTerminationObserver: NSObjectProtocol?
     var windowSpaceObserver: NSObjectProtocol?
     var windowRefreshTask: Task<Void, Never>?
+    var contactsPermission: @MainActor () -> PermissionState = { SystemPermissions.contactsState }
+    var requestContactsPermission: @MainActor () async -> PermissionState = {
+        (try? await SystemPermissions.request(.contacts)) ?? SystemPermissions.contactsState
+    }
+    var contactsPermissionTask: Task<Void, Never>?
     var menuSnapshot: ApplicationMenuSnapshot?
     var menuSnapshotTask: Task<Void, Never>?
     var menuSnapshotTargetPID: pid_t?
@@ -270,14 +280,14 @@ final class LauncherModel {
 
     init(app: AppModel, searchProviders: [any SearchProvider]? = nil, chromeBookmarkAccessAllowed: Bool? = nil,
          applicationOpener: @escaping @MainActor (URL) async throws -> Void = { try await ToolService.openLauncherApplication($0) },
-         resultCopier: @escaping @MainActor (String) -> Bool = { ToolService.copyCalculatorResult($0) },
+         resultCopier: (@MainActor (String) -> Bool)? = nil,
          urlOpener: @escaping @MainActor (URL) -> Bool = { ToolService.openLauncherURL($0) },
          quicklinkTargetOpener: @escaping @MainActor (URL, URL) async throws -> Void = { try await ToolService.openLauncherTarget($0, withApplicationAt: $1) },
          clipboardTextProvider: @escaping @MainActor () -> String = { ClipboardAccess.currentText() }) {
         self.app = app
         self.applicationOpener = applicationOpener
         self.urlOpener = urlOpener
-        self.resultCopier = resultCopier
+        self.copyResultOverride = resultCopier
         self.quicklinkTargetOpener = quicklinkTargetOpener
         self.clipboardTextProvider = clipboardTextProvider
         self.searchProviders = searchProviders
@@ -513,6 +523,9 @@ final class LauncherModel {
         })
         configuredShowFilesInRootSearch = app.preferences.showFilesInRootSearch
         var providers: [any SearchProvider] = [apps, shortcuts]
+        if filter.includes(.contact) {
+            providers.append(ContactsSearchProvider(contacts: app.native.contacts, category: filter == .contacts))
+        }
         if filter == .files || configuredShowFilesInRootSearch {
             providers.append(filter == .files ? files.filtered(by: fileType) : files)
         }
@@ -579,6 +592,7 @@ final class LauncherModel {
         pluginText = ""
         windowSnapshot = nil
         stopObservingWindowTerminations()
+        cancelContactsPermission()
         cancelMenuSearchTask()
         menuSnapshot = nil
         menuSearchOpenedDirectly = false
@@ -793,6 +807,8 @@ final class LauncherModel {
         if let scope = quicklinkScope { updateQuicklinkScope(scope); return }
         if let scope = pluginScope { updatePluginScope(scope); return }
         if let folder = folderScope { searchFolder(folder); return }
+        if filter != .contacts, contactsPermissionTask != nil { cancelContactsPermission() }
+        if filter == .contacts, !prepareContactsSearch() { return }
         if filter == .windows { searchWindows(); return }
         if filter == .menuItems { searchMenuItems(); return }
         if filter == .colorHistory { searchColorHistory(); return }
@@ -845,7 +861,7 @@ final class LauncherModel {
             return
         }
 
-        let browsing = emptyInput && [.applications, .files, .shortcuts].contains(filter)
+        let browsing = emptyInput && [.applications, .files, .shortcuts, .contacts].contains(filter)
         let route: Route
         if browsing {
             route = .search(query: "")
@@ -908,6 +924,10 @@ final class LauncherModel {
 
         batches = router.includesSearch(route) ? retainedBatches(for: query) : []
         var excludedSources: Set<SearchSource> = []
+        if filter == .all, router.includesSearch(route), searchSources.contains(.contact),
+           !app.isSearchCommandEnabled("contacts") || query.hasPrefix("@") || contactsPermission() != .authorized {
+            excludedSources.insert(.contact)
+        }
         if router.includesSearch(route), searchProviders == nil {
             if filter.includes(.app), let warmApps = browsing
                 ? apps.cachedDefaultResults(limit: filter.providerLimit)
@@ -971,7 +991,15 @@ final class LauncherModel {
                     }) { [weak self] batch in
                         guard let self, revision == self.inputRevision else { return }
                         self.batches.removeAll { $0.provider == batch.provider }
-                        self.batches.append(batch)
+                        if batch.provider == .contact, self.contactsPermission() != .authorized {
+                            if self.filter == .contacts { self.update(); return }
+                        } else {
+                            var visible = batch
+                            if batch.provider == .contact, self.filter == .all {
+                                visible.results = Array(batch.results.prefix(ContactsSearchProvider.rootLimit))
+                            }
+                            self.batches.append(visible)
+                        }
                         self.remainingSearchProviders = max(0, self.remainingSearchProviders - 1)
                         self.isSearching = self.remainingSearchProviders > 0
                         self.publish()
@@ -1127,7 +1155,7 @@ final class LauncherModel {
                 score: 1
             ))
         }
-        let order: [SearchSource] = [.shortcut, .app, .link, .bookmark, .file, .chromeTab, .keyword, .calculator, .conversion, .currency, .timeZone, .terminal]
+        let order: [SearchSource] = [.shortcut, .app, .link, .bookmark, .file, .chromeTab, .keyword, .calculator, .conversion, .currency, .timeZone, .terminal, .contact]
         let explicitAIQuery = AICapabilitiesLauncherDomain.isExplicitAIQuery(query)
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         // Preserve the order within each group. In particular, exact triggers own
@@ -1257,6 +1285,7 @@ final class LauncherModel {
         if isActionsMenuPresented { performHighlightedAction(); return }
         switch kind {
         case .submitToAI:
+            guard filter != .contacts else { return }
             let text = (isAIScope ? inputText : query).trimmingCharacters(in: .whitespacesAndNewlines)
             if hasScope, !isAIScope, let tag = currentAICapabilityTag(includingSelection: text.isEmpty) {
                 submitScopedAskAI(prompt: text, tag: tag)
@@ -1553,7 +1582,7 @@ final class LauncherModel {
                 }
                 return nil
             }
-        case .applications, .files, .menuItems, .systemSettings, .plugins:
+        case .applications, .files, .contacts, .menuItems, .systemSettings, .plugins:
             return nil
         }
     }

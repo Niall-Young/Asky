@@ -17,6 +17,8 @@ extension LauncherModel {
             return hasQuery ? L10n.text("无匹配结果") : L10n.text("暂无计算与换算记录", table: .launcher)
         case .windows:
             return L10n.text("没有匹配的窗口")
+        case .contacts:
+            return hasQuery ? L10n.text("无匹配结果") : L10n.text("暂无联系人", table: .launcher)
         case .menuItems:
             return L10n.text(menuSnapshot?.entries.isEmpty == true ? "该应用没有可用的菜单项" : "没有匹配的菜单项", table: .launcher)
         case .all:

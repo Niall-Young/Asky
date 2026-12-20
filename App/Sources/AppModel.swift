@@ -1402,6 +1402,7 @@ final class AppModel {
                     "systemActions": "sa",
                     "systemSettings": "ss",
                     "menuItems": "menu",
+                    "contacts": "contact",
                     "files": "file",
                     "apps": "app",
                     "quicklinks": "ql",
