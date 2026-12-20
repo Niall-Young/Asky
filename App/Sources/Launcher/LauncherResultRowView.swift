@@ -229,11 +229,17 @@ struct ResultRow: View {
     }
 
     /// Site icon source for browser rows that have no bundled brand artwork.
-    private var siteIconURL: URL? {
-        guard category == .browser, let url = URL(string: result.subtitle),
+    /// Tabs that may come from a private window (Safari, Dia) never load remote or cached favicons.
+    static func siteIconURL(for result: SearchResult, category: Category) -> URL? {
+        guard category == .browser, !result.mayBePrivateTab,
+              let url = URL(string: result.subtitle),
               ["https", "http"].contains(url.scheme?.lowercased() ?? ""), url.host != nil,
               CommandIcon.siteKeyword(for: url) == nil else { return nil }
         return url
+    }
+
+    private var siteIconURL: URL? {
+        Self.siteIconURL(for: result, category: category)
     }
 
     private var presentation: LauncherRowPresentation? {
@@ -365,15 +371,20 @@ struct ResultRow: View {
     }
 
     // Bundled brands first, then the site's own favicon (cached or fetched), then the source icon.
+    // Tabs that may come from a private window (Safari, Dia) always use the generic tab icon.
     @ViewBuilder private var browserIcon: some View {
-        let url = URL(string: result.subtitle)
-        let cached = url.flatMap { ChatLinkService.shared.cachedFavicon(for: $0) }.flatMap(NSImage.init(data:))
-        if let url, let key = CommandIcon.siteKeyword(for: url) {
-            CommandIcon(keyword: key)
-        } else if let image = loadedFavicon ?? cached {
-            Image(nsImage: image).resizable().scaledToFit().frame(width: 20, height: 20)
+        if result.mayBePrivateTab {
+            LauncherFunctionIcon(kind: .tabs)
         } else {
-            LauncherFunctionIcon(kind: result.source == .bookmark ? .bookmark : .tabs)
+            let url = URL(string: result.subtitle)
+            let cached = url.flatMap { ChatLinkService.shared.cachedFavicon(for: $0) }.flatMap(NSImage.init(data:))
+            if let url, let key = CommandIcon.siteKeyword(for: url) {
+                CommandIcon(keyword: key)
+            } else if let image = loadedFavicon ?? cached {
+                Image(nsImage: image).resizable().scaledToFit().frame(width: 20, height: 20)
+            } else {
+                LauncherFunctionIcon(kind: result.source == .bookmark ? .bookmark : .tabs)
+            }
         }
     }
 
