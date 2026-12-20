@@ -628,8 +628,13 @@ enum MoreActionsLayout {
         min(LauncherLayout.searchableActionsMenuWidth, max(0, available))
     }
 
+    /// An empty result set gets a taller row than a real one, so the menu keeps its
+    /// breathing room instead of collapsing into a flat strip above the search footer.
+    static let emptyRowHeight: CGFloat = 72
+
     static func flatListHeight(count: Int) -> CGFloat {
-        CGFloat(max(1, count) * 36 + max(0, count - 1) * 4 + 14)
+        guard count > 0 else { return emptyRowHeight + 14 }
+        return CGFloat(count * 36 + (count - 1) * 4 + 14)
     }
 
     static func height(listHeight: CGFloat, available: CGFloat = .infinity) -> CGFloat {
@@ -644,7 +649,7 @@ struct MoreActionsEmptyRow: View {
             .font(.system(size: 13))
             .foregroundStyle(ThemeColor.kTextSubtle)
             .frame(maxWidth: .infinity)
-            .frame(height: 36)
+            .frame(height: MoreActionsLayout.emptyRowHeight)
     }
 }
 
@@ -848,7 +853,7 @@ struct LauncherMorphingActions: View {
 
     static func listHeight(for actions: [LauncherAction]) -> CGFloat {
         let verticalPadding: CGFloat = 14 // top 8 + bottom 6
-        guard !actions.isEmpty else { return verticalPadding + 36 }
+        guard !actions.isEmpty else { return verticalPadding + MoreActionsLayout.emptyRowHeight }
         var total = verticalPadding + CGFloat(actions.count) * 36
         for idx in 1..<actions.count {
             total += actions[idx - 1].group != actions[idx].group
