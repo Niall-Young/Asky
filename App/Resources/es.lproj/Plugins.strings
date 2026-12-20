@@ -34,3 +34,6 @@
 "启用浏览器搜索" = "Activar búsqueda en navegadores";
 "启用插件" = "Activar plugins";
 "暂无已启用的插件" = "No hay plugins activados";
+"历史记录搜索" = "Buscar en el historial";
+"未找到历史记录文件" = "No se encontró el archivo de historial";
+"无法读取历史记录" = "No se puede leer el historial";

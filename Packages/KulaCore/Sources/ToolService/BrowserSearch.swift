@@ -46,6 +46,9 @@ public enum SearchBrowser: String, CaseIterable, Codable, Sendable {
         if result.source == .chromeTab, result.target.kind == "chromeTab" {
             return BrowserTabTarget(result.target.identifier)?.browser
         }
+        if result.source == .browserHistory, result.target.kind.hasPrefix("history.") {
+            return Self(rawValue: String(result.target.kind.dropFirst("history.".count)))
+        }
         if result.source == .bookmark, result.target.kind.hasPrefix("bookmark.") {
             return Self(rawValue: String(result.target.kind.dropFirst("bookmark.".count)))
         }

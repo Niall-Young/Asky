@@ -153,6 +153,7 @@ struct ResultRow: View {
     var windowRoomIconSymbol: String? = nil
     enum Category { case standard, browser, command }
     var category = Category.standard
+    var historyGrant: Data?
     var alias: String?
     var sample: ScreenColor?
     var compact = false
@@ -314,6 +315,15 @@ struct ResultRow: View {
         .task(id: siteIconURL) {
             loadedFavicon = nil
             guard let url = siteIconURL else { return }
+            if result.source == .browserHistory {
+                // History never enters the shared URL cache or network favicon fallback.
+                guard let browser = SearchBrowser.source(for: result), browser != .safari, let historyGrant else { return }
+                let icons = await ChromiumFaviconService.loadIcons(for: [url], browser: browser,
+                    root: browser.bookmarkRoot, accessBookmark: historyGrant, cacheResults: false)
+                guard !Task.isCancelled else { return }
+                loadedFavicon = icons[url.absoluteString].flatMap(NSImage.init(data:))
+                return
+            }
             if let cached = ChatLinkService.shared.cachedFavicon(for: url) {
                 loadedFavicon = NSImage(data: cached)
                 return
@@ -367,13 +377,13 @@ struct ResultRow: View {
     // Bundled brands first, then the site's own favicon (cached or fetched), then the source icon.
     @ViewBuilder private var browserIcon: some View {
         let url = URL(string: result.subtitle)
-        let cached = url.flatMap { ChatLinkService.shared.cachedFavicon(for: $0) }.flatMap(NSImage.init(data:))
+        let cached = result.source == .browserHistory ? nil : url.flatMap { ChatLinkService.shared.cachedFavicon(for: $0) }.flatMap(NSImage.init(data:))
         if let url, let key = CommandIcon.siteKeyword(for: url) {
             CommandIcon(keyword: key)
         } else if let image = loadedFavicon ?? cached {
             Image(nsImage: image).resizable().scaledToFit().frame(width: 20, height: 20)
         } else {
-            LauncherFunctionIcon(kind: result.source == .bookmark ? .bookmark : .tabs)
+            LauncherFunctionIcon(kind: result.source == .browserHistory ? .browserHistory : (result.source == .bookmark ? .bookmark : .tabs))
         }
     }
 
@@ -428,6 +438,7 @@ struct ResultRow: View {
             return presentation?.fileType
                 ?? L10n.text("文件", table: .launcher, comment: "Result type")
         case .link: key = "链接"
+        case .browserHistory: key = "浏览器历史记录"
         case .bookmark: key = "书签"
         case .chromeTab: key = "标签页"
         case .clipboard: key = "剪贴板"
@@ -535,6 +546,8 @@ struct ResultRow: View {
             } else {
                 LauncherFunctionIcon(kind: result.source == .bookmark ? .bookmark : .link)
             }
+        case .browserHistory:
+            LauncherFunctionIcon(kind: .browserHistory)
         case .clipboard:
             LauncherFunctionIcon(kind: .clipboard)
         }

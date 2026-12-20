@@ -194,6 +194,10 @@ extension LauncherModel {
             return LauncherAction(title: "搜索开启的标签页", icon: "globe", actionIcon: .command(.tabs),
                                   shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
         }
+        if result.target.kind == Self.browserHistorySearchKind {
+            return LauncherAction(title: "搜索浏览器历史记录", icon: "arrow.counterclockwise", actionIcon: .command(.browserHistory),
+                                  shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
+        }
         if result.target.kind == Self.bookmarkSearchKind {
             return LauncherAction(title: "搜索书签", icon: "bookmark", actionIcon: .command(.bookmark),
                                   shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
@@ -316,6 +320,10 @@ extension LauncherModel {
         if result.target.kind == "calculator-history" {
             return [LauncherAction(title: "基于此继续计算", icon: "equal.square", shortcut: nil, kind: .continueCalculation),
                     LauncherAction(title: "删除记录", icon: "trash", shortcut: nil, kind: .deleteCalculation)]
+        }
+        if result.source == .browserHistory {
+            guard isPermitted(result), result.actions.contains(.copy(result.target.identifier)) else { return [] }
+            return [LauncherAction(title: "复制链接", icon: "copy", shortcut: nil, kind: .result(.copy(result.target.identifier)))]
         }
         var actions = result.actions.dropFirst().filter {
             finderLauncherAction == nil || $0 != .revealInFinder

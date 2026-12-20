@@ -100,7 +100,7 @@ struct PermissionSettingsView: View {
                     if showsChrome {
                         HStack(spacing: SettingsMetrics.rowSpacing) {
                             Text(NSLocalizedString("Chrome 书签与链接搜索", comment: ""))
-                                .help(NSLocalizedString("授权 Chrome 文件夹后启用书签和链接搜索；不读取浏览历史。", comment: ""))
+                                .help(NSLocalizedString("授权 Chrome 文件夹后可搜索书签和链接。历史记录搜索默认关闭，仅在开启后在本机只读访问", comment: ""))
                             if let state = app.chromeBookmarkAccessState {
                                 SettingsStatusBadge(title: NSLocalizedString(state == .authorized ? "已授权" : "未授权", comment: ""),
                                                     tone: state == .authorized ? .positive : .warning)

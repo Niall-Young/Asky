@@ -10,7 +10,7 @@ enum BuiltInSearchFeature: CaseIterable, Sendable {
         self == .colorPicker ? \.colorPickerEnabled : \.browserSearchEnabled
     }
     var commandIDs: [String] {
-        self == .colorPicker ? ["colorPicker", "colorHistory"] : ["bookmark", "tabs"]
+        self == .colorPicker ? ["colorPicker", "colorHistory"] : ["bookmark", "tabs", "browserHistory"]
     }
 
     private static let owners = Dictionary(uniqueKeysWithValues: allCases.flatMap { feature in
@@ -112,6 +112,8 @@ private struct BrowserSearchRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tabPermission: PermissionState?
     @State private var requestingTabs = false
+    @Environment(\.colorScheme) private var scheme
+    @State private var safariNeedsDiskAccess = false
 
     private var disclosureAnimation: Animation? {
         reduceMotion ? nil : .easeInOut(duration: 0.16)
@@ -171,12 +173,64 @@ private struct BrowserSearchRow: View {
                     .accessibilityValue(authorized ? L10n.text("书签已授权", table: .plugins) : L10n.text("未授权"))
                     .accessibilityIdentifier("browser-bookmarks-" + browser.rawValue)
                     tabAccess
+                    historyAccess
                 }
                 .padding(.leading, SettingsMetrics.listTextInset)
                 .transition(.opacity)
             }
         }
         .clipped()
+    }
+
+    private var historyAccess: some View {
+        let title = L10n.text("历史记录搜索", table: .plugins)
+        let enabled = app.browserSearch.historyEnabled.contains(browser)
+        let state = app.browserHistoryStates[browser]
+        return LabeledContent(title) {
+            if enabled, let state {
+                Text(historyStatus(state))
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                if state != .authorized {
+                    SettingsButton(L10n.text("去授权")) {
+                        Task { await app.authorizeBrowserHistoryFolder(browser) }
+                    }
+                    if browser == .safari && safariNeedsDiskAccess && state == .denied {
+                        SettingsButton(L10n.text("完全磁盘访问")) {
+                            PermissionAuthorizationWindow.shared.show(.fullDiskAccess, colorScheme: scheme)
+                        }
+                    }
+                }
+            }
+            Toggle(title, isOn: Binding(get: { enabled }, set: { value in
+                if value {
+                    app.browserSearch.historyEnabled.insert(browser)
+                    Task {
+                        await app.refreshBrowserHistoryAccess()
+                        guard selected, app.chromeEnabled, app.browserSearch.historySources.contains(browser),
+                              app.browserHistoryStates[browser] != .authorized else { return }
+                        await app.authorizeBrowserHistoryFolder(browser)
+                    }
+                } else {
+                    app.browserSearch.historyEnabled.remove(browser)
+                }
+            }))
+            .toggleStyle(.settingsSwitch(showsLabel: false))
+            .accessibilityIdentifier("browser-history-" + browser.rawValue)
+        }
+        .frame(minHeight: 29)
+        .task(id: state) {
+            guard browser == .safari, enabled, state == .denied else { return }
+            safariNeedsDiskAccess = await SystemPermissions.state(.fullDiskAccess) != .authorized
+        }
+    }
+
+    private func historyStatus(_ state: BrowserHistoryService.AccessState) -> String {
+        switch state {
+        case .authorized: L10n.text("已授权")
+        case .denied: L10n.text("未授权")
+        case .missing: L10n.text("未找到历史记录文件", table: .plugins)
+        case .unreadable: L10n.text("无法读取历史记录", table: .plugins)
+        }
     }
 
     private var tabSwitch: WritableKeyPath<BrowserSearchSettings, Bool> {

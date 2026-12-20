@@ -34,3 +34,6 @@
 "启用浏览器搜索" = "Activer la recherche navigateur";
 "启用插件" = "Activer les extensions";
 "暂无已启用的插件" = "Aucune extension activée";
+"历史记录搜索" = "Recherche dans l’historique";
+"未找到历史记录文件" = "Fichier d’historique introuvable";
+"无法读取历史记录" = "Impossible de lire l’historique";
