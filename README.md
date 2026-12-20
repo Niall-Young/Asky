@@ -120,7 +120,7 @@ brew install --cask niall-young/asky/asky
 | 搜索应用菜单 | `menu` 后按空格，按菜单路径分组浏览 |
 | 打开链接 | 输入 `link example.com` 后按回车，用系统默认浏览器打开网址 |
 | 快速链接 | 在「设置 → 快速链接」中分别设置搜索和创建快速链接的触发词与快捷键。输入 `ql` 后按空格搜索已保存的链接，可按标签筛选、在右侧预览或按 `⌘K` 选择编辑。在 Launcher 输入 `@quicklinks` 加上问题，按回车将问题和快速链接标签带入 AI 对话 |
-| 创建与管理快速链接 | 输入 `qlc` 后按回车新建，填写链接或路径和名称，可选图标、打开方式和一个分类标签。所选图标以白色显示在紫色渐变背景上。点击链接框右下角的按钮或按 `⌘P` 插入占位符。按 `⌘↵` 保存或 `Esc` 取消。在设置中悬停于链接行，打开右侧「更多操作」可编辑、创建副本、复制原始链接、复制深层链接或删除 |
+| 创建与管理快速链接 | 输入 `qlc` 后按回车新建，填写链接或路径和名称，可选图标和一个分类标签。在「打开方式」中搜索并指定应用，或选「默认」跟随系统设置。所选图标以白色显示在紫色渐变背景上。点击链接框右下角的按钮或按 `⌘P` 插入占位符。按 `⌘↵` 保存或 `Esc` 取消。在设置中悬停于链接行，打开右侧「更多操作」可编辑、创建副本、复制原始链接、复制深层链接或删除 |
 | 文本片段 | `sn` 后按空格搜索，`snc` 新建，`snm` 管理；列表中 `⌘N` 新建、`⌘E` 编辑、`⌘↵` 保存、`⌘K` 更多操作、`⌘P` 按标签筛选 |
 | 窗口管理 | `wm` 后按空格（或全局快捷键）浏览分屏与多窗口场景 |
 | 系统动作 | `sa` 后按空格（或全局快捷键）浏览开关与正在播放；支持内联音量，如 `设置音量 50` |
@@ -300,7 +300,7 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Search App Menus | Type `menu` then Space to browse commands grouped by menu path |
 | Open Link | Type `link example.com` and press Return to open the URL in your default browser |
 | Quicklinks | Set separate keywords and shortcuts for Search and Create in Settings → Quicklinks. Type `ql` then Space to search saved links, filter by tag and preview the selection on the right. Choose Edit from `⌘K`. In the Launcher, type `@quicklinks` followed by a question and press Return to open a chat with the question and the Quicklinks tag |
-| Create and manage Quicklinks | Type `qlc` then Return to name a link or path. Optionally choose an icon, an app and one tag. Your icon appears in white on a purple gradient. In the link field, click the placeholder button at the bottom right or press `⌘P` to insert a placeholder. Press `⌘↵` to save or `Esc` to cancel. In Settings, hover over a link and open More Actions on the right to edit, duplicate, copy the original link, copy its deep link or delete it |
+| Create and manage Quicklinks | Type `qlc` then Return to name a link or path. Optionally choose an icon and one tag. In Open With, search for a specific app or choose Default to follow the system setting. Your icon appears in white on a purple gradient. In the link field, click the placeholder button at the bottom right or press `⌘P` to insert a placeholder. Press `⌘↵` to save or `Esc` to cancel. In Settings, hover over a link and open More Actions on the right to edit, duplicate, copy the original link, copy its deep link or delete it |
 | Snippets | `sn` then Space to search, `snc` to create, `snm` to manage; in the list `⌘N` create, `⌘E` edit, `⌘↵` save, `⌘K` more actions, `⌘P` filter by tag |
 | Window Management | Type `wm` then Space (or use its global shortcut) for tiling and Window Rooms |
 | System Actions | Type `sa` then Space (or use its global shortcut) for enabled actions and Now Playing; inline volume works, e.g. `Set Volume 50` |

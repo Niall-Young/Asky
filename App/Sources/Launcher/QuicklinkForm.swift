@@ -194,11 +194,6 @@ struct QuicklinkEditor: View {
     @State private var touchedName = false
     @Environment(\.colorScheme) private var scheme
 
-    private var applicationDisplayName: String? {
-        guard !form.applicationPath.isEmpty else { return nil }
-        return URL(filePath: form.applicationPath).deletingPathExtension().lastPathComponent
-    }
-
     var body: some View {
         LauncherFormLayout(icon: form.isNew ? .quicklinkCreate : .quickLinks,
                            title: L10n.text(form.isNew ? AppModel.quicklinkCreate.1 : "编辑快速链接"), singleColumn: false,
@@ -211,7 +206,7 @@ struct QuicklinkEditor: View {
                     nameField
                     if touchedName || form.attemptedSave { errorLabel(form.nameError) }
                 }
-                applicationPicker
+                QuicklinkApplicationPicker(model: model, form: form)
                 VStack(alignment: .leading, spacing: 6) {
                     LauncherEditorField(title: L10n.text("关键词（可选）", table: .commands),
                                         prompt: L10n.text("不能包含空格，不区分大小写。", table: .commands),
@@ -296,37 +291,6 @@ struct QuicklinkEditor: View {
         }
     }
 
-    private var applicationPicker: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(L10n.text("打开方式", table: .commands)).frame(minHeight: 18)
-            HStack(spacing: 8) {
-                Button(action: chooseApplication) {
-                    HStack(spacing: 8) {
-                        if let applicationDisplayName {
-                            AliasTargetIcon(kind: "app", target: form.applicationPath, size: 18)
-                            Text(applicationDisplayName).fileNameLineLimit(1)
-                        } else {
-                            Text(L10n.text("默认应用…", table: .commands))
-                        }
-                        Spacer(minLength: 0)
-                        Image(mingCute: "folder", size: 16).foregroundStyle(ThemeColor.kIconSubtle)
-                    }
-                    .settingsInputSurface(scheme: scheme, focused: false)
-                    .contentShape(Rectangle())
-                }
-                .help(applicationDisplayName == nil ? L10n.text("默认应用…", table: .commands) : form.applicationPath)
-                if applicationDisplayName != nil {
-                    Button { form.applicationPath = "" } label: {
-                        Image(mingCute: "arrow.counterclockwise", size: 16).frame(width: 24, height: 32)
-                    }
-                    .help(L10n.text("使用默认应用", table: .commands))
-                    .accessibilityLabel(L10n.text("使用默认应用", table: .commands))
-                }
-            }
-            .buttonStyle(.pressless)
-        }
-    }
-
     @ViewBuilder private func errorLabel(_ message: String?) -> some View {
         if let message {
             Text(message).font(.system(size: 12)).foregroundStyle(ThemeColor.kTextNegative)
@@ -344,18 +308,6 @@ struct QuicklinkEditor: View {
             guard response == .OK, let url = panel.url else { return }
             form.template = url.path
             if form.trimmedName.isEmpty { form.name = url.lastPathComponent }
-        }
-    }
-
-    private func chooseApplication() {
-        guard let window = NSApp.keyWindow else { return }
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.applicationBundle]
-        panel.directoryURL = URL(filePath: "/Applications")
-        panel.canChooseDirectories = false
-        panel.beginSheetModal(for: window) { response in
-            guard response == .OK, let url = panel.url else { return }
-            form.applicationPath = url.path
         }
     }
 }

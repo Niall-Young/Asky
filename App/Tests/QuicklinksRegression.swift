@@ -84,7 +84,44 @@ enum QuicklinksRegression {
         model.setFilter(.all, query: "")
     }
 
+    private static func verifyApplicationPicker() throws {
+        let chrome = "/Applications/Google Chrome.app"
+        let notes = "/System/Applications/Notes.app"
+        let saved = "/Volumes/Tools/Reader.app"
+        let form = QuicklinkForm(Quicklink(name: "Docs", template: "example.org", applicationPath: saved))
+        let menu = QuicklinkApplicationMenu()
+        menu.update(apps: [("备忘录", notes), ("Google Chrome", chrome)], defaultPath: chrome, selected: saved)
+        menu.open(selected: form.applicationPath)
+        try require(menu.highlighted == saved && menu.results.contains { $0.id == saved && $0.title == "Reader" },
+                    "keep saved apps outside the current index")
+        try require(menu.results.first?.isDefault == true && menu.results.first?.iconPath == chrome,
+                    "show the system handler first")
+
+        func key(_ code: Int) -> Bool {
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                        windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+                                        isARepeat: false, keyCode: UInt16(code))!
+            return menu.handleKey(event) { form.applicationPath = $0 }
+        }
+        menu.query = "CHRO google"
+        try require(menu.results.map(\.id) == ["", chrome], "following the default and pinning Chrome are distinct")
+        try require(key(kVK_DownArrow) && key(kVK_Return) && form.draft.applicationPath == chrome, "pin the handler")
+        menu.query = "beiwanglu"
+        try require(menu.results.map(\.id) == [notes] && key(kVK_Return) && form.draft.applicationPath == notes,
+                    "search localized app names by Pinyin")
+        menu.query = "no-such-application"
+        try require(menu.results.isEmpty && key(kVK_Return) && form.draft.applicationPath == notes, "ignore empty results")
+        menu.open(selected: form.applicationPath)
+        try require(menu.query.isEmpty && menu.highlighted == notes, "reopen with the current selection")
+        menu.query = "Chrome"
+        try require(key(kVK_Return) && form.draft.applicationPath == nil, "restore the system default")
+        menu.update(apps: [], defaultPath: nil, selected: "")
+        menu.open(selected: "")
+        try require(menu.results.count == 1 && menu.results.first?.isDefault == true, "unknown handler fallback")
+    }
+
     private static func run() async throws {
+        try verifyApplicationPicker()
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-quicklinks-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
 
