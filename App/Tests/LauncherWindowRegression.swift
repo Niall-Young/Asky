@@ -1209,32 +1209,42 @@ enum LauncherWindowRegression {
                     "Text-only footer buttons must omit the icon slot and keep the 12 pt leading inset")
 
         func ink(_ pixels: NSBitmapImageRep, center: Int) -> [Range<Int>] {
-            [false, true].map { vertical in
-                let offsets = (-12 * scale..<12 * scale).filter { offset in
-                    let x = center * scale + (vertical ? 0 : offset)
-                    let y = pixels.pixelsHigh / 2 + (vertical ? offset : 0)
-                    return (pixels.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5
+            let area = (-12 * scale)..<(12 * scale)
+            var left = area.upperBound, top = area.upperBound
+            var right = area.lowerBound, bottom = area.lowerBound
+            for y in area {
+                for x in area {
+                    let color = pixels.colorAt(x: center * scale + x, y: pixels.pixelsHigh / 2 + y)
+                    guard (color?.alphaComponent ?? 0) > 0.5 else { continue }
+                    left = min(left, x)
+                    top = min(top, y)
+                    right = max(right, x + 1)
+                    bottom = max(bottom, y + 1)
                 }
-                guard let first = offsets.first, let last = offsets.last else { return 0..<0 }
-                return first..<(last + 1)
             }
+            guard right > left else { return [] }
+            return [left..<right, top..<bottom]
         }
-        func check(_ icon: LauncherActionIcon, _ name: String, row: SearchResult? = nil) throws {
+        func check(_ icon: LauncherActionIcon, _ name: String, square: Bool = true, row: SearchResult? = nil) throws {
             let logo = try footer(icon)
             try require(logo.pixelsWide == glyph.pixelsWide && logo.pixelsHigh == 32 * scale,
                         "Footer logos must preserve the glyph slot and button height")
             let bounds = ink(logo, center: 18)
-            // An odd point size centered on a whole point straddles pixels at 1x.
-            let tolerance = scale == 1 ? 1 : 0
-            try require(bounds.allSatisfy {
-                abs($0.count - 21 * scale) <= tolerance && abs($0.lowerBound + $0.upperBound) <= tolerance
-            },
-                        "Expected centered 21 pt \(name) in footer at \(scale)x, got \(bounds)")
+            let slot = (-8 * scale)..<(8 * scale)
+            let fits = bounds.contains(slot) && bounds.allSatisfy {
+                $0.count <= slot.count && abs($0.lowerBound + $0.upperBound) <= 1
+            }
+            try require(square ? bounds == [slot, slot] : fits,
+                        "Expected centered 16 pt \(name) in footer at \(scale)x, got \(bounds)")
             if let row {
                 let result = try render(ResultRow(result: row, selected: false, keyword: nil).frame(width: 300))
                 let center = Int(LauncherLayout.rowHorizontalPadding + LauncherLayout.rowIconSize / 2)
                 let rowBounds = ink(result, center: center)
-                try require(rowBounds == bounds, "\(name) row \(rowBounds) differs from footer \(bounds) at \(scale)x")
+                // A 21 pt tile centered on a whole point straddles pixels at 1x.
+                let tolerance = scale == 1 ? 1 : 0
+                try require(rowBounds.count == 2 && rowBounds.allSatisfy {
+                    abs($0.count - 21 * scale) <= tolerance && abs($0.lowerBound + $0.upperBound) <= tolerance
+                }, "Expected centered 21 pt \(name) in result row at \(scale)x, got \(rowBounds)")
             }
         }
         for rect in [CGRect(x: 0, y: 0, width: 64, height: 64), CGRect(x: 6, y: 16, width: 40, height: 40)] {
@@ -1251,6 +1261,16 @@ enum LauncherWindowRegression {
         _ = ToolService.launcherIcon(filePath: finder)
         try check(.application(bundleID: "com.apple.finder"), "Finder", row: SearchResult(
             source: .app, target: TargetRef(kind: "app", identifier: finder), title: "Finder", actions: [.open]))
+        try check(.applicationBundle(path: finder), "application path")
+        try check(.application(bundleID: "com.google.Chrome"), "switch tab")
+        try check(.defaultAppForURL(URL(string: "https://github.com")!), "URL handler", square: false)
+        try check(.defaultAppForFile(path: "/tmp/asky.txt"), "file handler", square: false)
+        try check(.asky, "Asky")
+        for brand in CommandIcon.Brand.allCases {
+            try check(.asset(brand.asset), brand.asset)
+        }
+        try check(.command(.tabs), "tabs")
+        try check(.command(.settingsPageFallback), "command without artwork")
         try check(.command(.bookmark), "bookmark", row: SearchResult(
             source: .keyword, target: TargetRef(kind: "search-command", identifier: "bookmark"),
             title: "搜索书签", actions: [.open]))
