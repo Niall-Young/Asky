@@ -1,6 +1,7 @@
 import Contracts
 import DirectActions
 import SwiftUI
+import Theme
 import ToolService
 
 /// Exercises the real catalog and SwiftUI view without opening a panel or registering hot keys.
@@ -43,6 +44,15 @@ enum LauncherCommandArtworkRegression {
         precondition(Kind.searchCommand("colorPicker").assetName == "Launcher-colorPicker")
         precondition(Kind.searchCommand("colorHistory").assetName == "Launcher-colorHistory")
         precondition(Kind.searchCommand("snippets").assetName == "Launcher-snippets")
+        precondition(Kind.searchCommand("link").assetName == "Launcher-link")
+        precondition(Kind.searchCommand("quickLinks").assetName == "Launcher-quickLinks")
+        precondition(Kind.searchCommand("quicklink-create").assetName == "Launcher-quicklink-create")
+        precondition(MingCute.hasSymbol(Kind.searchCommand("quicklink-create").symbol))
+        precondition(QuicklinkIconCatalog.resolve(nil) == "link" && QuicklinkIconCatalog.resolve("unavailable") == "link")
+        precondition(QuicklinkIconCatalog.symbols.allSatisfy(MingCute.hasSymbol))
+        for symbol in WindowRoomIconCatalog.curatedSymbols {
+            precondition(QuicklinkIconCatalog.resolve(symbol) == symbol)
+        }
         precondition(Kind.searchCommand("snippet-create").assetName == "Launcher-snippet-create")
         precondition(Kind.searchCommand("snippet-manage").assetName == "Launcher-snippet-manage")
         precondition(Kind.searchCommand("plugins").assetName == "Launcher-plugins")
@@ -68,7 +78,7 @@ enum LauncherCommandArtworkRegression {
             + ChromeCapability.allCases.map { $0.option.makeTag() }
         for scheme in [ColorScheme.light, .dark] {
             verifyLinkRows(scheme)
-            for id in ["bookmark", "tabs", "browserHistory", "colorHistory"] {
+            for id in ["bookmark", "tabs", "browserHistory", "colorHistory", "link", "quickLinks", "quicklink-create"] {
                 verifyResultIcon(id, scheme)
             }
             for scale in [1, 2] {
@@ -79,6 +89,20 @@ enum LauncherCommandArtworkRegression {
                 for x in 0..<bitmap.pixelsWide {
                     let visible = bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2)!.alphaComponent > 0.5
                     precondition(visible == (2 * scale..<18 * scale).contains(x), "Expected a 16 pt settings icon")
+                }
+                let link = Quicklink(name: "Docs", template: "~/Documents", iconSymbol: "book")
+                let expectedIcon = LauncherFunctionIcon(kind: .quicklinkIcon("book"))
+                let expectedPixels = pixels(expectedIcon, scheme, scale)
+                precondition(pixels(QuicklinkArtwork(item: link), scheme, scale) == expectedPixels)
+                let defaultPixels = pixels(LauncherFunctionIcon(kind: .quicklinkIcon(nil)), scheme, scale)
+                precondition(expectedPixels != defaultPixels)
+                precondition(pixels(QuicklinkArtwork(item: link).settingsListIcon(), scheme, scale)
+                             == pixels(expectedIcon.settingsListIcon(), scheme, scale))
+                let web = Quicklink(name: "Web", template: "https://example.org", applicationPath: "/Applications/Safari.app")
+                precondition(pixels(QuicklinkArtwork(item: web), scheme, scale) == defaultPixels)
+                let reference = pixels(LauncherFunctionIcon(kind: .quickLinks), scheme, scale)
+                for artwork in [defaultPixels, expectedPixels] {
+                    verifyQuicklinkTile(artwork, reference: reference, scale: scale)
                 }
                 for scope in ClipboardAccess.SearchScope.allCases {
                     let icon = scope.typeLabel.label.fixedSize()
@@ -363,6 +387,26 @@ enum LauncherCommandArtworkRegression {
             }
         }
         print("Native System Settings artwork: \(native)/\(SystemSettingCatalog.all.count)")
+    }
+
+    private static func verifyQuicklinkTile(_ artwork: Data, reference: Data, scale: Int) {
+        let tile = NSBitmapImageRep(data: artwork)!
+        let command = NSBitmapImageRep(data: reference)!
+        // Compare both ends of the gradient outside the glyph and search badge.
+        for y in [3, 20] {
+            let pixel = tile.colorAt(x: 12 * scale, y: y * scale)!.usingColorSpace(.sRGB)!
+            let expected = command.colorAt(x: 12 * scale, y: y * scale)!.usingColorSpace(.sRGB)!
+            precondition(pixel.alphaComponent == 1 && abs(pixel.redComponent - expected.redComponent) < 0.05
+                         && abs(pixel.greenComponent - expected.greenComponent) < 0.05
+                         && abs(pixel.blueComponent - expected.blueComponent) < 0.05, "Quicklink gradient mismatch")
+        }
+        for y in (4 * scale)..<(20 * scale) {
+            for x in (4 * scale)..<(20 * scale) {
+                let pixel = tile.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+                if min(pixel.redComponent, pixel.greenComponent, pixel.blueComponent) > 0.9 { return }
+            }
+        }
+        preconditionFailure("Expected a white Quicklink glyph")
     }
 
     // At 2× the 1.5 pt inset on either side of the 21 pt tile is exactly three pixels.

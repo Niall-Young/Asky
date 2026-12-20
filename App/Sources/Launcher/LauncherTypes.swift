@@ -94,7 +94,7 @@ enum LauncherFilter: String, CaseIterable, Identifiable {
         ("calculatorHistory", "计算与换算历史", "calc"),
         ("files", "搜索文件", "file"),
         ("applications", "搜索应用", "app"),
-        ("quickLinks", "搜索指令", "ql"),
+        ("quickLinks", "搜索快速链接", "ql"),
         ("shortcuts", "搜索快捷指令", "sc")
     ]
     init?(commandID: String) {
@@ -123,7 +123,7 @@ enum LauncherFilter: String, CaseIterable, Identifiable {
         case .all: "全部"
         case .applications: "应用"
         case .files: "文件"
-        case .quickLinks: "快捷方式"
+        case .quickLinks: "快速链接"
         case .shortcuts: "快捷指令"
         }
     }

@@ -45,6 +45,7 @@ final class FormPickerOverlayController {
     private(set) var preferredSize: CGSize = .zero
     private(set) var revision: Int = 0
     @ObservationIgnored private var contentBuilder: (() -> AnyView)?
+    @ObservationIgnored private var onKeyDown: ((NSEvent) -> Bool)?
     @ObservationIgnored weak var panelView: NSView?
 
     var isPresented: Bool { targetID != nil }
@@ -57,6 +58,7 @@ final class FormPickerOverlayController {
         id: String,
         anchor: CGRect,
         preferredSize: CGSize,
+        onKeyDown: ((NSEvent) -> Bool)? = nil,
         content: @escaping () -> AnyView
     ) {
         if targetID == id {
@@ -70,6 +72,7 @@ final class FormPickerOverlayController {
             self.anchorRect = anchor
             self.preferredSize = preferredSize
             self.contentBuilder = content
+            self.onKeyDown = onKeyDown
             self.revision &+= 1
             Self.active = self
         }
@@ -91,6 +94,7 @@ final class FormPickerOverlayController {
             self.anchorRect = nil
             self.preferredSize = .zero
             self.contentBuilder = nil
+            self.onKeyDown = nil
             if Self.active === self {
                 Self.active = nil
             }
@@ -113,7 +117,7 @@ final class FormPickerOverlayController {
         return contentBuilder?()
     }
 
-    /// Handles mouse, scroll, and Escape events for an open picker overlay.
+    /// Handles mouse, scroll, and keyboard events for an open picker overlay.
     /// Returns `true` when the event should be consumed.
     func handleLocalEvent(_ event: NSEvent) -> Bool {
         guard isPresented else { return false }
@@ -126,6 +130,11 @@ final class FormPickerOverlayController {
             return false
         }
         if event.type == .keyDown {
+            if let onKeyDown {
+                guard let window, window === panelView?.window,
+                      (window.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
+                if onKeyDown(event) { return true }
+            }
             guard event.keyCode == 53 else { return false }
             dismiss(animated: true)
             return true

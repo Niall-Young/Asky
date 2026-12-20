@@ -154,12 +154,12 @@ extension LauncherModel {
         remainingSearchProviders = 0
         guard app.preferences.snippetsEnabled else { setFilter(.all, query: ""); return }
         let available = Set(snippetTags)
-        if !selectedSnippetTags.isSubset(of: available) {
-            selectedSnippetTags.formIntersection(available)
+        if !selectedTags.isSubset(of: available) {
+            selectedTags.formIntersection(available)
         }
         let matches = SnippetSearch.search(inputText, in: app.snippets, searchFields: SnippetCommand.searchFields)
-        let visible = selectedSnippetTags.isEmpty ? matches : matches.filter { match in
-            Self.category(of: match.snippet).map { selectedSnippetTags.contains($0) } ?? false
+        let visible = selectedTags.isEmpty ? matches : matches.filter { match in
+            Self.category(of: match.snippet).map { selectedTags.contains($0) } ?? false
         }
         snippetRows = visible.map(\.snippet)
         direct = visible.map(Self.snippetSearchResult)
@@ -181,36 +181,6 @@ extension LauncherModel {
             tags.append(tag)
         }
         return tags.sorted { $0.localizedCompare($1) == .orderedAscending }
-    }
-
-    var showsSnippetTagFilter: Bool { filter == .snippets }
-
-    var snippetTagFilterTitle: String {
-        switch selectedSnippetTags.count {
-        case 0: return L10n.text("全部标签", table: .snippets)
-        case 1: return selectedSnippetTags.first ?? ""
-        default: return L10n.format("已选 %d 个标签", table: .snippets, comment: "Snippet tag filter button", selectedSnippetTags.count)
-        }
-    }
-
-    func toggleSnippetTagMenu() {
-        guard showsSnippetTagFilter else { return }
-        if snippetTagMenu.isPresented { snippetTagMenu.close(); return }
-        closeActionsMenu()
-        snippetTagMenu.open(snippetTags)
-    }
-
-    func toggleSnippetTag(_ tag: String) {
-        guard showsSnippetTagFilter else { return }
-        if selectedSnippetTags.contains(tag) { selectedSnippetTags.remove(tag) }
-        else { selectedSnippetTags.insert(tag) }
-        update()
-    }
-
-    func clearSnippetTags() {
-        guard !selectedSnippetTags.isEmpty else { return }
-        selectedSnippetTags.removeAll()
-        update()
     }
 
     var selectedSnippet: Snippet? {

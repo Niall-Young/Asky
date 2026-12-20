@@ -1,5 +1,6 @@
 import AppKit
 import Contracts
+import DirectActions
 import Search
 import ToolService
 
@@ -63,9 +64,12 @@ private enum LauncherFilterSearchRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-category-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        app.preferences.quicklinks = (0..<250).map {
+            Quicklink(name: "Report \($0)", template: "https://example.org/\($0)")
+        }
         let model = LauncherModel(app: app, searchProviders: [
             CategoryProvider(source: .app, count: 85), CategoryProvider(source: .file, count: 250),
-            CategoryProvider(source: .shortcut, count: 65), CategoryProvider(source: .keyword, count: 250)
+            CategoryProvider(source: .shortcut, count: 65)
         ], chromeBookmarkAccessAllowed: false)
         let controller = LauncherController(model: model)
         controller.suppressAutoDismiss = true

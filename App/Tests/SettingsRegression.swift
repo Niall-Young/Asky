@@ -1058,7 +1058,14 @@ enum SettingsRegression {
                             }
                         }
                         // Only scoped commands accept more input after selection.
-                        if !oneShotCommands.contains(command.0) {
+                        if command.0 == "quicklink-create" {
+                            searchLauncher.submit(.executeSelection)
+                            guard case .quicklink(let draft) = searchLauncher.activeForm else {
+                                fatalError("Create Quicklink must open the Launcher editor")
+                            }
+                            precondition(draft.isNew && !draft.direct)
+                            searchLauncher.closeForm()
+                        } else if !oneShotCommands.contains(command.0) {
                             searchLauncher.submit(.executeSelection)
                             precondition(searchLauncher.hasScope && searchLauncher.inputText.isEmpty)
                             precondition(searchLauncher.isTabScope == (command.0 == "tabs"))
@@ -1899,11 +1906,11 @@ enum SettingsRegression {
         }
         precondition(model.settingsRouter.selectedTab == .commands, "first category must start selected")
         precondition(!keywords().contains("co") && keywords().contains("menu") && !keywords().contains("ql") && !keywords().contains("cb") && !keywords().contains("file") && !keywords().contains("go"))
-        precondition(AppModel.searchCommands.first { $0.0 == "quickLinks" }?.1 == "搜索指令")
+        precondition(AppModel.searchCommands.first { $0.0 == "quickLinks" }?.1 == "搜索快速链接")
         try capture("search")
         model.settingsRouter.selectTab(.quicklinks)
         try await Task.sleep(for: .milliseconds(300))
-        precondition(keywords().contains("ql") && !keywords().contains("co"))
+        precondition(keywords().isSuperset(of: ["ql", "qlc"]) && keywords().isDisjoint(with: ["link", "@quicklinks"]))
         model.settingsRouter.selectTab(.apps)
         try await Task.sleep(for: .milliseconds(300))
         precondition(keywords().contains("app") && !keywords().contains("ql"))
@@ -2265,6 +2272,7 @@ enum SettingsRegression {
                 bound.onVisualStateChange?(false, false)
             }
         }
+        try assertQuicklinkActions(app)
         try await assertCommandPages(app)
         try await assertSnippetRows()
         app.settings.enabledSources.insert(.chrome)
@@ -2433,14 +2441,53 @@ enum SettingsRegression {
         }
     }
 
+    private static func assertQuicklinkActions(_ app: AppModel) throws {
+        let item = Quicklink(name: "Docs", template: "https://example.org/{query}?text={clipboard}",
+                             keyword: "docs", applicationPath: "/Applications/Safari.app", iconSymbol: "book", tag: "Work")
+        let page = CommandsAndAliasesSettingsView(app: app, selectedTab: .quicklinks)
+        let shortcut = CommandShortcut(app: app, panel: .quicklink(item.id))
+        let url = AskyCommandLink(.quicklink, item.id.uuidString).url!
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let actions = page.quicklinkActions(item, commandURL: url, shortcut: shortcut) {
+            precondition(ClipboardAccess.copyText($0, to: board))
+        }
+        func invoke(_ title: String) {
+            for case let .action(label, _, _, false, _, run) in actions where label == title {
+                run()
+                return
+            }
+            preconditionFailure("Missing Quicklink action: \(title)")
+        }
+        invoke(L10n.text("复制链接"))
+        precondition(board.string(forType: .string) == item.template)
+        invoke(L10n.text("复制深层链接"))
+        precondition(board.string(forType: .string) == url.absoluteString)
+
+        var copy: QuicklinkForm?
+        app.onOpenLauncherForm = { if case .quicklink(let draft) = $0 { copy = draft } }
+        defer { app.onOpenLauncherForm = nil }
+        invoke(L10n.text("创建副本", table: .commands))
+        guard let copy else { throw CocoaError(.coderValueNotFound) }
+        precondition(copy.isNew && copy.direct && copy.id != item.id && copy.name != item.name)
+        precondition(copy.template == item.template && copy.applicationPath == item.applicationPath)
+        precondition(copy.iconSymbol == item.iconSymbol && copy.tag == item.tag && copy.keyword.isEmpty)
+        precondition(app.preferences.quicklinks.isEmpty)
+    }
+
     private static func assertCommandPages(_ app: AppModel) async throws {
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        app.preferences.quicklinks = [
+            Quicklink(name: "Gemini", template: "https://gemini.google.com/app", keyword: "gm"),
+            Quicklink(name: "Search", template: "asky://search?q=" + String(repeating: "long", count: 80), keyword: "ex")
+        ]
         let pages: [(SettingsTab, [String])] = [
             (.general, []), (.clipboard, ["cb"]), (.windows, ["wm", "sw"]), (.systemActions, ["sa"]),
             (.commands, ["prev", "next", "link", "ai", "menu", "cal", "caln", "cals"]),
             (.calendar, ["cal", "caln", "cals"]),
             (.colorPicker, ["co", "coh"]), (.chrome, ["bm", "st"]),
             (.builtIn, KeywordCommand.builtIn.map(\.keyword)), (.snippets, ["sn", "snc", "snm"]),
+            (.quicklinks, ["ql", "qlc", "gm", "ex"]),
             (.calculator, ["math", "unit", "fx", "calc"]),
             (.shortcuts, ["sw", "cb", "newchat", "menu", "math", "unit", "fx", "calc", "co", "coh", "bm", "st"]
                 + ([PanelCommand.systemSettings] + PanelCommand.featurePanels + PanelCommand.calendarCommands).map { app.commandKeyword($0.id) })
@@ -2511,7 +2558,23 @@ enum SettingsRegression {
                     precondition(rect.maxX < recorder.convert(recorder.bounds, to: host).minX)
                     let hasDefault = ["cb", "sw", "newchat"].contains(keyword)
                     let action = hasDefault ? L10n.text("恢复默认快捷键") : L10n.text("清除快捷键", table: .windowManagement)
-                    if tab == .shortcuts && (hasDefault || !recorder.label.isEmpty) {
+                    if tab == .quicklinks && ["gm", "ex"].contains(keyword) {
+                        guard let menu else { fatalError("Missing Quicklink menu for \(keyword)") }
+                        var titles = [L10n.text("编辑"), L10n.text("创建副本", table: .commands), L10n.text("复制链接")]
+                        if keyword == "gm" { titles.append(L10n.text("复制深层链接")) }
+                        precondition(menu.itemTitles == titles + [L10n.text("删除")])
+                        menu.openMenu()
+                        guard let overlay = SettingsMoreMenuPresenter.shared.activeOverlay?.model else {
+                            preconditionFailure("Quicklink menu did not open")
+                        }
+                        precondition(overlay.motion == .quick && overlay.entries.filter(\.isSelectable).count == menu.itemTitles.count)
+                        SettingsMoreMenuPresenter.shared.dismiss(animated: false)
+                        precondition(menu.convert(menu.bounds, to: host).minX > recorder.convert(recorder.bounds, to: host).maxX)
+                        if keyword == "gm", let next = fields.first(where: { $0.stringValue == "ex" }) {
+                            let spacing = abs(next.convert(next.bounds, to: host).midY - rect.midY)
+                            precondition(abs(spacing - 46) <= 1, "Quicklinks must use compact rows")
+                        }
+                    } else if tab == .shortcuts && (hasDefault || !recorder.label.isEmpty) {
                         guard let menu else { fatalError("Missing reset menu for \(keyword)") }
                         precondition(menu.itemTitles == [L10n.text("恢复默认指令"), action])
                         let menuFrame = menu.convert(menu.bounds, to: host)
@@ -2539,7 +2602,7 @@ enum SettingsRegression {
                             precondition(app.preferences.clipboardHotKey == GlobalHotKeySlot.clipboard.defaultShortcut)
                         }
                     }
-                    if ["co", "prev", "next", "st", "bm", "link", "ai", "go"].contains(keyword) {
+                    if ["co", "prev", "next", "st", "bm", "link", "ai", "go", "ql", "qlc"].contains(keyword) {
                         let id = AppModel.searchCommands.first { $0.2 == keyword }?.0 ?? keyword
                         app.onPanelHotKeyChange = { panel, _, _ in panel.id == id }
                         precondition(recorder.apply(20, 6656, "⌃⌥⇧ 3") == .accepted)

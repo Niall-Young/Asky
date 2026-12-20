@@ -81,3 +81,43 @@ struct LauncherEditorToolbarButton: View {
         .accessibilityAddTraits(isActive ? [.isSelected] : [])
     }
 }
+
+struct LauncherEditorTokenButton: View {
+    let tokens: [PluginFields.Token]
+    let searchPlaceholder: String
+    @Binding var focused: Bool
+    let editor: () -> NSTextView?
+    @State private var tokenAnchor = SettingsChoiceAnchorBox()
+
+    private var tokenMenuTitle: String { L10n.text("插入占位符", table: .snippets) }
+
+    var body: some View {
+        SettingsChoice(actionTitle: tokenMenuTitle,
+            options: tokens.map { ($0.text, $0.title) },
+            searchPlaceholder: searchPlaceholder,
+            searchKeywords: Dictionary(tokens.map { ($0.text, $0.keywords) }, uniquingKeysWith: { a, _ in a }),
+            triggerLabel: AnyView(
+                Image(mingCute: "text.token", size: 16)
+                    .foregroundStyle(ThemeColor.kIconSubtle)
+                    .frame(width: 28, height: 28)
+            ),
+            anchorBox: tokenAnchor,
+            preferUpward: true,
+            onSelect: { token in
+                guard let editor = editor() else { return }
+                focused = true
+                editor.insertText(token, replacementRange: editor.selectedRange())
+            },
+            onDismiss: {
+                if focused, let editor = editor(), let window = editor.window, window.isKeyWindow {
+                    window.makeFirstResponder(editor)
+                }
+            })
+            .launcherEditorToolbarTooltip(title: tokenMenuTitle, shortcut: LauncherTokenMenu.shortcut.label, alignment: .topTrailing)
+            .accessibilityLabel(tokenMenuTitle)
+            .onReceive(NotificationCenter.default.publisher(for: LauncherTokenMenu.openNotification)) { _ in
+                guard let editor = editor(), focused || editor.window?.firstResponder === editor else { return }
+                tokenAnchor.view?.openMenu()
+            }
+    }
+}

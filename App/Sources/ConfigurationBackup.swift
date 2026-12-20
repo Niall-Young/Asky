@@ -791,6 +791,12 @@ enum ConfigurationBackupCodec {
                     throw ConfigurationBackupError.invalidValue("preferences.quicklinks.keyword")
                 }
             }
+            if let tag = quicklink.tag {
+                try validateShortString(tag, field: "preferences.quicklinks.tag", allowEmpty: false)
+            }
+            if let symbol = quicklink.iconSymbol, !QuicklinkIconCatalog.symbols.contains(symbol) {
+                throw ConfigurationBackupError.invalidValue("preferences.quicklinks.iconSymbol")
+            }
             if let appPath = quicklink.applicationPath {
                 try validateSafePath(appPath, field: "preferences.quicklinks.applicationPath")
             }

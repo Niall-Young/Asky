@@ -200,7 +200,8 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
     func execute(_ result: SearchResult, action: ResultAction, in model: LauncherModel) -> Bool {
         guard result.target.kind == Self.targetKind else { return false }
         guard let entry = Self.entries(in: model).first(where: { $0.id == result.target.identifier }) else {
-            return false
+            // A stale Quicklinks question must not fall through to unscoped AI.
+            return result.target.identifier == "source:quicklinks"
         }
         let prompt: String
         if case .askAI(let inlinePrompt) = action {

@@ -1,5 +1,6 @@
 import AppKit
 import Contracts
+import DirectActions
 import SwiftUI
 import Theme
 import ToolService
@@ -57,6 +58,14 @@ struct LauncherResultDetailView: View {
     private var previewStage: some View {
         if let path = fileBackedPath {
             filePreviewStage(path: path)
+        } else if let link = model.quicklink(for: result) {
+            LauncherScrollView(topInset: GlassWindowLayout.contentInset, continuousText: true) {
+                Text(verbatim: link.template)
+                    .textStyle(.resultPrimary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .padding(.horizontal, GlassWindowLayout.contentInset)
+            }
         } else if result.target.kind == "calculator-history" {
             calculatorHistoryPreviewStage
         } else if let entry = model.colorEntry(for: result) {
@@ -132,6 +141,8 @@ struct LauncherResultDetailView: View {
     private var metadataSection: some View {
         if let path = fileBackedPath {
             fileMetadata(path: path)
+        } else if let link = model.quicklink(for: result) {
+            quicklinkMetadata(link)
         } else if result.target.kind == "calculator-history" {
             calculatorHistoryMetadata
         } else if let entry = model.colorEntry(for: result) {
@@ -145,6 +156,27 @@ struct LauncherResultDetailView: View {
                 Text(entry.date, format: .dateTime.year().month().day().hour().minute())
             }])
         }
+    }
+
+    private func quicklinkMetadata(_ link: Quicklink) -> some View {
+        PreviewInformation(
+            .init(L10n.text("名称")) { Text(verbatim: link.name).truncationMode(.middle).foregroundStyle(ThemeColor.kText) },
+            link.tag.map { tag in
+                .init(L10n.text("分类", table: .snippets)) { LauncherTagChip(text: tag) }
+            },
+            link.normalizedKeyword.map { keyword in
+                .init(L10n.text("关键词")) { Text(verbatim: keyword).foregroundStyle(ThemeColor.kText) }
+            },
+            .init(L10n.text("打开方式", table: .commands)) {
+                let appName = link.normalizedApplicationPath.map { URL(filePath: $0).deletingPathExtension().lastPathComponent }
+                Text(appName ?? L10n.text("默认应用…", table: .commands))
+                    .fileNameLineLimit(1)
+                    .foregroundStyle(ThemeColor.kText)
+            },
+            model.app.preferences.quicklinkHotKeys?[link.id.uuidString].map { shortcut in
+                .init(L10n.text("快捷键")) { LauncherActionKeyCap(value: shortcut.label) }
+            }
+        )
     }
 
     @ViewBuilder

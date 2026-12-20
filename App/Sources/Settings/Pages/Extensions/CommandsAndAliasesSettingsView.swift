@@ -28,7 +28,7 @@ struct CommandsAndAliasesSettingsView: View {
     }
 
     private func belongsToLauncherCommandTabs(_ id: String) -> Bool {
-        app.isStandaloneSearchCommand(id) || ["applications", "quickLinks", "shortcuts"].contains(id)
+        app.isStandaloneSearchCommand(id) || ["applications", "shortcuts"].contains(id) || AppModel.quicklinkCommandIDs.contains(id)
     }
 
     private var filteredSearchCommands: [(String, String, String)] {
@@ -41,6 +41,7 @@ struct CommandsAndAliasesSettingsView: View {
             let localized = L10n.text($0.1)
             return app.commandKeyword($0.0).localizedStandardContains(term)
                 || CommandShortcut.launcher(app, commandID: $0.0).label.localizedStandardContains(term)
+                || AppModel.commandAliases(for: $0.0).contains { $0.localizedStandardContains(term) }
                 || CalendarCommand(rawValue: $0.0)?.matchesAlias(term) == true
                 || $0.0.localizedStandardContains(term)
                 || $0.1.localizedStandardContains(term)
@@ -70,6 +71,7 @@ struct CommandsAndAliasesSettingsView: View {
         guard !term.isEmpty else { return app.preferences.quicklinks }
         return app.preferences.quicklinks.filter { item in
             item.name.localizedStandardContains(term)
+                || item.tag?.localizedStandardContains(term) == true
                 || app.preferences.quicklinkHotKeys?[item.id.uuidString]?.label.localizedStandardContains(term) == true
                 || item.template.localizedStandardContains(term)
                 || (item.normalizedKeyword?.localizedStandardContains(term) ?? false)
@@ -153,7 +155,13 @@ struct CommandsAndAliasesSettingsView: View {
                         builtInCommandsSection(builtIns)
                     }
                     if !isSearching && selectedTab == .quicklinks {
-                        tabOwnedSearchCommandSection("quickLinks")
+                        Section(L10n.text("指令与快捷键")) {
+                            ForEach(AppModel.quicklinkCommandIDs, id: \.self) { id in
+                                LauncherSearchCommandRow(app: app, commandID: id, focus: $focusedCommand)
+                                    .disabled(!app.isCommandAvailable(id))
+                                    .settingsHighlightID("command-" + id)
+                            }
+                        }
                     }
                     if isSearching || selectedTab == .quicklinks {
                         quicklinksSection(links)
@@ -305,20 +313,16 @@ struct CommandsAndAliasesSettingsView: View {
                 }
                 ForEach(items) { item in
                     let shortcut = CommandShortcut(app: app, panel: .quicklink(item.id))
-                    SettingsCommandRow(title: item.name, actions: quicklinkActions(item, shortcut: shortcut), error: shortcut.error) {
-                        VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                            Text(item.name)
-                                .font(.system(size: SettingsMetrics.rowTitleSize))
-                                .foregroundStyle(item.enabled ? ThemeColor.kText : ThemeColor.kTextSubtle)
-                                .lineLimit(1)
-                            if item.targetKind == .localPath {
-                                Text(item.template)
-                                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                    .foregroundStyle(ThemeColor.kTextSubtlest)
-                                    .fileNameLineLimit(1)
-                            }
-                        }
-                        .help(item.template)
+                    let commandURL = item.canOpenFromCommandLink ? AskyCommandLink(.quicklink, item.id.uuidString).url : nil
+                    let actions = quicklinkActions(item, commandURL: commandURL, shortcut: shortcut, copy: app.copySettingsLink)
+                    SettingsCommandRow(title: item.name, actions: actions, actionsAtEnd: true,
+                                       editing: focusedCommand == item.id.uuidString, error: shortcut.error) {
+                        QuicklinkArtwork(item: item).settingsListIcon()
+                        Text(item.name)
+                            .font(.system(size: SettingsMetrics.rowTitleSize))
+                            .foregroundStyle(ThemeColor.kText)
+                            .lineLimit(1)
+                            .help(item.template)
                     } controls: {
                         SettingsKeywordField(
                             placeholder: L10n.text("关键词"), accessibilityLabel: item.name + " " + L10n.text("关键词"),
@@ -335,19 +339,11 @@ struct CommandsAndAliasesSettingsView: View {
                             return .success(value)
                         }
                         shortcut.recorder(app)
-                    } checkbox: {
-                        Toggle(item.name, isOn: Binding(
-                            get: { app.preferences.quicklinks.first { $0.id == item.id }?.enabled ?? item.enabled },
-                            set: { value in
-                                guard let index = app.preferences.quicklinks.firstIndex(where: { $0.id == item.id }) else { return }
-                                app.preferences.quicklinks[index].enabled = value
-                            }
-                        ))
-                        .toggleStyle(SettingsCheckboxStyle())
-                        .accessibilityIdentifier("quicklink-enabled-" + item.id.uuidString)
                     }
+                    .environment(\.settingsMoreMenuMotion, .quick)
+                    .compactCommandRow()
                     .onTapGesture(count: 2) { app.onOpenLauncherForm?(.quicklink(QuicklinkForm(item))) }
-                    .commandLinkMenu(app, url: item.canOpenFromCommandLink ? AskyCommandLink(.quicklink, item.id.uuidString).url : nil)
+                    .commandLinkMenu(app, url: commandURL)
                     .settingsHighlightTarget("quicklink-\(item.id.uuidString)", router: app.settingsRouter)
                 }
             } header: {
@@ -356,16 +352,26 @@ struct CommandsAndAliasesSettingsView: View {
         }
     }
 
-    private func quicklinkActions(_ item: Quicklink, shortcut: CommandShortcut) -> [SettingsMoreMenuItem] {
-        [
+    func quicklinkActions(_ item: Quicklink, commandURL: URL?, shortcut: CommandShortcut,
+                          copy: @escaping (String) -> Void) -> [SettingsMoreMenuItem] {
+        var actions: [SettingsMoreMenuItem] = [
             .action(L10n.text("编辑"), icon: "edit-3") { app.onOpenLauncherForm?(.quicklink(QuicklinkForm(item))) },
-            .divider,
-            .action(L10n.text("删除"), icon: "trash", destructive: true) {
-                shortcut.clear()
-                app.preferences.quicklinks.removeAll { $0.id == item.id }
-                app.settingsToast.showSuccess(L10n.text("已删除"))
+            .action(L10n.text("创建副本", table: .commands), icon: "copy") {
+                app.onOpenLauncherForm?(.quicklink(QuicklinkForm(duplicating: item)))
             },
+            .divider,
+            .action(L10n.text("复制链接"), icon: "doc.on.clipboard") { copy(item.template) },
         ]
+        if let commandURL {
+            actions.append(.action(L10n.text("复制深层链接"), icon: "link") { copy(commandURL.absoluteString) })
+        }
+        actions.append(.divider)
+        actions.append(.action(L10n.text("删除"), icon: "trash", destructive: true) {
+            shortcut.clear()
+            app.preferences.quicklinks.removeAll { $0.id == item.id }
+            app.settingsToast.showSuccess(L10n.text("已删除"))
+        })
+        return actions
     }
 
     @ViewBuilder

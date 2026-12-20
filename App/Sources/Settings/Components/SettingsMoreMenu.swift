@@ -3,6 +3,10 @@ import Observation
 import SwiftUI
 import Theme
 
+extension EnvironmentValues {
+    @Entry var settingsMoreMenuMotion: SettingsMenuMotion = .standard
+}
+
 enum SettingsMoreMenuItem {
     case action(String, icon: String? = nil, actionIcon: LauncherActionIcon? = nil, disabled: Bool = false, destructive: Bool = false, () -> Void)
     case divider
@@ -220,6 +224,7 @@ struct SettingsMoreMenu: View {
     var triggerIdentifier = "settings-more-menu-trigger"
     var menuRows: MenuRowMetrics = .settings
     @State private var hovered = false
+    @Environment(\.settingsMoreMenuMotion) private var motion
     @State private var anchorBox = SettingsMoreMenuAnchorBox()
     @State private var activeSessionID: UUID?
     @State private var isPresenting = false
@@ -273,6 +278,7 @@ struct SettingsMoreMenu: View {
             triggerIcon: triggerIcon,
             items: items,
             menuRows: menuRows,
+            motion: motion,
             onOpenChanged: { open in
                 isPresenting = open
                 if !open { activeSessionID = nil }
@@ -291,6 +297,7 @@ struct SettingsMoreMenu: View {
 final class SettingsMoreMenuOverlayModel {
     let id: UUID
     let entries: [SettingsMoreMenuEntry]
+    let motion: SettingsMenuMotion
     let menuRows: MenuRowMetrics
     let triggerRect: CGRect
     let placement: SettingsMoreMenuPlacement
@@ -309,11 +316,13 @@ final class SettingsMoreMenuOverlayModel {
         containerSize: CGSize,
         topInset: CGFloat,
         menuRows: MenuRowMetrics = .settings,
+        motion: SettingsMenuMotion = .standard,
         onInvoke: @escaping (Int) -> Void,
         onRequestClose: @escaping () -> Void
     ) {
         self.id = id
         self.entries = entries
+        self.motion = motion
         self.menuRows = menuRows
         self.triggerRect = triggerRect
         self.placement = SettingsMoreMenuPlacement.compute(
@@ -419,7 +428,8 @@ private struct SettingsMoreMenuOverlayView: View {
                 isExpanded: model.isExpanded,
                 triggerSize: model.triggerRect.size,
                 menuSize: placement.menuRect.size,
-                alignment: placement.alignment
+                alignment: placement.alignment,
+                motion: model.motion
             ) {
                 collapsedTrigger
             } menu: {
@@ -526,6 +536,7 @@ final class SettingsMoreMenuPresenter {
         triggerIcon: Image,
         items: [SettingsMoreMenuItem],
         menuRows: MenuRowMetrics = .settings,
+        motion: SettingsMenuMotion = .standard,
         onOpenChanged: @escaping (Bool) -> Void
     ) -> UUID? {
         let entries: [SettingsMoreMenuEntry] = items.enumerated().map { index, item in
@@ -555,6 +566,7 @@ final class SettingsMoreMenuPresenter {
             containerSize: resolved.contentView.bounds.size,
             topInset: resolved.topInset,
             menuRows: menuRows,
+            motion: motion,
             onInvoke: { [weak self] entryID in
                 self?.invoke(entryID: entryID, sessionID: sessionID)
             },
@@ -568,6 +580,7 @@ final class SettingsMoreMenuPresenter {
             id: sessionID,
             window: resolved.window,
             overlay: overlay,
+            motion: motion,
             isClosing: { model.isClosing },
             setClosing: { model.isClosing = $0 },
             setExpanded: { model.isExpanded = $0 },
