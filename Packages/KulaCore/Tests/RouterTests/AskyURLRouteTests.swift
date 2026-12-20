@@ -40,7 +40,7 @@ import Testing
         ("apps", .apps), ("builtIn", .builtIn), ("systemActions", .systemActions),
         ("systemSettings", .systemSettings), ("system-settings", .systemSettings),
         ("quicklinks", .quicklinks), ("shortcutAliases", .shortcutAliases),
-        ("snippets", .snippets), ("windows", .windows), ("calculator", .calculator),
+        ("snippets", .snippets), ("calendar", .calendar), ("windows", .windows), ("calculator", .calculator),
         ("sources", .dataAndMCP), ("mcp", .mcp), ("backup", .backup),
         ("extensions", .extensions),
         ("plugins", .extensions),

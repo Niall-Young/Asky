@@ -25,10 +25,12 @@ final class LauncherModel {
         AICapabilitiesLauncherDomain(),
     ]
 
+    static let browserHistorySearchKind = "browser-history-search"
     static let bookmarkSearchKind = "bookmark-search"
     static let fileSearchKind = "file-search"
 
     let applicationOpener: @MainActor (URL) async throws -> Void
+    let transientCopier: @MainActor (String) -> Bool
     let resultCopier: @MainActor (String) -> Bool
     let urlOpener: @MainActor (URL) -> Bool
     let quicklinkTargetOpener: @MainActor (URL, URL) async throws -> Void
@@ -124,6 +126,7 @@ final class LauncherModel {
             var state = storedInputState
             state.terminalKeyword = app.settings.terminalCommandKeyword
             state.tabToken = app.isSearchCommandEnabled("tabs") ? app.commandKeyword("tabs") : ""
+            state.browserHistoryToken = canSearchBrowserHistory ? app.commandKeyword("browserHistory") : ""
             state.bookmarkToken = app.isSearchCommandEnabled("bookmark") ? app.commandKeyword("bookmark") : ""
             state.linkToken = app.isSearchCommandEnabled("link") ? app.commandKeyword("link") : ""
             state.aiToken = app.isSearchCommandEnabled("ai") ? app.commandKeyword("ai") : ""
@@ -233,7 +236,8 @@ final class LauncherModel {
     let shortcuts: ShortcutsProvider
     var coordinator: SearchCoordinator
     var tabCoordinator: SearchCoordinator?
-    /// Bookmarks are searched only inside the `bm` scope, never in default search.
+    /// History and bookmarks are searched exclusively in their own scopes.
+    var historyCoordinator: SearchCoordinator?
     var bookmarkCoordinator: SearchCoordinator?
     let searchProviders: [any SearchProvider]?
     var searchProviderCount = 0
@@ -271,6 +275,7 @@ final class LauncherModel {
 
     init(app: AppModel, searchProviders: [any SearchProvider]? = nil, chromeBookmarkAccessAllowed: Bool? = nil,
          applicationOpener: @escaping @MainActor (URL) async throws -> Void = { try await ToolService.openLauncherApplication($0) },
+         transientCopier: @escaping @MainActor (String) -> Bool = { ClipboardAccess.copyTransient($0) },
          resultCopier: @escaping @MainActor (String) -> Bool = { ToolService.copyCalculatorResult($0) },
          urlOpener: @escaping @MainActor (URL) -> Bool = { ToolService.openLauncherURL($0) },
          quicklinkTargetOpener: @escaping @MainActor (URL, URL) async throws -> Void = { try await ToolService.openLauncherTarget($0, withApplicationAt: $1) },
@@ -278,6 +283,7 @@ final class LauncherModel {
         self.app = app
         self.applicationOpener = applicationOpener
         self.urlOpener = urlOpener
+        self.transientCopier = transientCopier
         self.resultCopier = resultCopier
         self.quicklinkTargetOpener = quicklinkTargetOpener
         self.clipboardTextProvider = clipboardTextProvider
@@ -396,9 +402,19 @@ final class LauncherModel {
         chromeSwitchTask?.cancel()
         chrome.invalidate()
         rebuildChromeProviders()
-        if actionMenuTarget?.mayBePrivateTab == true { closeActionsMenu() }
-        results.removeAll { $0.mayBePrivateTab }
-        batches.removeAll { [.chromeTab, .bookmark, .link].contains($0.provider) }
+        BrowserHistoryService.clearCache()
+        if actionMenuTarget?.mayBePrivateTab == true || actionMenuTarget?.source == .browserHistory { closeActionsMenu() }
+        if isBrowserHistoryScope {
+            searchTask?.cancel()
+            inputRevision += 1
+            inputState.replaceRawQuery("", keywords: app.keywords)
+            isSearching = false
+        }
+        results.removeAll {
+            $0.mayBePrivateTab || $0.source == .browserHistory ||
+                ($0.target.kind == "search-command" && $0.target.identifier == "browserHistory")
+        }
+        batches.removeAll { [.chromeTab, .bookmark, .browserHistory, .link].contains($0.provider) }
         if (isTabScope && !canSearchTabs) || (isBookmarkScope && !canSearchBookmarks) {
             inputState.replaceRawQuery("", keywords: app.keywords, bookmarksEnabled: false)
         }
@@ -466,9 +482,11 @@ final class LauncherModel {
         }
         chromeBookmarkAccessAllowed = app.chromeEnabled && (chromeAccessOverride ?? (searchProviders != nil || app.hasBrowserBookmarks))
         configureProviders()
-        guard app.isSearchCommandEnabled("bookmark"), searchProviders == nil, chromeAccessOverride == nil else { return }
+        guard searchProviders == nil else { return }
         chromeAccessTask = Task { [weak self] in
             guard let self else { return }
+            await self.app.refreshBrowserHistoryAccess()
+            guard !Task.isCancelled, self.app.isSearchCommandEnabled("bookmark"), self.chromeAccessOverride == nil else { return }
             let state = await self.app.refreshChromeBookmarkAccess()
             guard !Task.isCancelled else { return }
             let allowed = state == .authorized
@@ -477,7 +495,7 @@ final class LauncherModel {
             self.configureProviders()
             guard self.quicklinkScope == nil, self.pluginScope == nil else { return }
             let rawQuery = self.query
-            if self.filter == .all, self.folderScope == nil {
+            if self.filter == .all, self.folderScope == nil, !self.isBrowserHistoryScope {
                 self.inputState.replaceRawQuery(rawQuery, keywords: self.app.keywords,
                                                 bookmarksEnabled: self.canSearchBookmarks)
             }
@@ -487,10 +505,13 @@ final class LauncherModel {
 
     func configureProviders() {
         coordinator.cancel()
+        historyCoordinator?.cancel()
         bookmarkCoordinator?.cancel()
         tabCoordinator?.cancel()
         if let searchProviders {
-            let general = searchProviders.filter { $0.source != .bookmark &&
+            let history = searchProviders.filter { $0.source == .browserHistory && canSearchBrowserHistory }
+            historyCoordinator = history.isEmpty ? nil : SearchCoordinator(providers: history, perProviderLimit: LauncherFilter.categoryLimit)
+            let general = searchProviders.filter { $0.source != .bookmark && $0.source != .browserHistory &&
                 ($0.source != .chromeTab || canSearchTabs) && ($0.source != .link || canSearchBookmarks) && filter.includes($0.source) }
             let tabs = searchProviders.filter { $0.source == .chromeTab && canSearchTabs }
             tabCoordinator = tabs.isEmpty ? nil : SearchCoordinator(providers: tabs, perProviderLimit: LauncherFilter.categoryLimit)
@@ -505,6 +526,22 @@ final class LauncherModel {
         let sources = app.browserSearch
         let useTabs = canSearchTabs
         let revision = chromeRevision
+        historyCoordinator = nil
+        if canSearchBrowserHistory {
+            var authorized = sources
+            authorized.historyEnabled = sources.historySources.filter { app.browserHistoryStates[$0] == .authorized }
+            let history = authorized
+            let access = app.settings.chromeBookmarkFolderAccess
+            let provider = BrowserHistoryProvider(load: {
+                try history.history(chromeAccess: access)
+            }, onFailure: { [weak self] _, _ in
+                Task { @MainActor in
+                    guard let self, self.chromeRevision == revision, self.isBrowserHistoryScope else { return }
+                    await self.app.refreshBrowserHistoryAccess()
+                }
+            })
+            historyCoordinator = SearchCoordinator(providers: [provider], perProviderLimit: LauncherFilter.categoryLimit)
+        }
         let links = LinksProvider(knownSites: { [chrome] in
             guard !Task.isCancelled else { return [] }
             let settings = reader.load()
@@ -594,6 +631,7 @@ final class LauncherModel {
         filterText = ""
         chromeAccessTask?.cancel()
         coordinator.cancel()
+        historyCoordinator?.cancel()
         bookmarkCoordinator?.cancel()
         tabCoordinator?.cancel()
         searchTask?.cancel()
@@ -667,12 +705,18 @@ final class LauncherModel {
 
     var isTerminalScope: Bool { inputState.terminal }
     var canSearchTabs: Bool { app.isSearchCommandEnabled("tabs") }
+    var browserHistoryAccessAllowed: Bool { app.hasBrowserHistory }
+    var canSearchBrowserHistory: Bool { browserHistoryAccessAllowed && app.isSearchCommandEnabled("browserHistory") }
     var canSearchBookmarks: Bool { chromeBookmarkAccessAllowed && app.isSearchCommandEnabled("bookmark") }
 
     /// One rule for both display and execution: bookmarks, and links completed from Chrome
     /// bookmark/tab data, need the Chrome grant. The standalone `link` command only opens the
     /// URL the user typed, so it stays usable with the Chrome source off or unauthorized.
     func isPermitted(_ result: SearchResult) -> Bool {
+        if result.target.kind == Self.browserHistorySearchKind ||
+            (result.target.kind == "search-command" && result.target.identifier == "browserHistory") {
+            return canSearchBrowserHistory
+        }
         if result.target.kind == "color-history" {
             return app.isSearchCommandEnabled("colorHistory") && colorEntry(for: result) != nil
         }
@@ -688,6 +732,9 @@ final class LauncherModel {
         case .chromeTab:
             guard let browser = SearchBrowser.source(for: result) else { return canSearchTabs }
             return canSearchTabs && app.browserSearch.tabSources.contains(browser)
+        case .browserHistory:
+            guard isBrowserHistoryScope, canSearchBrowserHistory, let browser = SearchBrowser.source(for: result) else { return false }
+            return app.browserSearch.historySources.contains(browser) && app.browserHistoryStates[browser] == .authorized
         case .bookmark: return canSearchBookmarks
         case .link: return canSearchBookmarks || inputState.links
         default: return true
@@ -695,6 +742,7 @@ final class LauncherModel {
     }
 
     var isTabScope: Bool { inputState.tabs }
+    var isBrowserHistoryScope: Bool { inputState.browserHistory }
     var isBookmarkScope: Bool { inputState.bookmarks }
     var isLinkScope: Bool { inputState.links }
     var isAIScope: Bool { inputState.ai }
@@ -705,7 +753,7 @@ final class LauncherModel {
     }
     var hasScope: Bool { isClipboardScope || quicklinkScope != nil || pluginScope != nil || filter != .all || folderScope != nil || inputState.hasScope }
     var showsBackButton: Bool {
-        isClipboardScope || filter != .all || folderScope != nil || isTabScope || isBookmarkScope || pluginScope != nil
+        isClipboardScope || filter != .all || folderScope != nil || isTabScope || isBookmarkScope || isBrowserHistoryScope || pluginScope != nil
     }
     var showsScopeIcon: Bool { hasScope && !showsBackButton }
     var usesSplitResultLayout: Bool {
@@ -764,6 +812,7 @@ final class LauncherModel {
         closeActionsMenu()
         builtInCommandIDs = [:]
         if inputState.tabs && !canSearchTabs { inputState.leaveCommand() }
+        if isBrowserHistoryScope && !canSearchBrowserHistory { inputState.replaceRawQuery("", keywords: app.keywords) }
         if inputState.bookmarks && !canSearchBookmarks {
             let rawQuery = inputState.rawQuery
             inputState.replaceRawQuery(rawQuery, keywords: app.keywords, bookmarksEnabled: false)
@@ -779,6 +828,7 @@ final class LauncherModel {
         defaultAppsTask = nil
         isShowingDefaultExpandedResults = false
         coordinator.cancel()
+        historyCoordinator?.cancel()
         bookmarkCoordinator?.cancel()
         tabCoordinator?.cancel()
         currencyTask?.cancel()
@@ -836,7 +886,7 @@ final class LauncherModel {
             publish()
             return
         }
-        if inputState.tabs || inputState.bookmarks {
+        if inputState.tabs || inputState.bookmarks || isBrowserHistoryScope {
             searchScopedBrowser(inputState.text)
             return
         }
@@ -1093,7 +1143,7 @@ final class LauncherModel {
 
     func publish() {
         publishedRevision = inputRevision
-        let limit = isTabScope || isBookmarkScope ? LauncherFilter.categoryLimit : filter.displayLimit
+        let limit = isTabScope || isBookmarkScope || isBrowserHistoryScope ? LauncherFilter.categoryLimit : filter.displayLimit
         var merged = direct + ResultMerger.merge(batches, limit: limit)
         merged.removeAll { !filter.includes($0.source) || !isPermitted($0) }
         var preferAI = false
@@ -1128,7 +1178,7 @@ final class LauncherModel {
                 score: 1
             ))
         }
-        let order: [SearchSource] = [.shortcut, .app, .link, .bookmark, .file, .chromeTab, .keyword, .calculator, .conversion, .currency, .timeZone, .terminal]
+        let order: [SearchSource] = [.shortcut, .app, .link, .bookmark, .browserHistory, .file, .chromeTab, .keyword, .calculator, .conversion, .currency, .timeZone, .terminal]
         let explicitAIQuery = AICapabilitiesLauncherDomain.isExplicitAIQuery(query)
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         // Preserve the order within each group. In particular, exact triggers own
@@ -1185,6 +1235,11 @@ final class LauncherModel {
         if results != merged { results = merged }
         selection = min(selection, max(0, results.count - 1))
         prefetchSiteIcons()
+    }
+
+    func historyGrant(for result: SearchResult) -> Data? {
+        guard result.source == .browserHistory, let browser = SearchBrowser.source(for: result), isPermitted(result) else { return nil }
+        return app.browserSearch.historyGrant(for: browser, chromeAccess: app.settings.chromeBookmarkFolderAccess)
     }
 
     /// Warm site icons for browser rows so they draw from the shared cache on first paint
@@ -1258,6 +1313,7 @@ final class LauncherModel {
         if isActionsMenuPresented { performHighlightedAction(); return }
         switch kind {
         case .submitToAI:
+            guard !isBrowserHistoryScope else { return }
             let text = (isAIScope ? inputText : query).trimmingCharacters(in: .whitespacesAndNewlines)
             if hasScope, !isAIScope, let tag = currentAICapabilityTag(includingSelection: text.isEmpty) {
                 submitScopedAskAI(prompt: text, tag: tag)
@@ -1316,6 +1372,14 @@ final class LauncherModel {
             guard canSearchTabs, tabCoordinator != nil else { return }
             inputState.enterTabs(r.target.identifier.caseInsensitiveCompare(app.commandKeyword("tabs")) == .orderedSame ? "" : r.target.identifier)
             update()
+            return
+        }
+        if r.target.kind == Self.browserHistorySearchKind {
+            enterBrowserSearch("browserHistory", query: r.target.identifier)
+            return
+        }
+        if r.source == .browserHistory {
+            executeHistoryResult(r, action: action)
             return
         }
         if r.target.kind == Self.bookmarkSearchKind {
@@ -1396,6 +1460,31 @@ final class LauncherModel {
         }
     }
 
+    // Re-probe before acting on a previously displayed URL. Neither action goes through ActivityStore.
+    private func executeHistoryResult(_ result: SearchResult, action: ResultAction) {
+        guard let browser = SearchBrowser.source(for: result), let url = LauncherWebURL.parse(result.target.identifier),
+              result.actions.contains(action), results.contains(result), !hasStaleResults else { return }
+        let revision = inputRevision
+        Task {
+            await app.refreshBrowserHistoryAccess()
+            guard isCurrentAction(revision), isPermitted(result), results.contains(result) else { return }
+            switch action {
+            case .copy(let text) where text == url.absoluteString:
+                copyLauncherResult(text, for: result)
+            case .openURL(let target) where target == url:
+                do {
+                    guard let application = NSWorkspace.shared.urlForApplication(withBundleIdentifier: browser.bundleID)
+                        else { throw CocoaError(.fileNoSuchFile) }
+                    try await quicklinkTargetOpener(url, application)
+                    if isCurrentAction(revision) { onHide() }
+                } catch {
+                    if isCurrentAction(revision) { status = L10n.format("无法在 %@ 中打开链接", browser.name) }
+                }
+            default: break
+            }
+        }
+    }
+
     func submitScopedAskAI(prompt: String, tag: MessageCapabilityTag) {
         let handoff = AgentDraftHandoff(prompt: prompt, capabilityTags: [tag])
         if let onAskAIHandoff {
@@ -1431,7 +1520,7 @@ final class LauncherModel {
     }
 
     func currentAICapabilityTag(includingSelection: Bool) -> MessageCapabilityTag? {
-        guard pluginScope == nil else { return nil }
+        guard pluginScope == nil, !isBrowserHistoryScope, selectedActionResult?.source != .browserHistory else { return nil }
         // Never attach a potentially private browser tab to AI.
         if selectedActionResult?.mayBePrivateTab == true { return nil }
         if isBookmarkScope || isTabScope {

@@ -187,14 +187,15 @@ private enum PluginSettingsRegression {
                 }
                 let title = L10n.text("浏览器搜索")
                 try require(SettingsTab.chrome.title == title && feature.module.title == title, "Localized browser settings title")
-                for query in ["egolite", "Browser Search", title] {
+                try require(app.browserSearch.historySources.isEmpty, "Browser selection must not opt in to history")
+                for query in ["egolite", "Browser Search", "history", "历史记录", title] {
                     try require(SettingsSearchIndex.search(query, app: app).contains { $0.title == title }, "Browser lookup: \(query)")
                 }
             }
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                 app.preferences.appearance = appearance == .aqua ? "light" : "dark"
                 window.appearance = NSAppearance(named: appearance)
-                // Both features have two commands. Wait for the correct page and for the
+                // Wait for the correct page and for the
                 // previous page's recorders to leave the hierarchy during the transition.
                 try await until {
                     content.layoutSubtreeIfNeeded()

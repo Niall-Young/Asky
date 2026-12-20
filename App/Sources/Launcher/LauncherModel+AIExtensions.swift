@@ -275,7 +275,7 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
             return lastSearchCommand(["calculator", "conversion", "currency", "calculatorHistory"])
                 ?? firstApp(["System Settings.app"])
         case "source:calendar":
-            return firstApp(["Calendar.app"])
+            return firstSearchCommand([CalendarCommand.overview.rawValue]) ?? firstApp(["Calendar.app"])
         case "source:reminders":
             return firstApp(["Reminders.app"])
         case "source:notes":

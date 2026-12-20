@@ -1,3 +1,4 @@
+import AppKit
 import Testing
 import Contracts
 @testable import Adapters
@@ -58,6 +59,12 @@ import Contracts
                 #expect(error.message == CoreLocalization.text("没有可写日历，请在系统日历 App 中启用日历账户或创建日历后重试。"))
             } catch { Issue.record("Unexpected error: \(error)") }
         }
+    }
+
+    @Test func calendarTagColorUsesSRGBWithoutCalendarAccess() {
+        let color = NSColor(srgbRed: 0.25, green: 0.5, blue: 1, alpha: 1)
+        #expect(CalendarListTool.tagColor(color) == [0.25, 0.5, 1])
+        #expect(CalendarListTool.tagColor(nil) == nil)
     }
 
     @Test func calendarDiscoveryIsRegisteredAndReadOnly() throws {

@@ -34,3 +34,6 @@
 "启用浏览器搜索" = "Enable Browser Search";
 "启用插件" = "Enable Plugins";
 "暂无已启用的插件" = "No enabled plugins";
+"历史记录搜索" = "History search";
+"未找到历史记录文件" = "History file not found";
+"无法读取历史记录" = "Can’t read history";

@@ -46,16 +46,21 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 
 - **[文本片段](docs/snippets.md)**：居中等宽的双栏编辑器，左侧编辑富文本，右侧填写属性并勾选是否启用。支持分类搜索、标签多选筛选、动态占位符和全局关键词展开
 - **[记事本](docs/notepad.md)**：`⌥N` 随时呼出的原生毛玻璃浮窗，支持多篇 Markdown 笔记、自动列表续行与缩进、实时渲染预览、`⌘P` 极速搜索与本地自动保存
+- **日历** 按日期展示从今天起 7 天的日程，突出显示下一项的开始时间和倒计时。可按关键词搜索，也可同时筛选多个日历。在「设置 › 功能 › 日历」授予完全访问权限，启用开关与「数据来源」同步
 - **窗口管理**：分屏、快捷键预设与多窗口场景
 - **系统动作**：控制音量、外观与媒体播放，可单独配置快捷键与确认选项
 - **屏幕取色**：按所选格式复制色值，保留最近 200 种颜色
-- **浏览器搜索**：搜索 Chrome、Safari、Dia 与 ego(lite) 的标签页和书签
+- **浏览器搜索**：搜索 Chrome、Safari、Dia 与 ego(lite) 的标签页、书签和浏览历史
 
 全新安装默认开启以上功能；升级会保留原有开关、关键词、快捷键和数据，未安装或已停用的功能可在各自设置页开启。
 
 #### 浏览器搜索设置
 
-在「设置 › 数据来源」开启「Chrome 标签与书签」，再到「设置 › 功能 › 浏览器搜索」选择浏览器（默认只选中 Chrome）。点已启用浏览器的图标可展开书签文件夹与标签页设置。
+在「设置 › 数据来源」开启「Chrome 标签与书签」，再到「设置 › 功能 › 浏览器搜索」选择浏览器（默认只选中 Chrome）。点已启用浏览器的图标可展开书签文件夹、标签页和历史记录设置。
+
+「历史记录搜索」默认关闭，需为每个浏览器单独开启。输入 `hy` 后按空格，在本机只读搜索最近 90 天的网页。Asky 不保存浏览记录，也不将其用于主搜索、链接补全或提供给 AI、MCP 和插件。
+
+浏览器搜索结果显示网页标题，无标题时显示域名。将鼠标悬停在标题或快速链接名称上即可查看完整地址。
 
 四款浏览器均通过 macOS 自动化读取标签页，无需安装扩展。Safari 和 Dia 的标签页搜索默认关闭，需分别开启并授权。详见[浏览器搜索设置](docs/plugins.md#浏览器搜索)。
 
@@ -121,6 +126,7 @@ brew install --cask niall-young/asky/asky
 | 搜索应用菜单 | `menu` 后按空格，按菜单路径分组浏览 |
 | 文本片段 | `sn` 后按空格搜索，`snc` 新建，`snm` 管理；列表中 `⌘N` 新建、`⌘E` 编辑、`⌘↵` 保存、`⌘K` 更多操作、`⌘P` 按标签筛选 |
 | 记事本 | `⌥N` 或 `note` 打开，`nc` 新建，`ns` 搜索；窗内 `⌘N` 新建、`⌘P` 搜索切换、`⌘⇧P` 切换预览、`⌘W` 隐藏 |
+| 日历 | 用 `cal` 查看日程，`cals` 搜索，`caln` 新建。按 `⌘P` 筛选日历，按 `Return` 打开系统日历。按 `⌘K` 可新建日程、复制详情，或编辑和删除可写日历中的日程。删除前需确认，重复日程只改动选中的这一次。表单中按 `⌘Return` 保存或 `Esc` 取消 |
 | 窗口管理 | `wm` 后按空格（或全局快捷键）浏览分屏与多窗口场景 |
 | 系统动作 | `sa` 后按空格（或全局快捷键）浏览开关与正在播放；支持内联音量，如 `设置音量 50` |
 | 系统设置 | `ss` 后按空格浏览，或直接搜索系统设置项 |
@@ -128,7 +134,7 @@ brew install --cask niall-young/asky/asky
 | 网页搜索 / 终端命令 | `go 关键词`、`gh 关键词` / `> pwd` |
 | 计算与换算 | `math 12+1`、`unit 2 km to m`、`fx 10 USD`、`calc` |
 | 屏幕取色 | `co` 后回车取色，`coh` 查看历史，`coh ff9317` 搜索 |
-| 浏览器搜索 | `bm` 后按空格搜索书签，`st` 后按空格搜索已打开的标签页 |
+| 浏览器搜索 | `bm` 后按空格搜索书签，`st` 后按空格搜索已打开的标签页，`hy` 后按空格搜索浏览历史。选中一条历史记录后按 `⌘C` 复制链接 |
 | 切屏 | `prev` / `next` 后回车 |
 | 通用 | `⌘,` 打开设置；`⌘K` 展开「更多」操作；`⌘P` 筛选内容类型；`Esc` 逐级返回或隐藏面板 |
 
@@ -183,7 +189,7 @@ Debug 和 Release 均使用 Developer ID Application 签名，Release 分发前�
 ./scripts/check.sh
 ```
 
-Debug 构建后可运行离屏回归检查：`python3 App/Tests/run-launcher-window-regression.py --command-artwork` 检查图标，`--forms` 检查表单，`--snippets --commands-only` 检查片段指令，`--window-snap` 检查窗口拖动、吸附与脱离。
+Debug 构建后可用 `python3 App/Tests/run-launcher-window-regression.py --command-artwork` 离屏检查图标，`--forms` 检查表单，`--calendar` 检查日程筛选、操作菜单和深浅色日程列表，`--snippets --commands-only` 检查片段指令，`--window-snap` 检查窗口拖动、吸附与脱离。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -225,16 +231,21 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search, clipboard
 
 - **[Snippets](docs/snippets.md)**: edit rich text on the left and set properties or enable the snippet on the right in a centered layout with equal columns. Includes category search, multi-select tag filtering, dynamic placeholders, and global keyword expansion
 - **[Notepad](docs/notepad.md)**: summon a native floating glass window with `⌥N` for multiple Markdown notes with automatic list continuation and indentation, live rendered preview, instant `⌘P` search, and local persistence
+- **Calendar** groups the next seven days by date, starting today, and shows the next event’s start time and countdown. Search by keyword and filter by one or more calendars. Grant full access in **Settings › Features › Calendar**. Its switch is shared with **Data Sources**
 - **Window Management**: tiling, shortcut presets, and multi-window scenes
 - **System Actions**: control volume, appearance, and media playback, each with its own shortcut and confirmation options
 - **Pick Screen Color**: copy colors in your preferred format and keep the last 200 distinct colors
-- **Browser Search**: find tabs and bookmarks in Chrome, Safari, Dia, and ego(lite)
+- **Browser Search**: find tabs, bookmarks, and browsing history in Chrome, Safari, Dia, and ego(lite)
 
-All six features are on for new installations. Upgrades preserve previous switches, keywords, shortcuts, and data; removed or previously uninstalled features stay off until enabled in their settings.
+These features are on for new installations. Upgrades preserve previous switches, keywords, shortcuts, and data; removed or previously uninstalled features stay off until enabled in their settings.
 
 #### Browser Search setup
 
-Enable **Settings › Data Sources › Chrome tabs and bookmarks**, then choose browsers in **Settings › Features › Browser Search** (only Chrome is selected by default). Click an enabled browser’s icon to configure its bookmark folder and tab settings.
+Enable **Settings › Data Sources › Chrome tabs and bookmarks**, then choose browsers in **Settings › Features › Browser Search** (only Chrome is selected by default). Click an enabled browser’s icon to configure its bookmark folder, tabs, and history.
+
+**History search** is off by default for each browser. Once enabled, type `hy` and press Space to search the last 90 days locally with read-only access. Asky never saves visits, includes them in root search or link suggestions, or shares them with AI, MCP, or plugins.
+
+Browser results show the page title or, for untitled pages, the domain. Hover over a title or Quicklink name to see the full address.
 
 All four browsers use macOS Automation for tab search. No browser extension is required. Tab search is off by default for Safari and Dia. Enable and authorize each separately. See [Browser Search settings](docs/plugins.md#浏览器搜索).
 
@@ -300,6 +311,7 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Search App Menus | Type `menu` then Space to browse commands grouped by menu path |
 | Snippets | `sn` then Space to search, `snc` to create, `snm` to manage; in the list `⌘N` create, `⌘E` edit, `⌘↵` save, `⌘K` more actions, `⌘P` filter by tag |
 | Notepad | `⌥N` or `note` to open, `nc` to create, `ns` to search; inside the panel `⌘N` new note, `⌘P` search/switch, `⌘⇧P` toggle preview, `⌘W` hide |
+| Calendar | Use `cal` to browse, `cals` to search and `caln` to create. Press `⌘P` to filter calendars or `Return` to open Calendar. Press `⌘K` to create an event or copy its details. For writable calendars, the menu also offers Edit and Delete. Deletion requires confirmation. Edits and deletions affect only the selected occurrence. In the form, press `⌘Return` to save or `Esc` to cancel |
 | Window Management | Type `wm` then Space (or use its global shortcut) for tiling and Window Rooms |
 | System Actions | Type `sa` then Space (or use its global shortcut) for enabled actions and Now Playing; inline volume works, e.g. `Set Volume 50` |
 | System Settings | Type `ss` then Space to browse, or search for a macOS settings pane directly |
@@ -307,7 +319,7 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Web Search / Terminal Command | `go keyword`, `gh keyword` / `> pwd` |
 | Calculator / Units / Currency | `math 12+1`, `unit 2 km to m`, `fx 10 USD`, `calc` |
 | Pick Screen Color | Type `co` then Return to pick, `coh` for history, `coh ff9317` to search |
-| Browser Search | `bm` then Space for bookmarks, `st` then Space for open tabs |
+| Browser Search | `bm` then Space for bookmarks, `st` then Space for open tabs, `hy` then Space for history. Press `⌘C` to copy the selected history entry’s URL |
 | Switch displays | `prev` / `next`, then `Return` |
 | General | `⌘,` opens Settings; `⌘K` opens More; `⌘P` filters by type; `Esc` steps back or hides the panel |
 
@@ -362,7 +374,7 @@ Run repository rule checks and unit tests (pass `--app` to also build the Debug 
 ./scripts/check.sh
 ```
 
-After a Debug build, run offscreen regressions with `python3 App/Tests/run-launcher-window-regression.py`: `--command-artwork` checks icons, `--forms` checks forms, `--snippets --commands-only` checks snippet commands, and `--window-snap` checks window dragging, snapping, and release.
+After a Debug build, use `python3 App/Tests/run-launcher-window-regression.py --command-artwork` to check icons offscreen. The flag `--forms` checks forms, `--calendar` checks calendar filters, actions and schedule views in light and dark modes, `--snippets --commands-only` checks snippet commands, and `--window-snap` checks window dragging, snapping, and release.
 
 | Directory | Responsibility |
 | --- | --- |

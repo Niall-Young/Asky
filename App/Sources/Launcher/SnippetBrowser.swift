@@ -4,20 +4,21 @@ import Theme
 import ToolService
 
 struct SnippetBrowser: View {
-    let model: LauncherModel
+    @Bindable var model: LauncherModel
 
     var body: some View {
-        HStack(spacing: 0) {
+        Group {
             if model.snippetRows.isEmpty {
                 SearchEmptyState(title: L10n.text(model.inputText.isEmpty && model.selectedSnippetTags.isEmpty
                                                    ? "暂无文本片段" : "没有匹配的文本片段", table: .launcher))
             } else {
-                list.frame(width: 272)
-                Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
-                    .padding(.top, 12).padding(.bottom, LauncherLayout.actionBarHeight + 12)
-                if let snippet = model.selectedSnippet {
-                    PluginDetail(text: snippet.content, metadata: metadata(snippet),
-                                 chipSources: [SnippetCommand.categoryField]).id(snippet.id)
+                LauncherListDetail {
+                    list
+                } detail: {
+                    if let snippet = model.selectedSnippet {
+                        PluginDetail(text: snippet.content, metadata: metadata(snippet),
+                                     chipSources: [SnippetCommand.categoryField]).id(snippet.id)
+                    }
                 }
             }
         }
@@ -25,7 +26,8 @@ struct SnippetBrowser: View {
     }
 
     private var list: some View {
-        PluginList(model: model, rows: model.snippetRows, columns: 1, iconBox: { _ in "list-check-3" }) { snippet in
+        PluginList(selection: $model.selection, query: model.inputText, submit: { model.submit(.executeSelection) },
+                   rows: model.snippetRows, iconBox: { _ in Snippet.listGlyph }) { snippet in
             ForEach(model.snippetOperations, id: \.self) { operation in
                 let action = operation.action
                 Button(role: action.isNegative ? .destructive : nil) {

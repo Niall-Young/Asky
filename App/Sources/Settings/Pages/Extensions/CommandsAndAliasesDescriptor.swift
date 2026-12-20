@@ -18,6 +18,9 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
     private func searchCommandPresentation(_ id: String, app: AppModel) -> (breadcrumb: String, iconAsset: String) {
         let launcherCrumb = SettingsSidebarGroup.launcher.title
         let featureCrumb = SettingsSidebarGroup.features.title
+        if CalendarCommand(rawValue: id) != nil {
+            return ("\(featureCrumb) › \(SettingsTab.calendar.title)", SettingsTab.calendar.iconAsset)
+        }
         switch id {
         case "newChat": return (SettingsTab.agent.title, SettingsTab.agent.iconAsset)
         case "clipboard":
@@ -38,7 +41,7 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
             return ("\(launcherCrumb) › \(SettingsTab.systemSettings.title)", SettingsTab.systemSettings.iconAsset)
         case "colorPicker", "colorHistory":
             return ("\(featureCrumb) › \(SettingsTab.colorPicker.title)", SettingsTab.colorPicker.iconAsset)
-        case "bookmark", "tabs":
+        case "bookmark", "tabs", "browserHistory":
             return ("\(featureCrumb) › \(SettingsTab.chrome.title)", SettingsTab.chrome.iconAsset)
         case "applications":
             return ("\(launcherCrumb) › \(CommandsAndAliasesTab.app.title)", SettingsTab.apps.iconAsset)
@@ -59,7 +62,8 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
             let presentation = searchCommandPresentation(item.0, app: app)
             var keywords = [item.0, item.1, item.2, keyword]
             if item.0 == "calculatorHistory" { keywords += LauncherModel.legacyHistoryTitles }
-            if let panel = (PanelCommand.snippetCommands + PanelCommand.notepadCommands + PanelCommand.searches + PanelCommand.standalone).first(where: { $0.id == item.0 }) {
+            if let calendar = CalendarCommand(rawValue: item.0) { keywords += calendar.aliases }
+            if let panel = (PanelCommand.snippetCommands + PanelCommand.notepadCommands + PanelCommand.searches + PanelCommand.standalone + PanelCommand.calendarCommands).first(where: { $0.id == item.0 }) {
                 keywords += [panel.localizedTitle, "快捷键", "hotkey", "shortcut"]
                 if let shortcut = panel.hotKey(in: app.preferences) { keywords.append(shortcut.label) }
             }

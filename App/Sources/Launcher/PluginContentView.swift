@@ -3,7 +3,7 @@ import Theme
 import ToolService
 
 struct PluginContentView: View {
-    let model: LauncherModel
+    @Bindable var model: LauncherModel
     let session: PluginUISession
     let page: PluginPage
 
@@ -16,7 +16,8 @@ struct PluginContentView: View {
             } else {
                 HStack(spacing: 0) {
                     let split = session.rows.contains { $0.detail != nil || $0.metadata != nil }
-                    PluginList(model: model, rows: session.rows, columns: page.type == "grid" ? page.columns ?? 4 : 1) { row in
+                    PluginList(selection: $model.selection, query: model.inputText, submit: { model.submit(.executeSelection) },
+                               rows: session.rows, columns: page.type == "grid" ? page.columns ?? 4 : 1) { row in
                         let actions = (row.actions ?? []) + (page.actions ?? [])
                         ForEach(actions.indices, id: \.self) { index in
                             if let title = actions[index].section {
@@ -76,6 +77,7 @@ struct PluginDetail: View {
     var title: String? = nil
     let text: String
     var metadata: [PluginPage.Metadata] = []
+    var metadataLineLimit = 1
     var markdown = false
     /// Metadata sources rendered as tag pills instead of plain text.
     var chipSources: Set<String> = []
@@ -112,8 +114,8 @@ struct PluginDetail: View {
                     }
                 }
                 if rows.count > 6 {
-                    SettingsScrollView { PreviewInformation(rows: rows).lineLimit(1) }.frame(maxHeight: 164)
-                } else { PreviewInformation(rows: rows).lineLimit(1) }
+                    SettingsScrollView { PreviewInformation(rows: rows).lineLimit(metadataLineLimit) }.frame(maxHeight: 164)
+                } else { PreviewInformation(rows: rows).lineLimit(metadataLineLimit) }
             }
         }
         .padding(.vertical, GlassWindowLayout.contentInset).frame(maxWidth: .infinity, maxHeight: .infinity)

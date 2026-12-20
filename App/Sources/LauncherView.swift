@@ -62,30 +62,7 @@ struct LauncherView: View {
 
     var body: some View {
         let sessionID = presentation.sessionID
-        return searchShell
-            .overlayPreferenceValue(LauncherMoreAnchorKey.self) { anchor in
-                GeometryReader { geometry in
-                    if presentation.isPresented, !presentation.isClipboard, let anchor {
-                        let rect = geometry[anchor]
-                        let availableHeight = max(32, rect.maxY - 12)
-                        let width = LauncherLayout.searchableActionsMenuWidth
-                        let height = LauncherMorphingActions.menuHeight(
-                            for: model.filteredSecondaryActions, availableHeight: availableHeight
-                        )
-                        let hitRect = CGRect(x: rect.maxX - width, y: geometry.size.height - rect.maxY,
-                                             width: width, height: height)
-                        let surfaceWidth = model.isActionsMenuPresented ? width : rect.width
-                        let surfaceHeight = model.isActionsMenuPresented ? height : rect.height
-                        LauncherMorphingActions(model: model, menuHeight: height)
-                            .frame(width: surfaceWidth, height: surfaceHeight, alignment: .bottomTrailing)
-                            .position(x: rect.maxX - surfaceWidth / 2, y: rect.maxY - surfaceHeight / 2)
-                            .onChange(of: hitRect, initial: true) { _, frame in
-                                guard presentation.isPresented, presentation.sessionID == sessionID else { return }
-                                model.actionsMenuFrame = frame
-                            }
-                    }
-                }
-            }
+        return withActions(searchShell)
             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
                 onHeightChange(sessionID, height)
             }
@@ -111,10 +88,39 @@ struct LauncherView: View {
             }
     }
 
+    func withActions<Content: View>(_ content: Content) -> some View {
+        let sessionID = presentation.sessionID
+        return content
+            .overlayPreferenceValue(LauncherMoreAnchorKey.self) { anchor in
+                GeometryReader { geometry in
+                    if presentation.isPresented, !presentation.isClipboard, let anchor {
+                        let rect = geometry[anchor]
+                        let availableHeight = max(32, rect.maxY - 12)
+                        let width = LauncherLayout.searchableActionsMenuWidth
+                        let height = LauncherMorphingActions.menuHeight(
+                            for: model.filteredSecondaryActions, availableHeight: availableHeight
+                        )
+                        let hitRect = CGRect(x: rect.maxX - width, y: geometry.size.height - rect.maxY,
+                                             width: width, height: height)
+                        let surfaceWidth = model.isActionsMenuPresented ? width : rect.width
+                        let surfaceHeight = model.isActionsMenuPresented ? height : rect.height
+                        LauncherMorphingActions(model: model, menuHeight: height)
+                            .frame(width: surfaceWidth, height: surfaceHeight, alignment: .bottomTrailing)
+                            .position(x: rect.maxX - surfaceWidth / 2, y: rect.maxY - surfaceHeight / 2)
+                            .onChange(of: hitRect, initial: true) { _, frame in
+                                guard presentation.isPresented, presentation.sessionID == sessionID else { return }
+                                model.actionsMenuFrame = frame
+                            }
+                    }
+                }
+            }
+    }
+
     private var searchShell: some View {
         Group {
             if let form = model.activeForm {
                 switch form {
+                case .calendar(let form): LauncherCalendarView(model: model, form: form).id(ObjectIdentifier(form))
                 case .snippet(let form): SnippetFormView(model: model, form: form).id(ObjectIdentifier(form))
                 case .quickAction(let form): QuickActionEditor(model: model, form: form).id(ObjectIdentifier(form))
                 case .quicklink(let form): QuicklinkEditor(model: model, form: form).id(ObjectIdentifier(form))
@@ -235,6 +241,7 @@ struct LauncherView: View {
         if model.filter != .all { return L10n.text(model.filter.title, table: .launcher, comment: "Launcher filter") }
         if model.isTerminalScope { return L10n.text("终端命令") }
         if model.isTabScope { return L10n.text("搜索开启的标签页") }
+        if model.isBrowserHistoryScope { return L10n.text("搜索浏览器历史记录") }
         if model.isBookmarkScope { return L10n.text("搜索书签") }
         if model.isAIScope { return L10n.text("询问 AI") }
         if model.isLinkScope { return L10n.text("搜索链接") }

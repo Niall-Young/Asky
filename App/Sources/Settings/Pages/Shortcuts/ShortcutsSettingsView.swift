@@ -99,7 +99,7 @@ struct ShortcutsSettingsView: View {
                 .disabled(!systemSettingsEnabled)
                 .opacity(systemSettingsEnabled ? 1 : 0.5)
 
-            ForEach(PanelCommand.featurePanels) { panel in
+            ForEach(PanelCommand.featurePanels + PanelCommand.calendarCommands) { panel in
                 let active = app.isCommandAvailable(panel.id)
                 PanelShortcutRow(app: app, panel: panel)
                     .disabled(!active)

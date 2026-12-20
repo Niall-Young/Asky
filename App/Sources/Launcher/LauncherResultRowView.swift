@@ -137,7 +137,14 @@ extension SearchResult {
     fileprivate var launcherRowSource: SearchSource { isAppAlias ? .app : source }
 
     var launcherRowTitle: String {
-        isAppAlias && !subtitle.isEmpty ? subtitle : title
+        if isAppAlias && !subtitle.isEmpty { return subtitle }
+        // Browser providers use the full URL as the title for untitled pages.
+        if source == .browserHistory || source == .bookmark || source == .chromeTab,
+           title.isEmpty || title == subtitle,
+           let host = URL(string: subtitle)?.host, !host.isEmpty {
+            return host
+        }
+        return title
     }
 }
 
@@ -153,6 +160,7 @@ struct ResultRow: View {
     var windowRoomIconSymbol: String? = nil
     enum Category { case standard, browser, command }
     var category = Category.standard
+    var historyGrant: Data?
     var alias: String?
     var sample: ScreenColor?
     var compact = false
@@ -259,16 +267,21 @@ struct ResultRow: View {
             } else {
                 let titleTag = result.launcherRowSource == .app ? alias : keyword
                 HStack(alignment: titleTag == nil ? .firstTextBaseline : .center, spacing: 8) {
-                    Text(primaryTitle)
+                    let label = Text(primaryTitle)
                         .font(.system(size: 14)).lineLimit(1)
                         .truncationMode((result.source == .file || result.target.kind == "window-room") ? .middle : .tail)
                         .foregroundStyle(ThemeColor.kText)
                         .layoutPriority(1)
+                    if isQuicklinkResult {
+                        label.help(result.subtitle)
+                    } else {
+                        label
+                    }
                     if let titleTag, !titleTag.isEmpty, result.target.kind != "quicklink-expanded" {
                         LauncherKeyCapTag(text: titleTag)
                             .fixedSize()
                     }
-                    if (isQuicklinkResult || isMenuPermissionResult || isAIExtensionResult), !result.subtitle.isEmpty {
+                    if (quicklink?.targetKind == .localPath || isMenuPermissionResult || isAIExtensionResult), !result.subtitle.isEmpty {
                         Text(result.subtitle)
                             .font(.system(size: 12))
                             .foregroundStyle(ThemeColor.kTextSubtle)
@@ -314,6 +327,15 @@ struct ResultRow: View {
         .task(id: siteIconURL) {
             loadedFavicon = nil
             guard let url = siteIconURL else { return }
+            if result.source == .browserHistory {
+                // History never enters the shared URL cache or network favicon fallback.
+                guard let browser = SearchBrowser.source(for: result), browser != .safari, let historyGrant else { return }
+                let icons = await ChromiumFaviconService.loadIcons(for: [url], browser: browser,
+                    root: browser.bookmarkRoot, accessBookmark: historyGrant, cacheResults: false)
+                guard !Task.isCancelled else { return }
+                loadedFavicon = icons[url.absoluteString].flatMap(NSImage.init(data:))
+                return
+            }
             if let cached = ChatLinkService.shared.cachedFavicon(for: url) {
                 loadedFavicon = NSImage(data: cached)
                 return
@@ -324,16 +346,16 @@ struct ResultRow: View {
         }
     }
 
-    /// Tab and bookmark rows both end with the owning browser's logo; tabs shorten the
-    /// address to its host, bookmarks keep the full middle-truncated link.
     @ViewBuilder private var browserTitle: some View {
-        let address = result.subtitle
-        let browser = SearchBrowser.source(for: result)
-        let detail = result.source == .chromeTab ? (URL(string: address)?.host ?? address) : address
         HStack(spacing: 8) {
-            browserText(detail: detail)
-                .help(address)
-            if let browser {
+            Text(result.launcherRowTitle)
+                .font(.system(size: 14))
+                .foregroundStyle(ThemeColor.kText)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .help(result.subtitle)
+            if let browser = SearchBrowser.source(for: result) {
                 LauncherActionIconView(icon: .application(bundleID: browser.bundleID), size: 16)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(browser.name)
@@ -342,38 +364,16 @@ struct ResultRow: View {
         }
     }
 
-    private func browserText(detail: String) -> some View {
-        let isTab = result.source == .chromeTab
-        return HStack(alignment: .firstTextBaseline, spacing: isTab ? 24 : 12) {
-            Text(result.title)
-                .font(.system(size: 14))
-                .foregroundStyle(ThemeColor.kText)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if !detail.isEmpty, result.title != detail {
-                CappedWidthLayout(maxWidth: isTab ? 140 : 300) {
-                    Text(detail)
-                        .font(.system(size: 12))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                .layoutPriority(1)
-            }
-        }
-    }
-
     // Bundled brands first, then the site's own favicon (cached or fetched), then the source icon.
     @ViewBuilder private var browserIcon: some View {
         let url = URL(string: result.subtitle)
-        let cached = url.flatMap { ChatLinkService.shared.cachedFavicon(for: $0) }.flatMap(NSImage.init(data:))
+        let cached = result.source == .browserHistory ? nil : url.flatMap { ChatLinkService.shared.cachedFavicon(for: $0) }.flatMap(NSImage.init(data:))
         if let url, let key = CommandIcon.siteKeyword(for: url) {
             CommandIcon(keyword: key)
         } else if let image = loadedFavicon ?? cached {
             Image(nsImage: image).resizable().scaledToFit().frame(width: 20, height: 20)
         } else {
-            LauncherFunctionIcon(kind: result.source == .bookmark ? .bookmark : .tabs)
+            LauncherFunctionIcon(kind: result.source == .browserHistory ? .browserHistory : (result.source == .bookmark ? .bookmark : .tabs))
         }
     }
 
@@ -390,6 +390,9 @@ struct ResultRow: View {
         if result.target.kind.hasPrefix("plugin-") { return L10n.text("插件", table: .plugins) }
         if result.target.kind == "window-command" {
             return L10n.text("窗口分屏", table: .launcher, comment: "Result type")
+        }
+        if result.target.kind == "search-command", CalendarCommand(rawValue: result.target.identifier) != nil {
+            return L10n.text("日历")
         }
         if result.target.kind == "snippet" ||
             (result.target.kind == "search-command" && SnippetCommand(rawValue: result.target.identifier) != nil) {
@@ -428,6 +431,7 @@ struct ResultRow: View {
             return presentation?.fileType
                 ?? L10n.text("文件", table: .launcher, comment: "Result type")
         case .link: key = "链接"
+        case .browserHistory: key = "浏览器历史记录"
         case .bookmark: key = "书签"
         case .chromeTab: key = "标签页"
         case .clipboard: key = "剪贴板"
@@ -535,6 +539,8 @@ struct ResultRow: View {
             } else {
                 LauncherFunctionIcon(kind: result.source == .bookmark ? .bookmark : .link)
             }
+        case .browserHistory:
+            LauncherFunctionIcon(kind: .browserHistory)
         case .clipboard:
             LauncherFunctionIcon(kind: .clipboard)
         }

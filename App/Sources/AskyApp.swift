@@ -447,6 +447,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidBecomeActive(_ notification: Notification) {
         snippetExpander?.refreshPermissionState()
+        Task { [weak self] in await self?.model?.refreshBrowserHistoryAccess() }
     }
 
     private func performHotKey(_ id: ShortcutBindingID) {
@@ -901,6 +902,7 @@ private extension AskyURLSettingsTab {
         case .quicklinks: .quicklinks
         case .shortcutAliases: .shortcutAliases
         case .snippets: .snippets
+        case .calendar: .calendar
         case .windows: .windows
         case .calculator: .calculator
         case .mcp: .mcp
