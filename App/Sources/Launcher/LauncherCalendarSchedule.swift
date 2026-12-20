@@ -50,6 +50,7 @@ struct LauncherCalendarSchedule: View {
                 HStack(spacing: 6) {
                     if !event.calendar.isEmpty {
                         LauncherTagDot(tag: event.calendar, tint: tint(event))
+                            .offset(y: 0.5) // Optically center the ring beside the 13 pt calendar label.
                         Text(event.calendar)
                     }
                     if !event.location.isEmpty {
