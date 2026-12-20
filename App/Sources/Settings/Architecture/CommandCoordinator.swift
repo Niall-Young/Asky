@@ -86,7 +86,7 @@ struct CommandCoordinator {
         let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return false }
         func matches(_ keyword: String?) -> Bool { keyword?.caseInsensitiveCompare(value) == .orderedSame }
-        return app.preferences.quicklinks.contains { $0.enabled && $0.id != id && matches($0.normalizedKeyword) }
+        return app.preferences.quicklinks.contains { $0.id != id && matches($0.normalizedKeyword) }
             || AppModel.searchCommands.contains { matches(app.commandKeyword($0.0)) && app.isSearchCommandEnabled($0.0) }
             || app.keywords.commands.contains { matches($0.keyword) }
             || app.preferences.aliases.contains { matches($0.alias) && app.preferences.isAliasEnabled($0) }

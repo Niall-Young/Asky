@@ -226,9 +226,8 @@ private enum LauncherFormRegression {
             link.keyword = "Web"
             precondition(press(kVK_Return, .command) && model.activeForm == nil)
             guard let item = app.preferences.quicklinks.last else { throw CocoaError(.coderValueNotFound) }
-            precondition(item.name == "Search" && item.keyword == "web" && item.iconSymbol == "book" && item.enabled)
+            precondition(item.name == "Search" && item.keyword == "web" && item.iconSymbol == "book")
             precondition(WindowRoomHUD.shared.current?.message == L10n.text("已创建快速链接", table: .commands))
-            app.preferences.quicklinks[app.preferences.quicklinks.count - 1].enabled = false
             let edit = QuicklinkForm(item)
             model.activeForm = .quicklink(edit)
             precondition(edit.iconSymbol == "book" && edit.applicationPath == link.applicationPath && edit.tag == "工作")
@@ -239,7 +238,7 @@ private enum LauncherFormRegression {
             picker.dismiss(animated: false)
             edit.iconSymbol = nil
             edit.name = "Updated"
-            precondition(press(kVK_Return, .command) && app.preferences.quicklinks.last?.enabled == false)
+            precondition(press(kVK_Return, .command) && model.activeForm == nil)
             precondition(app.preferences.quicklinks.last?.id == item.id && app.preferences.quicklinks.last?.name == "Updated")
             precondition(app.preferences.quicklinks.last?.iconSymbol == nil)
             precondition(WindowRoomHUD.shared.current?.message == L10n.text("已保存快速链接", table: .commands))

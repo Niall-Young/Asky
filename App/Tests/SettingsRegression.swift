@@ -2442,11 +2442,16 @@ enum SettingsRegression {
 
     private static func assertCommandPages(_ app: AppModel) async throws {
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        app.preferences.quicklinks = [
+            Quicklink(name: "Gemini", template: "https://gemini.google.com/app", keyword: "gm"),
+            Quicklink(name: "Search", template: "https://example.org/" + String(repeating: "path/", count: 80), keyword: "ex")
+        ]
         let pages: [(SettingsTab, [String])] = [
             (.general, []), (.clipboard, ["cb"]), (.windows, ["wm", "sw"]), (.systemActions, ["sa"]),
             (.commands, ["prev", "next", "link", "ai", "qlc", "menu"]),
             (.colorPicker, ["co", "coh"]), (.chrome, ["bm", "st"]),
             (.builtIn, KeywordCommand.builtIn.map(\.keyword)), (.snippets, ["sn", "snc", "snm"]),
+            (.quicklinks, ["ql", "gm", "ex"]),
             (.calculator, ["math", "unit", "fx", "calc"]),
             (.shortcuts, ["sw", "cb", "newchat", "menu", "math", "unit", "fx", "calc", "co", "coh", "bm", "st"]
                 + ([PanelCommand.systemSettings] + PanelCommand.featurePanels).map { app.commandKeyword($0.id) })
@@ -2517,7 +2522,15 @@ enum SettingsRegression {
                     precondition(rect.maxX < recorder.convert(recorder.bounds, to: host).minX)
                     let hasDefault = ["cb", "sw", "newchat"].contains(keyword)
                     let action = hasDefault ? L10n.text("恢复默认快捷键") : L10n.text("清除快捷键", table: .windowManagement)
-                    if tab == .shortcuts && (hasDefault || !recorder.label.isEmpty) {
+                    if tab == .quicklinks && keyword != "ql" {
+                        guard let menu else { fatalError("Missing Quicklink menu for \(keyword)") }
+                        precondition(menu.itemTitles == [L10n.text("编辑"), L10n.text("删除")])
+                        precondition(menu.convert(menu.bounds, to: host).minX > recorder.convert(recorder.bounds, to: host).maxX)
+                        if keyword == "gm", let next = fields.first(where: { $0.stringValue == "ex" }) {
+                            let spacing = abs(next.convert(next.bounds, to: host).midY - rect.midY)
+                            precondition(abs(spacing - 46) <= 1, "Quicklinks must use compact rows")
+                        }
+                    } else if tab == .shortcuts && (hasDefault || !recorder.label.isEmpty) {
                         guard let menu else { fatalError("Missing reset menu for \(keyword)") }
                         precondition(menu.itemTitles == [L10n.text("恢复默认指令"), action])
                         let menuFrame = menu.convert(menu.bounds, to: host)

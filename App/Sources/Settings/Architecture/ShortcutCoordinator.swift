@@ -141,7 +141,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
                 && !app.preferences.hiddenShortcutNames.contains(name)
                 && app.preferences.aliases.contains { $0.id == uuid && $0.kind == "shortcut" && $0.target == name }
         case .quicklink(let uuid):
-            return app.preferences.quicklinks.contains { $0.id == uuid && $0.enabled }
+            return app.preferences.quicklinks.contains { $0.id == uuid }
         default:
             return app.isSearchCommandEnabled(id)
         }

@@ -71,8 +71,6 @@ public struct Quicklink: Codable, Equatable, Hashable, Identifiable, Sendable {
     /// Optional glyph override for the default link icon.
     public var iconSymbol: String?
     public var tag: String?
-    /// Disabled quicklinks stay listed in Settings but never match, search, or open.
-    public var enabled: Bool
 
     public init(
         id: UUID = UUID(),
@@ -81,8 +79,7 @@ public struct Quicklink: Codable, Equatable, Hashable, Identifiable, Sendable {
         keyword: String? = nil,
         applicationPath: String? = nil,
         iconSymbol: String? = nil,
-        tag: String? = nil,
-        enabled: Bool = true
+        tag: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -91,7 +88,6 @@ public struct Quicklink: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.applicationPath = Self.normalizeOptional(applicationPath)
         self.iconSymbol = Self.normalizeOptional(iconSymbol)
         self.tag = Self.normalizeOptional(tag)
-        self.enabled = enabled
     }
 
     public init(from decoder: Decoder) throws {
@@ -103,7 +99,6 @@ public struct Quicklink: Codable, Equatable, Hashable, Identifiable, Sendable {
         applicationPath = Self.normalizeOptional(try container.decodeIfPresent(String.self, forKey: .applicationPath))
         iconSymbol = Self.normalizeOptional(try container.decodeIfPresent(String.self, forKey: .iconSymbol))
         tag = Self.normalizeOptional(try container.decodeIfPresent(String.self, forKey: .tag))
-        enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
     }
 
     public var normalizedKeyword: String? {

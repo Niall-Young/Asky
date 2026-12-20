@@ -252,7 +252,7 @@ struct PluginUIRegression {
         precondition(!window.isVisible && !window.isKeyWindow)
         precondition(views(content).compactMap { $0 as? NSSwitch }.first?.controlSize == .small)
         // Exercise the Settings search handoff without ordering either window.
-        let link = Quicklink(name: "Example", template: "https://example.com", enabled: false)
+        let link = Quicklink(name: "Example", template: "https://example.com")
         app.preferences.quicklinks = [link]
         app.onOpenLauncherForm = { [weak model] form in model?.activeForm = form }
         app.settingsRouter.navigate(to: .commands(tab: .quicklinks, editQuicklinkID: link.id))

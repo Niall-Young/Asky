@@ -24,10 +24,11 @@ import Testing
         let legacy = Data(#"{"name":"Docs","template":"~/Documents","enabled":false}"#.utf8)
         var link = try JSONDecoder().decode(Quicklink.self, from: legacy)
         #expect(link.iconSymbol == nil && link.tag == nil)
-        #expect(!link.enabled)
         link.iconSymbol = "book"
         link.tag = "项目"
         let data = try JSONEncoder().encode(link)
+        let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(fields["enabled"] == nil)
         #expect(try JSONDecoder().decode(Quicklink.self, from: data) == link)
     }
 
@@ -200,7 +201,6 @@ import Testing
         let data = try JSONEncoder().encode(original)
         let decoded = try JSONDecoder().decode(Quicklink.self, from: data)
         #expect(decoded == original)
-        #expect(decoded.enabled)
 
         let minimalJSON = #"{"name":"Notes","template":"~/Documents"}"#
         let minimal = try JSONDecoder().decode(Quicklink.self, from: Data(minimalJSON.utf8))
@@ -209,14 +209,6 @@ import Testing
         #expect(minimal.normalizedKeyword == nil)
         #expect(minimal.normalizedApplicationPath == nil)
         #expect(minimal.iconSymbol == nil)
-        #expect(minimal.enabled, "legacy quicklinks without `enabled` must stay enabled")
-    }
-
-    @Test func disabledQuicklinkSurvivesRoundTrip() throws {
-        let disabled = Quicklink(name: "Linear", template: "https://linear.app/search?q={query}", keyword: "lin", enabled: false)
-        let decoded = try JSONDecoder().decode(Quicklink.self, from: try JSONEncoder().encode(disabled))
-        #expect(decoded == disabled)
-        #expect(decoded.enabled == false)
     }
 
     @Test func registryMatchesKeywordScopePinyinAndEmptyCategoryListing() throws {

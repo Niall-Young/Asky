@@ -145,7 +145,7 @@ extension LauncherModel {
 
     func quicklink(id: UUID) -> Quicklink? {
         if let scope = quicklinkScope, scope.id == id { return scope }
-        return app.preferences.quicklinks.first { $0.id == id && $0.enabled }
+        return app.preferences.quicklinks.first { $0.id == id }
     }
 
     func enterQuicklinkCommand(_ value: String) -> Bool {

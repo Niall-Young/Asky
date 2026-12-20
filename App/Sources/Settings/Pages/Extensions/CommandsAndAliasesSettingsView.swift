@@ -306,21 +306,13 @@ struct CommandsAndAliasesSettingsView: View {
                 }
                 ForEach(items) { item in
                     let shortcut = CommandShortcut(app: app, panel: .quicklink(item.id))
-                    SettingsCommandRow(title: item.name, actions: quicklinkActions(item, shortcut: shortcut), error: shortcut.error) {
-                        HStack(spacing: SettingsMetrics.listIconSpacing) {
-                            QuicklinkArtwork(item: item).settingsListIcon()
-                            VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                                Text(item.name)
-                                    .font(.system(size: SettingsMetrics.rowTitleSize))
-                                    .foregroundStyle(item.enabled ? ThemeColor.kText : ThemeColor.kTextSubtle)
-                                    .lineLimit(1)
-                                Text(item.template)
-                                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                    .foregroundStyle(ThemeColor.kTextSubtlest)
-                                    .fileNameLineLimit(1)
-                                    .help(item.template)
-                            }
-                        }
+                    SettingsCommandRow(title: item.name, actions: quicklinkActions(item, shortcut: shortcut),
+                                       actionsAtEnd: true, editing: focusedCommand == item.id.uuidString, error: shortcut.error) {
+                        QuicklinkArtwork(item: item).settingsListIcon()
+                        Text(item.name)
+                            .font(.system(size: SettingsMetrics.rowTitleSize))
+                            .foregroundStyle(ThemeColor.kText)
+                            .lineLimit(1)
                     } controls: {
                         SettingsKeywordField(
                             placeholder: L10n.text("关键词"), accessibilityLabel: item.name + " " + L10n.text("关键词"),
@@ -337,17 +329,8 @@ struct CommandsAndAliasesSettingsView: View {
                             return .success(value)
                         }
                         shortcut.recorder(app)
-                    } checkbox: {
-                        Toggle(item.name, isOn: Binding(
-                            get: { app.preferences.quicklinks.first { $0.id == item.id }?.enabled ?? item.enabled },
-                            set: { value in
-                                guard let index = app.preferences.quicklinks.firstIndex(where: { $0.id == item.id }) else { return }
-                                app.preferences.quicklinks[index].enabled = value
-                            }
-                        ))
-                        .toggleStyle(SettingsCheckboxStyle())
-                        .accessibilityIdentifier("quicklink-enabled-" + item.id.uuidString)
                     }
+                    .compactCommandRow()
                     .onTapGesture(count: 2) { app.onOpenLauncherForm?(.quicklink(QuicklinkForm(item))) }
                     .commandLinkMenu(app, url: item.canOpenFromCommandLink ? AskyCommandLink(.quicklink, item.id.uuidString).url : nil)
                     .settingsHighlightTarget("quicklink-\(item.id.uuidString)", router: app.settingsRouter)

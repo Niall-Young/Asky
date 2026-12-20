@@ -69,24 +69,15 @@ enum QuicklinksRegression {
         try require(coord.aliasProblem("lin", excludingAliasID: UUID()) == nil, "aliases may share a quicklink trigger")
         try require(coord.terminalKeywordProblem("lin") == nil, "terminal may share a quicklink trigger")
 
-        // 3b. A disabled quicklink stays saved but never matches keywords, search, hotkeys, or command links.
-        let disabledLink = Quicklink(name: "停用链接", template: "https://disabled.example.com/?q={query}",
-                                     keyword: "off", enabled: false)
-        reopened.preferences.quicklinks.append(disabledLink)
-        let withDisabled = try AppModel(root: root)
-        try require(withDisabled.preferences.quicklinks.last?.enabled == false, "disabled flag must persist across restart")
-        try require(!withDisabled.quicklinks.quicklinks.contains { $0.id == disabledLink.id },
-                    "disabled quicklink must stay out of the active registry")
-        try require(withDisabled.quicklinks.matchInput("off hello") == nil, "disabled keyword must not enter scope")
-        try require(withDisabled.quicklinks.exactKeywordMatch("off") == nil, "disabled keyword must not match exactly")
-        try require(withDisabled.quicklinks.search("停用").isEmpty, "disabled quicklink must not appear in search")
-        try require(!PanelCommand.quicklink(disabledLink.id).isAvailable(in: withDisabled),
-                    "disabled quicklink must not keep its global hotkey")
-        withDisabled.preferences.quicklinks[withDisabled.preferences.quicklinks.count - 1].enabled = true
-        try require(withDisabled.quicklinks.exactKeywordMatch("off")?.id == disabledLink.id,
-                    "re-enabling must restore keyword matching")
-        await withDisabled.shutdown()
-        reopened.preferences.quicklinks.removeAll { $0.id == disabledLink.id }
+        // 3b. Existing links remain usable even if older versions saved them as disabled.
+        let legacyLinkJSON = #"{"name":"旧链接","template":"https://example.com/?q={query}","keyword":"old","enabled":false}"#
+        let legacyLink = try JSONDecoder().decode(Quicklink.self, from: Data(legacyLinkJSON.utf8))
+        reopened.preferences.quicklinks.append(legacyLink)
+        try require(reopened.quicklinks.matchInput("old hello")?.0.id == legacyLink.id, "legacy keyword must enter scope")
+        try require(reopened.quicklinks.search("旧链接").first?.quicklink.id == legacyLink.id, "legacy link must be searchable")
+        try require(PanelCommand.quicklink(legacyLink.id).isAvailable(in: reopened), "legacy link must support shortcuts")
+        reopened.preferences.quicklinks.removeLast()
+        try require(!PanelCommand.quicklink(legacyLink.id).isAvailable(in: reopened), "deleted link must lose its shortcut")
 
         // 4. Launcher routing, expansion, Pinyin search, ql filter, path traversal guard, and Cmd+K actions.
         var openedURLs: [URL] = []
@@ -382,9 +373,10 @@ enum QuicklinksRegression {
         }
         reopened.preferences.quicklinks[0].template = scopedLink.absoluteString
         try require(await dispatch.resolve(.init(.quicklink, webLink.id.uuidString)) == nil, "prevent link recursion")
-        reopened.preferences.quicklinks[0].enabled = false
-        try require(await dispatch.resolve(.init(.quicklink, webLink.id.uuidString)) == nil, "disabled quicklink link must not resolve")
-        reopened.preferences.quicklinks[0].enabled = true
+        reopened.preferences.quicklinks[0] = webLink
+        try require(await dispatch.resolve(request) != nil, "saved quicklink must resolve")
+        reopened.preferences.quicklinks.removeFirst()
+        try require(await dispatch.resolve(.init(.quicklink, webLink.id.uuidString)) == nil, "deleted quicklink must not resolve")
 
         await app.shutdown()
         await reopened.shutdown()

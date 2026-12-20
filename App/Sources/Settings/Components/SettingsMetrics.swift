@@ -70,6 +70,7 @@ extension EnvironmentValues {
 struct SettingsCommandRow<Label: View, Controls: View, Checkbox: View>: View {
     let title: String
     let actions: [SettingsMoreMenuItem]
+    let actionsAtEnd: Bool
     let editing: Bool
     let error: String?
     let label: Label
@@ -79,11 +80,13 @@ struct SettingsCommandRow<Label: View, Controls: View, Checkbox: View>: View {
     @FocusState private var actionFocused: Bool
     @Environment(\.isShortcutsSettingsPage) private var shortcutsPage
 
-    init(title: String, actions: [SettingsMoreMenuItem] = [], editing: Bool = false, error: String? = nil,
+    init(title: String, actions: [SettingsMoreMenuItem] = [], actionsAtEnd: Bool = false,
+         editing: Bool = false, error: String? = nil,
          @ViewBuilder label: () -> Label, @ViewBuilder controls: () -> Controls,
          @ViewBuilder checkbox: () -> Checkbox = { EmptyView() }) {
         self.title = title
         self.actions = actions
+        self.actionsAtEnd = actionsAtEnd
         self.editing = editing
         self.error = error
         self.label = label()
@@ -99,17 +102,18 @@ struct SettingsCommandRow<Label: View, Controls: View, Checkbox: View>: View {
 
     var body: some View {
         let hasActions = actions.contains(where: \.isAvailableAction)
-        let useColumn = shortcutsPage ? hasActions : Checkbox.self != EmptyView.self
+        let trailingActions = shortcutsPage || actionsAtEnd
+        let useColumn = trailingActions ? hasActions : Checkbox.self != EmptyView.self
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 HStack(spacing: SettingsMetrics.listIconSpacing) {
                     label
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if !shortcutsPage && hasActions { rowActions }
+                if !trailingActions && hasActions { rowActions }
                 controls
                     .environment(\.shortcutLayout, useColumn ? .column : .trailing)
-                if shortcutsPage {
+                if trailingActions {
                     if hasActions { rowActions.settingsTrailingIcon() }
                 } else {
                     checkbox

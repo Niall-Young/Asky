@@ -88,9 +88,8 @@ final class QuicklinkForm {
         guard case .quicklink(let current) = model.activeForm, current === self else { return }
         attemptedSave = true
         guard canSave(app) else { return }
-        var item = draft
+        let item = draft
         if let index = app.preferences.quicklinks.firstIndex(where: { $0.id == item.id }) {
-            item.enabled = app.preferences.quicklinks[index].enabled
             app.preferences.quicklinks[index] = item
         } else if isNew {
             app.preferences.quicklinks.append(item)
