@@ -248,8 +248,10 @@ struct LauncherMultiSelectButton: View {
                                 HistoryBrowserLogo(browser: $0)
                             }
                         }
+                    } else if model.isBrowserHistoryScope {
+                        LauncherActionIconView(icon: .asky, size: 18)
                     } else {
-                        Image(mingCute: model.isBrowserHistoryScope ? "globe" : "tag", size: 16).accessibilityHidden(true)
+                        Image(mingCute: "tag", size: 16).accessibilityHidden(true)
                     }
                     Text(title)
                         .lineLimit(1)
@@ -359,7 +361,7 @@ struct LauncherMultiSelectMenuOverlay: View {
                 case .tag(let tag): LauncherTagDot(tag: tag)
                 case .browser(let browser): HistoryBrowserLogo(browser: browser)
                 case .allTags: Image(mingCute: "tag", size: 16).accessibilityHidden(true)
-                case .allBrowsers: Image(mingCute: "globe", size: 16).accessibilityHidden(true)
+                case .allBrowsers: LauncherActionIconView(icon: .asky, size: 18)
                 }
                 Text(row.title)
                     .lineLimit(1)
