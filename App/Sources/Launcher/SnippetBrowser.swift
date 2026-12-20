@@ -25,7 +25,7 @@ struct SnippetBrowser: View {
     }
 
     private var list: some View {
-        PluginList(model: model, rows: model.snippetRows, columns: 1, iconBox: { _ in "list-check-3" }) { snippet in
+        PluginList(model: model, rows: model.snippetRows, columns: 1, iconBox: { _ in Snippet.listGlyph }) { snippet in
             ForEach(model.snippetOperations, id: \.self) { operation in
                 let action = operation.action
                 Button(role: action.isNegative ? .destructive : nil) {
