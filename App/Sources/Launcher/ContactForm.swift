@@ -107,9 +107,20 @@ struct ContactEditor: View {
             : [(.home, L10n.text("个人")), (.work, L10n.text("工作")), (.other, L10n.text("其他"))]
 
         return VStack(spacing: 6) {
+            LauncherField(title) {
+                Button {
+                    let next = Entry(phone ? .mobile : .home)
+                    rows.wrappedValue.append(next)
+                    focus = .entry(next.id)
+                } label: {
+                    LauncherActionLabel(title: phone ? "添加电话号码" : "添加邮箱", shortcut: nil,
+                                        tableName: "Localizable")
+                }
+                .buttonStyle(LauncherActionButtonStyle())
+            }
             ForEach(rows) { $row in
                 let id = row.id
-                LauncherField(id == rows.wrappedValue.first?.id ? title : "") {
+                LauncherField {
                     HStack(spacing: 6) {
                         SettingsChoice(selection: $row.label, options: options, triggerLabel: AnyView(
                             HStack(spacing: 4) {
@@ -130,13 +141,6 @@ struct ContactEditor: View {
                         .accessibilityLabel(L10n.text("删除"))
                         .help(L10n.text("删除"))
                     }
-                }
-            }
-            LauncherField(rows.wrappedValue.isEmpty ? title : "") {
-                SettingsButton(phone ? L10n.text("添加电话号码") : L10n.text("添加邮箱")) {
-                    let next = Entry(phone ? .mobile : .home)
-                    rows.wrappedValue.append(next)
-                    focus = .entry(next.id)
                 }
             }
         }

@@ -6,7 +6,7 @@ When a create or edit form exists in the Launcher, open that form from Settings.
 
 In Launcher creation forms, keep the exit action on the left of the footer and the completion action on the right. Use `SettingsChoice` for type selectors. Keep labels aligned with the first row and field widths stable as rows are added or removed.
 
-For contact phone numbers and email addresses, place a labeled Add button below each group, aligned with the leading edge of its fields. Use a neutral `xmark` at the end of each row to remove it.
+For contact phone numbers and email addresses, place each group's Add button beside the group label, above the first input row. Use the Launcher's glass action button style and align the button with the leading edge of the fields. Use a neutral `xmark` at the end of each row to remove it.
 
 Use medium weight (500) for Settings module titles. Align section headings with the leading edge of row content using the shared row inset. Apply `.settingsListIcon()` to command artwork in Settings lists.
 
