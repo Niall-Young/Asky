@@ -94,6 +94,8 @@ struct LauncherFormLayout<Content: View>: View {
     let title: String
     var singleColumn = false
     var isPrompt = false
+    var cancelTitle = "取消"
+    var submitTitle = "保存"
     var canSubmit = true
     let error: String?
     var askAIShortcut: String? = nil
@@ -136,7 +138,7 @@ struct LauncherFormLayout<Content: View>: View {
                     .nativeGlassBackground(in: Capsule())
                 } else {
                     Button(action: cancel) {
-                        LauncherActionLabel(title: "取消", shortcut: "Esc", tableName: "Localizable")
+                        LauncherActionLabel(title: cancelTitle, shortcut: "Esc", tableName: "Localizable")
                     }
                 }
                 Spacer()
@@ -149,7 +151,7 @@ struct LauncherFormLayout<Content: View>: View {
                     }
                 }
                 Button(action: submit) {
-                    LauncherActionLabel(title: isPrompt ? "确定" : "保存", shortcut: isPrompt ? "↵" : "⌘ ↵",
+                    LauncherActionLabel(title: isPrompt ? "确定" : submitTitle, shortcut: isPrompt ? "↵" : "⌘ ↵",
                                         tableName: "Localizable")
                 }
                 .disabled(!canSubmit)

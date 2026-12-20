@@ -156,6 +156,44 @@ private enum LauncherFormRegression {
             precondition(app.preferences.windowRooms.last?.hideOtherWindows == true)
             precondition(app.preferences.windowRooms.last?.items.count == 1)
             app.preferences.windowRooms.removeAll()
+
+            let contact = ContactForm(direct: false)
+            model.activeForm = .contact(contact)
+            try await capture("contact")
+            func descendants(_ node: NSView) -> [NSView] {
+                [node] + node.subviews.flatMap { descendants($0) }
+            }
+            func choices() -> [SettingsChoiceAnchorView] {
+                descendants(view).compactMap { $0 as? SettingsChoiceAnchorView }
+            }
+            func entryFrames() -> [CGRect] {
+                let fields = descendants(view).compactMap { $0 as? NSTextField }.filter(\.isEditable)
+                let rows = choices().map { $0.convert($0.bounds, to: view) }
+                return fields.map { $0.convert($0.bounds, to: view) }.filter { field in
+                    rows.contains { abs($0.midY - field.midY) < 2 }
+                }
+            }
+            let initial = choices()
+            precondition(initial.count == 2)
+            let phone = initial.first { $0.itemTitles.contains(L10n.text("手机")) }!
+            let email = initial.first { !$0.itemTitles.contains(L10n.text("手机")) }!
+            let firstFrame = phone.convert(phone.bounds, to: view)
+            let inputs = entryFrames()
+            precondition(inputs.count == 2)
+            phone.selectItem(at: 2)
+            email.selectItem(at: 1)
+            precondition(contact.input.phones[0].label == .work && contact.input.emails[0].label == .work)
+            contact.input.phones.append(.init(.mobile))
+            contact.input.emails.append(.init(.home))
+            try await capture("contact-multiple")
+            let expanded = entryFrames()
+            precondition(expanded.count == 4 && phone.convert(phone.bounds, to: view) == firstFrame)
+            precondition(expanded.allSatisfy { $0.minX == inputs[0].minX && $0.width == inputs[0].width })
+            contact.input.phones.removeFirst()
+            contact.input.emails.removeFirst()
+            try await capture("contact-removed")
+            precondition(entryFrames() == inputs && choices().allSatisfy { $0.selectedIndex == 0 })
+            precondition(press(kVK_Escape) && model.activeForm == nil)
             model.reset()
             precondition(model.activeForm == nil)
         }

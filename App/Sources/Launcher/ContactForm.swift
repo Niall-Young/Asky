@@ -56,10 +56,11 @@ struct ContactEditor: View {
     let model: LauncherModel
     @Bindable var form: ContactForm
     @FocusState private var focus: Field?
-    private enum Field: Hashable { case family, given, nickname, company, job, entry(UUID) }
+    private enum Field: Hashable { case family, given, nickname, company, job, label(UUID), entry(UUID) }
 
     var body: some View {
-        LauncherFormLayout(icon: .contactsCreate, title: L10n.text("新建联系人"), singleColumn: true,
+        LauncherFormLayout(icon: .contactsCreate, title: L10n.text("新建联系人"),
+                           cancelTitle: "退出", submitTitle: "完成",
                            canSubmit: form.canSave, error: form.error, cancel: model.closeForm,
                            submit: { form.submit(model) }) {
             LauncherSingleColumn {
@@ -100,40 +101,60 @@ struct ContactEditor: View {
 
     private func entries(_ rows: Binding<[Entry]>, phone: Bool) -> some View {
         let title = phone ? L10n.text("电话") : L10n.text("邮箱")
-        return LauncherField(title) {
-            VStack(spacing: 8) {
-                ForEach(rows) { $row in
-                    HStack(spacing: 6) {
-                        Picker(title, selection: $row.label) {
-                            if phone { Text(L10n.text("手机")).tag(Entry.Label.mobile) }
-                            Text(phone ? L10n.text("住宅") : L10n.text("个人")).tag(Entry.Label.home)
-                            Text(L10n.text("工作")).tag(Entry.Label.work)
-                            Text(L10n.text("其他")).tag(Entry.Label.other)
-                        }
-                        .labelsHidden().frame(width: 98)
-                        input(title, $row.value, .entry(row.id))
-                        if rows.wrappedValue.count > 1 {
-                            Button {
-                                let id = row.id
-                                rows.wrappedValue.removeAll { $0.id == id }
-                            } label: {
-                                Image(mingCute: "delete-3", size: 16)
+        let options: [(Entry.Label, String)] = phone
+            ? [(.mobile, L10n.text("手机")), (.home, L10n.text("住宅")),
+               (.work, L10n.text("工作")), (.other, L10n.text("其他"))]
+            : [(.home, L10n.text("个人")), (.work, L10n.text("工作")), (.other, L10n.text("其他"))]
+
+        return VStack(spacing: 8) {
+            ForEach(rows) { $row in
+                let id = row.id
+                LauncherField(id == rows.wrappedValue.first?.id ? title : "") {
+                    HStack(spacing: 8) {
+                        SettingsChoice(selection: $row.label, options: options, triggerLabel: AnyView(
+                            HStack(spacing: 4) {
+                                Text(options.first { $0.0 == row.label }?.1 ?? "")
+                                    .font(.system(size: 14)).lineLimit(1)
+                                Spacer(minLength: 0)
+                                Image(mingCute: "chevron.down", size: 14).foregroundStyle(ThemeColor.kIconSubtle)
                             }
-                            .accessibilityLabel(L10n.text("删除"))
-                        }
-                        if row.id == rows.wrappedValue.last?.id {
-                            Button {
-                                let next = Entry(phone ? .mobile : .home)
-                                rows.wrappedValue.append(next)
-                                focus = .entry(next.id)
-                            } label: {
-                                Image(mingCute: "plus", size: 16)
-                            }
-                            .accessibilityLabel(L10n.text("添加"))
-                        }
+                            .modifier(LauncherInputSurface(focused: focus == .label(id)))
+                        ))
+                        .frame(width: 108)
+                        .focused($focus, equals: .label(id))
+                        .accessibilityLabel(title)
+                        input(title, $row.value, .entry(id))
                     }
-                    .buttonStyle(.pressless)
+                    .overlay(alignment: .trailing) {
+                        entryActions(rows, id: id, phone: phone)
+                            .alignmentGuide(.trailing) { _ in -8 }
+                    }
                 }
+            }
+        }
+    }
+
+    // Keep Add in the same place so a second click can't delete a previous entry.
+    private func entryActions(_ rows: Binding<[Entry]>, id: UUID, phone: Bool) -> some View {
+        HStack(spacing: 4) {
+            ZStack {
+                if id == rows.wrappedValue.first?.id {
+                    SettingsRowActions(items: [
+                        .action(L10n.text("添加"), icon: "plus") {
+                            let next = Entry(phone ? .mobile : .home)
+                            rows.wrappedValue.append(next)
+                            focus = .entry(next.id)
+                        }
+                    ])
+                }
+            }
+            .frame(width: SettingsMetrics.rowActionSize)
+            if rows.wrappedValue.count > 1 {
+                SettingsRowActions(items: [
+                    .action(L10n.text("删除"), icon: "trash", destructive: true) {
+                        rows.wrappedValue.removeAll { $0.id == id }
+                    }
+                ])
             }
         }
     }
