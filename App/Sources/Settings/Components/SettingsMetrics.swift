@@ -7,7 +7,7 @@ import Theme
 enum SettingsMetrics {
     // MARK: Window & Split Panes
     static let windowWidth: CGFloat = 800
-    static let windowInitialSize = NSSize(width: windowWidth, height: 760)
+    static let windowInitialSize = NSSize(width: windowWidth, height: 720)
     static let windowMinimumSize = NSSize(width: windowWidth, height: 580)
     static let sidebarWidth: CGFloat = 232
     static let detailMinimumWidth = windowWidth - sidebarWidth - 1 // Thin split divider

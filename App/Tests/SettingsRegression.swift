@@ -4123,8 +4123,8 @@ enum SettingsRegression {
         defer { window.close() }
         for appearance in ShareCardAppearance.allCases {
             window.appearance = NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)
-            for height in [760, 580] {
-                window.setContentSize(NSSize(width: 800, height: height))
+            for size in [SettingsWindow.initialSize, SettingsWindow.minimumSize] {
+                window.setContentSize(size)
                 guard let view = window.contentView else { fatalError("Missing usage view") }
                 view.layoutSubtreeIfNeeded()
                 try await Task.sleep(for: .milliseconds(300))
@@ -4132,7 +4132,7 @@ enum SettingsRegression {
                 guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { fatalError("capture") }
                 view.cacheDisplay(in: view.bounds, to: bitmap)
                 try bitmap.representation(using: .png, properties: [:])!.write(
-                    to: URL(filePath: "build/usage-page-\(appearance.rawValue)-\(height).png"))
+                    to: URL(filePath: "build/usage-page-\(appearance.rawValue)-\(Int(size.height)).png"))
             }
         }
         print("Usage routing, periods, calendar, sharing, and offscreen settings passed")
@@ -4357,9 +4357,9 @@ enum SettingsRegression {
         precondition(!window.isVisible && !window.isKeyWindow)
         defer { window.close() }
         let content = window.contentView!
-        precondition(content.bounds.size == NSSize(width: 800, height: 760))
+        precondition(content.bounds.size == NSSize(width: 800, height: 720))
         precondition(window.styleMask.contains(.resizable) && window.contentMinSize == NSSize(width: 800, height: 580))
-        precondition(window.contentMaxSize.width == 800 && window.contentMaxSize.height > 760)
+        precondition(window.contentMaxSize.width == 800 && window.contentMaxSize.height > content.bounds.height)
         guard let split = window.contentViewController?.children.first as? NSSplitViewController else {
             preconditionFailure("Missing Settings split view")
         }
