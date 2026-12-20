@@ -63,6 +63,10 @@ private enum LauncherEmptySearchRegression {
             phoneFields: [.init("555-0101", label: CNLabelPhoneNumberMobile), .init("555-0102", label: CNLabelPhoneNumberMobile)],
             emailFields: [], thumbnailImageData: nil, browseSection: "C"
         )
+        people[5].contact = .init(phoneFields: [], emailFields: [], thumbnailImageData: nil, browseSection: "L",
+                                  additionalFields: [.init("@lin_home", label: "Telegram"), .init("@lin_studio", label: "Telegram"),
+                                                     .init("https://example.org", label: "主页")])
+        people[6].contact = .init(phoneFields: [], emailFields: [], thumbnailImageData: nil, browseSection: "Y")
         let application = SearchResult(source: .app, target: TargetRef(kind: "app", identifier: "/Alex.app"),
                                        title: "Alex", actions: [.open], score: 1)
         var copied: [String] = []
@@ -73,6 +77,7 @@ private enum LauncherEmptySearchRegression {
            urlOpener: { opened.append($0); return true })
         var permission = PermissionState.notDetermined
         var requests = 0
+        model.supportsFaceTimeAudio = true
         model.contactsPermission = { permission }
         model.requestContactsPermission = {
             requests += 1
@@ -157,7 +162,72 @@ private enum LauncherEmptySearchRegression {
         model.move(4)
         try require(model.selectedSplitResult == people[4] && model.selectedActionResult == people[4])
         try await snapshotContact("contacts-mobile")
-        model.move(-4)
+        try require(model.toggleActionsMenu())
+        model.actionSearchQuery = "555-0102"
+        try require(model.filteredSecondaryActions.count == 5)
+        model.performHighlightedAction()
+        try require(copied == ["555-0102"])
+        model.move(1)
+        try await snapshotContact("contacts-telegram")
+        try require(model.toggleActionsMenu())
+        model.actionSearchQuery = "Telegram"
+        try require(model.filteredSecondaryActions.count == 2)
+        model.move(1)
+        model.performHighlightedAction()
+        try require(copied == ["555-0102", "@lin_studio"])
+        copied.removeAll()
+
+        model.move(1)
+        try require(model.toggleActionsMenu())
+        try await snapshotContact("contacts-name-actions")
+        let bare = model.secondaryActions
+        try require(bare.count == 5 && bare.last?.isNegative == true)
+        guard let link = bare.first(where: { if case .copyCommandLink = $0.kind { true } else { false } }),
+              let edit = bare.first(where: { if case .editContact = $0.kind { true } else { false } }),
+              let delete = bare.last else { throw CocoaError(.coderValueNotFound) }
+        model.performLauncherAction(link)
+        try require(copied == ["asky://contact/fixture-6"])
+        copied.removeAll()
+        var savedID: String?
+        model.loadContactEdit = { _, id in
+            var draft = ContactsBridge.NewContact()
+            draft.familyName = "叶"
+            draft.givenName = "青"
+            draft.phones = [.init(.custom("Studio"), "555-0104")]
+            return .init(id: id, original: draft)
+        }
+        model.saveContactEdit = { _, edit, draft in
+            guard draft.givenName == "清" else { throw CocoaError(.coderInvalidValue) }
+            savedID = edit.id
+        }
+        model.performLauncherAction(edit)
+        for _ in 0..<40 where model.activeForm == nil { try await Task.sleep(for: .milliseconds(10)) }
+        guard case .contact(let editor) = model.activeForm else { throw CocoaError(.coderValueNotFound) }
+        try require(editor.edit?.id == "fixture-6" && editor.input.givenName == "青")
+        try await snapshotContact("contacts-edit")
+        editor.input.givenName = "清"
+        editor.submit(model)
+        for _ in 0..<40 where model.activeForm != nil { try await Task.sleep(for: .milliseconds(10)) }
+        try await settle()
+        try require(savedID == "fixture-6" && model.activeForm == nil)
+        model.showLinkedContact(people[6])
+        try require(model.results == [people[6]] && model.selectedSplitResult == people[6])
+        var removed: [String] = []
+        model.removeContact = { _, id, _ in removed.append(id) }
+        model.confirmContactDeletion = { _ in false }
+        model.performLauncherAction(delete)
+        while model.isConfirmingAction { try await Task.sleep(for: .milliseconds(10)) }
+        try require(removed.isEmpty)
+        model.confirmContactDeletion = { _ in permission = .denied; return true }
+        model.performLauncherAction(delete)
+        while model.isConfirmingAction { try await Task.sleep(for: .milliseconds(10)) }
+        try require(removed.isEmpty && model.commandLink(for: people[6]) == nil)
+        permission = .authorized
+        model.confirmContactDeletion = { $0 == "叶青" }
+        model.performLauncherAction(delete)
+        while model.isConfirmingAction { try await Task.sleep(for: .milliseconds(10)) }
+        try require(removed == ["fixture-6"])
+        try await settle()
         model.inputText = "Alex"
         try await settle()
         try require(model.usesSplitResultLayout && model.selectedSplitResult == people[0])
@@ -166,10 +236,10 @@ private enum LauncherEmptySearchRegression {
         try require(opened.map(\.absoluteString) == ["addressbook://fixture-0"])
         try require(model.toggleActionsMenu())
         model.actionSearchQuery = "two+tag"
-        try require(model.filteredSecondaryActions.count == 4)
+        try require(model.filteredSecondaryActions.count == 5)
         model.closeActionsMenu()
         let actions = model.secondaryActions
-        try require(actions.count == 17)
+        try require(actions.last?.isNegative == true)
         for action in actions {
             let icon = LauncherActionsMenu.icon(for: action)
             switch action.kind {
@@ -183,11 +253,11 @@ private enum LauncherEmptySearchRegression {
                 try require(model.filter == .contacts)
                 continue
             case .result(.copy(let value)):
-                try require(icon == .glyph("copy") && action.localizedTitle.contains(value))
+                try require(icon == .glyph("copy") && (action.localizedTitle.contains(value) || value == people[0].title))
             case .result(.openURL(let url)):
-                let bundle = ["mailto": "com.apple.mail", "sms": "com.apple.MobileSMS",
-                              "tel": "com.apple.FaceTime", "facetime": "com.apple.FaceTime"][url.scheme ?? ""]
-                try require(bundle != nil && icon == .application(bundleID: bundle!))
+                try require(icon == .defaultAppForURL(url))
+            case .editContact, .deleteContact, .copyCommandLink:
+                continue
             default:
                 try require(false)
             }
@@ -196,8 +266,8 @@ private enum LauncherEmptySearchRegression {
                 try require(model.toast?.message == L10n.text("已复制"))
             }
         }
-        try require(copied == ["555-0100", "+1 (555) 0123", "one@example.org", "two+tag@example.org"])
-        try require(opened.count == 13 && Set(opened).count == opened.count)
+        try require(copied == ["Alex Chen", "555-0100", "+1 (555) 0123", "one@example.org", "two+tag@example.org", "Studio", "Lex"])
+        try require(opened.count == 17 && Set(opened).count == opened.count)
         try require(opened.contains { $0.absoluteString == "sms:two+tag@example.org" })
         model.setFilter(.all, query: "Alex")
         try await settle()

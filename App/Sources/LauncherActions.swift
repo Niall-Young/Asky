@@ -211,7 +211,7 @@ struct LauncherAction {
         case tileWindow(WindowTilingCommandID), moveWindowDisplay(Int), minimizeWindow, hideWindowApplication, quitWindowApplication, closeWindow
         case continueCalculation, deleteCalculation, deleteColor
         case editCommand(String), disableCommand(String)
-        case createContact, openAddressBook
+        case createContact, openAddressBook, editContact(String), deleteContact(String)
         case snippet(SnippetOperation)
         case pluginUI(UUID, Int)
         case createQuicklink, pluginItem(String, create: Bool)
@@ -226,6 +226,7 @@ struct LauncherAction {
     static func isNegativeKind(_ kind: Kind) -> Bool {
         if case .snippet(.delete) = kind { return true }
         if case .disableCommand = kind { return true }
+        if case .deleteContact = kind { return true }
         if case .deleteColor = kind { return true }
         if case .deleteCalculation = kind { return true }
         if case .closeWindow = kind { return true }

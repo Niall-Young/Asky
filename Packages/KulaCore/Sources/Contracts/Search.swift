@@ -67,6 +67,7 @@ public struct SearchResult: Sendable, Hashable, Identifiable {
 
         public let phoneFields: [Field]
         public let emailFields: [Field]
+        public let additionalFields: [Field]
         public var phones: [String] { phoneFields.map(\.value) }
         public var emails: [String] { emailFields.map(\.value) }
         public let organization: String
@@ -80,7 +81,7 @@ public struct SearchResult: Sendable, Hashable, Identifiable {
         }
 
         public init(phoneFields: [Field], emailFields: [Field], organization: String = "", nickname: String = "",
-                    thumbnailImageData: Data?, browseSection: String? = nil) {
+                    thumbnailImageData: Data?, browseSection: String? = nil, additionalFields: [Field] = []) {
             // The preview and actions must use the same values, in address book order.
             func unique(_ fields: [Field]) -> [Field] {
                 var seen = Set<String>()
@@ -92,6 +93,7 @@ public struct SearchResult: Sendable, Hashable, Identifiable {
             }
             self.phoneFields = unique(phoneFields)
             self.emailFields = unique(emailFields)
+            self.additionalFields = additionalFields
             self.organization = organization
             self.nickname = nickname
             self.thumbnailImageData = thumbnailImageData

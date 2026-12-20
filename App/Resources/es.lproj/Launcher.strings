@@ -196,3 +196,13 @@
 "拨打 %@" = "Llamar a %@";
 "发送信息给 %@" = "Enviar mensaje a %@";
 "FaceTime %@" = "FaceTime con %@";
+"编辑联系人" = "Editar contacto";
+"复制姓名" = "Copiar nombre completo";
+"复制 %@" = "Copiar %@";
+"FaceTime 音频 %@" = "FaceTime de audio con %@";
+"删除联系人" = "Eliminar contacto";
+"从通讯录中删除「%@」？" = "¿Eliminar a «%@» de Contactos?";
+"已删除联系人" = "Contacto eliminado";
+"无法删除联系人" = "No se pudo eliminar el contacto";
+"无法编辑联系人" = "No se pudo editar el contacto";
+"已更新联系人" = "Contacto actualizado";

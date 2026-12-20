@@ -117,7 +117,7 @@ brew install --cask niall-young/asky/asky
 | 快速操作 | 选中文字后按操作的全局快捷键，或在启动器搜索操作名；`Return` 置入，`⌘C` 复制，`⌘R` 重试，`⌘D` 查看改动 |
 | 快速预览 | 选中文件或剪贴板项按 `⌃Space`；`⌃⌘F` 全屏，`⌘K` 打开「更多」（含 `⌘S` 另存为、`⌘O` 打开、`⇧⌘C` 复制全部文本） |
 | 搜索窗口 | `⌃⇧W` 或 `sw` 后按空格；`⇧←` / `⇧→` 跨屏移动 |
-| 搜索联系人 | 输入 `contact` 后按空格，首次进入时按提示授权。可按姓名、昵称、单位、拼音、电话或邮箱搜索。在左侧选中联系人，右侧显示头像、姓名、所有电话号码和邮箱。`Return` 打开联系人，`⌘K` 选择号码或邮箱进行复制、发邮件、发信息、拨号或 FaceTime 通话 |
+| 搜索联系人 | 输入 `contact` 后按空格，首次进入时按提示授权。可按姓名、昵称、单位、拼音、电话或邮箱搜索。右侧名片显示所有电话、邮箱，以及通讯录中保存的 Telegram 等社交账号、网址、地址和生日等信息。`Return` 打开通讯录，`⌘K` 可编辑、新建、确认删除、复制姓名或深层链接，也可逐项复制、指定号码拨号，或选择收件人发邮件、发信息或进行 FaceTime 通话 |
 | 新建联系人 | 输入 `newcontact`，或在联系人搜索页按 `⌘N`。填写姓、名、昵称或公司中的至少一项。用各组顶部的按钮添加电话或邮箱，点行尾的 × 移除该行。点右下角「完成」或按 `⌘Return` 保存到 macOS 通讯录，点左下角「退出」或按 `Esc` 放弃填写 |
 | 管理联系人 | 输入 `contacts` 打开「设置 → 联系人」，可在此请求通讯录授权或打开系统设置管理权限，也可启用或停用联系人功能、设置三条指令的关键词和快捷键 |
 | 搜索应用菜单 | `menu` 后按空格，按菜单路径分组浏览 |
@@ -151,6 +151,7 @@ brew install --cask niall-young/asky/asky
 | `asky://settings/<tab>` | 跳转到[设置页](Packages/KulaCore/Sources/Router/AskyURLRoute.swift)，如 `apps`、`quicklinks`、`calculator`、`quickActions`、`sources`、`mcp`、`usage`、`backup`；旧链接 `dataAndMCP` 仍可打开数据来源 |
 | `asky://color-picker` | 启动屏幕取色 |
 | `asky://command/files?q=PDF` / `asky://command/go?q=Swift` | 进入文件搜索或内置网站指令并预填搜索词 |
+| `asky://contact/<id>` | 在 Asky 中定位本机通讯录中的指定联系人。需要通讯录权限，链接只包含联系人标识符 |
 | `asky://window-command/left-half` / `asky://window-room/<UUID>` | 将窗口移到左半屏或恢复窗口场景 |
 | `asky://system-action/lock-screen` | 执行已启用的系统动作 |
 | `asky://system-setting/trackpad` | 打开已启用的 macOS 系统设置面板 |
@@ -297,7 +298,7 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Quick Actions | Press an action’s global shortcut over selected text, or search for it; `Return` inserts, `⌘C` copies, `⌘R` retries, `⌘D` toggles changes |
 | Quick Preview | Press `⌃Space` on a supported file or clipboard item; `⌃⌘F` toggles fullscreen, `⌘K` opens More (`⌘S` save copy, `⌘O` open, `⇧⌘C` copy all text) |
 | Search Windows | Press `⌃⇧W` or type `sw` then Space; `⇧←` / `⇧→` move across displays |
-| Search Contacts | Type `contact` then Space and grant access when prompted. Search by name, nickname, organization, Pinyin, phone number, or email. Select a contact on the left to see their photo, name, and all phone numbers and email addresses on the right. Press `Return` to open the contact or `⌘K` to choose a number or address to copy, email, message, call, or FaceTime. |
+| Search Contacts | Type `contact` then Space and grant access when prompted. Search by name, nickname, organization, Pinyin, phone number, or email. The card on the right shows all numbers and emails, plus social accounts such as Telegram, websites, addresses, and birthdays saved in Contacts. Press `Return` to open Contacts. Use `⌘K` to edit, create, confirm deletion, copy a name, field, or deep link, or choose a recipient for a call, email, message, or FaceTime call. |
 | Create Contact | Type `newcontact` or press `⌘N` in Search Contacts. Enter at least a first name, last name, nickname, or company. Use the button at the top of each group to add a phone number or email address. Click × to remove a row. Click Done at the bottom right or press `⌘Return` to save to macOS Contacts. Click Quit at the bottom left or press `Esc` to discard the draft. |
 | Manage Contacts | Type `contacts` to open Settings → Contacts. Request access to Contacts or open System Settings to manage access. You can also enable or disable the feature and customize keywords and shortcuts for all three commands. |
 | Search App Menus | Type `menu` then Space to browse commands grouped by menu path |
@@ -331,6 +332,7 @@ Invoke Asky from `open`, Apple Shortcuts, or external links:
 | `asky://settings/<tab>` | Open a [settings page](Packages/KulaCore/Sources/Router/AskyURLRoute.swift), e.g. `apps`, `quicklinks`, `calculator`, `quickActions`, `sources`, `mcp`, `usage`, or `backup`; `dataAndMCP` still opens Data Sources |
 | `asky://color-picker` | Launch the screen color picker |
 | `asky://command/files?q=PDF` / `asky://command/go?q=Swift` | Prefill file search or a built-in website command |
+| `asky://contact/<id>` | Show a specific local contact in Asky. Requires Contacts access. The link contains only the contact identifier. |
 | `asky://window-command/left-half` / `asky://window-room/<UUID>` | Tile a window or restore a window room |
 | `asky://system-action/lock-screen` | Run an enabled system action |
 | `asky://system-setting/trackpad` | Open an enabled macOS System Settings pane |

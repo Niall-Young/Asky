@@ -214,7 +214,7 @@ import Testing
     }
 
     @Test(arguments: [
-        "command/terminal", "command/quit", "command/exec", "command/files?send=true",
+        "contact/id?q=delete", "contact/id/delete", "contact/%00", "command/terminal", "command/quit", "command/exec", "command/files?send=true",
         "command/files?q=a&Q=b", "command/files?q=a%0Ab", "command/files#x",
         "command/files/extra", "plugin/a", "plugin/a/b/c", "plugin/a%2Fb", "plugin/../b",
         "window-room/missing", "quicklink/123", "window-command/left-half?q=1",

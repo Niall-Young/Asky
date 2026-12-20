@@ -89,6 +89,25 @@ final class LauncherModel {
     var saveContact: @Sendable (ContactsBridge, ContactsBridge.NewContact) async throws -> Void = { bridge, input in
         _ = try await Task.detached(priority: .userInitiated) { try bridge.createContact(input) }.value
     }
+    var supportsFaceTimeAudio = URL(string: "facetime-audio:").flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) } != nil
+    var loadContactEdit: @MainActor (ContactsBridge, String) async throws -> ContactsBridge.Edit = { bridge, id in
+        try await Task.detached(priority: .userInitiated) { try bridge.beginEdit(id: id) }.value
+    }
+    var saveContactEdit: @MainActor (ContactsBridge, ContactsBridge.Edit, ContactsBridge.NewContact) async throws -> Void = { bridge, edit, input in
+        try await Task.detached(priority: .userInitiated) { try bridge.saveEdit(edit, input: input) }.value
+    }
+    var confirmContactDeletion: @MainActor (String) async -> Bool = { name in
+        guard let window = NSApp.keyWindow as? LauncherPanel else { return false }
+        let alert = AppDialog.make()
+        alert.messageText = L10n.text("删除联系人", table: .launcher)
+        alert.informativeText = L10n.format("从通讯录中删除「%@」？", table: .launcher, name)
+        alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: L10n.text("删除")).hasDestructiveAction = true
+        return await AppDialog.present(alert, for: window) == .alertSecondButtonReturn
+    }
+    var removeContact: @MainActor (ContactsBridge, String, String) async throws -> Void = { bridge, id, name in
+        try await Task.detached(priority: .userInitiated) { try bridge.deleteContact(id: id, expectedName: name) }.value
+    }
     var contactsPermissionTask: Task<Void, Never>?
     var menuSnapshot: ApplicationMenuSnapshot?
     var menuSnapshotTask: Task<Void, Never>?

@@ -19,8 +19,9 @@ public final class ContactsBridge: @unchecked Sendable {
 
     public struct NewContact: Sendable {
         public struct Entry: Sendable, Identifiable {
-            public enum Label: Sendable { case mobile, work, home, other }
+            public enum Label: Hashable, Sendable { case mobile, work, home, other, custom(String?) }
             public let id = UUID()
+            var originalID: String?
             public var label: Label
             public var value: String
 
@@ -29,12 +30,13 @@ public final class ContactsBridge: @unchecked Sendable {
                 self.value = value
             }
 
-            fileprivate var systemLabel: String {
+            var systemLabel: String? {
                 switch label {
                 case .mobile: CNLabelPhoneNumberMobile
                 case .work: CNLabelWork
                 case .home: CNLabelHome
                 case .other: CNLabelOther
+                case .custom(let label): label
                 }
             }
         }
@@ -110,6 +112,7 @@ public final class ContactsBridge: @unchecked Sendable {
         typealias Field = SearchResult.ContactDetails.Field
         var phoneFields: [Field]
         var emailFields: [Field]
+        var additionalFields: [Field] = []
         public var phones: [String] {
             get { phoneFields.map(\.value) }
             set { phoneFields = newValue.map { Field($0) } }
@@ -309,17 +312,21 @@ public final class ContactsBridge: @unchecked Sendable {
         return Self.match(query: query, in: records, predicateMatchedIDs: predicateIDs, limit: limit)
     }
 
-    /// Fetch only the visible batch's thumbnails, never every photo during the scan.
+    /// Keep photos and personal details out of the full scan and the AI tools.
     func launcherPeople(_ query: String, limit: Int, allowEmpty: Bool) throws -> [Person] {
         var people = try search(query, limit: limit, allowEmpty: allowEmpty)
         try Task.checkCancellation()
         guard !people.isEmpty, authorized else { return [] }
         let predicate = CNContact.predicateForContacts(withIdentifiers: people.map(\.id))
-        let keys = [CNContactIdentifierKey, CNContactThumbnailImageDataKey] as [CNKeyDescriptor]
-        let matches = (try? store.unifiedContacts(matching: predicate, keysToFetch: keys)) ?? []
-        var thumbnails: [String: Data] = [:]
-        for match in matches { thumbnails[match.identifier] = match.thumbnailImageData }
-        for i in people.indices { people[i].thumbnailImageData = thumbnails[people[i].id] }
+        let matches = try? store.unifiedContacts(matching: predicate, keysToFetch: Self.launcherDetailKeys)
+        let byID = Dictionary((matches ?? []).map { ($0.identifier, $0) }, uniquingKeysWith: { first, _ in first })
+        for i in people.indices {
+            try Task.checkCancellation()
+            if let card = byID[people[i].id] {
+                people[i].thumbnailImageData = card.thumbnailImageData
+                people[i].additionalFields = Self.additionalFields(card)
+            }
+        }
         return people
     }
 

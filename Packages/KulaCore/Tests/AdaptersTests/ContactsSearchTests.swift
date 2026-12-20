@@ -216,6 +216,57 @@ import Foundation
         #expect(details.nickname == "Lex" && details.organization == "Studio")
     }
 
+    @Test func launcherDetailsKeepSocialAccountsAndFormattedValues() {
+        let card = CNMutableContact()
+        card.instantMessageAddresses = [
+            CNLabeledValue(label: CNLabelHome, value: CNInstantMessageAddress(username: " @local_user ", service: "Telegram")),
+            CNLabeledValue(label: CNLabelWork, value: CNInstantMessageAddress(username: "@work", service: "Telegram"))
+        ]
+        card.socialProfiles = [CNLabeledValue(label: nil, value: CNSocialProfile(urlString: "https://example.org/profile",
+                                      username: "@local_user", userIdentifier: nil, service: "Telegram"))]
+        card.urlAddresses = [CNLabeledValue(label: "Portfolio", value: "https://example.org" as NSString)]
+        card.jobTitle = "Designer"
+        card.departmentName = "Design"
+        card.birthday = DateComponents(month: 2, day: 29)
+        let address = CNMutablePostalAddress()
+        address.street = "15 Example St"
+        card.postalAddresses = [CNLabeledValue(label: CNLabelHome, value: address)]
+        let fields = ContactsBridge.additionalFields(card)
+        #expect(fields.filter { $0.label == "Telegram" }.map(\.value) == ["@local_user", "@work", "https://example.org/profile"])
+        #expect(fields.contains { $0.label == "Portfolio" && $0.value == "https://example.org" })
+        for value in ["Designer", "Design", "02-29", "15 Example St"] {
+            #expect(fields.contains { $0.value.contains(value) && $0.label?.isEmpty == false })
+        }
+        #expect(ContactsBridge.additionalFields(CNMutableContact()).isEmpty)
+    }
+
+    @Test func editPreservesLabelsIdentifiersAndUnrelatedFieldsAndRejectsConflicts() throws {
+        let card = CNMutableContact()
+        card.givenName = "Alex"
+        card.middleName = "A"
+        card.instantMessageAddresses = [CNLabeledValue(label: nil, value: CNInstantMessageAddress(username: "alex", service: "Telegram"))]
+        card.phoneNumbers = [CNLabeledValue(label: "Studio", value: CNPhoneNumber(stringValue: "555-0100")),
+                             CNLabeledValue(label: CNLabelPhoneNumberMobile, value: CNPhoneNumber(stringValue: "555-0101"))]
+        card.emailAddresses = [CNLabeledValue(label: nil, value: "a@example.org" as NSString)]
+        let original = ContactsBridge.draft(card)
+        var edited = original
+        edited.givenName = " Mary "
+        edited.phones.removeLast()
+        edited.phones[0].value = "555-0102"
+        edited.emails.append(.init(.work, "b@example.org"))
+        let updated = try ContactsBridge.applying(edited, to: card, original: original)
+        #expect(updated.givenName == "Mary" && updated.middleName == "A")
+        #expect(updated.phoneNumbers.count == 1 && updated.phoneNumbers.first?.label == "Studio")
+        #expect(updated.phoneNumbers.first?.identifier == card.phoneNumbers.first?.identifier)
+        #expect(updated.phoneNumbers.first?.value.stringValue == "555-0102")
+        #expect(updated.emailAddresses.first?.label == nil && updated.emailAddresses.last?.label == CNLabelWork)
+        #expect(updated.instantMessageAddresses.first?.value.username == "alex")
+        card.phoneNumbers = []
+        #expect(throws: ContactsBridge.EditError.self) {
+            try ContactsBridge.applying(edited, to: card, original: original)
+        }
+    }
+
     @Test func onlyBrowsingGroupsContactsByInitial() async {
         let people = ["123", "张三", "Émile", "Alice", "赵明"].map { record(id: $0, name: $0).person }
         let provider = ContactsSearchProvider(category: true, authorized: { true }) { _, _, _ in people }
@@ -255,6 +306,7 @@ import Foundation
         #expect(ContactDestination.email.url(for: mail)?.absoluteString == "mailto:first-last+tag@example.org")
         #expect(ContactDestination.message.url(for: mail)?.absoluteString == "sms:first-last+tag@example.org")
         #expect(ContactDestination.call.url(for: "+1 (555) 01-23")?.absoluteString == "tel:+15550123")
+        #expect(ContactDestination.faceTimeAudio.url(for: "+15550123")?.absoluteString == "facetime-audio:+15550123")
         #expect(ContactDestination.faceTime.url(for: "+15550123")?.absoluteString == "facetime:+15550123")
         #expect(ContactDestination.message.url(for: "+15550123")?.absoluteString == "sms:+15550123")
         #expect(ContactDestination.card.url(for: "abc:ABPerson")?.absoluteString == "addressbook://abc:ABPerson")

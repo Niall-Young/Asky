@@ -1,4 +1,5 @@
 import Adapters
+import Contacts
 import SwiftUI
 import Theme
 import ToolService
@@ -6,16 +7,29 @@ import ToolService
 @MainActor @Observable
 final class ContactForm {
     let direct: Bool
-    var input = ContactsBridge.NewContact()
+    let edit: ContactsBridge.Edit?
+    var input: ContactsBridge.NewContact
     private(set) var isSaving = false
     private(set) var needsAccess = false
     private(set) var error: String?
 
-    init(direct: Bool) {
+    init(direct: Bool, edit: ContactsBridge.Edit? = nil) {
         self.direct = direct
+        self.edit = edit
+        input = edit?.original ?? ContactsBridge.NewContact()
     }
 
-    var canSave: Bool { input.isValid && !isSaving }
+    var canSave: Bool {
+        guard !isSaving else { return false }
+        if let edit, !edit.original.isValid {
+            return input.isValid || (input.phones + input.emails).contains { !$0.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        }
+        return input.isValid
+    }
+
+    private var permissionError: String {
+        edit == nil ? L10n.text("需要通讯录权限才能添加联系人") : L10n.text("无法编辑联系人", table: .launcher)
+    }
 
     func submit(_ model: LauncherModel) {
         guard canSave, isCurrent(model) else { return }
@@ -29,25 +43,31 @@ final class ContactForm {
             guard isCurrent(model) else { return }
             guard permission == .authorized else {
                 needsAccess = true
-                error = L10n.text("需要通讯录权限才能添加联系人")
+                error = permissionError
                 return
             }
             do {
-                try await model.saveContact(model.app.native.contacts, input)
+                if let edit {
+                    try await model.saveContactEdit(model.app.native.contacts, edit, input)
+                } else {
+                    try await model.saveContact(model.app.native.contacts, input)
+                }
                 guard isCurrent(model) else { return }
                 model.closeForm()
                 if !direct { model.update() }
-                model.showToast(L10n.text("已添加联系人"), kind: .success)
+                model.showToast(edit == nil ? L10n.text("已添加联系人") : L10n.text("已更新联系人", table: .launcher), kind: .success)
             } catch {
                 needsAccess = model.contactsPermission() != .authorized
-                self.error = needsAccess ? L10n.text("需要通讯录权限才能添加联系人") : L10n.text("无法添加联系人")
+                self.error = needsAccess ? permissionError
+                    : (edit == nil ? L10n.text("无法添加联系人") : L10n.text("无法编辑联系人", table: .launcher))
             }
         }
     }
 
     private func isCurrent(_ model: LauncherModel) -> Bool {
         guard case .contact(let current) = model.activeForm else { return false }
-        return current === self && model.app.preferences.contactsEnabled
+        return current === self && model.app.preferences.contactsEnabled &&
+            (edit == nil || model.app.isSearchCommandEnabled(ContactsCommand.search.rawValue))
     }
 }
 
@@ -59,7 +79,8 @@ struct ContactEditor: View {
     private enum Field: Hashable { case family, given, nickname, company, job, label(UUID), entry(UUID) }
 
     var body: some View {
-        LauncherFormLayout(icon: .contactsCreate, title: L10n.text("新建联系人"),
+        LauncherFormLayout(icon: form.edit == nil ? .contactsCreate : .contacts,
+                           title: form.edit == nil ? L10n.text("新建联系人") : L10n.text("编辑联系人", table: .launcher),
                            cancelTitle: "退出", submitTitle: "完成",
                            canSubmit: form.canSave, error: form.error, cancel: model.closeForm,
                            submit: { form.submit(model) }) {
@@ -101,11 +122,16 @@ struct ContactEditor: View {
 
     private func entries(_ rows: Binding<[Entry]>, phone: Bool) -> some View {
         let title = phone ? L10n.text("电话") : L10n.text("邮箱")
-        let options: [(Entry.Label, String)] = phone
+        var options: [(Entry.Label, String)] = phone
             ? [(.mobile, L10n.text("手机")), (.home, L10n.text("住宅")),
                (.work, L10n.text("工作")), (.other, L10n.text("其他"))]
             : [(.home, L10n.text("个人")), (.work, L10n.text("工作")), (.other, L10n.text("其他"))]
 
+        for item in rows.wrappedValue where !options.contains(where: { $0.0 == item.label }) {
+            if case .custom(let raw) = item.label {
+                options.append((item.label, raw.map { CNLabeledValue<NSString>.localizedString(forLabel: $0) } ?? title))
+            }
+        }
         return VStack(spacing: 12) {
             LauncherField(title) {
                 Button {

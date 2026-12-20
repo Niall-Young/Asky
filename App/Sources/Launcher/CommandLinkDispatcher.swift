@@ -160,6 +160,18 @@ struct CommandLinkDispatcher {
                 let target = launcher.isVisible ? model.snippetPasteTarget : ClipboardPasteTarget.capture()
                 model.runQuickAction(id: id, target: target)
             }
+        case .contact:
+            guard model.canAccessContacts, text.isEmpty else { return nil }
+            let bridge = app.native.contacts
+            guard let result = try? await Task.detached(priority: .userInitiated, operation: {
+                try bridge.launcherContact(id: id)
+            }).value, model.canAccessContacts else { return nil }
+            // Keep private display names out of stored command link grants.
+            return Command(L10n.text("搜索联系人"), revision: id) {
+                guard model.canAccessContacts else { return }
+                launcher.showLauncherFilter(.contacts, query: result.title)
+                model.showLinkedContact(result)
+            }
         case .snippet:
             guard app.preferences.snippetsEnabled,
                   let snippet = app.snippets.first(where: { $0.id == id && $0.enabled }) else { return nil }

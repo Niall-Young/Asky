@@ -1,6 +1,7 @@
 import Adapters
 import AppKit
 import Carbon.HIToolbox
+import Contacts
 import Contracts
 import ToolService
 
@@ -23,6 +24,19 @@ enum ContactsCommand: String, CaseIterable {
     }
 }
 
+extension SearchResult.ContactDetails {
+    func otherFields(title: String) -> [Field] {
+        var fields = additionalFields
+        if !organization.isEmpty, organization != title {
+            fields.append(Field(organization, label: L10n.text("公司")))
+        }
+        if !nickname.isEmpty, nickname != title {
+            fields.append(Field(nickname, label: L10n.text("昵称")))
+        }
+        return fields
+    }
+}
+
 struct ContactsLauncherDomain: LauncherDomainHandler {
     static let permissionKind = "contacts-permission"
 
@@ -42,27 +56,40 @@ struct ContactsLauncherDomain: LauncherDomainHandler {
     func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {
         guard result.source == .contact else { return nil }
         guard let details = result.contact else { return [] }
-        let phones = details.phones
-        let emails = details.emails
-        var actions: [LauncherAction] = []
-        func copy(_ title: String, _ value: String) {
-            actions.append(LauncherAction(title: title, titleArgument: value, icon: "copy",
-                                          shortcut: nil, kind: .result(.copy(value)), group: .copy))
+        let id = result.target.identifier
+        var actions = [
+            LauncherAction(title: "编辑联系人", icon: "edit-3", shortcut: LauncherModel.editContactShortcut.label,
+                           kind: .editContact(id))
+        ]
+        if let create = model.createContactAction { actions.append(create) }
+        actions.append(LauncherAction(title: "复制姓名", icon: "copy", shortcut: nil,
+                                      kind: .result(.copy(result.title)), group: .copy))
+        func copy(_ title: String, _ field: SearchResult.ContactDetails.Field, includeLabel: Bool = false) {
+            let label = field.label.map { CNLabeledValue<NSString>.localizedString(forLabel: $0) } ?? ""
+            let argument = includeLabel && !label.isEmpty ? "\(label) · \(field.value)" : field.value
+            actions.append(LauncherAction(title: title, titleArgument: argument, icon: "copy",
+                                          shortcut: nil, kind: .result(.copy(field.value)), group: .copy,
+                                          searchKeywords: [label]))
         }
-        func open(_ title: String, _ destination: ContactDestination, _ value: String, _ bundle: String) {
+        func open(_ title: String, _ destination: ContactDestination, _ value: String) {
             guard let url = destination.url(for: value) else { return }
             actions.append(LauncherAction(title: title, titleArgument: value, icon: "arrow.up.right",
-                                          actionIcon: .application(bundleID: bundle), shortcut: nil,
+                                          actionIcon: .defaultAppForURL(url), shortcut: nil,
                                           kind: .result(.openURL(url))))
         }
-        for phone in phones { copy("复制电话 %@", phone) }
-        for email in emails { copy("复制邮箱 %@", email) }
-        for email in emails { open("发送邮件给 %@", .email, email, "com.apple.mail") }
-        for phone in phones { open("拨打 %@", .call, phone, "com.apple.FaceTime") }
-        for handle in phones + emails {
-            open("发送信息给 %@", .message, handle, "com.apple.MobileSMS")
-            open("FaceTime %@", .faceTime, handle, "com.apple.FaceTime")
+        for field in details.phoneFields { copy("复制电话 %@", field) }
+        for field in details.emailFields { copy("复制邮箱 %@", field) }
+        for field in details.otherFields(title: result.title) { copy("复制 %@", field, includeLabel: true) }
+
+        for phone in details.phones { open("拨打 %@", .call, phone) }
+        for email in details.emails { open("发送邮件给 %@", .email, email) }
+        for handle in details.phones + details.emails {
+            open("发送信息给 %@", .message, handle)
+            if model.supportsFaceTimeAudio { open("FaceTime 音频 %@", .faceTimeAudio, handle) }
+            open("FaceTime %@", .faceTime, handle)
         }
+        actions.append(LauncherAction(title: "删除联系人", icon: "trash", shortcut: LauncherModel.deleteContactShortcut.label,
+                                      kind: .deleteContact(id)))
         return actions
     }
 
@@ -99,6 +126,63 @@ struct ContactsLauncherDomain: LauncherDomainHandler {
 
 extension LauncherModel {
     static let createContactShortcut = LauncherActionShortcut(code: UInt32(kVK_ANSI_N), modifiers: UInt32(cmdKey), label: "⌘ N")
+
+    static let editContactShortcut = LauncherActionShortcut(code: UInt32(kVK_ANSI_E), modifiers: UInt32(cmdKey), label: "⌘ E")
+    static let deleteContactShortcut = LauncherActionShortcut(code: UInt32(kVK_ANSI_X), modifiers: UInt32(controlKey), label: "⌃ X")
+
+    var canAccessContacts: Bool {
+        app.isSearchCommandEnabled(ContactsCommand.search.rawValue) && contactsPermission() == .authorized
+    }
+
+    /// An exact link must survive duplicate names and the category result limit.
+    func showLinkedContact(_ result: SearchResult) {
+        guard filter == .contacts, result.contact != nil, canAccessContacts else { return }
+        searchTask?.cancel()
+        coordinator.cancel()
+        isSearching = false
+        remainingSearchProviders = 0
+        batches = []
+        direct = [result]
+        selection = 0
+        publish()
+    }
+
+    func editContact(_ result: SearchResult) {
+        guard activeForm == nil, result.contact != nil, selectedActionResult == result, canAccessContacts else { return }
+        closeActionsMenu()
+        let revision = inputRevision
+        Task { @MainActor in
+            do {
+                let edit = try await loadContactEdit(app.native.contacts, result.target.identifier)
+                guard isCurrentAction(revision), activeForm == nil, selectedActionResult == result,
+                      canAccessContacts, edit.id == result.target.identifier else { return }
+                activeForm = .contact(ContactForm(direct: false, edit: edit))
+            } catch {
+                if isCurrentAction(revision) { showToast(L10n.text("无法编辑联系人", table: .launcher), kind: .error) }
+            }
+        }
+    }
+
+    func deleteContact(_ result: SearchResult) {
+        guard !isConfirmingAction, activeForm == nil, result.contact != nil,
+              selectedActionResult == result, canAccessContacts else { return }
+        closeActionsMenu()
+        isConfirmingAction = true
+        let revision = inputRevision
+        Task { @MainActor in
+            defer { isConfirmingAction = false }
+            guard isCurrentAction(revision), await confirmContactDeletion(result.title),
+                  isCurrentAction(revision), selectedActionResult == result, activeForm == nil, canAccessContacts else { return }
+            do {
+                try await removeContact(app.native.contacts, result.target.identifier, result.title)
+                guard isCurrentAction(revision) else { return }
+                update()
+                showToast(L10n.text("已删除联系人", table: .launcher), kind: .success)
+            } catch {
+                if isCurrentAction(revision) { showToast(L10n.text("无法删除联系人", table: .launcher), kind: .error) }
+            }
+        }
+    }
 
     var createContactAction: LauncherAction? {
         guard filter == .contacts || selectedActionResult?.source == .contact,

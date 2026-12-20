@@ -283,12 +283,7 @@ private struct ContactPreview: View {
         }
         var rows = contact.phoneFields.map { row(label($0, fallback: L10n.text("电话")), $0.value) }
         rows += contact.emailFields.map { row(label($0, fallback: L10n.text("邮箱")), $0.value) }
-        if !contact.organization.isEmpty, contact.organization != title {
-            rows.append(row(L10n.text("公司"), contact.organization))
-        }
-        if !contact.nickname.isEmpty, contact.nickname != title {
-            rows.append(row(L10n.text("昵称"), contact.nickname))
-        }
+        rows += contact.otherFields(title: title).map { row($0.label ?? "", $0.value) }
         return rows
     }
 

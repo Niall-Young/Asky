@@ -61,14 +61,15 @@ public struct ContactsSearchProvider: SearchProvider {
                                   title: person.name, subtitle: detail, actions: [.open], score: 0.78)
         result.contact = .init(phoneFields: person.phoneFields, emailFields: person.emailFields,
                                organization: person.organization, nickname: person.nickname,
-                               thumbnailImageData: person.thumbnailImageData, browseSection: browsing ? initial(person.name) : nil)
+                               thumbnailImageData: person.thumbnailImageData, browseSection: browsing ? initial(person.name) : nil,
+                               additionalFields: person.additionalFields)
         return result
     }
 }
 
 /// Only a single recipient or identifier is encoded, never a body, query or additional recipients.
 public enum ContactDestination: Sendable {
-    case card, email, message, call, faceTime
+    case card, email, message, call, faceTime, faceTimeAudio
 
     public func url(for value: String) -> URL? {
         guard value.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
@@ -80,6 +81,7 @@ public enum ContactDestination: Sendable {
         case .message: "sms:"
         case .call: "tel:"
         case .faceTime: "facetime:"
+        case .faceTimeAudio: "facetime-audio:"
         }
         if self != .card && self != .email && !handle.contains("@") {
             handle.removeAll { $0.isWhitespace || "().-".contains($0) }
