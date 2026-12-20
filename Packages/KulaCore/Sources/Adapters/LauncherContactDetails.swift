@@ -3,6 +3,10 @@ import Contracts
 import Foundation
 
 extension ContactsBridge {
+    var launcherMyCardID: String? {
+        try? store.unifiedMeContactWithKeys(toFetch: [CNContactIdentifierKey as CNKeyDescriptor]).identifier
+    }
+
     static let launcherDetailKeys = [
         CNContactIdentifierKey, CNContactThumbnailImageDataKey, CNContactJobTitleKey, CNContactDepartmentNameKey,
         CNContactInstantMessageAddressesKey, CNContactSocialProfilesKey, CNContactUrlAddressesKey,
@@ -60,6 +64,7 @@ extension ContactsBridge {
         let card = try store.unifiedContact(withIdentifier: id, keysToFetch: Self.keys + Self.launcherDetailKeys)
         guard card.identifier == id, authorized else { return nil }
         var person = person(card)
+        person.isMyCard = card.identifier == launcherMyCardID
         person.additionalFields = Self.additionalFields(card)
         return ContactsSearchProvider.result(person)
     }

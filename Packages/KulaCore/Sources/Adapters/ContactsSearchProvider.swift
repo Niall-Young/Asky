@@ -35,6 +35,7 @@ public struct ContactsSearchProvider: SearchProvider {
             guard browsing else { return results }
             // Keep the address book order within each initial and leave ranked searches untouched.
             return results.sorted {
+                if $0.contact?.isMyCard != $1.contact?.isMyCard { return $0.contact?.isMyCard == true }
                 let lhs = $0.contact?.browseSection ?? "#"
                 let rhs = $1.contact?.browseSection ?? "#"
                 return lhs != "#" && (rhs == "#" || lhs < rhs)
@@ -61,8 +62,9 @@ public struct ContactsSearchProvider: SearchProvider {
                                   title: person.name, subtitle: detail, actions: [.open], score: 0.78)
         result.contact = .init(phoneFields: person.phoneFields, emailFields: person.emailFields,
                                organization: person.organization, nickname: person.nickname,
-                               thumbnailImageData: person.thumbnailImageData, browseSection: browsing ? initial(person.name) : nil,
-                               additionalFields: person.additionalFields)
+                               thumbnailImageData: person.thumbnailImageData,
+                               browseSection: browsing && !person.isMyCard ? initial(person.name) : nil,
+                               additionalFields: person.additionalFields, isMyCard: person.isMyCard)
         return result
     }
 }

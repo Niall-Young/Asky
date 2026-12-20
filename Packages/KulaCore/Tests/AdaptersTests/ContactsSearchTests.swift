@@ -180,6 +180,39 @@ import Foundation
         #expect(ContactsBridge.browse([], limit: 20).isEmpty)
     }
 
+    @Test func myCardIsIdentifiedBySystemIDNotDisplayName() {
+        let bridge = ContactsBridge()
+        let mine = CNMutableContact()
+        let other = CNMutableContact()
+        mine.givenName = "Alex"
+        other.givenName = "Alex"
+        let rows = [other, mine].map { bridge.searchRecord($0, myCardID: mine.identifier) }
+        #expect(rows.map { $0.person.isMyCard } == [false, true])
+        #expect(!bridge.searchRecord(mine).person.isMyCard)
+        #expect(ContactsBridge.match(query: "Alex", in: rows, limit: 1).first?.id == mine.identifier)
+    }
+
+    @Test func myCardPrecedesLimitAndAlphabeticSectionsButMustMatchSearch() async {
+        var mine = record(id: "self", name: "Zoe Alex")
+        mine.person.isMyCard = true
+        let rows = [record(id: "a", name: "Alex"), record(id: "b", name: "Bob"), mine]
+        #expect(ContactsBridge.browse(rows, limit: 1).map(\.id) == ["self"])
+        #expect(ContactsBridge.match(query: "Alex", in: rows, limit: 1).map(\.id) == ["self"])
+        #expect(ContactsBridge.match(query: "Bob", in: rows, limit: 3).map(\.id) == ["b"])
+        let provider = ContactsSearchProvider(category: true, authorized: { true }) { query, limit, _ in
+            query.isEmpty ? ContactsBridge.browse(rows, limit: limit)
+                : ContactsBridge.match(query: query, in: rows, limit: limit)
+        }
+        let results = await provider.search("", limit: 3)
+        #expect(results.map(\.target.identifier) == ["self", "a", "b"])
+        #expect(results.map { $0.contact?.browseSection } == [nil, "A", "B"])
+        #expect(results.map { $0.contact?.isMyCard } == [true, false, false])
+        let matches = await provider.search("Alex", limit: 3)
+        #expect(matches.map(\.target.identifier) == ["self", "a"])
+        #expect(matches.first?.contact?.isMyCard == true)
+        #expect(matches.allSatisfy { $0.contact?.browseSection == nil })
+    }
+
     @Test func handlesAndThumbnailsStayInMemoryOnTheirOwnRow() throws {
         let row = record(id: "one", name: "Alex", phones: ["555-0100", "+1 (555) 0123"],
                          emails: ["a@example.org", "b+tag@example.org"])

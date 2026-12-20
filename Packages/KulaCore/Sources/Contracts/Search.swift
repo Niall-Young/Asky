@@ -74,6 +74,7 @@ public struct SearchResult: Sendable, Hashable, Identifiable {
         public let nickname: String
         public let thumbnailImageData: Data?
         public let browseSection: String?
+        public let isMyCard: Bool
 
         public init(phones: [String], emails: [String], thumbnailImageData: Data?) {
             self.init(phoneFields: phones.map { Field($0) }, emailFields: emails.map { Field($0) },
@@ -81,7 +82,8 @@ public struct SearchResult: Sendable, Hashable, Identifiable {
         }
 
         public init(phoneFields: [Field], emailFields: [Field], organization: String = "", nickname: String = "",
-                    thumbnailImageData: Data?, browseSection: String? = nil, additionalFields: [Field] = []) {
+                    thumbnailImageData: Data?, browseSection: String? = nil, additionalFields: [Field] = [],
+                    isMyCard: Bool = false) {
             // The preview and actions must use the same values, in address book order.
             func unique(_ fields: [Field]) -> [Field] {
                 var seen = Set<String>()
@@ -98,6 +100,7 @@ public struct SearchResult: Sendable, Hashable, Identifiable {
             self.nickname = nickname
             self.thumbnailImageData = thumbnailImageData
             self.browseSection = browseSection
+            self.isMyCard = isMyCard
         }
     }
     public var contact: ContactDetails?

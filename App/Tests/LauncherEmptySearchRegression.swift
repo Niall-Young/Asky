@@ -52,12 +52,14 @@ private enum LauncherEmptySearchRegression {
         try require(photo != nil)
         let names = ["Alex Chen", "Alex Diaz", "Alex Li", "Alex Park", "陈晓", "林悦", "叶青", "周舟"]
         var people = names.enumerated().compactMap { index, name in
-            ContactsSearchProvider.result(.init(
+            var person = ContactsBridge.Person(
                 id: "fixture-\(index)", name: name, nickname: "Lex",
                 phones: [" 555-0100 ", "", "+1 (555) 0123", "555-0100", "+1 (555) 0123 "],
                 emails: ["one@example.org", "  ", " two+tag@example.org ", "one@example.org", "two+tag@example.org"],
                 organization: "Studio", thumbnailImageData: index == 0 ? photo : nil
-            ), browsing: true)
+            )
+            person.isMyCard = index == 0
+            return ContactsSearchProvider.result(person, browsing: true)
         }
         people[4].contact = .init(
             phoneFields: [.init("555-0101", label: CNLabelPhoneNumberMobile), .init("555-0102", label: CNLabelPhoneNumberMobile)],
@@ -135,6 +137,10 @@ private enum LauncherEmptySearchRegression {
         model.inputText = ""
         try await settle()
         try require(model.results == people && model.selectedActionResult?.subtitle == "Studio")
+        let myCard = L10n.text("我的名片", table: .launcher)
+        try require(model.selectedSplitResult?.contact?.isMyCard == true)
+        try require(people[0].launcherRowAccessibilityLabel.contains(myCard))
+        try require(people[1].launcherRowAccessibilityLabel == people[1].title)
         try require(model.selectedSplitResult?.contact?.phones == ["555-0100", "+1 (555) 0123"])
         try require(model.selectedSplitResult?.contact?.emails == ["one@example.org", "two+tag@example.org"])
         model.move(1)

@@ -136,6 +136,11 @@ extension SearchResult {
     private var isAppAlias: Bool { target.kind == "launcher-alias" && primaryAction == .open }
     fileprivate var launcherRowSource: SearchSource { isAppAlias ? .app : source }
 
+    var launcherRowAccessibilityLabel: String {
+        guard contact?.isMyCard == true else { return launcherRowTitle }
+        return launcherRowTitle + ", " + L10n.text("我的名片", table: .launcher)
+    }
+
     var launcherRowTitle: String {
         isAppAlias && !subtitle.isEmpty ? subtitle : title
     }
@@ -281,6 +286,13 @@ struct ResultRow: View {
                     .truncationMode((result.source == .file || result.target.kind == "window-room") ? .middle : .tail)
                     .foregroundStyle(ThemeColor.kText)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if result.contact?.isMyCard == true {
+                    Text(typeLabel)
+                        .font(.system(size: 12))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
             } else {
                 let titleTag = result.launcherRowSource == .app ? alias : keyword
                 HStack(alignment: titleTag == nil ? .firstTextBaseline : .center, spacing: 8) {
@@ -457,7 +469,9 @@ struct ResultRow: View {
                 ?? L10n.text("文件", table: .launcher, comment: "Result type")
         case .link: key = "链接"
         case .bookmark: key = "书签"
-        case .contact: key = result.contact == nil ? "系统权限" : "联系人"
+        case .contact:
+            if result.contact?.isMyCard == true { return L10n.text("我的名片", table: .launcher) }
+            key = result.contact == nil ? "系统权限" : "联系人"
         case .chromeTab: key = "标签页"
         case .clipboard: key = "剪贴板"
         case .keyword: key = "命令"

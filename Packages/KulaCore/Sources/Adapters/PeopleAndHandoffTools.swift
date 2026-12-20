@@ -109,6 +109,7 @@ public final class ContactsBridge: @unchecked Sendable {
         public var id: String
         public var name: String
         public var nickname: String
+        public var isMyCard = false
         typealias Field = SearchResult.ContactDetails.Field
         var phoneFields: [Field]
         var emailFields: [Field]
@@ -169,8 +170,9 @@ public final class ContactsBridge: @unchecked Sendable {
         )
     }
 
-    func searchRecord(_ c: CNContact) -> SearchRecord {
-        let p = person(c)
+    func searchRecord(_ c: CNContact, myCardID: String? = nil) -> SearchRecord {
+        var p = person(c)
+        p.isMyCard = p.id == myCardID
         let family = c.familyName.trimmingCharacters(in: .whitespacesAndNewlines)
         let middle = c.middleName.trimmingCharacters(in: .whitespacesAndNewlines)
         let given = c.givenName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -265,6 +267,7 @@ public final class ContactsBridge: @unchecked Sendable {
         }
 
         ranked.sort { lhs, rhs in
+            if lhs.person.isMyCard != rhs.person.isMyCard { return lhs.person.isMyCard }
             if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
             if lhs.person.name.count != rhs.person.name.count { return lhs.person.name.count < rhs.person.name.count }
             let order = lhs.person.name.localizedStandardCompare(rhs.person.name)
@@ -277,6 +280,7 @@ public final class ContactsBridge: @unchecked Sendable {
     static func browse(_ records: [SearchRecord], limit: Int) -> [Person] {
         guard limit > 0 else { return [] }
         let sorted = records.map(\.person).filter { !$0.name.isEmpty }.sorted {
+            if $0.isMyCard != $1.isMyCard { return $0.isMyCard }
             let order = $0.name.localizedStandardCompare($1.name)
             return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
         }
@@ -284,10 +288,16 @@ public final class ContactsBridge: @unchecked Sendable {
     }
 
     public func search(_ name: String, limit: Int, allowEmpty: Bool = false) throws -> [Person] {
+        try search(name, limit: limit, allowEmpty: allowEmpty, forLauncher: false)
+    }
+
+    private func search(_ name: String, limit: Int, allowEmpty: Bool, forLauncher: Bool) throws -> [Person] {
         guard authorized else { throw ToolError(.permissionDenied, CoreLocalization.text("未获得通讯录访问权限")) }
         let query = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard allowEmpty || !query.isEmpty, limit > 0 else { return [] }
         try Task.checkCancellation()
+        // Identify My Card before truncating results. Other tools keep their normal ranking.
+        let myCardID = forLauncher ? launcherMyCardID : nil
         // Apple's predicateForContacts(matchingName:) only matches word prefixes, so searching "爸"
         // misses "老爸" or "张爸爸". Combine it with a full unified scan for substring and nickname matches.
         let predicateMatched: [CNContact] = query.isEmpty ? [] : (try? store.unifiedContacts(
@@ -302,19 +312,19 @@ public final class ContactsBridge: @unchecked Sendable {
         try store.enumerateContacts(with: request) { contact, stop in
             if Task.isCancelled { stop.pointee = true; return }
             guard seenIDs.insert(contact.identifier).inserted else { return }
-            records.append(self.searchRecord(contact))
+            records.append(self.searchRecord(contact, myCardID: myCardID))
         }
         try Task.checkCancellation()
         if query.isEmpty { return Self.browse(records, limit: limit) }
         for contact in predicateMatched where seenIDs.insert(contact.identifier).inserted {
-            records.append(self.searchRecord(contact))
+            records.append(self.searchRecord(contact, myCardID: myCardID))
         }
         return Self.match(query: query, in: records, predicateMatchedIDs: predicateIDs, limit: limit)
     }
 
     /// Keep photos and personal details out of the full scan and the AI tools.
     func launcherPeople(_ query: String, limit: Int, allowEmpty: Bool) throws -> [Person] {
-        var people = try search(query, limit: limit, allowEmpty: allowEmpty)
+        var people = try search(query, limit: limit, allowEmpty: allowEmpty, forLauncher: true)
         try Task.checkCancellation()
         guard !people.isEmpty, authorized else { return [] }
         let predicate = CNContact.predicateForContacts(withIdentifiers: people.map(\.id))

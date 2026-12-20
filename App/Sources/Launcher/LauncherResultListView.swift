@@ -95,14 +95,14 @@ struct LauncherResultListView: View {
         let showsRecent = model.filter == .files && model.folderScope == nil
             && model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let results = visibleResults
-        let showsInitials = model.filter == .contacts && results.first?.contact?.browseSection != nil
+        let startsWithInitial = results.first?.contact?.browseSection != nil
         return HStack(spacing: 0) {
             ScrollViewReader { proxy in
                 LauncherScrollView(footerHeight: footerHeight, fadeEnd: 0.35, origin: "launcher-results-origin") {
                     LazyVStack(spacing: LauncherLayout.rowSpacing) {
                         if showsRecent { sectionHeader(L10n.text("最近项目", table: .launcher)) }
                         ForEach(Array(results.enumerated()), id: \.element.id) { i, r in
-                            if showsInitials, let initial = r.contact?.browseSection,
+                            if let initial = r.contact?.browseSection,
                                i == 0 || results[i - 1].contact?.browseSection != initial {
                                 sectionHeader(initial)
                             }
@@ -140,7 +140,7 @@ struct LauncherResultListView: View {
                                 }
                             )
                             .accessibilityElement(children: .combine)
-                            .accessibilityLabel(r.title)
+                            .accessibilityLabel(r.launcherRowAccessibilityLabel)
                             .accessibilityAddTraits(i == model.selection ? [.isSelected, .isButton] : [.isButton])
                             .accessibilityAction {
                                 model.selection = i
@@ -150,7 +150,7 @@ struct LauncherResultListView: View {
                         }
                     }
                     .padding(.horizontal, LauncherLayout.listHorizontalPadding)
-                    .padding(.top, showsRecent || showsInitials ? 0 : LauncherLayout.listTopPadding)
+                    .padding(.top, showsRecent || startsWithInitial ? 0 : LauncherLayout.listTopPadding)
                     .padding(.bottom, bottomPadding)
                 }
                 .onChange(of: model.query) { _, _ in
@@ -244,7 +244,7 @@ struct LauncherResultListView: View {
                                 }
                             }
                             .buttonStyle(.pressless)
-                            .accessibilityLabel(i == 0 && model.hasAnswerCard ? model.answerCardLabel : r.launcherRowTitle)
+                            .accessibilityLabel(i == 0 && model.hasAnswerCard ? model.answerCardLabel : r.launcherRowAccessibilityLabel)
                             .accessibilityAddTraits(i == model.selection ? .isSelected : [])
                             .onHover { inside in
                                 guard inside, !model.isActionsMenuPresented else { return }
