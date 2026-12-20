@@ -20,6 +20,7 @@ enum LauncherTokenMenu {
 
 @MainActor
 enum LauncherForm {
+    case contact(ContactForm)
     case snippet(SnippetForm)
     case quickAction(QuickActionForm)
     case quicklink(QuicklinkForm)
@@ -56,6 +57,7 @@ enum LauncherForm {
             guard modifiers == .command || (modifiers.isEmpty && model.snippetForm?.isPrompt == true) else { return false }
             if !event.isARepeat {
                 switch self {
+                case .contact(let form): form.submit(model)
                 case .snippet(let form): form.submit(model)
                 case .quickAction(let form): form.submit(model)
                 case .quicklink(let form): form.submit(model)
@@ -76,6 +78,7 @@ extension LauncherModel {
         guard let activeForm else { return }
         self.activeForm = nil
         switch activeForm {
+        case .contact(let form) where !form.direct: return
         case .snippet(let form) where !form.direct: return
         case .quicklink(let form) where !form.direct: return
         case .capture(let form) where !form.direct: return

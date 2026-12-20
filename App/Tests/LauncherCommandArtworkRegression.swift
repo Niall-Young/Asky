@@ -17,7 +17,7 @@ enum LauncherCommandArtworkRegression {
         try verifySettingsPageArtwork()
         let commands = AppModel.searchCommands.map { Kind.searchCommand($0.0) }
         let fallbacks = commands.filter { $0.assetName == nil }
-        precondition(fallbacks.map(\.symbol) == ["message", "person.crop.circle"])
+        precondition(fallbacks.map(\.symbol) == ["message"])
         precondition(fallbacks.allSatisfy { MingCute.hasSymbol($0.symbol) })
         var kinds = commands.filter { $0.assetName != nil }
         kinds += QuickAction.Preset.allCases.map { Kind.quickAction($0) }
@@ -41,6 +41,9 @@ enum LauncherCommandArtworkRegression {
         precondition(Kind.searchCommand("clipboard").assetName == "Launcher-clipboard")
         precondition(Kind.searchCommand("colorPicker").assetName == "Launcher-colorPicker")
         precondition(Kind.searchCommand("colorHistory").assetName == "Launcher-colorHistory")
+        for command in ContactsCommand.allCases {
+            precondition(Kind.searchCommand(command.rawValue).assetName == "Launcher-" + command.rawValue)
+        }
         precondition(Kind.searchCommand("snippets").assetName == "Launcher-snippets")
         precondition(Kind.searchCommand("snippet-create").assetName == "Launcher-snippet-create")
         precondition(Kind.searchCommand("snippet-manage").assetName == "Launcher-snippet-manage")
@@ -57,7 +60,7 @@ enum LauncherCommandArtworkRegression {
         await verifySystemSettings()
 
         let sources: [(DataSourceID, Kind)] = [
-            (.snippets, .snippets), (.quicklinks, .quickLinks), (.windowManagement, .windowManagement),
+            (.contacts, .contacts), (.snippets, .snippets), (.quicklinks, .quickLinks), (.windowManagement, .windowManagement),
             (.systemActions, .systemActions), (.askySettings, .calculator), (.clipboard, .clipboard)
         ]
         let tags = AgentCapabilityCatalog.mentionOrder
@@ -66,7 +69,7 @@ enum LauncherCommandArtworkRegression {
             .map { AgentCapabilityCatalog.tag(for: $0) }
             + ChromeCapability.allCases.map { $0.option.makeTag() }
         for scheme in [ColorScheme.light, .dark] {
-            for id in ["bookmark", "tabs", "colorHistory"] {
+            for id in ["bookmark", "tabs", "colorHistory", "contacts", "contacts-create", "contacts-manage"] {
                 verifyResultIcon(id, scheme)
             }
             for scale in [1, 2] {
@@ -171,6 +174,8 @@ enum LauncherCommandArtworkRegression {
     }
 
     private static func verifySettingsSidebar() {
+        precondition(Set(SettingsTab.allCases.map(\.iconAsset)).count == SettingsTab.allCases.count)
+        precondition(SettingsTab.contacts.iconAsset == "SettingsSidebar-contacts" && !SettingsTab.contacts.iconNeedsDarkSurfaceRim)
         let monochrome: Set<SettingsTab> = [.general, .shortcuts, .permissions, .systemActions, .systemSettings]
         for tab in SettingsTab.allCases {
             let name = tab.sidebarIconAsset

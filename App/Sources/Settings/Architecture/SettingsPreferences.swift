@@ -77,6 +77,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var pluginHotKeys: [String: LauncherActionShortcut] = [:]
     /// Optional global hotkey for the launcher plugin search panel.
     var pluginsHotKey: LauncherActionShortcut? = nil
+    var contactsEnabled = true
     var snippetsEnabled = true
     var snippetPreviewEnabled: Bool {
         get { snippetLayoutSettings["show_preview"] != "false" }
@@ -370,6 +371,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         pluginsEnabled = try c.decodeIfPresent(Bool.self, forKey: .pluginsEnabled) ?? d.pluginsEnabled
         pluginHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .pluginHotKeys) ?? [:]
         pluginsHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .pluginsHotKey) ?? d.pluginsHotKey
+        contactsEnabled = try c.decodeIfPresent(Bool.self, forKey: .contactsEnabled) ?? d.contactsEnabled
         snippetsEnabled = try c.decodeIfPresent(Bool.self, forKey: .snippetsEnabled) ?? d.snippetsEnabled
         snippetLayoutSettings = try c.decodeIfPresent([String: String].self, forKey: .snippetLayoutSettings) ?? [:]
         snippetHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .snippetHotKeys) ?? [:]

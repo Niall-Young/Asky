@@ -17,6 +17,77 @@ public final class ContactsBridge: @unchecked Sendable {
 
     public func request() async -> Bool { (try? await store.requestAccess(for: .contacts)) ?? false }
 
+    public struct NewContact: Sendable {
+        public struct Entry: Sendable, Identifiable {
+            public enum Label: Sendable { case mobile, work, home, other }
+            public let id = UUID()
+            public var label: Label
+            public var value: String
+
+            public init(_ label: Label, _ value: String = "") {
+                self.label = label
+                self.value = value
+            }
+
+            fileprivate var systemLabel: String {
+                switch label {
+                case .mobile: CNLabelPhoneNumberMobile
+                case .work: CNLabelWork
+                case .home: CNLabelHome
+                case .other: CNLabelOther
+                }
+            }
+        }
+
+        public var familyName = ""
+        public var givenName = ""
+        public var nickname = ""
+        public var organizationName = ""
+        public var jobTitle = ""
+        public var phones: [Entry] = [.init(.mobile)]
+        public var emails: [Entry] = [.init(.home)]
+
+        public init() {}
+
+        public var isValid: Bool {
+            [givenName, familyName, nickname, organizationName].contains {
+                !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+        }
+    }
+
+    public static func mutableContact(from input: NewContact) -> CNMutableContact {
+        let contact = CNMutableContact()
+        func trim(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        contact.familyName = trim(input.familyName)
+        contact.givenName = trim(input.givenName)
+        contact.nickname = trim(input.nickname)
+        contact.organizationName = trim(input.organizationName)
+        contact.jobTitle = trim(input.jobTitle)
+        contact.phoneNumbers = input.phones.compactMap { entry in
+            let value = trim(entry.value)
+            guard !value.isEmpty else { return nil }
+            return CNLabeledValue(label: entry.systemLabel, value: CNPhoneNumber(stringValue: value))
+        }
+        contact.emailAddresses = input.emails.compactMap { entry in
+            let value = trim(entry.value)
+            guard !value.isEmpty else { return nil }
+            return CNLabeledValue(label: entry.systemLabel, value: value as NSString)
+        }
+        return contact
+    }
+
+    public enum CreationError: Error { case missingIdentity }
+
+    public func createContact(_ input: NewContact) throws -> String {
+        guard input.isValid else { throw CreationError.missingIdentity }
+        let contact = Self.mutableContact(from: input)
+        let request = CNSaveRequest()
+        request.add(contact, toContainerWithIdentifier: nil)
+        try store.execute(request)
+        return contact.identifier
+    }
+
     static let keys: [CNKeyDescriptor] = [
         CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
         CNContactGivenNameKey as CNKeyDescriptor,

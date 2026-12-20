@@ -198,9 +198,10 @@ extension GlobalHotKeySlot {
 struct PanelShortcutRow: View {
     let app: AppModel
     let panel: PanelCommand
+    var keywordWidth = SettingsMetrics.keywordInputWidth
 
     var body: some View {
-        LauncherSearchCommandRow(app: app, commandID: panel.id)
+        LauncherSearchCommandRow(app: app, commandID: panel.id, keywordWidth: keywordWidth)
             .settingsHighlightTarget(panel.highlightID, router: app.settingsRouter)
     }
 }
@@ -279,6 +280,7 @@ struct CommandShortcut {
 struct LauncherSearchCommandRow: View {
     @Bindable var app: AppModel
     let commandID: String
+    var keywordWidth = SettingsMetrics.keywordInputWidth
     var titleKey: String? = nil
     var builtIn = false
     var linkURL: URL? = nil
@@ -316,7 +318,7 @@ struct LauncherSearchCommandRow: View {
             accessibilityLabel: displayTitle + " " + L10n.text("触发指令"),
             identifier: commandID == "clipboard" ? "clipboard-launcher-command-keyword" : "command-keyword-" + commandID,
             initialValue: app.commandKeyword(commandID),
-            width: SettingsMetrics.keywordInputWidth,
+            width: keywordWidth,
             onErrorChange: { keywordError = $0 },
             resetRequest: resetRequest,
             focus: focus ?? $localFocus,

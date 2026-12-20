@@ -248,7 +248,8 @@ extension LauncherModel {
             || result.target.kind == AICapabilitiesLauncherDomain.targetKind {
             return nil
         }
-        if result.target.kind == "search-command", SnippetCommand(rawValue: result.target.identifier) != nil {
+        if result.target.kind == "search-command",
+           SnippetCommand(rawValue: result.target.identifier) != nil || ContactsCommand(rawValue: result.target.identifier) != nil {
             let keyword = app.commandKeyword(result.target.identifier)
             return keyword.isEmpty ? nil : keyword
         }
@@ -301,7 +302,8 @@ extension LauncherModel {
                 continue
             }
             let snippetCommand = SnippetCommand(rawValue: command.id)
-            let isCategory = snippetCommand != nil || LauncherFilter(commandID: command.id) != nil
+            let isCategory = snippetCommand != nil || ContactsCommand(rawValue: command.id) != nil
+                || LauncherFilter(commandID: command.id) != nil
                 || ["newChat", "clipboard", "bookmark", "tabs", "link", "colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
             var exactTitle = false
             var categoryName = false
@@ -380,6 +382,10 @@ extension LauncherModel {
             ["files", "search files"]
         case "applications":
             ["applications", "apps", "search apps"]
+        case "contacts-create":
+            ["新建联系人", "添加联系人", "创建联系人", "create contact", "new contact", "add contact"]
+        case "contacts-manage":
+            ["管理联系人", "联系人设置", "manage contacts", "contacts settings"]
         case "contacts":
             ["contact", "contacts", "search contacts", "联系人", "通讯录", "通訊錄", "聯絡人"]
         case "menuItems":
@@ -422,6 +428,14 @@ extension LauncherModel {
               app.isSearchCommandEnabled(r.target.identifier) else { return }
         if r.target.identifier == "newChat" {
             onOpenNewChat?()
+            return
+        }
+        if r.target.identifier == ContactsCommand.create.rawValue {
+            createContact(direct: true)
+            return
+        }
+        if r.target.identifier == ContactsCommand.manage.rawValue {
+            manageContacts()
             return
         }
         if r.target.identifier == SnippetCommand.create.rawValue {

@@ -287,6 +287,8 @@ final class AppModel {
             return .extensionModule(.search, highlightID: "command-files")
         case "calculator", "conversion", "currency", "calculatorHistory":
             return .tab(.calculator, highlightID: "command-\(id)")
+        case "contacts", "contacts-create", "contacts-manage":
+            return .tab(.contacts, highlightID: "command-\(id)")
         case "snippets", "snippet-create", "snippet-manage":
             return .extensionModule(.snippets, highlightID: "command-\(id)")
         case "windowManagement":
@@ -315,7 +317,7 @@ final class AppModel {
         if BuiltInSearchFeature.owner(of: id) != nil { return false }
         switch id {
         case "newChat", "clipboard", "files", "calculator", "conversion", "currency", "calculatorHistory", "snippets", "snippet-create", "snippet-manage", "windowManagement", "systemActions", "systemSettings", "plugins",
-             "applications", "quickLinks", "shortcuts":
+             "applications", "quickLinks", "shortcuts", "contacts", "contacts-create", "contacts-manage":
             return false
         case "windows": return false
         default:
@@ -429,7 +431,8 @@ final class AppModel {
                 onQuickActionsChange?()
             }
             let browserChanged = preferences.browserSearchEnabled != oldValue.browserSearchEnabled
-            let featuresChanged = browserChanged || preferences.colorPickerEnabled != oldValue.colorPickerEnabled
+            let featuresChanged = browserChanged || preferences.contactsEnabled != oldValue.contactsEnabled
+                || preferences.colorPickerEnabled != oldValue.colorPickerEnabled
                 || preferences.snippetsEnabled != oldValue.snippetsEnabled
                 || preferences.windowManagementEnabled != oldValue.windowManagementEnabled
                 || preferences.systemActionsEnabled != oldValue.systemActionsEnabled
@@ -915,7 +918,8 @@ final class AppModel {
         ("newChat", "打开 AI 对话", "newchat"),
         ("clipboard", "剪贴板历史", "cb")
     ] + standaloneCommands
-        + LauncherFilter.commands + [SnippetCommand.create.entry, SnippetCommand.manage.entry]
+        + LauncherFilter.commands + [SnippetCommand.create.entry, SnippetCommand.manage.entry,
+                                     ContactsCommand.create.entry, ContactsCommand.manage.entry]
 
     func commandKeyword(_ id: String) -> String {
         preferences.commandKeywords[id]
@@ -932,6 +936,7 @@ final class AppModel {
     func isCommandAvailable(_ id: String) -> Bool {
         if let feature = BuiltInSearchFeature.owner(of: id) { return preferences[keyPath: feature.enabledKey] }
         return switch id {
+        case "contacts", "contacts-create", "contacts-manage": preferences.contactsEnabled
         case "snippets", "snippet-create", "snippet-manage": preferences.snippetsEnabled
         case "windowManagement": preferences.windowManagementEnabled
         case "systemActions": preferences.systemActionsEnabled
@@ -1402,7 +1407,6 @@ final class AppModel {
                     "systemActions": "sa",
                     "systemSettings": "ss",
                     "menuItems": "menu",
-                    "contacts": "contact",
                     "files": "file",
                     "apps": "app",
                     "quicklinks": "ql",
@@ -1413,6 +1417,11 @@ final class AppModel {
                     "currency": "fx",
                     "terminal": s.terminalCommandKeyword,
                 ]
+                if p.contactsEnabled {
+                    for command in ContactsCommand.allCases where !p.disabledSearchCommands.contains(command.rawValue) {
+                        defaultKeywords[command.rawValue] = command.entry.2
+                    }
+                }
                 for feature in BuiltInSearchFeature.allCases where p[keyPath: feature.enabledKey] {
                     if feature == .browserSearch && !s.enabledSources.contains(.chrome) { continue }
                     for id in feature.commandIDs {

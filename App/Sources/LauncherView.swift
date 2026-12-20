@@ -115,6 +115,7 @@ struct LauncherView: View {
         Group {
             if let form = model.activeForm {
                 switch form {
+                case .contact(let form): ContactEditor(model: model, form: form).id(ObjectIdentifier(form))
                 case .snippet(let form): SnippetFormView(model: model, form: form).id(ObjectIdentifier(form))
                 case .quickAction(let form): QuickActionEditor(model: model, form: form).id(ObjectIdentifier(form))
                 case .quicklink(let form): QuicklinkEditor(model: model, form: form).id(ObjectIdentifier(form))
@@ -277,6 +278,9 @@ struct LauncherView: View {
                 SnippetBrowser(model: model)
             } else if let title = model.emptySearchTitle {
                 SearchEmptyState(title: title)
+                    .overlay(alignment: .bottom) {
+                        if model.createContactAction != nil { LauncherActionBar(model: model) }
+                    }
             } else if model.isSearching, model.results.isEmpty, model.showsBackButton,
                       model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 ProgressView().controlSize(.small)

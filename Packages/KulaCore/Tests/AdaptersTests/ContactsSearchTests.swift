@@ -4,6 +4,40 @@ import Foundation
 @testable import Adapters
 
 @Suite struct ContactsSearchTests {
+    @Test func contactRequiresIdentity() {
+        var draft = ContactsBridge.NewContact()
+        draft.jobTitle = "Developer"
+        draft.phones = [.init(.mobile, "123")]
+        draft.emails = [.init(.work, "test@example.org")]
+        for key in [\ContactsBridge.NewContact.familyName, \.givenName, \.nickname, \.organizationName] {
+            draft[keyPath: key] = " \n "
+            #expect(!draft.isValid)
+            draft[keyPath: key] = " A "
+            #expect(draft.isValid)
+            draft[keyPath: key] = ""
+        }
+    }
+
+    @Test func mapsContactWithoutAccessingStore() {
+        var draft = ContactsBridge.NewContact()
+        draft.familyName = " 林 "
+        draft.givenName = "\nAlex "
+        draft.nickname = " Lex "
+        draft.organizationName = " Example "
+        draft.jobTitle = " Designer\n"
+        draft.phones = [.init(.mobile, " 123 "), .init(.home, " "), .init(.work, "456"),
+                        .init(.home, "789"), .init(.other, " 000 ")]
+        draft.emails = [.init(.home, " a@example.org "), .init(.work, "\n"),
+                        .init(.work, "b@example.org"), .init(.other, "c@example.org ")]
+        let card = ContactsBridge.mutableContact(from: draft)
+        #expect(card.familyName == "林" && card.givenName == "Alex" && card.nickname == "Lex")
+        #expect(card.organizationName == "Example" && card.jobTitle == "Designer")
+        #expect(card.phoneNumbers.map(\.value.stringValue) == ["123", "456", "789", "000"])
+        #expect(card.phoneNumbers.map(\.label) == [CNLabelPhoneNumberMobile, CNLabelWork, CNLabelHome, CNLabelOther])
+        #expect(card.emailAddresses.map { $0.value as String } == ["a@example.org", "b@example.org", "c@example.org"])
+        #expect(card.emailAddresses.map(\.label) == [CNLabelHome, CNLabelWork, CNLabelOther])
+    }
+
     private func record(
         id: String,
         name: String,

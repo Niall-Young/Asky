@@ -26,6 +26,8 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
             return ("\(featureCrumb) › \(SettingsTab.search.title)", SettingsTab.search.iconAsset)
         case "calculator", "conversion", "currency", "calculatorHistory":
             return ("\(featureCrumb) › \(SettingsTab.calculator.title)", SettingsTab.calculator.iconAsset)
+        case "contacts", "contacts-create", "contacts-manage":
+            return ("\(featureCrumb) › \(SettingsTab.contacts.title)", SettingsTab.contacts.iconAsset)
         case "snippets", "snippet-create", "snippet-manage":
             return ("\(featureCrumb) › \(SettingsTab.snippets.title)", SettingsTab.snippets.iconAsset)
         case "windowManagement", "windows":

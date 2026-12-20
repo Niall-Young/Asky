@@ -99,9 +99,11 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
     case calculator, conversion, currency, calculatorHistory
     case snippets, windowManagement, systemActions, plugins
     case systemSettings
+    case contactsCreate, contactsManage
     case snippetCreate, snippetManage
 
-    static let searches: [Self] = [.applications, .files, .quickLinks, .shortcuts, .contacts]
+    static let contactsCommands: [Self] = [.contacts, .contactsCreate, .contactsManage]
+    static let searches: [Self] = [.applications, .files, .quickLinks, .shortcuts] + contactsCommands
     static let calculations: [Self] = [.calculator, .conversion, .currency, .calculatorHistory]
     static let snippetCommands: [Self] = [.snippets, .snippetCreate, .snippetManage]
     static let featurePanels: [Self] = [.snippets, .windowManagement, .systemActions, .plugins]
@@ -153,7 +155,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .applications: .applications
         case .files: .files
         case .quickLinks: .quickLinks
-        case .contacts: .contacts
+        case .contacts, .contactsCreate, .contactsManage: .contacts
         case .shortcuts: .shortcuts
         case .calculator: .calculator
         case .conversion: .conversion
@@ -173,6 +175,8 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .terminal: "terminal"
         case .systemAction(let action): action.rawValue
         case .quicklink(let uuid), .shortcutAlias(let uuid, _): uuid.uuidString
+        case .contactsCreate: ContactsCommand.create.rawValue
+        case .contactsManage: ContactsCommand.manage.rawValue
         case .snippetCreate: SnippetCommand.create.rawValue
         case .snippetManage: SnippetCommand.manage.rawValue
         default: filter.rawValue
@@ -200,7 +204,9 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .applications: L10n.text("搜索应用")
         case .files: L10n.text("搜索文件")
         case .quickLinks: L10n.text("搜索指令")
-        case .contacts: L10n.text("搜索联系人")
+        case .contacts: L10n.text(ContactsCommand.search.entry.1)
+        case .contactsCreate: L10n.text(ContactsCommand.create.entry.1)
+        case .contactsManage: L10n.text(ContactsCommand.manage.entry.1)
         case .shortcuts: L10n.text("搜索快捷指令")
         case .calculator: L10n.text("打开计算")
         case .conversion: L10n.text("打开单位换算")
@@ -222,7 +228,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .systemAction: preferences.systemActionHotKeys?[id]
         case .quicklink: preferences.quicklinkHotKeys?[id]
         case .shortcutAlias(let uuid, _): preferences.aliases.first { $0.id == uuid }?.hotKey
-        case .applications, .files, .quickLinks, .shortcuts, .contacts, .command: preferences.searchCommandHotKeys?[id]
+        case .applications, .files, .quickLinks, .shortcuts, .contacts, .contactsCreate, .contactsManage, .command: preferences.searchCommandHotKeys?[id]
         default: preferences.calculationHotKeys[id]
         }
     }
@@ -249,7 +255,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
             } else if let shortcut {
                 preferences.aliases.append(LauncherAlias(id: uuid, alias: "", kind: "shortcut", target: name, hotKey: shortcut))
             }
-        case .applications, .files, .quickLinks, .shortcuts, .contacts, .command: update(&preferences.searchCommandHotKeys)
+        case .applications, .files, .quickLinks, .shortcuts, .contacts, .contactsCreate, .contactsManage, .command: update(&preferences.searchCommandHotKeys)
         default: preferences.calculationHotKeys[id] = shortcut
         }
 

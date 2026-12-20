@@ -118,6 +118,8 @@ brew install --cask niall-young/asky/asky
 | 快速预览 | 选中文件或剪贴板项按 `⌃Space`；`⌃⌘F` 全屏，`⌘K` 打开「更多」（含 `⌘S` 另存为、`⌘O` 打开、`⇧⌘C` 复制全部文本） |
 | 搜索窗口 | `⌃⇧W` 或 `sw` 后按空格；`⇧←` / `⇧→` 跨屏移动 |
 | 搜索联系人 | 输入 `contact` 后按空格，首次进入时按提示授权。可按姓名、昵称、单位、拼音、电话或邮箱搜索。`Return` 打开联系人，`⌘K` 选择号码或邮箱进行复制、发邮件、发信息、拨号或 FaceTime 通话 |
+| 新建联系人 | 输入 `newcontact`，或在联系人搜索页按 `⌘N`。填写姓、名、昵称或公司中的至少一项，按 `⌘Return` 保存到 macOS 通讯录 |
+| 管理联系人 | 输入 `contacts` 打开「设置 → 联系人」，查看权限、启用或停用联系人功能，或设置三条指令的关键词和快捷键 |
 | 搜索应用菜单 | `menu` 后按空格，按菜单路径分组浏览 |
 | 文本片段 | `sn` 后按空格搜索，`snc` 新建，`snm` 管理；列表中 `⌘N` 新建、`⌘E` 编辑、`⌘↵` 保存、`⌘K` 更多操作、`⌘P` 按标签筛选 |
 | 窗口管理 | `wm` 后按空格（或全局快捷键）浏览分屏与多窗口场景 |
@@ -296,6 +298,8 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Quick Preview | Press `⌃Space` on a supported file or clipboard item; `⌃⌘F` toggles fullscreen, `⌘K` opens More (`⌘S` save copy, `⌘O` open, `⇧⌘C` copy all text) |
 | Search Windows | Press `⌃⇧W` or type `sw` then Space; `⇧←` / `⇧→` move across displays |
 | Search Contacts | Type `contact` then Space and grant access when prompted. Search by name, nickname, organization, Pinyin, phone number, or email. Press `Return` to open the contact or `⌘K` to choose a number or address to copy, email, message, call, or FaceTime. |
+| Create Contact | Type `newcontact` or press `⌘N` in Search Contacts. Enter at least a first name, last name, nickname, or company, then press `⌘Return` to save to macOS Contacts. |
+| Manage Contacts | Type `contacts` to open Settings → Contacts. Check permissions, enable or disable the feature, and customize keywords and shortcuts for all three commands. |
 | Search App Menus | Type `menu` then Space to browse commands grouped by menu path |
 | Snippets | `sn` then Space to search, `snc` to create, `snm` to manage; in the list `⌘N` create, `⌘E` edit, `⌘↵` save, `⌘K` more actions, `⌘P` filter by tag |
 | Window Management | Type `wm` then Space (or use its global shortcut) for tiling and Window Rooms |

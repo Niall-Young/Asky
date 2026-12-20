@@ -267,7 +267,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
              "clipboardHotKeyLabel", "agentHotKeyCode", "agentHotKeyModifiers", "agentHotKeyLabel", "revealInFinderHotKey",
              "copyPathHotKey", "localShortcuts", "menuSearchHotKey"]
         case .commands:
-            ["aliases", "pluginHotKeys", "pluginsEnabled", "pluginsHotKey", "applicationHotKeys", "hiddenApplicationPaths", "hiddenShortcutNames", "commandKeywords", "searchCommandHotKeys",
+            ["aliases", "contactsEnabled", "pluginHotKeys", "pluginsEnabled", "pluginsHotKey", "applicationHotKeys", "hiddenApplicationPaths", "hiddenShortcutNames", "commandKeywords", "searchCommandHotKeys",
              "disabledBuiltInCommands", "disabledSearchCommands", "screenColorFormat", "colorPickerEnabled", "browserSearchEnabled",
              "systemActionsEnabled", "disabledSystemActions", "systemActionAliases", "systemActionsHotKey", "systemActionHotKeys",
              "systemActionConfirmationOverrides", "systemActionVolumeStep", "systemActionExcludedApps", "systemActionEjectScope", "systemActionsNowPlayingEnabled",
@@ -304,6 +304,7 @@ struct AskyConfigurationBackup: Codable, Equatable, Sendable {
     // In older exports the window and action flags were dormant plugin-era preferences.
     var includesBuiltInSwitches: Bool? = true
     var includesSearchFeatureSwitches: Bool? = true
+    var includesContactsFeatureSwitch: Bool? = true
     var includesPluginFeatureSwitch: Bool? = true
     // Version 1 is the original complete backup. Older builds must reject partial files.
     var sections: Set<BackupSection>?
@@ -337,6 +338,7 @@ struct AskyConfigurationBackup: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         includesSearchFeatureSwitches = try c.decodeIfPresent(Bool.self, forKey: .includesSearchFeatureSwitches)
         includesBuiltInSwitches = try c.decodeIfPresent(Bool.self, forKey: .includesBuiltInSwitches)
+        includesContactsFeatureSwitch = try c.decodeIfPresent(Bool.self, forKey: .includesContactsFeatureSwitch)
         includesPluginFeatureSwitch = try c.decodeIfPresent(Bool.self, forKey: .includesPluginFeatureSwitch)
         schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
         if schemaVersion == 2 {
@@ -533,6 +535,7 @@ enum ConfigurationBackupCodec {
                 .subtracting(["pluginHotKeys", "pluginsHotKey"])
             if backup.includesSearchFeatureSwitches != true { requiredPrefs.subtract(["colorPickerEnabled", "browserSearchEnabled"]) }
             if backup.includesBuiltInSwitches != true { requiredPrefs.remove("snippetsEnabled") }
+            if backup.includesContactsFeatureSwitch != true { requiredPrefs.remove("contactsEnabled") }
             if backup.includesPluginFeatureSwitch != true { requiredPrefs.remove("pluginsEnabled") }
             for key in sections.settingsKeys.intersection(requiredSettings) where settings[key] == nil || settings[key] is NSNull {
                 throw ConfigurationBackupError.missingRequiredField("appSettings." + key)
@@ -1204,6 +1207,9 @@ enum ConfigurationBackupService {
             targetPreferences.snippetsEnabled = currentPreferences.snippetsEnabled
             targetPreferences.windowManagementEnabled = currentPreferences.windowManagementEnabled
             targetPreferences.systemActionsEnabled = currentPreferences.systemActionsEnabled
+        }
+        if backup.includesContactsFeatureSwitch != true {
+            targetPreferences.contactsEnabled = currentPreferences.contactsEnabled
         }
         if backup.includesPluginFeatureSwitch != true {
             targetPreferences.pluginsEnabled = currentPreferences.pluginsEnabled

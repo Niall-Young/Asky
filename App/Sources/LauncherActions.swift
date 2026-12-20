@@ -211,6 +211,7 @@ struct LauncherAction {
         case tileWindow(WindowTilingCommandID), moveWindowDisplay(Int), minimizeWindow, hideWindowApplication, quitWindowApplication, closeWindow
         case continueCalculation, deleteCalculation, deleteColor
         case editCommand(String), disableCommand(String)
+        case createContact, openAddressBook
         case snippet(SnippetOperation)
         case pluginUI(UUID, Int)
         case createQuicklink, pluginItem(String, create: Bool)

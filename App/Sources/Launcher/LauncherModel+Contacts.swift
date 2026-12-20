@@ -1,7 +1,27 @@
 import Adapters
+import AppKit
+import Carbon.HIToolbox
 import Contracts
-import Foundation
 import ToolService
+
+enum ContactsCommand: String, CaseIterable {
+    case search = "contacts"
+    case create = "contacts-create"
+    case manage = "contacts-manage"
+
+    var entry: (String, String, String) {
+        switch self {
+        case .search: (rawValue, "搜索联系人", "contact")
+        case .create: (rawValue, "新建联系人", "newcontact")
+        case .manage: (rawValue, "管理联系人", "contacts")
+        }
+    }
+
+    @MainActor static func openAddressBook() -> Bool {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.AddressBook") else { return false }
+        return NSWorkspace.shared.open(url)
+    }
+}
 
 struct ContactsLauncherDomain: LauncherDomainHandler {
     static let permissionKind = "contacts-permission"
@@ -85,6 +105,33 @@ struct ContactsLauncherDomain: LauncherDomainHandler {
 }
 
 extension LauncherModel {
+    static let createContactShortcut = LauncherActionShortcut(code: UInt32(kVK_ANSI_N), modifiers: UInt32(cmdKey), label: "⌘ N")
+
+    var createContactAction: LauncherAction? {
+        guard filter == .contacts || selectedActionResult?.source == .contact,
+              app.isSearchCommandEnabled(ContactsCommand.create.rawValue) else { return nil }
+        return LauncherAction(title: ContactsCommand.create.entry.1, icon: "add-circle-dash",
+                              actionIcon: .command(.contactsCreate), shortcut: Self.createContactShortcut.label,
+                              kind: .createContact, table: .localizable)
+    }
+
+    func createContact(direct: Bool) {
+        guard activeForm == nil, app.isSearchCommandEnabled(ContactsCommand.create.rawValue) else { return }
+        closeActionsMenu()
+        activeForm = .contact(ContactForm(direct: direct))
+    }
+
+    func manageContacts() {
+        guard app.isSearchCommandEnabled(ContactsCommand.manage.rawValue) else { return }
+        onHide()
+        app.openSettings(.tab(.contacts))
+    }
+
+    var requestingContactsAccess: Bool {
+        if case .contact(let form) = activeForm, form.isSaving { return true }
+        return contactsPermissionTask != nil
+    }
+
     func cancelContactsPermission() {
         contactsPermissionTask?.cancel()
         contactsPermissionTask = nil

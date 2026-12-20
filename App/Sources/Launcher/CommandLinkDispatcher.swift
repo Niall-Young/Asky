@@ -207,6 +207,15 @@ struct CommandLinkDispatcher {
 
     private func resolveBuiltIn(_ id: String, text: String) -> Command? {
         switch id {
+        case "contacts-create":
+            guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
+            return Command(L10n.text(ContactsCommand.create.entry.1)) {
+                launcher.showCommand(query: "")
+                model.createContact(direct: true)
+            }
+        case "contacts-manage":
+            guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
+            return Command(L10n.text(ContactsCommand.manage.entry.1)) { model.manageContacts() }
         case "snippet-create":
             guard app.isSearchCommandEnabled(id) else { return nil }
             return Command(L10n.text(SnippetCommand.create.entry.1)) {

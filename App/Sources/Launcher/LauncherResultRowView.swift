@@ -415,6 +415,9 @@ struct ResultRow: View {
         if result.target.kind == "window-command" {
             return L10n.text("窗口分屏", table: .launcher, comment: "Result type")
         }
+        if result.target.kind == "search-command", ContactsCommand(rawValue: result.target.identifier) != nil {
+            return L10n.text("联系人", table: .launcher)
+        }
         if result.target.kind == "snippet" ||
             (result.target.kind == "search-command" && SnippetCommand(rawValue: result.target.identifier) != nil) {
             return L10n.text("文本片段", table: .launcher, comment: "Result type")

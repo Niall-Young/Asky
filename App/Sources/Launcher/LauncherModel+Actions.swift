@@ -63,6 +63,10 @@ extension LauncherModel {
                 return false
             }
         }
+        if Self.createContactShortcut.matches(event), let action = createContactAction {
+            if !event.isARepeat { performLauncherAction(action) }
+            return true
+        }
         if let operation = snippetOperations.first(where: { $0.shortcut.matches(event) }),
            selectedActionResult?.target.kind == "snippet" || filter == .snippets {
             if !event.isARepeat { performSnippetOperation(operation) }
@@ -250,12 +254,19 @@ extension LauncherModel {
             table: .launcher
         )
         guard let result = selectedActionResult, result.primaryAction != nil else {
+            if let createContactAction { return [createContactAction] }
             if hasScope, !isAIScope, currentAICapabilityTag(includingSelection: false) != nil {
                 return [scopedAskAction]
             }
             return []
         }
         var actions = secondaryActions(for: result)
+        if let createContactAction { actions.append(createContactAction) }
+        if result.target.kind == "search-command", result.target.identifier == ContactsCommand.manage.rawValue {
+            actions.insert(LauncherAction(title: "打开「通讯录」", icon: "arrow.up.right",
+                                          actionIcon: .application(bundleID: "com.apple.AddressBook"),
+                                          shortcut: nil, kind: .openAddressBook, table: .localizable), at: 0)
+        }
         if Self.isQuicklinkKind(result.target.kind) || builtInCommandIDs[result.id] == "quickLinks" {
             actions.append(createQuicklinkAction(primary: false))
         }
@@ -408,6 +419,13 @@ extension LauncherModel {
             }
         }
         switch action.kind {
+        case .createContact:
+            guard createContactAction != nil else { return }
+            createContact(direct: false)
+        case .openAddressBook:
+            guard app.isSearchCommandEnabled(ContactsCommand.manage.rawValue) else { return }
+            if ContactsCommand.openAddressBook() { onHide() }
+            else { showToast(L10n.text("无法打开「通讯录」"), kind: .error) }
         case .createQuicklink:
             activeForm = .quicklink(QuicklinkForm(direct: false))
         case .pluginItem(let id, let create):

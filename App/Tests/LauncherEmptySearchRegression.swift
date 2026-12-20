@@ -80,6 +80,14 @@ private enum LauncherEmptySearchRegression {
         }
         try require(PanelCommand.launcherCommands.filter { $0.id == "contacts" } == [.contacts])
         try require(PanelCommand.contacts.filter == .contacts && app.commandKeyword("contacts") == "contact")
+        for query in ["newcontact", "新建联系人", "添加联系人", "创建联系人", "Create Contact", "New Contact", "Add Contact"] {
+            model.query = query
+            try require(model.results.contains { $0.target.identifier == "contacts-create" })
+        }
+        for query in ["contacts", "管理联系人", "联系人设置", "Manage Contacts"] {
+            model.query = query
+            try require(model.results.contains { $0.target.identifier == "contacts-manage" })
+        }
         for query in ["contact", "contacts", "联系人", "通讯录"] {
             model.query = query
             try require(model.results.contains { $0.target.kind == "search-command" && $0.target.identifier == "contacts" })
@@ -97,7 +105,7 @@ private enum LauncherEmptySearchRegression {
         model.query = "contact "
         try require(model.filter == .contacts && !model.usesSplitResultLayout)
         try require(model.results.map(\.target.kind) == [ContactsLauncherDomain.permissionKind])
-        try require(model.primaryLauncherAction?.title == "前往系统权限" && model.secondaryActions.isEmpty)
+        try require(model.primaryLauncherAction?.title == "前往系统权限" && model.secondaryActions.first?.actionIcon == .command(.contactsCreate))
         permission = .notDetermined
         model.update()
         model.inputText = "Alex"
@@ -139,10 +147,27 @@ private enum LauncherEmptySearchRegression {
         try require(model.filteredSecondaryActions.count == 4)
         model.closeActionsMenu()
         let actions = model.secondaryActions
-        try require(actions.count == 16)
+        try require(actions.count == 17)
         for action in actions {
             let icon = LauncherActionsMenu.icon(for: action)
             switch action.kind {
+            case .createContact:
+                try require(action.actionIcon == .command(.contactsCreate) && action.shortcut == "⌘ N")
+                model.performLauncherAction(action)
+                guard case .contact(let form) = model.activeForm else { throw CocoaError(.coderInvalidValue) }
+                try require(!form.direct)
+                try await Task.sleep(for: .milliseconds(170))
+                view.layoutSubtreeIfNeeded()
+                guard let editor = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                view.cacheDisplay(in: view.bounds, to: editor)
+                try editor.representation(using: .png, properties: [:])?.write(
+                    to: URL(filePath: "build/contact-form-\(appearance.rawValue).png"))
+                try require(!panel.isVisible && !NSApp.isActive)
+                model.closeForm()
+                try require(model.filter == .contacts)
+                continue
             case .result(.copy(let value)):
                 try require(icon == .glyph("copy") && action.localizedTitle.contains(value))
             case .result(.openURL(let url)):
@@ -153,9 +178,11 @@ private enum LauncherEmptySearchRegression {
                 try require(false)
             }
             model.performLauncherAction(action)
+            if case .result(.copy) = action.kind {
+                try require(model.toast?.message == L10n.text("已复制"))
+            }
         }
         try require(copied == ["555-0100", "+1 (555) 0123", "one@example.org", "two+tag@example.org"])
-        try require(model.toast?.message == L10n.text("已复制"))
         try require(opened.count == 13 && Set(opened).count == opened.count)
         try require(opened.contains { $0.absoluteString == "sms:two+tag@example.org" })
         model.setFilter(.all, query: "Alex")
@@ -172,6 +199,18 @@ private enum LauncherEmptySearchRegression {
         empty.contactsPermission = { .authorized }
         empty.setFilter(.contacts, query: "")
         try require(empty.emptySearchTitle == L10n.text("暂无联系人", table: .launcher))
+        try require(empty.secondaryActions.first?.actionIcon == .command(.contactsCreate))
+        app.preferences.contactsEnabled = false
+        defer { app.preferences.contactsEnabled = true }
+        model.setFilter(.all, query: "Alex")
+        try await settle()
+        try require(!model.results.contains { $0.source == .contact })
+        for keyword in ["contact", "newcontact", "contacts"] {
+            model.query = keyword
+            try require(!model.results.contains { ContactsCommand(rawValue: $0.target.identifier) != nil && $0.target.kind == "search-command" })
+        }
+        model.setFilter(.contacts, query: "")
+        try require(model.filter == .all && requests == 2)
     }
 
     static func check(_ appearance: NSAppearance.Name) async throws {

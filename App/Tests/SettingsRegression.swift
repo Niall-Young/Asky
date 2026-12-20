@@ -2209,7 +2209,7 @@ enum SettingsRegression {
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         for scheme in [ColorScheme.light, .dark] {
             for width in [SettingsMetrics.detailMinimumWidth, SettingsMetrics.windowInitialSize.width - SettingsMetrics.sidebarWidth] {
-                let size = NSSize(width: width, height: 280)
+                let size = NSSize(width: width, height: 420)
                 let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                                       backing: .buffered, defer: false)
                 window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
@@ -2234,8 +2234,8 @@ enum SettingsRegression {
                 let views = descendants(host)
                 let fields = views.compactMap { $0 as? NSTextField }.filter(\.isEditable)
                 let recorders = views.compactMap { $0 as? HotKeyRecorderField }
-                precondition(Set(fields.map(\.stringValue)) == ["app", "file", "ql", "sc"])
-                precondition(recorders.count == 4 && recorders.allSatisfy { $0.bounds.height == SettingsMetrics.controlHeight })
+                precondition(Set(fields.map(\.stringValue)) == ["app", "file", "ql", "sc", "contact", "newcontact", "contacts"])
+                precondition(recorders.count == PanelCommand.searches.count && recorders.allSatisfy { $0.bounds.height == SettingsMetrics.controlHeight })
                 precondition(recorders.contains { $0.label == "⌃⇧ F" && (64...72).contains($0.bounds.width) })
                 let frames = recorders.map { $0.convert($0.bounds, to: host) }.sorted { $0.midY < $1.midY }
                 for (first, second) in zip(frames, frames.dropFirst()) {
@@ -2440,6 +2440,7 @@ enum SettingsRegression {
             (.commands, ["prev", "next", "link", "ai", "menu"]),
             (.colorPicker, ["co", "coh"]), (.chrome, ["bm", "st"]),
             (.builtIn, KeywordCommand.builtIn.map(\.keyword)), (.snippets, ["sn", "snc", "snm"]),
+            (.contacts, ["contact", "newcontact", "contacts"]),
             (.calculator, ["math", "unit", "fx", "calc"]),
             (.shortcuts, ["sw", "cb", "newchat", "menu", "math", "unit", "fx", "calc", "co", "coh", "bm", "st"]
                 + ([PanelCommand.systemSettings] + PanelCommand.featurePanels).map { app.commandKeyword($0.id) })
@@ -2499,6 +2500,10 @@ enum SettingsRegression {
                     let matches = fields.filter { $0.stringValue == keyword }
                     precondition(matches.count == 1, "Expected one \(keyword) field on \(name)")
                     let rect = matches[0].convert(matches[0].bounds, to: host)
+                    if tab == .contacts, let font = matches[0].font {
+                        let textWidth = (keyword as NSString).size(withAttributes: [.font: font]).width
+                        precondition(rect.width >= textWidth, "Clipped Contacts keyword: \(keyword)")
+                    }
                     func aligned(_ view: NSView) -> Bool {
                         abs(view.convert(view.bounds, to: host).midY - rect.midY) <= 1
                     }
@@ -4039,6 +4044,33 @@ enum SettingsRegression {
 
         // 2. Router deep links & legacy compatibility
         let router = model.settingsRouter
+        precondition(SettingsSidebarGroup.features.tabs.contains(.contacts))
+        precondition(AskyURLSettingsTab(urlSegment: "contacts") == .contacts)
+        precondition(SettingsPageCommands.allTabs.contains(.contacts))
+        model.settingsTab = "contacts"
+        precondition(router.selectedTab == .contacts && router.activeLegacyTabID == "contacts")
+        precondition(SettingsSearchIndex.search("contacts", app: model).contains { $0.destination == .tab(.contacts) })
+        let contactPanels = PanelCommand.contactsCommands
+        precondition(contactPanels.map(\.id) == ContactsCommand.allCases.map(\.rawValue))
+        precondition(model.preferences.contactsEnabled)
+        let shortcut = LauncherActionShortcut(code: 8, modifiers: 256, label: "⌘ C")
+        let originalKeys = model.preferences.searchCommandHotKeys
+        for panel in contactPanels {
+            precondition(PanelCommand.launcherCommands.filter { $0.id == panel.id } == [panel])
+            precondition(panel.isAvailable(in: model) && !model.isStandaloneSearchCommand(panel.id))
+            precondition(SettingsSearchIndex.search(panel.id, app: model).contains {
+                $0.destination == .tab(.contacts, highlightID: "command-" + panel.id)
+            })
+            panel.writeHotKey(shortcut, into: &model.preferences)
+        }
+        model.preferences.contactsEnabled = false
+        for panel in contactPanels {
+            precondition(!panel.isAvailable(in: model))
+            precondition(panel.hotKey(in: model.shortcutCoordinator.activePreferences) == nil)
+            precondition(panel.hotKey(in: model.preferences) == shortcut)
+        }
+        model.preferences.searchCommandHotKeys = originalKeys
+        model.preferences.contactsEnabled = true
         model.settingsTab = "windows"
         precondition(router.selectedTab == .windows && router.extensionPath.isEmpty)
         model.settingsTab = "mcp"
@@ -4287,6 +4319,10 @@ enum SettingsRegression {
         }
         let snapshots = CommandLine.arguments.contains("--snapshots")
         for appearance in ["light", "dark"] {
+            // Unmount the previous extension before a theme change can report its search geometry again.
+            router.selectTab(.general)
+            content.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
             model.preferences.appearance = appearance
             for size in [SettingsWindow.initialSize, SettingsWindow.minimumSize] {
                 window.setContentSize(size)

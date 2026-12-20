@@ -93,7 +93,7 @@ enum LauncherFilter: String, CaseIterable, Identifiable {
         ("colorHistory", "搜索取色历史", "coh"),
         ("calculatorHistory", "计算与换算历史", "calc"),
         ("files", "搜索文件", "file"),
-        ("contacts", "搜索联系人", "contact"),
+        ContactsCommand.search.entry,
         ("applications", "搜索应用", "app"),
         ("quickLinks", "搜索指令", "ql"),
         ("shortcuts", "搜索快捷指令", "sc")

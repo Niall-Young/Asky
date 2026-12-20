@@ -221,6 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 activeWindowRoomRestoreTask?.cancel()
                 activeWindowRoomRestoreTask = nil
             }
+            if !model.preferences.contactsEnabled, case .contact = launcherModel.activeForm { launcherModel.closeForm() }
             if !model.preferences.snippetsEnabled, launcherModel.snippetForm != nil { launcherModel.snippetForm = nil }
             if !model.preferences.systemActionsEnabled {
                 launcherModel.systemActionProbeTask?.cancel()
@@ -230,6 +231,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 launcherModel.systemActionStates = [:]
             }
             if (launcherModel.filter == .colorHistory && !model.preferences.colorPickerEnabled)
+                || (launcherModel.filter == .contacts && !model.preferences.contactsEnabled)
                 || (launcherModel.filter == .snippets && !model.preferences.snippetsEnabled)
                 || (launcherModel.filter == .windowManagement && !model.preferences.windowManagementEnabled)
                 || (launcherModel.filter == .systemActions && !model.preferences.systemActionsEnabled)
@@ -247,6 +249,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         model.onOpenLauncherForm = { [weak self] form in
             guard let self, self.launcherModel.activeForm == nil, !self.launcherModel.isConfirmingPluginCommand else { return }
+            if case .contact = form, !self.model.preferences.contactsEnabled { return }
             if case .snippet = form, !self.model.preferences.snippetsEnabled { return }
             self.launcherModel.closeActionsMenu()
             self.launcherModel.activeForm = form
@@ -564,6 +567,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             launcher.showCommand(query: "")
             if item.supportsQuery { launcherModel.enterQuicklink(item, text: "") }
             else { launcherModel.openQuicklink(item, query: "") }
+        case .contactsCreate:
+            launcher.showCommand(query: "")
+            launcherModel.createContact(direct: true)
+        case .contactsManage:
+            launcherModel.manageContacts()
         case .snippetCreate:
             let target = launcher.isVisible ? launcherModel.snippetPasteTarget : ClipboardPasteTarget.capture()
             launcherModel.editSnippet(nil, text: target.selectedText(), direct: true)
@@ -883,6 +891,7 @@ private extension AskyURLSettingsTab {
         case .systemSettings: .systemSettings
         case .quicklinks: .quicklinks
         case .shortcutAliases: .shortcutAliases
+        case .contacts: .contacts
         case .snippets: .snippets
         case .windows: .windows
         case .calculator: .calculator

@@ -86,6 +86,9 @@ final class LauncherModel {
     var requestContactsPermission: @MainActor () async -> PermissionState = {
         (try? await SystemPermissions.request(.contacts)) ?? SystemPermissions.contactsState
     }
+    var saveContact: @Sendable (ContactsBridge, ContactsBridge.NewContact) async throws -> Void = { bridge, input in
+        _ = try await Task.detached(priority: .userInitiated) { try bridge.createContact(input) }.value
+    }
     var contactsPermissionTask: Task<Void, Never>?
     var menuSnapshot: ApplicationMenuSnapshot?
     var menuSnapshotTask: Task<Void, Never>?
@@ -523,7 +526,7 @@ final class LauncherModel {
         })
         configuredShowFilesInRootSearch = app.preferences.showFilesInRootSearch
         var providers: [any SearchProvider] = [apps, shortcuts]
-        if filter.includes(.contact) {
+        if filter.includes(.contact), app.preferences.contactsEnabled {
             providers.append(ContactsSearchProvider(contacts: app.native.contacts, category: filter == .contacts))
         }
         if filter == .files || configuredShowFilesInRootSearch {
@@ -808,6 +811,10 @@ final class LauncherModel {
         if let scope = pluginScope { updatePluginScope(scope); return }
         if let folder = folderScope { searchFolder(folder); return }
         if filter != .contacts, contactsPermissionTask != nil { cancelContactsPermission() }
+        if filter == .contacts, !app.isSearchCommandEnabled(ContactsCommand.search.rawValue) {
+            setFilter(.all, query: "")
+            return
+        }
         if filter == .contacts, !prepareContactsSearch() { return }
         if filter == .windows { searchWindows(); return }
         if filter == .menuItems { searchMenuItems(); return }
