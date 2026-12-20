@@ -53,6 +53,7 @@ enum MingCute {
         "note.text": "MingCute-notebook",
         "folder": "MingCute-folder",
         "folder.open": "MingCute-folder_open",
+        "folder.search": "MingCute-custom-folder-search",
         "copy": "MingCute-copy_2",
         "paste": "MingCute-paste",
         "package": "MingCute-package_2",
