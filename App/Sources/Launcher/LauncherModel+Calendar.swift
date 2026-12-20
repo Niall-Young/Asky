@@ -23,7 +23,7 @@ enum CalendarCommand: String, CaseIterable {
              "rili", "richeng", "jinriricheng", "chakanricheng"]
         case .create:
             ["新建日程", "创建日程", "新建日历日程", "new event", "create event", "add event",
-             "calendar create", "schedule event", "xinjianricheng", "chuangjianricheng"]
+             "events", "calendar create", "schedule event", "xinjianricheng", "chuangjianricheng"]
         case .search:
             ["搜索日程", "查找日程", "搜索日历", "search events", "find event", "calendar search",
              "sousuoricheng", "chazhaoricheng"]
@@ -31,9 +31,7 @@ enum CalendarCommand: String, CaseIterable {
     }
 
     func matchesAlias(_ query: String) -> Bool {
-        guard query.count >= 2 else { return false }
-        let term = query.lowercased().replacingOccurrences(of: " ", with: "")
-        return !term.isEmpty && aliases.contains { $0.replacingOccurrences(of: " ", with: "").hasPrefix(term) }
+        BuiltInCommandMatcher.matches(query: query, in: aliases)
     }
 }
 

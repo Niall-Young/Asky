@@ -7,6 +7,54 @@ import Router
 import Search
 import ToolService
 
+enum BuiltInCommandMatcher {
+    static func matches(query: String, in aliases: [String], minASCIILength: Int = 3) -> Bool {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 2 else { return false }
+        let lower = trimmed.lowercased()
+        let isASCII = trimmed.allSatisfy(\.isASCII)
+        let queryWords = splitWords(lower)
+        let queryCompact = compactASCII(lower)
+
+        return aliases.contains { alias in
+            if alias.caseInsensitiveCompare(trimmed) == .orderedSame { return true }
+            if !isASCII {
+                return alias.localizedStandardContains(trimmed)
+            }
+            guard queryCompact.count >= minASCIILength else { return false }
+            let aliasLower = alias.lowercased()
+            if aliasLower.hasPrefix(lower) { return true }
+            guard let first = lower.first, first.isLetter || first.isNumber else { return false }
+            let aliasWords = splitWords(aliasLower)
+            if queryWords.count > 1 {
+                return queryWords.allSatisfy { qWord in
+                    aliasWords.contains { $0.hasPrefix(qWord) }
+                }
+            }
+            if let qWord = queryWords.first, aliasWords.contains(where: { $0.hasPrefix(qWord) }) {
+                return true
+            }
+            return compactASCII(aliasLower).hasPrefix(queryCompact)
+        }
+    }
+
+    static func matchesKeywordPrefix(_ keyword: String, query: String, minASCIILength: Int = 3) -> Bool {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty, trimmed.allSatisfy(\.isASCII), trimmed.count >= minASCIILength else {
+            return false
+        }
+        return keyword.lowercased().hasPrefix(trimmed.lowercased())
+    }
+
+    private static func splitWords(_ text: String) -> [Substring] {
+        text.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
+    }
+
+    private static func compactASCII(_ text: String) -> String {
+        String(text.filter { $0.isLetter || $0.isNumber })
+    }
+}
+
 extension LauncherModel {
     static let preparedSearchCommands: [(id: String, rawTitle: String, localizedTitle: String, rawPinyin: PinyinCandidate?, localizedPinyin: PinyinCandidate?)] = AppModel.searchCommands.map { command in
         let localized = L10n.text(command.1)
@@ -307,7 +355,8 @@ extension LauncherModel {
         var exactTitleMatches: [SearchResult] = []
         var nameMatches: [SearchResult] = []
         for command in Self.preparedSearchCommands where app.isSearchCommandEnabled(command.id) {
-            let exact = !trimmed.isEmpty && app.commandKeyword(command.id).caseInsensitiveCompare(trimmed) == .orderedSame
+            let keyword = app.commandKeyword(command.id)
+            let exact = !trimmed.isEmpty && keyword.caseInsensitiveCompare(trimmed) == .orderedSame
             // Keep explicit display keywords usable when window management also lists display actions.
             if windowMgmtInLauncher, !exact,
                (command.id == "windowPreviousDisplay" && app.preferences.isWindowCommandVisibleInLauncher(.previousDisplay))
@@ -330,6 +379,7 @@ extension LauncherModel {
                     categoryName = true
                 } else if command.rawTitle.localizedStandardContains(trimmed)
                     || command.localizedTitle.localizedStandardContains(trimmed)
+                    || BuiltInCommandMatcher.matchesKeywordPrefix(keyword, query: trimmed)
                     || snippetCommand?.matchesAlias(trimmed) == true
                     || notepadCommand?.matchesAlias(trimmed) == true
                     || calendarCommand?.matchesAlias(trimmed) == true
@@ -363,11 +413,9 @@ extension LauncherModel {
     }
 
     func matchesBuiltInCommandAlias(id: String, query: String) -> Bool {
-        guard query.count >= 2 else { return false }
-        let lower = query.lowercased()
-        let isASCII = query.allSatisfy(\.isASCII)
-        if isASCII && lower.count < 3 { return false }
         let aliases: [String] = switch id {
+        case "newChat":
+            ["new chat", "ai chat", "ask ai"]
         case "browserHistory":
             ["history", "browser history", "browsing history", "浏览历史", "历史记录"]
         case "bookmark":
@@ -392,6 +440,8 @@ extension LauncherModel {
             ["system", "system action", "system actions"]
         case "systemSettings":
             ["system settings", "system preferences", "macos settings", "系统设置", "系统偏好设置"]
+        case "plugins":
+            ["plugin", "plugins", "search plugins"]
         case "calculator":
             ["calculator", "calculation"]
         case "conversion":
@@ -405,7 +455,7 @@ extension LauncherModel {
         case "applications":
             ["applications", "apps", "search apps"]
         case "contacts-create":
-            ["新建联系人", "添加联系人", "创建联系人", "create contact", "new contact", "add contact"]
+            ["新建联系人", "添加联系人", "创建联系人", "create contact", "new contact", "add contact", "contacts"]
         case "contacts-manage":
             ["管理联系人", "联系人设置", "manage contacts", "contacts settings"]
         case "contacts":
@@ -415,11 +465,7 @@ extension LauncherModel {
         default:
             []
         }
-        return aliases.contains { alias in
-            alias.caseInsensitiveCompare(query) == .orderedSame
-                || alias.lowercased().hasPrefix(lower)
-                || (!isASCII && alias.localizedStandardContains(query))
-        }
+        return BuiltInCommandMatcher.matches(query: query, in: aliases)
     }
 
     func pickScreenColor(afterHiding: Bool) {

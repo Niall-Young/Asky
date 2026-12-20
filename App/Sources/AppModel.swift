@@ -965,7 +965,7 @@ final class AppModel {
 
     nonisolated static let quicklinkCreate = ("quicklink-create", "创建快速链接", "qlc")
     nonisolated static let quicklinkCommandIDs = ["quickLinks", quicklinkCreate.0]
-    nonisolated static let quicklinkCreateAliases = ["新建快速链接", "Create Quicklink", "New Quicklink"]
+    nonisolated static let quicklinkCreateAliases = ["新建快速链接", "Create Quicklink", "New Quicklink", "quicklinks"]
 
     static func commandAliases(for id: String) -> [String] {
         switch id {

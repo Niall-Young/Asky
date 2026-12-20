@@ -169,11 +169,7 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
             } else if (lower.count >= 3 && entry.handle.lowercased().hasPrefix(lower))
                 || entry.askTitle.localizedStandardContains(trimmedQuery)
                 || entry.tagTitle.localizedStandardContains(trimmedQuery)
-                || entry.aliases.contains(where: {
-                    $0.caseInsensitiveCompare(trimmedQuery) == .orderedSame
-                        || (lower.count >= 3 && $0.lowercased().hasPrefix(lower))
-                        || (!trimmedQuery.allSatisfy(\.isASCII) && $0.localizedStandardContains(trimmedQuery))
-                }) {
+                || BuiltInCommandMatcher.matches(query: trimmedQuery, in: entry.aliases) {
                 matched = true
             } else if let pinyinQuery {
                 if let cand = PinyinCandidate(entry.tagTitle),

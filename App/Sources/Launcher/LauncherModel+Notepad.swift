@@ -15,21 +15,14 @@ enum NotepadCommand: String, CaseIterable, Sendable {
     }
 
     func matchesAlias(_ query: String) -> Bool {
-        guard query.count >= 2 else { return false }
-        let lower = query.lowercased()
-        let isASCII = query.allSatisfy(\.isASCII)
         let aliases: [String] = switch self {
         case .open:
             ["note", "notes", "notepad", "记事本", "笔记", "便签"]
         case .create:
-            ["新建笔记", "创建笔记", "new note", "create note"]
+            ["新建笔记", "创建笔记", "new note", "create note", "notes", "notepad"]
         case .search:
-            ["搜索笔记", "查找笔记", "search notes", "find note"]
+            ["搜索笔记", "查找笔记", "search notes", "find note", "notepad"]
         }
-        return aliases.contains { alias in
-            alias.caseInsensitiveCompare(query) == .orderedSame
-                || alias.lowercased().hasPrefix(lower)
-                || (!isASCII && alias.localizedStandardContains(query))
-        }
+        return BuiltInCommandMatcher.matches(query: query, in: aliases)
     }
 }

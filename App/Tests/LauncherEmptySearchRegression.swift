@@ -94,15 +94,42 @@ private enum LauncherEmptySearchRegression {
         }
         try require(PanelCommand.launcherCommands.filter { $0.id == "contacts" } == [.contacts])
         try require(PanelCommand.contacts.filter == .contacts && app.commandKeyword("contacts") == "contact")
-        for query in ["newcontact", "新建联系人", "添加联系人", "创建联系人", "Create Contact", "New Contact", "Add Contact"] {
+        for query in ["con", "contact", "contacts", "newcon", "newcontact", "cre con", "con cre", "con new",
+                      "新建联系人", "添加联系人", "创建联系人", "Create Contact", "New Contact", "Add Contact"] {
             model.query = query
             try require(model.results.contains { $0.target.identifier == "contacts-create" })
         }
-        for query in ["contacts", "管理联系人", "联系人设置", "Manage Contacts"] {
+        model.query = "con"
+        try require(model.results.contains { $0.target.kind == "search-command" && $0.target.identifier == "contacts" })
+        try require(model.results.contains { $0.target.identifier == "contacts-create" })
+        try require(model.results.contains { $0.target.identifier == "contacts-manage" })
+        try require(model.results.contains { $0.target.identifier == "source:contacts" })
+        model.query = "co"
+        try require(!model.results.contains { $0.target.identifier == "contacts-create" })
+        for query in ["quicklink", "quicklinks"] {
+            model.query = query
+            try require(model.results.contains { $0.target.identifier == "quickLinks" })
+            try require(model.results.contains { $0.target.identifier == "quicklink-create" })
+        }
+        for query in ["note", "notes"] {
+            model.query = query
+            try require(model.results.contains { $0.target.identifier == "notepad" })
+            try require(model.results.contains { $0.target.identifier == "notepad-create" })
+            try require(model.results.contains { $0.target.identifier == "notepad-search" })
+        }
+        for query in ["event", "events"] {
+            model.query = query
+            try require(model.results.contains { $0.target.identifier == "calendar" })
+            try require(model.results.contains { $0.target.identifier == "calendar-create" })
+            try require(model.results.contains { $0.target.identifier == "calendar-search" })
+        }
+        try require(!BuiltInCommandMatcher.matches(query: "con", in: ["icon", "second"]))
+        try require(!BuiltInCommandMatcher.matches(query: "@contacts", in: ["contacts", "create contact"]))
+        for query in ["con", "contact", "contacts", "管理联系人", "联系人设置", "Manage Contacts"] {
             model.query = query
             try require(model.results.contains { $0.target.identifier == "contacts-manage" })
         }
-        for query in ["contact", "contacts", "联系人", "通讯录"] {
+        for query in ["con", "contact", "contacts", "联系人", "通讯录"] {
             model.query = query
             try require(model.results.contains { $0.target.kind == "search-command" && $0.target.identifier == "contacts" })
         }

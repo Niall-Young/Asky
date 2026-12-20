@@ -21,15 +21,12 @@ enum SnippetCommand: String, CaseIterable {
     }
 
     func matchesAlias(_ query: String) -> Bool {
-        guard query.count >= 2 else { return false }
-        let lowercased = query.lowercased()
-        if lowercased.count >= 3 && "snippets".hasPrefix(lowercased) { return true }
         let aliases: [String] = switch self {
         case .search: ["搜索片段", "Search Snippets"]
-        case .create: ["新建片段", "创建片段", "创建文本片段", "Create Snippet", "New Snippet", L10n.text("新建片段", table: .snippets)]
+        case .create: ["新建片段", "创建片段", "创建文本片段", "Create Snippet", "New Snippet", "snippets", L10n.text("新建片段", table: .snippets)]
         case .manage: ["管理片段", "Manage Snippets"]
         }
-        return aliases.contains { $0.lowercased().hasPrefix(lowercased) }
+        return BuiltInCommandMatcher.matches(query: query, in: aliases)
     }
 }
 
