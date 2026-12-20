@@ -56,7 +56,7 @@ public enum ChromiumFaviconService {
     """
 
     /// Icons for `urls`, keyed by the exact URL strings that were requested.
-    public static func icons(for urls: [URL], browser: SearchBrowser, root: URL, accessBookmark: Data? = nil) -> [String: Data] {
+    public static func icons(for urls: [URL], browser: SearchBrowser, root: URL, accessBookmark: Data? = nil, cacheResults: Bool = true) -> [String: Data] {
         guard browser != .safari else { return [:] }
         let requested = Set(urls.map(\.absoluteString))
         guard !requested.isEmpty, let folder = resolve(root: root, accessBookmark: accessBookmark) else { return [:] }
@@ -86,7 +86,7 @@ public enum ChromiumFaviconService {
             }
         }
         let covered = (reusable?.icons.count ?? 0) + (reusable?.misses.count ?? 0) + icons.count + pending.count
-        if covered <= maxCachedURLs {
+        if cacheResults && covered <= maxCachedURLs {
             let snapshot = CachedRead(stamps: stamps,
                                       icons: (reusable?.icons ?? [:]).merging(icons) { _, fresh in fresh },
                                       misses: (reusable?.misses ?? []).union(pending))
@@ -99,9 +99,9 @@ public enum ChromiumFaviconService {
     }
 
     /// The same lookup off the calling actor: file and SQLite work never runs on the main actor.
-    public static func loadIcons(for urls: [URL], browser: SearchBrowser, root: URL, accessBookmark: Data? = nil) async -> [String: Data] {
+    public static func loadIcons(for urls: [URL], browser: SearchBrowser, root: URL, accessBookmark: Data? = nil, cacheResults: Bool = true) async -> [String: Data] {
         await Task.detached(priority: .userInitiated) {
-            icons(for: urls, browser: browser, root: root, accessBookmark: accessBookmark)
+            icons(for: urls, browser: browser, root: root, accessBookmark: accessBookmark, cacheResults: cacheResults)
         }.value
     }
 

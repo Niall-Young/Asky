@@ -45,17 +45,10 @@ extension LauncherModel {
     }
 }
 
-/// One row in the tag filter: the reset row plus every distinct category.
+/// Multi-select filters keep stable option IDs separate from the displayed labels.
 enum LauncherTagRow: Hashable {
     case all
     case tag(String)
-
-    var title: String {
-        switch self {
-        case .all: L10n.text("全部标签", table: .snippets)
-        case .tag(let tag): tag
-        }
-    }
 
     var tag: String? {
         if case .tag(let tag) = self { return tag }
@@ -68,6 +61,25 @@ enum LauncherTagRow: Hashable {
 final class LauncherTagMenu {
     @ObservationIgnored weak var mainField: NSTextField?
     private var tags: [String] = []
+    private var labels: [String: String] = [:]
+    private(set) var images: [String: NSImage] = [:]
+    let allTitle: String
+    let filterTitle: String
+    let emptyTitle: String
+
+    init(allTitle: String = L10n.text("全部标签", table: .snippets),
+         filterTitle: String = L10n.text("筛选标签", table: .snippets),
+         emptyTitle: String = L10n.text("没有匹配的标签", table: .snippets)) {
+        self.allTitle = allTitle
+        self.filterTitle = filterTitle
+        self.emptyTitle = emptyTitle
+    }
+
+    func title(for row: LauncherTagRow) -> String {
+        guard let tag = row.tag else { return allTitle }
+        return labels[tag] ?? tag
+    }
+
     private var isOpen = false
     var isPresented: Bool { isOpen }
     var hasTags: Bool { !tags.isEmpty }
@@ -86,11 +98,14 @@ final class LauncherTagMenu {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return rows }
         return rows.filter {
-            $0.title.localizedStandardContains(term) || PinyinMatcher.matches(term, in: $0.title)
+            let title = self.title(for: $0)
+            return title.localizedStandardContains(term) || PinyinMatcher.matches(term, in: title)
         }
     }
 
-    func open(_ options: [String]) {
+    func open(_ options: [String], labels: [String: String] = [:], images: [String: NSImage] = [:]) {
+        self.labels = labels
+        self.images = images
         tags = options
         isOpen = true
         query = ""
@@ -102,6 +117,8 @@ final class LauncherTagMenu {
         guard isOpen else { return }
         isOpen = false
         tags = []
+        labels = [:]
+        images = [:]
         query = ""
         highlighted = nil
         if let mainField, let window = mainField.window {
@@ -167,11 +184,12 @@ enum SnippetTagTint {
 /// Colored ring that identifies a tag without repeating its name.
 struct LauncherTagDot: View {
     let tag: String
+    var tint: Color?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Circle()
-            .strokeBorder(SnippetTagTint.color(for: tag, scheme: scheme), lineWidth: 2.5)
+            .strokeBorder(tint ?? SnippetTagTint.color(for: tag, scheme: scheme), lineWidth: 2.5)
             .frame(width: 14, height: 14)
             .accessibilityHidden(true)
     }
@@ -218,13 +236,16 @@ struct LauncherTagButton: View {
     let isPresented: Bool
     let shortcut: String
     let toggle: () -> Void
+    var filterTitle = L10n.text("筛选标签", table: .snippets)
+    var identifier = "launcher-snippet-tag-filter"
+    var symbol = "tag"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: toggle) {
             HStack(spacing: 10) {
                 HStack(spacing: 8) {
-                    Image(mingCute: "tag", size: 16).accessibilityHidden(true)
+                    Image(mingCute: symbol, size: 16).accessibilityHidden(true)
                     Text(title)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -247,9 +268,9 @@ struct LauncherTagButton: View {
         .animation(reduceMotion ? nil : (isPresented ? SettingsChoiceLayout.openAnimation : SettingsChoiceLayout.closeAnimation),
                    value: isPresented)
         .allowsHitTesting(!isPresented)
-        .accessibilityIdentifier("launcher-snippet-tag-filter")
+        .accessibilityIdentifier(identifier)
         .accessibilityLabel(title)
-        .help(L10n.text("筛选标签", table: .snippets) + "  " + shortcut)
+        .help(filterTitle + "  " + shortcut)
     }
 }
 
@@ -259,6 +280,8 @@ struct LauncherTagMenuOverlay: View {
     let selection: Set<String>
     let toggle: (String) -> Void
     let clear: () -> Void
+    var optionIdentifier = "snippet-tag-option"
+    var symbol = "tag"
     @State private var hoverGate = PointerHoverGate()
 
     var body: some View {
@@ -290,14 +313,14 @@ struct LauncherTagMenuOverlay: View {
     private func menuContent(rows: [LauncherTagRow], divided: Bool, listHeight: CGFloat) -> some View {
         VStack(spacing: 0) {
             SettingsChoiceSearchHeader(query: $menu.query, placeholder: L10n.text("搜索…"),
-                                       accessibilityLabel: L10n.text("筛选标签", table: .snippets)) {
+                                       accessibilityLabel: menu.filterTitle) {
                 menu.isPresented
             }
             ScrollViewReader { proxy in
                 SearchResultsScrollView {
                     VStack(spacing: 0) {
                         if rows.isEmpty {
-                            Text(L10n.text("没有匹配的标签", table: .snippets))
+                            Text(menu.emptyTitle)
                                 .foregroundStyle(ThemeColor.kTextSubtle)
                                 .frame(height: 36)
                         }
@@ -330,11 +353,15 @@ struct LauncherTagMenuOverlay: View {
             HStack(spacing: 8) {
                 LauncherTagCheckBox(isOn: isOn)
                 if let tag = row.tag {
-                    LauncherTagDot(tag: tag)
+                    if let image = menu.images[tag] {
+                        Image(nsImage: image).accessibilityHidden(true)
+                    } else {
+                        LauncherTagDot(tag: menu.title(for: row))
+                    }
                 } else {
-                    Image(mingCute: "tag", size: 16).accessibilityHidden(true)
+                    Image(mingCute: symbol, size: 16).accessibilityHidden(true)
                 }
-                Text(row.title)
+                Text(menu.title(for: row))
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -350,6 +377,6 @@ struct LauncherTagMenuOverlay: View {
         .buttonStyle(.pressless)
         .onHover { if $0, hoverGate.allowsHover() { menu.highlighted = row } }
         .accessibilityAddTraits(isOn ? .isSelected : [])
-        .accessibilityIdentifier("snippet-tag-option-\(row.tag ?? "all")")
+        .accessibilityIdentifier("\(optionIdentifier)-\(row.tag ?? "all")")
     }
 }

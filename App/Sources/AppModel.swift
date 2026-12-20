@@ -279,6 +279,9 @@ final class AppModel {
         if Self.quicklinkCommandIDs.contains(id) {
             return .commands(tab: .quicklinks, editCommandID: id)
         }
+        if CalendarCommand(rawValue: id) != nil {
+            return .extensionModule(.calendar, highlightID: "command-\(id)")
+        }
         if let owner = BuiltInSearchFeature.owner(of: id) {
             return .extensionModule(owner.module, highlightID: "command-\(id)")
         }
@@ -573,6 +576,41 @@ final class AppModel {
         }
     }
     private(set) var browserBookmarkStates: [SearchBrowser: ChromeBookmarkService.AccessState] = [:]
+    private(set) var browserHistoryStates: [SearchBrowser: BrowserHistoryService.AccessState] = [:]
+    var hasBrowserHistory: Bool {
+        chromeEnabled && browserSearch.historySources.contains { browserHistoryStates[$0] == .authorized }
+    }
+
+    func refreshBrowserHistoryAccess() async {
+        guard chromeEnabled, !browserSearch.historySources.isEmpty else { return }
+        let revision = chromeRevision
+        let sources = browserSearch
+        let chromeAccess = settings.chromeBookmarkFolderAccess
+        let states = await Task.detached(priority: .userInitiated) {
+            var result: [SearchBrowser: BrowserHistoryService.AccessState] = [:]
+            for browser in sources.historySources {
+                let grant = sources.historyGrant(for: browser, chromeAccess: chromeAccess)
+                result[browser] = browser != .safari && grant == nil ? .denied
+                    : BrowserHistoryService.accessState(root: browser.bookmarkRoot, accessBookmark: grant, browser: browser)
+            }
+            return result
+        }.value
+        guard !Task.isCancelled, revision == chromeRevision, states != browserHistoryStates else { return }
+        BrowserHistoryService.clearCache()
+        browserHistoryStates = states
+        syncHotKeys()
+        onChromeConfigurationChange?()
+    }
+
+    func authorizeBrowserHistoryFolder(_ browser: SearchBrowser) async {
+        guard chromeEnabled, browserSearch.historySources.contains(browser),
+              let grant = await ToolService.chooseChromeBookmarkFolder(browser, forHistory: true),
+              chromeEnabled, browserSearch.historySources.contains(browser) else { return }
+        // A history-only folder grant must not enable bookmark tools.
+        browserSearch.historyFolders[browser] = grant
+        await refreshBrowserHistoryAccess()
+    }
+
     var hasBrowserBookmarks: Bool { browserBookmarkStates.values.contains(.authorized) }
 
     var chromeEnabled: Bool { preferences.browserSearchEnabled && settings.enabledSources.contains(.chrome) }
@@ -582,6 +620,8 @@ final class AppModel {
     private func chromeConfigurationChanged() {
         chromeRevision += 1
         browserBookmarkStates = [:]
+        browserHistoryStates = [:]
+        BrowserHistoryService.clearCache()
         if !chromeEnabled { Task { [tools] in await tools.cancelRequests(for: .chrome) } }
         registerLocalFaviconProvider()
         onChromeConfigurationChange?()
@@ -908,6 +948,7 @@ final class AppModel {
         ("windowNextDisplay", "切换到下一块屏幕", "next"),
         ("tabs", "搜索开启的标签页", "st"),
         ("bookmark", "搜索书签", "bm"),
+        ("browserHistory", "搜索浏览器历史记录", LauncherInputState.browserHistoryKeyword),
         ("link", "打开链接", "link"),
         ("ai", "询问 AI", "ai"),
     ]
@@ -930,6 +971,7 @@ final class AppModel {
         ("clipboard", "剪贴板历史", "cb")
     ] + standaloneCommands
         + LauncherFilter.commands + [quicklinkCreate, SnippetCommand.create.entry, SnippetCommand.manage.entry]
+        + CalendarCommand.allCases.map(\.entry)
 
     func commandKeyword(_ id: String) -> String {
         preferences.commandKeywords[id]
@@ -938,12 +980,22 @@ final class AppModel {
 
     func isSearchCommandEnabled(_ id: String) -> Bool {
         guard !preferences.disabledSearchCommands.contains(id) else { return false }
+        if id == "browserHistory" { return chromeEnabled && !browserSearch.historySources.isEmpty }
         if id == "tabs" { return chromeEnabled && !browserSearch.tabSources.isEmpty }
         if BuiltInSearchFeature.owner(of: id) == .browserSearch { return chromeEnabled && !browserSearch.enabled.isEmpty }
         return isCommandAvailable(id)
     }
 
+    var calendarEnabled: Bool {
+        get { settings.enabledSources.contains(.calendar) }
+        set {
+            if newValue { settings.enabledSources.insert(.calendar) }
+            else { settings.enabledSources.remove(.calendar) }
+        }
+    }
+
     func isCommandAvailable(_ id: String) -> Bool {
+        if CalendarCommand(rawValue: id) != nil { return calendarEnabled }
         if let feature = BuiltInSearchFeature.owner(of: id) { return preferences[keyPath: feature.enabledKey] }
         return switch id {
         case "snippets", "snippet-create", "snippet-manage": preferences.snippetsEnabled
@@ -1106,6 +1158,9 @@ final class AppModel {
     }
 
     func shutdown() async {
+        chromeRevision += 1
+        browserHistoryStates = [:]
+        BrowserHistoryService.clearCache()
         historyCleanupTask?.cancel()
         historyCleanupTask = nil
         memoryMaintenanceTask?.cancel()

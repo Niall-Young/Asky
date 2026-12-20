@@ -1,8 +1,14 @@
 ---
-description: Use when styling Settings headers, rows and inputs, Launcher form layouts and checkboxes, labeled buttons, the chat avatar badge, or the user-selected brand color.
+description: Use when styling date and time pickers, Settings headers, rows and inputs, Launcher search bars, link results, form layouts and checkboxes, labeled buttons, the chat avatar badge, or the user-selected brand color.
 ---
 
+When a Launcher search bar has a back button, keep it as the only leading control. Omit the command icon and its space so search text aligns with result titles.
+
 When a create or edit form exists in the Launcher, open that form from Settings. Keep dialogs in Settings for workflows without a Launcher equivalent.
+
+In side-by-side form rows, center the label on the first line of the control, including its top inset. Keep labels vertically centered beside single-line controls. Apply this through the shared row styles.
+
+Use the AI form's shared calendar and time pickers across the app. Use `FormTemporalInput` for individual fields and ranges, or `FormDateTimeInput` for side-by-side date and time controls bound to one `Date`.
 
 Use medium weight (500) for Settings module titles. Align section headings with the leading edge of row content using the shared row inset.
 
@@ -12,7 +18,9 @@ Use `LauncherSingleColumn` and `LauncherField` for single-column Launcher forms.
 
 Use `SettingsCommandRow` for command and shortcut lists. Keep the icon and title on the left. In Settings › Shortcuts, put row actions after the recorder in place of the enable checkbox. Only this page offers command and shortcut resets or a clear shortcut action. On feature rows with an enable checkbox, keep the checkbox at the end and place other actions before the fields. Clear a shortcut with Delete in its recorder.
 
-Individual text snippets start with the name and preview, with no icon or reserved icon space, and end with an enable checkbox. Custom Quicklinks use a compact single row with the Launcher’s purple gradient tile and white glyph, name, keyword, shortcut recorder and a trailing More menu with Edit, Duplicate, Copy Link, Copy Deep Link (when supported) and Delete. Keep the quick glass morph for this menu. Omit the URL preview and enable checkbox. Use the link glyph when no icon is selected. Use the neutral outlined `SettingsCheckboxStyle` for Settings checkboxes. Configured Providers lists connections by icon and provider name. Keep model selection in the chat composer and Quick Actions.
+In Settings, show the Launcher snippet list glyph without its box beside each snippet's name and preview. Keep the trailing enable checkbox on snippet rows. Custom Quicklinks use a compact single row with the Launcher’s purple gradient tile and white glyph, name, keyword, shortcut recorder and a trailing More menu with Edit, Duplicate, Copy Link, Copy Deep Link (when supported) and Delete. Keep the quick glass morph for this menu. Omit the URL preview and enable checkbox. Use the link glyph when no icon is selected. Use the neutral outlined `SettingsCheckboxStyle` for Settings checkboxes. Configured Providers lists connections by icon and provider name. Keep model selection in the chat composer and Quick Actions.
+
+In Launcher browser results and Quicklink lists, show the title and keep URLs in hover help. Use the host for untitled pages. Keep local file paths visible for Quicklinks.
 
 Keep rounded input borders visible at rest except for inline command keywords and shortcut recorders. Show their background and border only during editing or validation. Align the first bound keycap with the start of the empty recorder prompt.
 

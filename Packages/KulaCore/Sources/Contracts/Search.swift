@@ -1,7 +1,7 @@
 import Foundation
 
 public enum SearchSource: String, Sendable, Codable, CaseIterable {
-    case app, file, link, bookmark, chromeTab, clipboard, keyword, calculator, conversion, currency, timeZone, terminal, shortcut, askAI
+    case app, file, link, bookmark, browserHistory, chromeTab, clipboard, keyword, calculator, conversion, currency, timeZone, terminal, shortcut, askAI
 }
 
 /// Only web URLs may become launcher links; arbitrary schemes are never inferred.
@@ -48,7 +48,8 @@ public enum ResultAction: Sendable, Hashable, Codable {
 
 public struct SearchResult: Sendable, Hashable, Identifiable {
     public var id: String {
-        if source == .bookmark && target.kind.hasPrefix("bookmark.") {
+        if (source == .bookmark && target.kind.hasPrefix("bookmark.")) ||
+            (source == .browserHistory && target.kind.hasPrefix("history.")) {
             return "\(target.kind):\(target.identifier)"
         }
         return "\(source.rawValue):\(target.identifier)"

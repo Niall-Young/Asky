@@ -20,6 +20,7 @@ enum LauncherTokenMenu {
 
 @MainActor
 enum LauncherForm {
+    case calendar(LauncherCalendar)
     case snippet(SnippetForm)
     case quickAction(QuickActionForm)
     case quicklink(QuicklinkForm)
@@ -27,6 +28,9 @@ enum LauncherForm {
     case pluginItem(PluginItemForm)
 
     func handle(_ event: NSEvent, model: LauncherModel) -> Bool {
+        if case .calendar(let calendar) = self, !calendar.isEditor {
+            return calendar.handle(event, model: model)
+        }
         guard event.type == .keyDown, (event.window?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
         if case .snippet(let form) = self, !form.isPrompt, model.canAskAboutSnippets,
@@ -61,6 +65,7 @@ enum LauncherForm {
             guard modifiers == .command || (modifiers.isEmpty && model.snippetForm?.isPrompt == true) else { return false }
             if !event.isARepeat {
                 switch self {
+                case .calendar(let form): form.submit(model)
                 case .snippet(let form): form.submit(model)
                 case .quickAction(let form): form.submit(model)
                 case .quicklink(let form): form.submit(model)
@@ -79,8 +84,18 @@ enum LauncherForm {
 extension LauncherModel {
     func closeForm() {
         guard let activeForm else { return }
+        if case .calendar(let form) = activeForm {
+            guard !form.saving else { return }
+            closeActionsMenu()
+            form.filter.close()
+            if let parent = form.parent {
+                self.activeForm = .calendar(parent)
+                return
+            }
+        }
         self.activeForm = nil
         switch activeForm {
+        case .calendar(let form) where !form.direct: return
         case .snippet(let form) where !form.direct: return
         case .quicklink(let form) where !form.direct: return
         case .capture(let form) where !form.direct: return

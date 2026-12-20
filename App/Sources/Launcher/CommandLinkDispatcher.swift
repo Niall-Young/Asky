@@ -232,8 +232,15 @@ struct CommandLinkDispatcher {
         }
         if let entry = AppModel.searchCommands.first(where: { $0.0 == id }) {
             guard app.isSearchCommandEnabled(id),
+                  id != "browserHistory" || app.hasBrowserHistory,
                   id != "bookmark" || app.hasBrowserBookmarks else { return nil }
             let title = L10n.text(entry.1)
+            if let calendar = CalendarCommand(rawValue: id) {
+                return Command(title) {
+                    launcher.showCommand(query: "")
+                    model.openCalendar(calendar, text: text, direct: true)
+                }
+            }
             if id == "newChat" {
                 guard text.isEmpty else { return nil }
                 return Command(title) { model.onOpenNewChat?() }
@@ -243,7 +250,7 @@ struct CommandLinkDispatcher {
                     launcher.showClipboard(query: text.isEmpty ? nil : text, scope: .all, openedDirectly: true)
                 }
             }
-            if id == "tabs" || id == "bookmark" {
+            if ["tabs", "bookmark", "browserHistory"].contains(id) {
                 return Command(title) {
                     launcher.showCommand(query: "")
                     model.enterBrowserSearch(id, query: text)

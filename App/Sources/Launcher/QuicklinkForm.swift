@@ -277,14 +277,11 @@ struct QuicklinkEditor: View {
 
     private var toolbar: some View {
         HStack(spacing: 4) {
-            LauncherEditorToolbarButton(title: L10n.text("粘贴"), shortcut: "⌘ V",
-                                        action: { form.pasteClipboard(model.clipboardTextProvider()) }) {
-                Image(mingCute: "paste", size: 16)
+            LauncherEditorToolbarButton(title: L10n.text("粘贴"), shortcut: "⌘ V", icon: "paste", isActive: false) {
+                form.pasteClipboard(model.clipboardTextProvider())
             }
             LauncherEditorToolbarButton(title: L10n.text("选择路径…", table: .commands), shortcut: "",
-                                        action: chooseLocalTarget) {
-                Image(mingCute: "folder", size: 16)
-            }
+                                        icon: "folder", isActive: false, action: chooseLocalTarget)
             Spacer(minLength: 0)
             LauncherEditorTokenButton(tokens: insertionTokens, searchPlaceholder: L10n.text("搜索…"),
                                       focused: $editingTemplate, editor: { form.editor })

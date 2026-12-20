@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import EventKit
 import Contracts
@@ -50,7 +51,9 @@ public final class EventKitBridge: @unchecked Sendable {
         guard remindersAuthorized else { throw ToolError(.permissionDenied, CoreLocalization.text("未获得提醒事项访问权限")) }
     }
 
-    func eventJSON(_ e: EKEvent) -> JSONValue {
+    func eventJSON(_ e: EKEvent) -> JSONValue { eventJSON(e, includeNotes: false) }
+
+    func eventJSON(_ e: EKEvent, includeNotes: Bool) -> JSONValue {
         var o: [String: JSONValue] = [
             "id": .string(e.eventIdentifier ?? ""), "title": .string(e.title ?? ""),
             "start": .string(Args.iso(e.startDate)), "end": .string(Args.iso(e.endDate)),
@@ -64,6 +67,7 @@ public final class EventKitBridge: @unchecked Sendable {
             // event is identified by its id alone, so this value is only informational for it.
             "occurrence": .string(Args.iso(e.occurrenceDate ?? e.startDate)),
         ]
+        if includeNotes, let notes = e.notes, !notes.isEmpty { o["notes"] = .string(notes) }
         if let l = e.location, !l.isEmpty { o["location"] = .string(l) }
         if let tz = e.timeZone { o["timeZone"] = .string(tz.identifier) }
         return .object(o)
@@ -179,14 +183,31 @@ public struct CalendarListTool: ToolAdapter {
     }
 
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
+        try list(includeColors: false)
+    }
+
+    public func execute(_ a: JSONValue, requestID: String, origin: CallerOrigin) async throws -> AdapterOutput {
+        try list(includeColors: origin == .launcher)
+    }
+
+    static func tagColor(_ color: NSColor?) -> JSONValue? {
+        guard let rgb = color?.usingColorSpace(.sRGB) else { return nil }
+        return .array([rgb.redComponent, rgb.greenComponent, rgb.blueComponent].map { .number(Double($0)) })
+    }
+
+    private func list(includeColors: Bool) throws -> AdapterOutput {
         try ek.requireCalendar()
         let calendars = try ek.calendars(for: .event)
         let defaultID = ek.store.defaultCalendarForNewEvents?.calendarIdentifier
-        return AdapterOutput(output: .array(calendars.map {
-            ["application": .string("Apple Calendar"),
-             "id": .string($0.calendarIdentifier), "name": .string($0.title),
-             "account": .string($0.source.title), "writable": .bool($0.allowsContentModifications),
-             "isDefault": .bool($0.calendarIdentifier == defaultID)]
+        return AdapterOutput(output: .array(calendars.map { calendar in
+            var item: [String: JSONValue] = [
+                "application": "Apple Calendar",
+                "id": .string(calendar.calendarIdentifier), "name": .string(calendar.title),
+                "account": .string(calendar.source.title), "writable": .bool(calendar.allowsContentModifications),
+                "isDefault": .bool(calendar.calendarIdentifier == defaultID)
+            ]
+            if includeColors { item["colorRGB"] = Self.tagColor(calendar.color) }
+            return .object(item)
         }))
     }
 }
@@ -198,11 +219,22 @@ public struct CalendarSearchTool: ToolAdapter {
     public var definition: ToolDefinition {
         ToolDefinition(name: "calendar_search_events", summary: CoreLocalization.text("查询时间范围内的日程，可按关键词过滤；重复日程返回 occurrence，用于指定具体场次"),
                        inputSchema: Args.schema(["start": Args.isoDateProp, "end": Args.isoDateProp,
-                                                 "query": Args.stringProp, "limit": Args.intProp], required: ["start", "end"]),
+                                                 "query": Args.stringProp, "limit": Args.intProp,
+                                                 "calendarIDs": ["type": "array", "items": Args.stringProp],
+                                                 "includeNotes": ["type": "boolean"]], required: ["start", "end"]),
                        source: .calendar, effect: .read, confirmation: .never, externallyExposable: true)
     }
 
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
+        try search(a, includeNotes: false)
+    }
+
+    // Keep event notes out of agent and external MCP results, even if explicitly requested.
+    public func execute(_ a: JSONValue, requestID: String, origin: CallerOrigin) async throws -> AdapterOutput {
+        try search(a, includeNotes: origin == .launcher && a["includeNotes"]?.boolValue == true)
+    }
+
+    private func search(_ a: JSONValue, includeNotes: Bool) throws -> AdapterOutput {
         try ek.requireCalendar()
         let start = try Args.requiredDate(a, "start"), end = try Args.requiredDate(a, "end")
         guard end > start, end.timeIntervalSince(start) <= 366 * 86400 else {
@@ -210,11 +242,15 @@ public struct CalendarSearchTool: ToolAdapter {
         }
         let q = try Args.string(a["query"], "query", required: false)?.lowercased()
         let limit = Args.int(a["limit"], default: 50, max: 200)
-        _ = try ek.calendars(for: .event)
-        let events = ek.store.events(matching: ek.store.predicateForEvents(withStart: start, end: end, calendars: nil))
+        let calendars = try ek.calendars(for: .event)
+        let ids = Set(a["calendarIDs"]?.arrayValue?.compactMap(\.stringValue) ?? [])
+        let selected = calendars.filter { ids.contains($0.calendarIdentifier) }
+        if !ids.isEmpty && selected.isEmpty { return AdapterOutput(output: []) }
+        let predicate = ek.store.predicateForEvents(withStart: start, end: end, calendars: ids.isEmpty ? nil : selected)
+        let events = ek.store.events(matching: predicate)
             .filter { q == nil || ($0.title ?? "").lowercased().contains(q!) || ($0.location ?? "").lowercased().contains(q!) }
             .prefix(limit)
-        return AdapterOutput(output: .array(events.map(ek.eventJSON)),
+        return AdapterOutput(output: .array(events.map { ek.eventJSON($0, includeNotes: includeNotes) }),
                              targets: events.map { TargetRef(kind: "event", identifier: $0.eventIdentifier ?? "") })
     }
 }
@@ -312,12 +348,23 @@ public struct CalendarUpdateTool: ToolAdapter {
         if let s = Args.date(a["start"]) { changes.append("开始：\(Args.iso(e.startDate)) → \(Args.iso(s))") }
         if let s = Args.date(a["end"]) { changes.append("结束：\(Args.iso(e.endDate)) → \(Args.iso(s))") }
         if let l = a["location"]?.stringValue { changes.append("地点：\(e.location ?? CoreLocalization.text("无")) → \(l)") }
+        // Launcher-only notes never appear in an external preview or read-back.
+        if a["notes"]?.stringValue != nil { changes.append(CoreLocalization.text("内容")) }
         guard !changes.isEmpty else { throw ToolError(.invalidArguments, CoreLocalization.text("没有要修改的字段")) }
         return ConfirmationPreview(target: occurrenceTarget(e), changes: changes,
                                    note: e.hasRecurrenceRules ? CoreLocalization.text("重复日程：仅修改本次") : nil)
     }
 
+    public func execute(_ a: JSONValue, requestID: String, origin: CallerOrigin) async throws -> AdapterOutput {
+        try await update(a, allowNotes: origin == .launcher)
+    }
+
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
+        try await update(a, allowNotes: false)
+    }
+
+    private func update(_ a: JSONValue, allowNotes: Bool) async throws -> AdapterOutput {
+        if !allowNotes, a["notes"] != nil { throw ToolError(.invalidArguments, CoreLocalization.text("没有要修改的字段")) }
         _ = try await preview(a)
         // Re-resolved by identity, so the write lands on the same occurrence the confirmation showed.
         let e = try ek.event(id: try Args.requiredString(a, "id"), occurrence: try occurrenceArgument(a), covering: requestedRange(a))
@@ -325,6 +372,7 @@ public struct CalendarUpdateTool: ToolAdapter {
         if let s = Args.date(a["start"]) { e.startDate = s }
         if let s = Args.date(a["end"]) { e.endDate = s }
         if let l = a["location"]?.stringValue { e.location = l }
+        if let notes = a["notes"]?.stringValue { e.notes = notes.isEmpty ? nil : notes }
         guard e.endDate > e.startDate else { throw ToolError(.invalidArguments, CoreLocalization.text("结束时间必须晚于开始时间")) }
         do { try ek.store.save(e, span: .thisEvent, commit: true) } catch {
             throw ToolError(.adapterFailure, CoreLocalization.format("修改失败：%@", String(describing: error.localizedDescription)))
@@ -337,6 +385,7 @@ public struct CalendarUpdateTool: ToolAdapter {
         // The selected occurrence only; the first occurrence of the series must never stand in for it.
         guard let e = try? ek.event(id: id, occurrence: try? occurrenceArgument(a), covering: requestedRange(a)) else { return nil }
         // Only report "completed" when that occurrence really carries the requested values.
+        if let notes = a["notes"]?.stringValue, (e.notes ?? "") != notes { return nil }
         guard EventOccurrenceVerification.carries(EventOccurrence(e), title: a["title"]?.stringValue, start: Args.date(a["start"]),
                                                   end: Args.date(a["end"]), location: a["location"]?.stringValue) else { return nil }
         return ek.eventJSON(e)

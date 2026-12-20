@@ -183,7 +183,7 @@ struct LauncherResultListView: View {
     }
 
     private var rowCategory: ResultRow.Category {
-        if model.isBookmarkScope || model.isTabScope { return .browser }
+        if model.isBookmarkScope || model.isTabScope || model.isBrowserHistoryScope { return .browser }
         if model.filter == .shortcuts { return .command }
         return .standard
     }
@@ -236,6 +236,7 @@ struct LauncherResultListView: View {
                                               quicklink: model.quicklink(for: r),
                                               windowRoomIconSymbol: model.windowRoomIconSymbol(for: r),
                                               category: rowCategory,
+                                              historyGrant: model.historyGrant(for: r),
                                               alias: model.configuredAlias(for: r))
                                 }
                             }
@@ -360,7 +361,7 @@ struct LauncherResultSections {
         if result.target.kind == "application-menu-item" || result.target.kind == "application-menu-permission" {
             return L10n.text("应用菜单", table: .launcher)
         }
-        if ["search-command", "tab-search", LauncherModel.bookmarkSearchKind, LauncherModel.fileSearchKind].contains(result.target.kind) {
+        if ["search-command", "tab-search", LauncherModel.bookmarkSearchKind, LauncherModel.browserHistorySearchKind, LauncherModel.fileSearchKind].contains(result.target.kind) {
             return L10n.text("搜索指令")
         }
         if ["keyword-match", "quicklink-keyword-match", "launcher-alias"].contains(result.target.kind) { return L10n.text("别名匹配") }
@@ -377,6 +378,7 @@ struct LauncherResultSections {
         case .file: L10n.text("文件文档")
         case .link: L10n.text("链接")
         case .bookmark: L10n.text("书签")
+        case .browserHistory: L10n.text("浏览器历史记录", table: .launcher)
         case .chromeTab: L10n.text("标签页", table: .launcher)
         case .shortcut: L10n.text("快捷指令")
         case .keyword: L10n.text("默认搜索")

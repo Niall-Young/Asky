@@ -42,6 +42,7 @@ struct CommandsAndAliasesSettingsView: View {
             return app.commandKeyword($0.0).localizedStandardContains(term)
                 || CommandShortcut.launcher(app, commandID: $0.0).label.localizedStandardContains(term)
                 || AppModel.commandAliases(for: $0.0).contains { $0.localizedStandardContains(term) }
+                || CalendarCommand(rawValue: $0.0)?.matchesAlias(term) == true
                 || $0.0.localizedStandardContains(term)
                 || $0.1.localizedStandardContains(term)
                 || localized.localizedStandardContains(term)
@@ -321,6 +322,7 @@ struct CommandsAndAliasesSettingsView: View {
                             .font(.system(size: SettingsMetrics.rowTitleSize))
                             .foregroundStyle(ThemeColor.kText)
                             .lineLimit(1)
+                            .help(item.template)
                     } controls: {
                         SettingsKeywordField(
                             placeholder: L10n.text("关键词"), accessibilityLabel: item.name + " " + L10n.text("关键词"),

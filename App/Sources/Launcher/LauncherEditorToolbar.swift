@@ -52,17 +52,17 @@ extension View {
     }
 }
 
-struct LauncherEditorToolbarButton<Label: View>: View {
+struct LauncherEditorToolbarButton: View {
     let title: String
     let shortcut: String
-    var isActive = false
+    let icon: String
+    let isActive: Bool
     let action: () -> Void
-    @ViewBuilder let label: () -> Label
     @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
-            label()
+            Image(mingCute: icon, size: 16)
                 .frame(width: 28, height: 28)
                 .foregroundStyle(isActive ? ThemeColor.kText : ThemeColor.kIconSubtle)
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -70,8 +70,8 @@ struct LauncherEditorToolbarButton<Label: View>: View {
         .buttonStyle(.pressless)
         .background {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(ThemeColor.kInteractionHover)
-                .opacity(hovered ? 1 : 0)
+                .fill(isActive ? ThemeColor.kBackgroundSelected : ThemeColor.kInteractionHover)
+                .opacity(isActive || hovered ? 1 : 0)
                 .allowsHitTesting(false)
         }
         .onHover { hovered = $0 }

@@ -20,6 +20,10 @@ extension LauncherModel {
         case .menuItems:
             return L10n.text(menuSnapshot?.entries.isEmpty == true ? "该应用没有可用的菜单项" : "没有匹配的菜单项", table: .launcher)
         case .all:
+            if isBrowserHistoryScope {
+                guard canSearchBrowserHistory else { return L10n.text("未授权") }
+                return hasQuery ? L10n.text("无匹配结果") : L10n.text("暂无浏览器历史记录", table: .launcher)
+            }
             guard isTabScope || isBookmarkScope else { return nil }
             if !hasQuery { return L10n.text(isTabScope ? "暂无打开的标签页" : "暂无书签", table: .launcher) }
         case .snippets:

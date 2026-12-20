@@ -321,11 +321,11 @@
 "已复制代码" = "Código copiado";
 
 "授权 Chrome 书签" = "Permitir marcadores de Chrome";
-"选择 Chrome 文件夹以允许读取书签。Asky 只读取书签文件，不读取浏览历史。" = "Selecciona la carpeta de Chrome para permitir la lectura de marcadores. Asky solo lee archivos de marcadores, no el historial de navegación.";
+"选择浏览器文件夹以读取书签。历史记录搜索默认关闭，仅在开启后在本机只读访问" = "Selecciona la carpeta del navegador para leer los marcadores. La búsqueda en el historial está desactivada por defecto. Al activarla, el acceso es local y de solo lectura.";
 "授权" = "Permitir";
 
 "Chrome 书签与链接搜索" = "Marcadores y búsqueda de enlaces de Chrome";
-"授权 Chrome 文件夹后启用书签和链接搜索；不读取浏览历史。" = "Permite el acceso a la carpeta de Chrome para activar la búsqueda de marcadores y enlaces. No se lee el historial de navegación.";
+"授权 Chrome 文件夹后可搜索书签和链接。历史记录搜索默认关闭，仅在开启后在本机只读访问" = "Autoriza la carpeta de Chrome para buscar marcadores y enlaces. La búsqueda en el historial está desactivada por defecto. Al activarla, el acceso es local y de solo lectura.";
 "未授权，请选择 Chrome 书签文件夹" = "Sin autorización. Selecciona la carpeta de marcadores de Chrome.";
 "未找到 Chrome 书签目录" = "No se encontró la carpeta de marcadores de Chrome.";
 "无法读取 Chrome 书签目录" = "No se puede acceder a la carpeta de marcadores de Chrome.";
@@ -817,7 +817,7 @@
 "查找并复用之前复制的文字、图片和文件" = "Busca y reutiliza texto, imágenes y archivos que hayas copiado";
 "输入简短的关键词，自动展开常用文本" = "Convierte palabras clave cortas en textos de uso frecuente";
 "拾取屏幕上的颜色，按指定格式复制色值" = "Elige un color en pantalla y copia su valor en el formato que prefieras";
-"在启动器中搜索浏览器书签和已打开的标签页" = "Busca marcadores y pestañas abiertas desde el lanzador";
+"在启动器中搜索浏览器书签、已打开的标签页和历史记录" = "Busca marcadores, pestañas abiertas e historial del navegador en el lanzador";
 "搜索 Mac 上的文件和文件夹，选择要索引的目录" = "Busca archivos en tu Mac y elige qué carpetas indexar";
 "快速排列窗口，保存并恢复常用布局" = "Organiza ventanas y guarda sus posiciones para restaurarlas";
 "在启动器中做计算，换算单位、货币和时区" = "Haz cálculos y convierte unidades, divisas y zonas horarias";
@@ -1285,7 +1285,7 @@
 "清空取色历史？" = "¿Borrar el historial de colores?";
 "无法更新取色历史" = "No se pudo actualizar el historial de colores";
 "浏览器搜索" = "Búsqueda en navegadores";
-"搜索浏览器书签和已打开的标签页" = "Buscar marcadores y pestañas abiertas del navegador";
+"搜索浏览器书签、已打开的标签页和历史记录" = "Busca marcadores, pestañas abiertas e historial del navegador";
 "读取剪贴板" = "¿Permitir que este complemento lea el portapapeles?";
 "读取选中文本" = "¿Permitir que este complemento lea el texto seleccionado?";
 "定时刷新" = "Actualizar periódicamente";
@@ -1314,3 +1314,26 @@
 "我的使用情况" = "Mi actividad";
 "无法读取使用情况" = "No se pudieron cargar los datos de uso";
 "创建快速链接" = "Crear enlace rápido";
+"搜索浏览器历史记录" = "Buscar en el historial del navegador";
+"无法在 %@ 中打开链接" = "No se pudo abrir el enlace en %@";
+"查看、搜索和新建日程" = "Consulta, busca y crea eventos";
+"启用日历" = "Activar Calendario";
+"搜索日程" = "Buscar eventos";
+"全天" = "Todo el día";
+"请在设置中启用日历" = "Activa Calendario en Ajustes";
+"请在设置中授权日历完全访问权限" = "Permite el acceso completo al calendario en Ajustes";
+"无法读取日程，请重试" = "No se pudieron cargar los eventos. Inténtalo de nuevo";
+"日程已创建" = "Evento creado";
+"请选择日历" = "Elige un calendario";
+"暂无日程" = "No hay eventos";
+"打开日历" = "Abrir Calendario";
+"全部日历" = "Todos los calendarios";
+"筛选日历" = "Filtrar calendarios";
+"已选 %d 个日历" = "%d calendarios seleccionados";
+"下一项" = "A continuación";
+"本周" = "Esta semana";
+"下周" = "Próxima semana";
+"编辑日程" = "Editar evento";
+"复制日程" = "Copiar evento";
+"删除日程" = "Eliminar evento";
+"请在日历中核实操作结果" = "Comprueba el resultado en Calendario";

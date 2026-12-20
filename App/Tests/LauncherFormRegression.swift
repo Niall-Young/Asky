@@ -23,7 +23,40 @@ private enum LauncherFormRegression {
         NSApp.run()
     }
 
+    static func checkLabelAlignment() async throws {
+        for launcher in [true, false] {
+            let heights: [CGFloat] = [22, launcher ? 34 : 32, 100]
+            var centers: [CGFloat: CGFloat] = [:]
+            var tops: [CGFloat: CGFloat] = [:]
+            let rows = ForEach(heights, id: \.self) { height in
+                LabeledContent {
+                    Color.clear.frame(width: 120, height: height)
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { tops[height] = $0 }
+                } label: {
+                    Text("Label")
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midY } action: { centers[height] = $0 }
+                }
+            }
+            let panel = LauncherPanel()
+            panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight))
+            let host = NSHostingView(rootView: Group {
+                if launcher { LauncherSingleColumn { rows } }
+                else { VStack { rows }.labeledContentStyle(SettingsLabelStyle()) }
+            })
+            panel.contentView = host
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(150))
+            precondition(!panel.isVisible && !NSApp.isActive)
+            for height in heights {
+                guard let center = centers[height], let top = tops[height] else { throw CocoaError(.coderValueNotFound) }
+                let expected = min(height, launcher ? 34 : 32) / 2
+                precondition(abs(center - top - expected) <= 1, "Label should align with the first input line")
+            }
+        }
+    }
+
     static func check() async throws {
+        try await checkLabelAlignment()
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
@@ -133,6 +166,76 @@ private enum LauncherFormRegression {
             try await capture("disabled")
             precondition(press(kVK_Tab, .shift) && snippet.focusIndex == 0)
             precondition(press(kVK_Escape) && model.activeForm == nil)
+            // Exercise the disabled form without requesting permission or reading real events.
+            app.calendarEnabled = false
+            let day = ChatForm.date("2026-12-20")!
+            let calendar = LauncherCalendar(.create, now: day.addingTimeInterval(12 * 3600))
+            calendar.notes = "第一行\n第二行"
+            model.activeForm = .calendar(calendar)
+            try await capture("calendar")
+            precondition(calendar.loadError == LauncherCalendar.disabledMessage && !calendar.canSubmit)
+            func find(_ id: String, in root: NSView) -> NSView? {
+                if root.identifier?.rawValue == id { return root }
+                for child in root.subviews {
+                    if let match = find(id, in: child) { return match }
+                }
+                return nil
+            }
+            for field in ["start-date", "start-time", "end-date", "end-time"] {
+                let id = "calendar-" + field
+                guard let marker = find("chat-form-picker-" + id, in: view) as? ChatFormControlMarker.MarkerView,
+                      let open = marker.trigger else { throw CocoaError(.coderValueNotFound) }
+                open()
+                try await capture(id)
+                guard let overlay = find("form-picker-overlay", in: view) else { throw CocoaError(.coderValueNotFound) }
+                let bounds = overlay.convert(overlay.bounds, to: nil)
+                precondition(view.convert(view.bounds, to: nil).contains(bounds) && bounds.minY >= LauncherLayout.actionBarHeight)
+                precondition(!bounds.intersects(marker.convert(marker.bounds, to: nil)))
+                if field.hasSuffix("date") {
+                    let date = field == "start-date" ? "2026-12-21" : "2026-12-23"
+                    guard let cell = find("chat-form-day-" + date, in: view) as? ChatFormControlMarker.MarkerView,
+                          let select = cell.trigger else { throw CocoaError(.coderValueNotFound) }
+                    select()
+                    precondition(ChatForm.dateString(field == "start-date" ? calendar.start : calendar.end) == date)
+                } else {
+                    let minute = field == "start-time" ? 35 : 50
+                    precondition(find("chat-form-unit-minute-\(minute)", in: view)?.accessibilityPerformPress() == true)
+                    precondition(Calendar.current.component(.minute, from: field == "start-time" ? calendar.start : calendar.end) == minute)
+                }
+                if field.hasPrefix("start") { precondition(calendar.end.timeIntervalSince(calendar.start) == 3600) }
+                FormPickerOverlayController.active?.dismiss(animated: false)
+                view.layoutSubtreeIfNeeded()
+            }
+            precondition(calendar.start == ChatForm.date("2026-12-21")!.addingTimeInterval(13 * 3600 + 35 * 60))
+            precondition(calendar.end == ChatForm.date("2026-12-23")!.addingTimeInterval(14 * 3600 + 50 * 60))
+            precondition(press(kVK_Return, .command) && !calendar.saving)
+            await calendar.load(enabled: true) { request in
+                .init(requestID: request.requestID, status: .completed, output: [
+                    ["id": "work", "name": "工作", "account": "iCloud", "writable": true, "colorRGB": [1, 0.27, 0.23]],
+                    ["id": "home", "name": "个人", "account": "iCloud", "writable": true, "isDefault": true,
+                     "colorRGB": [0.15, 0.56, 1]]
+                ])
+            }
+            try await capture("calendar-destination")
+            func choice(in root: NSView) -> SettingsChoiceAnchorView? {
+                if let anchor = root as? SettingsChoiceAnchorView { return anchor }
+                for child in root.subviews {
+                    if let anchor = choice(in: child) { return anchor }
+                }
+                return nil
+            }
+            guard let anchor = choice(in: view) else { throw CocoaError(.coderValueNotFound) }
+            precondition(anchor.itemTitles == ["工作", "个人"] && anchor.selectedIndex == 1)
+            anchor.openMenu()
+            try await Task.sleep(for: .milliseconds(250))
+            try await capture("calendar-destination-menu")
+            guard let menu = SettingsChoicePresenter.shared.activeOverlay?.model else { throw CocoaError(.coderValueNotFound) }
+            precondition(menu.options.allSatisfy { $0.image != nil } && menu.selectedIndex == 1)
+            menu.onSelect(0)
+            precondition(calendar.calendarID == "work")
+            SettingsChoicePresenter.shared.dismiss(animated: false)
+            precondition(press(kVK_Escape) && model.activeForm == nil)
+            app.calendarEnabled = true
             let action = QuickActionForm(nil)
             model.activeForm = .quickAction(action)
             precondition(!action.canSubmit && model.snippetForm == nil)

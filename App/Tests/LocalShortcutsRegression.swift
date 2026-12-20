@@ -261,8 +261,8 @@ enum LocalShortcutsRegression {
             precondition(coordinator.applyPanelHotKey(panel, code: code, modifiers: modifiers, label: label) == .accepted)
             precondition(panel.hotKey(in: app.preferences)?.label == label)
             precondition(coordinator.conflictMessage(for: .panel(panel), code: code, modifiers: modifiers) == nil)
-            if panel.id == "bookmark" && !panel.isAvailable(in: app) {
-                // Enabling browser search does not grant access to the user's bookmarks.
+            if ["bookmark", "browserHistory"].contains(panel.id) && !panel.isAvailable(in: app) {
+                // Enabling browser search alone grants no access to bookmarks or history.
                 precondition(coordinator.conflictMessage(for: .panel(.calculator), code: code, modifiers: modifiers) == nil)
             } else {
                 guard case .rejected = coordinator.applyPanelHotKey(.calculator, code: code, modifiers: modifiers, label: label)
