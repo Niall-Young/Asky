@@ -25,7 +25,7 @@ struct PluginExtensionSettingsView: View {
     @Bindable var app: AppModel
 
     #if DEBUG
-    // Offscreen windows have no accessibility tree. Report mounted card buttons to the regression harness.
+    // Offscreen windows have no accessibility tree. Report mounted row buttons to the regression harness.
     @MainActor static var onUpdateButton: ((String, String) -> Void)?
     #endif
 
@@ -202,7 +202,7 @@ struct PluginExtensionSettingsView: View {
         if entries.isEmpty && !isSearching {
             if hasLoaded {
                 VStack(spacing: SettingsMetrics.sectionHeaderSpacing) {
-                    addRow
+                    addRow.settingsCardSurface()
                     emptyCatalog
                 }
                 .disabled(!featureEnabled)
@@ -211,7 +211,6 @@ struct PluginExtensionSettingsView: View {
         } else {
             VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
                 if !plugins.isEmpty { catalogHeader }
-                if !isSearching { addRow }
                 if entries.isEmpty {
                     Text(pluginLabel("未找到匹配的插件"))
                         .foregroundStyle(ThemeColor.kTextSubtle)
@@ -222,14 +221,21 @@ struct PluginExtensionSettingsView: View {
                 } else {
                     let highlight = app.settingsRouter.highlightTargetID ?? ""
                     let target = entries.first { $0.id == highlight }
-                    let column = GridItem(.flexible(), spacing: SettingsMetrics.rowSpacing)
-                    LazyVGrid(columns: Array(repeating: column, count: 3), spacing: SettingsMetrics.rowSpacing) {
+                    LazyVStack(spacing: 0) {
+                        if !isSearching { addRow }
                         ForEach(entries) { entry in
-                            pluginCard(entry)
-                                .contextMenu { commandLinks(entry) }
+                            VStack(spacing: 0) {
+                                if !isSearching || entry.id != entries.first?.id {
+                                    SettingsCardDivider()
+                                }
+                                pluginRow(entry)
+                                    .contextMenu { commandLinks(entry) }
+                            }
                         }
                     }
-                    // A search destination can be outside the mounted grid until plugins load.
+                    .settingsCardSurface()
+                    .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
+                    // The highlighted row may be offscreen when the installed plugins finish loading.
                     .task(id: target == nil ? nil : app.settingsRouter.highlightNonce) {
                         guard let target else { return }
                         await Task.yield()
@@ -281,7 +287,6 @@ struct PluginExtensionSettingsView: View {
             isDisabled: busy
         ) { openAddDialog() }
         .settingsCardRow()
-        .settingsCardSurface()
     }
 
     @ViewBuilder
@@ -298,38 +303,34 @@ struct PluginExtensionSettingsView: View {
         }
     }
 
-    private func pluginCard(_ entry: PluginEntry) -> some View {
+    private func pluginRow(_ entry: PluginEntry) -> some View {
         let installed = entry.installed
         let update = availableUpdates[installed.id]
         let version = entry.versionLabel(update: update)
-        return VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
-            HStack(spacing: 10) {
-                PluginIconPlate(customIcon: icons[installed.repository]?.artwork)
-                VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                    Text(entry.title).fontWeight(.medium).help(entry.title)
+        return HStack(spacing: SettingsMetrics.rowSpacing) {
+            PluginIconPlate(customIcon: icons[installed.repository]?.artwork)
+            VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
+                Text(entry.title).fontWeight(.medium).help(entry.title)
+                HStack(spacing: 5) {
+                    if installed.isLocal {
+                        Text(pluginLabel("本地"))
+                        Text("·")
+                    }
+                    Text(version).truncationMode(.middle).help(version)
                     if installed.needsConfiguration {
                         Text(label("需要配置"))
-                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
                             .foregroundStyle(ThemeColor.kWarning)
+                            .layoutPriority(1)
                     } else if let summary = entry.summary {
+                        Text("·")
                         Text(summary).help(summary)
-                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
                     }
                 }
-                .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, minHeight: SettingsMetrics.rowMinHeight, alignment: .leading)
-            HStack(spacing: 5) {
-                if installed.isLocal {
-                    Text(pluginLabel("本地"))
-                    Text("·")
-                }
-                Text(version).truncationMode(.middle).help(version)
+                .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                .foregroundStyle(ThemeColor.kTextSubtlest)
             }
             .lineLimit(1)
-            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-            .foregroundStyle(ThemeColor.kTextSubtlest)
+            .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 8) {
                 HStack(spacing: 4) {
                     pluginMenu(installed, availableUpdate: update)
@@ -338,11 +339,9 @@ struct PluginExtensionSettingsView: View {
                 enableSwitch(installed)
             }
             .fixedSize()
-            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .settingsHighlightTarget(entry.id, router: app.settingsRouter)
         .settingsCardRow()
-        .settingsCardSurface()
         .contentShape(Rectangle())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("plugin-installed-" + installed.id)

@@ -168,7 +168,7 @@ private enum PluginSettingsRegression {
         try await Task.sleep(for: .milliseconds(300))
         content.layoutSubtreeIfNeeded()
         try require(!descendants(content).contains { $0 is SettingsMoreMenuAnchorView },
-                    "Fresh plugin page must have no plugin cards")
+                    "Fresh plugin page must have no plugin rows")
         try require(descendants(content).compactMap { $0 as? NSSwitch }.count == 1,
                     "Fresh plugin page must only show the master plugin switch")
         try require(chromePageAvailable(), "Disabled feature must remain configurable")
@@ -363,6 +363,19 @@ private enum PluginSettingsRegression {
         try require(app.isSearchCommandEnabled("windowManagement"), "AI source must not disable local tiling")
     }
 
+    static func checkPluginRows(_ menus: [SettingsMoreMenuAnchorView], toggles: [NSSwitch], in content: NSView) throws {
+        let trailing = content.bounds.maxX - SettingsMetrics.contentHorizontalPadding - SettingsMetrics.rowHorizontalPadding
+        let switches = toggles.map { $0.convert($0.bounds, to: content) }
+        try require(switches.allSatisfy { abs($0.maxX - trailing) < 2 },
+                    "Every plugin switch must align with the master switch at the list edge: \(switches)")
+        let frames = menus.map { $0.convert($0.bounds, to: content) }.sorted { $0.midY < $1.midY }
+        for (previous, next) in zip(frames, frames.dropFirst()) {
+            let spacing = next.midY - previous.midY
+            try require(abs(previous.midX - next.midX) < 2 && (SettingsMetrics.rowMinHeight...70).contains(spacing),
+                        "Plugins must use separate, compact full-width rows: \(frames)")
+        }
+    }
+
     static func checkLocalCatalogOffscreen(_ plugins: [InstalledPlugin], state: String) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -390,20 +403,8 @@ private enum PluginSettingsRegression {
             let menus = views.compactMap { $0 as? SettingsMoreMenuAnchorView }
             let toggles = views.compactMap { $0 as? NSSwitch }
             try require(menus.count == plugins.count && toggles.count == menus.count + 1,
-                        "Expected \(plugins.count) cards in \(state), got \(menus.count) menus and \(toggles.count) switches")
-            let frames = menus.map { $0.convert($0.bounds, to: content) }
-            if let first = frames.first {
-                let start = SettingsMetrics.sidebarWidth + 1 + SettingsMetrics.contentHorizontalPadding
-                let width = content.bounds.width - start - SettingsMetrics.contentHorizontalPadding
-                try require(first.minX >= start && first.maxX < start + width / 3,
-                            "The first plugin must occupy the leftmost third")
-                if frames.count == 4 {
-                    let firstRow = frames.filter { abs($0.midY - first.midY) < 2 }
-                    let firstColumn = frames.filter { abs($0.midX - first.midX) < 2 }
-                    try require(firstRow.count == 3 && firstColumn.count == 2,
-                                "The fourth plugin must wrap to the first column: \(frames)")
-                }
-            }
+                        "Expected \(plugins.count) rows in \(state), got \(menus.count) menus and \(toggles.count) switches")
+            try checkPluginRows(menus, toggles: toggles, in: content)
         }
     }
 
@@ -427,7 +428,7 @@ private enum PluginSettingsRegression {
             return try fixture(name.lowercased(), name: name, functional: true, agentVisible: false,
                                repository: directory.path)
         }
-        try await checkLocalCatalogOffscreen([studio] + others, state: "grid")
+        try await checkLocalCatalogOffscreen([studio] + others, state: "list")
         var remote = try fixture("symbols", name: "Symbols", functional: true, agentVisible: false)
         remote.enabled = false
         store.setCodableSetting("plugins.installed", [legacy, studio, remote])
@@ -448,7 +449,7 @@ private enum PluginSettingsRegression {
         }
         let hits = SettingsSearchIndex.search(remote.manifest.name, app: app, plugins: plugins)
         let destination = SettingsDestination.tab(.extensions, highlightID: "plugin-" + remote.id)
-        try require(hits.filter { $0.destination == destination }.count == 1, "Command must lead to one plugin card")
+        try require(hits.filter { $0.destination == destination }.count == 1, "Command must lead to one plugin row")
         app.settingsRouter.navigate(to: destination)
         try require(app.settingsRouter.highlightTargetID == "plugin-" + remote.id, "Missing highlight")
         let launcher = LauncherModel(app: app, searchProviders: [])
@@ -525,14 +526,13 @@ private enum PluginSettingsRegression {
                 let toggles = views.compactMap { $0 as? NSSwitch }
                 try require(toggles.count == 3 && toggles.allSatisfy { $0.controlSize == .small }
                             && toggles.filter { $0.state == .on }.count == 2,
-                            "Installed cards need small native switches reflecting plugin enablement")
+                            "Installed rows need small native switches reflecting plugin enablement")
                 try require(views.compactMap { $0 as? NSTextField }.contains {
                     ($0.placeholderString ?? $0.placeholderAttributedString?.string) == L10n.text("搜索插件或命令")
                 }, "Missing catalog search")
                 try require(!views.contains { $0.accessibilityIdentifier() == "plugin-tabs" }, "Unexpected plugin tabs")
-                // Local and GitHub plugins follow the responsive grid.
                 let anchors = views.compactMap { $0 as? SettingsMoreMenuAnchorView }
-                try require(anchors.count == 2, "Expected two installed plugin cards")
+                try require(anchors.count == 2, "Expected two installed plugin rows")
                 guard let split = window.contentViewController?.children.first as? NSSplitViewController,
                       let detail = split.splitViewItems.last?.viewController.view else {
                     throw NSError(domain: "PluginSettings", code: 1, userInfo: [NSLocalizedDescriptionKey: "Missing detail pane"])
@@ -545,17 +545,13 @@ private enum PluginSettingsRegression {
                 try require(frames.allSatisfy { menu in
                     switches.contains { abs($0.midY - menu.midY) < 2 && (36...48).contains($0.minX - menu.maxX) }
                 }, "Each menu must stay grouped with its update button and switch: \(frames), \(switches)")
-                let width = detail.bounds.width - 2 * SettingsMetrics.contentHorizontalPadding
-                let stride = (width + SettingsMetrics.rowSpacing) / 3
-                let distance = abs(frames[0].midX - frames[1].midX)
-                try require(abs(distance - stride) < 2 && abs(frames[0].midY - frames[1].midY) < 2,
-                            "Unexpected grid at \(size.width): \(frames)")
+                try checkPluginRows(anchors, toggles: toggles, in: detail)
                 let update = String(format: L10n.text("更新到 v%@", table: .plugins), "1.2.0")
                 let manual = L10n.text("更新")
                 try require(updateTitles == [remote.id: update, studio.id: manual],
-                            "Each installed card needs an update button, even without a release: \(updateTitles)")
+                            "Each installed row needs an update button, even without a release: \(updateTitles)")
                 try require(anchors.allSatisfy { !$0.itemTitles.contains(update) && !$0.itemTitles.contains(manual) },
-                            "The More menu must not duplicate the card's update button")
+                            "The More menu must not duplicate the row's update button")
                 try require(anchors.filter { $0.itemTitles.contains(L10n.text("配置")) }.count == 1,
                             "Only the configurable third-party plugin needs a configuration menu item")
                 let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)!

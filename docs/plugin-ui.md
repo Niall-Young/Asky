@@ -14,7 +14,7 @@ PluginSDK/bin/asky-plugin.mjs build /tmp/asky-demo
 PluginSDK/bin/asky-plugin.mjs dev /tmp/asky-demo
 ```
 
-选择 `/tmp/asky-demo/build/package` 安装。开发模式监听文件变更并重建这个目录。使用插件卡片的本地更新操作重新加载。构建目录只放生成物。用 `pack` 生成 ZIP 和同名的 `.zip.sha256`，可以作为 GitHub Release 附件。
+选择 `/tmp/asky-demo/build/package` 安装。开发模式监听文件变更并重建这个目录。点击插件所在行的更新按钮重新加载。构建目录只放生成物。用 `pack` 生成 ZIP 和同名的 `.zip.sha256`，可以作为 GitHub Release 附件。
 
 ## 选择模板
 
@@ -34,7 +34,7 @@ PluginSDK/bin/asky-plugin.mjs pack examples/plugins/studio
 
 清单以 [收藏插件](../examples/plugins/bookmarks/asky-plugin.json) 为准。保持插件 ID 和命令名稳定，使用 `apiVersion: 4`、`minimumHostAPI: 4`、`tools: []`。页面命令设置 `mode: "view"` 和 `tool: "ui"`。入口为根目录 JSON 或构建后的 `dist/plugin.js`。插件 LOGO 和命令图标分别使用[清单中的顶层和命令字段](plugins.md#插件图标)。
 
-普通 API v4 插件安装后会出现在「设置 › 功能」，停用后仍可在此重新启用。从插件卡片选择「配置」也能进入同一页。Asky 为清单中的每条命令生成一行，显示名称、关键词、快捷键和启用状态。悬停在命令图标或名称上会显示 `subtitle`。设置搜索可以定位到命令或打开相应的配置弹窗。
+普通 API v4 插件安装后会出现在「设置 › 功能」，停用后仍可在此重新启用。从插件所在行的「更多」菜单选择「配置」也能进入同一页。Asky 为清单中的每条命令生成一行，显示名称、关键词、快捷键和启用状态。悬停在命令图标或名称上会显示 `subtitle`。设置搜索可以定位到命令或打开相应的配置弹窗。
 
 配置字段支持 `text`、`boolean`、`enum`。`defaultValue` 必须分别为字符串、布尔值或选项中的字符串。未配置的键可能返回 `undefined`。`group` 指定分组标题，`visibleWhen` 引用一个始终可见的布尔配置键。在插件设置页选择「配置」，修改字段后保存。可见的必填配置缺失时命令不会出现。根搜索与设置索引读取清单及主动声明的本地索引，全程不运行脚本。
 
