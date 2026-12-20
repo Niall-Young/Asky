@@ -11,6 +11,8 @@ protocol PluginListRow: Identifiable where ID == String {
 }
 
 extension Snippet: PluginListRow {
+    static let listGlyph = "list-check-3"
+
     var listIcon: PluginIcon? { nil }
     var listTitle: String { name }
     var listSubtitle: String? { nil }
