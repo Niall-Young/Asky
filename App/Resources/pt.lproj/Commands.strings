@@ -10,6 +10,8 @@
 "未找到匹配的快速链接" = "Nenhum link rápido encontrado";
 "暂无自定义快速链接" = "Nenhum link rápido personalizado ainda";
 "添加快速链接" = "Adicionar link rápido";
+"创建副本" = "Duplicar";
+"%@ 副本" = "Cópia de %@";
 "例如：Linear 搜索、项目目录" = "ex. Busca Linear, Pasta de Projetos";
 "链接或路径" = "Link ou caminho";
 "选择路径…" = "Escolher caminho";

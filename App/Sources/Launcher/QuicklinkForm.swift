@@ -36,6 +36,15 @@ final class QuicklinkForm {
         applicationPath = item?.normalizedApplicationPath ?? ""
     }
 
+    convenience init(duplicating item: Quicklink) {
+        self.init()
+        name = L10n.format("%@ 副本", table: .commands, item.name)
+        template = item.template
+        applicationPath = item.normalizedApplicationPath ?? ""
+        iconSymbol = item.iconSymbol
+        tag = item.tag ?? ""
+    }
+
     var trimmedName: String {
         name.trimmingCharacters(in: .whitespacesAndNewlines)
     }

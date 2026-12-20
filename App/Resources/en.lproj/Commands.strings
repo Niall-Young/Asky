@@ -10,6 +10,8 @@
 "未找到匹配的快速链接" = "No matching quicklinks";
 "暂无自定义快速链接" = "No custom quicklinks yet";
 "添加快速链接" = "Add Quicklink";
+"创建副本" = "Duplicate";
+"%@ 副本" = "%@ Copy";
 "例如：Linear 搜索、项目目录" = "e.g. Linear Search, Projects Folder";
 "链接或路径" = "Link or Path";
 "选择路径…" = "Choose Path";
