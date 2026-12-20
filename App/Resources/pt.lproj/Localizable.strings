@@ -1312,3 +1312,13 @@
 "分享使用情况" = "Compartilhar uso";
 "我的使用情况" = "Minha atividade";
 "无法读取使用情况" = "Não foi possível carregar os dados de uso";
+"查看、搜索和新建日程" = "Ver, buscar e criar eventos";
+"启用日历" = "Ativar Calendário";
+"搜索日程" = "Buscar eventos";
+"全天" = "Dia inteiro";
+"请在设置中启用日历" = "Ative o Calendário nos Ajustes";
+"请在设置中授权日历完全访问权限" = "Permita acesso total ao calendário nos Ajustes";
+"无法读取日程，请重试" = "Não foi possível carregar os eventos. Tente novamente";
+"日程已创建" = "Evento criado";
+"请选择日历" = "Escolha um calendário";
+"暂无日程" = "Nenhum evento";

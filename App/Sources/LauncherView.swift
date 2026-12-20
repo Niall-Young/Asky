@@ -115,6 +115,7 @@ struct LauncherView: View {
         Group {
             if let form = model.activeForm {
                 switch form {
+                case .calendar(let form): LauncherCalendarView(model: model, form: form).id(ObjectIdentifier(form))
                 case .snippet(let form): SnippetFormView(model: model, form: form).id(ObjectIdentifier(form))
                 case .quickAction(let form): QuickActionEditor(model: model, form: form).id(ObjectIdentifier(form))
                 case .quicklink(let form): QuicklinkEditor(model: model, form: form).id(ObjectIdentifier(form))

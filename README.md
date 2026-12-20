@@ -45,6 +45,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 #### 内置工具
 
 - **[文本片段](docs/snippets.md)**：居中等宽的双栏编辑器，左侧编辑富文本，右侧填写属性并勾选是否启用。支持分类搜索、标签多选筛选、动态占位符和全局关键词展开
+- **日历** 在启动器中查看从今天起 7 天的日程、搜索或新建日程。在「设置 › 功能 › 日历」授予完全访问权限，启用开关与「数据来源」同步
 - **窗口管理**：分屏、快捷键预设与多窗口场景
 - **系统动作**：控制音量、外观与媒体播放，可单独配置快捷键与确认选项
 - **屏幕取色**：按所选格式复制色值，保留最近 200 种颜色
@@ -119,6 +120,7 @@ brew install --cask niall-young/asky/asky
 | 搜索窗口 | `⌃⇧W` 或 `sw` 后按空格；`⇧←` / `⇧→` 跨屏移动 |
 | 搜索应用菜单 | `menu` 后按空格，按菜单路径分组浏览 |
 | 文本片段 | `sn` 后按空格搜索，`snc` 新建，`snm` 管理；列表中 `⌘N` 新建、`⌘E` 编辑、`⌘↵` 保存、`⌘K` 更多操作、`⌘P` 按标签筛选 |
+| 日历 | `cal` 查看日程，`cals` 搜索，`caln` 新建。列表中按 `Return` 复制详情，表单中按 `⌘Return` 保存或 `Esc` 取消 |
 | 窗口管理 | `wm` 后按空格（或全局快捷键）浏览分屏与多窗口场景 |
 | 系统动作 | `sa` 后按空格（或全局快捷键）浏览开关与正在播放；支持内联音量，如 `设置音量 50` |
 | 系统设置 | `ss` 后按空格浏览，或直接搜索系统设置项 |
@@ -222,12 +224,13 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search, clipboard
 #### Built-in tools
 
 - **[Snippets](docs/snippets.md)**: edit rich text on the left and set properties or enable the snippet on the right in a centered layout with equal columns. Includes category search, multi-select tag filtering, dynamic placeholders, and global keyword expansion
+- **Calendar** shows the next seven days starting today. Search or create events in the Launcher. Grant full access in **Settings › Features › Calendar**. Its switch is shared with **Data Sources**
 - **Window Management**: tiling, shortcut presets, and multi-window scenes
 - **System Actions**: control volume, appearance, and media playback, each with its own shortcut and confirmation options
 - **Pick Screen Color**: copy colors in your preferred format and keep the last 200 distinct colors
 - **Browser Search**: find tabs and bookmarks in Chrome, Safari, Dia, and ego(lite)
 
-All five features are on for new installations. Upgrades preserve previous switches, keywords, shortcuts, and data; removed or previously uninstalled features stay off until enabled in their settings.
+These features are on for new installations. Upgrades preserve previous switches, keywords, shortcuts, and data; removed or previously uninstalled features stay off until enabled in their settings.
 
 #### Browser Search setup
 
@@ -296,6 +299,7 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Search Windows | Press `⌃⇧W` or type `sw` then Space; `⇧←` / `⇧→` move across displays |
 | Search App Menus | Type `menu` then Space to browse commands grouped by menu path |
 | Snippets | `sn` then Space to search, `snc` to create, `snm` to manage; in the list `⌘N` create, `⌘E` edit, `⌘↵` save, `⌘K` more actions, `⌘P` filter by tag |
+| Calendar | Use `cal` to browse, `cals` to search and `caln` to create. Press `Return` in the list to copy details. In the form, press `⌘Return` to save or `Esc` to cancel |
 | Window Management | Type `wm` then Space (or use its global shortcut) for tiling and Window Rooms |
 | System Actions | Type `sa` then Space (or use its global shortcut) for enabled actions and Now Playing; inline volume works, e.g. `Set Volume 50` |
 | System Settings | Type `ss` then Space to browse, or search for a macOS settings pane directly |

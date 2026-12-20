@@ -884,6 +884,7 @@ private extension AskyURLSettingsTab {
         case .quicklinks: .quicklinks
         case .shortcutAliases: .shortcutAliases
         case .snippets: .snippets
+        case .calendar: .calendar
         case .windows: .windows
         case .calculator: .calculator
         case .mcp: .mcp

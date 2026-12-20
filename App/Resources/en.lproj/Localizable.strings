@@ -1312,3 +1312,13 @@
 "分享使用情况" = "Share usage";
 "我的使用情况" = "My usage";
 "无法读取使用情况" = "Couldn’t load usage data";
+"查看、搜索和新建日程" = "View, search and create events";
+"启用日历" = "Enable Calendar";
+"搜索日程" = "Search Events";
+"全天" = "All day";
+"请在设置中启用日历" = "Enable Calendar in Settings";
+"请在设置中授权日历完全访问权限" = "Allow full calendar access in Settings";
+"无法读取日程，请重试" = "Couldn’t load events. Try again";
+"日程已创建" = "Event created";
+"请选择日历" = "Choose a calendar";
+"暂无日程" = "No events";

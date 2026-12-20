@@ -259,6 +259,8 @@ struct DataAndMCPSettingsView: View {
                         .frame(width: 18, height: 18)
                         .clipShape(Circle())
                 }
+        } else if source == .calendar {
+            LauncherFunctionIcon(kind: .calendar)
         } else if let command = AgentCapabilityCatalog.commandIcon(for: source) {
             LauncherFunctionIcon(kind: command)
         } else {

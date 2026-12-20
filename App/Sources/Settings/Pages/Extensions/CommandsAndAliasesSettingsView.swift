@@ -41,6 +41,7 @@ struct CommandsAndAliasesSettingsView: View {
             let localized = L10n.text($0.1)
             return app.commandKeyword($0.0).localizedStandardContains(term)
                 || CommandShortcut.launcher(app, commandID: $0.0).label.localizedStandardContains(term)
+                || CalendarCommand(rawValue: $0.0)?.matchesAlias(term) == true
                 || $0.0.localizedStandardContains(term)
                 || $0.1.localizedStandardContains(term)
                 || localized.localizedStandardContains(term)

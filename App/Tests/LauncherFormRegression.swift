@@ -107,6 +107,15 @@ private enum LauncherFormRegression {
             try await capture("disabled")
             precondition(press(kVK_Tab, .shift) && snippet.focusIndex == 0)
             precondition(press(kVK_Escape) && model.activeForm == nil)
+            // Exercise the disabled form without requesting permission or reading real events.
+            app.calendarEnabled = false
+            let calendar = LauncherCalendar(.create)
+            model.activeForm = .calendar(calendar)
+            try await capture("calendar")
+            precondition(calendar.loadError == LauncherCalendar.disabledMessage && !calendar.canSubmit)
+            precondition(press(kVK_Return, .command) && !calendar.saving)
+            precondition(press(kVK_Escape) && model.activeForm == nil)
+            app.calendarEnabled = true
             let action = QuickActionForm(nil)
             model.activeForm = .quickAction(action)
             precondition(!action.canSubmit && model.snippetForm == nil)

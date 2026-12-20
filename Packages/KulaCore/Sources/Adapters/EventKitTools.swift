@@ -50,7 +50,9 @@ public final class EventKitBridge: @unchecked Sendable {
         guard remindersAuthorized else { throw ToolError(.permissionDenied, CoreLocalization.text("未获得提醒事项访问权限")) }
     }
 
-    func eventJSON(_ e: EKEvent) -> JSONValue {
+    func eventJSON(_ e: EKEvent) -> JSONValue { eventJSON(e, includeNotes: false) }
+
+    func eventJSON(_ e: EKEvent, includeNotes: Bool) -> JSONValue {
         var o: [String: JSONValue] = [
             "id": .string(e.eventIdentifier ?? ""), "title": .string(e.title ?? ""),
             "start": .string(Args.iso(e.startDate)), "end": .string(Args.iso(e.endDate)),
@@ -64,6 +66,7 @@ public final class EventKitBridge: @unchecked Sendable {
             // event is identified by its id alone, so this value is only informational for it.
             "occurrence": .string(Args.iso(e.occurrenceDate ?? e.startDate)),
         ]
+        if includeNotes, let notes = e.notes, !notes.isEmpty { o["notes"] = .string(notes) }
         if let l = e.location, !l.isEmpty { o["location"] = .string(l) }
         if let tz = e.timeZone { o["timeZone"] = .string(tz.identifier) }
         return .object(o)
@@ -198,11 +201,21 @@ public struct CalendarSearchTool: ToolAdapter {
     public var definition: ToolDefinition {
         ToolDefinition(name: "calendar_search_events", summary: CoreLocalization.text("查询时间范围内的日程，可按关键词过滤；重复日程返回 occurrence，用于指定具体场次"),
                        inputSchema: Args.schema(["start": Args.isoDateProp, "end": Args.isoDateProp,
-                                                 "query": Args.stringProp, "limit": Args.intProp], required: ["start", "end"]),
+                                                 "query": Args.stringProp, "limit": Args.intProp,
+                                                 "includeNotes": ["type": "boolean"]], required: ["start", "end"]),
                        source: .calendar, effect: .read, confirmation: .never, externallyExposable: true)
     }
 
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
+        try search(a, includeNotes: false)
+    }
+
+    // Keep event notes out of agent and external MCP results, even if explicitly requested.
+    public func execute(_ a: JSONValue, requestID: String, origin: CallerOrigin) async throws -> AdapterOutput {
+        try search(a, includeNotes: origin == .launcher && a["includeNotes"]?.boolValue == true)
+    }
+
+    private func search(_ a: JSONValue, includeNotes: Bool) throws -> AdapterOutput {
         try ek.requireCalendar()
         let start = try Args.requiredDate(a, "start"), end = try Args.requiredDate(a, "end")
         guard end > start, end.timeIntervalSince(start) <= 366 * 86400 else {
@@ -214,7 +227,7 @@ public struct CalendarSearchTool: ToolAdapter {
         let events = ek.store.events(matching: ek.store.predicateForEvents(withStart: start, end: end, calendars: nil))
             .filter { q == nil || ($0.title ?? "").lowercased().contains(q!) || ($0.location ?? "").lowercased().contains(q!) }
             .prefix(limit)
-        return AdapterOutput(output: .array(events.map(ek.eventJSON)),
+        return AdapterOutput(output: .array(events.map { ek.eventJSON($0, includeNotes: includeNotes) }),
                              targets: events.map { TargetRef(kind: "event", identifier: $0.eventIdentifier ?? "") })
     }
 }

@@ -45,7 +45,7 @@ enum LauncherCommandArtworkRegression {
         precondition(Kind.searchCommand("snippet-create").assetName == "Launcher-snippet-create")
         precondition(Kind.searchCommand("snippet-manage").assetName == "Launcher-snippet-manage")
         precondition(Kind.searchCommand("plugins").assetName == "Launcher-plugins")
-        for panel in PanelCommand.calculations {
+        for panel in PanelCommand.calculations + PanelCommand.calendarCommands {
             precondition(Kind.searchCommand(panel.id).assetName == "Launcher-\(panel.id)")
         }
         let custom = Kind.windowRoom("square.grid.2x2")
@@ -57,7 +57,7 @@ enum LauncherCommandArtworkRegression {
         await verifySystemSettings()
 
         let sources: [(DataSourceID, Kind)] = [
-            (.snippets, .snippets), (.quicklinks, .quickLinks), (.windowManagement, .windowManagement),
+            (.calendar, .calendar), (.snippets, .snippets), (.quicklinks, .quickLinks), (.windowManagement, .windowManagement),
             (.systemActions, .systemActions), (.askySettings, .calculator), (.clipboard, .clipboard)
         ]
         let tags = AgentCapabilityCatalog.mentionOrder

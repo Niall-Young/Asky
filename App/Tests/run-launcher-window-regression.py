@@ -49,6 +49,9 @@ if "--window-search" in sys.argv:
     test_source = "WindowSearchRegression.swift"
 if "--window-search-live" in sys.argv:
     test_source = "WindowSearchLiveRegression.swift"
+if "--calendar" in sys.argv:
+    test_source = "CalendarLauncherRegression.swift"
+    command += ["-j", "4"]
 if "--forms" in sys.argv:
     test_source = "LauncherFormRegression.swift"
     command += ["-j", "4"]
@@ -83,7 +86,7 @@ executable = bundle / "MacOS/LauncherWindowRegression"
 executable.unlink(missing_ok=True)
 shutil.copy2(binary, executable)
 shutil.copy2(products / "Asky.app/Contents/Resources/Assets.car", bundle / "Resources/Assets.car")
-if "--color-picker" in sys.argv or "--plugin-ui" in sys.argv or "--forms" in sys.argv or "--empty-search" in sys.argv or "--plugins" in sys.argv or "--snippets" in sys.argv or "--quick-actions" in sys.argv:
+if "--calendar" in sys.argv or "--color-picker" in sys.argv or "--plugin-ui" in sys.argv or "--forms" in sys.argv or "--empty-search" in sys.argv or "--plugins" in sys.argv or "--snippets" in sys.argv or "--quick-actions" in sys.argv:
     for language in ("en", "zh-Hans"):
         source = root / "App/Resources" / (language + ".lproj")
         shutil.copytree(source, bundle / "Resources" / source.name, dirs_exist_ok=True)

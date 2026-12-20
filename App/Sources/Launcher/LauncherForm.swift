@@ -20,6 +20,7 @@ enum LauncherTokenMenu {
 
 @MainActor
 enum LauncherForm {
+    case calendar(LauncherCalendar)
     case snippet(SnippetForm)
     case quickAction(QuickActionForm)
     case quicklink(QuicklinkForm)
@@ -49,6 +50,8 @@ enum LauncherForm {
                 return true
             }
         }
+        if case .calendar(let calendar) = self, calendar.command != .create,
+           calendar.handle(event, modifiers: modifiers, model: model) { return true }
         switch Int(event.keyCode) {
         case kVK_Escape:
             model.closeForm()
@@ -56,6 +59,7 @@ enum LauncherForm {
             guard modifiers == .command || (modifiers.isEmpty && model.snippetForm?.isPrompt == true) else { return false }
             if !event.isARepeat {
                 switch self {
+                case .calendar(let form): form.submit(model)
                 case .snippet(let form): form.submit(model)
                 case .quickAction(let form): form.submit(model)
                 case .quicklink(let form): form.submit(model)
@@ -74,8 +78,10 @@ enum LauncherForm {
 extension LauncherModel {
     func closeForm() {
         guard let activeForm else { return }
+        if case .calendar(let form) = activeForm, form.saving { return }
         self.activeForm = nil
         switch activeForm {
+        case .calendar(let form) where !form.direct: return
         case .snippet(let form) where !form.direct: return
         case .quicklink(let form) where !form.direct: return
         case .capture(let form) where !form.direct: return
