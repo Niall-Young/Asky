@@ -2437,7 +2437,7 @@ enum SettingsRegression {
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let pages: [(SettingsTab, [String])] = [
             (.general, []), (.clipboard, ["cb"]), (.windows, ["wm", "sw"]), (.systemActions, ["sa"]),
-            (.commands, ["prev", "next", "link", "ai", "menu"]),
+            (.commands, ["prev", "next", "link", "ai", "menu", "qlc"]),
             (.colorPicker, ["co", "coh"]), (.chrome, ["bm", "st"]),
             (.builtIn, KeywordCommand.builtIn.map(\.keyword)), (.snippets, ["sn", "snc", "snm"]),
             (.calculator, ["math", "unit", "fx", "calc"]),

@@ -77,16 +77,22 @@ private enum LauncherFormRegression {
                     throw CocoaError(.fileWriteUnknown)
                 }
                 view.cacheDisplay(in: view.bounds, to: bitmap)
-                if name == "action" || name == "snippet" {
+                if name == "action" || name == "snippet" || name == "quicklink" {
                     // Compare the empty editor and trailing fields with the backdrop at the same x.
                     func green(_ x: CGFloat, _ y: CGFloat) -> CGFloat {
                         bitmap.colorAt(x: Int(x * CGFloat(bitmap.pixelsWide)),
                                        y: Int(y * CGFloat(bitmap.pixelsHigh)))!.usingColorSpace(.sRGB)!.greenComponent
                     }
                     precondition(abs(green(0.3, 0.5) - green(0.3, 0.15)) < 0.04)
-                    let rows = name == "action" ? [0.21, 0.37] : [0.21, 0.36, 0.5]
+                    // Sample inside the field, away from the Quicklink icon picker.
+                    let x: CGFloat = name == "quicklink" ? 0.85 : 0.91
+                    let rows: [CGFloat] = switch name {
+                    case "quicklink": [0.21, 0.37, 0.53]
+                    case "action": [0.21, 0.37]
+                    default: [0.21, 0.36, 0.5]
+                    }
                     for y in rows {
-                        precondition(abs(green(0.91, y) - green(0.91, 0.15)) < 0.04)
+                        precondition(abs(green(x, y) - green(x, 0.15)) < 0.04, name)
                     }
                 }
                 guard let png = bitmap.representation(using: .png, properties: [:]) else {
@@ -101,6 +107,13 @@ private enum LauncherFormRegression {
             let editor = scroll.convert(scroll.bounds, to: view)
             precondition(abs(editor.minX - (size.width - 640) / 2) <= 1 && abs(editor.maxX - (size.width - 24) / 2) <= 1,
                          "The snippet editor should occupy the left half of the centered form")
+            // Mounting the editor queues first-responder assignment, which in turn
+            // queues the binding update. Drain both before simulating Tab.
+            for _ in 0..<2 {
+                await withCheckedContinuation { continuation in
+                    DispatchQueue.main.async { continuation.resume() }
+                }
+            }
             precondition(snippet.draft.enabled)
             snippet.draft.enabled = false
             precondition(press(kVK_Tab) && snippet.focusIndex == 1)
@@ -124,20 +137,42 @@ private enum LauncherFormRegression {
             let link = QuicklinkForm()
             model.activeForm = .quicklink(link)
             try await capture("quicklink")
+            guard let linkScroll = link.editor?.enclosingScrollView else { throw CocoaError(.coderValueNotFound) }
+            let bounds = linkScroll.convert(linkScroll.bounds, to: view)
+            precondition(abs(bounds.minX - editor.minX) <= 1 && abs(bounds.width - editor.width) <= 1)
+            precondition(!link.canSave(app) && link.nameError != nil && link.templateError != nil)
+            precondition(press(kVK_Return, .command) && link.attemptedSave && model.activeForm != nil)
+            try await capture("quicklink-errors")
             link.name = " Search "
+            for invalid in ["javascript:alert(1)", "https://example.org/a b", "~/../etc"] {
+                link.template = invalid
+                precondition(link.templateError != nil && !link.canSave(app))
+            }
+            link.iconSymbol = "book"
+            link.applicationPath = "/Applications/Safari.app"
             link.template = "https://example.com/{query}"
+            link.keyword = "qlc"
+            precondition(app.commandCoordinator.isSharedQuicklinkKeyword(link.keyword, excluding: link.id))
+            try await capture("quicklink-shared")
             link.keyword = "bad keyword"
+            precondition(link.keywordError(app) != nil && !link.canSave(app))
             precondition(press(kVK_Return, .command) && model.activeForm != nil)
             link.keyword = "Web"
             precondition(press(kVK_Return, .command) && model.activeForm == nil)
             guard let item = app.preferences.quicklinks.last else { throw CocoaError(.coderValueNotFound) }
-            precondition(item.name == "Search" && item.keyword == "web")
+            precondition(item.name == "Search" && item.keyword == "web" && item.iconSymbol == "book")
+            precondition(WindowRoomHUD.shared.current?.message == L10n.text("已创建快速链接", table: .commands))
             app.preferences.quicklinks[app.preferences.quicklinks.count - 1].enabled = false
             let edit = QuicklinkForm(item)
             model.activeForm = .quicklink(edit)
+            precondition(edit.iconSymbol == "book" && edit.applicationPath == link.applicationPath)
+            try await capture("quicklink-edit")
+            edit.iconSymbol = nil
             edit.name = "Updated"
             precondition(press(kVK_Return, .command) && app.preferences.quicklinks.last?.enabled == false)
             precondition(app.preferences.quicklinks.last?.id == item.id && app.preferences.quicklinks.last?.name == "Updated")
+            precondition(app.preferences.quicklinks.last?.iconSymbol == nil)
+            precondition(WindowRoomHUD.shared.current?.message == L10n.text("已保存快速链接", table: .commands))
             app.preferences.quicklinks.removeAll()
             let room = WindowRoomCaptureForm(app: app, direct: false) {
                 [WindowRoomCapturedWindow(id: "sample", bundleIdentifier: "com.apple.Safari",

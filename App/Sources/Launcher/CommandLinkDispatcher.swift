@@ -228,6 +228,13 @@ struct CommandLinkDispatcher {
             guard app.isSearchCommandEnabled(id),
                   id != "bookmark" || app.hasBrowserBookmarks else { return nil }
             let title = L10n.text(entry.1)
+            if id == "quicklink-create" {
+                guard text.isEmpty else { return nil }
+                return Command(title) {
+                    launcher.showCommand(query: "")
+                    model.executeSearchCommand(row("search-command", id, title))
+                }
+            }
             if id == "newChat" {
                 guard text.isEmpty else { return nil }
                 return Command(title) { model.onOpenNewChat?() }

@@ -72,6 +72,7 @@ struct LauncherFunctionIcon: View {
         static let tabs = Kind("tabs", "layout_4_line", ToolIconPalette.purple)
         static let bookmark = Kind("bookmark", "bookmark", ToolIconPalette.orange)
         static let link = Kind("link", "link", ToolIconPalette.teal)
+        static let quicklinkCreate = Kind("quicklink-create", "link", ToolIconPalette.purple)
         static let quickLinks = Kind("quickLinks", "cursor_3", ToolIconPalette.green)
         static let shortcuts = Kind("shortcuts", "command", ToolIconPalette.pink)
         static let ai = Kind("ai", "sparkles", ToolIconPalette.purple)
@@ -142,6 +143,7 @@ struct LauncherFunctionIcon: View {
             case "bookmark": .bookmark
             case "link": .link
             case "quickLinks": .quickLinks
+            case "quicklink-create": .quicklinkCreate
             case "snippets": .snippets
             case "snippet-create": .snippetCreate
             case "snippet-manage": .snippetManage
@@ -155,6 +157,11 @@ struct LauncherFunctionIcon: View {
             case "ai": .ai
             default: .plugin
             }
+        }
+
+        static func quicklinkIcon(_ symbol: String?) -> Self? {
+            guard let symbol, WindowRoomIconCatalog.curatedSymbols.contains(symbol) else { return nil }
+            return Kind(nil, MingCute.resolvedSymbol(symbol, fallback: "link"), ToolIconPalette.purple)
         }
 
         static func windowRoom(_ symbol: String = WindowRoom.defaultIconSymbol) -> Self {

@@ -43,7 +43,7 @@ enum QuicklinksRegression {
 
         // 2. Add, persist, edit, and delete Quicklinks across AppModel restarts.
         let app = try AppModel(root: root)
-        let webLink = Quicklink(name: "Linear 搜索", template: "https://linear.app/team/search?q={query}", keyword: "lin")
+        let webLink = Quicklink(name: "Linear 搜索", template: "https://linear.app/team/search?q={query}", keyword: "lin", iconSymbol: "book")
         let clipLink = Quicklink(name: "划词翻译", template: "https://translate.google.com/?text={clipboard}&d={date}", keyword: "fy")
         let localLink = Quicklink(name: "项目目录", template: "~/Projects/{query}", keyword: "proj")
         let deeplink = Quicklink(
@@ -102,9 +102,56 @@ enum QuicklinksRegression {
             clipboardTextProvider: { "Swift + 中文" }
         )
 
+        let createID = "quicklink-create"
+        try require(reopened.isStandaloneSearchCommand(createID)
+                    && reopened.searchCommandDestination(createID) == .commands(tab: .search, editCommandID: createID),
+                    "Settings must expose Create Quicklink in Search Commands")
+        let defaultMatches = PanelCommand.keywordCommands.filter { reopened.commandKeyword($0.id) == "qlc" }
+        try require(reopened.commandKeyword(createID) == "qlc"
+                    && coord.launcherKeywordProblem("qlc", excludingCommandID: createID) == nil
+                    && defaultMatches.map(\.id) == [createID],
+                    "expected default creation keyword")
+        try require(coord.isSharedQuicklinkKeyword("QLC", excluding: UUID())
+                    && coord.isSharedQuicklinkKeyword("LIN", excluding: UUID())
+                    && !coord.isSharedQuicklinkKeyword("lin", excluding: webLink.id), "shared keyword detection")
+        guard let panel = PanelCommand.standalone.first(where: { $0.id == createID }) else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        let key = LauncherActionShortcut(code: 106, modifiers: 6912, label: "⌃⌥⇧⌘ F16")
+        panel.writeHotKey(key, into: &reopened.preferences)
+        try require(panel.hotKey(in: reopened.preferences) == key && panel.isAvailable(in: reopened), "hotkey binding")
+        try require(ShortcutCoordinator.conflictingTitle(in: reopened.preferences, for: .panel(.quickLinks),
+                                                        code: key.code, modifiers: key.modifiers) == panel.localizedTitle,
+                    "must reject a duplicate global shortcut")
+        panel.writeHotKey(nil, into: &reopened.preferences)
+        for query in ["创建快速链接", "新建快速链接", "Create Quicklink", "new quicklink", "chuangjiankuaisulianjie", "xinjiankuaisulianjie", "qlc"] {
+            model.setFilter(.all, query: query)
+            try require(model.results.first?.target.identifier == createID, "creation command missing for " + query)
+        }
+        try require(model.results.filter { model.keyword(for: $0) == "qlc" }.count == 1, "unique default trigger")
+        model.submit(.executeSelection)
+        guard case .quicklink(let draft) = model.activeForm else { throw CocoaError(.coderValueNotFound) }
+        try require(draft.direct && draft.isNew && settingsOpened == 0, "Return must open a direct creation form")
+        model.closeForm()
+        try require(coord.launcherKeywordProblem("bad keyword", excludingCommandID: createID) != nil, "invalid trigger")
+        _ = try coord.saveLauncherKeyword("customql", for: createID).get()
+        model.setFilter(.all, query: "customql")
+        try require(model.results.first?.target.identifier == createID, "custom creation trigger")
+        reopened.preferences.disabledSearchCommands.insert(createID)
+        model.update()
+        try require(!model.results.contains { $0.target.identifier == createID } && !panel.isAvailable(in: reopened),
+                    "disabling must hide command and disable hotkey")
+        let dispatch = CommandLinkDispatcher(app: reopened, model: model, launcher: LauncherController(model: model),
+                                               performWindowCommand: { _ in preconditionFailure() })
+        try require(await dispatch.resolve(.init(.command, createID)) == nil, "disabled command link must not resolve")
+        reopened.preferences.disabledSearchCommands.remove(createID)
+        _ = try coord.resetLauncherKeyword(for: createID).get()
+        model.setFilter(.all, query: "")
+
         // 4a. Keyword + space enters scope, previews live encoded URL, and opens on Return.
         model.inputText = "lin C++ 中文"
         try require(model.quicklinkScope?.id == webLink.id, "keyword + space must enter quicklink scope")
+        try require(model.quicklinkScope?.iconSymbol == "book", "scope should retain custom artwork")
         try require(model.results.count == 1, "quicklink scope must display live preview row")
         try require(model.results[0].subtitle.contains("C%2B%2B%20"), "live preview must percent-encode + as %2B")
         let scopedLink = try requireURL(model.commandLink(for: model.results[0])?.url, "missing query link")
@@ -153,6 +200,7 @@ enum QuicklinksRegression {
         model.leaveCommand()
         model.query = "ql "
         try require(model.filter == .quickLinks, "ql + space must enter quickLinks filter")
+        try require(model.results.contains { model.quicklink(for: $0)?.iconSymbol == "book" }, "ql must retain custom artwork")
         try require(model.results.count == 4, "empty ql filter must list all custom quicklinks")
         model.inputText = "xiangmu"
         try require(model.results.first?.target.identifier == localLink.id.uuidString, "ql filter must support Pinyin")
@@ -180,11 +228,15 @@ enum QuicklinksRegression {
         model.performLauncherAction(create)
         guard case .quicklink(let new) = model.activeForm else { throw CocoaError(.coderValueNotFound) }
         try require(new.isNew && !new.canSave(reopened), "Create must start with an empty draft")
-        model.closeForm()
+        new.name = "Xiangmu Docs"
+        new.template = "https://example.org/docs"
+        new.iconSymbol = "book"
+        new.submit(model)
+        try require(model.activeForm == nil && model.filter == .quickLinks && model.toast?.kind == .success,
+                    "saving from the list should return with a toast")
+        try require(model.results.contains { $0.target.identifier == new.id.uuidString }, "new item must appear immediately")
 
         // Resolve commands without presenting windows, running actions or writing to the system clipboard.
-        let dispatch = CommandLinkDispatcher(app: reopened, model: model, launcher: LauncherController(model: model),
-                                             performWindowCommand: { _ in preconditionFailure("unexpected execution") })
         for (id, _, _) in AppModel.searchCommands {
             let command = await dispatch.resolve(.init(.command, id))
             let available = reopened.isSearchCommandEnabled(id) && (id != "bookmark" || reopened.hasBrowserBookmarks)

@@ -185,6 +185,7 @@ struct LauncherMultilineEditor: View {
     @Binding var text: String
     @Binding var isFocused: Bool
     let label: String
+    var placeholder = ""
     var toolbar: AnyView? = nil
     var richText = false
     var styleRuns: Binding<[SnippetTextStyleRun]?>? = nil
@@ -195,7 +196,7 @@ struct LauncherMultilineEditor: View {
     var body: some View {
         VStack(spacing: 0) {
             SettingsMultilineTextEditor(
-                text: $text, isFocused: $isFocused, accessibilityLabel: label,
+                text: $text, isFocused: $isFocused, placeholder: placeholder, accessibilityLabel: label,
                 scrollsContent: true, richText: richText, styleRuns: styleRuns,
                 onStyleStateChange: onStyleStateChange,
                 minHeight: 0, textInsets: NSSize(width: 8, height: 8),

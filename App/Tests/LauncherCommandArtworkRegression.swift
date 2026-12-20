@@ -1,4 +1,5 @@
 import Contracts
+import DirectActions
 import SwiftUI
 import ToolService
 
@@ -42,6 +43,11 @@ enum LauncherCommandArtworkRegression {
         precondition(Kind.searchCommand("colorPicker").assetName == "Launcher-colorPicker")
         precondition(Kind.searchCommand("colorHistory").assetName == "Launcher-colorHistory")
         precondition(Kind.searchCommand("snippets").assetName == "Launcher-snippets")
+        precondition(Kind.searchCommand("quicklink-create").assetName == "Launcher-quicklink-create")
+        precondition(Kind.quicklinkIcon(nil) == nil && Kind.quicklinkIcon("unavailable") == nil)
+        for symbol in WindowRoomIconCatalog.curatedSymbols {
+            precondition(Kind.quicklinkIcon(symbol)?.symbol == symbol)
+        }
         precondition(Kind.searchCommand("snippet-create").assetName == "Launcher-snippet-create")
         precondition(Kind.searchCommand("snippet-manage").assetName == "Launcher-snippet-manage")
         precondition(Kind.searchCommand("plugins").assetName == "Launcher-plugins")
@@ -66,7 +72,7 @@ enum LauncherCommandArtworkRegression {
             .map { AgentCapabilityCatalog.tag(for: $0) }
             + ChromeCapability.allCases.map { $0.option.makeTag() }
         for scheme in [ColorScheme.light, .dark] {
-            for id in ["bookmark", "tabs", "colorHistory"] {
+            for id in ["bookmark", "tabs", "colorHistory", "quicklink-create"] {
                 verifyResultIcon(id, scheme)
             }
             for scale in [1, 2] {
@@ -78,6 +84,17 @@ enum LauncherCommandArtworkRegression {
                     let visible = bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2)!.alphaComponent > 0.5
                     precondition(visible == (2 * scale..<18 * scale).contains(x), "Expected a 16 pt settings icon")
                 }
+                let link = Quicklink(name: "Docs", template: "~/Documents", iconSymbol: "book")
+                let expectedIcon = LauncherFunctionIcon(kind: Kind.quicklinkIcon("book")!)
+                let expectedPixels = pixels(expectedIcon, scheme, scale)
+                for isResult in [true, false] {
+                    precondition(pixels(QuicklinkArtwork(item: link, isResult: isResult), scheme, scale) == expectedPixels)
+                }
+                precondition(pixels(QuicklinkArtwork(item: link).settingsListIcon(), scheme, scale)
+                             == pixels(expectedIcon.settingsListIcon(), scheme, scale))
+                let web = Quicklink(name: "Web", template: "https://example.org")
+                precondition(pixels(QuicklinkArtwork(item: web), scheme, scale)
+                             == pixels(LauncherFunctionIcon(kind: .quickLinks), scheme, scale))
                 for scope in ClipboardAccess.SearchScope.allCases {
                     let icon = scope.typeLabel.label.fixedSize()
                         .frame(width: 16, height: 16, alignment: .leading).clipped()

@@ -56,6 +56,7 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
             let keyword = app.commandKeyword(item.0)
             let presentation = searchCommandPresentation(item.0, app: app)
             var keywords = [item.0, item.1, item.2, keyword]
+            if item.0 == "quicklink-create" { keywords += AppModel.createQuicklinkAliases }
             if item.0 == "calculatorHistory" { keywords += LauncherModel.legacyHistoryTitles }
             if let panel = (PanelCommand.snippetCommands + PanelCommand.searches + PanelCommand.standalone).first(where: { $0.id == item.0 }) {
                 keywords += [panel.localizedTitle, "快捷键", "hotkey", "shortcut"]

@@ -41,6 +41,7 @@ struct CommandsAndAliasesSettingsView: View {
             let localized = L10n.text($0.1)
             return app.commandKeyword($0.0).localizedStandardContains(term)
                 || CommandShortcut.launcher(app, commandID: $0.0).label.localizedStandardContains(term)
+                || ($0.0 == "quicklink-create" && AppModel.createQuicklinkAliases.contains { $0.localizedStandardContains(term) })
                 || $0.0.localizedStandardContains(term)
                 || $0.1.localizedStandardContains(term)
                 || localized.localizedStandardContains(term)
@@ -305,16 +306,19 @@ struct CommandsAndAliasesSettingsView: View {
                 ForEach(items) { item in
                     let shortcut = CommandShortcut(app: app, panel: .quicklink(item.id))
                     SettingsCommandRow(title: item.name, actions: quicklinkActions(item, shortcut: shortcut), error: shortcut.error) {
-                        VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                            Text(item.name)
-                                .font(.system(size: SettingsMetrics.rowTitleSize))
-                                .foregroundStyle(item.enabled ? ThemeColor.kText : ThemeColor.kTextSubtle)
-                                .lineLimit(1)
-                            Text(item.template)
-                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
-                                .fileNameLineLimit(1)
-                                .help(item.template)
+                        HStack(spacing: SettingsMetrics.listIconSpacing) {
+                            QuicklinkArtwork(item: item).settingsListIcon()
+                            VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
+                                Text(item.name)
+                                    .font(.system(size: SettingsMetrics.rowTitleSize))
+                                    .foregroundStyle(item.enabled ? ThemeColor.kText : ThemeColor.kTextSubtle)
+                                    .lineLimit(1)
+                                Text(item.template)
+                                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                                    .foregroundStyle(ThemeColor.kTextSubtlest)
+                                    .fileNameLineLimit(1)
+                                    .help(item.template)
+                            }
                         }
                     } controls: {
                         SettingsKeywordField(
