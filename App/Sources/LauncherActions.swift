@@ -158,11 +158,11 @@ enum LauncherActionAppIconCache {
 struct LauncherActionIconView: View {
     let icon: LauncherActionIcon
     var size: CGFloat = 16
-    var isFooter = false
+    var normalizeAppMargins = false
 
     var body: some View {
         content
-            .environment(\.launcherCommandIconScale, (isFooter ? LauncherIconTile.resultSize : size) / LauncherIconTile.size)
+            .environment(\.launcherCommandIconScale, size / LauncherIconTile.size)
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
@@ -178,7 +178,7 @@ struct LauncherActionIconView: View {
         case .asset:
             logo(Image(nsImage: icon.resolvedImage()))
         case .appImage, .application, .applicationBundle, .defaultAppForFile, .defaultAppForURL:
-            if isFooter {
+            if normalizeAppMargins {
                 LauncherApplicationIcon(image: icon.resolvedImage())
             } else {
                 logo(Image(nsImage: icon.resolvedImage()))
@@ -187,12 +187,11 @@ struct LauncherActionIconView: View {
     }
 
     private func logo(_ image: Image) -> some View {
-        let logoSize = isFooter ? LauncherIconTile.logoCanvas : size
-        return image
+        image
             .resizable()
             .interpolation(.high)
             .scaledToFit()
-            .frame(width: logoSize, height: logoSize)
+            .frame(width: size, height: size)
     }
 }
 
@@ -386,7 +385,7 @@ struct LauncherActionLabel: View {
     var body: some View {
         HStack(spacing: 7) {
             if case .leading(let actionIcon) = style {
-                LauncherActionIconView(icon: actionIcon, isFooter: true)
+                LauncherActionIconView(icon: actionIcon, normalizeAppMargins: true)
             }
             Text(localizedTitle).lineLimit(1)
             if let shortcut { LauncherActionKeyCap(value: shortcut) }

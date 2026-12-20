@@ -338,8 +338,9 @@ private struct BackupExclusion: View {
     @Binding var pinnedTitle: String?
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: SettingsMetrics.listIconSpacing) {
             BackupTile(asset: asset)
+                .settingsListIcon()
             Text(L10n.text(title))
             Spacer()
             BackupInfoButton(title: L10n.text(title), detail: L10n.text(detail),

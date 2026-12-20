@@ -47,7 +47,7 @@ struct SettingsEditableListSubpage: View {
                             HStack(spacing: 12) {
                                 Group {
                                     if let systemImage {
-                                        Label { Text(item) } icon: { Image(mingCute: systemImage) }
+                                        SettingsListLabel(symbol: systemImage, title: item)
                                     } else {
                                         Text(item)
                                     }

@@ -74,9 +74,7 @@ struct AICapabilitiesSettingsView: View {
             ForEach(settings.clis) { cli in
                 let path = paths[cli.command]
                 SettingsCommandRow(title: cli.command) {
-                    Image(mingCute: "terminal")
-                        .foregroundStyle(ThemeColor.kIconSubtle)
-                        .accessibilityHidden(true)
+                    SettingsListGlyph(symbol: "terminal")
                     Text(cli.command)
                         .fileNameLineLimit(1)
                         .frame(minWidth: 64, alignment: .leading)
@@ -140,7 +138,7 @@ struct AICapabilitiesSettingsView: View {
             }
             ForEach(settings.skillDirectories, id: \.self) { directory in
                 HStack(spacing: 12) {
-                    Label { Text(directory) } icon: { Image(mingCute: "folder") }
+                    SettingsListLabel(symbol: "folder", title: directory)
                         .fileNameLineLimit(1)
                         .help(directory)
                     Spacer(minLength: 12)

@@ -86,20 +86,12 @@ struct PluginExtensionSettingsView: View {
         let installed: InstalledPlugin
         var id: String { "plugin-" + installed.id }
         var title: String { installed.manifest.name }
-        func versionLabel(update: PluginRelease?) -> String {
-            let version = installed.installedVersion
-            let current = version.lowercased().hasPrefix("v") ? version : "v" + version
-            return update.map { current + " → v" + $0.version } ?? current
+        var sourceTag: String? {
+            installed.isLocal ? L10n.text("本地", table: .plugins) : nil
         }
-        var summary: String? {
-            // The launcher also projects individual records into commands.
-            let commands = (installed.manifest.commands ?? []).filter { $0.indexedID == nil }
-            guard let primary = commands.first(where: { $0.title == title })
-                    ?? commands.first(where: { $0.name == "main" })
-                    ?? (commands.count == 1 ? commands.first : nil) else { return nil }
-            let subtitle = primary.subtitle?.trimmingCharacters(in: .whitespacesAndNewlines)
-            if let subtitle, !subtitle.isEmpty, subtitle != title { return subtitle }
-            return primary.title == title ? nil : primary.title
+        var versionLabel: String {
+            let version = installed.installedVersion
+            return version.lowercased().hasPrefix("v") ? version : "v" + version
         }
     }
     private func entries() -> [PluginEntry] {
@@ -306,28 +298,27 @@ struct PluginExtensionSettingsView: View {
     private func pluginRow(_ entry: PluginEntry) -> some View {
         let installed = entry.installed
         let update = availableUpdates[installed.id]
-        let version = entry.versionLabel(update: update)
-        return HStack(spacing: SettingsMetrics.rowSpacing) {
+        let version = entry.versionLabel
+        return HStack(spacing: SettingsMetrics.listIconSpacing) {
             PluginIconPlate(customIcon: icons[installed.repository]?.artwork)
             VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                Text(entry.title).fontWeight(.medium).help(entry.title)
-                HStack(spacing: 5) {
-                    if installed.isLocal {
-                        Text(pluginLabel("本地"))
-                        Text("·")
-                    }
-                    Text(version).truncationMode(.middle).help(version)
-                    if installed.needsConfiguration {
-                        Text(label("需要配置"))
-                            .foregroundStyle(ThemeColor.kWarning)
-                            .layoutPriority(1)
-                    } else if let summary = entry.summary {
-                        Text("·")
-                        Text(summary).help(summary)
+                HStack(spacing: 6) {
+                    Text(entry.title).fontWeight(.medium).help(entry.title)
+                    if let source = entry.sourceTag {
+                        Text(source)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .padding(.horizontal, 5)
+                            .frame(height: 18)
+                            .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 5))
+                            .fixedSize()
                     }
                 }
-                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                .foregroundStyle(ThemeColor.kTextSubtlest)
+                Text(version)
+                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                    .foregroundStyle(ThemeColor.kTextSubtlest)
+                    .truncationMode(.middle)
+                    .help(version)
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)

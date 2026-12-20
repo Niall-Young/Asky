@@ -80,7 +80,7 @@ struct DataAndMCPSettingsView: View {
                         else { app.settings.enabledSources.remove(id) }
                     }
                 )) {
-                    HStack(spacing: 10) {
+                    HStack(spacing: SettingsMetrics.listIconSpacing) {
                         Self.sourceIcon(id).settingsListIcon()
                         Text(label)
                     }
@@ -199,7 +199,7 @@ struct DataAndMCPSettingsView: View {
                             )) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack {
-                                        Label { Text(folder.folder) } icon: { Image(mingCute: "folder") }
+                                        SettingsListLabel(symbol: "folder", title: folder.folder)
                                         if foldersLoaded && !availableFolders.contains(folder) {
                                             Text(NSLocalizedString("未找到", comment: ""))
                                                 .font(.system(size: SettingsMetrics.rowSubtitleSize))

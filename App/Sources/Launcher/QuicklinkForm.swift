@@ -9,14 +9,11 @@ final class QuicklinkForm {
     let id: UUID
     let isNew: Bool
     let direct: Bool
-    var name: String { didSet { nameEdited = true } }
-    var template: String { didSet { templateEdited = true } }
-    private(set) var nameEdited = false
-    private(set) var templateEdited = false
+    var name: String
+    var template: String
     var keyword: String
     var applicationPath: String
     var iconSymbol: String?
-    var choosingIcon = false
     private(set) var attemptedSave = false
     @ObservationIgnored weak var editor: NSTextView?
 
@@ -24,11 +21,11 @@ final class QuicklinkForm {
         self.direct = direct
         id = item?.id ?? UUID()
         isNew = item == nil
+        iconSymbol = item?.iconSymbol
         name = item?.name ?? ""
         template = item?.template ?? ""
         keyword = item?.normalizedKeyword ?? ""
         applicationPath = item?.normalizedApplicationPath ?? ""
-        iconSymbol = item?.iconSymbol
     }
 
     var trimmedName: String {
@@ -81,7 +78,6 @@ final class QuicklinkForm {
     func submit(_ model: LauncherModel) {
         let app = model.app
         guard case .quicklink(let current) = model.activeForm, current === self else { return }
-        choosingIcon = false
         attemptedSave = true
         guard canSave(app) else { return }
         var item = draft
@@ -96,8 +92,13 @@ final class QuicklinkForm {
         }
         if model.quicklinkScope?.id == item.id { model.quicklinkScope = item }
         model.closeForm()
-        if !direct { model.update() }
-        model.showToast(L10n.text("已保存"), kind: .success)
+        let message = L10n.text(isNew ? "已创建快速链接" : "已保存快速链接", table: .commands)
+        if direct {
+            WindowRoomHUD.shared.show(message, kind: .success)
+        } else {
+            model.update()
+            model.showToast(message, kind: .success)
+        }
     }
 }
 
@@ -116,31 +117,83 @@ private struct QuicklinkPlaceholderChip: View {
                 .fixedSize()
                 .padding(.horizontal, 5)
                 .frame(maxWidth: .infinity, minHeight: 24)
-                .background(
-                    hovered ? ThemeColor.kInteractionHover.color(for: scheme) : SolidWindowPalette.settingsButtonBackground(scheme),
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(SolidWindowPalette.settingsButtonBorder(scheme), lineWidth: 1)
-                )
+                .background(hovered ? ThemeColor.kInteractionHover.color(for: scheme) : .clear,
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .settingsInputChrome(scheme: scheme, focused: false)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.pressless)
         .onHover { hovered = $0 }
     }
 }
 
+private struct QuicklinkIconPicker: View {
+    @Bindable var form: QuicklinkForm
+    @Environment(\.formPickerOverlay) private var overlay
+    @Environment(\.colorScheme) private var scheme
+    @State private var anchor = ChatBubbleAnchorBox()
+
+    var body: some View {
+        Button {
+            guard let overlay, let rect = anchor.swiftUIFrameInWindow() else { return }
+            overlay.toggle(id: "quicklink-icon", anchor: rect, preferredSize: CGSize(width: 244, height: 128)) {
+                AnyView(iconGrid)
+            }
+        } label: {
+            QuicklinkArtwork(item: form.draft)
+                .frame(width: 24, height: 24)
+                .settingsInputSurface(scheme: scheme, focused: overlay?.isOpen("quicklink-icon") == true, horizontalPadding: 4)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressless)
+        .background(ChatBubbleAnchorReader(box: anchor).allowsHitTesting(false))
+        .help(L10n.text("图标"))
+        .accessibilityLabel(L10n.text("图标"))
+    }
+
+    private var iconGrid: some View {
+        VStack(spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(32), spacing: 6), count: 6), spacing: 6) {
+                ForEach(WindowRoomIconCatalog.curatedSymbols, id: \.self) { symbol in
+                    Button {
+                        form.iconSymbol = symbol
+                        overlay?.dismiss()
+                    } label: {
+                        Image(mingCute: symbol, size: 16)
+                            .frame(width: 32, height: 32)
+                            .background(form.iconSymbol == symbol ? ThemeColor.kInteractionHover.color(for: scheme) : .clear,
+                                        in: RoundedRectangle(cornerRadius: 8))
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(symbol)
+                    .accessibilityAddTraits(form.iconSymbol == symbol ? .isSelected : [])
+                }
+            }
+            Button {
+                form.iconSymbol = nil
+                overlay?.dismiss()
+            } label: {
+                Text(L10n.text("使用自动图标", table: .commands))
+                    .font(.system(size: 13))
+                    .frame(maxWidth: .infinity, minHeight: 28)
+                    .contentShape(Rectangle())
+            }
+        }
+        .buttonStyle(.pressless)
+        .frame(width: 222)
+        .padding(12)
+    }
+}
+
 struct QuicklinkEditor: View {
     let model: LauncherModel
     @Bindable var form: QuicklinkForm
-    @Environment(\.colorScheme) private var scheme
-    @State private var templateFocused = false
     private enum Field { case name, keyword }
     @FocusState private var focus: Field?
-
-    private var title: String {
-        form.isNew ? L10n.text(AppModel.quicklinkCreate.1) : L10n.text("编辑快速链接")
-    }
+    @State private var editingTemplate = true
+    @State private var touchedTemplate = false
+    @State private var touchedName = false
+    @Environment(\.colorScheme) private var scheme
 
     private var applicationDisplayName: String? {
         guard !form.applicationPath.isEmpty else { return nil }
@@ -148,146 +201,109 @@ struct QuicklinkEditor: View {
     }
 
     var body: some View {
-        LauncherFormLayout(icon: form.isNew ? .quicklinkCreate : .quickLinks, title: title, singleColumn: true,
-                           error: nil, cancel: model.closeForm, submit: { form.submit(model) }) {
-            LauncherSingleColumn(spacing: form.choosingIcon ? 11 : 22) {
-                templateSection
-                nameSection
-                LauncherField(L10n.text("打开方式", table: .commands)) {
-                    SettingsFilePicker(
-                        value: applicationDisplayName,
-                        helpText: form.applicationPath.isEmpty ? nil : form.applicationPath,
-                        emptyButtonTitle: L10n.text("默认应用…", table: .commands),
-                        changeButtonTitle: L10n.text("更换…"),
-                        moreMenuItems: applicationDisplayName == nil ? [] : [
-                            .action(L10n.text("使用默认应用", table: .commands), icon: "arrow.counterclockwise") {
-                                form.applicationPath = ""
-                            }
-                        ],
-                        onChoose: chooseApplication
-                    ) {
-                        if !form.applicationPath.isEmpty {
-                            AliasTargetIcon(kind: "app", target: form.applicationPath, size: 22)
-                        }
+        LauncherFormLayout(icon: form.isNew ? .quicklinkCreate : .quickLinks,
+                           title: L10n.text(form.isNew ? AppModel.quicklinkCreate.1 : "编辑快速链接"), singleColumn: false,
+                           canSubmit: form.canSave(model.app), error: nil,
+                           cancel: model.closeForm, submit: { form.submit(model) }) {
+            LauncherEditorColumns {
+                templateEditor
+            } details: {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .bottom, spacing: 8) {
+                        LauncherEditorField(title: L10n.text("名称"),
+                                            prompt: L10n.text("例如：Linear 搜索、项目目录", table: .commands),
+                                            text: $form.name, focus: $focus, index: .name)
+                        QuicklinkIconPicker(form: form)
                     }
+                    if touchedName || form.attemptedSave { errorLabel(form.nameError) }
                 }
-                let keyword = L10n.text("关键词（可选）", table: .commands)
-                VStack(spacing: 5) {
-                    LauncherField(keyword) {
-                        LauncherFieldInput(title: keyword, prompt: L10n.text("不能包含空格，不区分大小写。", table: .commands),
-                                           text: $form.keyword, focus: $focus, index: .keyword)
-                    }
-                    errorRow(form.keywordError(model.app))
-                }
-            }
-        }
-    }
-
-    private var templateSection: some View {
-        let target = L10n.text("链接或路径", table: .commands)
-        let choose = L10n.text("选择路径…", table: .commands)
-        let paste = L10n.text("从剪贴板粘贴", table: .commands)
-        return VStack(spacing: 7) {
-            LauncherField(target) {
-                HStack(spacing: 8) {
-                    SettingsMultilineTextEditor(
-                        text: $form.template, isFocused: $templateFocused,
-                        placeholder: "https://example.com/?q={query}", accessibilityLabel: target,
-                        scrollsContent: true, minHeight: 0,
-                        onAttach: { editor in
-                            form.editor = editor
-                            editor.window?.makeFirstResponder(editor)
-                        }
-                    )
-                    .frame(height: 70)
-                    .settingsInputChrome(scheme: scheme, focused: templateFocused, cornerRadius: 13)
-                    VStack(spacing: 6) {
-                        SettingsButton("", systemImage: "doc.on.clipboard") {
-                            form.pasteClipboard(model.clipboardTextProvider())
-                        }
-                        .help(paste).accessibilityLabel(paste)
-                        SettingsButton("", systemImage: "folder", action: chooseLocalTarget)
-                            .help(choose).accessibilityLabel(choose)
-                    }
-                }
-            }
-            if form.attemptedSave || form.templateEdited {
-                errorRow(form.templateError)
-            }
-            LauncherField {
-                HStack(spacing: 4) {
-                    ForEach(Quicklink.supportedPlaceholders, id: \.self) { token in
-                        QuicklinkPlaceholderChip(token: token) { form.insert(token) }
-                    }
-                }
-            }
-            LauncherField {
-                Text(L10n.text("打开时自动填入搜索词、剪贴板内容、日期、时间或日期和时间", table: .commands))
-                    .font(.system(size: 12))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private var nameSection: some View {
-        let name = L10n.text("名称")
-        return VStack(spacing: 6) {
-            LauncherField(name) {
-                HStack(spacing: 8) {
-                    Button { form.choosingIcon.toggle() } label: {
-                        QuicklinkIcon(item: form.draft)
-                            .frame(width: 34, height: 34)
-                            .settingsInputChrome(scheme: scheme, focused: form.choosingIcon)
-                    }
-                    .buttonStyle(.pressless)
-                    .accessibilityLabel(L10n.text("图标"))
-                    .help(L10n.text("图标"))
-                    LauncherFieldInput(title: name, prompt: L10n.text("例如：Linear 搜索、项目目录", table: .commands),
-                                       text: $form.name, focus: $focus, index: .name)
-                }
-            }
-            if form.attemptedSave || form.nameEdited { errorRow(form.nameError) }
-            if form.choosingIcon {
-                LauncherField(L10n.text("图标")) {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 7), spacing: 6) {
-                        iconChoice(nil)
-                        ForEach(WindowRoomIconCatalog.curatedSymbols, id: \.self) { symbol in
-                            iconChoice(symbol)
-                        }
+                applicationPicker
+                VStack(alignment: .leading, spacing: 6) {
+                    LauncherEditorField(title: L10n.text("关键词（可选）", table: .commands),
+                                        prompt: L10n.text("不能包含空格，不区分大小写。", table: .commands),
+                                        text: $form.keyword, focus: $focus, index: .keyword)
+                    if let error = form.keywordError(model.app) {
+                        errorLabel(error)
+                    } else if model.app.commandCoordinator.isSharedQuicklinkKeyword(form.keyword, excluding: form.id) {
+                        Text(L10n.text("此关键词已被使用，搜索时将显示多个结果", table: .commands))
+                            .font(.system(size: 12)).foregroundStyle(ThemeColor.kTextSubtle)
                     }
                 }
             }
         }
-    }
-
-    private func iconChoice(_ symbol: String?) -> some View {
-        var item = form.draft
-        item.iconSymbol = symbol
-        let label = symbol ?? L10n.text("默认图标", table: .commands)
-        return Button {
-            form.iconSymbol = symbol
-            form.choosingIcon = false
-        } label: {
-            QuicklinkIcon(item: item)
-                .frame(width: 40, height: 34)
-                .settingsInputChrome(scheme: scheme, focused: form.iconSymbol == symbol,
-                                     borderWidth: form.iconSymbol == symbol ? 2 : 1)
+        .onChange(of: form.name) { touchedName = true }
+        .onChange(of: form.template) { touchedTemplate = true }
+        .onChange(of: focus) { old, _ in
+            if old == .name { touchedName = true }
         }
-        .buttonStyle(.pressless)
-        .help(label)
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(form.iconSymbol == symbol ? .isSelected : [])
+        .onChange(of: editingTemplate) { if !editingTemplate { touchedTemplate = true } }
     }
 
-    @ViewBuilder private func errorRow(_ error: String?) -> some View {
-        if let error {
-            LauncherField {
-                Text(error)
-                    .font(.system(size: 12))
-                    .foregroundStyle(ThemeColor.kTextNegative)
-                    .fixedSize(horizontal: false, vertical: true)
+    @ViewBuilder private var templateEditor: some View {
+        let title = L10n.text("链接或路径", table: .commands)
+        Text(title).frame(minHeight: 18)
+        LauncherMultilineEditor(text: $form.template, isFocused: $editingTemplate, label: title,
+                                placeholder: "https://example.com/?q={query}",
+                                toolbar: AnyView(toolbar), onAttach: { form.editor = $0 })
+        if touchedTemplate || form.attemptedSave || !form.template.isEmpty { errorLabel(form.templateError) }
+        Text(L10n.text("占位符可插入搜索词、剪贴板内容或当前日期时间", table: .commands))
+            .font(.system(size: 12)).foregroundStyle(ThemeColor.kTextSubtle)
+            .fixedSize(horizontal: false, vertical: true)
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+            ForEach(Quicklink.supportedPlaceholders, id: \.self) { token in
+                QuicklinkPlaceholderChip(token: token) { form.insert(token) }
             }
+        }
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: 4) {
+            LauncherEditorToolbarButton(title: L10n.text("粘贴"), shortcut: "⌘ V",
+                                        action: { form.pasteClipboard(model.clipboardTextProvider()) }) {
+                Image(mingCute: "paste", size: 16)
+            }
+            LauncherEditorToolbarButton(title: L10n.text("选择路径…", table: .commands), shortcut: "",
+                                        action: chooseLocalTarget) {
+                Image(mingCute: "folder", size: 16)
+            }
+        }
+    }
+
+    private var applicationPicker: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L10n.text("打开方式", table: .commands)).frame(minHeight: 18)
+            HStack(spacing: 8) {
+                Button(action: chooseApplication) {
+                    HStack(spacing: 8) {
+                        if let applicationDisplayName {
+                            AliasTargetIcon(kind: "app", target: form.applicationPath, size: 18)
+                            Text(applicationDisplayName).fileNameLineLimit(1)
+                        } else {
+                            Text(L10n.text("默认应用…", table: .commands))
+                        }
+                        Spacer(minLength: 0)
+                        Image(mingCute: "folder", size: 16).foregroundStyle(ThemeColor.kIconSubtle)
+                    }
+                    .settingsInputSurface(scheme: scheme, focused: false)
+                    .contentShape(Rectangle())
+                }
+                .help(applicationDisplayName == nil ? L10n.text("默认应用…", table: .commands) : form.applicationPath)
+                if applicationDisplayName != nil {
+                    Button { form.applicationPath = "" } label: {
+                        Image(mingCute: "arrow.counterclockwise", size: 16).frame(width: 24, height: 32)
+                    }
+                    .help(L10n.text("使用默认应用", table: .commands))
+                    .accessibilityLabel(L10n.text("使用默认应用", table: .commands))
+                }
+            }
+            .buttonStyle(.pressless)
+        }
+    }
+
+    @ViewBuilder private func errorLabel(_ message: String?) -> some View {
+        if let message {
+            Text(message).font(.system(size: 12)).foregroundStyle(ThemeColor.kTextNegative)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

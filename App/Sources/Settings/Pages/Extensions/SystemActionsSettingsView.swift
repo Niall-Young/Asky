@@ -54,7 +54,7 @@ struct SystemActionsSettingsView: View {
                     .accessibilityIdentifier("system-actions-enabled")
 
                     Toggle(isOn: $app.preferences.systemActionsNowPlayingEnabled) {
-                        HStack(spacing: SettingsMetrics.rowSpacing) {
+                        HStack(spacing: SettingsMetrics.listIconSpacing) {
                             LauncherFunctionIcon(kind: .nowPlaying)
                                 .settingsListIcon()
                             SettingsRowLabel(

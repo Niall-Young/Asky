@@ -32,16 +32,18 @@ struct SettingsNavigationRow<Leading: View>: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                leading()
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title)
-                        .font(.system(size: 14))
-                        .foregroundStyle(enabled ? ThemeColor.kText.color(for: scheme) : ThemeColor.kTextSubtlest.color(for: scheme))
-                    if let subtitle, !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
-                            .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: SettingsMetrics.listIconSpacing) {
+                    leading()
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(title)
+                            .font(.system(size: 14))
+                            .foregroundStyle(enabled ? ThemeColor.kText.color(for: scheme) : ThemeColor.kTextSubtlest.color(for: scheme))
+                        if let subtitle, !subtitle.isEmpty {
+                            Text(subtitle)
+                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
                 Spacer(minLength: 12)

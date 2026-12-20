@@ -20,6 +20,16 @@ import Testing
         )
     }
 
+    @Test func iconRoundTripAndLegacyDecoding() throws {
+        let legacy = Data(#"{"name":"Docs","template":"~/Documents","enabled":false}"#.utf8)
+        var link = try JSONDecoder().decode(Quicklink.self, from: legacy)
+        #expect(link.iconSymbol == nil)
+        #expect(!link.enabled)
+        link.iconSymbol = "book"
+        let data = try JSONEncoder().encode(link)
+        #expect(try JSONDecoder().decode(Quicklink.self, from: data) == link)
+    }
+
     @Test func webSearchEncodesPlusChineseAndReservedCharacters() throws {
         let link = Quicklink(
             name: "Linear 搜索",

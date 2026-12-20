@@ -324,7 +324,7 @@ struct LauncherView: View {
 
     @ViewBuilder private var commandIcon: some View {
         if let quicklink = model.quicklinkScope {
-            QuicklinkIcon(item: quicklink)
+            QuicklinkArtwork(item: quicklink)
         } else if let entry = model.pluginScope {
             LauncherFunctionIcon(kind: model.pluginIcon(entry))
         } else if model.filter != .all {

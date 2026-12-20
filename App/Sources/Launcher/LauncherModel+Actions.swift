@@ -156,7 +156,7 @@ extension LauncherModel {
 
     private func createQuicklinkAction(primary: Bool) -> LauncherAction {
         LauncherAction(title: "添加快速链接", icon: primary ? "plus" : "add-circle-dash",
-                       actionIcon: .command(.quickLinks),
+                       actionIcon: .command(.quicklinkCreate),
                        shortcut: primary ? actionPreferences.shortcut(.execute).label : nil,
                        kind: .createQuicklink, table: .commands)
     }

@@ -196,7 +196,7 @@ struct ResultRow: View {
             return aiExtensionBundleID.map { .application(bundleID: $0) }
         }
         if result.target.kind.hasPrefix("plugin-") || result.target.kind == "search-command" || result.target.kind == "window-command" || result.target.kind == "window-room" || result.target.kind == "window-room-capture" || result.target.kind == "snippet" || result.target.kind == "quick-action" || result.target.kind == "system-action" || result.target.kind == SystemSettingsLauncherDomain.resultKind || result.target.kind == SettingsPageCommands.resultKind || result.target.kind == "application-menu-permission" || QuitAskyCommand.isResult(result) { return nil }
-        if isQuicklinkResult { return nil } // QuicklinkIcon owns the target artwork.
+        if isQuicklinkResult { return nil }
         if result.target.kind == "application-window", let applicationIconPath, !applicationIconPath.isEmpty {
             return .file(path: applicationIconPath)
         }
@@ -507,8 +507,11 @@ struct ResultRow: View {
             LauncherFunctionIcon(kind: .ai)
         case .bookmark, .keyword:
             if isQuicklinkResult {
-                if let quicklink { QuicklinkIcon(item: quicklink) }
-                else { LauncherFunctionIcon(kind: .quickLinks) }
+                if let quicklink {
+                    QuicklinkArtwork(item: quicklink, isResult: true)
+                } else {
+                    LauncherFunctionIcon(kind: .quickLinks)
+                }
             } else if result.source == .keyword, let keyword, CommandIcon.Brand(rawValue: keyword) != nil {
                 CommandIcon(keyword: keyword)
             } else if result.target.kind == "launcher-alias", case .runShortcut = result.primaryAction {
@@ -655,6 +658,30 @@ struct TerminalOutputView: View {
     }
 }
 
+/// A user-selected glyph takes precedence over the opening app and target artwork.
+struct QuicklinkArtwork: View {
+    let item: Quicklink
+    var isResult = false
+
+    var body: some View {
+        if let kind = LauncherFunctionIcon.Kind.quicklinkIcon(item.iconSymbol) {
+            LauncherFunctionIcon(kind: kind)
+        } else if let path = item.normalizedApplicationPath {
+            LauncherSystemArtwork(request: .file(path: path), fallback: .quickLinks, isApplicationRow: isResult)
+        } else if item.targetKind == .localPath {
+            if let target = try? item.resolve().get() {
+                LauncherSystemArtwork(request: .file(path: target.displayTarget), fallback: .files)
+            } else {
+                LauncherFunctionIcon(kind: .files)
+            }
+        } else if item.targetKind == .deeplink, let target = try? item.resolve().get() {
+            LauncherSystemArtwork(request: .browser(target.url), fallback: .quickLinks, isApplicationRow: isResult)
+        } else {
+            LauncherFunctionIcon(kind: .quickLinks)
+        }
+    }
+}
+
 /// Scope artwork follows the same cache-only draw / background-load path as result rows.
 struct LauncherSystemArtwork: View {
     let request: LauncherArtworkRequest
@@ -690,27 +717,6 @@ struct LauncherSystemArtwork: View {
             guard !Task.isCancelled else { return }
             image = value?.icon
             loadedRequest = request
-        }
-    }
-}
-
-/// Shared by results, the active scope, Settings and the live editor preview.
-struct QuicklinkIcon: View {
-    let item: Quicklink
-
-    var body: some View {
-        if let symbol = item.iconSymbol, WindowRoomIconCatalog.curatedSymbols.contains(symbol) {
-            LauncherFunctionIcon(kind: .quicklinkSymbol(symbol))
-        } else if let path = item.normalizedApplicationPath {
-            LauncherSystemArtwork(request: .file(path: path), fallback: .quickLinks, isApplicationRow: true)
-        } else if let target = try? item.resolve().get() {
-            if target.kind == .localPath {
-                LauncherSystemArtwork(request: .file(path: target.displayTarget), fallback: .files)
-            } else {
-                LauncherSystemArtwork(request: .browser(target.url), fallback: .quickLinks, isApplicationRow: true)
-            }
-        } else {
-            LauncherFunctionIcon(kind: .quickLinks)
         }
     }
 }

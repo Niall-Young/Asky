@@ -24,8 +24,10 @@
 "编辑应用快捷键" = "Editar atalho de aplicativo";
 "已隐藏的应用" = "Aplicativos ocultos";
 "创建快捷指令" = "Criar atalho";
-"请输入快速链接名称" = "Insira um nome para o link rápido";
+"请输入快速链接名称" = "Digite um nome para o link rápido";
 "快速链接已删除" = "Este link rápido foi excluído";
-"从剪贴板粘贴" = "Colar da área de transferência";
-"打开时自动填入搜索词、剪贴板内容、日期、时间或日期和时间" = "Ao abrir o link, os marcadores inserem a busca, o texto copiado, a data, a hora ou ambas.";
-"默认图标" = "Ícone padrão";
+"已创建快速链接" = "Link rápido criado";
+"已保存快速链接" = "Link rápido salvo";
+"使用自动图标" = "Usar ícone automático";
+"此关键词已被使用，搜索时将显示多个结果" = "Esta palavra-chave já está em uso. A busca mostrará vários resultados.";
+"占位符可插入搜索词、剪贴板内容或当前日期时间" = "Ao abrir, os marcadores são substituídos pela busca, pelo conteúdo da área de transferência ou pela data e hora atuais.";

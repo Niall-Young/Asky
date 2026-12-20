@@ -214,8 +214,7 @@ struct SettingsListAddRow: View {
 
     var body: some View {
         SettingsNavigationRow(title, action: action) {
-            Image(mingCute: "add-square", size: 18)
-                .accessibilityHidden(true)
+            SettingsListGlyph(symbol: "add-square")
         }
         .modifier(SettingsListAddAccessibility(identifier: identifier, label: accessibilityLabel))
         .disabled(isDisabled)

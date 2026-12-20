@@ -306,17 +306,19 @@ struct CommandsAndAliasesSettingsView: View {
                 ForEach(items) { item in
                     let shortcut = CommandShortcut(app: app, panel: .quicklink(item.id))
                     SettingsCommandRow(title: item.name, actions: quicklinkActions(item, shortcut: shortcut), error: shortcut.error) {
-                        QuicklinkIcon(item: item).settingsListIcon()
-                        VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                            Text(item.name)
-                                .font(.system(size: SettingsMetrics.rowTitleSize))
-                                .foregroundStyle(item.enabled ? ThemeColor.kText : ThemeColor.kTextSubtle)
-                                .lineLimit(1)
-                            Text(item.template)
-                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
-                                .fileNameLineLimit(1)
-                                .help(item.template)
+                        HStack(spacing: SettingsMetrics.listIconSpacing) {
+                            QuicklinkArtwork(item: item).settingsListIcon()
+                            VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
+                                Text(item.name)
+                                    .font(.system(size: SettingsMetrics.rowTitleSize))
+                                    .foregroundStyle(item.enabled ? ThemeColor.kText : ThemeColor.kTextSubtle)
+                                    .lineLimit(1)
+                                Text(item.template)
+                                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                                    .foregroundStyle(ThemeColor.kTextSubtlest)
+                                    .fileNameLineLimit(1)
+                                    .help(item.template)
+                            }
                         }
                     } controls: {
                         SettingsKeywordField(

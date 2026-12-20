@@ -159,8 +159,9 @@ struct LauncherFunctionIcon: View {
             }
         }
 
-        static func quicklinkSymbol(_ symbol: String) -> Self {
-            Kind(nil, MingCute.resolvedSymbol(symbol, fallback: "link"), ToolIconPalette.purple)
+        static func quicklinkIcon(_ symbol: String?) -> Self? {
+            guard let symbol, WindowRoomIconCatalog.curatedSymbols.contains(symbol) else { return nil }
+            return Kind(nil, MingCute.resolvedSymbol(symbol, fallback: "link"), ToolIconPalette.purple)
         }
 
         static func windowRoom(_ symbol: String = WindowRoom.defaultIconSymbol) -> Self {
