@@ -1293,3 +1293,22 @@
 "AI 回复完成时通知我" = "Me prévenir quand l’IA a fini de répondre";
 "AI 已完成回复" = "La réponse de l’IA est prête";
 "搜索插件" = "Rechercher des extensions";
+
+/* Usage */
+"使用情况" = "Utilisation";
+"查看你使用 Asky 的频率" = "Consultez votre fréquence d’utilisation d’Asky";
+"使用统计" = "Statistiques";
+"启动器呼出次数" = "Ouvertures du lanceur";
+"AI 提问次数" = "Requêtes à l’IA";
+"活跃天数" = "Jours actifs";
+"每日使用量" = "Utilisation quotidienne";
+"最近一年" = "12 derniers mois";
+"全部时间" = "Depuis le début";
+"全部" = "Tout";
+"少" = "Moins";
+"多" = "Plus";
+"前 20 周" = "20 semaines précédentes";
+"后 20 周" = "20 semaines suivantes";
+"分享使用情况" = "Partager les statistiques";
+"我的使用情况" = "Mon utilisation";
+"无法读取使用情况" = "Impossible de charger les statistiques";

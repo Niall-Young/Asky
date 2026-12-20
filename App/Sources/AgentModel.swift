@@ -1160,6 +1160,7 @@ final class AgentModel {
                 return false
             }
             if fromComposer { clearComposerAfterSend() }
+            NotificationCenter.default.post(name: .usageDidChange, object: nil)
             pendingFollowUps.append(PendingFollowUp(
                 id: message.id,
                 conversationID: activeCID,
@@ -1207,6 +1208,7 @@ final class AgentModel {
             return false
         }
         if fromComposer { clearComposerAfterSend() }
+        NotificationCenter.default.post(name: .usageDidChange, object: nil)
         let baseRequest = AgentRequest(sessionID: cid, text: text, attachments: submittedAttachments, context: built.snippets)
         launchStreamTask(baseRequest, agent: agent, pendingRelevantHistory: built.pendingRelevantHistory)
         return true

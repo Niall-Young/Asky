@@ -31,7 +31,7 @@ enum SettingsRegression {
         let cardInsets = CommandLine.arguments.contains("--card-insets")
         let commandRows = CommandLine.arguments.contains("--command-rows")
         let lazyCommands = CommandLine.arguments.contains("--lazy-command-sections")
-        let offscreen = lazyCommands || commandRows || CommandLine.arguments.contains("--command-reset")
+        let offscreen = CommandLine.arguments.contains("--usage") || lazyCommands || commandRows || CommandLine.arguments.contains("--command-reset")
             || CommandLine.arguments.contains("--module-title-collapse")
             || keywordFocus || dialogSurfaces || buttonStates || cardInsets
             || CommandLine.arguments.contains("--window-mode") || CommandLine.arguments.contains("--model-check-only")
@@ -39,6 +39,10 @@ enum SettingsRegression {
         application.setActivationPolicy(offscreen ? .prohibited : (preview ? .regular : .accessory))
         Task { @MainActor in
             do {
+                if CommandLine.arguments.contains("--usage") {
+                    try await assertUsage()
+                    exit(0)
+                }
                 if lazyCommands {
                     try await assertLazyCommandSections()
                     exit(0)
@@ -3902,6 +3906,85 @@ enum SettingsRegression {
             precondition(titlePixels(in: capture()) == 0,
                          "Compact title must disappear when the module header scrolls back into view")
         }
+    }
+
+    private static func assertUsage() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-usage-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = try AppModel(root: root)
+        precondition(SettingsSidebarGroup.system.tabs == [.usage, .extensions, .backup, .about])
+        precondition(SettingsSearchIndex.search("usage", app: model).contains { $0.destination == .tab(.usage) })
+        precondition(SettingsPageCommands.allTabs.contains(.usage))
+        assertModuleHeader(.usage)
+        model.settingsRouter.navigate(legacyTabID: "usage")
+        precondition(model.settingsRouter.selectedTab == .usage && model.settingsRouter.activeLegacyTabID == "usage")
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 1, day: 1, hour: 12))!
+        func date(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: now)! }
+        var records = [UsageDay(date: date(-160), launcher: 1),
+                       UsageDay(date: date(-7), launcher: 4),
+                       UsageDay(date: date(-6), questions: 3),
+                       UsageDay(date: now, launcher: 10, questions: 2)]
+        let week = UsageSnapshot(records: records, period: .week, metric: .ai, page: 0, now: now, calendar: calendar)
+        precondition(week.launches == 10 && week.questions == 5 && week.activeDays == 2)
+        precondition(week.days.count == 140 && calendar.component(.weekday, from: week.days[0].date) == 2)
+        precondition(week.days.filter { $0.date > week.today }.count == 3)
+        precondition(week.canGoBack && week.metric.count(week.days[136]) == 2)
+        let past = UsageSnapshot(records: records, period: .all, metric: .launcher, page: 1, now: now, calendar: calendar)
+        precondition(!past.canGoBack && past.launches == 15 && past.questions == 5 && past.activeDays == 4)
+        precondition(calendar.date(byAdding: .day, value: 1, to: past.days.last!.date) == week.days.first!.date)
+        let empty = UsageSnapshot(records: [], period: .today, metric: .all, page: 0)
+        precondition(empty.activeDays == 0 && empty.launches == 0 && !empty.canGoBack)
+        records.removeAll()
+        precondition(week.questions == 5)
+        let month = UsageSnapshot(records: [UsageDay(date: date(-30), launcher: 2),
+                                            UsageDay(date: date(-29), launcher: 1)],
+                                  period: .month, metric: .all, page: 0, now: now, calendar: calendar)
+        precondition(month.launches == 1 && month.activeDays == 1)
+        let usage = UsageStore(model.store.db)
+        let today = Date()
+        try model.store.db.transaction {
+            let conversations = ConversationStore(model.store)
+            let conversation = try conversations.create(title: "Usage")
+            for day in 0..<140 {
+                let when = Calendar.current.date(byAdding: .day, value: -day, to: today)!
+                for _ in 0..<((day * 17) % 41) { try usage.recordLauncherOpen(at: when) }
+                if day % 2 == 0 {
+                    try conversations.append(conversationID: conversation, role: "user", text: "Test", now: when)
+                }
+            }
+        }
+        let report = UsageSnapshot(records: try usage.days(), period: .all, metric: .all, page: 0, now: today)
+        precondition(report.questions == 70 && report.launches == 2804 && report.activeDays == 138)
+        for appearance in ShareCardAppearance.allCases {
+            guard let data = ChatShareCardRenderer.renderPNG(usage: report, appearance: appearance),
+                  let image = NSBitmapImageRep(data: data) else { fatalError("Missing usage PNG") }
+            precondition(image.pixelsWide == 1200 && image.pixelsHigh > 800)
+            try data.write(to: URL(filePath: "build/usage-share-\(appearance.rawValue).png"))
+            guard let reply = ChatShareCardRenderer.renderPNG(text: "Hello", appearance: appearance),
+                  NSBitmapImageRep(data: reply)?.pixelsWide == 1200 else { fatalError("Missing chat PNG") }
+        }
+
+        let window = SettingsWindow.make(app: model)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        for appearance in ShareCardAppearance.allCases {
+            window.appearance = NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)
+            for height in [760, 580] {
+                window.setContentSize(NSSize(width: 800, height: height))
+                guard let view = window.contentView else { fatalError("Missing usage view") }
+                view.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(300))
+                precondition(!window.isVisible && !window.isKeyWindow)
+                guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { fatalError("capture") }
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])!.write(
+                    to: URL(filePath: "build/usage-page-\(appearance.rawValue)-\(height).png"))
+            }
+        }
+        print("Usage routing, periods, calendar, sharing, and offscreen settings passed")
     }
 
     private static func assertModuleHeader(_ tab: SettingsTab) {

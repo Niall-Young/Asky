@@ -26,7 +26,7 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
         case .launcher: [.apps, .builtIn, .commands, .systemActions, .systemSettings, .settingsPages, .quicklinks, .shortcutAliases]
         case .features: [.clipboard, .snippets, .colorPicker, .chrome, .search, .windows, .calculator, .terminal]
         case .intelligence: [.model, .quickActions, .agent, .aiCapabilities, .dataAndMCP, .mcp]
-        case .system: [.extensions, .backup, .about]
+        case .system: [.usage, .extensions, .backup, .about]
         }
     }
 }
@@ -35,7 +35,7 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
 enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
     case general = "advanced"
     case apps, builtIn, commands, systemActions, systemSettings, quicklinks, shortcutAliases
-    case clipboard, snippets, colorPicker, chrome, search, windows, calculator, terminal, mcp, backup
+    case clipboard, snippets, colorPicker, chrome, search, windows, calculator, terminal, mcp, backup, usage
     case extensions
     case settingsPages
     case shortcuts = "hotkey"
@@ -65,6 +65,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .snippets: SettingsPage.snippets.title
         case .settingsPages: SettingsPageCommands.groupTitle
         case .calculator: L10n.text("计算与换算")
+        case .usage: L10n.text("使用情况")
         case .backup: L10n.text("备份")
         case .mcp: SettingsPage.mcp.title
         case .clipboard: SettingsPage.clipboard.title
@@ -109,6 +110,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .dataAndMCP: L10n.text("选择 AI 和工具可以访问的数据来源")
         case .mcp: L10n.text("让外部客户端连接 Asky，并管理各自的访问权限")
         case .extensions: L10n.text("安装和更新插件，为 Asky 添加新功能")
+        case .usage: L10n.text("查看你使用 Asky 的频率")
         case .backup: L10n.text("导出选定的设置，或从备份中恢复")
         case .about: L10n.text("搜索、剪贴板与 AI，一个快捷键呼出")
         }
@@ -135,6 +137,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .quicklinks: "MingCute-link"
         case .shortcutAliases: "MingCute-layers"
         case .calculator: "Calculator"
+        case .usage: sidebarIconAsset
         case .backup: "MingCute-transfer_vertical"
         case .settingsPages: "MingCute-settings_3"
         case .systemSettings: "MingCute-tool"

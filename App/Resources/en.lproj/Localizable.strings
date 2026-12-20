@@ -1293,3 +1293,22 @@
 "AI 回复完成时通知我" = "Notify me when the AI finishes replying";
 "AI 已完成回复" = "AI reply ready";
 "搜索插件" = "Search Plugins";
+
+/* Usage */
+"使用情况" = "Usage";
+"查看你使用 Asky 的频率" = "See how often you use Asky";
+"使用统计" = "Statistics";
+"启动器呼出次数" = "Launcher opens";
+"AI 提问次数" = "AI prompts";
+"活跃天数" = "Active days";
+"每日使用量" = "Daily usage";
+"最近一年" = "Past year";
+"全部时间" = "All time";
+"全部" = "All";
+"少" = "Less";
+"多" = "More";
+"前 20 周" = "Previous 20 weeks";
+"后 20 周" = "Next 20 weeks";
+"分享使用情况" = "Share usage";
+"我的使用情况" = "My usage";
+"无法读取使用情况" = "Couldn’t load usage data";

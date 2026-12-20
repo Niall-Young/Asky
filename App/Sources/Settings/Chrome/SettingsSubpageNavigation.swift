@@ -264,15 +264,17 @@ struct SettingsModuleHeader: View {
 struct SettingsPageScaffold<Header: View, Content: View>: View {
     private let moduleHeader: SettingsModuleHeader?
     private let search: SettingsPageSearch?
+    private let share: (() -> Void)?
     @ViewBuilder var header: Header
     @ViewBuilder var content: Content
     @State private var moduleTitleCovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(tab: SettingsTab, title: String? = nil, subtitle: String? = nil,
-         search: SettingsPageSearch? = nil,
+         search: SettingsPageSearch? = nil, share: (() -> Void)? = nil,
          @ViewBuilder content: () -> Content) where Header == SettingsTitlebarDragArea {
         self.search = search
+        self.share = share
         self.moduleHeader = SettingsModuleHeader(tab: tab, title: title ?? tab.title, subtitle: subtitle ?? tab.moduleDescription)
         self.header = SettingsTitlebarDragArea()
         self.content = content()
@@ -281,6 +283,7 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
     init(search: SettingsPageSearch? = nil, @ViewBuilder header: () -> Header,
          @ViewBuilder content: () -> Content) {
         self.search = search
+        self.share = nil
         self.moduleHeader = nil
         self.header = header()
         self.content = content()
@@ -310,6 +313,18 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
                     headerSlot
                     if let search {
                         search
+                    } else if let share {
+                        Button(action: share) {
+                            Image("ChatShare").resizable().scaledToFit().frame(width: 16, height: 16)
+                                .foregroundStyle(ThemeColor.kIconSubtle)
+                                .frame(width: SettingsMetrics.controlHeight, height: SettingsMetrics.controlHeight)
+                        }
+                        .buttonStyle(GlassCircleButtonStyle())
+                        .help(L10n.text("分享使用情况"))
+                        .accessibilityLabel(L10n.text("分享使用情况"))
+                        .accessibilityIdentifier("settings-usage-share")
+                    }
+                    if search != nil || share != nil {
                         // The window owns the close button, 12 pt from the trailing edge.
                         SettingsTitlebarDragArea().frame(width: 8 + SettingsMetrics.controlHeight + 12)
                     } else if moduleHeader == nil {
@@ -327,7 +342,7 @@ struct SettingsPageScaffold<Header: View, Content: View>: View {
                 SettingsCompactModuleTitle(
                     title: moduleHeader.title,
                     visible: moduleTitleCovered,
-                    trailingPadding: search == nil ? 56 : 12,
+                    trailingPadding: search == nil && share == nil ? 56 : 12,
                     reduceMotion: reduceMotion
                 )
             }

@@ -36,6 +36,7 @@ import Testing
 
     @Test(arguments: [
         ("general", AskyURLSettingsTab.general),
+        ("usage", .usage),
         ("apps", .apps), ("builtIn", .builtIn), ("systemActions", .systemActions),
         ("systemSettings", .systemSettings), ("system-settings", .systemSettings),
         ("quicklinks", .quicklinks), ("shortcutAliases", .shortcutAliases),

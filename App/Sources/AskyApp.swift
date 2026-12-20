@@ -887,6 +887,7 @@ private extension AskyURLSettingsTab {
         case .windows: .windows
         case .calculator: .calculator
         case .mcp: .mcp
+        case .usage: .usage
         case .backup: .backup
         case .clipboard: .clipboard
         case .terminal: .terminal

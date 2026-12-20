@@ -112,6 +112,23 @@ public enum Schema {
             FROM clipboard
             WHERE (text IS NOT NULL AND text != '') OR (ocr_text IS NOT NULL AND ocr_text != '');
         """,
+        // v12: aggregate retained prompts once. Count future inserts atomically with the
+        // message, including form replies and queued follow-ups. Deletion never replays history.
+        """
+        CREATE TABLE daily_usage (
+            day TEXT PRIMARY KEY NOT NULL,
+            launcher INTEGER NOT NULL DEFAULT 0,
+            questions INTEGER NOT NULL DEFAULT 0
+        );
+        INSERT INTO daily_usage(day, questions)
+            SELECT date(created_at, 'unixepoch', 'localtime'), COUNT(*) FROM messages
+            WHERE role = 'user' AND date(created_at, 'unixepoch', 'localtime') IS NOT NULL GROUP BY 1;
+        CREATE TRIGGER daily_usage_prompt AFTER INSERT ON messages WHEN NEW.role = 'user'
+        BEGIN
+            INSERT INTO daily_usage(day, questions) VALUES(date(NEW.created_at, 'unixepoch', 'localtime'), 1)
+            ON CONFLICT(day) DO UPDATE SET questions = questions + 1;
+        END;
+        """,
     ]
 
     public static func migrate(_ db: Database) throws {

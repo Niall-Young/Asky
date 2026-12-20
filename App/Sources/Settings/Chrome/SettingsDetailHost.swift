@@ -30,6 +30,8 @@ struct SettingsView: View {
             case .dataAndMCP, .mcp:
                 DataAndMCPSettingsView(app: app)
                     .id(app.settingsRouter.selectedTab)
+            case .usage:
+                UsageSettingsView(store: app.store)
             case .backup:
                 BackupSettingsView(app: app)
             case .permissions:

@@ -5,6 +5,7 @@ import Contracts
 import DirectActions
 import Theme
 import Router
+import LocalStore
 import ToolService
 
 /// Floating, non-activating launcher panel that still takes key focus for the input field.
@@ -762,6 +763,18 @@ final class LauncherController {
         panel.displayIfNeeded()
         LauncherPresentationTrace.record("layout-ready", panel: panel)
         panel.makeKeyAndOrderFront(nil)
+        if panel.isVisible {
+            let usage = UsageStore(model.app.store.db)
+            let opened = Date()
+            Task.detached(priority: .utility) {
+                do {
+                    try usage.recordLauncherOpen(at: opened)
+                    NotificationCenter.default.post(name: .usageDidChange, object: nil)
+                } catch {
+                    NSLog("Failed to record Launcher usage: %@", String(describing: error))
+                }
+            }
+        }
         applyInputSourceIfFocused()
         LauncherPresentationTrace.record("ordered-front", panel: panel)
         if let initialQuery = pendingSearchInitialQuery, !initialQuery.isEmpty {

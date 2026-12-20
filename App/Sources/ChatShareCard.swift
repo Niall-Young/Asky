@@ -455,15 +455,16 @@ private struct ShareCardFrostedGlassStyle {
     }
 }
 
-struct ChatShareCardView: View {
-    static let canvasWidth: CGFloat = 600
-    private static let outerHorizontalPadding: CGFloat = 36
-    private static let outerVerticalPadding: CGFloat = 40
-    private static let cardCornerRadius: CGFloat = 28
+private struct ShareCardCanvas<Content: View>: View {
+    static var canvasWidth: CGFloat { 600 }
+    static var contentWidth: CGFloat { canvasWidth - 2 * (outerHorizontalPadding + inset) }
+    private static var outerHorizontalPadding: CGFloat { 36 }
+    private static var inset: CGFloat { 28 }
+    private static var outerVerticalPadding: CGFloat { 40 }
+    private static var cardCornerRadius: CGFloat { 28 }
 
-    let text: String
     let appearance: ShareCardAppearance
-    var images: [URL: CGImage] = [:]
+    @ViewBuilder let content: () -> Content
 
     private var isDark: Bool { appearance == .dark }
     private var frostedStyle: ShareCardFrostedGlassStyle { ShareCardFrostedGlassStyle(isDark: isDark) }
@@ -483,8 +484,8 @@ struct ChatShareCardView: View {
                     .clipped()
             }
 
-            ChatShareCardContent(text: text, appearance: appearance, images: images)
-                .padding(.horizontal, 28)
+            content()
+                .padding(.horizontal, Self.inset)
                 .padding(.vertical, 26)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background {
@@ -596,10 +597,24 @@ enum ChatShareCardRenderer {
         images: [URL: CGImage] = [:],
         scale: CGFloat = 2.0
     ) -> Data? {
-        let view = ChatShareCardView(text: text, appearance: appearance, images: images)
+        renderCard(appearance: appearance, scale: scale) {
+            ChatShareCardContent(text: text, appearance: appearance, images: images)
+        }
+    }
+
+    static func renderPNG(usage: UsageSnapshot, appearance: ShareCardAppearance) -> Data? {
+        renderCard(appearance: appearance, scale: 2) {
+            UsageShareContent(snapshot: usage)
+        }
+    }
+
+    private static func renderCard<Content: View>(
+        appearance: ShareCardAppearance, scale: CGFloat, @ViewBuilder content: @escaping () -> Content
+    ) -> Data? {
+        let view = ShareCardCanvas(appearance: appearance, content: content)
         let renderer = ImageRenderer(content: view)
         renderer.scale = scale
-        renderer.proposedSize = ProposedViewSize(width: ChatShareCardView.canvasWidth, height: nil)
+        renderer.proposedSize = ProposedViewSize(width: ShareCardCanvas<Content>.canvasWidth, height: nil)
         guard let cgImage = renderer.cgImage else { return nil }
         let rep = NSBitmapImageRep(cgImage: cgImage)
         return rep.representation(using: .png, properties: [:])
@@ -648,6 +663,21 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func show(text: String, fullTurnText: String? = nil, colorScheme: ColorScheme) {
+        let normalizedFullTurn: String? = fullTurnText.flatMap { candidate in
+            let trimmedCandidate = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedSingle = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedCandidate.isEmpty, trimmedCandidate != trimmedSingle else { return nil }
+            return trimmedCandidate
+        }
+
+        show(subject: .reply(text, fullTurn: normalizedFullTurn), colorScheme: colorScheme)
+    }
+
+    func show(usage: UsageSnapshot, colorScheme: ColorScheme) {
+        show(subject: .usage(usage), colorScheme: colorScheme)
+    }
+
+    private func show(subject: ShareSubject, colorScheme: ColorScheme) {
         shareCoordinator?.cancel()
         shareCoordinator = nil
         autoDismissSuspensionCount = 0
@@ -665,17 +695,9 @@ final class ChatShareWindowController: NSWindowController, NSWindowDelegate {
         let entrance = ChatShareEntranceState(isPresented: wasVisible || reduceMotion)
         entranceState = entrance
 
-        let normalizedFullTurn: String? = fullTurnText.flatMap { candidate in
-            let trimmedCandidate = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
-            let trimmedSingle = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmedCandidate.isEmpty, trimmedCandidate != trimmedSingle else { return nil }
-            return trimmedCandidate
-        }
-
-        window.title = NSLocalizedString("分享回复", comment: "")
+        window.title = subject.title
         let content = ChatSharePreviewSheet(
-            text: text,
-            fullTurnText: normalizedFullTurn,
+            subject: subject,
             initialAppearance: ShareCardAppearance(colorScheme: colorScheme),
             entrance: entrance,
             windowProvider: { [weak window] in window },
@@ -945,6 +967,23 @@ private final class ChatShareWindow: NSWindow {
     }
 }
 
+private enum ShareSubject {
+    case reply(String, fullTurn: String?)
+    case usage(UsageSnapshot)
+
+    var title: String {
+        switch self {
+        case .reply: L10n.text("分享回复")
+        case .usage: L10n.text("分享使用情况")
+        }
+    }
+
+    var hasFullTurn: Bool {
+        if case .reply(_, .some) = self { return true }
+        return false
+    }
+}
+
 private struct ChatSharePreviewSheet: View {
     static let modalWidth: CGFloat = WindowMetrics.agentWidth
     static let modalHeight: CGFloat = 516
@@ -952,8 +991,7 @@ private struct ChatSharePreviewSheet: View {
     private static let maxCardHeight: CGFloat = 310
     private static let bottomFadeHeight: CGFloat = 78
 
-    let text: String
-    let fullTurnText: String?
+    let subject: ShareSubject
     let entrance: ChatShareEntranceState
     let windowProvider: () -> NSWindow?
     let suspendAutoDismiss: () -> () -> Void
@@ -964,6 +1002,7 @@ private struct ChatSharePreviewSheet: View {
     @State private var appearance: ShareCardAppearance
     @State private var scope: ShareCardScope
     @State private var cardHeight: CGFloat = 0
+    @State private var reportHeight: CGFloat = 440
     @State private var copied = false
     @State private var saved = false
     @State private var errorMessage: String?
@@ -976,8 +1015,7 @@ private struct ChatSharePreviewSheet: View {
     @State private var exportTask: Task<Void, Never>?
 
     init(
-        text: String,
-        fullTurnText: String? = nil,
+        subject: ShareSubject,
         initialAppearance: ShareCardAppearance,
         entrance: ChatShareEntranceState,
         windowProvider: @escaping () -> NSWindow?,
@@ -985,25 +1023,49 @@ private struct ChatSharePreviewSheet: View {
         presentSystemShare: @escaping (URL, NSView) -> Void,
         close: @escaping () -> Void
     ) {
-        self.text = text
-        self.fullTurnText = fullTurnText
+        self.subject = subject
         self.entrance = entrance
         self.windowProvider = windowProvider
         self.suspendAutoDismiss = suspendAutoDismiss
         self.presentSystemShareAction = presentSystemShare
         self.close = close
         _appearance = State(initialValue: initialAppearance)
-        _scope = State(initialValue: fullTurnText != nil ? .fullTurn : .singleBubble)
+        _scope = State(initialValue: subject.hasFullTurn ? .fullTurn : .singleBubble)
     }
 
     private var activeText: String {
-        scope == .fullTurn ? (fullTurnText ?? text) : text
+        guard case let .reply(text, fullTurn) = subject else { return "" }
+        return scope == .fullTurn ? (fullTurn ?? text) : text
     }
 
     private var isDark: Bool { appearance == .dark }
     private var frostedStyle: ShareCardFrostedGlassStyle { ShareCardFrostedGlassStyle(isDark: isDark) }
     private var revealed: Bool { entrance.isPresented || reduceMotion }
     private var backdrop: ShareCardBackdropCache.Pair { ShareCardBackdropCache.shared.backdrop(for: appearance) }
+    @ViewBuilder private var previewContent: some View {
+        switch subject {
+        case .reply:
+            ChatShareCardContent(text: activeText, appearance: appearance, images: resolvedImages,
+                                 isLoadingImages: isLoadingImages)
+        case .usage(let snapshot):
+            // Scale the entire report, independent of the clipped long-reply preview.
+            let width = ShareCardCanvas<UsageShareContent>.contentWidth
+            UsageShareContent(snapshot: snapshot)
+                .environment(\.colorScheme, appearance.colorScheme)
+                .frame(width: width)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { reportHeight = $0 }
+                .scaleEffect(reportScale)
+                .frame(width: width * reportScale, height: reportHeight * reportScale)
+                .frame(maxWidth: .infinity, alignment: .center)
+        }
+    }
+
+    private var reportScale: CGFloat { min(1, (Self.maxCardHeight - 40) / max(1, reportHeight)) }
+
+    private var previewWidth: CGFloat {
+        if case .usage = subject { return ShareCardCanvas<UsageShareContent>.contentWidth * reportScale + 44 }
+        return Self.modalWidth - Self.cardHorizontalInset * 2
+    }
     private var isOverflowing: Bool { cardHeight > Self.maxCardHeight }
     private var visibleCardHeight: CGFloat {
         cardHeight > 0 ? min(cardHeight, Self.maxCardHeight) : Self.maxCardHeight
@@ -1053,7 +1115,7 @@ private struct ChatSharePreviewSheet: View {
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
                     HStack(spacing: 0) {
-                        Text(NSLocalizedString("分享回复", comment: ""))
+                        Text(subject.title)
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(chromeTextColor)
                         Spacer(minLength: 0)
@@ -1062,7 +1124,7 @@ private struct ChatSharePreviewSheet: View {
                     .contentShape(.rect)
                     .background(WindowDragArea())
 
-                    if fullTurnText != nil {
+                    if subject.hasFullTurn {
                         ShareScopeToggle(selection: $scope, isDark: isDark, reduceMotion: reduceMotion)
                     }
 
@@ -1084,17 +1146,12 @@ private struct ChatSharePreviewSheet: View {
 
                 Spacer(minLength: 0)
 
-                ChatShareCardContent(
-                    text: activeText,
-                    appearance: appearance,
-                    images: resolvedImages,
-                    isLoadingImages: isLoadingImages
-                )
+                previewContent
                     .padding(.horizontal, 22)
                     .padding(.vertical, 20)
-                    .frame(width: Self.modalWidth - Self.cardHorizontalInset * 2, alignment: .leading)
+                    .frame(width: previewWidth, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
-                    .frame(width: Self.modalWidth - Self.cardHorizontalInset * 2, height: visibleCardHeight, alignment: .top)
+                    .frame(width: previewWidth, height: visibleCardHeight, alignment: .top)
                     .clipped()
                     .background {
                         GeometryReader { cardProxy in
@@ -1230,6 +1287,7 @@ private struct ChatSharePreviewSheet: View {
             resumeErrorSuspension = nil
         }
         .task(id: activeText) {
+            guard case .reply = subject else { return }
             let targetText = activeText
             let urls = ChatShareCardContent.imageURLs(in: targetText)
             guard !urls.isEmpty else {
@@ -1271,6 +1329,14 @@ private struct ChatSharePreviewSheet: View {
 
     private func withRenderedPNG(_ perform: @escaping @MainActor (Data) -> Void) {
         guard !isExporting else { return }
+        if case .usage(let snapshot) = subject {
+            guard let png = ChatShareCardRenderer.renderPNG(usage: snapshot, appearance: appearance) else {
+                showError(L10n.text("生成分享图片失败"))
+                return
+            }
+            perform(png)
+            return
+        }
         let targetText = activeText
         let targetAppearance = appearance
         let urls = ChatShareCardContent.imageURLs(in: targetText)
