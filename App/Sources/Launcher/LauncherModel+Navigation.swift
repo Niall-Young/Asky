@@ -249,7 +249,7 @@ extension LauncherModel {
             return nil
         }
         if result.target.kind == "search-command",
-           result.target.identifier == AppModel.quicklinkCreate.0 || SnippetCommand(rawValue: result.target.identifier) != nil {
+           AppModel.quicklinkCommandIDs.contains(result.target.identifier) || SnippetCommand(rawValue: result.target.identifier) != nil {
             let keyword = app.commandKeyword(result.target.identifier)
             return keyword.isEmpty ? nil : keyword
         }
@@ -357,14 +357,10 @@ extension LauncherModel {
             ["color picker", "colour picker", "eyedropper", "取色"]
         case "colorHistory":
             ["color history", "颜色历史"]
-        case "link":
-            ["links", "search links"]
+        case "link", "quickLinks", AppModel.quicklinkCreate.0:
+            AppModel.commandAliases(for: id)
         case "clipboard":
             ["clipboard", "clipboard history", "search clipboard"]
-        case AppModel.quicklinkCreate.0:
-            AppModel.quicklinkCreateAliases
-        case "quickLinks":
-            ["quicklink", "quicklinks", "search quicklinks", "快速链接", "搜索快速链接"]
         case "shortcuts":
             ["shortcut", "shortcuts", "apple shortcuts", "search shortcuts"]
         case "windows":
@@ -427,6 +423,10 @@ extension LauncherModel {
               app.isSearchCommandEnabled(r.target.identifier) else { return }
         if r.target.identifier == "newChat" {
             onOpenNewChat?()
+            return
+        }
+        if r.target.identifier == AppModel.quicklinkAsk.0 {
+            submitScopedAskAI(prompt: pendingCommandArgument, tag: AgentCapabilityCatalog.tag(for: .quicklinks))
             return
         }
         if r.target.identifier == AppModel.quicklinkCreate.0 {

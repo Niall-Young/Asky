@@ -106,7 +106,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
     static let snippetCommands: [Self] = [.snippets, .snippetCreate, .snippetManage]
     static let featurePanels: [Self] = [.snippets, .windowManagement, .systemActions, .plugins]
     static let tools = calculations + [.systemSettings] + featurePanels + [.snippetCreate, .snippetManage]
-    static let standalone = (AppModel.standaloneCommands + [AppModel.quicklinkCreate] + LauncherFilter.commands.filter {
+    static let standalone = (AppModel.standaloneCommands + [AppModel.quicklinkCreate, AppModel.quicklinkAsk] + LauncherFilter.commands.filter {
         BuiltInSearchFeature.owner(of: $0.0) != nil
     }).map { Self.command(id: $0.0, titleKey: $0.1) }
     static let websites = KeywordCommand.builtIn.map { Self.command(id: $0.keyword, titleKey: $0.name) }
@@ -198,7 +198,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .systemSettings: L10n.text("打开系统设置面板", table: .systemSettings)
         case .applications: L10n.text("搜索应用")
         case .files: L10n.text("搜索文件")
-        case .quickLinks: L10n.text("搜索指令")
+        case .quickLinks: L10n.text("搜索快速链接")
         case .shortcuts: L10n.text("搜索快捷指令")
         case .calculator: L10n.text("打开计算")
         case .conversion: L10n.text("打开单位换算")

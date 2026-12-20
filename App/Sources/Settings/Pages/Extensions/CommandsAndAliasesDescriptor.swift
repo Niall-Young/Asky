@@ -40,7 +40,7 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
             return ("\(featureCrumb) › \(SettingsTab.chrome.title)", SettingsTab.chrome.iconAsset)
         case "applications":
             return ("\(launcherCrumb) › \(CommandsAndAliasesTab.app.title)", SettingsTab.apps.iconAsset)
-        case "quickLinks":
+        case _ where AppModel.quicklinkCommandIDs.contains(id):
             return ("\(launcherCrumb) › \(CommandsAndAliasesTab.quicklinks.title)", SettingsTab.quicklinks.iconAsset)
         case "shortcuts":
             return ("\(launcherCrumb) › \(CommandsAndAliasesTab.shortcut.title)", SettingsTab.shortcutAliases.iconAsset)
@@ -56,7 +56,7 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
             let keyword = app.commandKeyword(item.0)
             let presentation = searchCommandPresentation(item.0, app: app)
             var keywords = [item.0, item.1, item.2, keyword]
-            if item.0 == AppModel.quicklinkCreate.0 { keywords += AppModel.quicklinkCreateAliases }
+            keywords += AppModel.commandAliases(for: item.0)
             if item.0 == "calculatorHistory" { keywords += LauncherModel.legacyHistoryTitles }
             if let panel = (PanelCommand.snippetCommands + PanelCommand.searches + PanelCommand.standalone).first(where: { $0.id == item.0 }) {
                 keywords += [panel.localizedTitle, "快捷键", "hotkey", "shortcut"]

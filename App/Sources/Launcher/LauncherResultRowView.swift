@@ -540,7 +540,7 @@ struct ResultRow: View {
             case "source:clipboard":
                 LauncherFunctionIcon(kind: .clipboard)
             case "source:quicklinks":
-                LauncherFunctionIcon(kind: .quickLinks)
+                LauncherFunctionIcon(kind: .ai)
             case "source:windowManagement":
                 LauncherFunctionIcon(kind: .windowManagement)
             case "source:systemActions":

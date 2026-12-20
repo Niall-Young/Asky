@@ -1446,6 +1446,7 @@ final class LauncherModel {
             return AgentCapabilityCatalog.tag(for: .clipboard)
         }
         if let ql = quicklinkScope {
+            guard app.isSearchCommandEnabled(AppModel.quicklinkAsk.0) else { return nil }
             return AgentCapabilityCatalog.tag(
                 for: .quicklinks,
                 contextTitle: ql.name,
@@ -1464,6 +1465,7 @@ final class LauncherModel {
             }
             return AgentCapabilityCatalog.tag(for: .snippets)
         case .quickLinks:
+            guard app.isSearchCommandEnabled(AppModel.quicklinkAsk.0) else { return nil }
             if includingSelection, let r = selectedActionResult, Self.isQuicklinkKind(r.target.kind),
                let item = app.preferences.quicklinks.first(where: { $0.id.uuidString == r.target.identifier }) {
                 return AgentCapabilityCatalog.tag(
@@ -1538,7 +1540,7 @@ final class LauncherModel {
                         contextPayload: "名称：\(snippet.name)\n关键词：\(snippet.normalizedKeyword)\n内容：\n\(String(snippet.content.prefix(1_500)))"
                     )
                 }
-                if Self.isQuicklinkKind(r.target.kind),
+                if Self.isQuicklinkKind(r.target.kind), app.isSearchCommandEnabled(AppModel.quicklinkAsk.0),
                    let item = app.preferences.quicklinks.first(where: { $0.id.uuidString == r.target.identifier }) {
                     return AgentCapabilityCatalog.tag(
                         for: .quicklinks,

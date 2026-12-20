@@ -237,7 +237,7 @@ struct LauncherView: View {
         if model.isTabScope { return L10n.text("搜索开启的标签页") }
         if model.isBookmarkScope { return L10n.text("搜索书签") }
         if model.isAIScope { return L10n.text("询问 AI") }
-        if model.isLinkScope { return L10n.text("搜索链接") }
+        if model.isLinkScope { return L10n.text("打开链接") }
         if let command = model.commandInput?.command { return L10n.text(command.name, comment: "Built-in website command") }
         return L10n.text("关键词命令")
     }

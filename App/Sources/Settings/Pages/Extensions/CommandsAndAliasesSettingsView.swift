@@ -28,7 +28,7 @@ struct CommandsAndAliasesSettingsView: View {
     }
 
     private func belongsToLauncherCommandTabs(_ id: String) -> Bool {
-        app.isStandaloneSearchCommand(id) || ["applications", "quickLinks", "shortcuts"].contains(id)
+        app.isStandaloneSearchCommand(id) || ["applications", "shortcuts"].contains(id) || AppModel.quicklinkCommandIDs.contains(id)
     }
 
     private var filteredSearchCommands: [(String, String, String)] {
@@ -41,7 +41,7 @@ struct CommandsAndAliasesSettingsView: View {
             let localized = L10n.text($0.1)
             return app.commandKeyword($0.0).localizedStandardContains(term)
                 || CommandShortcut.launcher(app, commandID: $0.0).label.localizedStandardContains(term)
-                || ($0.0 == AppModel.quicklinkCreate.0 && AppModel.quicklinkCreateAliases.contains { $0.localizedStandardContains(term) })
+                || AppModel.commandAliases(for: $0.0).contains { $0.localizedStandardContains(term) }
                 || $0.0.localizedStandardContains(term)
                 || $0.1.localizedStandardContains(term)
                 || localized.localizedStandardContains(term)
@@ -154,7 +154,14 @@ struct CommandsAndAliasesSettingsView: View {
                         builtInCommandsSection(builtIns)
                     }
                     if !isSearching && selectedTab == .quicklinks {
-                        tabOwnedSearchCommandSection("quickLinks")
+                        Section(L10n.text("指令与快捷键")) {
+                            ForEach(AppModel.quicklinkCommandIDs, id: \.self) { id in
+                                LauncherSearchCommandRow(app: app, commandID: id,
+                                    titleKey: id == AppModel.quicklinkAsk.0 ? "问问 AI" : nil, focus: $focusedCommand)
+                                    .disabled(!app.isCommandAvailable(id))
+                                    .settingsHighlightID("command-" + id)
+                            }
+                        }
                     }
                     if isSearching || selectedTab == .quicklinks {
                         quicklinksSection(links)
@@ -319,7 +326,7 @@ struct CommandsAndAliasesSettingsView: View {
                         SettingsKeywordField(
                             placeholder: L10n.text("关键词"), accessibilityLabel: item.name + " " + L10n.text("关键词"),
                             identifier: "quicklink-keyword-" + item.id.uuidString, initialValue: item.normalizedKeyword ?? "",
-                            width: SettingsMetrics.keywordInputWidth, focus: $focusedCommand, focusValue: item.id.uuidString
+                            width: SettingsMetrics.quicklinkKeywordInputWidth, focus: $focusedCommand, focusValue: item.id.uuidString
                         ) { raw in
                             let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                             if let problem = app.commandCoordinator.quicklinkKeywordProblem(value, excludingQuicklinkID: item.id) {

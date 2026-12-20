@@ -92,7 +92,7 @@ struct LauncherFunctionIcon: View {
         static let bookmark = Kind("bookmark", "bookmark", ToolIconPalette.orange)
         static let link = Kind("link", "link", ToolIconPalette.teal)
         static let quicklinkCreate = Kind("quicklink-create", "link", ToolIconPalette.purple)
-        static let quickLinks = Kind("quickLinks", "cursor_3", ToolIconPalette.green)
+        static let quickLinks = Kind("quickLinks", "link", ToolIconPalette.purple)
         static let shortcuts = Kind("shortcuts", "command", ToolIconPalette.pink)
         static let ai = Kind("ai", "sparkles", ToolIconPalette.purple)
         static let snippets = Kind("snippets", "text.document", ToolIconPalette.teal)
@@ -173,7 +173,7 @@ struct LauncherFunctionIcon: View {
             case "files": .files
             case "applications": .applications
             case "shortcuts": .shortcuts
-            case "ai": .ai
+            case "ai", AppModel.quicklinkAsk.0: .ai
             default: .plugin
             }
         }
