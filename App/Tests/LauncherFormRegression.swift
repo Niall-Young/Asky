@@ -22,7 +22,40 @@ private enum LauncherFormRegression {
         NSApp.run()
     }
 
+    static func checkLabelAlignment() async throws {
+        for launcher in [true, false] {
+            let heights: [CGFloat] = [22, launcher ? 34 : 32, 100]
+            var centers: [CGFloat: CGFloat] = [:]
+            var tops: [CGFloat: CGFloat] = [:]
+            let rows = ForEach(heights, id: \.self) { height in
+                LabeledContent {
+                    Color.clear.frame(width: 120, height: height)
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { tops[height] = $0 }
+                } label: {
+                    Text("Label")
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midY } action: { centers[height] = $0 }
+                }
+            }
+            let panel = LauncherPanel()
+            panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight))
+            let host = NSHostingView(rootView: Group {
+                if launcher { LauncherSingleColumn { rows } }
+                else { VStack { rows }.labeledContentStyle(SettingsLabelStyle()) }
+            })
+            panel.contentView = host
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(150))
+            precondition(!panel.isVisible && !NSApp.isActive)
+            for height in heights {
+                guard let center = centers[height], let top = tops[height] else { throw CocoaError(.coderValueNotFound) }
+                let expected = min(height, launcher ? 34 : 32) / 2
+                precondition(abs(center - top - expected) <= 1, "Label should align with the first input line")
+            }
+        }
+    }
+
     static func check() async throws {
+        try await checkLabelAlignment()
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
@@ -110,6 +143,7 @@ private enum LauncherFormRegression {
             // Exercise the disabled form without requesting permission or reading real events.
             app.calendarEnabled = false
             let calendar = LauncherCalendar(.create)
+            calendar.notes = "第一行\n第二行"
             model.activeForm = .calendar(calendar)
             try await capture("calendar")
             precondition(calendar.loadError == LauncherCalendar.disabledMessage && !calendar.canSubmit)

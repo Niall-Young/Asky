@@ -4,6 +4,8 @@ description: Use when styling Settings headers, rows and inputs, Launcher form l
 
 When a create or edit form exists in the Launcher, open that form from Settings. Keep dialogs in Settings for workflows without a Launcher equivalent.
 
+In side-by-side form rows, center the label on the first line of the control, including its top inset. Keep labels vertically centered beside single-line controls. Apply this through the shared row styles.
+
 Use medium weight (500) for Settings module titles. Align section headings with the leading edge of row content using the shared row inset.
 
 In Settings lists, use `SettingsListGlyph` for leading monochrome icons, including add actions. Apply `.settingsListIcon()` to command artwork. Use `SettingsMetrics.listIconSpacing` between the icon and title so add rows and items share the same alignment.

@@ -27,7 +27,7 @@ private struct LauncherFieldStyle: LabeledContentStyle {
     private let standardLabelWidth: CGFloat = 48
 
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: labelGap) {
+        HStack(alignment: .settingsInput, spacing: labelGap) {
             configuration.label
                 .font(.system(size: 12))
                 .foregroundStyle(ThemeColor.kTextSubtle)
@@ -36,6 +36,7 @@ private struct LauncherFieldStyle: LabeledContentStyle {
                 .frame(maxWidth: .infinity, alignment: .trailing)
             configuration.content
                 .frame(width: 362, alignment: .leading)
+                .modifier(FormInputAlignment())
             Spacer(minLength: 0).frame(maxWidth: .infinity)
         }
         // Balance a four-character label and its gap, including on rows without a label.
@@ -86,6 +87,7 @@ struct LauncherFieldInput<Field: Hashable>: View {
 
 struct LauncherInputSurface: ViewModifier {
     let focused: Bool
+    @Environment(\.settingsInputHeight) private var height
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -93,7 +95,7 @@ struct LauncherInputSurface: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
         content
             .padding(.horizontal, 13)
-            .frame(height: 34)
+            .frame(height: height)
             .background(TranslucentInputPalette.fill(scheme), in: shape)
             .overlay {
                 let border = TranslucentInputPalette.border(scheme, focused: focused, contrast: contrast)

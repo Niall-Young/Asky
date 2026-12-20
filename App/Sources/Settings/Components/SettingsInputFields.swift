@@ -4,10 +4,21 @@ import Theme
 
 struct SettingsLabelStyle: LabeledContentStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 24) {
+        HStack(alignment: .settingsInput, spacing: 24) {
             configuration.label
             Spacer(minLength: 24)
-            configuration.content
+            configuration.content.modifier(FormInputAlignment())
+        }
+    }
+}
+
+/// Align the label with the first input line, keeping shorter controls centered.
+struct FormInputAlignment: ViewModifier {
+    @Environment(\.settingsInputHeight) private var inputHeight
+
+    func body(content: Content) -> some View {
+        content.alignmentGuide(.settingsInput) { [inputHeight] dimensions in
+            min(dimensions.height, inputHeight) / 2
         }
     }
 }
@@ -31,7 +42,7 @@ struct SettingsTextField: View {
         self.title = title; _text = text; self.prompt = prompt
     }
     var body: some View {
-        HStack(spacing: 24) {
+        HStack(alignment: .settingsInput, spacing: 24) {
             Text(title)
             Spacer(minLength: 24)
             SettingsInputField(title, text: $text, prompt: prompt)
@@ -70,7 +81,7 @@ struct SettingsSecureField: View {
         self.title = title; _text = text; self.prompt = prompt
     }
     var body: some View {
-        HStack(spacing: 24) {
+        HStack(alignment: .settingsInput, spacing: 24) {
             Text(title)
             Spacer(minLength: 24)
             SecureField(title, text: $text, prompt: prompt).labelsHidden()
