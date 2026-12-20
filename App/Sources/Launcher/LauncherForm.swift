@@ -36,6 +36,11 @@ enum LauncherForm {
             }
             return true
         }
+        if case .quicklink(let form) = self, LauncherTokenMenu.shortcut.matches(event),
+           let editor = form.editor, editor.window?.firstResponder === editor {
+            if !event.isARepeat { LauncherTokenMenu.requestOpen() }
+            return true
+        }
         if case .snippet(let form) = self, !form.isPrompt,
            form.focusOrder.indices.contains(form.focusIndex), form.focusOrder[form.focusIndex] == "content" {
             if LauncherTokenMenu.shortcut.matches(event) {

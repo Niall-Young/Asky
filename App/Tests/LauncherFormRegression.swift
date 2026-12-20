@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import Contracts
+import DirectActions
 import SwiftUI
 import ToolService
 
@@ -101,6 +102,14 @@ private enum LauncherFormRegression {
                 try png.write(to: URL(filePath: "build/form-\(name)-\(appearance.rawValue).png"))
             }
 
+            func tokenButton(in parent: NSView) -> SettingsChoiceAnchorView? {
+                if let trigger = parent as? SettingsChoiceAnchorView { return trigger }
+                for child in parent.subviews {
+                    if let trigger = tokenButton(in: child) { return trigger }
+                }
+                return nil
+            }
+
             try await capture("snippet")
             guard let snippet = model.snippetForm else { throw CocoaError(.coderValueNotFound) }
             guard let scroll = snippet.editor?.enclosingScrollView else { throw CocoaError(.coderValueNotFound) }
@@ -114,6 +123,10 @@ private enum LauncherFormRegression {
                     DispatchQueue.main.async { continuation.resume() }
                 }
             }
+            let picker = SettingsChoicePresenter.shared
+            precondition(press(kVK_ANSI_P, .command))
+            precondition(picker.activeOverlay?.model.searchPlaceholder == L10n.text("搜索占位符或片段…", table: .snippets))
+            picker.dismiss(animated: false)
             precondition(snippet.draft.enabled)
             snippet.draft.enabled = false
             precondition(press(kVK_Tab) && snippet.focusIndex == 1)
@@ -140,6 +153,12 @@ private enum LauncherFormRegression {
             guard let linkScroll = link.editor?.enclosingScrollView else { throw CocoaError(.coderValueNotFound) }
             let bounds = linkScroll.convert(linkScroll.bounds, to: view)
             precondition(abs(bounds.minX - editor.minX) <= 1 && abs(bounds.width - editor.width) <= 1)
+            guard let trigger = tokenButton(in: view) else { preconditionFailure("Missing Quicklink placeholder button") }
+            let triggerFrame = trigger.convert(trigger.bounds, to: nil)
+            let textFrame = linkScroll.convert(linkScroll.bounds, to: nil)
+            precondition(abs(triggerFrame.maxX - (textFrame.maxX - 8)) <= 1.5)
+            precondition(abs(triggerFrame.maxY - textFrame.minY) <= 1.5)
+            precondition(picker.activeOverlay == nil)
             precondition(!link.canSave(app) && link.nameError != nil && link.templateError != nil)
             precondition(press(kVK_Return, .command) && link.attemptedSave && model.activeForm != nil)
             try await capture("quicklink-errors")
@@ -153,8 +172,19 @@ private enum LauncherFormRegression {
             linkEditor.selectAll(nil)
             link.insert("https://example.com/key?x=1")
             linkEditor.setSelectedRange((linkEditor.string as NSString).range(of: "key"))
-            link.insert("{query}")
+            precondition(press(kVK_ANSI_P, .command))
+            guard let menu = picker.activeOverlay?.model else { preconditionFailure("Missing Quicklink menu") }
+            precondition(menu.searchable && menu.placement.expandsUpward && !menu.placement.isScrollable)
+            precondition(menu.selectedIndex == -1)
+            precondition(menu.options.map(\.searchKeywords) == Quicklink.supportedPlaceholders)
+            try await Task.sleep(for: .seconds(SettingsChoiceLayout.openFrameDelay + SettingsChoiceLayout.openAnimationDuration))
+            try await capture("quicklink-placeholders")
+            menu.searchQuery = "query"
+            precondition(menu.filteredOptions.map(\.title) == [L10n.text("搜索词", table: .commands)])
+            menu.onSelect(menu.filteredOptions[0].id)
             precondition(link.template == "https://example.com/{query}?x=1")
+            precondition(menu.isClosing || picker.activeOverlay == nil)
+            picker.dismiss(animated: false)
             link.name = " Search "
             for invalid in ["javascript:alert(1)", "https://example.org/a b", "~/../etc"] {
                 link.template = invalid
@@ -179,6 +209,10 @@ private enum LauncherFormRegression {
             model.activeForm = .quicklink(edit)
             precondition(edit.iconSymbol == "book" && edit.applicationPath == link.applicationPath)
             try await capture("quicklink-edit")
+            guard let editTrigger = tokenButton(in: view) else { preconditionFailure("Missing edit menu") }
+            editTrigger.openMenu()
+            precondition(picker.activeOverlay?.model.options.map(\.searchKeywords) == Quicklink.supportedPlaceholders)
+            picker.dismiss(animated: false)
             edit.iconSymbol = nil
             edit.name = "Updated"
             precondition(press(kVK_Return, .command) && app.preferences.quicklinks.last?.enabled == false)

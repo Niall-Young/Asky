@@ -30,4 +30,4 @@
 "已保存快速链接" = "Lien rapide enregistré";
 "使用自动图标" = "Utiliser l’icône automatique";
 "此关键词已被使用，搜索时将显示多个结果" = "Ce mot-clé est déjà utilisé. La recherche affichera plusieurs résultats.";
-"占位符可插入搜索词、剪贴板内容或当前日期时间" = "À l’ouverture, les variables sont remplacées par votre recherche, le contenu du presse-papiers ou la date et l’heure actuelles.";
+"搜索词" = "Terme de recherche";

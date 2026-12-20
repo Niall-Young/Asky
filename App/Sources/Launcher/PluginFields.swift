@@ -443,36 +443,12 @@ private struct PluginTextEditor: View {
     var styleRuns: Binding<[SnippetTextStyleRun]?>? = nil
     let attach: (NSTextView) -> Void
     @State private var editor: NSTextView?
-    @State private var tokenAnchor = SettingsChoiceAnchorBox()
     @State private var formatting = SnippetTextStyle()
     @Environment(\.colorScheme) private var scheme
 
-    private var tokenMenuTitle: String { L10n.text("插入占位符", table: .snippets) }
-
     private var tokenButton: some View {
-        SettingsChoice(actionTitle: tokenMenuTitle,
-            options: tokens.map { ($0.text, $0.title) },
-            searchPlaceholder: L10n.text("搜索占位符或片段…", table: .snippets),
-            searchKeywords: Dictionary(tokens.map { ($0.text, $0.keywords) }, uniquingKeysWith: { a, _ in a }),
-            triggerLabel: AnyView(
-                Image(mingCute: "text.token", size: 16)
-                    .foregroundStyle(ThemeColor.kIconSubtle)
-                    .frame(width: 28, height: 28)
-            ),
-            anchorBox: tokenAnchor,
-            preferUpward: true,
-            onSelect: { token in
-                guard let editor else { return }
-                focused = true
-                editor.insertText(token, replacementRange: editor.selectedRange())
-            },
-            onDismiss: {
-                if focused, let editor, let window = editor.window, window.isKeyWindow {
-                    window.makeFirstResponder(editor)
-                }
-            })
-            .launcherEditorToolbarTooltip(title: tokenMenuTitle, shortcut: LauncherTokenMenu.shortcut.label, alignment: .topTrailing)
-            .accessibilityLabel(tokenMenuTitle)
+        LauncherEditorTokenButton(tokens: tokens, searchPlaceholder: L10n.text("搜索占位符或片段…", table: .snippets),
+                                  focused: $focused, editor: { editor })
     }
 
     private var formattingControls: some View {
@@ -556,11 +532,6 @@ private struct PluginTextEditor: View {
                 editor = view
                 attach(view)
             }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: LauncherTokenMenu.openNotification)) { _ in
-            guard !tokens.isEmpty,
-                  focused || (editor.map { $0.window?.firstResponder === $0 } ?? false) else { return }
-            tokenAnchor.view?.openMenu()
         }
     }
 }

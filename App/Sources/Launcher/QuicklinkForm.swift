@@ -102,31 +102,6 @@ final class QuicklinkForm {
     }
 }
 
-private struct QuicklinkPlaceholderChip: View {
-    let token: String
-    let action: () -> Void
-    @State private var hovered = false
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        Button(action: action) {
-            Text(verbatim: token)
-                .font(.system(size: 11.5, design: .monospaced))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.horizontal, 5)
-                .frame(maxWidth: .infinity, minHeight: 24)
-                .background(hovered ? ThemeColor.kInteractionHover.color(for: scheme) : .clear,
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .settingsInputChrome(scheme: scheme, focused: false)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.pressless)
-        .onHover { hovered = $0 }
-    }
-}
-
 private struct QuicklinkIconPicker: View {
     @Bindable var form: QuicklinkForm
     @Environment(\.formPickerOverlay) private var overlay
@@ -246,13 +221,19 @@ struct QuicklinkEditor: View {
                                 placeholder: "https://example.com/?q={query}",
                                 toolbar: AnyView(toolbar), onAttach: { form.editor = $0 })
         if touchedTemplate || form.attemptedSave || !form.template.isEmpty { errorLabel(form.templateError) }
-        Text(L10n.text("占位符可插入搜索词、剪贴板内容或当前日期时间", table: .commands))
-            .font(.system(size: 12)).foregroundStyle(ThemeColor.kTextSubtle)
-            .fixedSize(horizontal: false, vertical: true)
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-            ForEach(Quicklink.supportedPlaceholders, id: \.self) { token in
-                QuicklinkPlaceholderChip(token: token) { form.insert(token) }
+    }
+
+    private var insertionTokens: [PluginFields.Token] {
+        Quicklink.supportedPlaceholders.map { token in
+            let title = switch token {
+            case "{query}": L10n.text("搜索词", table: .commands)
+            case "{clipboard}": L10n.text("剪贴板", table: .snippets)
+            case "{date}": L10n.text("日期", table: .snippets)
+            case "{time}": L10n.text("时间", table: .snippets)
+            case "{datetime}": L10n.text("日期和时间", table: .snippets)
+            default: token
             }
+            return PluginFields.Token(text: token, title: title, keywords: token)
         }
     }
 
@@ -266,6 +247,9 @@ struct QuicklinkEditor: View {
                                         action: chooseLocalTarget) {
                 Image(mingCute: "folder", size: 16)
             }
+            Spacer(minLength: 0)
+            LauncherEditorTokenButton(tokens: insertionTokens, searchPlaceholder: L10n.text("搜索…"),
+                                      focused: $editingTemplate, editor: { form.editor })
         }
     }
 
