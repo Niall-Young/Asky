@@ -976,9 +976,11 @@ enum LauncherWindowRegression {
         view.sizingOptions = []
         panel.contentView = view
         view.layoutSubtreeIfNeeded()
-        guard let scroll = scrollView(in: view) else { throw CocoaError(.coderValueNotFound) }
 
         func sample(at offset: CGFloat, ys: [CGFloat] = [30, 50, 70]) async throws -> [CGFloat] {
+            guard let view = panel.contentView, let scroll = scrollView(in: view) else {
+                throw CocoaError(.coderValueNotFound)
+            }
             scroll.contentView.scroll(to: NSPoint(x: 0, y: offset))
             scroll.reflectScrolledClipView(scroll.contentView)
             try await Task.sleep(for: .milliseconds(100))
@@ -1017,6 +1019,30 @@ enum LauncherWindowRegression {
         try require(maxStep < 0.22,
                     "Header fade must ease in without an abrupt opacity step (max 4 pt step \(maxStep)): \(profile)")
         try require(profile.last! > 0.95, "Content below the header must stay opaque: \(profile)")
+
+        let height = LauncherLayout.expandedHeight
+        let edge = height - LauncherLayout.actionBarHeight
+        panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: height))
+        let form = NSHostingView(rootView:
+            LauncherFormLayout(icon: .calendarCreate, title: "", singleColumn: true, error: nil, cancel: {}, submit: {}) {
+                LauncherSingleColumn { Color.white.frame(height: height) }
+            }
+            .background(Color.black)
+        )
+        form.sizingOptions = []
+        panel.contentView = form
+        form.layoutSubtreeIfNeeded()
+        let footer = try await sample(at: 0, ys: [edge - 40, edge, edge + 16, height - 8])
+        try require(footer[0] > 0.95 && footer[0] > footer[1] && footer[1] > footer[2] &&
+                    footer[2] > 0.05 && footer[3] < 0.02,
+                    "Single-column fields must fade through the action bar without a hard cut: \(footer)")
+        guard let scroll = scrollView(in: form), let document = scroll.documentView else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        let bottomOffset = document.bounds.height - scroll.contentView.bounds.height
+        let end = try await sample(at: bottomOffset, ys: [edge - 32, edge])
+        try require(end[0] > 0.95 && end[1] < 0.02,
+                    "The last field must scroll fully above the footer fade: \(end)")
     }
 
     private static func checkSearchFade() async throws {

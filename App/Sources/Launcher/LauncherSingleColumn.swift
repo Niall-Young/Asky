@@ -6,13 +6,17 @@ struct LauncherSingleColumn<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        LauncherScrollView(headerHeight: LauncherLayout.secondaryHeaderHeight) {
+        let footer = LauncherLayout.actionBarHeight
+        LauncherScrollView(headerHeight: LauncherLayout.secondaryHeaderHeight, footerHeight: footer) {
             VStack(spacing: 22) { content }
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, GlassWindowLayout.contentInset)
                 .padding(.top, 12)
-                .padding(.bottom, 24)
+                .padding(.bottom, footer + 28)
         }
+        // Scroll behind the fixed form actions, keeping the last field above the fade at rest.
+        .padding(.bottom, -footer)
+        .contentShape(Rectangle())
         .font(.system(size: 13))
         .environment(\.settingsInputStyle, .translucent)
         .environment(\.settingsInputHeight, 34)
