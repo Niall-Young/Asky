@@ -660,10 +660,9 @@ struct TerminalOutputView: View {
 
 struct QuicklinkArtwork: View {
     let item: Quicklink
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        LauncherFunctionIcon(kind: .quicklinkIcon(item.iconSymbol, scheme: scheme))
+        LauncherFunctionIcon(kind: .quicklinkIcon(item.iconSymbol))
     }
 }
 

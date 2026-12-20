@@ -90,18 +90,19 @@ enum LauncherCommandArtworkRegression {
                     precondition(visible == (2 * scale..<18 * scale).contains(x), "Expected a 16 pt settings icon")
                 }
                 let link = Quicklink(name: "Docs", template: "~/Documents", iconSymbol: "book")
-                let kind = Kind.quicklinkIcon("book", scheme: scheme)
-                precondition(kind.background == ThemeColor.kBorderIntense.color(for: scheme))
-                precondition(kind.foreground == ThemeColor.kIcon.color(for: scheme))
-                let expectedIcon = LauncherFunctionIcon(kind: kind)
+                let expectedIcon = LauncherFunctionIcon(kind: .quicklinkIcon("book"))
                 let expectedPixels = pixels(expectedIcon, scheme, scale)
                 precondition(pixels(QuicklinkArtwork(item: link), scheme, scale) == expectedPixels)
-                precondition(expectedPixels != pixels(LauncherFunctionIcon(kind: .quicklinkIcon(nil, scheme: scheme)), scheme, scale))
+                let defaultPixels = pixels(LauncherFunctionIcon(kind: .quicklinkIcon(nil)), scheme, scale)
+                precondition(expectedPixels != defaultPixels)
                 precondition(pixels(QuicklinkArtwork(item: link).settingsListIcon(), scheme, scale)
                              == pixels(expectedIcon.settingsListIcon(), scheme, scale))
                 let web = Quicklink(name: "Web", template: "https://example.org", applicationPath: "/Applications/Safari.app")
-                precondition(pixels(QuicklinkArtwork(item: web), scheme, scale)
-                             == pixels(LauncherFunctionIcon(kind: .quicklinkIcon(nil, scheme: scheme)), scheme, scale))
+                precondition(pixels(QuicklinkArtwork(item: web), scheme, scale) == defaultPixels)
+                let reference = pixels(LauncherFunctionIcon(kind: .quickLinks), scheme, scale)
+                for artwork in [defaultPixels, expectedPixels] {
+                    verifyQuicklinkTile(artwork, reference: reference, scale: scale)
+                }
                 for scope in ClipboardAccess.SearchScope.allCases {
                     let icon = scope.typeLabel.label.fixedSize()
                         .frame(width: 16, height: 16, alignment: .leading).clipped()
@@ -385,6 +386,26 @@ enum LauncherCommandArtworkRegression {
             }
         }
         print("Native System Settings artwork: \(native)/\(SystemSettingCatalog.all.count)")
+    }
+
+    private static func verifyQuicklinkTile(_ artwork: Data, reference: Data, scale: Int) {
+        let tile = NSBitmapImageRep(data: artwork)!
+        let command = NSBitmapImageRep(data: reference)!
+        // Compare both ends of the gradient outside the glyph and search badge.
+        for y in [3, 20] {
+            let pixel = tile.colorAt(x: 12 * scale, y: y * scale)!.usingColorSpace(.sRGB)!
+            let expected = command.colorAt(x: 12 * scale, y: y * scale)!.usingColorSpace(.sRGB)!
+            precondition(pixel.alphaComponent == 1 && abs(pixel.redComponent - expected.redComponent) < 0.05
+                         && abs(pixel.greenComponent - expected.greenComponent) < 0.05
+                         && abs(pixel.blueComponent - expected.blueComponent) < 0.05, "Quicklink gradient mismatch")
+        }
+        for y in (4 * scale)..<(20 * scale) {
+            for x in (4 * scale)..<(20 * scale) {
+                let pixel = tile.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+                if min(pixel.redComponent, pixel.greenComponent, pixel.blueComponent) > 0.9 { return }
+            }
+        }
+        preconditionFailure("Expected a white Quicklink glyph")
     }
 
     // At 2× the 1.5 pt inset on either side of the 21 pt tile is exactly three pixels.

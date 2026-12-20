@@ -1,5 +1,4 @@
 import SwiftUI
-import Theme
 import ToolService
 
 /// Shared palette for settings and fallback tool tiles.
@@ -58,13 +57,13 @@ struct LauncherFunctionIcon: View {
         let logo: NSImage?
         let symbol: String
         let background: Color
-        let foreground: Color
+        let gradientEnd: Color?
         /// Settings header exports include the white canvas outside the tile.
         let clipsAssetToTile: Bool
         let needsDarkSurfaceRim: Bool
 
-        private init(_ key: String?, _ symbol: String, _ background: Color, foreground: Color = .white, logo: NSImage? = nil) {
-            self.foreground = foreground
+        private init(_ key: String?, _ symbol: String, _ background: Color, gradientEnd: Color? = nil, logo: NSImage? = nil) {
+            self.gradientEnd = gradientEnd
             self.logo = logo
             self.assetName = key.map { "Launcher-" + $0 }
             self.symbol = symbol
@@ -75,7 +74,7 @@ struct LauncherFunctionIcon: View {
 
         private init(assetName: String, symbol: String, background: Color,
                      clipsAssetToTile: Bool, needsDarkSurfaceRim: Bool) {
-            self.foreground = .white
+            self.gradientEnd = nil
             self.logo = nil
             self.assetName = assetName
             self.symbol = symbol
@@ -178,9 +177,11 @@ struct LauncherFunctionIcon: View {
             }
         }
 
-        static func quicklinkIcon(_ symbol: String?, scheme: ColorScheme) -> Self {
-            Kind(nil, QuicklinkIconCatalog.resolve(symbol), ThemeColor.kBorderIntense.color(for: scheme),
-                 foreground: ThemeColor.kIcon.color(for: scheme))
+        static func quicklinkIcon(_ symbol: String?) -> Self {
+            // Match the purple gradient in Launcher-quickLinks without its search badge.
+            Kind(nil, QuicklinkIconCatalog.resolve(symbol),
+                 Color(.sRGB, red: 152 / 255, green: 110 / 255, blue: 1, opacity: 1),
+                 gradientEnd: Color(.sRGB, red: 105 / 255, green: 60 / 255, blue: 230 / 255, opacity: 1))
         }
 
         static func windowRoom(_ symbol: String = WindowRoom.defaultIconSymbol) -> Self {
@@ -243,12 +244,16 @@ struct LauncherFunctionIcon: View {
                 }
             } else {
                 ZStack {
-                    LauncherIconClip(radius: LauncherIconTile.toolCornerRadius)
-                        .fill(kind.background)
+                    let tile = LauncherIconClip(radius: LauncherIconTile.toolCornerRadius)
+                    if let end = kind.gradientEnd {
+                        tile.fill(LinearGradient(colors: [kind.background, end], startPoint: .top, endPoint: .bottom))
+                    } else {
+                        tile.fill(kind.background)
+                    }
                     Image(mingCute: kind.symbol, size: 16)
                         .resizable().scaledToFit()
                         .frame(width: 16, height: 16)
-                        .foregroundStyle(kind.foreground)
+                        .foregroundStyle(.white)
                 }
             }
         }
@@ -263,7 +268,7 @@ struct LauncherFunctionIcon: View {
 extension LauncherFunctionIcon.Kind: Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.assetName == rhs.assetName && lhs.symbol == rhs.symbol
-            && lhs.background == rhs.background && lhs.foreground == rhs.foreground && lhs.logo === rhs.logo
+            && lhs.background == rhs.background && lhs.gradientEnd == rhs.gradientEnd && lhs.logo === rhs.logo
             && lhs.clipsAssetToTile == rhs.clipsAssetToTile
             && lhs.needsDarkSurfaceRim == rhs.needsDarkSurfaceRim
     }
