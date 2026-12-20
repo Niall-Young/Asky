@@ -365,37 +365,53 @@ private enum PluginSettingsRegression {
         try require(app.isSearchCommandEnabled("windowManagement"), "AI source must not disable local tiling")
     }
 
-    static func checkEmptyCatalogOffscreen() async throws {
+    static func checkLocalCatalogOffscreen(_ plugins: [InstalledPlugin], state: String) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStore(root: root)
+        store.setCodableSetting("plugins.installed", plugins)
         let app = try AppModel(root: root)
         app.settingsRouter.selectTab(.extensions)
         let window = SettingsWindow.make(app: app)
         window.isReleasedWhenClosed = false
         defer { window.close() }
         let content = window.contentView!
-        window.setContentSize(SettingsWindow.minimumSize)
+        window.setContentSize(plugins.isEmpty ? SettingsWindow.minimumSize : SettingsWindow.initialSize)
         for appearance in ["light", "dark"] {
             app.preferences.appearance = appearance
             window.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
             content.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(450))
             content.layoutSubtreeIfNeeded()
-            try require(!window.isVisible && !window.isKeyWindow, "Empty catalog must stay offscreen")
-            try require(!descendants(content).contains { $0 is SettingsMoreMenuAnchorView },
-                        "Empty catalog must not offer installed plugin controls")
-            try require(descendants(content).compactMap { $0 as? NSSwitch }.count == 1,
-                        "Empty catalog must only show the master plugin switch")
+            try require(!window.isVisible && !window.isKeyWindow, "Local catalog must stay offscreen")
             let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
             content.cacheDisplay(in: content.bounds, to: bitmap)
             try bitmap.representation(using: .png, properties: [:])!.write(
-                to: URL(filePath: "build/plugin-catalog-empty-\(appearance).png"))
+                to: URL(filePath: "build/plugin-catalog-\(state)-\(appearance).png"))
+            let views = descendants(content)
+            let menus = views.compactMap { $0 as? SettingsMoreMenuAnchorView }
+            let toggles = views.compactMap { $0 as? NSSwitch }
+            try require(menus.count == plugins.count && toggles.count == menus.count + 1,
+                        "Expected \(plugins.count) cards in \(state), got \(menus.count) menus and \(toggles.count) switches")
+            let frames = menus.map { $0.convert($0.bounds, to: content) }
+            if let first = frames.first {
+                let start = SettingsMetrics.sidebarWidth + 1 + SettingsMetrics.contentHorizontalPadding
+                let width = content.bounds.width - start - SettingsMetrics.contentHorizontalPadding
+                try require(first.minX >= start && first.maxX < start + width / 3,
+                            "The first plugin must occupy the leftmost third")
+                if frames.count == 4 {
+                    let firstRow = frames.filter { abs($0.midY - first.midY) < 2 }
+                    let firstColumn = frames.filter { abs($0.midX - first.midX) < 2 }
+                    try require(firstRow.count == 3 && firstColumn.count == 2,
+                                "The fourth plugin must wrap to the first column: \(frames)")
+                }
+            }
         }
     }
 
     static func checkCatalogOffscreen() async throws {
         try await checkBuiltInAccess()
-        try await checkEmptyCatalogOffscreen()
+        try await checkLocalCatalogOffscreen([], state: "empty")
         try checkCatalogIcons()
         try checkFormSwitch()
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-catalog-\(UUID())")
@@ -406,6 +422,14 @@ private enum PluginSettingsRegression {
             URL(filePath: "examples/plugins/studio/asky-plugin.json")))
         let studio = InstalledPlugin(manifest: manifest, repository: root.path, commit: "fixture",
                                      enabled: true, configuration: [:])
+        try await checkLocalCatalogOffscreen([studio], state: "single")
+        let others = try ["Symbols", "Markdown", "Formatter"].map { name in
+            let directory = root.appending(path: name)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            return try fixture(name.lowercased(), name: name, functional: true, agentVisible: false,
+                               repository: directory.path)
+        }
+        try await checkLocalCatalogOffscreen([studio] + others, state: "grid")
         var remote = try fixture("symbols", name: "Symbols", functional: true, agentVisible: false)
         remote.enabled = false
         store.setCodableSetting("plugins.installed", [legacy, studio, remote])
@@ -492,8 +516,8 @@ private enum PluginSettingsRegression {
         for appearance in ["light", "dark"] {
             app.preferences.appearance = appearance
             window.appearance = NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
-            for (size, columns) in [(SettingsWindow.minimumSize, 1), (SettingsWindow.initialSize, 1),
-                                    (NSSize(width: 1160, height: 720), 3), (NSSize(width: 1400, height: 720), 4)] {
+            for size in [SettingsWindow.minimumSize, SettingsWindow.initialSize,
+                         NSSize(width: 1160, height: 720), NSSize(width: 1400, height: 720)] {
                 window.setContentSize(size)
                 content.layoutSubtreeIfNeeded()
                 try await Task.sleep(for: .milliseconds(450))
@@ -523,10 +547,10 @@ private enum PluginSettingsRegression {
                 try require(frames.allSatisfy { menu in
                     switches.contains { abs($0.midY - menu.midY) < 2 && (36...48).contains($0.minX - menu.maxX) }
                 }, "Each menu must stay grouped with its update button and switch: \(frames), \(switches)")
-                let sameColumn = abs(frames[0].midX - frames[1].midX) < 2
-                let sameRow = abs(frames[0].midY - frames[1].midY) < 2
-                let lastIndex = plugins.count - 1
-                try require(sameColumn == (lastIndex % columns == 0) && sameRow == (lastIndex < columns),
+                let width = detail.bounds.width - 2 * SettingsMetrics.contentHorizontalPadding
+                let stride = (width + SettingsMetrics.rowSpacing) / 3
+                let distance = abs(frames[0].midX - frames[1].midX)
+                try require(abs(distance - stride) < 2 && abs(frames[0].midY - frames[1].midY) < 2,
                             "Unexpected grid at \(size.width): \(frames)")
                 let update = String(format: L10n.text("更新到 v%@", table: .plugins), "1.2.0")
                 let manual = L10n.text("更新")

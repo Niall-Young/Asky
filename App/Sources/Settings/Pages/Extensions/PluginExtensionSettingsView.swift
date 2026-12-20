@@ -175,13 +175,17 @@ struct PluginExtensionSettingsView: View {
         .clipShape(RoundedRectangle(cornerRadius: SettingsMetrics.cardCornerRadius, style: .continuous))
     }
 
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .padding(.leading, SettingsMetrics.rowHorizontalPadding)
+            .font(.system(size: SettingsMetrics.sectionHeaderSize, weight: .medium))
+            .foregroundStyle(ThemeColor.kTextSubtle)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private var commandSection: some View {
         VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
-            Text(L10n.text("指令与快捷键"))
-                .padding(.leading, SettingsMetrics.rowHorizontalPadding)
-                .font(.system(size: SettingsMetrics.sectionHeaderSize, weight: .medium))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            sectionHeader(L10n.text("指令与快捷键"))
             VStack(spacing: 0) {
                 PanelShortcutRow(app: app, panel: .plugins)
                     .settingsCardRow(compact: true)
@@ -202,8 +206,8 @@ struct PluginExtensionSettingsView: View {
                     .opacity(featureEnabled ? 1 : 0.5)
             }
         } else {
-            VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
-                toolbar
+            VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
+                if !plugins.isEmpty { catalogHeader }
                 if entries.isEmpty {
                     Text(pluginLabel("未找到匹配的插件"))
                         .foregroundStyle(ThemeColor.kTextSubtle)
@@ -214,7 +218,8 @@ struct PluginExtensionSettingsView: View {
                 } else {
                     let highlight = app.settingsRouter.highlightTargetID ?? ""
                     let target = entries.first { $0.id == highlight }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 12)], spacing: 12) {
+                    let column = GridItem(.flexible(), spacing: SettingsMetrics.rowSpacing)
+                    LazyVGrid(columns: Array(repeating: column, count: 3), spacing: SettingsMetrics.rowSpacing) {
                         ForEach(entries) { entry in
                             pluginCard(entry)
                                 .contextMenu { commandLinks(entry) }
@@ -228,7 +233,9 @@ struct PluginExtensionSettingsView: View {
                         proxy.scrollTo(target.id, anchor: .center)
                     }
                 }
-                if !isSearching { addRow }
+                if !isSearching {
+                    addRow.padding(.top, SettingsMetrics.sectionSpacing - SettingsMetrics.sectionHeaderSpacing)
+                }
             }
             .disabled(!featureEnabled)
             .opacity(featureEnabled ? 1 : 0.5)
@@ -260,8 +267,9 @@ struct PluginExtensionSettingsView: View {
         .padding(.vertical, 40)
     }
 
-    private var toolbar: some View {
+    private var catalogHeader: some View {
         HStack(spacing: 8) {
+            sectionHeader(pluginLabel("插件列表"))
             if plugins.contains(where: { !$0.isLocal }) {
                 SettingsButton(label("检查更新"), isLoading: checkingUpdates) {
                     startUpdateCheck(manual: true)
@@ -271,7 +279,6 @@ struct PluginExtensionSettingsView: View {
                 .disabled(busy || checkingUpdates)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
     private var addRow: some View {
@@ -300,50 +307,43 @@ struct PluginExtensionSettingsView: View {
         let installed = entry.installed
         let update = availableUpdates[installed.id]
         let version = entry.versionLabel(update: update)
-        let identity = HStack(spacing: 10) {
-            PluginIconPlate(customIcon: icons[installed.repository]?.artwork)
-            VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                Text(entry.title).fontWeight(.medium).lineLimit(1).help(entry.title)
-                HStack(spacing: 5) {
-                    if installed.isLocal {
-                        Text(pluginLabel("本地"))
-                        Text("·")
-                    }
-                    Text(version)
-                        .truncationMode(.middle)
-                        .help(version)
+        return VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
+            HStack(spacing: 10) {
+                PluginIconPlate(customIcon: icons[installed.repository]?.artwork)
+                VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
+                    Text(entry.title).fontWeight(.medium).help(entry.title)
                     if installed.needsConfiguration {
                         Text(label("需要配置"))
+                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
                             .foregroundStyle(ThemeColor.kWarning)
-                            .layoutPriority(1)
                     } else if let summary = entry.summary {
-                        Text("·")
                         Text(summary).help(summary)
+                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                            .foregroundStyle(ThemeColor.kTextSubtlest)
                     }
                 }
-                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                .foregroundStyle(ThemeColor.kTextSubtlest)
                 .lineLimit(1)
             }
-        }
-        .frame(idealWidth: 180, maxWidth: .infinity, alignment: .leading)
-        let actions = HStack(spacing: 8) {
-            HStack(spacing: 4) {
-                pluginMenu(installed, availableUpdate: update)
-                updateButton(installed, release: update)
+            .frame(maxWidth: .infinity, minHeight: SettingsMetrics.rowMinHeight, alignment: .leading)
+            HStack(spacing: 5) {
+                if installed.isLocal {
+                    Text(pluginLabel("本地"))
+                    Text("·")
+                }
+                Text(version).truncationMode(.middle).help(version)
             }
-            enableSwitch(installed)
-        }
-        .fixedSize()
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: SettingsMetrics.rowSpacing) {
-                identity
-                actions
+            .lineLimit(1)
+            .font(.system(size: SettingsMetrics.rowSubtitleSize))
+            .foregroundStyle(ThemeColor.kTextSubtlest)
+            HStack(spacing: 8) {
+                HStack(spacing: 4) {
+                    pluginMenu(installed, availableUpdate: update)
+                    updateButton(installed, release: update)
+                }
+                enableSwitch(installed)
             }
-            VStack(alignment: .trailing, spacing: SettingsMetrics.rowSpacing) {
-                identity
-                actions
-            }
+            .fixedSize()
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .settingsHighlightTarget(entry.id, router: app.settingsRouter)
         .settingsCardRow()
