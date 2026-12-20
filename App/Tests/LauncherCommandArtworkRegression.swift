@@ -1,6 +1,7 @@
 import Contracts
 import DirectActions
 import SwiftUI
+import Theme
 import ToolService
 
 /// Exercises the real catalog and SwiftUI view without opening a panel or registering hot keys.
@@ -45,9 +46,10 @@ enum LauncherCommandArtworkRegression {
         precondition(Kind.searchCommand("snippets").assetName == "Launcher-snippets")
         precondition(Kind.searchCommand("quicklink-create").assetName == "Launcher-quicklink-create")
         precondition(MingCute.hasSymbol(Kind.searchCommand("quicklink-create").symbol))
-        precondition(Kind.quicklinkIcon(nil) == nil && Kind.quicklinkIcon("unavailable") == nil)
+        precondition(QuicklinkIconCatalog.resolve(nil) == "link" && QuicklinkIconCatalog.resolve("unavailable") == "link")
+        precondition(QuicklinkIconCatalog.symbols.allSatisfy(MingCute.hasSymbol))
         for symbol in WindowRoomIconCatalog.curatedSymbols {
-            precondition(Kind.quicklinkIcon(symbol)?.symbol == symbol)
+            precondition(QuicklinkIconCatalog.resolve(symbol) == symbol)
         }
         precondition(Kind.searchCommand("snippet-create").assetName == "Launcher-snippet-create")
         precondition(Kind.searchCommand("snippet-manage").assetName == "Launcher-snippet-manage")
@@ -86,16 +88,18 @@ enum LauncherCommandArtworkRegression {
                     precondition(visible == (2 * scale..<18 * scale).contains(x), "Expected a 16 pt settings icon")
                 }
                 let link = Quicklink(name: "Docs", template: "~/Documents", iconSymbol: "book")
-                let expectedIcon = LauncherFunctionIcon(kind: Kind.quicklinkIcon("book")!)
+                let kind = Kind.quicklinkIcon("book", scheme: scheme)
+                precondition(kind.background == ThemeColor.kBorderIntense.color(for: scheme))
+                precondition(kind.foreground == ThemeColor.kIcon.color(for: scheme))
+                let expectedIcon = LauncherFunctionIcon(kind: kind)
                 let expectedPixels = pixels(expectedIcon, scheme, scale)
-                for isResult in [true, false] {
-                    precondition(pixels(QuicklinkArtwork(item: link, isResult: isResult), scheme, scale) == expectedPixels)
-                }
+                precondition(pixels(QuicklinkArtwork(item: link), scheme, scale) == expectedPixels)
+                precondition(expectedPixels != pixels(LauncherFunctionIcon(kind: .quicklinkIcon(nil, scheme: scheme)), scheme, scale))
                 precondition(pixels(QuicklinkArtwork(item: link).settingsListIcon(), scheme, scale)
                              == pixels(expectedIcon.settingsListIcon(), scheme, scale))
-                let web = Quicklink(name: "Web", template: "https://example.org")
+                let web = Quicklink(name: "Web", template: "https://example.org", applicationPath: "/Applications/Safari.app")
                 precondition(pixels(QuicklinkArtwork(item: web), scheme, scale)
-                             == pixels(LauncherFunctionIcon(kind: .quickLinks), scheme, scale))
+                             == pixels(LauncherFunctionIcon(kind: .quicklinkIcon(nil, scheme: scheme)), scheme, scale))
                 for scope in ClipboardAccess.SearchScope.allCases {
                     let icon = scope.typeLabel.label.fixedSize()
                         .frame(width: 16, height: 16, alignment: .leading).clipped()

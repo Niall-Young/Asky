@@ -188,7 +188,7 @@ struct LauncherView: View {
                     shortcuts: model.actionPreferences, shortcutScope: "launcher",
                     automaticallyFocus: false, onCreate: { field in
                         model.typeMenu.mainField = field
-                        model.snippetTagMenu.mainField = field
+                        model.tagMenu.mainField = field
                         onSearchFieldCreated(field)
                     }
                 )
@@ -198,9 +198,9 @@ struct LauncherView: View {
                     LauncherTypeButton(type: model.fileType.typeLabel, isPresented: model.typeMenu.isPresented,
                         shortcut: model.actionPreferences.shortcut(.typeFilter).label, toggle: model.toggleTypeMenu)
                 }
-                if model.showsSnippetTagFilter {
-                    LauncherTagButton(title: model.snippetTagFilterTitle, isPresented: model.snippetTagMenu.isPresented,
-                        shortcut: model.actionPreferences.shortcut(.typeFilter).label, toggle: model.toggleSnippetTagMenu)
+                if model.showsTagFilter {
+                    LauncherTagButton(title: model.tagFilterTitle, isPresented: model.tagMenu.isPresented,
+                        shortcut: model.actionPreferences.shortcut(.typeFilter).label, toggle: model.toggleTagMenu)
                 }
             }
             .padding(.horizontal, GlassWindowLayout.contentInset)
@@ -222,8 +222,8 @@ struct LauncherView: View {
         }
         .overlayPreferenceValue(LauncherTagAnchorKey.self) { anchor in
             if let anchor {
-                LauncherTagMenuOverlay(anchor: anchor, menu: model.snippetTagMenu, selection: model.selectedSnippetTags,
-                                       toggle: model.toggleSnippetTag, clear: model.clearSnippetTags)
+                LauncherTagMenuOverlay(anchor: anchor, menu: model.tagMenu, selection: model.selectedTags,
+                                       toggle: model.toggleTag, clear: model.clearTags)
             }
         }
     }
@@ -244,6 +244,7 @@ struct LauncherView: View {
 
     private var searchFieldPlaceholder: String {
         if let placeholder = model.pluginUI?.page?.placeholder { return placeholder }
+        if model.filter == .quickLinks { return L10n.text("搜索快速链接") }
         if model.filter == .snippets { return L10n.text("搜索片段名称、关键词或内容", table: .snippets) }
         if model.filter == .systemActions { return L10n.text("搜索系统动作或关键词", table: .systemActions) }
         if model.filter == .systemSettings { return L10n.text("搜索系统设置项或关键词", table: .systemSettings) }
@@ -277,6 +278,9 @@ struct LauncherView: View {
                 SnippetBrowser(model: model)
             } else if let title = model.emptySearchTitle {
                 SearchEmptyState(title: title)
+                    .overlay(alignment: .bottom) {
+                        if model.filter == .quickLinks { LauncherActionBar(model: model) }
+                    }
             } else if model.isSearching, model.results.isEmpty, model.showsBackButton,
                       model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 ProgressView().controlSize(.small)

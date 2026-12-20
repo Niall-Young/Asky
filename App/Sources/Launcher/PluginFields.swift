@@ -278,7 +278,7 @@ private final class PluginComboSuggestions {
 
 /// Free text that suggests existing options as you type: picking reuses one, typing a new
 /// value offers to create it. The list opens on focus, so no click is needed.
-private struct PluginComboField: View {
+struct PluginComboField: View {
     let title: String
     let prompt: String
     @Binding var text: String

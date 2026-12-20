@@ -12,7 +12,7 @@ Use `LauncherSingleColumn` and `LauncherField` for single-column Launcher forms.
 
 Use `SettingsCommandRow` for command and shortcut lists. Keep the icon and title on the left. In Settings › Shortcuts, put row actions after the recorder in place of the enable checkbox. Only this page offers command and shortcut resets or a clear shortcut action. On feature pages, keep existing enable checkboxes and place any other actions before the fields. Clear a shortcut with Delete in its recorder.
 
-Individual text snippets start with the name and preview, with no icon or reserved icon space. Custom Quicklinks show the same selected or automatic icon as the Launcher before the name and preview. End both types of user-added rows with the same enable checkbox. Use the neutral outlined `SettingsCheckboxStyle` for Settings checkboxes. Configured Providers lists connections by icon and provider name. Keep model selection in the chat composer and Quick Actions.
+Individual text snippets start with the name and preview, with no icon or reserved icon space. Custom Quicklinks show the same monochrome icon in a rounded square as the Launcher before the name and preview. Use the link glyph when no icon is selected. End both types of user-added rows with the same enable checkbox. Use the neutral outlined `SettingsCheckboxStyle` for Settings checkboxes. Configured Providers lists connections by icon and provider name. Keep model selection in the chat composer and Quick Actions.
 
 Keep rounded input borders visible at rest except for inline command keywords and shortcut recorders. Show their background and border only during editing or validation. Align the first bound keycap with the start of the empty recorder prompt.
 

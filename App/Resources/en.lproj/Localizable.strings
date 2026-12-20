@@ -1021,6 +1021,7 @@
 "系统动作" = "System Actions";
 "已启用 %d 项" = "%d enabled";
 
+"搜索快速链接" = "Search Quicklinks";
 "快速链接" = "Quicklinks";
 "编辑快速链接" = "Edit Quicklink";
 "输入 %@ 的参数" = "Enter argument for %@";

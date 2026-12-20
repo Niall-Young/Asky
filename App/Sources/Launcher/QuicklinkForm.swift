@@ -4,6 +4,12 @@ import SwiftUI
 import Theme
 import ToolService
 
+extension Quicklink {
+    static func tags(in links: [Quicklink]) -> [String] {
+        Set(links.compactMap(\.tag)).sorted { $0.localizedCompare($1) == .orderedAscending }
+    }
+}
+
 @MainActor @Observable
 final class QuicklinkForm {
     let id: UUID
@@ -14,6 +20,7 @@ final class QuicklinkForm {
     var keyword: String
     var applicationPath: String
     var iconSymbol: String?
+    var tag: String
     private(set) var attemptedSave = false
     @ObservationIgnored weak var editor: NSTextView?
 
@@ -22,6 +29,7 @@ final class QuicklinkForm {
         id = item?.id ?? UUID()
         isNew = item == nil
         iconSymbol = item?.iconSymbol
+        tag = item?.tag ?? ""
         name = item?.name ?? ""
         template = item?.template ?? ""
         keyword = item?.normalizedKeyword ?? ""
@@ -61,7 +69,7 @@ final class QuicklinkForm {
 
     var draft: Quicklink {
         Quicklink(id: id, name: trimmedName, template: trimmedTemplate, keyword: trimmedKeyword.lowercased(),
-                  applicationPath: applicationPath, iconSymbol: iconSymbol)
+                  applicationPath: applicationPath, iconSymbol: iconSymbol, tag: tag)
     }
 
     func pasteClipboard(_ text: String) {
@@ -97,64 +105,73 @@ final class QuicklinkForm {
             WindowRoomHUD.shared.show(message, kind: .success)
         } else {
             model.update()
+            if model.filter == .quickLinks, let index = model.results.firstIndex(where: { $0.target.identifier == item.id.uuidString }) {
+                model.selection = index
+            }
             model.showToast(message, kind: .success)
         }
     }
 }
 
 private struct QuicklinkIconPicker: View {
-    @Bindable var form: QuicklinkForm
+    let form: QuicklinkForm
     @Environment(\.formPickerOverlay) private var overlay
-    @Environment(\.colorScheme) private var scheme
     @State private var anchor = ChatBubbleAnchorBox()
+
+    private var symbol: String { QuicklinkIconCatalog.resolve(form.iconSymbol) }
 
     var body: some View {
         Button {
             guard let overlay, let rect = anchor.swiftUIFrameInWindow() else { return }
-            overlay.toggle(id: "quicklink-icon", anchor: rect, preferredSize: CGSize(width: 244, height: 128)) {
-                AnyView(iconGrid)
+            overlay.toggle(id: "quicklink-icon", anchor: rect, preferredSize: CGSize(width: 246, height: 170)) {
+                AnyView(QuicklinkIconGrid(form: form) { [weak overlay] in overlay?.dismiss() })
             }
         } label: {
-            QuicklinkArtwork(item: form.draft)
-                .frame(width: 24, height: 24)
-                .settingsInputSurface(scheme: scheme, focused: overlay?.isOpen("quicklink-icon") == true, horizontalPadding: 4)
-                .contentShape(Rectangle())
+            HStack(spacing: 8) {
+                Image(mingCute: symbol, size: 16)
+                Image(mingCute: "chevron.down", size: 12)
+                    .foregroundStyle(ThemeColor.kIconSubtle)
+                    .rotationEffect(.degrees(overlay?.isOpen("quicklink-icon") == true ? 180 : 0))
+            }
+            .frame(width: 44, height: 28)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.pressless)
         .background(ChatBubbleAnchorReader(box: anchor).allowsHitTesting(false))
+        .accessibilityIdentifier("quicklink-icon-picker")
         .help(L10n.text("图标"))
         .accessibilityLabel(L10n.text("图标"))
     }
+}
 
-    private var iconGrid: some View {
-        VStack(spacing: 8) {
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(32), spacing: 6), count: 6), spacing: 6) {
-                ForEach(WindowRoomIconCatalog.curatedSymbols, id: \.self) { symbol in
-                    Button {
-                        form.iconSymbol = symbol
-                        overlay?.dismiss()
-                    } label: {
-                        Image(mingCute: symbol, size: 16)
-                            .frame(width: 32, height: 32)
-                            .background(form.iconSymbol == symbol ? ThemeColor.kInteractionHover.color(for: scheme) : .clear,
-                                        in: RoundedRectangle(cornerRadius: 8))
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel(symbol)
-                    .accessibilityAddTraits(form.iconSymbol == symbol ? .isSelected : [])
+struct QuicklinkIconGrid: View {
+    let form: QuicklinkForm
+    let dismiss: () -> Void
+
+    func select(_ choice: String) {
+        form.iconSymbol = choice == "link" ? nil : choice
+        dismiss()
+    }
+
+    var body: some View {
+        let symbol = QuicklinkIconCatalog.resolve(form.iconSymbol)
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(32), spacing: 6), count: 6), spacing: 6) {
+            ForEach(QuicklinkIconCatalog.symbols, id: \.self) { choice in
+                Button { select(choice) } label: {
+                    Image(mingCute: choice, size: 16)
+                        .frame(width: 32, height: 32)
+                        .background(choice == symbol ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
+                                    in: RoundedRectangle(cornerRadius: 8))
+                        .contentShape(Rectangle())
                 }
-            }
-            Button {
-                form.iconSymbol = nil
-                overlay?.dismiss()
-            } label: {
-                Text(L10n.text("使用自动图标", table: .commands))
-                    .font(.system(size: 13))
-                    .frame(maxWidth: .infinity, minHeight: 28)
-                    .contentShape(Rectangle())
+                .buttonStyle(.pressless)
+                .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityIdentifier("quicklink-icon-" + choice)
+                .accessibilityLabel(choice)
+                .accessibilityAddTraits(choice == symbol ? .isSelected : [])
             }
         }
-        .buttonStyle(.pressless)
+        .foregroundStyle(ThemeColor.kText)
         .frame(width: 222)
         .padding(12)
     }
@@ -163,8 +180,7 @@ private struct QuicklinkIconPicker: View {
 struct QuicklinkEditor: View {
     let model: LauncherModel
     @Bindable var form: QuicklinkForm
-    private enum Field { case name, keyword }
-    @FocusState private var focus: Field?
+    @FocusState private var focus: String?
     @State private var editingTemplate = true
     @State private var touchedTemplate = false
     @State private var touchedName = false
@@ -184,19 +200,14 @@ struct QuicklinkEditor: View {
                 templateEditor
             } details: {
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .bottom, spacing: 8) {
-                        LauncherEditorField(title: L10n.text("名称"),
-                                            prompt: L10n.text("例如：Linear 搜索、项目目录", table: .commands),
-                                            text: $form.name, focus: $focus, index: .name)
-                        QuicklinkIconPicker(form: form)
-                    }
+                    nameField
                     if touchedName || form.attemptedSave { errorLabel(form.nameError) }
                 }
                 applicationPicker
                 VStack(alignment: .leading, spacing: 6) {
                     LauncherEditorField(title: L10n.text("关键词（可选）", table: .commands),
                                         prompt: L10n.text("不能包含空格，不区分大小写。", table: .commands),
-                                        text: $form.keyword, focus: $focus, index: .keyword)
+                                        text: $form.keyword, focus: $focus, index: "keyword")
                     if let error = form.keywordError(model.app) {
                         errorLabel(error)
                     } else if model.app.commandCoordinator.isSharedQuicklinkKeyword(form.keyword, excluding: form.id) {
@@ -204,14 +215,38 @@ struct QuicklinkEditor: View {
                             .font(.system(size: 12)).foregroundStyle(ThemeColor.kTextSubtle)
                     }
                 }
+                PluginComboField(title: L10n.text("分类", table: .snippets),
+                                 prompt: L10n.text("输入或选择标签", table: .snippets),
+                                 text: $form.tag, options: Quicklink.tags(in: model.app.preferences.quicklinks),
+                                 focus: $focus, index: "quicklink-tag", showsLabel: true)
             }
         }
         .onChange(of: form.name) { touchedName = true }
         .onChange(of: form.template) { touchedTemplate = true }
         .onChange(of: focus) { old, _ in
-            if old == .name { touchedName = true }
+            if old == "name" { touchedName = true }
         }
         .onChange(of: editingTemplate) { if !editingTemplate { touchedTemplate = true } }
+    }
+
+    private var nameField: some View {
+        let title = L10n.text("名称")
+        let prompt = L10n.text("例如：Linear 搜索、项目目录", table: .commands)
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(title).frame(minHeight: 18)
+            HStack(spacing: 8) {
+                TextField(title, text: $form.name, prompt: Text(prompt).foregroundStyle(ThemeColor.kTextSubtlest))
+                    .labelsHidden()
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 14))
+                    .focused($focus, equals: "name")
+                    .accessibilityLabel(title)
+                Rectangle().fill(ThemeColor.kBorder).frame(width: 1, height: 18)
+                QuicklinkIconPicker(form: form)
+            }
+            .padding(.leading, 4)
+            .settingsInputSurface(scheme: scheme, focused: focus == "name", horizontalPadding: 8)
+        }
     }
 
     @ViewBuilder private var templateEditor: some View {

@@ -94,11 +94,13 @@ struct LauncherResultListView: View {
     private var splitBody: some View {
         let showsRecent = model.filter == .files && model.folderScope == nil
             && model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let header = showsRecent ? L10n.text("最近项目", table: .launcher)
+            : (model.filter == .quickLinks ? L10n.text("快速链接") : nil)
         return HStack(spacing: 0) {
             ScrollViewReader { proxy in
                 LauncherScrollView(footerHeight: footerHeight, fadeEnd: 0.35, origin: "launcher-results-origin") {
                     LazyVStack(spacing: LauncherLayout.rowSpacing) {
-                        if showsRecent { sectionHeader(L10n.text("最近项目", table: .launcher)) }
+                        if let header { sectionHeader(header) }
                         ForEach(Array(visibleResults.enumerated()), id: \.element.id) { i, r in
                             ResultRow(
                                 result: r,
@@ -117,7 +119,7 @@ struct LauncherResultListView: View {
                             .contentShape(Rectangle())
                             .onHover { inside in
                                 guard !model.isActionsMenuPresented, !model.typeMenu.isPresented,
-                                      !model.snippetTagMenu.isPresented else {
+                                      !model.tagMenu.isPresented else {
                                     hoveredSplitID = nil
                                     return
                                 }
@@ -144,7 +146,7 @@ struct LauncherResultListView: View {
                         }
                     }
                     .padding(.horizontal, LauncherLayout.listHorizontalPadding)
-                    .padding(.top, showsRecent ? 0 : LauncherLayout.listTopPadding)
+                    .padding(.top, header == nil ? LauncherLayout.listTopPadding : 0)
                     .padding(.bottom, bottomPadding)
                 }
                 .onChange(of: model.query) { _, _ in
@@ -182,7 +184,7 @@ struct LauncherResultListView: View {
 
     private var rowCategory: ResultRow.Category {
         if model.isBookmarkScope || model.isTabScope { return .browser }
-        if [.shortcuts, .quickLinks].contains(model.filter) { return .command }
+        if model.filter == .shortcuts { return .command }
         return .standard
     }
 

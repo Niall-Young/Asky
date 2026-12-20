@@ -1,10 +1,51 @@
 import AppKit
 import Contracts
+import DirectActions
 import SwiftUI
 import Theme
 import ToolService
 
-/// One row in the snippet tag filter: the reset row plus every distinct category.
+extension LauncherModel {
+    var availableTags: [String] {
+        switch filter {
+        case .snippets: snippetTags
+        case .quickLinks: Quicklink.tags(in: app.quicklinks.quicklinks)
+        default: []
+        }
+    }
+
+    var showsTagFilter: Bool { filter == .snippets || filter == .quickLinks }
+
+    var tagFilterTitle: String {
+        switch selectedTags.count {
+        case 0: return L10n.text("全部标签", table: .snippets)
+        case 1: return selectedTags.first ?? ""
+        default: return L10n.format("已选 %d 个标签", table: .snippets, comment: "Tag filter button", selectedTags.count)
+        }
+    }
+
+    func toggleTagMenu() {
+        guard showsTagFilter else { return }
+        if tagMenu.isPresented { tagMenu.close(); return }
+        closeActionsMenu()
+        tagMenu.open(availableTags)
+    }
+
+    func toggleTag(_ tag: String) {
+        guard showsTagFilter else { return }
+        if selectedTags.contains(tag) { selectedTags.remove(tag) }
+        else { selectedTags.insert(tag) }
+        update()
+    }
+
+    func clearTags() {
+        guard !selectedTags.isEmpty else { return }
+        selectedTags.removeAll()
+        update()
+    }
+}
+
+/// One row in the tag filter: the reset row plus every distinct category.
 enum LauncherTagRow: Hashable {
     case all
     case tag(String)

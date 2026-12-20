@@ -118,7 +118,7 @@ brew install --cask niall-young/asky/asky
 | 快速预览 | 选中文件或剪贴板项按 `⌃Space`；`⌃⌘F` 全屏，`⌘K` 打开「更多」（含 `⌘S` 另存为、`⌘O` 打开、`⇧⌘C` 复制全部文本） |
 | 搜索窗口 | `⌃⇧W` 或 `sw` 后按空格；`⇧←` / `⇧→` 跨屏移动 |
 | 搜索应用菜单 | `menu` 后按空格，按菜单路径分组浏览 |
-| 快速链接 | 输入 `qlc` 后按回车新建，填写链接或路径和名称，选择图标和打开方式。在链接框内点击右下角的占位符按钮或按 `⌘P` 插入占位符。按 `⌘↵` 保存或 `Esc` 取消。输入 `ql` 后按空格搜索，选中后按 `⌘K` 选择编辑 |
+| 快速链接 | 输入 `qlc` 后按回车新建，填写链接或路径和名称，可选单色图标、打开方式和一个分类标签。在链接框内点击右下角的占位符按钮或按 `⌘P` 插入占位符。按 `⌘↵` 保存或 `Esc` 取消。输入 `ql` 后按空格搜索，按标签筛选，在右侧预览，按 `⌘K` 选择编辑 |
 | 文本片段 | `sn` 后按空格搜索，`snc` 新建，`snm` 管理；列表中 `⌘N` 新建、`⌘E` 编辑、`⌘↵` 保存、`⌘K` 更多操作、`⌘P` 按标签筛选 |
 | 窗口管理 | `wm` 后按空格（或全局快捷键）浏览分屏与多窗口场景 |
 | 系统动作 | `sa` 后按空格（或全局快捷键）浏览开关与正在播放；支持内联音量，如 `设置音量 50` |
@@ -296,7 +296,7 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Quick Preview | Press `⌃Space` on a supported file or clipboard item; `⌃⌘F` toggles fullscreen, `⌘K` opens More (`⌘S` save copy, `⌘O` open, `⇧⌘C` copy all text) |
 | Search Windows | Press `⌃⇧W` or type `sw` then Space; `⇧←` / `⇧→` move across displays |
 | Search App Menus | Type `menu` then Space to browse commands grouped by menu path |
-| Quicklinks | Type `qlc` then Return to name a link or path. Choose an icon and an app. In the link field, click the placeholder button at the bottom right or press `⌘P` to insert a placeholder. Press `⌘↵` to save or `Esc` to cancel. Type `ql` then Space to search, select a result and choose Edit from `⌘K` |
+| Quicklinks | Type `qlc` then Return to name a link or path. Optionally choose a monochrome icon, an app and one tag. In the link field, click the placeholder button at the bottom right or press `⌘P` to insert a placeholder. Press `⌘↵` to save or `Esc` to cancel. Type `ql` then Space to search and filter by tag. Preview the selection on the right and choose Edit from `⌘K` |
 | Snippets | `sn` then Space to search, `snc` to create, `snm` to manage; in the list `⌘N` create, `⌘E` edit, `⌘↵` save, `⌘K` more actions, `⌘P` filter by tag |
 | Window Management | Type `wm` then Space (or use its global shortcut) for tiling and Window Rooms |
 | System Actions | Type `sa` then Space (or use its global shortcut) for enabled actions and Now Playing; inline volume works, e.g. `Set Volume 50` |

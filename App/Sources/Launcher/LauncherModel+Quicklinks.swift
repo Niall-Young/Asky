@@ -161,6 +161,8 @@ extension LauncherModel {
     }
 
     func enterQuicklink(_ quicklink: Quicklink, text: String) {
+        tagMenu.close()
+        selectedTags.removeAll()
         quicklinkScope = quicklink
         quicklinkText = text
         pluginScope = nil
@@ -197,8 +199,22 @@ extension LauncherModel {
         publish()
     }
 
+    func searchQuicklinks() {
+        batches = []
+        isSearching = false
+        remainingSearchProviders = 0
+        if !selectedTags.isEmpty {
+            selectedTags.formIntersection(app.quicklinks.quicklinks.compactMap(\.tag))
+        }
+        direct = quicklinkSearchResults(for: inputText, includeAllWhenEmpty: true)
+        publish()
+    }
+
     func quicklinkSearchResults(for text: String, includeAllWhenEmpty: Bool) -> [SearchResult] {
-        let hits = app.quicklinks.search(text, includeAllWhenEmpty: includeAllWhenEmpty)
+        var hits = app.quicklinks.search(text, includeAllWhenEmpty: includeAllWhenEmpty)
+        if filter == .quickLinks, !selectedTags.isEmpty {
+            hits.removeAll { $0.quicklink.tag.map(selectedTags.contains) != true }
+        }
         guard !hits.isEmpty else { return [] }
         let clipboard = hits.contains(where: { !$0.quicklink.supportsQuery && $0.quicklink.usesClipboard })
             ? clipboardTextProvider()

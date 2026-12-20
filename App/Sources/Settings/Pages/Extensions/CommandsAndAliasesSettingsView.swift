@@ -70,6 +70,7 @@ struct CommandsAndAliasesSettingsView: View {
         guard !term.isEmpty else { return app.preferences.quicklinks }
         return app.preferences.quicklinks.filter { item in
             item.name.localizedStandardContains(term)
+                || item.tag?.localizedStandardContains(term) == true
                 || app.preferences.quicklinkHotKeys?[item.id.uuidString]?.label.localizedStandardContains(term) == true
                 || item.template.localizedStandardContains(term)
                 || (item.normalizedKeyword?.localizedStandardContains(term) ?? false)

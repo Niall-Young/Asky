@@ -150,6 +150,29 @@ private enum LauncherFormRegression {
             let link = QuicklinkForm()
             model.activeForm = .quicklink(link)
             try await capture("quicklink")
+            var iconSelections = 0
+            let grid = QuicklinkIconGrid(form: link) { iconSelections += 1 }
+            precondition(link.iconSymbol == nil)
+            grid.select("book")
+            precondition(link.iconSymbol == "book" && iconSelections == 1)
+            // The hover surface uses AppKit, so capture the grid in a hidden hosting view.
+            let gridPanel = LauncherPanel()
+            let gridView = NSHostingView(rootView: grid.background(Color(nsColor: .windowBackgroundColor)))
+            gridPanel.setContentSize(gridView.fittingSize)
+            gridPanel.contentView = gridView
+            gridView.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+            precondition(!gridPanel.isVisible && !NSApp.isActive)
+            guard let bitmap = gridView.bitmapImageRepForCachingDisplay(in: gridView.bounds) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            gridView.cacheDisplay(in: gridView.bounds, to: bitmap)
+            guard let png = bitmap.representation(using: .png, properties: [:]) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            try png.write(to: URL(filePath: "build/quicklink-grid-\(appearance.rawValue).png"))
+            grid.select("link")
+            precondition(link.iconSymbol == nil && iconSelections == 2)
             guard let linkScroll = link.editor?.enclosingScrollView else { throw CocoaError(.coderValueNotFound) }
             let bounds = linkScroll.convert(linkScroll.bounds, to: view)
             precondition(abs(bounds.minX - editor.minX) <= 1 && abs(bounds.width - editor.width) <= 1)
@@ -193,6 +216,7 @@ private enum LauncherFormRegression {
             link.iconSymbol = "book"
             link.applicationPath = "/Applications/Safari.app"
             link.template = "https://example.com/{query}"
+            link.tag = "工作"
             link.keyword = "qlc"
             precondition(app.commandCoordinator.isSharedQuicklinkKeyword(link.keyword, excluding: link.id))
             try await capture("quicklink-shared")
@@ -207,7 +231,7 @@ private enum LauncherFormRegression {
             app.preferences.quicklinks[app.preferences.quicklinks.count - 1].enabled = false
             let edit = QuicklinkForm(item)
             model.activeForm = .quicklink(edit)
-            precondition(edit.iconSymbol == "book" && edit.applicationPath == link.applicationPath)
+            precondition(edit.iconSymbol == "book" && edit.applicationPath == link.applicationPath && edit.tag == "工作")
             try await capture("quicklink-edit")
             guard let editTrigger = tokenButton(in: view) else { preconditionFailure("Missing edit menu") }
             editTrigger.openMenu()

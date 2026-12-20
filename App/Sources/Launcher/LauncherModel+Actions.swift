@@ -24,13 +24,13 @@ extension LauncherModel {
             if !event.isARepeat { toggleTypeMenu() }
             return true
         }
-        if showsSnippetTagFilter && matches(.typeFilter) {
-            if !event.isARepeat { toggleSnippetTagMenu() }
+        if showsTagFilter && matches(.typeFilter) {
+            if !event.isARepeat { toggleTagMenu() }
             return true
         }
         if typeMenu.isPresented { return typeMenu.handleKey(event, apply: selectFileType) }
-        if snippetTagMenu.isPresented {
-            return snippetTagMenu.handleKey(event, toggle: toggleSnippetTag, clear: clearSnippetTags)
+        if tagMenu.isPresented {
+            return tagMenu.handleKey(event, toggle: toggleTag, clear: clearTags)
         }
         if matches(.launcherEscape) {
             guard isActionsMenuPresented else { return false }
@@ -409,7 +409,9 @@ extension LauncherModel {
         }
         switch action.kind {
         case .createQuicklink:
-            activeForm = .quicklink(QuicklinkForm(direct: false))
+            let form = QuicklinkForm(direct: false)
+            if filter == .quickLinks, selectedTags.count == 1 { form.tag = selectedTags.first ?? "" }
+            activeForm = .quicklink(form)
         case .pluginItem(let id, let create):
             openPluginItem(id, create: create)
         case .pluginUI(let generation, let index):

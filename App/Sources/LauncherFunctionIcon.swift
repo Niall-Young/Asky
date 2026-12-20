@@ -1,4 +1,5 @@
 import SwiftUI
+import Theme
 import ToolService
 
 /// Shared palette for settings and fallback tool tiles.
@@ -30,6 +31,21 @@ extension PluginIconColor {
     }
 }
 
+/// Includes every symbol supported by earlier Quicklinks, independent of Window Room changes.
+enum QuicklinkIconCatalog {
+    static let symbols = [
+        "link", "globe", "magnifyingglass", "bookmark", "star", "bolt",
+        "folder", "doc.text", "book", "calendar", "map", "pin",
+        "terminal", "chevron.left.forwardslash.chevron.right", "square.grid.2x2", "rectangle.3.group", "macwindow.on.rectangle", "tray.full",
+        "bubble.left.and.bubble.right", "video", "music.note", "photo", "paintbrush", "sparkles",
+    ]
+
+    static func resolve(_ symbol: String?) -> String {
+        guard let symbol, symbols.contains(symbol) else { return "link" }
+        return symbol
+    }
+}
+
 extension EnvironmentValues {
     @Entry var launcherCommandIconScale: CGFloat = 1
 }
@@ -42,11 +58,13 @@ struct LauncherFunctionIcon: View {
         let logo: NSImage?
         let symbol: String
         let background: Color
+        let foreground: Color
         /// Settings header exports include the white canvas outside the tile.
         let clipsAssetToTile: Bool
         let needsDarkSurfaceRim: Bool
 
-        private init(_ key: String?, _ symbol: String, _ background: Color, logo: NSImage? = nil) {
+        private init(_ key: String?, _ symbol: String, _ background: Color, foreground: Color = .white, logo: NSImage? = nil) {
+            self.foreground = foreground
             self.logo = logo
             self.assetName = key.map { "Launcher-" + $0 }
             self.symbol = symbol
@@ -57,6 +75,7 @@ struct LauncherFunctionIcon: View {
 
         private init(assetName: String, symbol: String, background: Color,
                      clipsAssetToTile: Bool, needsDarkSurfaceRim: Bool) {
+            self.foreground = .white
             self.logo = nil
             self.assetName = assetName
             self.symbol = symbol
@@ -159,9 +178,9 @@ struct LauncherFunctionIcon: View {
             }
         }
 
-        static func quicklinkIcon(_ symbol: String?) -> Self? {
-            guard let symbol, WindowRoomIconCatalog.curatedSymbols.contains(symbol) else { return nil }
-            return Kind(nil, MingCute.resolvedSymbol(symbol, fallback: "link"), ToolIconPalette.purple)
+        static func quicklinkIcon(_ symbol: String?, scheme: ColorScheme) -> Self {
+            Kind(nil, QuicklinkIconCatalog.resolve(symbol), ThemeColor.kBorderIntense.color(for: scheme),
+                 foreground: ThemeColor.kIcon.color(for: scheme))
         }
 
         static func windowRoom(_ symbol: String = WindowRoom.defaultIconSymbol) -> Self {
@@ -229,7 +248,7 @@ struct LauncherFunctionIcon: View {
                     Image(mingCute: kind.symbol, size: 16)
                         .resizable().scaledToFit()
                         .frame(width: 16, height: 16)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(kind.foreground)
                 }
             }
         }
@@ -244,7 +263,7 @@ struct LauncherFunctionIcon: View {
 extension LauncherFunctionIcon.Kind: Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.assetName == rhs.assetName && lhs.symbol == rhs.symbol
-            && lhs.background == rhs.background && lhs.logo === rhs.logo
+            && lhs.background == rhs.background && lhs.foreground == rhs.foreground && lhs.logo === rhs.logo
             && lhs.clipsAssetToTile == rhs.clipsAssetToTile
             && lhs.needsDarkSurfaceRim == rhs.needsDarkSurfaceRim
     }

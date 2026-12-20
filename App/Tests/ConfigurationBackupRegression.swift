@@ -212,7 +212,8 @@ enum ConfigurationBackupRegression {
                 name: "GitHub Search",
                 template: "https://github.com/search?q={query}",
                 keyword: "gh",
-                iconSymbol: "book"
+                iconSymbol: "bookmark",
+                tag: "工作"
             ),
         ]
         srcPrefs.commandKeywords = ["go": "gg", "ai": "ask", "clipboard": ""]

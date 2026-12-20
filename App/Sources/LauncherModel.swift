@@ -103,9 +103,9 @@ final class LauncherModel {
         set { activeForm = newValue.map(LauncherForm.snippet) }
     }
     var snippetRows: [Snippet] = []
-    let snippetTagMenu = LauncherTagMenu()
-    /// Categories picked in the snippet tag filter; empty means every tag.
-    var selectedSnippetTags: Set<String> = []
+    let tagMenu = LauncherTagMenu()
+    /// Tag selections belong to the current browser and reset when switching scopes.
+    var selectedTags: Set<String> = []
     var snippetPasteTarget: ClipboardPasteTarget = .unavailable
     var isClipboardScope = false
     var clipboardScopeText = ""
@@ -610,8 +610,8 @@ final class LauncherModel {
         pendingApplicationLaunch = false
         activeForm = nil
         snippetRows = []
-        snippetTagMenu.close()
-        selectedSnippetTags.removeAll()
+        tagMenu.close()
+        selectedTags.removeAll()
         snippetPasteTarget = .unavailable
         isClipboardScope = false
         clipboardScopeText = ""
@@ -708,7 +708,7 @@ final class LauncherModel {
     }
     var showsScopeIcon: Bool { hasScope && !showsBackButton }
     var usesSplitResultLayout: Bool {
-        folderScope != nil || filter == .files || filter == .calculatorHistory || filter == .colorHistory
+        folderScope != nil || filter == .files || filter == .calculatorHistory || filter == .colorHistory || filter == .quickLinks
     }
     var selectedSplitResult: SearchResult? {
         guard usesSplitResultLayout, results.indices.contains(selection) else { return nil }
@@ -797,6 +797,7 @@ final class LauncherModel {
         if filter == .menuItems { searchMenuItems(); return }
         if filter == .colorHistory { searchColorHistory(); return }
         if filter == .snippets { searchSnippets(); return }
+        if filter == .quickLinks { searchQuicklinks(); return }
         if filter == .windowManagement { searchWindowManagement(); return }
         if filter == .systemActions { searchSystemActions(); return }
         if filter == .systemSettings { searchSystemSettings(); return }
@@ -899,9 +900,6 @@ final class LauncherModel {
                 return result
             }
         }
-        if filter == .quickLinks, query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            direct += quicklinkSearchResults(for: "", includeAllWhenEmpty: true)
-        }
         if case .search(let text) = route, !browsing {
             populateSearchRouteDirectResults(for: text)
         }
@@ -1002,7 +1000,7 @@ final class LauncherModel {
     private func commandResults(for text: String) -> [SearchResult] {
         var direct: [SearchResult] = []
         if filter == .all, QuitAskyCommand.matches(text) { direct.append(QuitAskyCommand.result) }
-        if filter == .all || filter == .quickLinks {
+        if filter == .all {
             direct += quicklinkSearchResults(for: text, includeAllWhenEmpty: false)
         }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1114,7 +1112,7 @@ final class LauncherModel {
            var ask = router.askAIResult(for: query) {
             ask.title = L10n.format("询问 AI：%@", query)
             merged.append(ask)
-        } else if hasScope, !isAIScope, filter != .snippets, merged.isEmpty, !isSearching,
+        } else if hasScope, !isAIScope, filter != .snippets, filter != .quickLinks, merged.isEmpty, !isSearching,
                   quicklinkScope == nil || status == nil,
                   currentAICapabilityTag(includingSelection: false) != nil,
                   !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

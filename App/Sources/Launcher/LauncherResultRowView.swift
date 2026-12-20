@@ -508,7 +508,7 @@ struct ResultRow: View {
         case .bookmark, .keyword:
             if isQuicklinkResult {
                 if let quicklink {
-                    QuicklinkArtwork(item: quicklink, isResult: true)
+                    QuicklinkArtwork(item: quicklink)
                 } else {
                     LauncherFunctionIcon(kind: .quickLinks)
                 }
@@ -658,27 +658,12 @@ struct TerminalOutputView: View {
     }
 }
 
-/// A user-selected glyph takes precedence over the opening app and target artwork.
 struct QuicklinkArtwork: View {
     let item: Quicklink
-    var isResult = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        if let kind = LauncherFunctionIcon.Kind.quicklinkIcon(item.iconSymbol) {
-            LauncherFunctionIcon(kind: kind)
-        } else if let path = item.normalizedApplicationPath {
-            LauncherSystemArtwork(request: .file(path: path), fallback: .quickLinks, isApplicationRow: isResult)
-        } else if item.targetKind == .localPath {
-            if let target = try? item.resolve().get() {
-                LauncherSystemArtwork(request: .file(path: target.displayTarget), fallback: .files)
-            } else {
-                LauncherFunctionIcon(kind: .files)
-            }
-        } else if item.targetKind == .deeplink, let target = try? item.resolve().get() {
-            LauncherSystemArtwork(request: .browser(target.url), fallback: .quickLinks, isApplicationRow: isResult)
-        } else {
-            LauncherFunctionIcon(kind: .quickLinks)
-        }
+        LauncherFunctionIcon(kind: .quicklinkIcon(item.iconSymbol, scheme: scheme))
     }
 }
 

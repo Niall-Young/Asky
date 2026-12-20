@@ -44,9 +44,9 @@ enum QuicklinksRegression {
 
         // 2. Add, persist, edit, and delete Quicklinks across AppModel restarts.
         let app = try AppModel(root: root)
-        let webLink = Quicklink(name: "Linear 搜索", template: "https://linear.app/team/search?q={query}", keyword: "lin", iconSymbol: "book")
-        let clipLink = Quicklink(name: "划词翻译", template: "https://translate.google.com/?text={clipboard}&d={date}", keyword: "fy")
-        let localLink = Quicklink(name: "项目目录", template: "~/Projects/{query}", keyword: "proj")
+        let webLink = Quicklink(name: "Linear 搜索", template: "https://linear.app/team/search?q={query}", keyword: "lin", iconSymbol: "book", tag: "工作")
+        let clipLink = Quicklink(name: "划词翻译", template: "https://translate.google.com/?text={clipboard}&d={date}", keyword: "fy", tag: "工具")
+        let localLink = Quicklink(name: "项目目录", template: "~/Projects/{query}", keyword: "proj", tag: "工作")
         let deeplink = Quicklink(
             name: "Obsidian 笔记",
             template: "obsidian://open?vault=Notes&file={query}",
@@ -144,12 +144,20 @@ enum QuicklinksRegression {
         draft.submit(model)
         try require(draft.nameError != nil && reopened.preferences.quicklinks.count == 4, "missing name")
         draft.name = "Example"
-        draft.iconSymbol = "book"
+        draft.tag = "  资料  "
+        draft.iconSymbol = "bookmark"
         draft.keyword = "examplelink"
         draft.submit(model)
         try require(model.activeForm == nil && model.toast != nil, "saving should close with feedback")
         model.setFilter(.quickLinks, query: "examplelink")
         try require(model.results.first.flatMap { model.quicklink(for: $0) } == draft.draft, "saved artwork and keyword")
+        let saved = QuicklinkForm(draft.draft, direct: false)
+        try require(saved.tag == "资料" && saved.iconSymbol == "bookmark", "trim and restore group and icon")
+        model.activeForm = .quicklink(saved)
+        saved.tag = "   "
+        saved.iconSymbol = nil
+        saved.submit(model)
+        try require(model.quicklink(id: draft.id)?.tag == nil && !model.availableTags.contains("资料"), "clear group")
         reopened.preferences.quicklinks.removeAll { $0.id == draft.id }
         try require(coord.launcherKeywordProblem("bad keyword", excludingCommandID: createID) != nil, "invalid trigger")
         _ = try coord.saveLauncherKeyword("customql", for: createID).get()
@@ -229,6 +237,28 @@ enum QuicklinksRegression {
         try require(model.filter == .quickLinks, "ql + space must enter quickLinks filter")
         try require(model.results.contains { model.quicklink(for: $0)?.iconSymbol == "book" }, "ql must retain custom artwork")
         try require(model.results.count == 4, "empty ql filter must list all custom quicklinks")
+        try require(model.usesSplitResultLayout && model.selectedSplitResult == model.results.first, "split browser")
+        model.move(1)
+        try require(model.selectedSplitResult == model.results[1], "preview follows selection")
+        try require(model.showsTagFilter && Set(model.availableTags) == ["工作", "工具"], "unique Quicklink tags")
+        model.toggleTagMenu()
+        model.tagMenu.query = "gongzuo"
+        try require(model.tagMenu.matches == [.tag("工作")], "search tags by Pinyin")
+        model.tagMenu.activate(model.tagMenu.highlighted, toggle: model.toggleTag, clear: model.clearTags)
+        model.tagMenu.close()
+        try require(model.results.count == 2 && model.tagFilterTitle == "工作", "filter by tag")
+        model.inputText = "翻译"
+        try require(model.results.isEmpty && model.emptySearchTitle != nil, "search intersects selected tag")
+        model.toggleTag("工具")
+        try require(model.results.map(\.target.identifier) == [clipLink.id.uuidString], "union of selected groups")
+        model.inputText = ""
+        try require(model.results.count == 3, "untagged links excluded")
+        model.setFilter(.snippets, query: "")
+        try require(model.selectedTags.isEmpty && !model.availableTags.contains("工作"), "separate tag scopes")
+        model.setFilter(.quickLinks, query: "工具")
+        try require(model.results.map(\.target.identifier) == [clipLink.id.uuidString], "search by tag")
+        model.toggleTag("工作")
+        model.clearTags()
         model.inputText = "xiangmu"
         try require(model.results.first?.target.identifier == localLink.id.uuidString, "ql filter must support Pinyin")
 
@@ -252,9 +282,10 @@ enum QuicklinksRegression {
         guard let create = model.secondaryActions.first(where: { $0.title == "添加快速链接" }) else {
             throw CocoaError(.coderValueNotFound)
         }
+        model.toggleTag("工作")
         model.performLauncherAction(create)
         guard case .quicklink(let new) = model.activeForm else { throw CocoaError(.coderValueNotFound) }
-        try require(new.isNew && !new.canSave(reopened), "Create must start with an empty draft")
+        try require(new.isNew && !new.canSave(reopened) && new.tag == "工作", "new draft inherits the selected tag")
         new.name = "Xiangmu Docs"
         new.template = "https://example.org/docs"
         new.iconSymbol = "book"
@@ -263,6 +294,7 @@ enum QuicklinksRegression {
                     "saving from the list should return with a toast")
         try require(model.results.contains { $0.target.identifier == new.id.uuidString }, "new item must appear immediately")
 
+        try require(model.selectedSplitResult?.target.identifier == new.id.uuidString, "select newly created link")
         let stale = QuicklinkForm(new.draft, direct: false)
         model.activeForm = .quicklink(stale)
         reopened.preferences.quicklinks.removeAll { $0.id == new.id }

@@ -23,11 +23,23 @@ import Testing
     @Test func iconRoundTripAndLegacyDecoding() throws {
         let legacy = Data(#"{"name":"Docs","template":"~/Documents","enabled":false}"#.utf8)
         var link = try JSONDecoder().decode(Quicklink.self, from: legacy)
-        #expect(link.iconSymbol == nil)
+        #expect(link.iconSymbol == nil && link.tag == nil)
         #expect(!link.enabled)
         link.iconSymbol = "book"
+        link.tag = "项目"
         let data = try JSONEncoder().encode(link)
         #expect(try JSONDecoder().decode(Quicklink.self, from: data) == link)
+    }
+
+    @Test func singleTagIsTrimmedAndSearchable() throws {
+        let docs = Quicklink(name: "Docs", template: "~/Documents", tag: "  工作  ")
+        let home = Quicklink(name: "Home", template: "~/", tag: "   ")
+        #expect(docs.tag == "工作")
+        #expect(home.tag == nil)
+        let registry = QuicklinkRegistry(quicklinks: [docs, home])
+        for term in ["工作", "gongzuo"] {
+            #expect(registry.search(term).map(\.quicklink) == [docs])
+        }
     }
 
     @Test func webSearchEncodesPlusChineseAndReservedCharacters() throws {
