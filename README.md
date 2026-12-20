@@ -103,7 +103,7 @@ brew install --cask niall-young/asky/asky
 首次启动后常驻菜单栏，按需完成以下配置：
 
 1. **打开入口**：通过菜单栏图标或全局快捷键唤起快速搜索、剪贴板历史与 AI 助手
-2. **系统权限**：自动粘贴、窗口搜索、应用菜单搜索与窗口分屏需要辅助功能权限；文件索引需覆盖「桌面、文稿、下载」时授予完全磁盘访问权限。可在「设置 › 系统权限」中按引导授权
+2. **系统权限**：自动粘贴、窗口搜索、应用菜单搜索与窗口分屏需要辅助功能权限；文件索引需覆盖「桌面、文稿、下载」时授予完全磁盘访问权限。可在「设置 › 系统权限」或日历、联系人、文件搜索、窗口管理等功能的设置页查看和管理授权
 3. **快捷键**：在「设置 › 快捷键」录制组合键或双击修饰键（`⌃` / `⌥` / `⇧` / `⌘`），冲突时会提示并保留原绑定
 4. **AI 模型（可选）**：在「设置 › 智能 › 模型配置」中，点击「已配置供应商」首行的「添加」来配置兼容 OpenAI 的 API 服务，或在「本机 AI」中连接 Codex、Claude Code、Cursor 或 OpenCode 2。未配置模型也可使用全部本地功能
 
@@ -295,7 +295,7 @@ Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases
 Once launched, Asky lives in the menu bar. Set up what you need:
 
 1. **Open Surfaces**: Launch Quick Search, Clipboard History, and AI Assistant from the menu bar or global shortcuts.
-2. **System Permissions**: Auto-paste, window search, app menu search, and window tiling require Accessibility access; Full Disk Access lets the local file index include Desktop, Documents, and Downloads. Grant them from **Settings › System Permissions**.
+2. **System Permissions**: Auto-paste, window search, app menu search, and window tiling require Accessibility access; Full Disk Access lets the local file index include Desktop, Documents, and Downloads. Review and manage access in **Settings › System Permissions** or on individual settings pages such as Calendar, Contacts, File Search, and Window Management.
 3. **Shortcuts**: Record key combinations or modifier double-taps (`⌃` / `⌥` / `⇧` / `⌘`) in **Settings › Shortcuts**. Conflicts are flagged and the previous binding is kept.
 4. **AI model (optional)**: In **Settings › Intelligence › Model Configuration**, click **Add** at the top of **Configured Providers** to set up an OpenAI-compatible API service, or connect Codex, Claude Code, Cursor, or OpenCode 2 under **Local AI**. All local features work without a model.
 

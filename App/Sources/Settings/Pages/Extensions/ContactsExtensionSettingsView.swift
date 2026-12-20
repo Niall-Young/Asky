@@ -2,7 +2,6 @@ import SwiftUI
 
 struct ContactsExtensionSettingsView: View {
     @Bindable var app: AppModel
-    @State private var permissions = PermissionSettingsModel()
 
     var body: some View {
         SettingsPageScaffold(tab: .contacts) {
@@ -11,7 +10,7 @@ struct ContactsExtensionSettingsView: View {
                     Toggle(L10n.text("启用联系人"), isOn: $app.preferences.contactsEnabled)
                 }
                 Section(L10n.text("系统权限")) {
-                    PermissionSettingsRow(permission: .contacts, model: permissions, toast: app.settingsToast)
+                    FeaturePermissionRow(permission: .contacts, toast: app.settingsToast)
                 }
                 Section(L10n.text("指令与快捷键")) {
                     ForEach(PanelCommand.contactsCommands) { panel in
@@ -34,6 +33,5 @@ struct ContactsExtensionSettingsView: View {
                 }
             }
         }
-        .onPermissionRefresh { await permissions.refresh([.contacts]) }
     }
 }

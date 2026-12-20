@@ -9,9 +9,7 @@ struct SnippetsExtensionSettingsView: View {
     @Bindable var app: AppModel
 
     @State private var query = ""
-    @State private var accessibilityState: PermissionState?
     @FocusState private var focusedKeyword: String?
-    @Environment(\.colorScheme) private var scheme
 
     private var enabled: Bool {
         app.preferences.snippetsEnabled
@@ -50,16 +48,6 @@ struct SnippetsExtensionSettingsView: View {
                     .accessibilityIdentifier("snippets-auto-expand-toggle")
                     .settingsHighlightTarget("snippets-auto-expand", router: app.settingsRouter)
 
-                    if autoExpandEnabled, let state = accessibilityState, state != .authorized {
-                        HStack(spacing: SettingsMetrics.rowSpacing) {
-                            Text(L10n.text("需要辅助功能权限"))
-                            Spacer(minLength: 12)
-                            SettingsButton(L10n.text("去授权")) {
-                                PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
-                            }
-                        }
-                    }
-
                     SettingsNavigationRow(
                         L10n.text("排除的应用"),
                         value: L10n.format("%d 项", app.settings.clipboardExcludedApps.count)
@@ -68,6 +56,12 @@ struct SnippetsExtensionSettingsView: View {
                     }
                 }
                 .disabled(!enabled)
+                if autoExpandEnabled {
+                    Section(L10n.text("系统权限")) {
+                        FeaturePermissionRow(permission: .accessibility, toast: app.settingsToast)
+                    }
+                    .disabled(!enabled)
+                }
                 Section(L10n.text("文本片段")) {
                     if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         SettingsListAddRow(identifier: "snippets-create-button") {
@@ -91,10 +85,6 @@ struct SnippetsExtensionSettingsView: View {
             }
         }
         .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
-        .modifier(AccessibilityPermissionObserver(
-            state: $accessibilityState,
-            refreshOnChange: app.preferences.snippetAutoExpandEnabled
-        ))
     }
 
     private func snippetRow(_ snippet: Snippet) -> some View {

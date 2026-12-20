@@ -8,8 +8,6 @@ import ToolService
 struct WindowManagementSettingsView: View {
     @Bindable var app: AppModel
     @State private var chosenPreset = ""
-    @State private var accessibilityState: PermissionState?
-    @Environment(\.colorScheme) private var scheme
 
     private var enabled: Bool { app.preferences.windowManagementEnabled }
 
@@ -27,22 +25,16 @@ struct WindowManagementSettingsView: View {
                     )
                     .accessibilityIdentifier("window-management-enabled")
 
-                    if let state = accessibilityState, state != .authorized {
-                        HStack(spacing: SettingsMetrics.rowSpacing) {
-                            Text(L10n.text("需要辅助功能权限"))
-                            Spacer(minLength: 12)
-                            SettingsButton(L10n.text("去授权")) {
-                                PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
-                            }
-                        }
-                    }
-
                     Toggle(
                         NSLocalizedString("在启动器中显示分屏与场景指令", comment: ""),
                         isOn: $app.preferences.windowManagementShowInLauncher
                     )
                     .disabled(!enabled)
                     .opacity(enabled ? 1 : 0.5)
+                }
+
+                Section(L10n.text("系统权限")) {
+                    FeaturePermissionRow(permission: .accessibility, toast: app.settingsToast)
                 }
 
                 Section(L10n.text("指令与快捷键")) {
@@ -143,7 +135,6 @@ struct WindowManagementSettingsView: View {
         .task {
             if let current = matchingPreset { chosenPreset = current.rawValue }
         }
-        .modifier(AccessibilityPermissionObserver(state: $accessibilityState))
     }
 
     private func applyPreset(_ preset: WindowShortcutPreset) async {

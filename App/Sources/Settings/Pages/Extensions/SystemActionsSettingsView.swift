@@ -9,10 +9,8 @@ import UniformTypeIdentifiers
 struct SystemActionsSettingsView: View {
     @Bindable var app: AppModel
     @State private var query = ""
-    @State private var accessibilityState: PermissionState?
     @State private var configuringAction: SystemAction?
     @FocusState private var focusedAlias: SystemActionID?
-    @Environment(\.colorScheme) private var scheme
 
     private var enabled: Bool { app.preferences.systemActionsEnabled }
 
@@ -67,15 +65,12 @@ struct SystemActionsSettingsView: View {
                     .disabled(!enabled)
                     .opacity(enabled ? 1 : 0.5)
                     .accessibilityIdentifier("system-actions-now-playing-enabled")
+                }
 
-                    if enabled, let state = accessibilityState, state != .authorized {
-                        HStack(spacing: SettingsMetrics.rowSpacing) {
-                            Text(L10n.text("部分开关需要辅助功能权限", table: .systemActions))
-                            Spacer(minLength: 12)
-                            SettingsButton(L10n.text("去授权")) {
-                                PermissionAuthorizationWindow.shared.show(.accessibility, colorScheme: scheme)
-                            }
-                        }
+                if enabled {
+                    Section(L10n.text("系统权限")) {
+                        FeaturePermissionRow(permission: .accessibility, toast: app.settingsToast)
+                            .help(L10n.text("部分开关需要辅助功能权限", table: .systemActions))
                     }
                 }
 
@@ -116,7 +111,6 @@ struct SystemActionsSettingsView: View {
             .lazyCommandSections(router: app.settingsRouter)
         }
         .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
-        .modifier(AccessibilityPermissionObserver(state: $accessibilityState))
         .settingsDialog(isPresented: configuringAction != nil) {
             if let action = configuringAction {
                 SystemActionConfigDialog(app: app, action: action) { configuringAction = nil }

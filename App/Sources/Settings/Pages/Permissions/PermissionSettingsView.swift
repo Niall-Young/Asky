@@ -70,24 +70,11 @@ struct PermissionSettingsView: View {
                     }
 
                     if showsChrome {
-                        HStack(spacing: SettingsMetrics.rowSpacing) {
-                            Text(NSLocalizedString("Chrome 书签与链接搜索", comment: ""))
-                                .help(NSLocalizedString("授权 Chrome 文件夹后可搜索书签和链接。历史记录搜索默认关闭，仅在开启后在本机只读访问", comment: ""))
-                            if let state = app.chromeBookmarkAccessState {
-                                SettingsStatusBadge(title: NSLocalizedString(state == .authorized ? "已授权" : "未授权", comment: ""),
-                                                    tone: state == .authorized ? .positive : .warning)
-                                    .accessibilityLabel(NSLocalizedString(state.rawValue, comment: ""))
-                            }
-                            Spacer(minLength: 12)
-                            SettingsButton(NSLocalizedString(app.chromeBookmarkAccessState == .authorized ? "重新授权" : "去授权", comment: ""),
-                                           isLoading: requestingChrome, loadingTitle: NSLocalizedString("正在请求…", comment: "")) {
-                                requestingChrome = true
-                                Task {
-                                    await app.authorizeChromeBookmarkFolder()
-                                    requestingChrome = false
-                                }
-                            }.disabled(requestingChrome || model.requesting != nil)
-                        }
+                        BookmarkPermissionRow(app: app, browser: .chrome,
+                                              title: L10n.text("Chrome 书签与链接搜索"),
+                                              requesting: $requestingChrome)
+                            .help(L10n.text("授权 Chrome 文件夹后可搜索书签和链接。历史记录搜索默认关闭，仅在开启后在本机只读访问"))
+                            .disabled(model.requesting != nil)
                     }
 
                     HStack {
@@ -128,6 +115,78 @@ struct PermissionSettingsView: View {
     }
 }
 
+/// Each feature observes just its own permission. The overview shares one model across rows.
+struct FeaturePermissionRow: View {
+    let permission: SystemPermission
+    let toast: SettingsToastModel
+    @State private var model = PermissionSettingsModel()
+
+    var body: some View {
+        PermissionSettingsRow(permission: permission, model: model, toast: toast)
+            // Checking full disk access opens a database. Only recheck it on return.
+            .onPermissionRefresh(poll: permission != .fullDiskAccess) {
+                await model.refresh([permission])
+            }
+    }
+}
+
+struct PermissionSettingsLabel: View {
+    let title: String
+    let state: PermissionState?
+    var detail: String? = nil
+
+    var body: some View {
+        HStack(spacing: SettingsMetrics.rowSpacing) {
+            Text(title)
+            if let state {
+                SettingsStatusBadge(title: tagTitle(state), tone: tagTone(state))
+                    .accessibilityLabel(detail ?? L10n.text(state.rawValue))
+            }
+        }
+    }
+
+    private func tagTitle(_ state: PermissionState) -> String {
+        switch state {
+        case .authorized: NSLocalizedString("已授权", comment: "")
+        case .perTarget: NSLocalizedString("按需授权", comment: "")
+        default: NSLocalizedString("未授权", comment: "")
+        }
+    }
+
+    private func tagTone(_ state: PermissionState) -> SettingsStatusBadge.Tone {
+        switch state {
+        case .authorized, .perTarget: .positive
+        default: .warning
+        }
+    }
+}
+
+struct BookmarkPermissionRow: View {
+    let app: AppModel
+    let browser: SearchBrowser
+    let title: String
+    @Binding var requesting: Bool
+
+    var body: some View {
+        let access = app.browserBookmarkStates[browser]
+        HStack(spacing: 0) {
+            PermissionSettingsLabel(title: title, state: access.map { $0 == .authorized ? .authorized : .denied },
+                                    detail: access.map { browser == .chrome ? L10n.text($0.rawValue) :
+                                        ($0 == .authorized ? L10n.text("书签已授权", table: .plugins) : L10n.text("未授权")) })
+            Spacer(minLength: 8)
+            SettingsButton(L10n.text(access == .authorized ? "重新授权" : "去授权"),
+                           isLoading: requesting, loadingTitle: L10n.text("正在请求…")) {
+                requesting = true
+                Task {
+                    defer { requesting = false }
+                    await app.authorizeChromeBookmarkFolder(browser)
+                }
+            }
+            .accessibilityIdentifier("browser-bookmarks-" + browser.rawValue)
+        }
+    }
+}
+
 struct PermissionSettingsRow: View {
     let permission: SystemPermission
     let model: PermissionSettingsModel
@@ -136,12 +195,7 @@ struct PermissionSettingsRow: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Text(NSLocalizedString(permission.title, comment: ""))
-            if let state = model.states[permission] {
-                SettingsStatusBadge(title: tagTitle(state), tone: tagTone(state))
-                    .padding(.leading, SettingsMetrics.rowSpacing)
-                    .accessibilityLabel(NSLocalizedString(state.rawValue, comment: ""))
-            }
+            PermissionSettingsLabel(title: permission.title, state: model.states[permission])
             Spacer(minLength: 8)
             if permission.supportsAppDrag {
                 SettingsButton(NSLocalizedString(model.states[permission] == .authorized ? "重新授权" : "去授权", comment: "")) {
@@ -166,21 +220,6 @@ struct PermissionSettingsRow: View {
         }
     }
 
-    private func tagTitle(_ state: PermissionState) -> String {
-        switch state {
-        case .authorized: NSLocalizedString("已授权", comment: "")
-        case .perTarget: NSLocalizedString("按需授权", comment: "")
-        default: NSLocalizedString("未授权", comment: "")
-        }
-    }
-
-    private func tagTone(_ state: PermissionState) -> SettingsStatusBadge.Tone {
-        switch state {
-        case .authorized, .perTarget: .positive
-        default: .warning
-        }
-    }
-
     private func openSettings() {
         do { try SystemPermissions.openSettings(permission) }
         catch { toast.showError(error.localizedDescription) }
@@ -189,18 +228,20 @@ struct PermissionSettingsRow: View {
 
 extension View {
     @MainActor
-    func onPermissionRefresh(_ refresh: @escaping @MainActor () async -> Void) -> some View {
+    func onPermissionRefresh(poll: Bool = true, _ refresh: @escaping @MainActor () async -> Void) -> some View {
         // The Settings window is hosted in AppKit, where scenePhase stays `.background`, so the
         // auto-refresh must not depend on it. Poll while the page is mounted and refresh as soon
         // as the app becomes active again (for example, after returning from System Settings).
         self.task {
             while !Task.isCancelled {
                 await refresh()
+                guard poll else { return }
                 do { try await Task.sleep(for: .seconds(2)) }
                 catch { return }
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .merge(with: NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification))) { _ in
             Task { await refresh() }
         }
     }

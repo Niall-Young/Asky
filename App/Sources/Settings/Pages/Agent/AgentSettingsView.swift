@@ -278,13 +278,15 @@ struct AgentSettingsView: View {
 
 private struct AgentReplyNotificationRow: View {
     @Bindable var app: AppModel
-    @Environment(\.scenePhase) private var scenePhase
     @State private var permission: PermissionState?
     @State private var requesting = false
 
     var body: some View {
-        LabeledContent(NSLocalizedString("AI 回复完成时通知我", comment: "")) {
-            HStack(spacing: 12) {
+        let title = L10n.text("AI 回复完成时通知我")
+        HStack(spacing: 0) {
+            PermissionSettingsLabel(title: title, state: permission)
+            Spacer(minLength: 8)
+            HStack(spacing: SettingsMetrics.rowSpacing) {
                 if permission == .denied || permission == .restricted {
                     SettingsButton(NSLocalizedString("打开系统设置", comment: "")) {
                         do { try SystemPermissions.openSettings(.notifications) }
@@ -295,7 +297,7 @@ private struct AgentReplyNotificationRow: View {
                     SettingsButton(NSLocalizedString("请求授权", comment: "")) { setEnabled(true) }
                         .disabled(requesting)
                 }
-                Toggle(NSLocalizedString("AI 回复完成时通知我", comment: ""), isOn: Binding(
+                Toggle(title, isOn: Binding(
                     get: { app.settings.agentReplyNotifications == true },
                     set: setEnabled
                 ))
@@ -304,7 +306,7 @@ private struct AgentReplyNotificationRow: View {
             }
             .fixedSize()
         }
-        .task(id: scenePhase) {
+        .onPermissionRefresh(poll: false) {
             guard !requesting else { return }
             let status = await SystemPermissions.state(.notifications)
             guard !Task.isCancelled, !requesting else { return }

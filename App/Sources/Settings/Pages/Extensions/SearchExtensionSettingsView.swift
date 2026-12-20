@@ -6,9 +6,7 @@ import ToolService
 
 struct SearchExtensionSettingsView: View {
     @Bindable var app: AppModel
-    @State private var fullDiskAccessState: PermissionState?
     @State private var didTriggerRebuild = false
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         SettingsPageScaffold(tab: .search) {
@@ -19,16 +17,12 @@ struct SearchExtensionSettingsView: View {
                         .settingsHighlightTarget("search-root-files", router: app.settingsRouter)
                 }
 
+                Section(L10n.text("系统权限")) {
+                    FeaturePermissionRow(permission: .fullDiskAccess, toast: app.settingsToast)
+                        .help(L10n.text("授权完全磁盘访问以索引桌面、文稿与下载"))
+                }
+
                 Section(NSLocalizedString("本地索引", comment: "")) {
-                    if let state = fullDiskAccessState, state != .authorized {
-                        HStack(spacing: SettingsMetrics.rowSpacing) {
-                            Text(L10n.text("授权完全磁盘访问以索引桌面、文稿与下载"))
-                            Spacer(minLength: 12)
-                            SettingsButton(L10n.text("去授权")) {
-                                PermissionAuthorizationWindow.shared.show(.fullDiskAccess, colorScheme: scheme)
-                            }
-                        }
-                    }
                     HStack(spacing: SettingsMetrics.rowSpacing) {
                         Text(L10n.text(didTriggerRebuild ? "已触发索引重建" : "重建索引"))
                         Spacer(minLength: 12)
@@ -66,12 +60,6 @@ struct SearchExtensionSettingsView: View {
                     }
                 }
             }
-        }
-        .task {
-            fullDiskAccessState = await SystemPermissions.state(.fullDiskAccess)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { fullDiskAccessState = await SystemPermissions.state(.fullDiskAccess) }
         }
     }
 }

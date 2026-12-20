@@ -55,8 +55,10 @@ enum SettingsRegression {
                 }
                 if permissionRows {
                     try await assertPermissionRefreshRace()
-                    try await assertContactsPermissionRow()
-                    print("Contacts permission row and refresh regressions passed")
+                    for permission in [SystemPermission.contacts, .calendar, .accessibility, .fullDiskAccess] {
+                        try await assertPermissionRow(permission)
+                    }
+                    print("Feature permission rows and refresh regressions passed")
                     exit(0)
                 }
                 if cardInsets {
@@ -1630,19 +1632,19 @@ enum SettingsRegression {
         guard card.alphaValue == 0, accepted == [false, true] else { fatalError("accepted drag incorrectly restored the source card") }
     }
 
-    private static func assertContactsPermissionRow() async throws {
+    private static func assertPermissionRow(_ permission: SystemPermission) async throws {
         var state = PermissionState.notDetermined
-        let model = PermissionSettingsModel(readState: { permission in
-            precondition(permission == .contacts)
+        let model = PermissionSettingsModel(readState: { requested in
+            precondition(requested == permission)
             return state
-        }, requestAccess: { permission in
-            precondition(permission == .contacts)
+        }, requestAccess: { requested in
+            precondition(requested == permission)
             return .authorized
         })
         let toast = SettingsToastModel()
         for scheme in [ColorScheme.light, .dark] {
             func actionInk(_ name: String) throws -> Int {
-                let row = PermissionSettingsRow(permission: .contacts, model: model, toast: toast)
+                let row = PermissionSettingsRow(permission: permission, model: model, toast: toast)
                     .font(.system(size: SettingsMetrics.rowTitleSize))
                     .foregroundStyle(ThemeColor.kText)
                     .settingsCardRow()
@@ -1653,7 +1655,7 @@ enum SettingsRegression {
                 renderer.scale = 2
                 let bitmap = NSBitmapImageRep(cgImage: renderer.cgImage!)
                 try bitmap.representation(using: .png, properties: [:])!.write(
-                    to: URL(filePath: "build/contacts-permission-\(scheme)-\(name).png"))
+                    to: URL(filePath: "build/\(permission.rawValue)-permission-\(scheme)-\(name).png"))
 
                 // Count high-contrast text in the action area, excluding the badge and card corners.
                 let midY = bitmap.pixelsHigh / 2
@@ -1670,15 +1672,32 @@ enum SettingsRegression {
                 return ink
             }
 
+            if permission.supportsAppDrag {
+                state = .denied
+                await model.refresh([permission])
+                let denied = try actionInk("denied")
+                state = .authorized
+                await model.refresh([permission])
+                let authorized = try actionInk("authorized")
+                precondition(authorized > 0 && denied > 0, "Keep the grant action visible in both states")
+                continue
+            }
+
             state = .notDetermined
-            await model.refresh([.contacts])
+            await model.refresh([permission])
             let initial = try actionInk("initial")
-            let error = await model.request(.contacts)
-            precondition(error == nil && model.states[.contacts] == .authorized && model.requesting == nil)
+            if permission == .calendar {
+                state = .writeOnly
+                await model.refresh([permission])
+                let writeOnly = try actionInk("write-only")
+                precondition(writeOnly == initial, "Calendar must allow upgrading write-only access")
+            }
+            let error = await model.request(permission)
+            precondition(error == nil && model.states[permission] == .authorized && model.requesting == nil)
             let authorized = try actionInk("authorized")
             state = .denied
-            await model.refresh([.contacts])
-            precondition(model.states[.contacts] == .denied)
+            await model.refresh([permission])
+            precondition(model.states[permission] == .denied)
             let denied = try actionInk("denied")
             precondition(initial > denied && authorized == denied && denied > 0,
                          "Only the initial state adds Request Access alongside Open System Settings")
