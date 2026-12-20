@@ -107,19 +107,34 @@ public final class ContactsBridge: @unchecked Sendable {
         public var id: String
         public var name: String
         public var nickname: String
-        public var phones: [String]
-        public var emails: [String]
+        typealias Field = SearchResult.ContactDetails.Field
+        var phoneFields: [Field]
+        var emailFields: [Field]
+        public var phones: [String] {
+            get { phoneFields.map(\.value) }
+            set { phoneFields = newValue.map { Field($0) } }
+        }
+        public var emails: [String] {
+            get { emailFields.map(\.value) }
+            set { emailFields = newValue.map { Field($0) } }
+        }
         public var organization: String
         public var thumbnailImageData: Data?
         public var handles: [String] { phones + emails }
 
         public init(id: String, name: String, nickname: String = "", phones: [String], emails: [String], organization: String,
                     thumbnailImageData: Data? = nil) {
+            self.init(id: id, name: name, nickname: nickname, phoneFields: phones.map { Field($0) },
+                      emailFields: emails.map { Field($0) }, organization: organization, thumbnailImageData: thumbnailImageData)
+        }
+
+        init(id: String, name: String, nickname: String, phoneFields: [Field], emailFields: [Field],
+             organization: String, thumbnailImageData: Data?) {
             self.id = id
             self.name = name
             self.nickname = nickname
-            self.phones = phones
-            self.emails = emails
+            self.phoneFields = phoneFields
+            self.emailFields = emailFields
             self.organization = organization
             self.thumbnailImageData = thumbnailImageData
         }
@@ -136,16 +151,16 @@ public final class ContactsBridge: @unchecked Sendable {
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let nickname = c.nickname.trimmingCharacters(in: .whitespacesAndNewlines)
         let organization = c.organizationName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let phones = c.phoneNumbers.map { $0.value.stringValue }
-        let emails = c.emailAddresses.map { $0.value as String }
+        let phones = c.phoneNumbers.map { Person.Field($0.value.stringValue, label: $0.label) }
+        let emails = c.emailAddresses.map { Person.Field($0.value as String, label: $0.label) }
         let displayName = [formatted, nickname, organization].first { !$0.isEmpty }
-            ?? phones.first ?? emails.first ?? ""
+            ?? phones.first?.value ?? emails.first?.value ?? ""
         return Person(
             id: c.identifier,
             name: displayName,
             nickname: nickname,
-            phones: phones,
-            emails: emails,
+            phoneFields: phones,
+            emailFields: emails,
             organization: organization,
             thumbnailImageData: c.isKeyAvailable(CNContactThumbnailImageDataKey) ? c.thumbnailImageData : nil
         )

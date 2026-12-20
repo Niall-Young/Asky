@@ -144,6 +144,7 @@ extension SearchResult {
 struct ContactAvatar: View {
     let title: String
     let thumbnail: Data?
+    var size = LauncherLayout.rowIconSize
 
     var body: some View {
         Group {
@@ -154,12 +155,12 @@ struct ContactAvatar: View {
                     .overlay {
                         let initial = title.first { $0.isLetter || $0.isNumber } ?? title.first ?? "?"
                         Text(String(initial).uppercased())
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: size / 2, weight: .medium))
                             .foregroundStyle(ThemeColor.kText)
                     }
             }
         }
-        .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+        .frame(width: size, height: size)
         .clipShape(Circle())
         .accessibilityHidden(true)
     }

@@ -196,6 +196,37 @@ import Foundation
         #expect(hit.contact?.thumbnailImageData == person.thumbnailImageData)
     }
 
+    @Test func previewKeepsContactLabelsWithUniqueValues() throws {
+        let card = CNMutableContact()
+        card.givenName = "Alex"
+        card.nickname = "Lex"
+        card.organizationName = "Studio"
+        card.phoneNumbers = [
+            CNLabeledValue(label: CNLabelPhoneNumberMobile, value: CNPhoneNumber(stringValue: "555-0100")),
+            CNLabeledValue(label: CNLabelHome, value: CNPhoneNumber(stringValue: "555-0100")),
+            CNLabeledValue(label: CNLabelPhoneNumberMobile, value: CNPhoneNumber(stringValue: "555-0123"))
+        ]
+        card.emailAddresses = [CNLabeledValue(label: nil, value: " " as NSString),
+                               CNLabeledValue(label: "Studio", value: " alex@example.org " as NSString)]
+        let details = try #require(ContactsSearchProvider.result(ContactsBridge().person(card))?.contact)
+        #expect(details.phones == ["555-0100", "555-0123"])
+        #expect(details.phoneFields.map(\.label) == [CNLabelPhoneNumberMobile, CNLabelPhoneNumberMobile])
+        #expect(details.emails == ["alex@example.org"])
+        #expect(details.emailFields.first?.label == "Studio")
+        #expect(details.nickname == "Lex" && details.organization == "Studio")
+    }
+
+    @Test func onlyBrowsingGroupsContactsByInitial() async {
+        let people = ["123", "张三", "Émile", "Alice", "赵明"].map { record(id: $0, name: $0).person }
+        let provider = ContactsSearchProvider(category: true, authorized: { true }) { _, _, _ in people }
+        let browse = await provider.search("", limit: 10)
+        #expect(browse.map(\.title) == ["Alice", "Émile", "张三", "赵明", "123"])
+        #expect(browse.map { $0.contact?.browseSection } == ["A", "E", "Z", "Z", "#"])
+        let matches = await provider.search("a", limit: 10)
+        #expect(matches.map(\.title) == people.map(\.name))
+        #expect(matches.allSatisfy { $0.contact?.browseSection == nil })
+    }
+
     @Test func providerNeverLoadsUnauthorizedEmptyRootOrInvalidLimits() async {
         let unavailable = ContactsSearchProvider(category: true, authorized: { false }) { _, _, _ in
             Issue.record("Accessed an unauthorized store")

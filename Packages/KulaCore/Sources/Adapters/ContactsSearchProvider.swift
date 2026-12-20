@@ -30,19 +30,38 @@ public struct ContactsSearchProvider: SearchProvider {
             if !category { try await Task.sleep(for: .milliseconds(80)) }
             let people = try load(text, count, category)
             guard !Task.isCancelled, authorized() else { return [] }
-            return people.prefix(count).compactMap(Self.result)
+            let browsing = category && text.isEmpty
+            let results = people.prefix(count).compactMap { Self.result($0, browsing: browsing) }
+            guard browsing else { return results }
+            // Keep the address book order within each initial and leave ranked searches untouched.
+            return results.sorted {
+                let lhs = $0.contact?.browseSection ?? "#"
+                let rhs = $1.contact?.browseSection ?? "#"
+                return lhs != "#" && (rhs == "#" || lhs < rhs)
+            }
         } catch {
             return []
         }
     }
 
-    public static func result(_ person: ContactsBridge.Person) -> SearchResult? {
+    private static func initial(_ name: String) -> String {
+        guard let first = name.first else { return "#" }
+        let letter = String(first)
+        let latin = (letter.applyingTransform(.mandarinToLatin, reverse: false) ?? letter)
+            .folding(options: [.diacriticInsensitive, .widthInsensitive], locale: nil).uppercased()
+        guard let initial = latin.first, initial.isASCII, initial.isLetter else { return "#" }
+        return String(initial)
+    }
+
+    public static func result(_ person: ContactsBridge.Person, browsing: Bool = false) -> SearchResult? {
         guard !person.name.isEmpty else { return nil }
         let detail = ([person.organization, person.nickname] + person.handles)
             .first { !$0.isEmpty && $0 != person.name } ?? ""
         var result = SearchResult(source: .contact, target: TargetRef(kind: "contact", identifier: person.id),
                                   title: person.name, subtitle: detail, actions: [.open], score: 0.78)
-        result.contact = .init(phones: person.phones, emails: person.emails, thumbnailImageData: person.thumbnailImageData)
+        result.contact = .init(phoneFields: person.phoneFields, emailFields: person.emailFields,
+                               organization: person.organization, nickname: person.nickname,
+                               thumbnailImageData: person.thumbnailImageData, browseSection: browsing ? initial(person.name) : nil)
         return result
     }
 }

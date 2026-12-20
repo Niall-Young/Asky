@@ -117,7 +117,7 @@ brew install --cask niall-young/asky/asky
 | 快速操作 | 选中文字后按操作的全局快捷键，或在启动器搜索操作名；`Return` 置入，`⌘C` 复制，`⌘R` 重试，`⌘D` 查看改动 |
 | 快速预览 | 选中文件或剪贴板项按 `⌃Space`；`⌃⌘F` 全屏，`⌘K` 打开「更多」（含 `⌘S` 另存为、`⌘O` 打开、`⇧⌘C` 复制全部文本） |
 | 搜索窗口 | `⌃⇧W` 或 `sw` 后按空格；`⇧←` / `⇧→` 跨屏移动 |
-| 搜索联系人 | 输入 `contact` 后按空格，首次进入时按提示授权。可按姓名、昵称、单位、拼音、电话或邮箱搜索。`Return` 打开联系人，`⌘K` 选择号码或邮箱进行复制、发邮件、发信息、拨号或 FaceTime 通话 |
+| 搜索联系人 | 输入 `contact` 后按空格，首次进入时按提示授权。可按姓名、昵称、单位、拼音、电话或邮箱搜索。在左侧选中联系人，右侧显示头像、姓名、所有电话号码和邮箱。`Return` 打开联系人，`⌘K` 选择号码或邮箱进行复制、发邮件、发信息、拨号或 FaceTime 通话 |
 | 新建联系人 | 输入 `newcontact`，或在联系人搜索页按 `⌘N`。填写姓、名、昵称或公司中的至少一项，按 `⌘Return` 保存到 macOS 通讯录 |
 | 管理联系人 | 输入 `contacts` 打开「设置 → 联系人」，可在此请求通讯录授权或打开系统设置管理权限，也可启用或停用联系人功能、设置三条指令的关键词和快捷键 |
 | 搜索应用菜单 | `menu` 后按空格，按菜单路径分组浏览 |
@@ -297,7 +297,7 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Quick Actions | Press an action’s global shortcut over selected text, or search for it; `Return` inserts, `⌘C` copies, `⌘R` retries, `⌘D` toggles changes |
 | Quick Preview | Press `⌃Space` on a supported file or clipboard item; `⌃⌘F` toggles fullscreen, `⌘K` opens More (`⌘S` save copy, `⌘O` open, `⇧⌘C` copy all text) |
 | Search Windows | Press `⌃⇧W` or type `sw` then Space; `⇧←` / `⇧→` move across displays |
-| Search Contacts | Type `contact` then Space and grant access when prompted. Search by name, nickname, organization, Pinyin, phone number, or email. Press `Return` to open the contact or `⌘K` to choose a number or address to copy, email, message, call, or FaceTime. |
+| Search Contacts | Type `contact` then Space and grant access when prompted. Search by name, nickname, organization, Pinyin, phone number, or email. Select a contact on the left to see their photo, name, and all phone numbers and email addresses on the right. Press `Return` to open the contact or `⌘K` to choose a number or address to copy, email, message, call, or FaceTime. |
 | Create Contact | Type `newcontact` or press `⌘N` in Search Contacts. Enter at least a first name, last name, nickname, or company, then press `⌘Return` to save to macOS Contacts. |
 | Manage Contacts | Type `contacts` to open Settings → Contacts. Request access to Contacts or open System Settings to manage access. You can also enable or disable the feature and customize keywords and shortcuts for all three commands. |
 | Search App Menus | Type `menu` then Space to browse commands grouped by menu path |

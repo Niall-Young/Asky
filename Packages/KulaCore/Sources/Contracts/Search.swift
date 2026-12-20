@@ -55,14 +55,47 @@ public struct SearchResult: Sendable, Hashable, Identifiable {
     }
     /// In-memory only. Never encode handles or photos into the target identifier.
     public struct ContactDetails: Sendable, Hashable {
-        public let phones: [String]
-        public let emails: [String]
+        public struct Field: Sendable, Hashable {
+            public let value: String
+            public let label: String?
+
+            public init(_ value: String, label: String? = nil) {
+                self.value = value
+                self.label = label
+            }
+        }
+
+        public let phoneFields: [Field]
+        public let emailFields: [Field]
+        public var phones: [String] { phoneFields.map(\.value) }
+        public var emails: [String] { emailFields.map(\.value) }
+        public let organization: String
+        public let nickname: String
         public let thumbnailImageData: Data?
+        public let browseSection: String?
 
         public init(phones: [String], emails: [String], thumbnailImageData: Data?) {
-            self.phones = phones
-            self.emails = emails
+            self.init(phoneFields: phones.map { Field($0) }, emailFields: emails.map { Field($0) },
+                      thumbnailImageData: thumbnailImageData)
+        }
+
+        public init(phoneFields: [Field], emailFields: [Field], organization: String = "", nickname: String = "",
+                    thumbnailImageData: Data?, browseSection: String? = nil) {
+            // The preview and actions must use the same values, in address book order.
+            func unique(_ fields: [Field]) -> [Field] {
+                var seen = Set<String>()
+                return fields.compactMap { field in
+                    let value = field.value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !value.isEmpty, seen.insert(value).inserted else { return nil }
+                    return Field(value, label: field.label)
+                }
+            }
+            self.phoneFields = unique(phoneFields)
+            self.emailFields = unique(emailFields)
+            self.organization = organization
+            self.nickname = nickname
             self.thumbnailImageData = thumbnailImageData
+            self.browseSection = browseSection
         }
     }
     public var contact: ContactDetails?

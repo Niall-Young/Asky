@@ -212,7 +212,7 @@ private enum LauncherFolderRegression {
             model.setFilter(splitFilter, query: "")
             try require(model.usesSplitResultLayout, "\(splitFilter) must use split result layout")
         }
-        for listFilter in [LauncherFilter.all, .applications, .quickLinks, .shortcuts, .contacts, .windows, .windowManagement, .menuItems, .systemActions] {
+        for listFilter in [LauncherFilter.all, .applications, .quickLinks, .shortcuts, .windows, .windowManagement, .menuItems, .systemActions] {
             model.setFilter(listFilter, query: "")
             try require(!model.usesSplitResultLayout, "\(listFilter) must keep single-column layout")
         }

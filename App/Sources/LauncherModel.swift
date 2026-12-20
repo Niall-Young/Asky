@@ -725,7 +725,8 @@ final class LauncherModel {
     }
     var showsScopeIcon: Bool { hasScope && !showsBackButton }
     var usesSplitResultLayout: Bool {
-        folderScope != nil || filter == .files || filter == .calculatorHistory || filter == .colorHistory
+        if filter == .contacts { return results.first?.contact != nil }
+        return folderScope != nil || filter == .files || filter == .calculatorHistory || filter == .colorHistory
     }
     var selectedSplitResult: SearchResult? {
         guard usesSplitResultLayout, results.indices.contains(selection) else { return nil }

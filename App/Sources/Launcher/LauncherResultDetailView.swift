@@ -1,4 +1,5 @@
 import AppKit
+import Contacts
 import Contracts
 import SwiftUI
 import Theme
@@ -27,6 +28,14 @@ struct LauncherResultDetailView: View {
     }
 
     var body: some View {
+        if let contact = result.contact {
+            ContactPreview(title: result.title, contact: contact)
+        } else {
+            standardPreview
+        }
+    }
+
+    private var standardPreview: some View {
         VStack(spacing: 20) {
             previewStage
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -252,5 +261,67 @@ struct LauncherResultDetailView: View {
             return (result.title, copied, nil, nil, .calculator)
         }
         return (result.title, "", nil, nil, .calculator)
+    }
+}
+
+private struct ContactPreview: View {
+    let title: String
+    let contact: SearchResult.ContactDetails
+
+    private var rows: [PreviewInformation.Row] {
+        func row(_ label: String, _ value: String) -> PreviewInformation.Row {
+            .init(label) {
+                Text(value)
+                    .foregroundStyle(ThemeColor.kText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
+        }
+        func label(_ field: SearchResult.ContactDetails.Field, fallback: String) -> String {
+            guard let label = field.label, !label.isEmpty else { return fallback }
+            return CNLabeledValue<NSString>.localizedString(forLabel: label)
+        }
+        var rows = contact.phoneFields.map { row(label($0, fallback: L10n.text("电话")), $0.value) }
+        rows += contact.emailFields.map { row(label($0, fallback: L10n.text("邮箱")), $0.value) }
+        if !contact.organization.isEmpty, contact.organization != title {
+            rows.append(row(L10n.text("公司"), contact.organization))
+        }
+        if !contact.nickname.isEmpty, contact.nickname != title {
+            rows.append(row(L10n.text("昵称"), contact.nickname))
+        }
+        return rows
+    }
+
+    var body: some View {
+        let rows = self.rows
+        ViewThatFits(in: .vertical) {
+            card(rows, avatarSize: 160)
+            card(rows, avatarSize: 116)
+            LauncherScrollView(headerHeight: 0) {
+                card(rows, avatarSize: 88)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func card(_ rows: [PreviewInformation.Row], avatarSize: CGFloat) -> some View {
+        VStack(spacing: 20) {
+            VStack(spacing: 12) {
+                ContactAvatar(title: title, thumbnail: contact.thumbnailImageData, size: avatarSize)
+                Text(title)
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(ThemeColor.kText)
+                    .multilineTextAlignment(.center)
+                    .textSelection(.enabled)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, GlassWindowLayout.contentInset)
+            if !rows.isEmpty {
+                Rectangle().fill(ThemeColor.kBorder).frame(height: 1)
+                    .padding(.horizontal, GlassWindowLayout.contentInset)
+                PreviewInformation(rows: rows, labelWidth: 100)
+            }
+        }
+        .padding(.vertical, GlassWindowLayout.contentInset)
     }
 }

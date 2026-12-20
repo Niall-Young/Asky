@@ -42,15 +42,8 @@ struct ContactsLauncherDomain: LauncherDomainHandler {
     func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {
         guard result.source == .contact else { return nil }
         guard let details = result.contact else { return [] }
-        func uniqueHandles(_ values: [String]) -> [String] {
-            var seen = Set<String>()
-            return values.compactMap { value in
-                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                return !trimmed.isEmpty && seen.insert(trimmed).inserted ? trimmed : nil
-            }
-        }
-        let phones = uniqueHandles(details.phones)
-        let emails = uniqueHandles(details.emails)
+        let phones = details.phones
+        let emails = details.emails
         var actions: [LauncherAction] = []
         func copy(_ title: String, _ value: String) {
             actions.append(LauncherAction(title: title, titleArgument: value, icon: "copy",

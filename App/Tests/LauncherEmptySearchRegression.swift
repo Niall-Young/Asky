@@ -1,5 +1,6 @@
 import Adapters
 import AppKit
+import Contacts
 import Contracts
 import DirectActions
 import Search
@@ -49,14 +50,19 @@ private enum LauncherEmptySearchRegression {
                               appearance: NSAppearance.Name) async throws {
         let photo = NSImage(named: "AskyLauncherMark")?.tiffRepresentation
         try require(photo != nil)
-        let people = (0..<8).compactMap { index in
+        let names = ["Alex Chen", "Alex Diaz", "Alex Li", "Alex Park", "陈晓", "林悦", "叶青", "周舟"]
+        var people = names.enumerated().compactMap { index, name in
             ContactsSearchProvider.result(.init(
-                id: "fixture-\(index)", name: "Alex \(index)", nickname: "Lex",
+                id: "fixture-\(index)", name: name, nickname: "Lex",
                 phones: [" 555-0100 ", "", "+1 (555) 0123", "555-0100", "+1 (555) 0123 "],
                 emails: ["one@example.org", "  ", " two+tag@example.org ", "one@example.org", "two+tag@example.org"],
                 organization: "Studio", thumbnailImageData: index == 0 ? photo : nil
-            ))
+            ), browsing: true)
         }
+        people[4].contact = .init(
+            phoneFields: [.init("555-0101", label: CNLabelPhoneNumberMobile), .init("555-0102", label: CNLabelPhoneNumberMobile)],
+            emailFields: [], thumbnailImageData: nil, browseSection: "C"
+        )
         let application = SearchResult(source: .app, target: TargetRef(kind: "app", identifier: "/Alex.app"),
                                        title: "Alex", actions: [.open], score: 1)
         var copied: [String] = []
@@ -113,32 +119,48 @@ private enum LauncherEmptySearchRegression {
         try require(requests == 1 && model.results.map(\.target.kind) == [ContactsLauncherDomain.permissionKind])
         permission = .notDetermined
         model.update()
-        model.inputText = "Alex 0"
+        model.inputText = "Alex Chen"
         try await settle()
         try require(requests == 2 && model.results == [people[0]])
+        try require(model.usesSplitResultLayout && model.selectedSplitResult == people[0])
         model.inputText = "nobody"
         try await settle()
         try require(model.results.isEmpty && model.emptySearchTitle == L10n.text("无匹配结果"))
+        try require(!model.usesSplitResultLayout && model.selectedSplitResult == nil)
         model.inputText = ""
         try await settle()
         try require(model.results == people && model.selectedActionResult?.subtitle == "Studio")
-        model.inputText = "Alex"
-        try await settle()
+        try require(model.selectedSplitResult?.contact?.phones == ["555-0100", "+1 (555) 0123"])
+        try require(model.selectedSplitResult?.contact?.emails == ["one@example.org", "two+tag@example.org"])
+        model.move(1)
+        try require(model.selectedSplitResult == people[1] && model.selectedActionResult == people[1])
+        model.move(-1)
+        try require(model.selectedSplitResult == people[0])
         model.onAskAI = { _ in preconditionFailure("Contacts must stay local") }
         model.submit(.submitToAI)
         let view = NSHostingView(rootView: LauncherView(model: model, presentation: presentation)
             .background(Color(nsColor: .windowBackgroundColor)))
         panel.contentView = view
-        view.layoutSubtreeIfNeeded()
-        try await Task.sleep(for: .milliseconds(170))
-        view.layoutSubtreeIfNeeded()
-        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
-            throw CocoaError(.fileWriteUnknown)
+        func snapshotContact(_ name: String) async throws {
+            view.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(170))
+            view.layoutSubtreeIfNeeded()
+            guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            try bitmap.representation(using: .png, properties: [:])?.write(
+                to: URL(filePath: "build/\(name)-\(appearance.rawValue).png"))
+            try require(!panel.isVisible && !NSApp.isActive)
         }
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        try bitmap.representation(using: .png, properties: [:])?.write(
-            to: URL(filePath: "build/contacts-\(appearance.rawValue).png"))
-        try require(!panel.isVisible && !NSApp.isActive)
+        try await snapshotContact("contacts")
+        model.move(4)
+        try require(model.selectedSplitResult == people[4] && model.selectedActionResult == people[4])
+        try await snapshotContact("contacts-mobile")
+        model.move(-4)
+        model.inputText = "Alex"
+        try await settle()
+        try require(model.usesSplitResultLayout && model.selectedSplitResult == people[0])
         try require(model.primaryLauncherAction?.actionIcon == .application(bundleID: "com.apple.AddressBook"))
         model.submit(.executeSelection)
         try require(opened.map(\.absoluteString) == ["addressbook://fixture-0"])
@@ -156,15 +178,7 @@ private enum LauncherEmptySearchRegression {
                 model.performLauncherAction(action)
                 guard case .contact(let form) = model.activeForm else { throw CocoaError(.coderInvalidValue) }
                 try require(!form.direct)
-                try await Task.sleep(for: .milliseconds(170))
-                view.layoutSubtreeIfNeeded()
-                guard let editor = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
-                    throw CocoaError(.fileWriteUnknown)
-                }
-                view.cacheDisplay(in: view.bounds, to: editor)
-                try editor.representation(using: .png, properties: [:])?.write(
-                    to: URL(filePath: "build/contact-form-\(appearance.rawValue).png"))
-                try require(!panel.isVisible && !NSApp.isActive)
+                try await snapshotContact("contact-form")
                 model.closeForm()
                 try require(model.filter == .contacts)
                 continue
@@ -188,6 +202,7 @@ private enum LauncherEmptySearchRegression {
         model.setFilter(.all, query: "Alex")
         try await settle()
         try require(model.results.first == application && model.results.filter { $0.source == .contact }.count == 4)
+        try require(!model.usesSplitResultLayout && model.selectedSplitResult == nil)
         model.query = "@contacts"
         try await settle()
         try require(model.results.first?.target.identifier == "source:contacts")
