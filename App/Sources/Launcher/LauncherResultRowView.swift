@@ -291,16 +291,15 @@ struct ResultRow: View {
                     .foregroundStyle(ThemeColor.kText)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if result.contact?.isMyCard == true {
-                    let badge = typeLabelPresentation
-                    Text(badge.text)
-                        .font(badge.isAccented ? LauncherTypography.rowAccessoryMedium : LauncherTypography.rowAccessory)
-                        .foregroundStyle(badge.color)
+                    Text(typeLabel)
+                        .font(LauncherTypography.rowAccessory)
+                        .foregroundStyle(ThemeColor.kTextSubtle)
                         .lineLimit(1)
                         .fixedSize()
                 }
             } else {
-                let badge = typeLabelPresentation
-                let subtitle = resolvedInlineSubtitle(typeText: badge.text)
+                let badgeText = typeLabel
+                let subtitle = resolvedInlineSubtitle(typeText: badgeText)
                 let titleTag = resolvedTitleTag
                 HStack(alignment: .center, spacing: 8) {
                     let label = Text(primaryTitle)
@@ -343,9 +342,9 @@ struct ResultRow: View {
                         }
                     } else {
                         CappedWidthLayout(maxWidth: 160) {
-                            Text(badge.text)
-                                .font(badge.isAccented ? LauncherTypography.rowAccessoryMedium : LauncherTypography.rowAccessory)
-                                .foregroundStyle(badge.color)
+                            Text(badgeText)
+                                .font(LauncherTypography.rowAccessory)
+                                .foregroundStyle(ThemeColor.kTextSubtle)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                         }
@@ -430,12 +429,6 @@ struct ResultRow: View {
             : result.title.components(separatedBy: "：").first ?? result.title
     }
 
-    private struct TypeLabelPresentation {
-        let text: String
-        let color: ThemeColor
-        let isAccented: Bool
-    }
-
     private var resolvedTitleTag: String? {
         guard result.target.kind != "quicklink-expanded" else { return nil }
         let candidate = commandTag ?? (result.launcherRowSource == .app ? alias : keyword)
@@ -447,18 +440,6 @@ struct ResultRow: View {
         let candidate = alias ?? commandTag
         guard let candidate, !candidate.isEmpty else { return nil }
         return candidate
-    }
-
-    private var isCreationCommand: Bool {
-        if result.target.kind == "window-room-capture" { return true }
-        guard result.target.kind == "search-command" else { return false }
-        return [
-            AppModel.quicklinkCreate.0,
-            SnippetCommand.create.rawValue,
-            ContactsCommand.create.rawValue,
-            NotepadCommand.create.rawValue,
-            CalendarCommand.create.rawValue,
-        ].contains(result.target.identifier)
     }
 
     private var isSystemActionLongHint: Bool {
@@ -573,157 +554,102 @@ struct ResultRow: View {
         }
     }
 
-    private var typeLabelPresentation: TypeLabelPresentation {
+    private var typeLabel: String {
         if QuitAskyCommand.isResult(result) {
-            return TypeLabelPresentation(text: L10n.text("命令", table: .launcher, comment: "Result type"),
-                                         color: .kTextNegative, isAccented: true)
+            return L10n.text("命令", table: .launcher, comment: "Result type")
         }
         if isAIExtensionResult {
-            return TypeLabelPresentation(text: L10n.text("AI 扩展", table: .launcher, comment: "Result type"),
-                                         color: .kTextAccentPurple, isAccented: true)
+            return L10n.text("AI 扩展", table: .launcher, comment: "Result type")
         }
         if isQuicklinkResult {
-            return TypeLabelPresentation(text: L10n.text("快速链接", table: .launcher, comment: "Result type"),
-                                         color: .kTextLink, isAccented: true)
+            return L10n.text("快速链接", table: .launcher, comment: "Result type")
         }
         if result.target.kind == "plugin-result", !result.subtitle.isEmpty {
-            return TypeLabelPresentation(text: result.subtitle, color: .kTextAccentTeal, isAccented: true)
+            return result.subtitle
         }
         if result.target.kind.hasPrefix("plugin-") {
-            return TypeLabelPresentation(text: L10n.text("插件", table: .plugins),
-                                         color: .kTextAccentTeal, isAccented: true)
+            return L10n.text("插件", table: .plugins)
         }
         if result.target.kind == "window-command" {
-            return TypeLabelPresentation(text: L10n.text("窗口分屏", table: .launcher, comment: "Result type"),
-                                         color: .kTextSubtle, isAccented: false)
+            return L10n.text("窗口分屏", table: .launcher, comment: "Result type")
         }
         if result.target.kind == "search-command" {
             if result.target.identifier == "newChat" || result.target.identifier == "ai" {
-                return TypeLabelPresentation(text: "AI", color: .kTextAccentPurple, isAccented: true)
+                return "AI"
             }
-            let text = L10n.text("命令", table: .launcher, comment: "Result type")
-            if isCreationCommand {
-                return TypeLabelPresentation(text: text, color: .kTextPositive, isAccented: true)
-            }
-            return TypeLabelPresentation(text: text, color: .kTextSubtle, isAccented: false)
+            return L10n.text("命令", table: .launcher, comment: "Result type")
         }
         if result.target.kind == "snippet" {
-            return TypeLabelPresentation(text: L10n.text("文本片段", table: .launcher, comment: "Result type"),
-                                         color: .kTextSubtle, isAccented: false)
+            return L10n.text("文本片段", table: .launcher, comment: "Result type")
         }
-        if result.target.kind == "window-room" {
-            return TypeLabelPresentation(text: L10n.text("窗口场景"),
-                                         color: .kTextAccentTeal, isAccented: true)
-        }
-        if result.target.kind == "window-room-capture" {
-            return TypeLabelPresentation(text: L10n.text("窗口场景"),
-                                         color: .kTextPositive, isAccented: true)
+        if result.target.kind == "window-room" || result.target.kind == "window-room-capture" {
+            return L10n.text("窗口场景")
         }
         if result.target.kind == "quick-action" {
-            return TypeLabelPresentation(text: result.subtitle.isEmpty ? L10n.text("快速操作", table: .quickActions) : result.subtitle,
-                                         color: .kTextAccentPurple, isAccented: true)
+            return result.subtitle.isEmpty ? L10n.text("快速操作", table: .quickActions) : result.subtitle
         }
         if result.target.kind == SettingsPageCommands.resultKind {
-            return TypeLabelPresentation(text: SettingsPageCommands.groupTitle,
-                                         color: .kTextSubtle, isAccented: false)
+            return SettingsPageCommands.groupTitle
         }
         if result.target.kind == "system-action" {
-            let text = (result.subtitle.isEmpty || isSystemActionLongHint)
+            return (result.subtitle.isEmpty || isSystemActionLongHint)
                 ? L10n.text("系统动作", table: .launcher, comment: "Result type")
                 : result.subtitle
-            return systemActionPresentation(for: text)
         }
         if result.target.kind == SystemSettingsLauncherDomain.resultKind {
-            let text = result.subtitle.isEmpty
+            return result.subtitle.isEmpty
                 ? L10n.text("系统设置", table: .systemSettings)
                 : result.subtitle
-            return TypeLabelPresentation(text: text, color: .kTextSubtle, isAccented: false)
         }
         if result.target.kind == "application-menu-permission" {
-            return TypeLabelPresentation(text: L10n.text("系统权限", table: .launcher, comment: "Result type"),
-                                         color: .kWarning, isAccented: true)
+            return L10n.text("系统权限", table: .launcher, comment: "Result type")
         }
         if result.target.kind == "application-window" {
-            return TypeLabelPresentation(text: L10n.text("窗口", table: .launcher, comment: "Result type"),
-                                         color: .kTextSubtle, isAccented: false)
+            return L10n.text("窗口", table: .launcher, comment: "Result type")
         }
         if result.target.kind == "terminal-command" {
-            return TypeLabelPresentation(text: L10n.text("终端命令", table: .launcher, comment: "Result type"),
-                                         color: .kWarning, isAccented: true)
+            return L10n.text("终端命令", table: .launcher, comment: "Result type")
         }
         switch result.launcherRowSource {
         case .app:
-            return TypeLabelPresentation(text: "App", color: .kTextSubtle, isAccented: false)
+            return "App"
         case .file:
-            let text = presentation?.fileType ?? L10n.text("文件", table: .launcher, comment: "Result type")
-            return TypeLabelPresentation(text: text, color: .kTextSubtle, isAccented: false)
+            return presentation?.fileType ?? L10n.text("文件", table: .launcher, comment: "Result type")
         case .link:
-            return TypeLabelPresentation(text: L10n.text("链接", table: .launcher, comment: "Result type"),
-                                         color: .kTextLink, isAccented: true)
+            return L10n.text("链接", table: .launcher, comment: "Result type")
         case .browserHistory:
-            return TypeLabelPresentation(text: L10n.text("浏览器历史记录", table: .launcher, comment: "Result type"),
-                                         color: .kTextLink, isAccented: true)
+            return L10n.text("浏览器历史记录", table: .launcher, comment: "Result type")
         case .bookmark:
-            return TypeLabelPresentation(text: L10n.text("书签", table: .launcher, comment: "Result type"),
-                                         color: .kTextLink, isAccented: true)
+            return L10n.text("书签", table: .launcher, comment: "Result type")
         case .contact:
             if result.contact?.isMyCard == true {
-                return TypeLabelPresentation(text: L10n.text("我的名片", table: .launcher),
-                                             color: .kTextPositive, isAccented: true)
+                return L10n.text("我的名片", table: .launcher)
             }
             if result.contact == nil {
-                return TypeLabelPresentation(text: L10n.text("系统权限", table: .launcher, comment: "Result type"),
-                                             color: .kWarning, isAccented: true)
+                return L10n.text("系统权限", table: .launcher, comment: "Result type")
             }
-            return TypeLabelPresentation(text: L10n.text("联系人", table: .launcher, comment: "Result type"),
-                                         color: .kTextSubtle, isAccented: false)
+            return L10n.text("联系人", table: .launcher, comment: "Result type")
         case .chromeTab:
-            return TypeLabelPresentation(text: L10n.text("标签页", table: .launcher, comment: "Result type"),
-                                         color: .kTextLink, isAccented: true)
+            return L10n.text("标签页", table: .launcher, comment: "Result type")
         case .clipboard:
-            return TypeLabelPresentation(text: L10n.text("剪贴板", table: .launcher, comment: "Result type"),
-                                         color: .kTextSubtle, isAccented: false)
+            return L10n.text("剪贴板", table: .launcher, comment: "Result type")
         case .keyword:
-            return TypeLabelPresentation(text: L10n.text("命令", table: .launcher, comment: "Result type"),
-                                         color: .kTextSubtle, isAccented: false)
+            return L10n.text("命令", table: .launcher, comment: "Result type")
         case .calculator:
-            return TypeLabelPresentation(text: L10n.text("计算", table: .launcher, comment: "Result type"),
-                                         color: .kTextSubtle, isAccented: false)
+            return L10n.text("计算", table: .launcher, comment: "Result type")
         case .conversion:
-            return TypeLabelPresentation(text: L10n.text("单位换算", table: .launcher, comment: "Result type"),
-                                         color: .kTextSubtle, isAccented: false)
+            return L10n.text("单位换算", table: .launcher, comment: "Result type")
         case .currency:
-            return TypeLabelPresentation(text: L10n.text("汇率", table: .launcher, comment: "Result type"),
-                                         color: .kTextSubtle, isAccented: false)
+            return L10n.text("汇率", table: .launcher, comment: "Result type")
         case .timeZone:
-            return TypeLabelPresentation(text: L10n.text("时区", table: .launcher, comment: "Result type"),
-                                         color: .kTextSubtle, isAccented: false)
+            return L10n.text("时区", table: .launcher, comment: "Result type")
         case .terminal:
-            return TypeLabelPresentation(text: L10n.text("终端命令", table: .launcher, comment: "Result type"),
-                                         color: .kWarning, isAccented: true)
+            return L10n.text("终端命令", table: .launcher, comment: "Result type")
         case .shortcut:
-            return TypeLabelPresentation(text: L10n.text("快捷指令", table: .launcher, comment: "Result type"),
-                                         color: .kTextSubtle, isAccented: false)
+            return L10n.text("快捷指令", table: .launcher, comment: "Result type")
         case .askAI:
-            return TypeLabelPresentation(text: "AI", color: .kTextAccentPurple, isAccented: true)
+            return "AI"
         }
-    }
-
-    private func systemActionPresentation(for text: String) -> TypeLabelPresentation {
-        let enabledWord = L10n.text("已开启", table: .launcher, comment: "System action state")
-        let connectedWord = L10n.text("已连接", table: .launcher, comment: "System action state")
-        let playingWord = L10n.text("正在播放", table: .systemActions)
-        let unavailableWord = L10n.text("不可用", table: .launcher, comment: "System action state")
-        if text == enabledWord || text == playingWord || text.hasSuffix("· \(connectedWord)") || text == connectedWord {
-            return TypeLabelPresentation(text: text, color: .kTextPositive, isAccented: true)
-        }
-        if text == unavailableWord {
-            return TypeLabelPresentation(text: text, color: .kWarning, isAccented: true)
-        }
-        if text.contains("%") {
-            return TypeLabelPresentation(text: text, color: .kTextLink, isAccented: true)
-        }
-        return TypeLabelPresentation(text: text, color: .kTextSubtle, isAccented: false)
     }
 
     @ViewBuilder private var icon: some View {

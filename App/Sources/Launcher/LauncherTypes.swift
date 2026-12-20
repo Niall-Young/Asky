@@ -215,7 +215,6 @@ enum LauncherTypography {
     static let rowSubtitle = Font.system(size: rowSubtitleSize)
     static let rowTag = Font.system(size: rowTagSize, weight: .medium)
     static let rowAccessory = Font.system(size: rowAccessorySize)
-    static let rowAccessoryMedium = Font.system(size: rowAccessorySize, weight: .medium)
     static let sectionHeader = Font.system(size: sectionHeaderSize, weight: .medium)
     static let actionBarTitle = Font.system(size: actionBarSize, weight: .medium)
     static let menuRowTitle = Font.system(size: menuRowSize)
