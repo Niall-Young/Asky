@@ -186,3 +186,6 @@
 "已在搜索中隐藏 %@" = "Hidden %@ from search";
 "系统设置" = "System Settings";
 "插件" = "Plugins";
+"搜索浏览器历史记录" = "Search Browser History";
+"浏览器历史记录" = "Browser history";
+"暂无浏览器历史记录" = "No browser history";

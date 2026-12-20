@@ -109,8 +109,13 @@ extension LauncherModel {
         }
         if handleApplicationActionShortcut(event) { return true }
         if matches(.copyFile),
-           ((NSApp.keyWindow?.firstResponder as? NSTextView)?.selectedRange().length ?? 0) == 0,
-           copySelectedFile() { return true }
+           ((NSApp.keyWindow?.firstResponder as? NSTextView)?.selectedRange().length ?? 0) == 0 {
+            if let result = selectedActionResult, let action = historyCopyAction(for: result) {
+                if !event.isARepeat { performLauncherAction(action) }
+                return true
+            }
+            if copySelectedFile() { return true }
+        }
         if matches(.copyName), copySelectedFileName() { return true }
         if matches(.fileInfo), showSelectedFileInfo() { return true }
         if matches(.reveal), revealSelectionInFinder() { return true }
@@ -193,6 +198,10 @@ extension LauncherModel {
         }
         if result.target.kind == "tab-search" {
             return LauncherAction(title: "搜索开启的标签页", icon: "globe", actionIcon: .command(.tabs),
+                                  shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
+        }
+        if result.target.kind == Self.browserHistorySearchKind {
+            return LauncherAction(title: "搜索浏览器历史记录", icon: "arrow.counterclockwise", actionIcon: .command(.browserHistory),
                                   shortcut: actionPreferences.shortcut(.execute).label, kind: .result(action))
         }
         if result.target.kind == Self.bookmarkSearchKind {
@@ -296,6 +305,13 @@ extension LauncherModel {
         return all.filter { search.matches([$0.localizedTitle, $0.title] + $0.searchKeywords) }
     }
 
+    private func historyCopyAction(for result: SearchResult) -> LauncherAction? {
+        guard result.source == .browserHistory, isPermitted(result),
+              result.actions.contains(.copy(result.target.identifier)) else { return nil }
+        return LauncherAction(title: "复制链接", icon: "copy", shortcut: actionPreferences.shortcut(.copyFile).label,
+                              kind: .result(.copy(result.target.identifier)))
+    }
+
     private func secondaryActions(for result: SearchResult) -> [LauncherAction] {
         for handler in Self.domainHandlers {
             if let actions = handler.secondaryActions(for: result, in: self) {
@@ -318,6 +334,10 @@ extension LauncherModel {
         if result.target.kind == "calculator-history" {
             return [LauncherAction(title: "基于此继续计算", icon: "equal.square", shortcut: nil, kind: .continueCalculation),
                     LauncherAction(title: "删除记录", icon: "trash", shortcut: nil, kind: .deleteCalculation)]
+        }
+        if result.source == .browserHistory {
+            guard let copy = historyCopyAction(for: result) else { return [] }
+            return [copy]
         }
         var actions = result.actions.dropFirst().filter {
             finderLauncherAction == nil || $0 != .revealInFinder

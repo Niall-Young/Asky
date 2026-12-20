@@ -186,3 +186,6 @@
 "已在搜索中隐藏 %@" = "%@ masqué de la recherche";
 "系统设置" = "Réglages Système";
 "插件" = "Extensions";
+"搜索浏览器历史记录" = "Rechercher dans l’historique du navigateur";
+"浏览器历史记录" = "Historique du navigateur";
+"暂无浏览器历史记录" = "Aucun historique de navigation";

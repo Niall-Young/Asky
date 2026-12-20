@@ -321,11 +321,11 @@
 "已复制代码" = "Código copiado";
 
 "授权 Chrome 书签" = "Permitir favoritos do Chrome";
-"选择 Chrome 文件夹以允许读取书签。Asky 只读取书签文件，不读取浏览历史。" = "Selecione a pasta do Chrome para permitir a leitura de favoritos. O Asky lê apenas arquivos de favoritos, nunca o histórico de navegação.";
+"选择浏览器文件夹以读取书签。历史记录搜索默认关闭，仅在开启后在本机只读访问" = "Selecione a pasta do navegador para ler os favoritos. A pesquisa no histórico fica desativada por padrão. Quando ativada, o acesso é local e somente para leitura.";
 "授权" = "Permitir";
 
 "Chrome 书签与链接搜索" = "Busca de favoritos e links do Chrome";
-"授权 Chrome 文件夹后启用书签和链接搜索；不读取浏览历史。" = "Permita o acesso à pasta do Chrome para ativar a busca de favoritos e links. O histórico de navegação não é lido.";
+"授权 Chrome 文件夹后可搜索书签和链接。历史记录搜索默认关闭，仅在开启后在本机只读访问" = "Autorize a pasta do Chrome para pesquisar favoritos e links. A pesquisa no histórico fica desativada por padrão. Quando ativada, o acesso é local e somente para leitura.";
 "未授权，请选择 Chrome 书签文件夹" = "Não autorizado. Selecione a pasta de favoritos do Chrome.";
 "未找到 Chrome 书签目录" = "Pasta de favoritos do Chrome não encontrada.";
 "无法读取 Chrome 书签目录" = "A pasta de favoritos do Chrome está inacessível.";
@@ -817,7 +817,7 @@
 "查找并复用之前复制的文字、图片和文件" = "Encontre e reutilize textos, imagens e arquivos copiados";
 "输入简短的关键词，自动展开常用文本" = "Expanda palavras-chave curtas em textos de uso frequente";
 "拾取屏幕上的颜色，按指定格式复制色值" = "Selecione uma cor na tela e copie o valor no formato escolhido";
-"在启动器中搜索浏览器书签和已打开的标签页" = "Busque favoritos e abas abertas pelo inicializador";
+"在启动器中搜索浏览器书签、已打开的标签页和历史记录" = "Pesquise favoritos, abas abertas e histórico do navegador no inicializador";
 "搜索 Mac 上的文件和文件夹，选择要索引的目录" = "Busque arquivos no Mac e escolha as pastas a indexar";
 "快速排列窗口，保存并恢复常用布局" = "Organize janelas e salve layouts para restaurá-los depois";
 "在启动器中做计算，换算单位、货币和时区" = "Faça cálculos e converta unidades, moedas e fusos horários";
@@ -1284,7 +1284,7 @@
 "清空取色历史？" = "Limpar o histórico de cores?";
 "无法更新取色历史" = "Não foi possível atualizar o histórico de cores";
 "浏览器搜索" = "Busca no navegador";
-"搜索浏览器书签和已打开的标签页" = "Pesquisar favoritos e abas abertas do navegador";
+"搜索浏览器书签、已打开的标签页和历史记录" = "Pesquise favoritos, abas abertas e histórico do navegador";
 "读取剪贴板" = "Permitir que este plugin leia a área de transferência?";
 "读取选中文本" = "Permitir que este plugin leia o texto selecionado?";
 "定时刷新" = "Atualizar periodicamente";
@@ -1312,6 +1312,8 @@
 "分享使用情况" = "Compartilhar uso";
 "我的使用情况" = "Minha atividade";
 "无法读取使用情况" = "Não foi possível carregar os dados de uso";
+"搜索浏览器历史记录" = "Pesquisar no histórico do navegador";
+"无法在 %@ 中打开链接" = "Não foi possível abrir o link em %@";
 "查看、搜索和新建日程" = "Ver, buscar e criar eventos";
 "启用日历" = "Ativar Calendário";
 "搜索日程" = "Buscar eventos";

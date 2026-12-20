@@ -321,11 +321,11 @@
 "已复制代码" = "Code copié";
 
 "授权 Chrome 书签" = "Autoriser les favoris Chrome";
-"选择 Chrome 文件夹以允许读取书签。Asky 只读取书签文件，不读取浏览历史。" = "Sélectionnez le dossier Chrome pour autoriser la lecture des favoris. Asky lit uniquement les fichiers de favoris, pas l’historique de navigation.";
+"选择浏览器文件夹以读取书签。历史记录搜索默认关闭，仅在开启后在本机只读访问" = "Sélectionnez le dossier du navigateur pour lire les favoris. La recherche dans l’historique est désactivée par défaut. Une fois activée, elle accède aux données localement en lecture seule.";
 "授权" = "Autoriser";
 
 "Chrome 书签与链接搜索" = "Favoris Chrome et recherche de liens";
-"授权 Chrome 文件夹后启用书签和链接搜索；不读取浏览历史。" = "Autorisez l’accès au dossier Chrome pour activer la recherche de favoris et de liens. L’historique de navigation n’est pas lu.";
+"授权 Chrome 文件夹后可搜索书签和链接。历史记录搜索默认关闭，仅在开启后在本机只读访问" = "Autorisez l’accès au dossier Chrome pour rechercher des favoris et des liens. La recherche dans l’historique est désactivée par défaut. Une fois activée, elle accède aux données localement en lecture seule.";
 "未授权，请选择 Chrome 书签文件夹" = "Non autorisé. Sélectionnez le dossier des favoris Chrome.";
 "未找到 Chrome 书签目录" = "Dossier des favoris Chrome introuvable.";
 "无法读取 Chrome 书签目录" = "Le dossier des favoris Chrome est inaccessible.";
@@ -817,7 +817,7 @@
 "查找并复用之前复制的文字、图片和文件" = "Retrouvez et réutilisez les textes, images et fichiers copiés";
 "输入简短的关键词，自动展开常用文本" = "Transformez des mots-clés courts en textes fréquents";
 "拾取屏幕上的颜色，按指定格式复制色值" = "Prélevez une couleur à l’écran et copiez sa valeur au format choisi";
-"在启动器中搜索浏览器书签和已打开的标签页" = "Recherchez vos signets et onglets ouverts depuis le lanceur";
+"在启动器中搜索浏览器书签、已打开的标签页和历史记录" = "Recherchez des favoris, des onglets ouverts et des pages de l’historique dans le lanceur";
 "搜索 Mac 上的文件和文件夹，选择要索引的目录" = "Recherchez des fichiers sur le Mac et choisissez les dossiers à indexer";
 "快速排列窗口，保存并恢复常用布局" = "Disposez vos fenêtres et enregistrez vos agencements favoris";
 "在启动器中做计算，换算单位、货币和时区" = "Calculez et convertissez des unités, des devises et des fuseaux horaires";
@@ -1284,7 +1284,7 @@
 "清空取色历史？" = "Effacer l’historique des couleurs ?";
 "无法更新取色历史" = "Impossible de mettre à jour l’historique des couleurs";
 "浏览器搜索" = "Recherche navigateur";
-"搜索浏览器书签和已打开的标签页" = "Rechercher les signets et les onglets ouverts du navigateur";
+"搜索浏览器书签、已打开的标签页和历史记录" = "Recherchez des favoris, des onglets ouverts et des pages de l’historique";
 "读取剪贴板" = "Autoriser ce module à lire le presse-papiers ?";
 "读取选中文本" = "Autoriser cette extension à lire le texte sélectionné ?";
 "定时刷新" = "Actualiser périodiquement";
@@ -1312,6 +1312,8 @@
 "分享使用情况" = "Partager les statistiques";
 "我的使用情况" = "Mon utilisation";
 "无法读取使用情况" = "Impossible de charger les statistiques";
+"搜索浏览器历史记录" = "Rechercher dans l’historique du navigateur";
+"无法在 %@ 中打开链接" = "Impossible d’ouvrir le lien dans %@";
 "查看、搜索和新建日程" = "Consulter, rechercher et créer des événements";
 "启用日历" = "Activer Calendrier";
 "搜索日程" = "Rechercher des événements";

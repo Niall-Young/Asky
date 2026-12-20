@@ -49,13 +49,17 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 - **窗口管理**：分屏、快捷键预设与多窗口场景
 - **系统动作**：控制音量、外观与媒体播放，可单独配置快捷键与确认选项
 - **屏幕取色**：按所选格式复制色值，保留最近 200 种颜色
-- **浏览器搜索**：搜索 Chrome、Safari、Dia 与 ego(lite) 的标签页和书签
+- **浏览器搜索**：搜索 Chrome、Safari、Dia 与 ego(lite) 的标签页、书签和浏览历史
 
 全新安装默认开启以上功能；升级会保留原有开关、关键词、快捷键和数据，未安装或已停用的功能可在各自设置页开启。
 
 #### 浏览器搜索设置
 
-在「设置 › 数据来源」开启「Chrome 标签与书签」，再到「设置 › 功能 › 浏览器搜索」选择浏览器（默认只选中 Chrome）。点已启用浏览器的图标可展开书签文件夹与标签页设置。
+在「设置 › 数据来源」开启「Chrome 标签与书签」，再到「设置 › 功能 › 浏览器搜索」选择浏览器（默认只选中 Chrome）。点已启用浏览器的图标可展开书签文件夹、标签页和历史记录设置。
+
+「历史记录搜索」默认关闭，需为每个浏览器单独开启。输入 `hy` 后按空格，在本机只读搜索最近 90 天的网页。Asky 不保存浏览记录，也不将其用于主搜索、链接补全或提供给 AI、MCP 和插件。
+
+浏览器搜索结果显示网页标题，无标题时显示域名。将鼠标悬停在标题或快速链接名称上即可查看完整地址。
 
 四款浏览器均通过 macOS 自动化读取标签页，无需安装扩展。Safari 和 Dia 的标签页搜索默认关闭，需分别开启并授权。详见[浏览器搜索设置](docs/plugins.md#浏览器搜索)。
 
@@ -128,7 +132,7 @@ brew install --cask niall-young/asky/asky
 | 网页搜索 / 终端命令 | `go 关键词`、`gh 关键词` / `> pwd` |
 | 计算与换算 | `math 12+1`、`unit 2 km to m`、`fx 10 USD`、`calc` |
 | 屏幕取色 | `co` 后回车取色，`coh` 查看历史，`coh ff9317` 搜索 |
-| 浏览器搜索 | `bm` 后按空格搜索书签，`st` 后按空格搜索已打开的标签页 |
+| 浏览器搜索 | `bm` 后按空格搜索书签，`st` 后按空格搜索已打开的标签页，`hy` 后按空格搜索浏览历史。选中一条历史记录后按 `⌘C` 复制链接 |
 | 切屏 | `prev` / `next` 后回车 |
 | 通用 | `⌘,` 打开设置；`⌘K` 展开「更多」操作；`⌘P` 筛选内容类型；`Esc` 逐级返回或隐藏面板 |
 
@@ -228,13 +232,17 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search, clipboard
 - **Window Management**: tiling, shortcut presets, and multi-window scenes
 - **System Actions**: control volume, appearance, and media playback, each with its own shortcut and confirmation options
 - **Pick Screen Color**: copy colors in your preferred format and keep the last 200 distinct colors
-- **Browser Search**: find tabs and bookmarks in Chrome, Safari, Dia, and ego(lite)
+- **Browser Search**: find tabs, bookmarks, and browsing history in Chrome, Safari, Dia, and ego(lite)
 
 These features are on for new installations. Upgrades preserve previous switches, keywords, shortcuts, and data; removed or previously uninstalled features stay off until enabled in their settings.
 
 #### Browser Search setup
 
-Enable **Settings › Data Sources › Chrome tabs and bookmarks**, then choose browsers in **Settings › Features › Browser Search** (only Chrome is selected by default). Click an enabled browser’s icon to configure its bookmark folder and tab settings.
+Enable **Settings › Data Sources › Chrome tabs and bookmarks**, then choose browsers in **Settings › Features › Browser Search** (only Chrome is selected by default). Click an enabled browser’s icon to configure its bookmark folder, tabs, and history.
+
+**History search** is off by default for each browser. Once enabled, type `hy` and press Space to search the last 90 days locally with read-only access. Asky never saves visits, includes them in root search or link suggestions, or shares them with AI, MCP, or plugins.
+
+Browser results show the page title or, for untitled pages, the domain. Hover over a title or Quicklink name to see the full address.
 
 All four browsers use macOS Automation for tab search. No browser extension is required. Tab search is off by default for Safari and Dia. Enable and authorize each separately. See [Browser Search settings](docs/plugins.md#浏览器搜索).
 
@@ -307,7 +315,7 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Web Search / Terminal Command | `go keyword`, `gh keyword` / `> pwd` |
 | Calculator / Units / Currency | `math 12+1`, `unit 2 km to m`, `fx 10 USD`, `calc` |
 | Pick Screen Color | Type `co` then Return to pick, `coh` for history, `coh ff9317` to search |
-| Browser Search | `bm` then Space for bookmarks, `st` then Space for open tabs |
+| Browser Search | `bm` then Space for bookmarks, `st` then Space for open tabs, `hy` then Space for history. Press `⌘C` to copy the selected history entry’s URL |
 | Switch displays | `prev` / `next`, then `Return` |
 | General | `⌘,` opens Settings; `⌘K` opens More; `⌘P` filters by type; `Esc` steps back or hides the panel |
 

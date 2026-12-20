@@ -1,6 +1,8 @@
 ---
-description: Use when working on date and time pickers, Settings headers, rows and inputs, Launcher form layouts and checkboxes, labeled buttons, the chat avatar badge, or the user-selected brand color.
+description: Use when styling date and time pickers, Settings headers, rows and inputs, Launcher search bars, link results, form layouts and checkboxes, labeled buttons, the chat avatar badge, or the user-selected brand color.
 ---
+
+When a Launcher search bar has a back button, keep it as the only leading control. Omit the command icon and its space so search text aligns with result titles.
 
 When a create or edit form exists in the Launcher, open that form from Settings. Keep dialogs in Settings for workflows without a Launcher equivalent.
 
@@ -16,7 +18,9 @@ Use `LauncherSingleColumn` and `LauncherField` for single-column Launcher forms.
 
 Use `SettingsCommandRow` for command and shortcut lists. Keep the icon and title on the left. In Settings › Shortcuts, put row actions after the recorder in place of the enable checkbox. Only this page offers command and shortcut resets or a clear shortcut action. On feature pages, keep existing enable checkboxes and place any other actions before the fields. Clear a shortcut with Delete in its recorder.
 
-Individual text snippets and custom Quicklinks start with the name and preview, with no icon or reserved icon space, and end with the same enable checkbox. Use this layout for user-added rows. Use the neutral outlined `SettingsCheckboxStyle` for Settings checkboxes. Configured Providers lists connections by icon and provider name. Keep model selection in the chat composer and Quick Actions.
+In Settings, show the Launcher snippet list glyph without its box beside each snippet's name and preview. Custom Quicklinks and other user-added rows start with the name and preview, with no icon or reserved icon space. Keep the same trailing enable checkbox on both layouts. Use the neutral outlined `SettingsCheckboxStyle` for Settings checkboxes. Configured Providers lists connections by icon and provider name. Keep model selection in the chat composer and Quick Actions.
+
+In Launcher browser results and Quicklink lists, show the title and keep URLs in hover help. Use the host for untitled pages. Keep local file paths visible for Quicklinks.
 
 Keep rounded input borders visible at rest except for inline command keywords and shortcut recorders. Show their background and border only during editing or validation. Align the first bound keycap with the start of the empty recorder prompt.
 

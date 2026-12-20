@@ -166,6 +166,22 @@ import DirectActions
         #expect(state.text == "")
     }
 
+    @Test func browserHistoryIsAnIndependentOptInScope() {
+        var state = LauncherInputState()
+        state.edit("hy sample", keywords: keywords, browserHistoryEnabled: false)
+        #expect(!state.hasScope && state.text == "hy sample")
+        state.replaceRawQuery("HY sample", keywords: keywords)
+        #expect(state.browserHistory && !state.bookmarks && state.rawQuery == "hy sample")
+        state.enterBookmarks("text")
+        #expect(!state.browserHistory && state.bookmarks)
+        state.browserHistoryToken = "visits"
+        state.enterBrowserHistory("")
+        #expect(state.rawQuery == "visits " && !state.bookmarks)
+        let exited = state.backspaceOnEmptyText()
+        #expect(exited)
+        #expect(!state.hasScope)
+    }
+
     @Test func bookmarkScopeIsEnteredByKeywordOrEntry() {
         var state = LauncherInputState()
         state.edit("bm kimi", keywords: keywords)

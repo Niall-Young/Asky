@@ -2,7 +2,7 @@ import SwiftUI
 import ToolService
 
 extension SearchBrowser {
-    static var keywords: [String] { allCases.map(\.name) + ["egolite", "Browser Search"] }
+    static var keywords: [String] { allCases.map(\.name) + ["egolite", "Browser Search", "history", "历史记录", "浏览历史", "browser history"] }
 }
 
 /// Declarative registration contract owned by each Settings extension module.
@@ -61,7 +61,7 @@ enum SettingsExtensionRegistry {
         SnippetsExtensionDescriptor(),
         SearchFeatureDescriptor(id: .calendar, titleKey: "日历", subtitleKey: "查看、搜索和新建日程"),
         SearchFeatureDescriptor(id: .colorPicker, titleKey: "屏幕取色", subtitleKey: "拾取屏幕颜色并复制色值"),
-        SearchFeatureDescriptor(id: .chrome, titleKey: "浏览器搜索", subtitleKey: "搜索浏览器书签和已打开的标签页"),
+        SearchFeatureDescriptor(id: .chrome, titleKey: "浏览器搜索", subtitleKey: "搜索浏览器书签、已打开的标签页和历史记录"),
         WindowManagementExtensionDescriptor(),
         SystemActionsExtensionDescriptor(),
         SystemSettingsExtensionDescriptor(),

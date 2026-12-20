@@ -311,12 +311,14 @@ struct CommandsAndAliasesSettingsView: View {
                                 .font(.system(size: SettingsMetrics.rowTitleSize))
                                 .foregroundStyle(item.enabled ? ThemeColor.kText : ThemeColor.kTextSubtle)
                                 .lineLimit(1)
-                            Text(item.template)
-                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
-                                .fileNameLineLimit(1)
-                                .help(item.template)
+                            if item.targetKind == .localPath {
+                                Text(item.template)
+                                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                                    .foregroundStyle(ThemeColor.kTextSubtlest)
+                                    .fileNameLineLimit(1)
+                            }
                         }
+                        .help(item.template)
                     } controls: {
                         SettingsKeywordField(
                             placeholder: L10n.text("关键词"), accessibilityLabel: item.name + " " + L10n.text("关键词"),

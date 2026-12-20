@@ -70,6 +70,7 @@ struct LauncherFunctionIcon: View {
         static let windows = Kind("windows", "layout_4_line", ToolIconPalette.indigo)
         static let menuItems = Kind("menuItems", "line.2.horizontal", ToolIconPalette.blue)
         static let tabs = Kind("tabs", "layout_4_line", ToolIconPalette.purple)
+        static let browserHistory = Kind("browserHistory", "arrow.counterclockwise", ToolIconPalette.blue)
         static let bookmark = Kind("bookmark", "bookmark", ToolIconPalette.orange)
         static let link = Kind("link", "link", ToolIconPalette.teal)
         static let quickLinks = Kind("quickLinks", "cursor_3", ToolIconPalette.green)
@@ -143,6 +144,7 @@ struct LauncherFunctionIcon: View {
             case "menuItems": .menuItems
             case "tabs": .tabs
             case "bookmark": .bookmark
+            case "browserHistory": .browserHistory
             case "link": .link
             case "quickLinks": .quickLinks
             case "calendar": .calendar
