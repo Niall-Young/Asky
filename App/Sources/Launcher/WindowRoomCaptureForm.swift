@@ -73,8 +73,7 @@ struct WindowRoomCaptureView: View {
     @FocusState private var focus: String?
 
     var body: some View {
-        LauncherFormLayout(icon: .windowRoomCapture, title: L10n.text("从当前窗口新建场景"),
-                           singleColumn: true, canSubmit: form.canSave, error: form.captureError,
+        LauncherFormLayout(canSubmit: form.canSave, error: form.captureError,
                            cancel: model.closeForm, submit: { form.submit(model) }) {
             LauncherSingleColumn {
                 if form.needsAccessibility {

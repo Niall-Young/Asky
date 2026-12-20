@@ -78,9 +78,7 @@ struct PluginItemEditor: View {
     @Bindable var form: PluginItemForm
 
     var body: some View {
-        LauncherFormLayout(icon: .pluginCommand(nil, logo: model.app.pluginLogo(form.plugin.id)),
-                           title: form.original == nil ? form.list.createTitle : form.list.editTitle,
-                           singleColumn: true, canSubmit: form.canSave, error: form.error,
+        LauncherFormLayout(canSubmit: form.canSave, error: form.error,
                            cancel: model.closeForm, submit: { form.submit(model) }) {
             PluginFields(nodes: form.nodes, focused: $form.focused, binding: form.binding,
                          submit: { form.submit(model) })

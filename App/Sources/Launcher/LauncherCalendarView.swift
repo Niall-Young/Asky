@@ -38,9 +38,7 @@ struct LauncherCalendarView: View {
     }
 
     private var editor: some View {
-        LauncherFormLayout(icon: form.original == nil ? .calendarCreate : .calendar,
-                           title: form.original == nil ? L10n.text("新建日程") : L10n.text("编辑日程"), singleColumn: true,
-                           canSubmit: enabled && form.canSubmit, error: form.inlineError,
+        LauncherFormLayout(canSubmit: enabled && form.canSubmit, error: form.inlineError,
                            cancel: model.closeForm, submit: { form.submit(model) }) {
             LauncherSingleColumn {
                 let title = L10n.text("日程标题")

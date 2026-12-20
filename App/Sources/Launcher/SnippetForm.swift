@@ -142,14 +142,9 @@ struct SnippetFormView: View {
     private var librarySnapshot: [Snippet] {
         hasLoadedLibrary ? cachedLibrary : model.app.snippets
     }
-    private var title: String {
-        form.isPrompt ? form.draft.name : L10n.text(form.original == nil ? "新建片段" : "编辑片段", table: .snippets)
-    }
-
     var body: some View {
         LauncherFormLayout(
-            icon: !form.isPrompt && form.original == nil ? .snippetCreate : .snippets,
-            title: title, singleColumn: form.isPrompt, isPrompt: form.isPrompt, error: form.error,
+            isPrompt: form.isPrompt, error: form.error,
             askAIShortcut: form.isPrompt || !model.canAskAboutSnippets ? nil : model.actionPreferences.shortcut(.askAI).label,
             askAI: form.isPrompt || !model.canAskAboutSnippets ? nil : { model.askAIFromSnippetForm(form) },
             cancel: model.closeForm, submit: { form.submit(model) }

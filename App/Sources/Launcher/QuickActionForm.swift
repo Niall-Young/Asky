@@ -51,9 +51,7 @@ struct QuickActionEditor: View {
 
     var body: some View {
         LauncherFormLayout(
-            icon: .quickAction(form.draft.preset),
-            title: form.original?.title ?? L10n.text("添加快速操作", table: .quickActions),
-            singleColumn: form.draft.preset == .translate, canSubmit: form.canSubmit, error: form.error,
+            canSubmit: form.canSubmit, error: form.error,
             cancel: model.closeForm, submit: { form.submit(model) }
         ) {
             if form.draft.preset == .translate {

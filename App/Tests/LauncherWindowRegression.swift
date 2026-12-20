@@ -1031,7 +1031,7 @@ enum LauncherWindowRegression {
         let edge = height - LauncherLayout.actionBarHeight
         panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: height))
         let form = NSHostingView(rootView:
-            LauncherFormLayout(icon: .calendarCreate, title: "", singleColumn: true, error: nil, cancel: {}, submit: {}) {
+            LauncherFormLayout(error: nil, cancel: {}, submit: {}) {
                 LauncherSingleColumn { Color.white.frame(height: height) }
             }
             .background(Color.black)

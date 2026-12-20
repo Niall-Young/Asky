@@ -195,9 +195,7 @@ struct QuicklinkEditor: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        LauncherFormLayout(icon: form.isNew ? .quicklinkCreate : .quickLinks,
-                           title: L10n.text(form.isNew ? AppModel.quicklinkCreate.1 : "编辑快速链接"), singleColumn: false,
-                           canSubmit: form.canSave(model.app), error: nil,
+        LauncherFormLayout(canSubmit: form.canSave(model.app), error: nil,
                            cancel: model.closeForm, submit: { form.submit(model) }) {
             LauncherEditorColumns {
                 templateEditor

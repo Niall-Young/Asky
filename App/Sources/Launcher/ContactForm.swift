@@ -79,9 +79,7 @@ struct ContactEditor: View {
     private enum Field: Hashable { case family, given, nickname, company, job, label(UUID), entry(UUID) }
 
     var body: some View {
-        LauncherFormLayout(icon: form.edit == nil ? .contactsCreate : .contacts,
-                           title: form.edit == nil ? L10n.text("新建联系人") : L10n.text("编辑联系人", table: .launcher),
-                           cancelTitle: "退出", submitTitle: "完成",
+        LauncherFormLayout(cancelTitle: "退出", submitTitle: "完成",
                            canSubmit: form.canSave, error: form.error, cancel: model.closeForm,
                            submit: { form.submit(model) }) {
             LauncherSingleColumn {

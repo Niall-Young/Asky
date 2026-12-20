@@ -110,9 +110,6 @@ extension LauncherModel {
 }
 
 struct LauncherFormLayout<Content: View>: View {
-    let icon: LauncherFunctionIcon.Kind
-    let title: String
-    var singleColumn = false
     var isPrompt = false
     var cancelTitle = "取消"
     var submitTitle = "保存"
@@ -128,13 +125,7 @@ struct LauncherFormLayout<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: LauncherLayout.iconSpacing) {
-                if singleColumn {
-                    LauncherBackButton(action: cancel)
-                } else {
-                    LauncherFunctionIcon(kind: icon).allowsHitTesting(false)
-                    Text(title).font(.system(size: 16, weight: .medium)).lineLimit(1)
-                        .allowsHitTesting(false)
-                }
+                LauncherBackButton(action: cancel)
                 Spacer()
             }
             .padding(.horizontal, GlassWindowLayout.contentInset)
@@ -146,20 +137,8 @@ struct LauncherFormLayout<Content: View>: View {
             content
 
             HStack {
-                if singleColumn {
-                    HStack(spacing: 6) {
-                        LauncherFunctionIcon(kind: icon)
-                        Text(title).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                    }
-                    .padding(.leading, 8)
-                    .padding(.trailing, 14)
-                    .frame(height: 36)
-                    .nativeGlassBackground(in: Capsule())
-                } else {
-                    Button(action: cancel) {
-                        LauncherActionLabel(title: cancelTitle, shortcut: "Esc", tableName: "Localizable")
-                    }
+                Button(action: cancel) {
+                    LauncherActionLabel(title: cancelTitle, shortcut: "Esc", tableName: "Localizable")
                 }
                 Spacer()
                 if let error {

@@ -493,7 +493,7 @@ struct PluginUIRegression {
             let panel = LauncherPanel()
             let size = NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
             panel.setContentSize(size)
-            let form = LauncherFormLayout(icon: .plugin, title: "新建日程", singleColumn: true, error: nil, cancel: {}, submit: {}) {
+            let form = LauncherFormLayout(error: nil, cancel: {}, submit: {}) {
                 PluginFields(nodes: fields, focused: .constant(nil), binding: { .constant(values[$0.id]!) }, submit: {})
             }
             let host = NSHostingView(rootView: form.frame(width: size.width, height: size.height)
