@@ -5,19 +5,44 @@ import SwiftUI
 import Contracts
 import Scheduler
 import Theme
+import ToolService
 
 struct MessageCalendarChoice: Identifiable {
     let id: String
     let name: String
     let account: String
     var isDefault = false
+    var tagImage: NSImage?
 
-    static func writableChoices(_ value: JSONValue?) -> [Self] {
+    @MainActor static func writableChoices(_ value: JSONValue?) -> [Self] {
         (value?.arrayValue ?? []).compactMap {
             guard $0["writable"]?.boolValue == true,
-                  let id = $0["id"]?.stringValue, let name = $0["name"]?.stringValue else { return nil }
+                  let id = $0["id"]?.stringValue, !id.isEmpty, let name = $0["name"]?.stringValue else { return nil }
             return Self(id: id, name: name, account: $0["account"]?.stringValue ?? "",
-                        isDefault: $0["isDefault"]?.boolValue == true)
+                        isDefault: $0["isDefault"]?.boolValue == true,
+                        tagImage: tagImage(name: name, rgb: $0["colorRGB"]?.arrayValue))
+        }
+    }
+
+    @MainActor private static func tagImage(name: String, rgb: [JSONValue]?) -> NSImage? {
+        guard let rgb, rgb.count == 3 else { return nil }
+        let channels = rgb.compactMap(\.numberValue)
+        guard channels.count == 3, channels.allSatisfy({ (0...1).contains($0) }) else { return nil }
+        let bytes = channels.map { UInt8(($0 * 255).rounded()) }
+        let tint = ScreenColor(red: bytes[0], green: bytes[1], blue: bytes[2]).previewColor
+        let size = SettingsChoiceLayout.iconSize
+        let renderer = ImageRenderer(content: LauncherTagDot(tag: name, tint: tint).frame(width: size, height: size))
+        renderer.scale = 2
+        return renderer.nsImage
+    }
+}
+
+extension Array where Element == MessageCalendarChoice {
+    var calendarOptions: [(String, String)] {
+        let groups = Dictionary(grouping: self, by: \.name)
+        return map { choice in
+            let distinguish = !choice.account.isEmpty && groups[choice.name]?.contains { $0.account != choice.account } == true
+            return (choice.id, distinguish ? choice.name + " · " + choice.account : choice.name)
         }
     }
 }
@@ -654,7 +679,6 @@ private struct CalendarDestinationPicker: NSViewRepresentable {
         select.controlSize = .regular
         select.setContentHuggingPriority(.defaultLow, for: .horizontal)
         select.setAccessibilityLabel(NSLocalizedString("目标日历", comment: ""))
-        select.addItems(withTitles: calendars.map { $0.account.isEmpty ? $0.name : "\($0.name) · \($0.account)" })
         select.target = context.coordinator
         select.action = #selector(Coordinator.changed(_:))
         return select
@@ -663,11 +687,12 @@ private struct CalendarDestinationPicker: NSViewRepresentable {
     func updateNSView(_ select: NSPopUpButton, context: Context) {
         context.coordinator.parent = self
         select.isEnabled = enabled
-        let titles = calendars.map { $0.account.isEmpty ? $0.name : "\($0.name) · \($0.account)" }
+        let titles = calendars.calendarOptions.map(\.1)
         if select.itemTitles != titles {
             select.removeAllItems()
-            select.addItems(withTitles: titles)
+            for title in titles { select.menu?.addItem(withTitle: title, action: nil, keyEquivalent: "") }
         }
+        for (item, calendar) in zip(select.itemArray, calendars) { item.image = calendar.tagImage }
         if let index = calendars.firstIndex(where: { $0.id == selection }) { select.selectItem(at: index) }
     }
 

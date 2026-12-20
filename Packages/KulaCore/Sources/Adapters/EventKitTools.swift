@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import EventKit
 import Contracts
@@ -182,14 +183,31 @@ public struct CalendarListTool: ToolAdapter {
     }
 
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
+        try list(includeColors: false)
+    }
+
+    public func execute(_ a: JSONValue, requestID: String, origin: CallerOrigin) async throws -> AdapterOutput {
+        try list(includeColors: origin == .launcher)
+    }
+
+    static func tagColor(_ color: NSColor?) -> JSONValue? {
+        guard let rgb = color?.usingColorSpace(.sRGB) else { return nil }
+        return .array([rgb.redComponent, rgb.greenComponent, rgb.blueComponent].map { .number(Double($0)) })
+    }
+
+    private func list(includeColors: Bool) throws -> AdapterOutput {
         try ek.requireCalendar()
         let calendars = try ek.calendars(for: .event)
         let defaultID = ek.store.defaultCalendarForNewEvents?.calendarIdentifier
-        return AdapterOutput(output: .array(calendars.map {
-            ["application": .string("Apple Calendar"),
-             "id": .string($0.calendarIdentifier), "name": .string($0.title),
-             "account": .string($0.source.title), "writable": .bool($0.allowsContentModifications),
-             "isDefault": .bool($0.calendarIdentifier == defaultID)]
+        return AdapterOutput(output: .array(calendars.map { calendar in
+            var item: [String: JSONValue] = [
+                "application": "Apple Calendar",
+                "id": .string(calendar.calendarIdentifier), "name": .string(calendar.title),
+                "account": .string(calendar.source.title), "writable": .bool(calendar.allowsContentModifications),
+                "isDefault": .bool(calendar.calendarIdentifier == defaultID)
+            ]
+            if includeColors { item["colorRGB"] = Self.tagColor(calendar.color) }
+            return .object(item)
         }))
     }
 }

@@ -61,7 +61,8 @@ struct LauncherCalendarView: View {
                         retryButton
                     } else {
                         let placeholder = form.calendarID.isEmpty ? [("", L10n.text("请选择日历"))] : []
-                        SettingsChoice(selection: $form.calendarID, options: placeholder + form.options,
+                        SettingsChoice(selection: $form.calendarID, options: placeholder + form.calendars.calendarOptions,
+                                       images: form.calendars.reduce(into: [:]) { $0[$1.id] = $1.tagImage },
                                        searchable: form.calendars.count > 6)
                     }
                 }

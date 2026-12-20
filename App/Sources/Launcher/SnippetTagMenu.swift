@@ -126,11 +126,12 @@ enum SnippetTagTint {
 /// Colored ring that identifies a tag without repeating its name.
 struct LauncherTagDot: View {
     let tag: String
+    var tint: Color?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Circle()
-            .strokeBorder(SnippetTagTint.color(for: tag, scheme: scheme), lineWidth: 2.5)
+            .strokeBorder(tint ?? SnippetTagTint.color(for: tag, scheme: scheme), lineWidth: 2.5)
             .frame(width: 14, height: 14)
             .accessibilityHidden(true)
     }

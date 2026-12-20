@@ -101,10 +101,12 @@ private enum CalendarLauncherRegression {
             precondition(request.tool == "calendar_list_calendars" && request.origin == .launcher)
             return .init(requestID: "list", status: .completed, output: [readOnly, work, home])
         }
-        precondition(form.options.map { $0.1 } == ["Team · Office", "Team · Home"])
+        precondition(form.calendars.calendarOptions.map { $0.1 } == ["Team · Office", "Team · Home"])
         precondition(form.calendarID.isEmpty && !form.canSubmit)
         await form.load(enabled: true) { _ in .init(requestID: "list", status: .completed, output: [work, preferred]) }
         precondition(form.calendarID == "primary")
+        precondition(form.calendars.calendarOptions.map { $0.1 } == ["Team", "Main"])
+        precondition(form.calendars.allSatisfy { $0.tagImage == nil })
         await form.load(enabled: true) { _ in .init(requestID: "list", status: .completed, output: [readOnly, work]) }
         precondition(form.calendarID == "work" && form.canSubmit)
         form.title = "  "

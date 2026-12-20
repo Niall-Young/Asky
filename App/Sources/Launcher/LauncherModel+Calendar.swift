@@ -139,13 +139,6 @@ final class LauncherCalendar {
         end = date.addingTimeInterval(duration > 0 ? duration : 3600)
     }
 
-    var options: [(String, String)] {
-        calendars.map { choice in
-            let account = calendars.count > 1 && !choice.account.isEmpty ? " · " + choice.account : ""
-            return (choice.id, choice.name + account)
-        }
-    }
-
     var canSubmit: Bool {
         command == .create && !loading && !saving && !uncertain && loadError == nil
             && calendars.contains { $0.id == calendarID }
@@ -211,7 +204,7 @@ final class LauncherCalendar {
             return
         }
         if command == .create {
-            calendars = MessageCalendarChoice.writableChoices(result.output).filter { !$0.id.isEmpty }
+            calendars = MessageCalendarChoice.writableChoices(result.output)
             if !calendars.contains(where: { $0.id == calendarID }) {
                 calendarID = calendars.first(where: \.isDefault)?.id ?? (calendars.count == 1 ? calendars[0].id : "")
             }

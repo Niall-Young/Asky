@@ -183,6 +183,31 @@ private enum LauncherFormRegression {
             precondition(calendar.start == ChatForm.date("2026-12-21")!.addingTimeInterval(13 * 3600 + 35 * 60))
             precondition(calendar.end == ChatForm.date("2026-12-23")!.addingTimeInterval(14 * 3600 + 50 * 60))
             precondition(press(kVK_Return, .command) && !calendar.saving)
+            await calendar.load(enabled: true) { request in
+                .init(requestID: request.requestID, status: .completed, output: [
+                    ["id": "work", "name": "工作", "account": "iCloud", "writable": true, "colorRGB": [1, 0.27, 0.23]],
+                    ["id": "home", "name": "个人", "account": "iCloud", "writable": true, "isDefault": true,
+                     "colorRGB": [0.15, 0.56, 1]]
+                ])
+            }
+            try await capture("calendar-destination")
+            func choice(in root: NSView) -> SettingsChoiceAnchorView? {
+                if let anchor = root as? SettingsChoiceAnchorView { return anchor }
+                for child in root.subviews {
+                    if let anchor = choice(in: child) { return anchor }
+                }
+                return nil
+            }
+            guard let anchor = choice(in: view) else { throw CocoaError(.coderValueNotFound) }
+            precondition(anchor.itemTitles == ["工作", "个人"] && anchor.selectedIndex == 1)
+            anchor.openMenu()
+            try await Task.sleep(for: .milliseconds(250))
+            try await capture("calendar-destination-menu")
+            guard let menu = SettingsChoicePresenter.shared.activeOverlay?.model else { throw CocoaError(.coderValueNotFound) }
+            precondition(menu.options.allSatisfy { $0.image != nil } && menu.selectedIndex == 1)
+            menu.onSelect(0)
+            precondition(calendar.calendarID == "work")
+            SettingsChoicePresenter.shared.dismiss(animated: false)
             precondition(press(kVK_Escape) && model.activeForm == nil)
             app.calendarEnabled = true
             let action = QuickActionForm(nil)
