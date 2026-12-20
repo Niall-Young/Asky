@@ -1329,6 +1329,8 @@
 "昵称" = "Apodo";
 "公司" = "Empresa";
 "职位" = "Cargo";
+"添加电话号码" = "Añadir número de teléfono";
+"添加邮箱" = "Añadir correo electrónico";
 "电话" = "Teléfono";
 "手机" = "Móvil";
 "工作" = "Trabajo";

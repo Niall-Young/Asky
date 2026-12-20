@@ -1329,6 +1329,8 @@
 "昵称" = "Nickname";
 "公司" = "Company";
 "职位" = "Job title";
+"添加电话号码" = "Add Phone Number";
+"添加邮箱" = "Add Email Address";
 "电话" = "Phone";
 "手机" = "Mobile";
 "工作" = "Work";

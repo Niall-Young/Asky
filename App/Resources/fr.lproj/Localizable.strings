@@ -1329,6 +1329,8 @@
 "昵称" = "Surnom";
 "公司" = "Entreprise";
 "职位" = "Poste";
+"添加电话号码" = "Ajouter un numéro de téléphone";
+"添加邮箱" = "Ajouter une adresse e-mail";
 "电话" = "Téléphone";
 "手机" = "Portable";
 "工作" = "Travail";

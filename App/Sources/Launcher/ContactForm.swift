@@ -106,11 +106,11 @@ struct ContactEditor: View {
                (.work, L10n.text("工作")), (.other, L10n.text("其他"))]
             : [(.home, L10n.text("个人")), (.work, L10n.text("工作")), (.other, L10n.text("其他"))]
 
-        return VStack(spacing: 8) {
+        return VStack(spacing: 6) {
             ForEach(rows) { $row in
                 let id = row.id
                 LauncherField(id == rows.wrappedValue.first?.id ? title : "") {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
                         SettingsChoice(selection: $row.label, options: options, triggerLabel: AnyView(
                             HStack(spacing: 4) {
                                 Text(options.first { $0.0 == row.label }?.1 ?? "")
@@ -124,37 +124,20 @@ struct ContactEditor: View {
                         .focused($focus, equals: .label(id))
                         .accessibilityLabel(title)
                         input(title, $row.value, .entry(id))
-                    }
-                    .overlay(alignment: .trailing) {
-                        entryActions(rows, id: id, phone: phone)
-                            .alignmentGuide(.trailing) { _ in -8 }
-                    }
-                }
-            }
-        }
-    }
-
-    // Keep Add in the same place so a second click can't delete a previous entry.
-    private func entryActions(_ rows: Binding<[Entry]>, id: UUID, phone: Bool) -> some View {
-        HStack(spacing: 4) {
-            ZStack {
-                if id == rows.wrappedValue.first?.id {
-                    SettingsRowActions(items: [
-                        .action(L10n.text("添加"), icon: "plus") {
-                            let next = Entry(phone ? .mobile : .home)
-                            rows.wrappedValue.append(next)
-                            focus = .entry(next.id)
+                        SettingsIconButton(systemImage: "xmark") {
+                            rows.wrappedValue.removeAll { $0.id == id }
                         }
-                    ])
+                        .accessibilityLabel(L10n.text("删除"))
+                        .help(L10n.text("删除"))
+                    }
                 }
             }
-            .frame(width: SettingsMetrics.rowActionSize)
-            if rows.wrappedValue.count > 1 {
-                SettingsRowActions(items: [
-                    .action(L10n.text("删除"), icon: "trash", destructive: true) {
-                        rows.wrappedValue.removeAll { $0.id == id }
-                    }
-                ])
+            LauncherField(rows.wrappedValue.isEmpty ? title : "") {
+                SettingsButton(phone ? L10n.text("添加电话号码") : L10n.text("添加邮箱")) {
+                    let next = Entry(phone ? .mobile : .home)
+                    rows.wrappedValue.append(next)
+                    focus = .entry(next.id)
+                }
             }
         }
     }

@@ -118,7 +118,7 @@ brew install --cask niall-young/asky/asky
 | 快速预览 | 选中文件或剪贴板项按 `⌃Space`；`⌃⌘F` 全屏，`⌘K` 打开「更多」（含 `⌘S` 另存为、`⌘O` 打开、`⇧⌘C` 复制全部文本） |
 | 搜索窗口 | `⌃⇧W` 或 `sw` 后按空格；`⇧←` / `⇧→` 跨屏移动 |
 | 搜索联系人 | 输入 `contact` 后按空格，首次进入时按提示授权。可按姓名、昵称、单位、拼音、电话或邮箱搜索。在左侧选中联系人，右侧显示头像、姓名、所有电话号码和邮箱。`Return` 打开联系人，`⌘K` 选择号码或邮箱进行复制、发邮件、发信息、拨号或 FaceTime 通话 |
-| 新建联系人 | 输入 `newcontact`，或在联系人搜索页按 `⌘N`。填写姓、名、昵称或公司中的至少一项。点右下角「完成」或按 `⌘Return` 保存到 macOS 通讯录，点左下角「退出」或按 `Esc` 放弃填写 |
+| 新建联系人 | 输入 `newcontact`，或在联系人搜索页按 `⌘N`。填写姓、名、昵称或公司中的至少一项。用各组下方的按钮添加电话或邮箱，点行尾的 × 移除该行。点右下角「完成」或按 `⌘Return` 保存到 macOS 通讯录，点左下角「退出」或按 `Esc` 放弃填写 |
 | 管理联系人 | 输入 `contacts` 打开「设置 → 联系人」，可在此请求通讯录授权或打开系统设置管理权限，也可启用或停用联系人功能、设置三条指令的关键词和快捷键 |
 | 搜索应用菜单 | `menu` 后按空格，按菜单路径分组浏览 |
 | 文本片段 | `sn` 后按空格搜索，`snc` 新建，`snm` 管理；列表中 `⌘N` 新建、`⌘E` 编辑、`⌘↵` 保存、`⌘K` 更多操作、`⌘P` 按标签筛选 |
@@ -298,7 +298,7 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Quick Preview | Press `⌃Space` on a supported file or clipboard item; `⌃⌘F` toggles fullscreen, `⌘K` opens More (`⌘S` save copy, `⌘O` open, `⇧⌘C` copy all text) |
 | Search Windows | Press `⌃⇧W` or type `sw` then Space; `⇧←` / `⇧→` move across displays |
 | Search Contacts | Type `contact` then Space and grant access when prompted. Search by name, nickname, organization, Pinyin, phone number, or email. Select a contact on the left to see their photo, name, and all phone numbers and email addresses on the right. Press `Return` to open the contact or `⌘K` to choose a number or address to copy, email, message, call, or FaceTime. |
-| Create Contact | Type `newcontact` or press `⌘N` in Search Contacts. Enter at least a first name, last name, nickname, or company. Click Done at the bottom right or press `⌘Return` to save to macOS Contacts. Click Quit at the bottom left or press `Esc` to discard the draft. |
+| Create Contact | Type `newcontact` or press `⌘N` in Search Contacts. Enter at least a first name, last name, nickname, or company. Use the button below each group to add a phone number or email address. Click × to remove a row. Click Done at the bottom right or press `⌘Return` to save to macOS Contacts. Click Quit at the bottom left or press `Esc` to discard the draft. |
 | Manage Contacts | Type `contacts` to open Settings → Contacts. Request access to Contacts or open System Settings to manage access. You can also enable or disable the feature and customize keywords and shortcuts for all three commands. |
 | Search App Menus | Type `menu` then Space to browse commands grouped by menu path |
 | Snippets | `sn` then Space to search, `snc` to create, `snm` to manage; in the list `⌘N` create, `⌘E` edit, `⌘↵` save, `⌘K` more actions, `⌘P` filter by tag |
