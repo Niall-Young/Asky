@@ -106,22 +106,21 @@ struct ContactEditor: View {
                (.work, L10n.text("工作")), (.other, L10n.text("其他"))]
             : [(.home, L10n.text("个人")), (.work, L10n.text("工作")), (.other, L10n.text("其他"))]
 
-        return VStack(spacing: 6) {
+        return VStack(spacing: 12) {
             LauncherField(title) {
                 Button {
                     let next = Entry(phone ? .mobile : .home)
                     rows.wrappedValue.append(next)
                     focus = .entry(next.id)
                 } label: {
-                    LauncherActionLabel(title: phone ? "添加电话号码" : "添加邮箱", shortcut: nil,
-                                        tableName: "Localizable")
+                    Text(phone ? L10n.text("添加电话号码") : L10n.text("添加邮箱"))
                 }
-                .buttonStyle(LauncherActionButtonStyle())
+                .buttonStyle(ContactAddButtonStyle())
             }
             ForEach(rows) { $row in
                 let id = row.id
                 LauncherField {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 8) {
                         SettingsChoice(selection: $row.label, options: options, triggerLabel: AnyView(
                             HStack(spacing: 4) {
                                 Text(options.first { $0.0 == row.label }?.1 ?? "")
@@ -144,5 +143,22 @@ struct ContactEditor: View {
                 }
             }
         }
+    }
+}
+
+private struct ContactAddButtonStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.settingsInputCornerRadius) private var cornerRadius
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        configuration.label
+            .font(.system(size: 14))
+            .foregroundStyle(ThemeColor.kText)
+            .lineLimit(1)
+            .settingsInputSurface(scheme: scheme, focused: false, horizontalPadding: 16)
+            .environment(\.settingsInputFill, ThemeColor.kBackgroundNeutral.color(for: scheme))
+            .contentShape(shape)
+            .glassHoverFeedback(in: shape)
     }
 }
