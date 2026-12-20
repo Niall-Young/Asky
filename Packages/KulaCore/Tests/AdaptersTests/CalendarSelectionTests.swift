@@ -67,6 +67,25 @@ import Contracts
         #expect(CalendarListTool.tagColor(nil) == nil)
     }
 
+    @Test func pagingKeepsTiedStartsAndSeparateOccurrencesInBothDirections() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let keys = (0..<251).map {
+            CalendarSearchPage.key(start: start, calendar: "work", id: "series",
+                                   occurrence: start.addingTimeInterval(Double($0) * 60))
+        }
+        for descending in [false, true] {
+            var cursor: String?
+            var seen: [String] = []
+            for _ in 0..<3 {
+                let page = CalendarSearchPage(descending: descending, cursor: cursor)
+                let rows = page.select(keys.shuffled(), limit: 100) { $0 }
+                seen += rows.map(\.value)
+                cursor = rows.last?.key
+            }
+            #expect(seen == (descending ? Array(keys.reversed()) : keys))
+        }
+    }
+
     @Test func calendarDiscoveryIsRegisteredAndReadOnly() throws {
         let tools = NativeTools(notesFolders: { [] }).adapters(memory: nil)
         let tool = try #require(tools.first { $0.definition.name == "calendar_list_calendars" })

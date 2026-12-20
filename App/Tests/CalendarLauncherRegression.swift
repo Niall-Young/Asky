@@ -22,6 +22,7 @@ private enum CalendarLauncherRegression {
         try commands(app, model)
         await create()
         await browse()
+        await paging()
         await actions(model)
         try await preview(model)
         print("PASS: Calendar commands, Settings, backup, validation, create, conflicts, duplicate protection, cancellation, overview, search, calendar filters, actions and schedule previews")
@@ -176,7 +177,7 @@ private enum CalendarLauncherRegression {
                 precondition(args["includeNotes"] == true)
                 let from = try! Date(args["start"]!.stringValue!, strategy: .iso8601)
                 let until = try! Date(args["end"]!.stringValue!, strategy: .iso8601)
-                precondition(Calendar.current.dateComponents([.day], from: from, to: until).day == (command == .search ? 365 : 7))
+                precondition(Calendar.current.dateComponents([.day], from: from, to: until).day == (command == .search ? 60 : 30))
                 return .init(requestID: request.requestID, status: .completed, output: [
                     ["title": "Review", "start": "2026-12-20T09:00:00+08:00", "end": "2026-12-20T10:00:00+08:00",
                      "calendar": "Team", "account": "Office", "location": "Lab", "notes": "Agenda"]
@@ -186,6 +187,103 @@ private enum CalendarLauncherRegression {
             let details = form.events[0].details
             precondition(["Review", "Team", "Office", "Lab", "Agenda"].allSatisfy { details.contains($0) })
         }
+    }
+
+    static func paging() async {
+        let form = LauncherCalendar(.overview, text: " Review ")
+        let today = Calendar.current.startOfDay(for: Date())
+        let time = today.ISO8601Format()
+        func event(_ index: Int) -> JSONValue {
+            let date = today.addingTimeInterval(Double(index) * 60)
+            return ["id": "series", "calendarID": "work", "title": "Review", "recurring": true,
+                    "cursor": .string("event-\(index)"), "occurrence": .string(date.ISO8601Format()),
+                    "start": .string(date.ISO8601Format()), "end": .string(date.addingTimeInterval(3600).ISO8601Format())]
+        }
+        await form.loadGroups(enabled: true) { _ in .init(requestID: "groups", status: .completed, output: [work]) }
+        form.toggleGroup("work")
+        var end: JSONValue?
+        await form.load(enabled: true, now: today) { request in
+            precondition(request.arguments["start"] == .string(time) && request.arguments["limit"] == 100)
+            precondition(request.arguments["includeOngoing"] == true)
+            end = request.arguments["end"]
+            return .init(requestID: "first", status: .completed, output: .array((0..<100).map(event)))
+        }
+        form.selection = 99
+        for page in 1...6 {
+            form.moveSelection(1)
+            let request = form.pageRequest!
+            form.requestPage(.earlier)
+            precondition(request == form.pageRequest)
+            await form.loadPage(request) { action in
+                let args = action.arguments
+                precondition(args["calendarIDs"] == ["work"] && args["query"] == "Review")
+                precondition(args["end"] == end && args["descending"] == false)
+                precondition(args["cursor"] == .string("event-\(page * 100 - 1)"))
+                let rows = (page * 100..<(page + 1) * 100).map(event)
+                return .init(requestID: "next", status: .completed, output: .array(rows))
+            }
+            precondition(form.selectedEvent?.cursor == "event-\(page * 100)")
+            precondition(form.events.count <= CalendarWindow.capacity && form.pageRequest == nil)
+            form.selection = form.events.count - 1
+        }
+        precondition(form.events.first?.cursor == "event-100")
+        let selected = form.selectedEvent?.id
+        form.requestPage(.earlier)
+        await form.loadPage(form.pageRequest!) { action in
+            precondition(action.arguments["descending"] == true && action.arguments["cursor"] == "event-100")
+            return .init(requestID: "history", status: .completed, output: [event(100), event(99)])
+        }
+        precondition(form.events.first?.cursor == "event-99" && form.events.count == CalendarWindow.capacity)
+        precondition(Set(form.events.compactMap(\.cursor)).count == form.events.count)
+        precondition(form.selectedEvent?.id != selected)
+        form.selection = 0
+        form.moveSelection(-1)
+        await form.loadPage(form.pageRequest!) { _ in
+            .init(requestID: "previous", status: .completed, output: [event(98), event(97)])
+        }
+        precondition(form.selectedEvent?.cursor == "event-98")
+        let retained = form.selectedEvent?.id
+        var windows: [JSONValue] = []
+        form.requestPage(.earlier)
+        await form.loadPage(form.pageRequest!) { action in
+            if let last = windows.last { precondition(last["start"] == action.arguments["end"]) }
+            windows.append(action.arguments)
+            return .init(requestID: "gap", status: .completed, output: [])
+        }
+        precondition(windows.count == 3 && form.paused == [.earlier] && form.selectedEvent?.id == retained)
+        form.requestPage(.earlier)
+        var failed: JSONValue?
+        await form.loadPage(form.pageRequest!) { action in
+            failed = action.arguments
+            return .failure("failed", .adapterFailure, "retry")
+        }
+        precondition(form.pageErrors[.earlier] != nil && form.selectedEvent?.id == retained)
+        form.requestPage(.earlier)
+        await form.loadPage(form.pageRequest!) { action in
+            precondition(action.arguments == failed)
+            form.query = "another search"
+            return .init(requestID: "stale", status: .completed, output: [event(-10)])
+        }
+        precondition(form.events.isEmpty && form.loading && form.pageRequest == nil && form.pageErrors.isEmpty)
+        await form.load(enabled: true) { _ in .init(requestID: "empty", status: .completed, output: []) }
+        form.requestPage(.earlier)
+        await form.loadPage(form.pageRequest!) { action in
+            precondition(action.arguments["end"] == .string(time))
+            return .init(requestID: "past", status: .completed, output: [event(-1), event(-2)])
+        }
+        precondition(form.events.map(\.cursor) == ["event--2", "event--1"])
+        let past = form.selectedEvent?.id
+        form.requestPage(.earlier)
+        await form.loadPage(form.pageRequest!) { _ in
+            .init(requestID: "more", status: .completed, output: [event(-3)])
+        }
+        precondition(form.selectedEvent?.id == past)
+        form.requestPage(.later)
+        await form.loadPage(form.pageRequest!) { _ in
+            form.clearGroups()
+            return .init(requestID: "stale", status: .completed, output: [event(12)])
+        }
+        precondition(form.events.isEmpty && form.loading && form.pageRequest == nil)
     }
 
     static func actions(_ model: LauncherModel) async {

@@ -46,7 +46,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 
 - **[文本片段](docs/snippets.md)**：居中等宽的双栏编辑器，左侧编辑富文本，右侧填写属性并勾选是否启用。支持分类搜索、标签多选筛选、动态占位符和全局关键词展开
 - **[记事本](docs/notepad.md)**：`⌥N` 随时呼出的原生毛玻璃浮窗，支持多篇 Markdown 笔记、自动列表续行与缩进、实时渲染预览、`⌘P` 极速搜索与本地自动保存
-- **日历** 按日期展示从今天起 7 天的日程，突出显示下一项的开始时间和倒计时。可按关键词搜索，也可同时筛选多个日历。在「设置 › 功能 › 日历」授予完全访问权限，启用开关与「数据来源」同步
+- **日历** 从今天开始展示日程，突出显示下一项的开始时间和倒计时。上下滚动或用方向键浏览时，按需加载更早和更晚的日程。可按关键词搜索，也可同时筛选多个日历。在「设置 › 功能 › 日历」授予完全访问权限，启用开关与「数据来源」同步
 - **窗口管理**：分屏、快捷键预设与多窗口场景
 - **系统动作**：控制音量、外观与媒体播放，可单独配置快捷键与确认选项
 - **屏幕取色**：按所选格式复制色值，保留最近 200 种颜色
@@ -238,7 +238,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search, clipboard
 
 - **[Snippets](docs/snippets.md)**: edit rich text on the left and set properties or enable the snippet on the right in a centered layout with equal columns. Includes category search, multi-select tag filtering, dynamic placeholders, and global keyword expansion
 - **[Notepad](docs/notepad.md)**: summon a native floating glass window with `⌥N` for multiple Markdown notes with automatic list continuation and indentation, live rendered preview, instant `⌘P` search, and local persistence
-- **Calendar** groups the next seven days by date, starting today, and shows the next event’s start time and countdown. Search by keyword and filter by one or more calendars. Grant full access in **Settings › Features › Calendar**. Its switch is shared with **Data Sources**
+- **Calendar** opens at today’s schedule and shows the next event’s start time and countdown. Earlier and later events load as you scroll or use the arrow keys. Search by keyword and filter by one or more calendars. Grant full access in **Settings › Features › Calendar**. Its switch is shared with **Data Sources**
 - **Window Management**: tiling, shortcut presets, and multi-window scenes
 - **System Actions**: control volume, appearance, and media playback, each with its own shortcut and confirmation options
 - **Pick Screen Color**: copy colors in your preferred format and keep the last 200 distinct colors

@@ -1325,6 +1325,8 @@
 "无法读取日程，请重试" = "No se pudieron cargar los eventos. Inténtalo de nuevo";
 "日程已创建" = "Evento creado";
 "请选择日历" = "Elige un calendario";
+"加载更早的日程" = "Cargar eventos anteriores";
+"加载更晚的日程" = "Cargar eventos posteriores";
 "暂无日程" = "No hay eventos";
 "打开日历" = "Abrir Calendario";
 "全部日历" = "Todos los calendarios";

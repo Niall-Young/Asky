@@ -27,6 +27,15 @@ struct LauncherCalendarView: View {
             await form.load(enabled: enabled) { request in
                 await model.submitCalendar(request, for: form.command)
             }
+            if !Task.isCancelled, form.events.count < 10 { form.requestPage(.later) }
+        }
+        .task(id: form.pageRequest) {
+            guard enabled, let request = form.pageRequest else { return }
+            await form.loadPage(request) { await model.submitCalendar($0, for: form.command) }
+            if !Task.isCancelled, request.direction == .later, form.events.isEmpty,
+               form.paused == [.later], form.pageErrors.isEmpty {
+                form.requestPage(.earlier)
+            }
         }
     }
 
@@ -140,7 +149,14 @@ struct LauncherCalendarBrowser<Retry: View>: View {
                         retryButton
                     }
                 } else if form.events.isEmpty {
-                    SearchEmptyState(title: L10n.text("暂无日程"))
+                    VStack(spacing: 12) {
+                        SearchEmptyState(title: L10n.text("暂无日程"))
+                        HStack(spacing: 20) {
+                            CalendarPageButton(form: form, direction: .earlier)
+                            CalendarPageButton(form: form, direction: .later)
+                        }
+                    }
+                    .padding(.bottom, LauncherLayout.actionBarHeight + 12)
                 } else {
                     TimelineView(.everyMinute) { _ in
                         LauncherCalendarSchedule(model: model, form: form, now: Date())

@@ -212,6 +212,27 @@ public struct CalendarListTool: ToolAdapter {
     }
 }
 
+// Order before limiting. Many occurrences (especially all-day events) can share a start
+// time, so a date alone cannot be used to resume a dense page in either direction.
+struct CalendarSearchPage {
+    let descending: Bool
+    let cursor: String?
+
+    static func key(start: Date, calendar: String, id: String, occurrence: Date) -> String {
+        [start.ISO8601Format(), calendar, id, occurrence.ISO8601Format()].joined(separator: "\u{1F}")
+    }
+
+    func select<T>(_ values: [T], limit: Int, key: (T) -> String) -> [(key: String, value: T)] {
+        values.compactMap { value -> (key: String, value: T)? in
+            let position = key(value)
+            if let cursor, descending ? position >= cursor : position <= cursor { return nil }
+            return (position, value)
+        }
+        .sorted { descending ? $0.key > $1.key : $0.key < $1.key }
+        .prefix(limit).map { $0 }
+    }
+}
+
 public struct CalendarSearchTool: ToolAdapter {
     let ek: EventKitBridge
     public init(_ ek: EventKitBridge) { self.ek = ek }
@@ -226,15 +247,18 @@ public struct CalendarSearchTool: ToolAdapter {
     }
 
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
-        try search(a, includeNotes: false)
+        try search(a, includeNotes: false, page: nil)
     }
 
     // Keep event notes out of agent and external MCP results, even if explicitly requested.
     public func execute(_ a: JSONValue, requestID: String, origin: CallerOrigin) async throws -> AdapterOutput {
-        try search(a, includeNotes: origin == .launcher && a["includeNotes"]?.boolValue == true)
+        let page = origin == .launcher ? a["descending"]?.boolValue.map {
+            CalendarSearchPage(descending: $0, cursor: a["cursor"]?.stringValue)
+        } : nil
+        return try search(a, includeNotes: origin == .launcher && a["includeNotes"]?.boolValue == true, page: page)
     }
 
-    private func search(_ a: JSONValue, includeNotes: Bool) throws -> AdapterOutput {
+    private func search(_ a: JSONValue, includeNotes: Bool, page: CalendarSearchPage?) throws -> AdapterOutput {
         try ek.requireCalendar()
         let start = try Args.requiredDate(a, "start"), end = try Args.requiredDate(a, "end")
         guard end > start, end.timeIntervalSince(start) <= 366 * 86400 else {
@@ -247,9 +271,22 @@ public struct CalendarSearchTool: ToolAdapter {
         let selected = calendars.filter { ids.contains($0.calendarIdentifier) }
         if !ids.isEmpty && selected.isEmpty { return AdapterOutput(output: []) }
         let predicate = ek.store.predicateForEvents(withStart: start, end: end, calendars: ids.isEmpty ? nil : selected)
-        let events = ek.store.events(matching: predicate)
+        let matches = ek.store.events(matching: predicate)
             .filter { q == nil || ($0.title ?? "").lowercased().contains(q!) || ($0.location ?? "").lowercased().contains(q!) }
-            .prefix(limit)
+        if let page {
+            // EventKit returns overlaps. Only the initial window needs events already in progress.
+            let candidates = matches.filter { $0.startDate < end && ($0.startDate >= start || a["includeOngoing"] == true) }
+            let rows = page.select(candidates, limit: limit) { event in
+                CalendarSearchPage.key(start: event.startDate, calendar: event.calendar?.calendarIdentifier ?? "",
+                                       id: event.eventIdentifier ?? "", occurrence: event.occurrenceDate ?? event.startDate)
+            }
+            return AdapterOutput(output: .array(rows.map { row in
+                var fields = ek.eventJSON(row.value, includeNotes: includeNotes).objectValue ?? [:]
+                fields["cursor"] = .string(row.key)
+                return .object(fields)
+            }), targets: rows.map { TargetRef(kind: "event", identifier: $0.value.eventIdentifier ?? "") })
+        }
+        let events = matches.prefix(limit)
         return AdapterOutput(output: .array(events.map { ek.eventJSON($0, includeNotes: includeNotes) }),
                              targets: events.map { TargetRef(kind: "event", identifier: $0.eventIdentifier ?? "") })
     }

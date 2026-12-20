@@ -6,6 +6,7 @@ struct LauncherCalendarSchedule: View {
     @Bindable var form: LauncherCalendar
     let now: Date
     @State private var hovered: String?
+    @State private var leftTop = false
     @Environment(\.colorScheme) private var scheme
     private let calendar = Calendar.current
 
@@ -17,6 +18,7 @@ struct LauncherCalendarSchedule: View {
                     if let next = form.nextEvent(at: now) {
                         nextUp(next)
                     }
+                    CalendarPageButton(form: form, direction: .earlier)
                     ForEach(Array(events.enumerated()), id: \.element.id) { index, event in
                         let group = section(event)
                         if index == 0 || section(events[index - 1]) != group {
@@ -24,13 +26,31 @@ struct LauncherCalendarSchedule: View {
                         }
                         row(event, index: index).id(event.id)
                     }
+                    CalendarPageButton(form: form, direction: .later)
+                }
+                .onGeometryChange(for: CalendarDirection?.self) { geometry in
+                    guard let visible = geometry.bounds(of: .scrollView) else { return nil }
+                    if visible.minY < 0 { return .earlier }
+                    if visible.maxY >= geometry.size.height - 2 * LauncherLayout.rowHeight { return .later }
+                    return nil
+                } action: { edge in
+                    // The first layout is already at the top. Wait for a return trip before
+                    // fetching history automatically, so opening Calendar stays anchored on today.
+                    if edge != .earlier { leftTop = true }
+                    if let edge, leftTop, !form.paused.contains(edge) { form.requestPage(edge) }
                 }
                 .padding(.horizontal, LauncherLayout.listHorizontalPadding)
                 .padding(.bottom, LauncherLayout.listBottomPadding + LauncherLayout.actionBarHeight)
             }
-            .onChange(of: form.selection, initial: true) { _, index in
-                if index == 0 { proxy.scrollTo("calendar-origin", anchor: .top) }
-                else if let event = form.selectedEvent { proxy.scrollTo(event.id, anchor: .center) }
+            .onChange(of: form.selectedEvent?.id, initial: true) { _, id in
+                if form.selection == 0 { proxy.scrollTo("calendar-origin", anchor: .top) }
+                else if let id { proxy.scrollTo(id, anchor: .center) }
+            }
+            .onChange(of: events.first?.id) { old, _ in
+                // Prepending history must keep the previous boundary in view.
+                if let old, events.contains(where: { $0.id == old }) {
+                    proxy.scrollTo(old, anchor: .center)
+                }
             }
         }
     }
@@ -179,5 +199,33 @@ extension LauncherCalendarEvent {
         if allDay { return L10n.text("全天") + " · " + relative }
         if Calendar.current.isDate(start, inSameDayAs: now) { return relative }
         return start.formatted(.dateTime.month().day()) + " · " + relative
+    }
+}
+
+struct CalendarPageButton: View {
+    let form: LauncherCalendar
+    let direction: CalendarDirection
+
+    var body: some View {
+        Group {
+            if form.pageRequest?.direction == direction {
+                ProgressView().controlSize(.small)
+            } else {
+                Button { form.requestPage(direction) } label: {
+                    Text(title).font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                }
+                .buttonStyle(.pressless)
+                .disabled(form.pageRequest != nil)
+            }
+        }
+        .frame(height: LauncherLayout.sectionHeaderHeight)
+    }
+
+    private var title: String {
+        if let error = form.pageErrors[direction] { return error + " · " + L10n.text("重试") }
+        let label = direction == .earlier ? L10n.text("加载更早的日程") : L10n.text("加载更晚的日程")
+        guard let boundary = form.emptyBoundary(direction) else { return label }
+        return label + " · " + boundary.formatted(date: .abbreviated, time: .omitted)
     }
 }
