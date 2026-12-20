@@ -329,6 +329,7 @@ private struct SettingsTooltip: View {
     var body: some View {
         Color.clear.frame(maxWidth: 320).overlay(alignment: .topLeading) {
             TooltipBubble(text: text)
+                .lineSpacing(text.contains("\n") ? 4 : 0)
                 .alignmentGuide(.leading) { hint in
                     -max(0, min(target.midX - hint.width / 2, size.width - hint.width))
                 }
