@@ -2906,10 +2906,10 @@ enum SettingsRegression {
                 }
                 .frame(width: 360, height: 300)
                 .background(SolidWindowPalette.settingsWindowBackground(.light))
-                .overlayPreferenceValue(SettingsKeywordTip.self) { tip in
+                .overlayPreferenceValue(SettingsTooltipKey.self) { tip in
                     Color.clear.onChange(of: tip?.text, initial: true) { _, text in onTip(text) }
                 }
-                .settingsKeywordTooltip()
+                .settingsTooltipOverlay()
             }
         }
         var tip: String?
@@ -4083,6 +4083,12 @@ enum SettingsRegression {
         precondition(week.days.count == 140 && calendar.component(.weekday, from: week.days[0].date) == 2)
         precondition(week.days.filter { $0.date > week.today }.count == 3)
         precondition(week.canGoBack && week.metric.count(week.days[136]) == 2)
+        let day = week.days[136]
+        let dateLine = day.date.formatted(date: .long, time: .omitted) + "\n"
+        precondition(UsageMetric.all.tooltip(for: day) == dateLine + L10n.text("每日使用量") + " · " + 12.formatted())
+        precondition(UsageMetric.launcher.tooltip(for: day) == dateLine + L10n.text("启动器呼出次数") + " · " + 10.formatted())
+        precondition(UsageMetric.ai.tooltip(for: day) == dateLine + L10n.text("AI 提问次数") + " · " + 2.formatted())
+        precondition(UsageMetric.all.tooltip(for: week.days[135]).hasSuffix(" · " + 0.formatted()))
         let past = UsageSnapshot(records: records, period: .all, metric: .launcher, page: 1, now: now, calendar: calendar)
         precondition(!past.canGoBack && past.launches == 15 && past.questions == 5 && past.activeDays == 4)
         precondition(calendar.date(byAdding: .day, value: 1, to: past.days.last!.date) == week.days.first!.date)

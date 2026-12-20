@@ -43,7 +43,7 @@ struct SettingsView: View {
         .toggleStyle(.settingsSwitch)
         .tint(SolidWindowPalette.actionFill(scheme))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .settingsKeywordTooltip()
+        .settingsTooltipOverlay()
         .overlay(alignment: .topTrailing) {
             if let chrome, chrome.onClose != nil {
                 SettingsWindowCloseButton {

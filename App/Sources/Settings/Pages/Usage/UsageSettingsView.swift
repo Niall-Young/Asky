@@ -219,9 +219,23 @@ struct UsageGrid: View {
             let detail = [day.date.formatted(date: .long, time: .omitted),
                           L10n.text("启动器呼出次数") + " · " + day.launcher.formatted(),
                           L10n.text("AI 提问次数") + " · " + day.questions.formatted()].joined(separator: "\n")
-            tile.help(detail).accessibilityLabel(detail)
+            tile.modifier(UsageDayTooltip(day: day, metric: snapshot.metric))
+                .accessibilityLabel(detail)
         } else {
             tile
         }
+    }
+}
+
+private struct UsageDayTooltip: ViewModifier {
+    let day: UsageDay
+    let metric: UsageMetric
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+            .settingsTooltip(hovering ? metric.tooltip(for: day) : nil)
     }
 }

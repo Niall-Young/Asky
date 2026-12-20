@@ -47,6 +47,15 @@ enum UsageMetric: CaseIterable {
         case .ai: day.questions
         }
     }
+
+    func tooltip(for day: UsageDay) -> String {
+        let label = switch self {
+        case .all: L10n.text("每日使用量")
+        case .launcher: L10n.text("启动器呼出次数")
+        case .ai: L10n.text("AI 提问次数")
+        }
+        return day.date.formatted(date: .long, time: .omitted) + "\n" + label + " · " + count(day).formatted()
+    }
 }
 
 /// The dashboard and exported image use the same frozen, Monday-first calendar.

@@ -283,12 +283,12 @@ extension View {
     }
 }
 
-// MARK: - Unified Inline Keyword / Alias Editor
+// MARK: - Settings Tooltips
 
-struct SettingsKeywordTip: PreferenceKey {
+struct SettingsTooltipKey: PreferenceKey {
     struct Hint {
         let text: String
-        let field: Anchor<CGRect>
+        let target: Anchor<CGRect>
     }
 
     static let defaultValue: Hint? = nil
@@ -298,14 +298,20 @@ struct SettingsKeywordTip: PreferenceKey {
 }
 
 extension View {
-    /// Draw above the scroll view so the first row's hint isn't clipped by its card.
-    func settingsKeywordTooltip() -> some View {
-        overlayPreferenceValue(SettingsKeywordTip.self) { tip in
+    func settingsTooltip(_ text: String?) -> some View {
+        anchorPreference(key: SettingsTooltipKey.self, value: .bounds) { bounds in
+            text.map { .init(text: $0, target: bounds) }
+        }
+    }
+
+    /// Draw above the scroll view so card edges don't clip the bubble.
+    func settingsTooltipOverlay() -> some View {
+        overlayPreferenceValue(SettingsTooltipKey.self) { tip in
             if let tip {
                 GeometryReader { geometry in
-                    let field = geometry[tip.field]
-                    if field.midY >= SettingsPageLayout.headerHeight, field.midY <= geometry.size.height {
-                        SettingsKeywordTooltip(text: tip.text, field: field, size: geometry.size)
+                    let target = geometry[tip.target]
+                    if target.midY >= SettingsPageLayout.headerHeight, target.midY <= geometry.size.height {
+                        SettingsTooltip(text: tip.text, target: target, size: geometry.size)
                     }
                 }
                 .allowsHitTesting(false)
@@ -315,24 +321,26 @@ extension View {
     }
 }
 
-private struct SettingsKeywordTooltip: View {
+private struct SettingsTooltip: View {
     let text: String
-    let field: CGRect
+    let target: CGRect
     let size: CGSize
 
     var body: some View {
         Color.clear.frame(maxWidth: 320).overlay(alignment: .topLeading) {
             TooltipBubble(text: text)
                 .alignmentGuide(.leading) { hint in
-                    -max(0, min(field.midX - hint.width / 2, size.width - hint.width))
+                    -max(0, min(target.midX - hint.width / 2, size.width - hint.width))
                 }
                 .alignmentGuide(.top) { hint in
-                    let above = field.minY - hint.height - 3
-                    return above >= SettingsPageLayout.headerHeight ? -above : -(field.maxY + 3)
+                    let above = target.minY - hint.height - 3
+                    return above >= SettingsPageLayout.headerHeight ? -above : -(target.maxY + 3)
                 }
         }
     }
 }
+
+// MARK: - Unified Inline Keyword / Alias Editor
 
 /// Shared monospaced trigger-keyword editor used uniformly across Search Commands, Built-in Commands,
 /// and Window Command Aliases.
@@ -389,9 +397,7 @@ struct SettingsKeywordField<FocusID: Hashable>: View {
             .settingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: padding)
             .environment(\.settingsInputStyle, .inline)
             .frame(width: width)
-            .anchorPreference(key: SettingsKeywordTip.self, value: .bounds) { bounds in
-                overflow ? .init(text: draft, field: bounds) : nil
-            }
+            .settingsTooltip(overflow ? draft : nil)
             // Keep a 3pt gap to the recorder inside the row's standard 8pt spacing.
             .padding(.trailing, -5)
             .onSubmit(commit)
