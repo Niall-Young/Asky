@@ -72,12 +72,11 @@ struct TimeZoneResultRow: View {
 }
 
 private extension View {
-    /// Full-bleed command tiles need less enlargement than inset application artwork.
+    /// Normalized app icons and command tiles share a size. Brand artwork keeps its own insets.
     func resultRowIcon(isLogo: Bool = true) -> some View {
-        let logoSize: CGFloat = 22
-        let commandSize: CGFloat = 21
+        let logoSize = LauncherIconTile.logoCanvas
         return frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-            .environment(\.launcherCommandIconScale, isLogo ? commandSize / logoSize : 1)
+            .environment(\.launcherCommandIconScale, isLogo ? LauncherIconTile.resultSize / logoSize : 1)
             .scaleEffect(isLogo ? logoSize / LauncherIconTile.size : 1)
     }
 }
@@ -94,7 +93,7 @@ struct MenuItemResultRow: View {
         HStack(spacing: LauncherLayout.iconSpacing) {
             Group {
                 if let applicationPath {
-                    LauncherSystemArtwork(request: .file(path: applicationPath), fallback: .menuItems)
+                    LauncherSystemArtwork(request: .file(path: applicationPath), fallback: .menuItems, isApplicationRow: true)
                 } else {
                     LauncherFunctionIcon(kind: .menuItems)
                 }
@@ -492,13 +491,14 @@ struct ResultRow: View {
     @ViewBuilder private var sourceIcon: some View {
         switch result.launcherRowSource {
         case .app, .file:
-            systemIcon(fallback: result.source == .file ? .files : .applications)
+            systemIcon(fallback: result.source == .file ? .files : .applications,
+                       isApplication: result.launcherRowSource == .app)
         case .shortcut:
             systemIcon(fallback: .shortcuts)
         case .chromeTab:
             LauncherFunctionIcon(kind: .tabs)
         case .terminal:
-            CommandIcon(terminalIcon: presentation?.icon)
+            systemIcon(fallback: .applications)
         case .currency:
             if let flag = CurrencyPresentation.flag(for: result.target.identifier) {
                 Text(flag).font(.system(size: LauncherLayout.rowIconSize))
@@ -519,7 +519,8 @@ struct ResultRow: View {
         case .bookmark, .keyword:
             if isQuicklinkResult {
                 if artworkRequest != nil {
-                    systemIcon(fallback: quicklink?.targetKind == .localPath ? .files : .quickLinks)
+                    systemIcon(fallback: quicklink?.targetKind == .localPath ? .files : .quickLinks,
+                               isApplication: quicklink?.normalizedApplicationPath != nil || quicklink?.targetKind != .localPath)
                 } else {
                     LauncherFunctionIcon(kind: quicklink?.targetKind == .localPath ? .files : .quickLinks)
                 }
@@ -570,9 +571,13 @@ struct ResultRow: View {
         }
     }
 
-    @ViewBuilder private func systemIcon(fallback: LauncherFunctionIcon.Kind) -> some View {
+    @ViewBuilder private func systemIcon(fallback: LauncherFunctionIcon.Kind, isApplication: Bool = true) -> some View {
         if let icon = presentation?.icon {
-            Image(nsImage: icon).resizable().scaledToFit()
+            if isApplication {
+                LauncherApplicationIcon(image: icon)
+            } else {
+                Image(nsImage: icon).resizable().scaledToFit()
+            }
         } else {
             LauncherFunctionIcon(kind: fallback)
         }
@@ -669,6 +674,7 @@ struct TerminalOutputView: View {
 struct LauncherSystemArtwork: View {
     let request: LauncherArtworkRequest
     let fallback: LauncherFunctionIcon.Kind
+    var isApplicationRow = false
     @Environment(\.launcherCommandIconScale) private var commandScale
     @State private var loadedRequest: LauncherArtworkRequest?
     @State private var image: NSImage?
@@ -686,6 +692,8 @@ struct LauncherSystemArtwork: View {
                 Image(nsImage: icon).renderingMode(.original).resizable().scaledToFit()
                     .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
                     .scaleEffect(commandScale)
+            } else if let icon, isApplicationRow {
+                LauncherApplicationIcon(image: icon)
             } else if let icon {
                 Image(nsImage: icon).resizable().scaledToFit()
             } else {

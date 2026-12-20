@@ -1192,31 +1192,68 @@ enum LauncherWindowRegression {
     }
 
     private static func checkFooterLogo(scheme: ColorScheme, scale: Int) throws {
-        let solid = NSImage(size: NSSize(width: 64, height: 64), flipped: false) { bounds in
-            NSColor.red.setFill()
-            bounds.fill()
-            return true
-        }
-        func render(_ label: LauncherActionLabel) throws -> NSBitmapImageRep {
-            let renderer = ImageRenderer(content: label
+        func render(_ view: some View) throws -> NSBitmapImageRep {
+            let renderer = ImageRenderer(content: view
                 .environment(\.colorScheme, scheme)
                 .environment(\.displayScale, CGFloat(scale)))
             renderer.scale = CGFloat(scale)
             guard let image = renderer.cgImage else { throw CocoaError(.fileReadUnknown) }
             return NSBitmapImageRep(cgImage: image)
         }
+        func footer(_ icon: LauncherActionIcon) throws -> NSBitmapImageRep {
+            try render(LauncherActionLabel(title: "打开链接", shortcut: "↵", style: .leading(icon)))
+        }
         let text = try render(LauncherActionLabel(title: "打开链接", shortcut: "↵"))
-        let logo = try render(LauncherActionLabel(title: "打开链接", shortcut: "↵",
-                                                 style: .leading(.appImage(solid))))
-        let glyph = try render(LauncherActionLabel(title: "打开链接", shortcut: "↵", style: .leading(.glyph("link"))))
+        let glyph = try footer(.glyph("link"))
         try require(text.pixelsHigh == 32 * scale && glyph.pixelsWide - text.pixelsWide == 21 * scale,
                     "Text-only footer buttons must omit the icon slot and keep the 12 pt leading inset")
-        try require(logo.pixelsWide == glyph.pixelsWide && logo.pixelsHigh == 32 * scale,
-                    "Footer logos must preserve the glyph slot and button height")
-        let ink = (0..<(32 * scale)).filter { x in
-            (logo.colorAt(x: x, y: 16 * scale)?.alphaComponent ?? 0) > 0.5
+
+        func ink(_ pixels: NSBitmapImageRep, center: Int) -> [Range<Int>] {
+            [false, true].map { vertical in
+                let offsets = (-12 * scale..<12 * scale).filter { offset in
+                    let x = center * scale + (vertical ? 0 : offset)
+                    let y = pixels.pixelsHigh / 2 + (vertical ? offset : 0)
+                    return (pixels.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5
+                }
+                guard let first = offsets.first, let last = offsets.last else { return 0..<0 }
+                return first..<(last + 1)
+            }
         }
-        try require(ink == Array((7 * scale)..<(29 * scale)), "Expected a centered 22 pt footer logo at \(scale)x")
+        func check(_ icon: LauncherActionIcon, _ name: String, row: SearchResult? = nil) throws {
+            let logo = try footer(icon)
+            try require(logo.pixelsWide == glyph.pixelsWide && logo.pixelsHigh == 32 * scale,
+                        "Footer logos must preserve the glyph slot and button height")
+            let bounds = ink(logo, center: 18)
+            // An odd point size centered on a whole point straddles pixels at 1x.
+            let tolerance = scale == 1 ? 1 : 0
+            try require(bounds.allSatisfy {
+                abs($0.count - 21 * scale) <= tolerance && abs($0.lowerBound + $0.upperBound) <= tolerance
+            },
+                        "Expected centered 21 pt \(name) in footer at \(scale)x, got \(bounds)")
+            if let row {
+                let result = try render(ResultRow(result: row, selected: false, keyword: nil).frame(width: 300))
+                let center = Int(LauncherLayout.rowHorizontalPadding + LauncherLayout.rowIconSize / 2)
+                let rowBounds = ink(result, center: center)
+                try require(rowBounds == bounds, "\(name) row \(rowBounds) differs from footer \(bounds) at \(scale)x")
+            }
+        }
+        for rect in [CGRect(x: 0, y: 0, width: 64, height: 64), CGRect(x: 6, y: 16, width: 40, height: 40)] {
+            let image = NSImage(size: NSSize(width: 64, height: 64), flipped: false) { bounds in
+                NSColor.black.withAlphaComponent(0.15).setFill()
+                bounds.fill()
+                NSColor.red.setFill()
+                rect.fill()
+                return true
+            }
+            try check(.appImage(image), "app \(rect)")
+        }
+        let finder = "/System/Library/CoreServices/Finder.app"
+        _ = ToolService.launcherIcon(filePath: finder)
+        try check(.application(bundleID: "com.apple.finder"), "Finder", row: SearchResult(
+            source: .app, target: TargetRef(kind: "app", identifier: finder), title: "Finder", actions: [.open]))
+        try check(.command(.bookmark), "bookmark", row: SearchResult(
+            source: .keyword, target: TargetRef(kind: "search-command", identifier: "bookmark"),
+            title: "搜索书签", actions: [.open]))
     }
 
     private static func checkSecondaryActions() throws {

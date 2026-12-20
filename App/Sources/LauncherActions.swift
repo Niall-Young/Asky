@@ -62,15 +62,52 @@ enum LauncherActionAppIconCache {
     private static let images = NSMapTable<NSImage, NSImage>(
         keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory
     )
+    private static let bounds = NSMapTable<NSImage, NSValue>(
+        keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory
+    )
 
     static func purge() {
         cache.removeAllObjects()
         images.removeAllObjects()
+        bounds.removeAllObjects()
+    }
+
+    /// Both caches hold immutable RGBA thumbnails from ToolService. Measure each only once.
+    static func visibleBounds(of image: NSImage) -> CGRect {
+        if let cached = bounds.object(forKey: image) { return cached.rectValue }
+        let full = CGRect(x: 0, y: 0, width: 1, height: 1)
+        guard let rep = image.representations.first as? NSBitmapImageRep,
+              rep.pixelsWide == ToolService.launcherArtworkPixels, rep.pixelsHigh == rep.pixelsWide,
+              rep.bitsPerPixel == 32, rep.bitsPerSample == 8, rep.hasAlpha, !rep.isPlanar,
+              !rep.bitmapFormat.contains(.alphaFirst), let data = rep.bitmapData else { return full }
+
+        let side = rep.pixelsWide
+        var left = side, top = side, right = 0, bottom = 0
+        for y in 0..<side {
+            let row = data.advanced(by: y * rep.bytesPerRow)
+            for x in 0..<side where row[x * 4 + 3] >= 128 {
+                left = min(left, x)
+                right = max(right, x + 1)
+                top = min(top, y)
+                bottom = max(bottom, y + 1)
+            }
+        }
+        let unit = 1 / CGFloat(side)
+        let rect = right > left
+            ? CGRect(x: CGFloat(left) * unit, y: CGFloat(top) * unit,
+                     width: CGFloat(right - left) * unit, height: CGFloat(bottom - top) * unit)
+            : full
+        bounds.setObject(NSValue(rect: rect), forKey: image)
+        return rect
+    }
+
+    private static func rasterize(_ image: NSImage) -> NSImage {
+        ToolService.rasterizedIcon(image, pixelSize: ToolService.launcherArtworkPixels)
     }
 
     static func rasterized(_ image: NSImage) -> NSImage {
         if let cached = images.object(forKey: image) { return cached }
-        let bitmap = ToolService.rasterizedIcon(image, pixelSize: 64)
+        let bitmap = rasterize(image)
         images.setObject(bitmap, forKey: image)
         return bitmap
     }
@@ -79,7 +116,7 @@ enum LauncherActionAppIconCache {
     static func icon(forApplicationPath path: String) -> NSImage {
         let key = "path:\(path)" as NSString
         if let cached = cache.object(forKey: key) { return cached }
-        let bitmap = ToolService.rasterizedIcon(NSWorkspace.shared.icon(forFile: path), pixelSize: 64)
+        let bitmap = rasterize(NSWorkspace.shared.icon(forFile: path))
         cache.setObject(bitmap, forKey: key)
         return bitmap
     }
@@ -89,8 +126,8 @@ enum LauncherActionAppIconCache {
         if let cached = cache.object(forKey: key) { return cached }
         let resolvedPath = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)?.path
             ?? (bundleID == "com.apple.finder" ? "/System/Library/CoreServices/Finder.app" : nil)
-        let bitmap = resolvedPath.map { ToolService.rasterizedIcon(NSWorkspace.shared.icon(forFile: $0), pixelSize: 64) }
-            ?? ToolService.rasterizedIcon(NSWorkspace.shared.icon(for: .applicationBundle), pixelSize: 64)
+        let bitmap = resolvedPath.map { rasterize(NSWorkspace.shared.icon(forFile: $0)) }
+            ?? rasterize(NSWorkspace.shared.icon(for: .applicationBundle))
         cache.setObject(bitmap, forKey: key)
         return bitmap
     }
@@ -101,8 +138,8 @@ enum LauncherActionAppIconCache {
         if let cached = cache.object(forKey: cacheKey) { return cached }
         let url = URL(fileURLWithPath: filePath)
         let bitmap = NSWorkspace.shared.urlForApplication(toOpen: url)
-            .map { ToolService.rasterizedIcon(NSWorkspace.shared.icon(forFile: $0.path), pixelSize: 64) }
-            ?? ToolService.rasterizedIcon(NSWorkspace.shared.icon(forFile: filePath), pixelSize: 64)
+            .map { rasterize(NSWorkspace.shared.icon(forFile: $0.path)) }
+            ?? rasterize(NSWorkspace.shared.icon(forFile: filePath))
         cache.setObject(bitmap, forKey: cacheKey)
         return bitmap
     }
@@ -112,8 +149,8 @@ enum LauncherActionAppIconCache {
         let cacheKey = (!scheme.isEmpty ? "url:\(scheme)" : "url:\(url.absoluteString)") as NSString
         if let cached = cache.object(forKey: cacheKey) { return cached }
         let bitmap = NSWorkspace.shared.urlForApplication(toOpen: url)
-            .map { ToolService.rasterizedIcon(NSWorkspace.shared.icon(forFile: $0.path), pixelSize: 64) }
-            ?? ToolService.rasterizedIcon(NSWorkspace.shared.icon(for: .applicationBundle), pixelSize: 64)
+            .map { rasterize(NSWorkspace.shared.icon(forFile: $0.path)) }
+            ?? rasterize(NSWorkspace.shared.icon(for: .applicationBundle))
         cache.setObject(bitmap, forKey: cacheKey)
         return bitmap
     }
@@ -122,10 +159,13 @@ enum LauncherActionAppIconCache {
 struct LauncherActionIconView: View {
     let icon: LauncherActionIcon
     var size: CGFloat = 16
-    var appLogoSize: CGFloat?
+    var isFooter = false
 
     var body: some View {
-        content.accessibilityHidden(true)
+        content
+            .environment(\.launcherCommandIconScale, (isFooter ? LauncherIconTile.resultSize : size) / LauncherIconTile.size)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder private var content: some View {
@@ -133,26 +173,27 @@ struct LauncherActionIconView: View {
         case .glyph(let symbol):
             Image(mingCute: symbol, size: size)
         case .command(let kind):
-            // Command artwork is authored at tile size, so scale the tile rather than the slot.
             LauncherFunctionIcon(kind: kind)
-                .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-                .scaleEffect((appLogoSize ?? size) / LauncherIconTile.size)
-                .frame(width: size, height: size)
         case .asky:
             logo(Image("AskyLogo"))
-        case .asset, .appImage, .application, .applicationBundle, .defaultAppForFile, .defaultAppForURL:
+        case .asset:
             logo(Image(nsImage: icon.resolvedImage()))
+        case .appImage, .application, .applicationBundle, .defaultAppForFile, .defaultAppForURL:
+            if isFooter {
+                LauncherApplicationIcon(image: icon.resolvedImage())
+            } else {
+                logo(Image(nsImage: icon.resolvedImage()))
+            }
         }
     }
 
     private func logo(_ image: Image) -> some View {
-        let logoSize = appLogoSize ?? size
+        let logoSize = isFooter ? LauncherIconTile.logoCanvas : size
         return image
             .resizable()
             .interpolation(.high)
             .scaledToFit()
             .frame(width: logoSize, height: logoSize)
-            .frame(width: size, height: size)
     }
 }
 
@@ -346,8 +387,7 @@ struct LauncherActionLabel: View {
     var body: some View {
         HStack(spacing: 7) {
             if case .leading(let actionIcon) = style {
-                // Compensate for macOS app icon margins without moving the label or shortcut.
-                LauncherActionIconView(icon: actionIcon, size: 16, appLogoSize: 22)
+                LauncherActionIconView(icon: actionIcon, isFooter: true)
             }
             Text(localizedTitle).lineLimit(1)
             if let shortcut { LauncherActionKeyCap(value: shortcut) }
