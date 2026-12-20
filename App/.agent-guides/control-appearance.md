@@ -1,6 +1,8 @@
 ---
-description: Use when styling Settings headers, rows and inputs, Launcher form layouts and checkboxes, labeled buttons, the chat avatar badge, or the user-selected brand color.
+description: Use when styling Settings headers, rows and inputs, Launcher search bars, form layouts and checkboxes, labeled buttons, the chat avatar badge, or the user-selected brand color.
 ---
+
+When a Launcher search bar has a back button, keep it as the only leading control. Omit the command icon and its space so search text aligns with result titles.
 
 When a create or edit form exists in the Launcher, open that form from Settings. Keep dialogs in Settings for workflows without a Launcher equivalent.
 
