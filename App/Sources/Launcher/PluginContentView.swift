@@ -60,10 +60,7 @@ struct PluginFormView: View {
     @Bindable var session: PluginUISession
     let page: PluginPage
     var body: some View {
-        LauncherFormLayout(icon: model.pluginIcon(session.command),
-                           title: page.title ?? session.command.command.title,
-                           singleColumn: page.fields?.first?.type != "columns",
-                           canSubmit: !session.actions.isEmpty, error: session.validation,
+        LauncherFormLayout(canSubmit: !session.actions.isEmpty, error: session.validation,
                            cancel: model.leaveCommand, submit: { session.invoke(0) }) {
             PluginFields(nodes: page.fields ?? [], focused: $session.focusedField, binding: { field in
                 Binding(get: { session.values[field.id] ?? field.defaultValue },
@@ -90,7 +87,7 @@ struct PluginDetail: View {
     }
 
     var body: some View {
-        VStack(spacing: 20) {
+        PreviewDetailPane(showsMetadata: !metadata.isEmpty) {
             LauncherScrollView(topInset: GlassWindowLayout.contentInset, continuousText: true) {
                 if let title, !title.isEmpty {
                     Text(verbatim: title).font(.headline).textSelection(.enabled)
@@ -102,23 +99,19 @@ struct PluginDetail: View {
                     .environment(\.openURL, OpenURLAction { _ in .discarded })
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .padding(.horizontal, GlassWindowLayout.contentInset)
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            if !metadata.isEmpty {
-                Rectangle().fill(ThemeColor.kBorder).frame(height: 1).padding(.horizontal, GlassWindowLayout.contentInset)
-                let rows = metadata.map { entry in
-                    PreviewInformation.Row(entry.label) {
-                        if entry.keycap == true { LauncherActionKeyCap(value: entry.value ?? "") }
-                        else if let source = entry.source, chipSources.contains(source) {
-                            LauncherTagChip(text: entry.value ?? "")
-                        } else { Text(verbatim: entry.value ?? "") }
-                    }
-                }
-                if rows.count > 6 {
-                    SettingsScrollView { PreviewInformation(rows: rows).lineLimit(metadataLineLimit) }.frame(maxHeight: 164)
-                } else { PreviewInformation(rows: rows).lineLimit(metadataLineLimit) }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } metadata: {
+            let rows = metadata.map { entry in
+                PreviewInformation.Row(entry.label) {
+                    if entry.keycap == true { LauncherActionKeyCap(value: entry.value ?? "") }
+                    else if let source = entry.source, chipSources.contains(source) {
+                        LauncherTagChip(text: entry.value ?? "")
+                    } else { Text(verbatim: entry.value ?? "") }
+                }
+            }
+            PreviewInformation(rows: rows).lineLimit(metadataLineLimit)
         }
-        .padding(.vertical, GlassWindowLayout.contentInset).frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.bottom, LauncherLayout.actionBarHeight)
     }
 }

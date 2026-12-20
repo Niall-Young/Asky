@@ -37,18 +37,13 @@ struct LauncherResultDetailView: View {
     }
 
     private var standardPreview: some View {
-        VStack(spacing: 20) {
+        PreviewDetailPane {
             previewStage
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Rectangle()
-                .fill(ThemeColor.kBorder)
-                .frame(height: 1)
-                .padding(.horizontal, GlassWindowLayout.contentInset)
+        } metadata: {
             metadataSection
                 .lineLimit(1)
         }
-        .padding(.vertical, GlassWindowLayout.contentInset)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: fileBackedPath) {
             guard let path = fileBackedPath else { loadedFile = nil; return }
             if let cached = ToolService.cachedLauncherFileDetail(at: path) {
@@ -321,34 +316,20 @@ private struct ContactPreview: View {
 
     var body: some View {
         let rows = self.rows
-        ViewThatFits(in: .vertical) {
-            card(rows, avatarSize: 160)
-            card(rows, avatarSize: 116)
-            LauncherScrollView(headerHeight: 0) {
-                card(rows, avatarSize: 88)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func card(_ rows: [PreviewInformation.Row], avatarSize: CGFloat) -> some View {
-        VStack(spacing: 20) {
-            VStack(spacing: 12) {
-                ContactAvatar(title: title, thumbnail: contact.thumbnailImageData, size: avatarSize)
+        PreviewDetailPane(showsMetadata: !rows.isEmpty) {
+            VStack(spacing: 10) {
+                ContactAvatar(title: title, thumbnail: contact.thumbnailImageData, size: 112)
                 Text(title)
                     .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(ThemeColor.kText)
                     .multilineTextAlignment(.center)
+                    .lineLimit(2)
                     .textSelection(.enabled)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, GlassWindowLayout.contentInset)
-            if !rows.isEmpty {
-                Rectangle().fill(ThemeColor.kBorder).frame(height: 1)
-                    .padding(.horizontal, GlassWindowLayout.contentInset)
-                PreviewInformation(rows: rows, labelWidth: 100)
-            }
+        } metadata: {
+            PreviewInformation(rows: rows, labelWidth: 100)
         }
-        .padding(.vertical, GlassWindowLayout.contentInset)
     }
 }

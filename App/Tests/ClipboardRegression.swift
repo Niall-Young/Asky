@@ -79,6 +79,10 @@ enum ClipboardRegression {
                     try await verifyDetailImageLoading()
                     exit(0)
                 }
+                if CommandLine.arguments.contains("--detail-layout") {
+                    try await verifyPreviewDetailLayout()
+                    exit(0)
+                }
                 if CommandLine.arguments.contains("--links") {
                     try await verifyLinkPresentation()
                     exit(0)
@@ -2282,6 +2286,109 @@ enum ClipboardRegression {
         precondition(showedUnavailable, "missing original image file must show unavailable text after load fails")
         window.orderOut(nil)
         print("Clipboard detail image loading & unavailable state passed")
+    }
+
+    static func verifyPreviewDetailLayout() async throws {
+        // 1. Standard 360 pt detail pane height resolves to the exact fixed preview stage height;
+        // shorter viewports clamp gracefully while preserving minimum metadata room.
+        let fixedStage = PreviewDetailPane<EmptyView, EmptyView>.previewStageHeight
+        precondition(PreviewDetailPane<EmptyView, EmptyView>.resolvedPreviewStageHeight(forAvailableHeight: 360) == fixedStage,
+                     "standard detail pane must preserve fixed preview stage height")
+        let clampedStage = PreviewDetailPane<EmptyView, EmptyView>.resolvedPreviewStageHeight(forAvailableHeight: 240)
+        precondition(clampedStage > 0 && clampedStage < fixedStage,
+                     "short viewport must clamp preview stage height without collapsing metadata")
+
+        @MainActor
+        final class LayoutProbe {
+            var previewHeight: CGFloat = 0
+        }
+
+        struct ProbePane: View {
+            let rowCount: Int
+            let probe: LayoutProbe
+
+            var body: some View {
+                PreviewDetailPane {
+                    Color.clear
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { probe.previewHeight = $0 }
+                } metadata: {
+                    PreviewInformation(rows: (0..<rowCount).map { index in
+                        .init("字段 \(index + 1)") { Text("值 \(index + 1)") }
+                    })
+                }
+            }
+        }
+
+        func scrollViews(in root: NSView) -> [NSScrollView] {
+            var result: [NSScrollView] = []
+            func walk(_ view: NSView) {
+                if let scroll = view as? NSScrollView { result.append(scroll) }
+                for child in view.subviews { walk(child) }
+            }
+            walk(root)
+            return result
+        }
+
+        func measure(rowCount: Int) async throws -> (previewHeight: CGFloat, docHeight: CGFloat, clipHeight: CGFloat) {
+            let probe = LayoutProbe()
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 360),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            let host = NSHostingView(rootView: ProbePane(rowCount: rowCount, probe: probe))
+            host.frame = NSRect(x: 0, y: 0, width: 420, height: 360)
+            window.contentView = host
+            for _ in 0..<20 {
+                host.layoutSubtreeIfNeeded()
+                if probe.previewHeight > 0, let scroll = scrollViews(in: host).last,
+                   let doc = scroll.documentView, doc.frame.height > 0 {
+                    let result = (probe.previewHeight, doc.frame.height, scroll.contentView.bounds.height)
+                    window.orderOut(nil)
+                    return result
+                }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            window.orderOut(nil)
+            preconditionFailure("detail layout probe did not settle for \(rowCount) rows")
+        }
+
+        let twoRows = try await measure(rowCount: 2)
+        let fiveRows = try await measure(rowCount: 5)
+        let twelveRows = try await measure(rowCount: 12)
+
+        precondition(abs(twoRows.previewHeight - fixedStage) < 0.5,
+                     "2-row detail preview height \(twoRows.previewHeight) must equal \(fixedStage)")
+        precondition(abs(fiveRows.previewHeight - fixedStage) < 0.5,
+                     "5-row detail preview height \(fiveRows.previewHeight) must equal \(fixedStage)")
+        precondition(abs(twelveRows.previewHeight - fixedStage) < 0.5,
+                     "12-row detail preview height \(twelveRows.previewHeight) must stay fixed at \(fixedStage) instead of being squeezed")
+        precondition(fiveRows.docHeight <= fiveRows.clipHeight + 0.5,
+                     "5 standard metadata rows (\(fiveRows.docHeight) pt) should fit inside \(fiveRows.clipHeight) pt without scrolling")
+        precondition(twelveRows.docHeight > twelveRows.clipHeight + 40,
+                     "12 metadata rows (\(twelveRows.docHeight) pt) must overflow \(twelveRows.clipHeight) pt and scroll independently")
+
+        // 2. Verify PluginDetail with many metadata rows keeps its preview scroll view fixed and makes metadata scrollable.
+        let pluginWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 416),
+                                    styleMask: [.borderless], backing: .buffered, defer: false)
+        let pluginMetadata = (0..<12).map { PluginPage.Metadata(label: "项 \($0)", value: "内容 \($0)") }
+        let pluginHost = NSHostingView(rootView: PluginDetail(text: "Preview body", metadata: pluginMetadata))
+        pluginHost.frame = NSRect(x: 0, y: 0, width: 420, height: 416)
+        pluginWindow.contentView = pluginHost
+        var pluginSettled = false
+        for _ in 0..<20 {
+            pluginHost.layoutSubtreeIfNeeded()
+            let scrolls = scrollViews(in: pluginHost)
+            if scrolls.count >= 2, let metadataScroll = scrolls.last,
+               let doc = metadataScroll.documentView,
+               doc.frame.height > metadataScroll.contentView.bounds.height + 40 {
+                pluginSettled = true
+                break
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        pluginWindow.orderOut(nil)
+        precondition(pluginSettled, "PluginDetail metadata must scroll independently when overflowing")
+
+        print("PreviewDetailPane fixed preview height & scrollable metadata passed")
     }
 }
 

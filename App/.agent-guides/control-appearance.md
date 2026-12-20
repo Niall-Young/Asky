@@ -1,5 +1,5 @@
 ---
-description: Use when styling date and time pickers, Settings headers, rows and inputs, Launcher search bars, link results, form layouts and checkboxes, labeled buttons, the chat avatar badge, or the user-selected brand color.
+description: Use when styling date and time pickers, Settings headers, rows and inputs, Launcher search bars, two-column detail panes, link results, form layouts and checkboxes, labeled buttons, the chat avatar badge, or the user-selected brand color.
 ---
 
 When a Launcher search bar has a back button, keep it as the only leading control. Omit the command icon and its space so search text aligns with result titles.
@@ -33,3 +33,5 @@ Put each list's creation actions first, above its items or empty state. Use one 
 Match labeled buttons to the surface behind them. Use Liquid Glass buttons only on glass windows or glass dialogs. On solid surfaces such as Settings and AI chat, use solid rounded rectangles like the Settings buttons, with height suited to the layout. Avoid capsules there.
 
 The “Asky” nameplate below the chat avatar is part of the avatar badge. Keep its Liquid Glass capsule when restyling buttons.
+
+In two-column Launcher and Clipboard detail panes, use `PreviewDetailPane` so the upper preview stage keeps a fixed height and overflowing metadata rows scroll independently below the divider rather than squeezing the preview.

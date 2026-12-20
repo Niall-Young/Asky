@@ -1493,7 +1493,7 @@ struct ClipboardListDetail: View {
 
     var body: some View {
         let color = ClipboardColor(item: item)
-        VStack(alignment: .leading, spacing: 16) {
+        PreviewDetailPane {
             Group {
                 if item.kind == .image {
                     switch imageState {
@@ -1520,13 +1520,13 @@ struct ClipboardListDetail: View {
                     ColorPreviewCard(color: color.color, text: color.text)
                         .padding(.horizontal, GlassWindowLayout.contentInset)
                 } else if item.kind == .file, let icon = ClipboardAccess.fileIcon(for: item) {
-                    VStack(spacing: 16) {
+                    VStack(spacing: 10) {
                         Image(nsImage: icon).resizable().scaledToFit()
-                            .frame(width: 160, height: 160)
+                            .frame(width: 112, height: 112)
                         Text(item.filePaths.map { URL(filePath: $0).lastPathComponent }.joined(separator: "\n"))
                             .textStyle(.resultPrimary).textSelection(.enabled)
                             .multilineTextAlignment(.center)
-                            .truncationMode(.middle)
+                            .fileNameLineLimit(2)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .padding(.horizontal, GlassWindowLayout.contentInset)
@@ -1538,12 +1538,11 @@ struct ClipboardListDetail: View {
                             .padding(.horizontal, GlassWindowLayout.contentInset)
                     }
                 }
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            Rectangle().fill(ThemeColor.kBorder).frame(height: 1).padding(.horizontal, GlassWindowLayout.contentInset)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } metadata: {
             ClipboardInformation(item: item, isColor: color != nil)
         }
-        // Inset the content so the scroll indicator stays at the pane edge.
-        .padding(.vertical, GlassWindowLayout.contentInset).frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: imageLoadKey) {
             guard item.kind == .image else { return }
             let key = imageLoadKey
