@@ -66,7 +66,7 @@ enum LauncherCommandArtworkRegression {
             .map { AgentCapabilityCatalog.tag(for: $0) }
             + ChromeCapability.allCases.map { $0.option.makeTag() }
         for scheme in [ColorScheme.light, .dark] {
-            for id in ["bookmark", "tabs", "colorHistory"] {
+            for id in ["bookmark", "tabs", "browserHistory", "colorHistory"] {
                 verifyResultIcon(id, scheme)
             }
             for scale in [1, 2] {
