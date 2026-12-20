@@ -26,8 +26,24 @@ extension PluginPage.Item: PluginListRow {
     var listGroup: String? { section }
 }
 
+struct LauncherListDetail<ListContent: View, Detail: View>: View {
+    @ViewBuilder let list: ListContent
+    @ViewBuilder let detail: Detail
+
+    var body: some View {
+        HStack(spacing: 0) {
+            list.frame(width: 272)
+            Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
+                .padding(.top, 12).padding(.bottom, LauncherLayout.actionBarHeight + 12)
+            detail
+        }
+    }
+}
+
 struct PluginList<Row: PluginListRow, Menu: View>: View {
-    let model: LauncherModel
+    @Binding var selection: Int
+    let query: String
+    let submit: () -> Void
     let rows: [Row]
     var columns = 1
     var subtitle: ((Row) -> String?)? = nil
@@ -52,16 +68,16 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
                 .padding(.top, LauncherLayout.listTopPadding)
                 .padding(.bottom, LauncherLayout.listBottomPadding + LauncherLayout.actionBarHeight)
             }
-            .onChange(of: model.selection, initial: true) { _, index in
+            .onChange(of: selection, initial: true) { _, index in
                 if index == 0 { proxy.scrollTo("plugin-list-origin", anchor: .top) }
                 else if rows.indices.contains(index) { proxy.scrollTo(rows[index].id, anchor: .center) }
             }
-            .onChange(of: model.inputText) { _, _ in proxy.scrollTo("plugin-list-origin", anchor: .top) }
+            .onChange(of: query) { _, _ in proxy.scrollTo("plugin-list-origin", anchor: .top) }
         }
     }
 
     private func row(_ item: Row, at index: Int) -> some View {
-        let selected = model.selection == index
+        let selected = selection == index
         let stacked = columns > 1 && item.listIcon != nil
         let boxSymbol = item.listIcon == nil ? iconBox?(item) : nil
         let layout = stacked ? AnyLayout(VStackLayout(spacing: 3))
@@ -97,13 +113,13 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
             .onHover { inside in
                 if inside { hoveredID = item.id } else if hoveredID == item.id { hoveredID = nil }
             }
-            .onTapGesture { model.selection = index }
-            .simultaneousGesture(TapGesture(count: 2).onEnded { model.selection = index; model.submit(.executeSelection) })
+            .onTapGesture { selection = index }
+            .simultaneousGesture(TapGesture(count: 2).onEnded { selection = index; submit() })
             .contextMenu {
                 menu(item)
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(selected ? [.isSelected, .isButton] : [.isButton])
-            .accessibilityAction { model.selection = index; model.submit(.executeSelection) }
+            .accessibilityAction { selection = index; submit() }
     }
 }

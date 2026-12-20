@@ -211,6 +211,7 @@ struct LauncherAction {
         case continueCalculation, deleteCalculation, deleteColor
         case editCommand(String), disableCommand(String)
         case snippet(SnippetOperation)
+        case calendar(CalendarOperation)
         case pluginUI(UUID, Int)
         case createQuicklink, pluginItem(String, create: Bool)
         case openQuicklink(UUID), copyQuicklinkTarget(UUID), revealQuicklinkInFinder(UUID), editQuicklink(UUID)
@@ -222,6 +223,7 @@ struct LauncherAction {
         case fillAnswer(String), copyCalculation(String)
     }
     static func isNegativeKind(_ kind: Kind) -> Bool {
+        if case .calendar(.delete) = kind { return true }
         if case .snippet(.delete) = kind { return true }
         if case .disableCommand = kind { return true }
         if case .deleteColor = kind { return true }

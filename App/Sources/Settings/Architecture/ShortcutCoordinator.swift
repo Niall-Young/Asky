@@ -110,7 +110,8 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         BuiltInSearchFeature.owner(of: $0.0) != nil
     }).map { Self.command(id: $0.0, titleKey: $0.1) }
     static let websites = KeywordCommand.builtIn.map { Self.command(id: $0.keyword, titleKey: $0.name) }
-    static let keywordCommands = searches + standalone + websites
+    static let calendarCommands = CalendarCommand.allCases.map { Self.command(id: $0.rawValue, titleKey: $0.entry.1) }
+    static let keywordCommands = searches + standalone + calendarCommands + websites
     static let launcherCommands = keywordCommands + tools
 
     // User links and individual system actions only participate once bound.

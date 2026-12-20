@@ -112,7 +112,7 @@ struct PluginFields: View {
     }
 
     @ViewBuilder private func row(_ field: Field) -> some View {
-        let title = ["toggle", "description", "editor", "preview"].contains(field.type) ? "" : field.label
+        let title = ["toggle", "description", "preview"].contains(field.type) ? "" : field.label
         LauncherField(title) {
             VStack(alignment: .leading, spacing: 6) { node(field) }
         }
@@ -142,7 +142,7 @@ struct PluginFields: View {
                 }.frame(maxHeight: 120)
             }
         case "editor":
-            PluginTextEditor(label: field.label, labelMinHeight: singleColumn ? nil : 18, text: value, focused: Binding(
+            PluginTextEditor(label: field.label, showsLabel: !singleColumn, text: value, focused: Binding(
                 get: { focused == field.id }, set: { if $0 { focused = field.id } }
             ), tokens: field.id == "content" && !tokens.isEmpty ? tokens :
                 (field.tokens ?? []).map { Token(text: $0, title: $0, keywords: $0) },
@@ -436,7 +436,7 @@ private struct PluginComboSuggestionRow: View {
 
 private struct PluginTextEditor: View {
     let label: String
-    let labelMinHeight: CGFloat?
+    let showsLabel: Bool
     @Binding var text: String
     @Binding var focused: Bool
     let tokens: [PluginFields.Token]
@@ -531,7 +531,7 @@ private struct PluginTextEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(label).frame(minHeight: labelMinHeight)
+            if showsLabel { Text(label).frame(minHeight: 18) }
             LauncherMultilineEditor(
                 text: $text, isFocused: $focused, label: label, toolbar: toolbar,
                 richText: styleRuns != nil, styleRuns: styleRuns,

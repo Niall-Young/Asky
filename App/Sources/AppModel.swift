@@ -276,6 +276,9 @@ final class AppModel {
     var commandCoordinator: CommandCoordinator { CommandCoordinator(app: self) }
 
     func searchCommandDestination(_ id: String) -> SettingsDestination {
+        if CalendarCommand(rawValue: id) != nil {
+            return .extensionModule(.calendar, highlightID: "command-\(id)")
+        }
         if let owner = BuiltInSearchFeature.owner(of: id) {
             return .extensionModule(owner.module, highlightID: "command-\(id)")
         }
@@ -954,6 +957,7 @@ final class AppModel {
         ("clipboard", "剪贴板历史", "cb")
     ] + standaloneCommands
         + LauncherFilter.commands + [SnippetCommand.create.entry, SnippetCommand.manage.entry]
+        + CalendarCommand.allCases.map(\.entry)
 
     func commandKeyword(_ id: String) -> String {
         preferences.commandKeywords[id]
@@ -968,7 +972,16 @@ final class AppModel {
         return isCommandAvailable(id)
     }
 
+    var calendarEnabled: Bool {
+        get { settings.enabledSources.contains(.calendar) }
+        set {
+            if newValue { settings.enabledSources.insert(.calendar) }
+            else { settings.enabledSources.remove(.calendar) }
+        }
+    }
+
     func isCommandAvailable(_ id: String) -> Bool {
+        if CalendarCommand(rawValue: id) != nil { return calendarEnabled }
         if let feature = BuiltInSearchFeature.owner(of: id) { return preferences[keyPath: feature.enabledKey] }
         return switch id {
         case "snippets", "snippet-create", "snippet-manage": preferences.snippetsEnabled

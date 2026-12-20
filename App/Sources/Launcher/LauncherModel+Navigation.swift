@@ -94,6 +94,12 @@ extension LauncherModel {
         let token = String(value[..<separator])
         guard !token.isEmpty else { return false }
         let remainder = String(value[value.index(after: separator)...])
+        if let command = CalendarCommand.allCases.first(where: {
+            app.isSearchCommandEnabled($0.rawValue) && app.commandKeyword($0.rawValue).caseInsensitiveCompare(token) == .orderedSame
+        }) {
+            openCalendar(command, text: remainder)
+            return true
+        }
         if app.isSearchCommandEnabled("clipboard"),
            app.commandKeyword("clipboard").caseInsensitiveCompare(token) == .orderedSame {
             enterClipboardScope(query: remainder)
@@ -253,7 +259,8 @@ extension LauncherModel {
             || result.target.kind == AICapabilitiesLauncherDomain.targetKind {
             return nil
         }
-        if result.target.kind == "search-command", SnippetCommand(rawValue: result.target.identifier) != nil {
+        if result.target.kind == "search-command",
+           SnippetCommand(rawValue: result.target.identifier) != nil || CalendarCommand(rawValue: result.target.identifier) != nil {
             let keyword = app.commandKeyword(result.target.identifier)
             return keyword.isEmpty ? nil : keyword
         }
@@ -306,7 +313,8 @@ extension LauncherModel {
                 continue
             }
             let snippetCommand = SnippetCommand(rawValue: command.id)
-            let isCategory = snippetCommand != nil || LauncherFilter(commandID: command.id) != nil
+            let calendarCommand = CalendarCommand(rawValue: command.id)
+            let isCategory = calendarCommand != nil || snippetCommand != nil || LauncherFilter(commandID: command.id) != nil
                 || ["newChat", "clipboard", "bookmark", "browserHistory", "tabs", "link", "colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
             var exactTitle = false
             var categoryName = false
@@ -319,6 +327,7 @@ extension LauncherModel {
                 } else if command.rawTitle.localizedStandardContains(trimmed)
                     || command.localizedTitle.localizedStandardContains(trimmed)
                     || snippetCommand?.matchesAlias(trimmed) == true
+                    || calendarCommand?.matchesAlias(trimmed) == true
                     || matchesBuiltInCommandAlias(id: command.id, query: trimmed) {
                     categoryName = true
                 } else if let pinyinQuery {
@@ -428,6 +437,10 @@ extension LauncherModel {
               app.isSearchCommandEnabled(r.target.identifier) else { return }
         if r.target.identifier == "newChat" {
             onOpenNewChat?()
+            return
+        }
+        if let calendar = CalendarCommand(rawValue: r.target.identifier) {
+            openCalendar(calendar, text: pendingCommandArgument)
             return
         }
         if r.target.identifier == SnippetCommand.create.rawValue {

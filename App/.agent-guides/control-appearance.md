@@ -1,10 +1,14 @@
 ---
-description: Use when styling Settings headers, rows and inputs, Launcher search bars and link results, form layouts and checkboxes, labeled buttons, the chat avatar badge, or the user-selected brand color.
+description: Use when styling date and time pickers, Settings headers, rows and inputs, Launcher search bars, link results, form layouts and checkboxes, labeled buttons, the chat avatar badge, or the user-selected brand color.
 ---
 
 When a Launcher search bar has a back button, keep it as the only leading control. Omit the command icon and its space so search text aligns with result titles.
 
 When a create or edit form exists in the Launcher, open that form from Settings. Keep dialogs in Settings for workflows without a Launcher equivalent.
+
+In side-by-side form rows, center the label on the first line of the control, including its top inset. Keep labels vertically centered beside single-line controls. Apply this through the shared row styles.
+
+Use the AI form's shared calendar and time pickers across the app. Use `FormTemporalInput` for individual fields and ranges, or `FormDateTimeInput` for side-by-side date and time controls bound to one `Date`.
 
 Use medium weight (500) for Settings module titles. Align section headings with the leading edge of row content using the shared row inset.
 

@@ -2437,12 +2437,13 @@ enum SettingsRegression {
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let pages: [(SettingsTab, [String])] = [
             (.general, []), (.clipboard, ["cb"]), (.windows, ["wm", "sw"]), (.systemActions, ["sa"]),
-            (.commands, ["prev", "next", "link", "ai", "menu"]),
+            (.commands, ["prev", "next", "link", "ai", "menu", "cal", "caln", "cals"]),
+            (.calendar, ["cal", "caln", "cals"]),
             (.colorPicker, ["co", "coh"]), (.chrome, ["bm", "st"]),
             (.builtIn, KeywordCommand.builtIn.map(\.keyword)), (.snippets, ["sn", "snc", "snm"]),
             (.calculator, ["math", "unit", "fx", "calc"]),
             (.shortcuts, ["sw", "cb", "newchat", "menu", "math", "unit", "fx", "calc", "co", "coh", "bm", "st"]
-                + ([PanelCommand.systemSettings] + PanelCommand.featurePanels).map { app.commandKeyword($0.id) })
+                + ([PanelCommand.systemSettings] + PanelCommand.featurePanels + PanelCommand.calendarCommands).map { app.commandKeyword($0.id) })
         ]
         for scheme in [ColorScheme.light, .dark] {
             for (tab, keywords) in pages {

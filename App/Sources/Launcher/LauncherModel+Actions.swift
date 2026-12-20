@@ -155,7 +155,7 @@ extension LauncherModel {
     var hasStaleResults: Bool { publishedRevision != inputRevision }
 
     var selectedActionResult: SearchResult? {
-        guard !hasStaleResults, terminal == nil, results.indices.contains(selection) else { return nil }
+        guard calendarBrowser == nil, !hasStaleResults, terminal == nil, results.indices.contains(selection) else { return nil }
         return results[selection]
     }
 
@@ -167,6 +167,7 @@ extension LauncherModel {
     }
 
     var primaryLauncherAction: LauncherAction? {
+        if calendarBrowser != nil { return openCalendarAction }
         if let pluginUI { return pluginUI.launcherAction(0) }
         if filter == .quickLinks && results.isEmpty { return createQuicklinkAction(primary: true) }
         if filter == .snippets && results.isEmpty { return SnippetOperation.create.action }
@@ -245,10 +246,11 @@ extension LauncherModel {
     var secondaryActionPresentation: SecondaryActionPresentation {
         let actions = secondaryActions
         guard let first = actions.first else { return .none }
-        return actions.count == 1 ? .direct(first) : .menu
+        return actions.count == 1 && calendarBrowser == nil ? .direct(first) : .menu
     }
 
     var secondaryActions: [LauncherAction] {
+        if let calendarBrowser { return calendarActions(calendarBrowser) }
         if let pluginUI { return pluginUI.actions.indices.dropFirst().compactMap { pluginUI.launcherAction($0) } }
         let scopedAskAction = LauncherAction(
             title: "询问 AI",
@@ -382,6 +384,7 @@ extension LauncherModel {
     @discardableResult
     func toggleActionsMenu() -> Bool {
         if isActionsMenuPresented { closeActionsMenu(); return true }
+        calendarBrowser?.filter.close()
         applicationStateRevision &+= 1
         windowActionCanMoveDisplay = ToolService.launcherHasMultipleDisplays
         if let result = selectedActionResult,
@@ -404,7 +407,7 @@ extension LauncherModel {
         actionMenuTarget = nil
         actionSearchQuery = ""
         actionSelection = 0
-        if wasPresented, let mainField = typeMenu.mainField, let window = mainField.window {
+        if wasPresented, let mainField = calendarBrowser?.filter.mainField ?? typeMenu.mainField, let window = mainField.window {
             window.makeFirstResponder(mainField)
             if let editor = mainField.currentEditor() as? NSTextView, !editor.hasMarkedText() {
                 editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
@@ -428,6 +431,8 @@ extension LauncherModel {
             }
         }
         switch action.kind {
+        case .calendar(let operation):
+            performCalendarOperation(operation)
         case .createQuicklink:
             activeForm = .quicklink(QuicklinkForm(direct: false))
         case .pluginItem(let id, let create):

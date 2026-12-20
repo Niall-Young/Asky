@@ -76,6 +76,9 @@ struct LauncherFunctionIcon: View {
         static let quickLinks = Kind("quickLinks", "cursor_3", ToolIconPalette.green)
         static let shortcuts = Kind("shortcuts", "command", ToolIconPalette.pink)
         static let ai = Kind("ai", "sparkles", ToolIconPalette.purple)
+        static let calendar = Kind("calendar", "calendar", ToolIconPalette.pink)
+        static let calendarCreate = Kind("calendar-create", "calendar", ToolIconPalette.pink)
+        static let calendarSearch = Kind("calendar-search", "calendar", ToolIconPalette.pink)
         static let snippets = Kind("snippets", "text.document", ToolIconPalette.teal)
         static let snippetAsk = Kind("snippet-ask", "text.document", ToolIconPalette.teal)
         static let snippetManage = Kind("snippet-manage", "text.document", ToolIconPalette.teal)
@@ -144,6 +147,9 @@ struct LauncherFunctionIcon: View {
             case "browserHistory": .browserHistory
             case "link": .link
             case "quickLinks": .quickLinks
+            case "calendar": .calendar
+            case "calendar-create": .calendarCreate
+            case "calendar-search": .calendarSearch
             case "snippets": .snippets
             case "snippet-create": .snippetCreate
             case "snippet-manage": .snippetManage

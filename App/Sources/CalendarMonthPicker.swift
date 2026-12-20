@@ -82,6 +82,12 @@ struct CalendarMonthPicker: View {
                     }()
                     let isToday = calendar.isDateInToday(day)
                     let currentMonth = calendar.isDate(day, equalTo: displayedMonth, toGranularity: .month)
+                    let selectDay = {
+                        guard !isDisabled else { return }
+                        if let date = Self.selecting(day, preservingTimeFrom: selection, calendar: calendar) {
+                            selection = date
+                        }
+                    }
                     CalendarDayCell(
                         dayNumber: calendar.component(.day, from: day),
                         selected: selected,
@@ -90,16 +96,12 @@ struct CalendarMonthPicker: View {
                         isToday: isToday,
                         currentMonth: currentMonth,
                         disabled: isDisabled,
-                        monochrome: monochrome
-                    ) {
-                        guard !isDisabled else { return }
-                        if let date = Self.selecting(day, preservingTimeFrom: selection, calendar: calendar) {
-                            selection = date
-                        }
-                    }
+                        monochrome: monochrome,
+                        action: selectDay
+                    )
                     .background {
                         if monochrome && currentMonth {
-                            ChatFormControlMarker(id: "chat-form-day-" + ChatForm.dateString(day))
+                            ChatFormControlMarker(id: "chat-form-day-" + ChatForm.dateString(day), trigger: selectDay)
                         }
                     }
                     .accessibilityLabel(Text(day, format: .dateTime.year().month().day().weekday(.wide)))

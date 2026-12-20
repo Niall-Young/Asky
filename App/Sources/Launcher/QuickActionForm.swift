@@ -98,10 +98,10 @@ struct QuickActionEditor: View {
 
     private struct OptionRowStyle: LabeledContentStyle {
         func makeBody(configuration: Configuration) -> some View {
-            HStack(spacing: 0) {
+            HStack(alignment: .settingsInput, spacing: 0) {
                 configuration.label.layoutPriority(1)
                 Spacer(minLength: 8)
-                configuration.content
+                configuration.content.modifier(FormInputAlignment())
             }
         }
     }
