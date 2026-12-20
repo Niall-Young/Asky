@@ -26,10 +26,6 @@ struct QuickActionsSettingsView: View {
                     }
                 }
                 Section(L10n.text("快速操作", table: .quickActions)) {
-                    ForEach($app.preferences.quickActions.actions) { $item in
-                        row($item)
-                            .commandLinkMenu(app, .quickAction, item.id)
-                    }
                     SettingsListAddRow {
                         app.onOpenLauncherForm?(.quickAction(QuickActionForm(nil)))
                     }
@@ -41,6 +37,10 @@ struct QuickActionsSettingsView: View {
                             app.preferences.quickActions.actions.removeAll { $0.id == id && $0.preset == nil }
                         }
                         pendingDelete = nil
+                    }
+                    ForEach($app.preferences.quickActions.actions) { $item in
+                        row($item)
+                            .commandLinkMenu(app, .quickAction, item.id)
                     }
                 }
                 Section(L10n.text("模型")) {

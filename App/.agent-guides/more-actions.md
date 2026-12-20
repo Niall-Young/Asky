@@ -18,4 +18,4 @@ In expanded Launcher, Clipboard and Content Preview menus, show the target appli
 
 For all other menu actions use the operation’s monochrome MingCute glyph, including `sparkles` for Ask AI. Reuse the same glyph for related actions, even within one menu. Use `doc.on.clipboard` for copying a path, filename or bundle ID, `copy` for other copy actions, `gearshape` for configuration, `edit-3` for editing and `delete-3` for clearing a shortcut in Settings.
 
-Use `add-circle-dash` only for plus icons inside the Launcher's glass More menu. Keep the plain `plus` on footer and Settings buttons.
+Use `add-circle-dash` only for plus icons inside the Launcher's glass More menu. Keep the plain `plus` on footer and Settings buttons except for list creation rows, which use `add-square`.

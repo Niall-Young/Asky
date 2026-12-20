@@ -201,13 +201,17 @@ struct PluginExtensionSettingsView: View {
         let entries = entries()
         if entries.isEmpty && !isSearching {
             if hasLoaded {
-                emptyCatalog
-                    .disabled(!featureEnabled)
-                    .opacity(featureEnabled ? 1 : 0.5)
+                VStack(spacing: SettingsMetrics.sectionHeaderSpacing) {
+                    addRow
+                    emptyCatalog
+                }
+                .disabled(!featureEnabled)
+                .opacity(featureEnabled ? 1 : 0.5)
             }
         } else {
             VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
                 if !plugins.isEmpty { catalogHeader }
+                if !isSearching { addRow }
                 if entries.isEmpty {
                     Text(pluginLabel("未找到匹配的插件"))
                         .foregroundStyle(ThemeColor.kTextSubtle)
@@ -233,9 +237,6 @@ struct PluginExtensionSettingsView: View {
                         proxy.scrollTo(target.id, anchor: .center)
                     }
                 }
-                if !isSearching {
-                    addRow.padding(.top, SettingsMetrics.sectionSpacing - SettingsMetrics.sectionHeaderSpacing)
-                }
             }
             .disabled(!featureEnabled)
             .opacity(featureEnabled ? 1 : 0.5)
@@ -248,18 +249,10 @@ struct PluginExtensionSettingsView: View {
             VStack(spacing: 12) {
                 Text(pluginLabel("尚未安装插件"))
                     .foregroundStyle(ThemeColor.kTextSubtle)
-                HStack(spacing: 8) {
-                    SettingsButton(pluginLabel("阅读插件开发指南")) {
-                        _ = ToolService.openLauncherURL(URL(string: "https://github.com/Niall-Young/Asky/blob/main/docs/plugins.md")!)
-                    }
-                    .accessibilityIdentifier("plugin-development-guide")
-                    SettingsButton(label("添加"), systemImage: "plus", isProminent: true) {
-                        openAddDialog()
-                    }
-                    .accessibilityIdentifier("plugin-add")
-                    .accessibilityLabel(pluginLabel("添加功能插件"))
-                    .disabled(busy)
+                SettingsButton(pluginLabel("阅读插件开发指南")) {
+                    _ = ToolService.openLauncherURL(URL(string: "https://github.com/Niall-Young/Asky/blob/main/docs/plugins.md")!)
                 }
+                .accessibilityIdentifier("plugin-development-guide")
             }
         }
         .multilineTextAlignment(.center)
@@ -287,6 +280,8 @@ struct PluginExtensionSettingsView: View {
             accessibilityLabel: pluginLabel("添加功能插件"),
             isDisabled: busy
         ) { openAddDialog() }
+        .settingsCardRow()
+        .settingsCardSurface()
     }
 
     @ViewBuilder

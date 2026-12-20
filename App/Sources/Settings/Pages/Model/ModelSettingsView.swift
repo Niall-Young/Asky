@@ -28,20 +28,6 @@ struct ModelSettingsView: View {
                     }
                 }
                 Section(NSLocalizedString("已配置供应商", comment: "")) {
-                    if catalog.profiles.isEmpty {
-                        Text(NSLocalizedString("尚未配置供应商", comment: ""))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                    } else {
-                        ForEach(catalog.profiles) { profile in
-                            ModelProfileRow(
-                                profile: profile,
-                                checking: checks[profile.id] != nil,
-                                onCheck: { Task { await probeCapabilities(for: profile, manual: true) } },
-                                onEdit: { editor = ModelProfileEditorTarget(profileID: profile.id) },
-                                onDelete: { pendingDelete = profile }
-                            )
-                        }
-                    }
                     SettingsListAddRow {
                         editor = ModelProfileEditorTarget(profileID: nil)
                     }
@@ -85,6 +71,20 @@ struct ModelSettingsView: View {
                         pendingDelete = nil
                         if response == 0, let target {
                             Task { await deleteProfile(target) }
+                        }
+                    }
+                    if catalog.profiles.isEmpty {
+                        Text(NSLocalizedString("尚未配置供应商", comment: ""))
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                    } else {
+                        ForEach(catalog.profiles) { profile in
+                            ModelProfileRow(
+                                profile: profile,
+                                checking: checks[profile.id] != nil,
+                                onCheck: { Task { await probeCapabilities(for: profile, manual: true) } },
+                                onEdit: { editor = ModelProfileEditorTarget(profileID: profile.id) },
+                                onDelete: { pendingDelete = profile }
+                            )
                         }
                     }
                 }

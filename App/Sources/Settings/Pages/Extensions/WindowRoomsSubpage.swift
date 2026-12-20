@@ -39,6 +39,17 @@ struct WindowRoomsSubpage: View {
             SettingsForm {
                 let rooms = filteredRooms
                 Section {
+                    if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        SettingsListAddRow(L10n.text("从当前窗口创建", table: .windowManagement),
+                                           identifier: "window-rooms-capture-button") {
+                            query = ""
+                            app.onOpenLauncherForm?(.capture(WindowRoomCaptureForm(app: app)))
+                        }
+                        SettingsListAddRow(L10n.text("手动创建", table: .windowManagement),
+                                           identifier: "window-rooms-manual-add-button") {
+                            dialog = .editor(nil)
+                        }
+                    }
                     if rooms.isEmpty {
                         Text(app.preferences.windowRooms.isEmpty
                              ? L10n.text("暂无场景", table: .windowManagement)
@@ -57,19 +68,6 @@ struct WindowRoomsSubpage: View {
                         )
                         .commandLinkMenu(app, .windowRoom, room.id.uuidString)
                         .settingsHighlightTarget("window-room-\(room.id.uuidString)", router: app.settingsRouter)
-                    }
-                    if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        SettingsListActionRow {
-                            SettingsButton(L10n.text("从当前窗口创建", table: .windowManagement), systemImage: "plus") {
-                                query = ""
-                                app.onOpenLauncherForm?(.capture(WindowRoomCaptureForm(app: app)))
-                            }
-                            .accessibilityIdentifier("window-rooms-capture-button")
-                            SettingsButton(L10n.text("手动创建", table: .windowManagement), systemImage: "plus") {
-                                dialog = .editor(nil)
-                            }
-                            .accessibilityIdentifier("window-rooms-manual-add-button")
-                        }
                     }
                 }
                 .disabled(!enabled)

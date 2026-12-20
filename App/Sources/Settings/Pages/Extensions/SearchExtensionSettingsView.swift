@@ -329,6 +329,9 @@ private struct SearchIgnorePatternsSubpage: View {
                 }
 
                 Section {
+                    SettingsListAddRow(NSLocalizedString("选择文件夹…", comment: ""), isDisabled: choosing) {
+                        pickFolder()
+                    }
                     HStack(spacing: 10) {
                         SettingsInputField(
                             NSLocalizedString("输入忽略规则，如 *.tmp 或 **/cache/**", comment: ""),
@@ -363,12 +366,6 @@ private struct SearchIgnorePatternsSubpage: View {
                             }
                             .disabled(choosing)
                         }
-                    }
-                    SettingsListActionRow {
-                        SettingsButton(NSLocalizedString("选择文件夹…", comment: ""), systemImage: "folder") {
-                            pickFolder()
-                        }
-                        .disabled(choosing)
                     }
                 } header: {
                     SettingsListHeader(title: title) {

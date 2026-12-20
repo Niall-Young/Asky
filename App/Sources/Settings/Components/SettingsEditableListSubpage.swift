@@ -14,7 +14,7 @@ struct SettingsListHeader<Trailing: View>: View {
     }
 }
 
-/// Drilled-in list management sub-page reusing Asky's standard header and `SettingsButton`.
+/// Drilled-in list management sub-page reusing Asky's standard header and add row.
 struct SettingsEditableListSubpage: View {
     let title: String
     let emptyText: String
@@ -34,6 +34,10 @@ struct SettingsEditableListSubpage: View {
         } content: {
             SettingsForm {
                 Section {
+                    SettingsListAddRow(
+                        accessibilityLabel: NSLocalizedString("添加", comment: "") + " " + title,
+                        isDisabled: choosing
+                    ) { add() }
                     if items.isEmpty {
                         Text(emptyText)
                             .foregroundStyle(ThemeColor.kTextSubtle)
@@ -63,10 +67,6 @@ struct SettingsEditableListSubpage: View {
                             .disabled(choosing)
                         }
                     }
-                    SettingsListAddRow(
-                        accessibilityLabel: NSLocalizedString("添加", comment: "") + " " + title,
-                        isDisabled: choosing
-                    ) { add() }
                 } header: {
                     Text(title)
                 }

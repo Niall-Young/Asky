@@ -66,6 +66,7 @@ struct AICapabilitiesSettingsView: View {
     @ViewBuilder
     private var cliSection: some View {
         Section {
+            SettingsListAddRow(accessibilityLabel: NSLocalizedString("添加命令行工具", comment: "")) { addingCLI = true }
             if settings.clis.isEmpty && loaded {
                 Text(NSLocalizedString("还没有授权命令行工具", comment: ""))
                     .foregroundStyle(ThemeColor.kTextSubtle)
@@ -104,7 +105,6 @@ struct AICapabilitiesSettingsView: View {
                 }
                 .compactCommandRow()
             }
-            SettingsListAddRow(accessibilityLabel: NSLocalizedString("添加命令行工具", comment: "")) { addingCLI = true }
         } header: {
             Text(NSLocalizedString("命令行工具", comment: ""))
         } footer: {
@@ -133,6 +133,7 @@ struct AICapabilitiesSettingsView: View {
     @ViewBuilder
     private var directoriesSection: some View {
         Section {
+            SettingsListAddRow(accessibilityLabel: NSLocalizedString("添加技能目录", comment: "")) { chooseDirectory() }
             if settings.skillDirectories.isEmpty {
                 Text(NSLocalizedString("没有技能目录", comment: ""))
                     .foregroundStyle(ThemeColor.kTextSubtle)
@@ -152,7 +153,6 @@ struct AICapabilitiesSettingsView: View {
                     .accessibilityLabel(NSLocalizedString("删除", comment: "") + " " + directory)
                 }
             }
-            SettingsListAddRow(accessibilityLabel: NSLocalizedString("添加技能目录", comment: "")) { chooseDirectory() }
         } header: {
             Text(NSLocalizedString("技能目录", comment: ""))
         }

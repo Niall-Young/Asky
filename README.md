@@ -61,7 +61,7 @@ AI 和 MCP 的浏览器工具仅访问 Chrome；停用浏览器搜索后，普�
 
 ### 插件与生态
 
-Asky 的官方功能随应用提供，需要更多功能时可以[开发自己的插件](docs/plugins.md)，或在 **设置 › 插件** 点击「添加」安装本地文件夹或公开 GitHub 仓库中的插件。GitHub 安装优先使用 Release ZIP 并校验 SHA-256，支持更新与回退。
+Asky 的官方功能随应用提供，需要更多功能时可以[开发自己的插件](docs/plugins.md)，或在 **设置 › 插件** 点击列表首行的「添加」，安装本地文件夹或公开 GitHub 仓库中的插件。GitHub 安装优先使用 Release ZIP 并校验 SHA-256，支持更新与回退。
 
 #### AI 能力：技能与命令行工具
 
@@ -98,7 +98,7 @@ brew install --cask niall-young/asky/asky
 1. **打开入口**：通过菜单栏图标或全局快捷键唤起快速搜索、剪贴板历史与 AI 助手
 2. **系统权限**：自动粘贴、窗口搜索、应用菜单搜索与窗口分屏需要辅助功能权限；文件索引需覆盖「桌面、文稿、下载」时授予完全磁盘访问权限。可在「设置 › 系统权限」中按引导授权
 3. **快捷键**：在「设置 › 快捷键」录制组合键或双击修饰键（`⌃` / `⌥` / `⇧` / `⌘`），冲突时会提示并保留原绑定
-4. **AI 模型（可选）**：在「设置 › 智能 › 模型配置」中添加兼容 OpenAI 的 API 服务，或在「本机 AI」中连接 Codex、Claude Code、Cursor 或 OpenCode 2。未配置模型也可使用全部本地功能
+4. **AI 模型（可选）**：在「设置 › 智能 › 模型配置」中，点击「已配置供应商」首行的「添加」来配置兼容 OpenAI 的 API 服务，或在「本机 AI」中连接 Codex、Claude Code、Cursor 或 OpenCode 2。未配置模型也可使用全部本地功能
 
 本机 AI 沿用对应命令行工具的账号与计费方式，请先在工具中完成登录或配置；模型请求可能发往远程服务，详见[隐私说明](PRIVACY.md)。
 
@@ -237,7 +237,7 @@ AI and MCP browser tools still access Chrome only. Regular links and Quicklinks 
 
 ### Plugins
 
-Asky’s official features ship with the app. To add more, [build your own plugin](docs/plugins.md) or click **Add** in **Settings › Plugins** to install from a local folder or public GitHub repository. GitHub installs prefer release ZIPs, verify the SHA-256 checksum when available, and support updates and rollback.
+Asky’s official features ship with the app. To add more, [build your own plugin](docs/plugins.md) or click the **Add** row at the top of the list in **Settings › Plugins** to install from a local folder or public GitHub repository. GitHub installs prefer release ZIPs, verify the SHA-256 checksum when available, and support updates and rollback.
 
 #### AI Capabilities: Skills and Command-Line Tools
 
@@ -274,7 +274,7 @@ Once launched, Asky lives in the menu bar. Set up what you need:
 1. **Open Surfaces**: Launch Quick Search, Clipboard History, and AI Assistant from the menu bar or global shortcuts.
 2. **System Permissions**: Auto-paste, window search, app menu search, and window tiling require Accessibility access; Full Disk Access lets the local file index include Desktop, Documents, and Downloads. Grant them from **Settings › System Permissions**.
 3. **Shortcuts**: Record key combinations or modifier double-taps (`⌃` / `⌥` / `⇧` / `⌘`) in **Settings › Shortcuts**. Conflicts are flagged and the previous binding is kept.
-4. **AI model (optional)**: Add an OpenAI-compatible API service in **Settings › Intelligence › Model Configuration**, or connect Codex, Claude Code, Cursor, or OpenCode 2 under **Local AI**. All local features work without a model.
+4. **AI model (optional)**: In **Settings › Intelligence › Model Configuration**, click **Add** at the top of **Configured Providers** to set up an OpenAI-compatible API service, or connect Codex, Claude Code, Cursor, or OpenCode 2 under **Local AI**. All local features work without a model.
 
 Local AI uses each command-line tool’s account and billing settings; sign in or configure the tool first. Requests may reach remote services — see the [privacy policy](PRIVACY.md).
 

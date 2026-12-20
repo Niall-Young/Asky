@@ -69,6 +69,11 @@ struct SnippetsExtensionSettingsView: View {
                 }
                 .disabled(!enabled)
                 Section(L10n.text("文本片段")) {
+                    if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        SettingsListAddRow(identifier: "snippets-create-button") {
+                            app.onOpenLauncherForm?(.snippet(SnippetForm(editing: nil)))
+                        }
+                    }
                     if filteredSnippets.isEmpty {
                         Text(
                             query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -79,11 +84,6 @@ struct SnippetsExtensionSettingsView: View {
                     } else {
                         ForEach(filteredSnippets) { snippet in
                             snippetRow(snippet)
-                        }
-                    }
-                    if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        SettingsListAddRow(identifier: "snippets-create-button") {
-                            app.onOpenLauncherForm?(.snippet(SnippetForm(editing: nil)))
                         }
                     }
                 }

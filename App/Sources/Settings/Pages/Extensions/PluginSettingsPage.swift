@@ -52,6 +52,7 @@ struct PluginSettingsPage: View {
                     let items = filtered.filter { $0.indexedID != nil && $0.entryName == list.command }
                     if !items.isEmpty || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         Section(list.title) {
+                            SettingsListAddRow(identifier: "plugin-create-item") { openEditor(list) }
                             ForEach(items, id: \.name) { item in
                                 row(item, actions: [
                                     .action(list.editTitle, icon: "edit-3") { open(item, list: list) },
@@ -61,7 +62,6 @@ struct PluginSettingsPage: View {
                                     }
                                 ])
                             }
-                            SettingsListAddRow(identifier: "plugin-create-item") { openEditor(list) }
                         }
                         .disabled(!rowsActive)
                         .opacity(rowsActive ? 1 : 0.5)

@@ -14,7 +14,7 @@ Individual text snippets and custom Quicklinks start with the name and preview, 
 
 Keep rounded input borders visible at rest except for inline command keywords and shortcut recorders. Show their background and border only during editing or validation. Align the first bound keycap with the start of the empty recorder prompt.
 
-Settings lists end with one add row in the card's last row, trailing-aligned: `SettingsListAddRow` renders ＋添加, and `SettingsListActionRow` holds rows that need their own labels. Keep list add actions out of the page top and section headers. Dialogs and buttons that submit an inline input keep their own placement.
+Put each list's creation actions first, above its items or empty state. Use one `SettingsListAddRow` per action with the MingCute `add-square` icon, a left-aligned title and a trailing chevron. Keep the existing creation flow. Keep list add actions out of page and section headers. Dialogs and buttons that submit an inline input keep their own placement.
 
 Match labeled buttons to the surface behind them. Use Liquid Glass buttons only on glass windows or glass dialogs. On solid surfaces such as Settings and AI chat, use solid rounded rectangles like the Settings buttons, with height suited to the layout. Avoid capsules there.
 

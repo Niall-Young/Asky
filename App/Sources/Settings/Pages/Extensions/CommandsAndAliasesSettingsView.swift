@@ -293,6 +293,11 @@ struct CommandsAndAliasesSettingsView: View {
     private func quicklinksSection(_ items: [Quicklink]) -> some View {
         if !isSearching || !items.isEmpty {
             Section {
+                if !isSearching {
+                    SettingsListAddRow(identifier: "add-quicklink-button") {
+                        app.onOpenLauncherForm?(.quicklink(QuicklinkForm()))
+                    }
+                }
                 if items.isEmpty {
                     Text(isSearching ? L10n.text("未找到匹配的快速链接", table: .commands) : L10n.text("暂无自定义快速链接", table: .commands))
                         .foregroundStyle(ThemeColor.kTextSubtle)
@@ -342,11 +347,6 @@ struct CommandsAndAliasesSettingsView: View {
                     .commandLinkMenu(app, url: item.canOpenFromCommandLink ? AskyCommandLink(.quicklink, item.id.uuidString).url : nil)
                     .settingsHighlightTarget("quicklink-\(item.id.uuidString)", router: app.settingsRouter)
                 }
-                if !isSearching {
-                    SettingsListAddRow(identifier: "add-quicklink-button") {
-                        app.onOpenLauncherForm?(.quicklink(QuicklinkForm()))
-                    }
-                }
             } header: {
                 if isSearching { Text(L10n.text("快速链接")) }
             }
@@ -369,12 +369,12 @@ struct CommandsAndAliasesSettingsView: View {
     private func catalogSection(_ items: [LauncherCatalogItem], kind: AliasKind) -> some View {
         if !items.isEmpty || (!isSearching && kind == .shortcut && !loadingShortcuts) {
             Section {
+                if kind == .shortcut && !isSearching {
+                    SettingsListAddRow(identifier: "add-shortcut-button") { openShortcutEditor() }
+                }
                 if items.isEmpty { Text(L10n.text("暂无快捷指令", table: .commands)).foregroundStyle(ThemeColor.kTextSubtle) }
                 ForEach(items) { item in
                     catalogRow(item).compactCommandRow()
-                }
-                if kind == .shortcut && !isSearching {
-                    SettingsListAddRow(identifier: "add-shortcut-button") { openShortcutEditor() }
                 }
             } header: {
                 Text(kind.title)
