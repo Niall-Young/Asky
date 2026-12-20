@@ -437,10 +437,14 @@ private enum PluginSettingsRegression {
         try require(Set(plugins.map(\.id)) == [studio.id, remote.id], "Only user-installed launcher plugins belong in the catalog")
         let local = plugins.first { $0.id == studio.id }!
         try require(PluginSettingsSearch.matches(local, query: "岛屿来信"), "Indexed projects must remain searchable")
-        try require(PluginExtensionSettingsView.PluginEntry(installed: local).summary == "组件目录",
-                    "Show the main command subtitle without repeating the name or listing projects")
-        try require(PluginExtensionSettingsView.PluginEntry(installed: remote).summary == "Format Text",
-                    "Keep a single command's descriptive title when it has no subtitle")
+        let localEntry = PluginExtensionSettingsView.PluginEntry(installed: local)
+        let remoteEntry = PluginExtensionSettingsView.PluginEntry(installed: remote)
+        try require(localEntry.sourceTag == L10n.text("本地", table: .plugins) && remoteEntry.sourceTag == nil,
+                    "Only local folders should have a source tag beside the plugin name")
+        try require(localEntry.versionLabel == "v1.2.0" && remoteEntry.versionLabel == "v1.0.0",
+                    "Plugin subtitles must contain only the installed version")
+        try require(PluginSettingsSearch.matches(local, query: "组件目录"),
+                    "Command subtitles must remain searchable even when hidden in the list")
         try require(SettingsPageCommands.allTabs.contains(.snippets),
                     "Built-in snippets must remain configurable from the sidebar")
         await app.tools.plugins.setReleaseLookup { repository in
