@@ -169,11 +169,11 @@ private enum SnippetLauncherRegression {
         // Tag filter: the category field drives a multi-select filter over the snippet list.
         model.setFilter(.snippets, query: "")
         precondition(model.showsSnippetTagFilter && model.snippetTags.isEmpty && model.snippetRows.isEmpty)
-        model.toggleSnippetTagMenu()
-        precondition(model.snippetTagMenu.isPresented && !model.snippetTagMenu.hasTags)
-        precondition(model.snippetTagMenu.matches == [.all])
-        model.snippetTagMenu.close()
-        precondition(!model.snippetTagMenu.isPresented)
+        model.toggleMultiSelectMenu()
+        precondition(model.multiSelectMenu.isPresented)
+        precondition(model.multiSelectMenu.matches == [.allTags])
+        model.multiSelectMenu.close()
+        precondition(!model.multiSelectMenu.isPresented)
         var work = Snippet(name: "标签工作", content: "work")
         work.attributes = [SnippetCommand.categoryField: "工作"]
         var life = Snippet(name: "标签生活", content: "life")
@@ -196,18 +196,18 @@ private enum SnippetLauncherRegression {
         precondition(model.snippetRows.map(\.id) == [life.id])
         model.clearSnippetTags()
         precondition(model.snippetRows.count == 4)
-        model.toggleSnippetTagMenu()
-        precondition(model.snippetTagMenu.isPresented && model.snippetTagMenu.matches.count == 3)
-        model.snippetTagMenu.query = "生活"
-        precondition(model.snippetTagMenu.matches.map(\.tag) == ["生活"])
-        model.snippetTagMenu.query = ""
+        model.toggleMultiSelectMenu()
+        precondition(model.multiSelectMenu.isPresented && model.multiSelectMenu.matches.count == 3)
+        model.multiSelectMenu.query = "生活"
+        precondition(model.multiSelectMenu.matches == [.tag("生活")])
+        model.multiSelectMenu.query = ""
         app.deleteSnippet(id: work.id)
         model.update()
         precondition(model.snippetTags == ["生活"] && model.snippetRows.count == 3)
         model.toggleSnippetTag("生活")
         precondition(model.snippetRows.map(\.id) == [life.id])
         model.setFilter(.all, query: "")
-        precondition(!model.snippetTagMenu.isPresented && model.selectedSnippetTags.isEmpty)
+        precondition(!model.multiSelectMenu.isPresented && model.selectedSnippetTags.isEmpty)
 
         // The category field is a combo box: existing tags are offered, typed text creates a new one.
         model.editSnippet(nil)
@@ -463,10 +463,10 @@ private enum SnippetLauncherRegression {
         }
         model.refreshSnippets(select: meeting.id)
         press(kVK_ANSI_P)
-        precondition(model.snippetTagMenu.isPresented && model.snippetTagMenu.matches == [.all, .tag("工作")])
+        precondition(model.multiSelectMenu.isPresented && model.multiSelectMenu.matches == [.allTags, .tag("工作")])
         try await capture("tag-menu")
         press(kVK_Escape, flags: [])
-        precondition(!model.snippetTagMenu.isPresented)
+        precondition(!model.multiSelectMenu.isPresented)
         press(kVK_ANSI_K)
         precondition(model.isActionsMenuPresented
             && model.secondaryActions.count == 6

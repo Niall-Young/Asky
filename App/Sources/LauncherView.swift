@@ -188,7 +188,7 @@ struct LauncherView: View {
                     shortcuts: model.actionPreferences, shortcutScope: "launcher",
                     automaticallyFocus: false, onCreate: { field in
                         model.typeMenu.mainField = field
-                        model.snippetTagMenu.mainField = field
+                        model.multiSelectMenu.mainField = field
                         onSearchFieldCreated(field)
                     }
                 )
@@ -198,9 +198,8 @@ struct LauncherView: View {
                     LauncherTypeButton(type: model.fileType.typeLabel, isPresented: model.typeMenu.isPresented,
                         shortcut: model.actionPreferences.shortcut(.typeFilter).label, toggle: model.toggleTypeMenu)
                 }
-                if model.showsSnippetTagFilter {
-                    LauncherTagButton(title: model.snippetTagFilterTitle, isPresented: model.snippetTagMenu.isPresented,
-                        shortcut: model.actionPreferences.shortcut(.typeFilter).label, toggle: model.toggleSnippetTagMenu)
+                if model.showsMultiSelectFilter {
+                    LauncherMultiSelectButton(model: model)
                 }
             }
             .padding(.horizontal, GlassWindowLayout.contentInset)
@@ -220,10 +219,9 @@ struct LauncherView: View {
                                         apply: model.selectFileType)
             }
         }
-        .overlayPreferenceValue(LauncherTagAnchorKey.self) { anchor in
+        .overlayPreferenceValue(LauncherMultiSelectAnchorKey.self) { anchor in
             if let anchor {
-                LauncherTagMenuOverlay(anchor: anchor, menu: model.snippetTagMenu, selection: model.selectedSnippetTags,
-                                       toggle: model.toggleSnippetTag, clear: model.clearSnippetTags)
+                LauncherMultiSelectMenuOverlay(anchor: anchor, model: model)
             }
         }
     }

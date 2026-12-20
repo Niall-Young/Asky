@@ -189,3 +189,7 @@
 "搜索浏览器历史记录" = "Search Browser History";
 "浏览器历史记录" = "Browser history";
 "暂无浏览器历史记录" = "No browser history";
+"全部浏览器" = "All Browsers";
+"筛选浏览器" = "Filter Browsers";
+"已选 %d 个浏览器" = "%d browsers selected";
+"没有匹配的浏览器" = "No matching browsers";

@@ -36,6 +36,12 @@ final class LauncherModel {
     let quicklinkTargetOpener: @MainActor (URL, URL) async throws -> Void
     let clipboardTextProvider: @MainActor () -> String
 
+    let multiSelectMenu = LauncherMultiSelectMenu()
+    var selectedHistoryBrowsers: Set<SearchBrowser> = [] {
+        didSet {
+            if oldValue != selectedHistoryBrowsers { configureHistoryProvider() }
+        }
+    }
     let typeMenu = LauncherTypeMenu<LauncherFileType>()
     var fileType: LauncherFileType = .all
     var showsFileTypeFilter: Bool { filter == .files || folderScope != nil }
@@ -105,7 +111,6 @@ final class LauncherModel {
         set { activeForm = newValue.map(LauncherForm.snippet) }
     }
     var snippetRows: [Snippet] = []
-    let snippetTagMenu = LauncherTagMenu()
     /// Categories picked in the snippet tag filter; empty means every tag.
     var selectedSnippetTags: Set<String> = []
     var snippetPasteTarget: ClipboardPasteTarget = .unavailable
@@ -132,7 +137,14 @@ final class LauncherModel {
             state.aiToken = app.isSearchCommandEnabled("ai") ? app.commandKeyword("ai") : ""
             return state
         }
-        set { storedInputState = newValue }
+        set {
+            let leftHistory = storedInputState.browserHistory && !newValue.browserHistory
+            storedInputState = newValue
+            if leftHistory {
+                multiSelectMenu.close()
+                selectedHistoryBrowsers.removeAll()
+            }
+        }
     }
 
     /// A space may enter a unique scope. Shared triggers stay in the result list until selected.
@@ -502,14 +514,47 @@ final class LauncherModel {
         }
     }
 
+    var availableHistoryBrowsers: Set<SearchBrowser> {
+        app.browserSearch.historySources.filter { app.browserHistoryStates[$0] == .authorized }
+    }
+
+    // Restrict the readers before merging duplicate URLs and applying the history limit.
+    var historySearchSettings: BrowserSearchSettings {
+        var sources = app.browserSearch
+        sources.historyEnabled = availableHistoryBrowsers
+        if !selectedHistoryBrowsers.isEmpty { sources.historyEnabled.formIntersection(selectedHistoryBrowsers) }
+        return sources
+    }
+
+    private func configureHistoryProvider() {
+        historyCoordinator?.cancel()
+        historyCoordinator = nil
+        guard canSearchBrowserHistory else { return }
+        if let searchProviders {
+            let history = searchProviders.filter { $0.source == .browserHistory }
+            if !history.isEmpty { historyCoordinator = SearchCoordinator(providers: history, perProviderLimit: LauncherFilter.categoryLimit) }
+            return
+        }
+        let history = historySearchSettings
+        let access = app.settings.chromeBookmarkFolderAccess
+        let revision = chromeRevision
+        let provider = BrowserHistoryProvider(load: {
+            try history.history(chromeAccess: access)
+        }, onFailure: { [weak self] _, _ in
+            Task { @MainActor in
+                guard let self, self.chromeRevision == revision, self.isBrowserHistoryScope else { return }
+                await self.app.refreshBrowserHistoryAccess()
+            }
+        })
+        historyCoordinator = SearchCoordinator(providers: [provider], perProviderLimit: LauncherFilter.categoryLimit)
+    }
+
     func configureProviders() {
         coordinator.cancel()
-        historyCoordinator?.cancel()
+        configureHistoryProvider()
         bookmarkCoordinator?.cancel()
         tabCoordinator?.cancel()
         if let searchProviders {
-            let history = searchProviders.filter { $0.source == .browserHistory && canSearchBrowserHistory }
-            historyCoordinator = history.isEmpty ? nil : SearchCoordinator(providers: history, perProviderLimit: LauncherFilter.categoryLimit)
             let general = searchProviders.filter { $0.source != .bookmark && $0.source != .browserHistory &&
                 ($0.source != .chromeTab || canSearchTabs) && ($0.source != .link || canSearchBookmarks) && filter.includes($0.source) }
             let tabs = searchProviders.filter { $0.source == .chromeTab && canSearchTabs }
@@ -525,22 +570,6 @@ final class LauncherModel {
         let sources = app.browserSearch
         let useTabs = canSearchTabs
         let revision = chromeRevision
-        historyCoordinator = nil
-        if canSearchBrowserHistory {
-            var authorized = sources
-            authorized.historyEnabled = sources.historySources.filter { app.browserHistoryStates[$0] == .authorized }
-            let history = authorized
-            let access = app.settings.chromeBookmarkFolderAccess
-            let provider = BrowserHistoryProvider(load: {
-                try history.history(chromeAccess: access)
-            }, onFailure: { [weak self] _, _ in
-                Task { @MainActor in
-                    guard let self, self.chromeRevision == revision, self.isBrowserHistoryScope else { return }
-                    await self.app.refreshBrowserHistoryAccess()
-                }
-            })
-            historyCoordinator = SearchCoordinator(providers: [provider], perProviderLimit: LauncherFilter.categoryLimit)
-        }
         let links = LinksProvider(knownSites: { [chrome] in
             guard !Task.isCancelled else { return [] }
             let settings = reader.load()
@@ -648,7 +677,7 @@ final class LauncherModel {
         pendingApplicationLaunch = false
         activeForm = nil
         snippetRows = []
-        snippetTagMenu.close()
+        multiSelectMenu.close()
         selectedSnippetTags.removeAll()
         snippetPasteTarget = .unavailable
         isClipboardScope = false
@@ -734,6 +763,7 @@ final class LauncherModel {
         case .browserHistory:
             guard isBrowserHistoryScope, canSearchBrowserHistory, let browser = SearchBrowser.source(for: result) else { return false }
             return app.browserSearch.historySources.contains(browser) && app.browserHistoryStates[browser] == .authorized
+                && (selectedHistoryBrowsers.isEmpty || selectedHistoryBrowsers.contains(browser))
         case .bookmark: return canSearchBookmarks
         case .link: return canSearchBookmarks || inputState.links
         default: return true
