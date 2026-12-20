@@ -44,6 +44,18 @@ private final class ComposerDrag: NSObject, NSDraggingInfo {
 @main @MainActor
 enum ComposerModelRegression {
     static func checkEffortTrack(model: AgentModel, profile: ModelProfile) async throws {
+        let endpoint = ReasoningEffortMenu.trackWidth - ReasoningEffortMenu.endCapRadius
+        for count in [2, 5] {
+            var track = ReasoningEffortMenu.Track(count: count, isOff: false, hoveredIndex: nil, thumbCenterX: endpoint)
+            // The last detent can already be selected while the thumb is still approaching it.
+            track.animatableData = endpoint - 0.5
+            precondition(!track.showsStarlight)
+            track.animatableData = endpoint
+            precondition(track.showsStarlight)
+            track.animatableData = endpoint - 0.5
+            precondition(!track.showsStarlight)
+        }
+
         var active = profile
         active.configuration.localProvider = .codex
         active.configuration.localEfforts = [.low, .medium, .high, .xhigh, .max]

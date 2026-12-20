@@ -143,7 +143,6 @@ struct ReasoningEffortMenu: View {
     let catalog: ModelProfileCatalog
     let active: ModelProfile
     let showModels: () -> Void
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dragX: CGFloat?
     @State private var previewIndex: Int?
@@ -157,53 +156,49 @@ struct ReasoningEffortMenu: View {
 
     static let height = AgentMenuLayout.padding * 2 + AgentMenuLayout.rowHeight * 2 + AgentMenuLayout.rowSpacing
     static let width = AgentMenuLayout.width
+    static let trackWidth = width - horizontalPadding * 2
+    static let endCapRadius = trackHeight / 2
+    static let maximumX = trackWidth - endCapRadius
 
-    var body: some View {
-        let options = active.configuration.availableEfforts
-        let current = active.currentEffort
-        let currentIndex = current.flatMap { options.firstIndex(of: $0) } ?? 0
-        let activeIndex = previewIndex ?? currentIndex
-        let activeOption = options.indices.contains(activeIndex) ? options[activeIndex] : current
-        let isOff = activeOption == .off
-        let isMax = options.count > 1 && activeIndex == options.count - 1
-        let menuWidth = Self.width
-        let trackWidth = menuWidth - Self.horizontalPadding * 2
-        let endCapRadius = Self.trackHeight / 2
-        let thumbRadius = Self.thumbDiameter / 2
-        let thumbCenterX = dragX ?? Self.centerX(
-            for: activeIndex,
-            count: options.count,
-            trackWidth: trackWidth,
-            endCapRadius: endCapRadius
-        )
-        let activeFillWidth = min(trackWidth, max(Self.trackHeight, thumbCenterX + endCapRadius))
-        let snapAnimation: Animation? = reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.84)
+    struct Track: View, Animatable {
+        let count: Int
+        let isOff: Bool
+        let hoveredIndex: Int?
+        nonisolated var thumbCenterX: CGFloat
+        @Environment(\.colorScheme) private var scheme
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-        VStack(spacing: AgentMenuLayout.rowSpacing) {
-            ComposerModelChoice(model: model, catalog: catalog, active: active, effort: activeOption,
-                                showModels: showModels)
+        // Use the displayed position even while snapping to the nearest detent.
+        nonisolated var animatableData: CGFloat {
+            get { thumbCenterX }
+            set { thumbCenterX = newValue }
+        }
+
+        var showsStarlight: Bool {
+            count > 1 && !isOff && thumbCenterX >= maximumX
+        }
+
+        var body: some View {
+            let thumbRadius = thumbDiameter / 2
+            let activeFillWidth = min(trackWidth, max(trackHeight, thumbCenterX + endCapRadius))
 
             // Single flush track capsule — active fill shares the exact outer edge with no nested bezel.
             ZStack(alignment: .leading) {
                 trackCapsule
-                    .frame(width: trackWidth, height: Self.trackHeight)
+                    .frame(width: trackWidth, height: trackHeight)
 
                 // Active fill flush with the track capsule.
                 Capsule()
                     .fill(SolidWindowPalette.actionFill(scheme))
                     .overlay {
-                        if isMax && !isOff {
+                        if showsStarlight {
                             ReasoningMaxStarlightTrack(
                                 trackWidth: trackWidth,
-                                trackHeight: Self.trackHeight,
-                                thumbDiameter: Self.trackHeight,
+                                trackHeight: trackHeight,
+                                thumbDiameter: trackHeight,
                                 reduceMotion: reduceMotion
                             )
-                            .transition(.opacity)
-                        }
-                    }
-                    .overlay {
-                        if !isMax {
+                        } else {
                             Capsule()
                                 .fill(
                                     LinearGradient(
@@ -218,24 +213,19 @@ struct ReasoningEffortMenu: View {
                                 .allowsHitTesting(false)
                         }
                     }
+                    .transaction { $0.animation = nil }
                     .clipShape(Capsule())
-                    .frame(width: activeFillWidth, height: Self.trackHeight)
+                    .frame(width: activeFillWidth, height: trackHeight)
                     .opacity(isOff ? 0 : 1)
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: isMax)
 
                 // Detent dots along the track.
-                ForEach(options.indices, id: \.self) { idx in
-                    let dotX = Self.centerX(
-                        for: idx,
-                        count: options.count,
-                        trackWidth: trackWidth,
-                        endCapRadius: endCapRadius
-                    )
-                    let isHovered = dragX == nil && hoveredIndex == idx && idx != activeIndex
+                ForEach(0..<count, id: \.self) { idx in
+                    let dotX = centerX(for: idx, count: count)
+                    let isHovered = hoveredIndex == idx
                     let isCoveredByFill = dotX < thumbCenterX
                     let dotColor: Color = {
                         if isCoveredByFill {
-                            if isMax && !isOff {
+                            if showsStarlight {
                                 return .clear
                             }
                             if isOff {
@@ -249,8 +239,9 @@ struct ReasoningEffortMenu: View {
                     }()
                     Circle()
                         .fill(dotColor)
-                        .frame(width: Self.dotDiameter, height: Self.dotDiameter)
-                        .offset(x: dotX - Self.dotDiameter / 2)
+                        .transaction { $0.animation = nil }
+                        .frame(width: dotDiameter, height: dotDiameter)
+                        .offset(x: dotX - dotDiameter / 2)
                 }
 
                 // Crisp white circular thumb inset inside the track.
@@ -263,21 +254,48 @@ struct ReasoningEffortMenu: View {
                                 lineWidth: 0.5
                             )
                     }
-                    .frame(width: Self.thumbDiameter, height: Self.thumbDiameter)
+                    .frame(width: thumbDiameter, height: thumbDiameter)
                     .shadow(color: Color.black.opacity(scheme == .dark ? 0.28 : 0.16), radius: 3, x: 0, y: 1)
                     .offset(x: thumbCenterX - thumbRadius)
             }
-            .frame(width: trackWidth, height: Self.trackHeight, alignment: .leading)
+            .frame(width: trackWidth, height: trackHeight, alignment: .leading)
+        }
+
+        @ViewBuilder
+        private var trackCapsule: some View {
+            Capsule()
+                .fill(ThemeColor.kInteractionHover.color(for: scheme))
+                .overlay {
+                    Capsule()
+                        .strokeBorder(ThemeColor.kBorder.color(for: scheme), lineWidth: 0.75)
+                }
+                .allowsHitTesting(false)
+        }
+    }
+
+    var body: some View {
+        let options = active.configuration.availableEfforts
+        let current = active.currentEffort
+        let currentIndex = current.flatMap { options.firstIndex(of: $0) } ?? 0
+        let activeIndex = previewIndex ?? currentIndex
+        let activeOption = options.indices.contains(activeIndex) ? options[activeIndex] : current
+        let thumbCenterX = dragX ?? Self.centerX(for: activeIndex, count: options.count)
+
+        VStack(spacing: AgentMenuLayout.rowSpacing) {
+            ComposerModelChoice(model: model, catalog: catalog, active: active, effort: activeOption,
+                                showModels: showModels)
+
+            Track(
+                count: options.count,
+                isOff: activeOption == .off,
+                hoveredIndex: dragX == nil && hoveredIndex != activeIndex ? hoveredIndex : nil,
+                thumbCenterX: thumbCenterX
+            )
             .contentShape(Capsule())
             .onContinuousHover { phase in
                 switch phase {
                 case .active(let location):
-                    hoveredIndex = Self.index(
-                        for: location.x,
-                        count: options.count,
-                        trackWidth: trackWidth,
-                        endCapRadius: endCapRadius
-                    )
+                    hoveredIndex = Self.index(for: location.x, count: options.count)
                 case .ended:
                     hoveredIndex = nil
                 }
@@ -286,13 +304,8 @@ struct ReasoningEffortMenu: View {
                 DragGesture(minimumDistance: 0, coordinateSpace: .local)
                     .onChanged { value in
                         guard !options.isEmpty else { return }
-                        let clampedX = min(max(value.location.x, endCapRadius), trackWidth - endCapRadius)
-                        let idx = Self.index(
-                            for: clampedX,
-                            count: options.count,
-                            trackWidth: trackWidth,
-                            endCapRadius: endCapRadius
-                        )
+                        let clampedX = min(max(value.location.x, Self.endCapRadius), Self.maximumX)
+                        let idx = Self.index(for: clampedX, count: options.count)
                         if abs(value.translation.width) > 2 || dragX != nil {
                             dragX = clampedX
                             if previewIndex != idx {
@@ -305,15 +318,10 @@ struct ReasoningEffortMenu: View {
                     }
                     .onEnded { value in
                         guard !options.isEmpty else { return }
-                        let clampedX = min(max(value.location.x, endCapRadius), trackWidth - endCapRadius)
-                        let idx = Self.index(
-                            for: clampedX,
-                            count: options.count,
-                            trackWidth: trackWidth,
-                            endCapRadius: endCapRadius
-                        )
+                        let clampedX = min(max(value.location.x, Self.endCapRadius), Self.maximumX)
+                        let idx = Self.index(for: clampedX, count: options.count)
                         let target = options[idx]
-                        withAnimation(snapAnimation) {
+                        withAnimation(snapAnimation(atMaximum: idx == options.count - 1)) {
                             dragX = nil
                             previewIndex = nil
                             model.reasoningEffort = target
@@ -331,14 +339,14 @@ struct ReasoningEffortMenu: View {
                 case .decrement: next = max(0, currentIndex - 1)
                 @unknown default: return
                 }
-                withAnimation(snapAnimation) {
+                withAnimation(snapAnimation(atMaximum: next == options.count - 1)) {
                     model.reasoningEffort = options[next]
                 }
             }
             .frame(height: AgentMenuLayout.rowHeight)
         }
         .padding(AgentMenuLayout.padding)
-        .frame(width: menuWidth, height: Self.height)
+        .frame(width: Self.width, height: Self.height)
         .actionArrowCursor()
         .onDisappear {
             dragX = nil
@@ -348,25 +356,20 @@ struct ReasoningEffortMenu: View {
         .accessibilityIdentifier("reasoning-effort-menu")
     }
 
-    @ViewBuilder
-    private var trackCapsule: some View {
-        Capsule()
-            .fill(ThemeColor.kInteractionHover.color(for: scheme))
-            .overlay {
-                Capsule()
-                    .strokeBorder(ThemeColor.kBorder.color(for: scheme), lineWidth: 0.75)
-            }
-            .allowsHitTesting(false)
+    private func snapAnimation(atMaximum: Bool) -> Animation? {
+        guard !reduceMotion else { return nil }
+        // Approach the endpoint once, without bouncing back out of the effect.
+        return atMaximum ? .easeOut(duration: 0.14) : .spring(response: 0.24, dampingFraction: 0.84)
     }
 
-    private static func centerX(for index: Int, count: Int, trackWidth: CGFloat, endCapRadius: CGFloat) -> CGFloat {
+    private static func centerX(for index: Int, count: Int) -> CGFloat {
         guard count > 1 else { return trackWidth / 2 }
         let travelWidth = max(0, trackWidth - endCapRadius * 2)
         let fraction = CGFloat(min(max(index, 0), count - 1)) / CGFloat(count - 1)
         return endCapRadius + fraction * travelWidth
     }
 
-    private static func index(for x: CGFloat, count: Int, trackWidth: CGFloat, endCapRadius: CGFloat) -> Int {
+    private static func index(for x: CGFloat, count: Int) -> Int {
         guard count > 1 else { return 0 }
         let travelWidth = max(1, trackWidth - endCapRadius * 2)
         let normalized = min(max((x - endCapRadius) / travelWidth, 0), 1)
