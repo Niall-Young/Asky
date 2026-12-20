@@ -14,9 +14,9 @@ struct LauncherCalendarView: View {
     var body: some View {
         Group {
             if form.command == .create { editor }
-            else { browser }
+            else { LauncherCalendarBrowser(model: model, form: form) { retryButton } }
         }
-        .onAppear { focus = form.command == .create ? "title" : "query" }
+        .onAppear { if form.command == .create { focus = "title" } }
         .task(id: LoadKey(enabled: enabled, query: form.query, retry: retry)) {
             if enabled && !form.query.isEmpty {
                 do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
@@ -82,20 +82,35 @@ struct LauncherCalendarView: View {
         }
         .buttonStyle(LauncherActionButtonStyle())
     }
+}
 
-    private var browser: some View {
+struct LauncherCalendarBrowser<Retry: View>: View {
+    let model: LauncherModel
+    @Bindable var form: LauncherCalendar
+    @ViewBuilder let retryButton: Retry
+    @Environment(\.colorScheme) private var scheme
+
+    private var enabled: Bool { model.app.isSearchCommandEnabled(form.command.rawValue) }
+
+    var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: LauncherLayout.iconSpacing) {
                 LauncherBackButton(action: model.closeForm)
-                LauncherFunctionIcon(kind: .searchCommand(form.command.rawValue))
-                TextField(L10n.text(form.command.entry.1), text: $form.query)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 16))
-                    .focused($focus, equals: "query")
+                let placeholder = L10n.text(form.command.entry.1)
+                LauncherSearchField(text: $form.query, fontSize: LauncherLayout.inputFontSize,
+                                    textColor: NSColor(ThemeColor.kText.color(for: scheme)),
+                                    accessibilityLabel: placeholder, placeholder: placeholder,
+                                    placeholderColor: NSColor(ThemeColor.kTextSubtlest.color(for: scheme)),
+                                    backspaceOnEmpty: { false }, move: form.moveSelection,
+                                    submit: { _ in form.copyDetails(model) }, shortcuts: model.actionPreferences)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
             }
             .padding(.horizontal, GlassWindowLayout.contentInset)
-            .frame(height: LauncherLayout.secondaryHeaderHeight)
+            .frame(height: LauncherLayout.inputHeight)
             .background(WindowSnapDragArea(placement: .launcher))
+            .contentShape(Rectangle())
+            .zIndex(1)
 
             Group {
                 if !enabled {
@@ -108,80 +123,64 @@ struct LauncherCalendarView: View {
                         retryButton
                     }
                 } else if form.events.isEmpty {
-                    Text(L10n.text("暂无日程")).foregroundStyle(ThemeColor.kTextSubtle)
+                    SearchEmptyState(title: L10n.text("暂无日程"))
                 } else {
                     eventList
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            HStack {
-                if model.app.isSearchCommandEnabled(CalendarCommand.create.rawValue) {
-                    Button { model.openCalendar(.create, direct: form.direct) } label: {
-                        LauncherActionLabel(title: "新建日程", shortcut: "⌘ N", tableName: "Localizable",
-                                            style: .leading(.command(.calendarCreate)))
-                    }
-                }
-                Spacer()
-                if enabled && !form.events.isEmpty {
-                    Button { form.copyDetails(model) } label: {
-                        LauncherActionLabel(title: "复制", shortcut: "↵", tableName: "Localizable")
-                    }
-                }
-            }
-            .buttonStyle(LauncherActionButtonStyle())
-            .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
-            .frame(height: LauncherLayout.actionBarHeight, alignment: .bottom)
+            .overlay(alignment: .bottom) { actionBar }
         }
     }
 
-    private var eventList: some View {
-        HStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(form.events.indices, id: \.self) { index in
-                            let event = form.events[index]
-                            Button { form.selection = index } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(event.title).fontWeight(.medium)
-                                    Text(event.timeRange).font(.system(size: 12)).foregroundStyle(ThemeColor.kTextSubtle)
-                                }
-                                .lineLimit(1)
-                                .padding(10)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(form.selection == index ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
-                                            in: RoundedRectangle(cornerRadius: 10))
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.pressless)
-                            .id(index)
-                        }
-                    }
-                }
-                .onChange(of: form.selection) { _, index in proxy.scrollTo(index) }
-            }
-            .frame(maxWidth: .infinity)
-            Divider()
-            ScrollView {
-                if form.events.indices.contains(form.selection) {
-                    let event = form.events[form.selection]
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(event.title).font(.system(size: 17, weight: .medium))
-                        Text(event.timeRange)
-                        Text(event.calendar).foregroundStyle(ThemeColor.kTextSubtle)
-                        if !event.location.isEmpty { Text(event.location) }
-                        if !event.notes.isEmpty { Divider(); Text(event.notes) }
-                    }
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
+    private var actionBar: some View {
+        HStack {
+            if model.app.isSearchCommandEnabled(CalendarCommand.create.rawValue) {
+                Button { model.openCalendar(.create, direct: form.direct) } label: {
+                    LauncherActionLabel(title: "新建日程", shortcut: "⌘ N", tableName: "Localizable",
+                                        style: .leading(.command(.calendarCreate)))
                 }
             }
-            .frame(maxWidth: .infinity)
-            .id(form.selection)
+            Spacer()
+            if enabled && !form.events.isEmpty {
+                Button { form.copyDetails(model) } label: {
+                    LauncherActionLabel(title: "复制", shortcut: "↵", tableName: "Localizable")
+                }
+            }
         }
-        .padding(.horizontal, GlassWindowLayout.contentInset)
-        .padding(.bottom, 12)
+        .buttonStyle(LauncherActionButtonStyle())
+        .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
+        .frame(height: LauncherLayout.actionBarHeight, alignment: .bottom)
+    }
+
+    private var eventList: some View {
+        LauncherListDetail {
+            PluginList(selection: $form.selection, query: form.query, submit: { form.copyDetails(model) },
+                       rows: form.events, iconBox: { _ in "calendar" }) { _ in EmptyView() }
+        } detail: {
+            if form.events.indices.contains(form.selection) {
+                let event = form.events[form.selection]
+                PluginDetail(title: event.title, text: event.notes, metadata: event.metadata, metadataLineLimit: 2)
+                    .textSelection(.enabled)
+                    .id(event.id)
+            }
+        }
+    }
+}
+
+extension LauncherCalendarEvent: PluginListRow {
+    var listIcon: PluginIcon? { nil }
+    var listGroup: String? { nil }
+    var listTitle: String { title }
+    var listSubtitle: String? {
+        let date = start.formatted(.dateTime.month(.defaultDigits).day())
+        return date + " " + (allDay ? L10n.text("全天") : start.formatted(date: .omitted, time: .shortened))
+    }
+
+    var metadata: [PluginPage.Metadata] {
+        var rows = [PluginPage.Metadata(label: L10n.text("时间"), value: timeRange)]
+        if !calendar.isEmpty { rows.append(.init(label: L10n.text("日历"), value: calendar)) }
+        if !location.isEmpty { rows.append(.init(label: L10n.text("地点"), value: location)) }
+        return rows
     }
 }

@@ -58,6 +58,8 @@ extension LauncherModel {
 }
 
 struct LauncherCalendarEvent {
+    // Occurrences of a recurring event can share the same EventKit identifier.
+    let id = UUID().uuidString
     let title: String
     let start: Date
     let end: Date
@@ -248,10 +250,14 @@ final class LauncherCalendar {
         }
     }
 
+    func moveSelection(_ delta: Int) {
+        selection = max(0, min(events.count - 1, selection + delta))
+    }
+
     func handle(_ event: NSEvent, modifiers: NSEvent.ModifierFlags, model: LauncherModel) -> Bool {
         switch (Int(event.keyCode), modifiers) {
-        case (kVK_UpArrow, []): selection = max(0, selection - 1)
-        case (kVK_DownArrow, []): selection = max(0, min(events.count - 1, selection + 1))
+        case (kVK_UpArrow, []): moveSelection(-1)
+        case (kVK_DownArrow, []): moveSelection(1)
         case (kVK_ANSI_N, .command):
             if !event.isARepeat { model.openCalendar(.create, direct: direct) }
         case (kVK_Return, []), (kVK_ANSI_KeypadEnter, []):

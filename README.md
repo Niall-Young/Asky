@@ -120,7 +120,7 @@ brew install --cask niall-young/asky/asky
 | 搜索窗口 | `⌃⇧W` 或 `sw` 后按空格；`⇧←` / `⇧→` 跨屏移动 |
 | 搜索应用菜单 | `menu` 后按空格，按菜单路径分组浏览 |
 | 文本片段 | `sn` 后按空格搜索，`snc` 新建，`snm` 管理；列表中 `⌘N` 新建、`⌘E` 编辑、`⌘↵` 保存、`⌘K` 更多操作、`⌘P` 按标签筛选 |
-| 日历 | `cal` 查看日程，`cals` 搜索，`caln` 新建。列表中按 `Return` 复制详情。新建时点日期打开月历，点时间选择小时和分钟。按 `⌘Return` 保存或 `Esc` 取消 |
+| 日历 | `cal` 查看日程，`cals` 搜索，`caln` 新建。在左侧选中日程，右侧预览标题、备注和日程信息。双击日程或按 `Return` 复制详情。新建时点日期打开月历，点时间选择小时和分钟。按 `⌘Return` 保存或 `Esc` 取消 |
 | 窗口管理 | `wm` 后按空格（或全局快捷键）浏览分屏与多窗口场景 |
 | 系统动作 | `sa` 后按空格（或全局快捷键）浏览开关与正在播放；支持内联音量，如 `设置音量 50` |
 | 系统设置 | `ss` 后按空格浏览，或直接搜索系统设置项 |
@@ -183,7 +183,7 @@ Debug 和 Release 均使用 Developer ID Application 签名，Release 分发前�
 ./scripts/check.sh
 ```
 
-Debug 构建后可运行离屏回归检查：`python3 App/Tests/run-launcher-window-regression.py --command-artwork` 检查图标，`--forms` 检查表单，`--snippets --commands-only` 检查片段指令，`--window-snap` 检查窗口拖动、吸附与脱离。
+Debug 构建后可运行离屏回归检查：`python3 App/Tests/run-launcher-window-regression.py --command-artwork` 检查图标，`--forms` 检查表单，`--calendar` 检查日历指令和深浅色日程预览，`--snippets --commands-only` 检查片段指令，`--window-snap` 检查窗口拖动、吸附与脱离。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -299,7 +299,7 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Search Windows | Press `⌃⇧W` or type `sw` then Space; `⇧←` / `⇧→` move across displays |
 | Search App Menus | Type `menu` then Space to browse commands grouped by menu path |
 | Snippets | `sn` then Space to search, `snc` to create, `snm` to manage; in the list `⌘N` create, `⌘E` edit, `⌘↵` save, `⌘K` more actions, `⌘P` filter by tag |
-| Calendar | Use `cal` to browse, `cals` to search and `caln` to create. Press `Return` in the list to copy details. Click a date to open the calendar or a time to choose the hour and minute. Press `⌘Return` to save or `Esc` to cancel |
+| Calendar | Use `cal` to browse, `cals` to search and `caln` to create. Select an event on the left to preview its title, notes and details on the right. Double-click the event or press `Return` to copy its details. Click a date to open the calendar or a time to choose the hour and minute. Press `⌘Return` to save or `Esc` to cancel |
 | Window Management | Type `wm` then Space (or use its global shortcut) for tiling and Window Rooms |
 | System Actions | Type `sa` then Space (or use its global shortcut) for enabled actions and Now Playing; inline volume works, e.g. `Set Volume 50` |
 | System Settings | Type `ss` then Space to browse, or search for a macOS settings pane directly |
@@ -362,7 +362,7 @@ Run repository rule checks and unit tests (pass `--app` to also build the Debug 
 ./scripts/check.sh
 ```
 
-After a Debug build, run offscreen regressions with `python3 App/Tests/run-launcher-window-regression.py`: `--command-artwork` checks icons, `--forms` checks forms, `--snippets --commands-only` checks snippet commands, and `--window-snap` checks window dragging, snapping, and release.
+After a Debug build, run offscreen regressions with `python3 App/Tests/run-launcher-window-regression.py`: `--command-artwork` checks icons, `--forms` checks forms, `--calendar` checks calendar commands and event previews in light and dark modes, `--snippets --commands-only` checks snippet commands, and `--window-snap` checks window dragging, snapping, and release.
 
 | Directory | Responsibility |
 | --- | --- |

@@ -2,9 +2,10 @@ import AppKit
 import Carbon.HIToolbox
 import Contracts
 import DirectActions
+import SwiftUI
 import ToolService
 
-/// Runs without a window, real calendar access, global hotkey registration or pasteboard writes.
+/// Runs without visible windows, real calendar access, global hotkey registration or pasteboard writes.
 @main @MainActor
 private enum CalendarLauncherRegression {
     static let work: JSONValue = ["id": "work", "name": "Team", "account": "Office", "writable": true]
@@ -21,6 +22,7 @@ private enum CalendarLauncherRegression {
         try commands(app, model)
         await create()
         await browse()
+        try await preview(model)
         print("PASS: Calendar commands, Settings, backup, validation, create, conflicts, duplicate protection, cancellation, overview and search")
     }
 
@@ -182,6 +184,53 @@ private enum CalendarLauncherRegression {
             precondition(form.events.count == 1 && !form.loading && form.loadError == nil)
             let details = form.events[0].details
             precondition(["Review", "Team", "Office", "Lab", "Agenda"].allSatisfy { details.contains($0) })
+        }
+    }
+
+    static func preview(_ model: LauncherModel) async throws {
+        model.app.preferences.disabledSearchCommands.remove(CalendarCommand.create.rawValue)
+        let form = LauncherCalendar(.overview)
+        await form.load(enabled: true) { _ in
+            .init(requestID: "preview", status: .completed, output: [
+                ["id": "series", "title": "《城市之光》周末电影放映与映后交流（城西文化中心一号放映厅）",
+                 "start": "2026-12-20T13:40:00+08:00", "end": "2026-12-20T16:11:00+08:00",
+                 "calendar": "个人", "account": "iCloud", "location": "城西文化中心 4 楼",
+                 "notes": "https://example.com/tickets/review?event=20261220\n放映结束后有导演交流会"],
+                ["id": "series", "title": "冬至", "allDay": true,
+                 "start": "2026-12-22T00:00:00+08:00", "end": "2026-12-23T00:00:00+08:00"]
+            ])
+        }
+        let first = form.events[0], second = form.events[1]
+        precondition(first.id != second.id && first.listTitle == first.title)
+        precondition(first.metadata.compactMap(\.value) == [first.timeRange, "个人 · iCloud", first.location])
+        precondition(second.metadata.compactMap(\.value) == [second.timeRange])
+        precondition(second.listSubtitle?.contains(L10n.text("全天")) == true)
+        let originalSelection = model.selection
+        let size = NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
+        for scheme in [ColorScheme.light, .dark] {
+            let panel = LauncherPanel()
+            panel.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+            panel.setContentSize(size)
+            let view = LauncherCalendarBrowser(model: model, form: form) { EmptyView() }
+                .frame(width: size.width, height: size.height)
+                .background(scheme == .light ? Color.white : Color(white: 0.13))
+                .environment(\.colorScheme, scheme)
+            let host = NSHostingView(rootView: view)
+            panel.contentView = host
+            for index in 0...1 {
+                form.moveSelection(index == 0 ? -1 : 1)
+                precondition(form.selection == index && model.selection == originalSelection)
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(150))
+                host.layoutSubtreeIfNeeded()
+                precondition(!panel.isVisible && !NSApp.isActive && host.bounds.size == size)
+                guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                let url = URL(filePath: "build/calendar-browser-\(scheme)-\(index).png")
+                try bitmap.representation(using: .png, properties: [:])?.write(to: url)
+            }
         }
     }
 }
