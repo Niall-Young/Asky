@@ -104,15 +104,19 @@ struct LauncherInputSurface: ViewModifier {
     }
 }
 
-private struct LauncherCheckboxStyle: ToggleStyle {
+struct LauncherCheckboxStyle: ToggleStyle {
+    var usesTranslucentBorder = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
     func makeBody(configuration: Configuration) -> some View {
+        let border = usesTranslucentBorder
+            ? TranslucentInputPalette.border(scheme, focused: false, contrast: contrast)
+            : SolidWindowPalette.inputBorder(scheme, contrast: contrast)
         Button { configuration.isOn.toggle() } label: {
             HStack(spacing: 7) {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .strokeBorder(SolidWindowPalette.inputBorder(scheme, contrast: contrast), lineWidth: 1)
+                    .strokeBorder(border, lineWidth: 1)
                     .frame(width: 16, height: 16)
                     .overlay {
                         if configuration.isOn {

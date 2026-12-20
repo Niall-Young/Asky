@@ -81,7 +81,7 @@ struct PluginFields: View {
                     LauncherEditorColumns {
                         node(columns[0])
                     } details: {
-                        SettingsScrollView { node(columns[1]).padding(.horizontal, 2) }
+                        SettingsScrollView { node(columns[1]) }
                     }
                 } else {
                     LauncherSingleColumn {
@@ -118,6 +118,10 @@ struct PluginFields: View {
         }
     }
 
+    static func toggleBinding(_ value: Binding<String>) -> Binding<Bool> {
+        Binding(get: { value.wrappedValue == "true" }, set: { value.wrappedValue = String($0) })
+    }
+
     @ViewBuilder private func node(_ field: Field) -> some View {
         let value = binding(field)
         switch field.type {
@@ -138,16 +142,15 @@ struct PluginFields: View {
                 }.frame(maxHeight: 120)
             }
         case "editor":
-            PluginTextEditor(label: field.label, text: value, focused: Binding(
+            PluginTextEditor(label: field.label, labelMinHeight: singleColumn ? nil : 18, text: value, focused: Binding(
                 get: { focused == field.id }, set: { if $0 { focused = field.id } }
             ), tokens: field.id == "content" && !tokens.isEmpty ? tokens :
                 (field.tokens ?? []).map { Token(text: $0, title: $0, keywords: $0) },
                 styleRuns: field.id == "content" ? richTextStyles : nil,
                 attach: field.id == "content" ? attachEditor : { _ in })
         case "toggle":
-            let toggle = Toggle(field.label, isOn: Binding(get: { value.wrappedValue == "true" },
-                set: { value.wrappedValue = String($0) })).focused($focus, equals: field.id)
-            if singleColumn { toggle } else { toggle.toggleStyle(.settingsSwitch) }
+            Toggle(field.label, isOn: Self.toggleBinding(value))
+                .focused($focus, equals: field.id)
         case "select":
             let options = (field.options ?? []).map { ($0, $0) }
             if singleColumn {
@@ -433,6 +436,7 @@ private struct PluginComboSuggestionRow: View {
 
 private struct PluginTextEditor: View {
     let label: String
+    let labelMinHeight: CGFloat?
     @Binding var text: String
     @Binding var focused: Bool
     let tokens: [PluginFields.Token]
@@ -543,7 +547,7 @@ private struct PluginTextEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(label)
+            Text(label).frame(minHeight: labelMinHeight)
             LauncherMultilineEditor(
                 text: $text, isFocused: $focused, label: label, toolbar: toolbar,
                 richText: styleRuns != nil, styleRuns: styleRuns,

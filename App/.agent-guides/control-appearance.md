@@ -1,12 +1,12 @@
 ---
-description: Use when styling Settings headers, rows and inputs, plugin form switches, labeled buttons, the chat avatar badge, or the user-selected brand color.
+description: Use when styling Settings headers, rows and inputs, Launcher form layouts and checkboxes, labeled buttons, the chat avatar badge, or the user-selected brand color.
 ---
 
 When a create or edit form exists in the Launcher, open that form from Settings. Keep dialogs in Settings for workflows without a Launcher equivalent.
 
 Use medium weight (500) for Settings module titles. Align section headings with the leading edge of row content using the shared row inset. Apply `.settingsListIcon()` to command artwork in Settings lists.
 
-Use `LauncherSingleColumn` and `LauncherField` for single-column Launcher forms. Keep their leading checkboxes. Use the small native macOS switch through `.settingsSwitch` in Settings and in two-column forms such as the Snippets editor. Reserve the selected brand color for these switches when on, Settings radio buttons, the soft glow at the bottom of the Settings sidebar, the user's chat bubbles, and the brief flash on the alignment guides that snap the launcher or Settings window (the horizontal guide for top alignment, both vertical guides together for horizontal alignment). Keep the glow behind the list so text and icons stay fully visible. Use neutral colors for other actions and selections, keeping destructive actions visually distinct.
+Use `LauncherSingleColumn` and `LauncherField` for single-column Launcher forms. Use `LauncherEditorColumns` for two-column editors such as Snippets and Quick Actions. Center the two equal-width columns as a group. Use leading checkboxes in both Launcher form layouts. Use the small native macOS switch through `.settingsSwitch` in Settings. Reserve the selected brand color for these switches when on, Settings radio buttons, the soft glow at the bottom of the Settings sidebar, the user's chat bubbles, and the brief flash on the alignment guides that snap the launcher or Settings window (the horizontal guide for top alignment, both vertical guides together for horizontal alignment). Keep the glow behind the list so text and icons stay fully visible. Use neutral colors for other actions and selections, keeping destructive actions visually distinct.
 
 Use `SettingsCommandRow` for command and shortcut lists. Keep the icon and title on the left. In Settings › Shortcuts, put row actions after the recorder in place of the enable checkbox. Only this page offers command and shortcut resets or a clear shortcut action. On feature pages, keep existing enable checkboxes and place any other actions before the fields. Clear a shortcut with Delete in its recorder.
 

@@ -97,7 +97,11 @@ private enum LauncherFormRegression {
 
             try await capture("snippet")
             guard let snippet = model.snippetForm else { throw CocoaError(.coderValueNotFound) }
-            precondition(snippet.editor != nil && snippet.draft.enabled)
+            guard let scroll = snippet.editor?.enclosingScrollView else { throw CocoaError(.coderValueNotFound) }
+            let editor = scroll.convert(scroll.bounds, to: view)
+            precondition(abs(editor.minX - (size.width - 640) / 2) <= 1 && abs(editor.maxX - (size.width - 24) / 2) <= 1,
+                         "The snippet editor should occupy the left half of the centered form")
+            precondition(snippet.draft.enabled)
             snippet.draft.enabled = false
             precondition(press(kVK_Tab) && snippet.focusIndex == 1)
             try await capture("disabled")

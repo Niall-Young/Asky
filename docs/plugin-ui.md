@@ -45,7 +45,7 @@ PluginSDK/bin/asky-plugin.mjs pack examples/plugins/studio
 | List、Grid、Item | 按插件提供的顺序显示，行 ID 必须唯一。列表可提供分组、右侧副标题和详情。网格支持 1 到 8 列。TSX 插件自行筛选，静态列表按标题和副标题筛选 |
 | `item.icon` | 可选的[图标公开名](plugin-icons.md)，例如 `<Item id="a" title="设计稿" icon="folder" />`。列表左侧和多列网格标题上方显示 16 pt 单色图形，跟随主题，无底板。省略或宿主不认识时不占位。条目不支持 `iconColor` |
 | Detail | 显示标题、文本与行内 Markdown，外部链接需声明打开操作。Detail 和 Item 可通过 metadata 声明信息行，每行有 label、value 和可选的 keycap |
-| Form、Field | 支持 text、number、editor、toggle、select、choices、tags、password、file、folder 和下表中的日期时间字段。tags 用换行分隔。文件和目录选择器仅返回用户选择的路径。字段值按 ID 返回字符串，单列表单的 `toggle` 显示为左侧复选框，双栏表单沿用小号原生开关。两者都返回字符串 `"true"` 或 `"false"`。首个操作为回调时用于提交表单，复制、打开和读取能力等操作不触发表单校验 |
+| Form、Field | 支持 text、number、editor、toggle、select、choices、tags、password、file、folder 和下表中的日期时间字段。tags 用换行分隔。文件和目录选择器仅返回用户选择的路径。字段值按 ID 返回字符串，单列和双栏表单的 `toggle` 都显示为文字左侧的复选框，返回字符串 `"true"` 或 `"false"`。首个操作为回调时用于提交表单，复制、打开和读取能力等操作不触发表单校验 |
 | Action、ActionPanel | 当前行操作优先于页面操作。第一个是主操作，其余进入动作栏。confirm 指定确认内容。局部快捷键用 + 组合，必须包含 cmd 或 ctrl，可加 shift、alt。支持字母、数字、enter、space 等。宿主保留键优先。ActionPanel 的 title 可将右键菜单分为子菜单 |
 | Navigation | push 和 pop 切换页面，保留上一页查询、选择位置和 useState。Esc 返回 |
 | Storage | get 读取插件自己的 JSON 数据。set 允许在同步操作回调、无界面执行和已授权刷新中调用。每个插件最多 256 KiB，卸载时清除 |
@@ -55,7 +55,7 @@ PluginSDK/bin/asky-plugin.mjs pack examples/plugins/studio
 
 ## 受控表单和事件
 
-普通创建表单直接在 `Form` 中放置字段。启动器将标签和输入框作为一组居中排列，标签在左侧右对齐。复选框与输入框左边缘对齐。`Group` 和 `Divider` 在组间添加分隔线。需要同时编辑正文和属性时，在根部放置一个 `Columns`，内含两个 `Group`，沿用文本片段的双栏布局。单列表单左上角的返回按钮和 Esc 都可取消，底栏显示表单标题和提交操作。
+普通创建表单直接在 `Form` 中放置字段。启动器将标签和输入框作为一组居中排列，标签在左侧右对齐。复选框与输入框左边缘对齐。`Group` 和 `Divider` 在组间添加分隔线。需要同时编辑正文和属性时，在根部放置一个 `Columns`，内含两个 `Group`，两栏等宽，整体居中，与文本片段编辑器一致。单列表单左上角的返回按钮和 Esc 都可取消，底栏显示表单标题和提交操作。
 
 日期时间字段共用 AI 表单的日历、时间滚轮和起止选择器。值使用本地时间。可选空值保留为空字符串，提交时检查必填项、日期有效性和范围是否完整。
 

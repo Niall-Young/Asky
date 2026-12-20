@@ -275,7 +275,7 @@ private enum PluginSettingsRegression {
                     "Toggling erased saved settings")
     }
 
-    static func checkFormSwitch() throws {
+    static func checkFormCheckbox() throws {
         let field = PluginPage.Field("enabled", "toggle", "Enabled")
         var value = field.defaultValue
         typealias Field = PluginPage.Field
@@ -288,14 +288,12 @@ private enum PluginSettingsRegression {
         let host = NSHostingView(rootView: form.frame(width: 750, height: 180))
         host.frame.size = host.fittingSize
         host.layoutSubtreeIfNeeded()
-        let control = descendants(host).compactMap { $0 as? NSSwitch }.first
-        try require(control?.state == .off, "A two-column toggle must start as a native switch in its default state")
-        guard let control else { return }
-        try require(control.controlSize == .small, "Two-column forms must use the small Settings switch")
-        for state in [NSControl.StateValue.on, .off] {
-            control.state = state
-            try require(control.sendAction(control.action, to: control.target), "Switch action missing")
-            try require(value == String(state == .on), "Plugin form toggles must write string booleans")
+        try require(!descendants(host).contains { $0 is NSSwitch }, "Two-column forms must use a leading checkbox")
+        let checked = PluginFields.toggleBinding(form.binding(field))
+        try require(!checked.wrappedValue, "The checkbox must reflect the field default")
+        for state in [true, false] {
+            checked.wrappedValue.toggle()
+            try require(value == String(state) && checked.wrappedValue == state, "Checkboxes must round-trip string booleans")
         }
     }
 
@@ -413,7 +411,7 @@ private enum PluginSettingsRegression {
         try await checkBuiltInAccess()
         try await checkLocalCatalogOffscreen([], state: "empty")
         try checkCatalogIcons()
-        try checkFormSwitch()
+        try checkFormCheckbox()
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-catalog-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let store = try LocalStore(root: root)

@@ -166,13 +166,14 @@ struct LauncherEditorColumns<Editor: View, Details: View>: View {
     @ViewBuilder let details: Details
 
     var body: some View {
-        HStack(alignment: .top, spacing: 20) {
+        HStack(alignment: .top, spacing: 24) {
             VStack(alignment: .leading, spacing: 8) { editor }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            Rectangle().fill(ThemeColor.kBorder).frame(width: 1)
+                .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             VStack(alignment: .leading, spacing: 18) { details }
-                .frame(width: 224, alignment: .leading)
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .topLeading)
         }
+        .frame(maxWidth: 640)
+        .toggleStyle(LauncherCheckboxStyle(usesTranslucentBorder: true))
         .font(.system(size: 13))
         .environment(\.settingsInputStyle, .translucent)
         .padding(.horizontal, GlassWindowLayout.contentInset)
