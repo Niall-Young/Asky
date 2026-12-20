@@ -6,6 +6,7 @@ import DirectActions
 import LocalStore
 import Router
 import ToolService
+import Theme
 import Contracts
 import Search
 
@@ -27,13 +28,14 @@ enum SettingsRegression {
         let preview = CommandLine.arguments.contains("--preview")
         let keywordFocus = CommandLine.arguments.contains("--keyword-focus")
         let dialogSurfaces = CommandLine.arguments.contains("--dialog-surfaces")
+        let permissionRows = CommandLine.arguments.contains("--permission-rows")
         let buttonStates = CommandLine.arguments.contains("--button-states")
         let cardInsets = CommandLine.arguments.contains("--card-insets")
         let commandRows = CommandLine.arguments.contains("--command-rows")
         let lazyCommands = CommandLine.arguments.contains("--lazy-command-sections")
         let offscreen = CommandLine.arguments.contains("--usage") || lazyCommands || commandRows || CommandLine.arguments.contains("--command-reset")
             || CommandLine.arguments.contains("--module-title-collapse")
-            || keywordFocus || dialogSurfaces || buttonStates || cardInsets
+            || keywordFocus || dialogSurfaces || buttonStates || cardInsets || permissionRows
             || CommandLine.arguments.contains("--window-mode") || CommandLine.arguments.contains("--model-check-only")
             || CommandLine.arguments.contains("--architecture") || CommandLine.arguments.contains("--toast")
         application.setActivationPolicy(offscreen ? .prohibited : (preview ? .regular : .accessory))
@@ -49,6 +51,12 @@ enum SettingsRegression {
                 }
                 if commandRows {
                     try await assertCommandRows()
+                    exit(0)
+                }
+                if permissionRows {
+                    try await assertPermissionRefreshRace()
+                    try await assertContactsPermissionRow()
+                    print("Contacts permission row and refresh regressions passed")
                     exit(0)
                 }
                 if cardInsets {
@@ -1613,6 +1621,61 @@ enum SettingsRegression {
         card.beginCardDrag()
         card.finishCardDrag(operation: .copy)
         guard card.alphaValue == 0, accepted == [false, true] else { fatalError("accepted drag incorrectly restored the source card") }
+    }
+
+    private static func assertContactsPermissionRow() async throws {
+        var state = PermissionState.notDetermined
+        let model = PermissionSettingsModel(readState: { permission in
+            precondition(permission == .contacts)
+            return state
+        }, requestAccess: { permission in
+            precondition(permission == .contacts)
+            return .authorized
+        })
+        let toast = SettingsToastModel()
+        for scheme in [ColorScheme.light, .dark] {
+            func actionInk(_ name: String) throws -> Int {
+                let row = PermissionSettingsRow(permission: .contacts, model: model, toast: toast)
+                    .font(.system(size: SettingsMetrics.rowTitleSize))
+                    .foregroundStyle(ThemeColor.kText)
+                    .settingsCardRow()
+                    .settingsCardSurface()
+                    .frame(width: SettingsMetrics.detailMinimumWidth - 2 * SettingsMetrics.contentHorizontalPadding)
+                    .environment(\.colorScheme, scheme)
+                let renderer = ImageRenderer(content: row)
+                renderer.scale = 2
+                let bitmap = NSBitmapImageRep(cgImage: renderer.cgImage!)
+                try bitmap.representation(using: .png, properties: [:])!.write(
+                    to: URL(filePath: "build/contacts-permission-\(scheme)-\(name).png"))
+
+                // Count high-contrast text in the action area, excluding the badge and card corners.
+                let midY = bitmap.pixelsHigh / 2
+                func brightness(_ x: Int, _ y: Int) -> CGFloat {
+                    bitmap.colorAt(x: x, y: y)!.usingColorSpace(.deviceRGB)!.brightnessComponent
+                }
+                let background = brightness(bitmap.pixelsWide - 12, midY)
+                var ink = 0
+                for x in stride(from: bitmap.pixelsWide / 2, to: bitmap.pixelsWide - 20, by: 2) {
+                    for y in stride(from: midY - 14, through: midY + 14, by: 2) {
+                        if abs(brightness(x, y) - background) > 0.3 { ink += 1 }
+                    }
+                }
+                return ink
+            }
+
+            state = .notDetermined
+            await model.refresh([.contacts])
+            let initial = try actionInk("initial")
+            let error = await model.request(.contacts)
+            precondition(error == nil && model.states[.contacts] == .authorized && model.requesting == nil)
+            let authorized = try actionInk("authorized")
+            state = .denied
+            await model.refresh([.contacts])
+            precondition(model.states[.contacts] == .denied)
+            let denied = try actionInk("denied")
+            precondition(initial > denied && authorized == denied && denied > 0,
+                         "Only the initial state adds Request Access alongside Open System Settings")
+        }
     }
 
     private static func assertPermissionRefreshRace() async throws {
