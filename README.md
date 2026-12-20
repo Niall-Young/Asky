@@ -130,7 +130,7 @@ brew install --cask niall-young/asky/asky
 | 网页搜索 / 终端命令 | `go 关键词`、`gh 关键词` / `> pwd` |
 | 计算与换算 | `math 12+1`、`unit 2 km to m`、`fx 10 USD`、`calc` |
 | 屏幕取色 | `co` 后回车取色，`coh` 查看历史，`coh ff9317` 搜索 |
-| 浏览器搜索 | `bm` 后按空格搜索书签，`st` 后按空格搜索已打开的标签页，`hy` 后按空格搜索浏览历史 |
+| 浏览器搜索 | `bm` 后按空格搜索书签，`st` 后按空格搜索已打开的标签页，`hy` 后按空格搜索浏览历史。选中一条历史记录后按 `⌘C` 复制链接 |
 | 切屏 | `prev` / `next` 后回车 |
 | 通用 | `⌘,` 打开设置；`⌘K` 展开「更多」操作；`⌘P` 筛选内容类型；`Esc` 逐级返回或隐藏面板 |
 
@@ -311,7 +311,7 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Web Search / Terminal Command | `go keyword`, `gh keyword` / `> pwd` |
 | Calculator / Units / Currency | `math 12+1`, `unit 2 km to m`, `fx 10 USD`, `calc` |
 | Pick Screen Color | Type `co` then Return to pick, `coh` for history, `coh ff9317` to search |
-| Browser Search | `bm` then Space for bookmarks, `st` then Space for open tabs, `hy` then Space for history |
+| Browser Search | `bm` then Space for bookmarks, `st` then Space for open tabs, `hy` then Space for history. Press `⌘C` to copy the selected history entry’s URL |
 | Switch displays | `prev` / `next`, then `Return` |
 | General | `⌘,` opens Settings; `⌘K` opens More; `⌘P` filters by type; `Esc` steps back or hides the panel |
 

@@ -1849,31 +1849,38 @@ enum LauncherWindowRegression {
         try require(trailingSpace <= GlassWindowLayout.contentInset + 2, "History must not reserve space for a filter")
         try require(!panel.isVisible && !NSApp.isActive, "History layout check must stay offscreen")
         panel.contentView = nil
+        let copyKey = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+            windowNumber: 0, context: nil, characters: "c", charactersIgnoringModifiers: "c", isARepeat: false,
+            keyCode: UInt16(kVK_ANSI_C))!
         model.inputText = "no-match"
         try require(model.results.isEmpty, "Previous history rows must be removed synchronously")
+        try require(!model.handleActionKey(copyKey), "Copy must ignore a previous history selection")
         try await Task.sleep(for: .milliseconds(170))
         try require(model.results.isEmpty && model.emptySearchTitle != nil, "Empty history has no AI fallback")
         model.query = "hy fixture"
         try await Task.sleep(for: .milliseconds(200))
         guard let row = model.selectedActionResult, row.source == .browserHistory,
-              let copy = model.secondaryActions.first(where: {
-                  if case .result(.copy) = $0.kind { return true }
-                  return false
-              }) else { throw CocoaError(.coderValueNotFound) }
+              case .direct(let copy) = model.secondaryActionPresentation,
+              case .result(.copy) = copy.kind else { throw CocoaError(.coderValueNotFound) }
+        try require(copy.shortcut == "⌘ C", "History copy button must display Command-C")
         try require(model.commandLink(for: row) == nil && model.currentAICapabilityTag(includingSelection: true) == nil,
                     "No command links or AI context for visits")
         let activityCount = ActivityStore(app.store).count()
         model.submit(.submitToAI)
+        try require(model.handleActionKey(copyKey), "Command-C must copy the selected history URL")
+        for _ in 0..<40 where copied.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        try require(copied == [row.subtitle], "Command-C must transiently copy only the URL")
         model.performLauncherAction(copy)
         try await Task.sleep(for: .milliseconds(200))
         model.submit(.executeSelection)
         try await Task.sleep(for: .milliseconds(200))
         try require(ActivityStore(app.store).count() == activityCount, "History actions must not create activity records")
-        try require(copied == [row.subtitle] && opened.count == 1 && opened.first?.0.absoluteString == row.subtitle &&
+        try require(copied == [row.subtitle, row.subtitle] && opened.count == 1 && opened.first?.0.absoluteString == row.subtitle &&
                     opened.first?.1 == NSWorkspace.shared.urlForApplication(withBundleIdentifier: SearchBrowser.safari.bundleID),
                     "Expected transient copy and source-browser open")
         app.browserSearch.historyEnabled.remove(.safari)
         try require(!model.isBrowserHistoryScope && !model.results.contains(row), "Disable clears visible results")
+        try require(!model.handleActionKey(copyKey), "Disabled history must not intercept Command-C")
         model.execute(command, action: .open)
         model.execute(row, action: row.primaryAction)
         model.execute(row, action: .copy(row.subtitle))
@@ -1889,7 +1896,7 @@ enum LauncherWindowRegression {
         model.execute(current, action: current.primaryAction)
         for _ in 0..<40 where model.isBrowserHistoryScope { try await Task.sleep(for: .milliseconds(50)) }
         try require(!model.isBrowserHistoryScope && !model.canSearchBrowserHistory, "Lost permission must invalidate the scope")
-        try require(copied.count == 1 && opened.count == 1, "Stale results must block opening and copying")
+        try require(copied.count == 2 && opened.count == 1, "Stale results must block opening and copying")
         try await checkCombinedBrowserHistory()
         print("Combined browser history, scope, isolation, authorization, open and copy passed")
     }
