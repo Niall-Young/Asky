@@ -1242,22 +1242,32 @@ final class LauncherModel {
         return app.browserSearch.historyGrant(for: browser, chromeAccess: app.settings.chromeBookmarkFolderAccess)
     }
 
-    /// Warm site icons for browser rows so they draw from the shared cache on first paint
-    /// instead of flashing the bookmark placeholder. Chromium browsers answer from their own
-    /// favicon database; only what that cannot resolve falls back to the network.
-    private func prefetchSiteIcons() {
-        guard isBookmarkScope || isTabScope else { return }
+    /// Site icon prefetch candidates for browser rows. Tabs that may belong to a private window
+    /// (Safari and Dia) are excluded so they never enter the shared favicon cache or trigger network requests.
+    static func siteIconPrefetchTargets(for results: [SearchResult]) -> (urls: [URL], byBrowser: [SearchBrowser: [URL]]) {
         var urls: [URL] = []
         var byBrowser: [SearchBrowser: [URL]] = [:]
         for result in results.prefix(24) {
             guard [.bookmark, .chromeTab].contains(result.source),
+                  !result.mayBePrivateTab,
                   let url = URL(string: result.subtitle),
+                  ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
+                  url.host != nil,
                   CommandIcon.siteKeyword(for: url) == nil else { continue }
             urls.append(url)
             if let browser = SearchBrowser.source(for: result), browser != .safari {
                 byBrowser[browser, default: []].append(url)
             }
         }
+        return (urls, byBrowser)
+    }
+
+    /// Warm site icons for browser rows so they draw from the shared cache on first paint
+    /// instead of flashing the bookmark placeholder. Chromium browsers answer from their own
+    /// favicon database; only what that cannot resolve falls back to the network.
+    private func prefetchSiteIcons() {
+        guard isBookmarkScope || isTabScope else { return }
+        let (urls, byBrowser) = Self.siteIconPrefetchTargets(for: results)
         guard !urls.isEmpty else { return }
         let key = urls.map(\.absoluteString).joined(separator: "\n")
         guard key != prefetchedSiteIconKey else { return }

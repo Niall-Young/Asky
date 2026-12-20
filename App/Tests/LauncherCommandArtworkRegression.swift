@@ -55,6 +55,7 @@ enum LauncherCommandArtworkRegression {
         kinds += fallbacks
         kinds += SystemSettingCatalog.all.map(Kind.systemSetting)
         try verifyPluginIcons()
+        verifyPrivateTabSiteIcons()
         await verifySystemSettings()
 
         let sources: [(DataSourceID, Kind)] = [
@@ -320,6 +321,85 @@ enum LauncherCommandArtworkRegression {
             try pixels(strip, scheme, 3).write(to: root.appending(path: "build/" + file))
         }
         print("Verified \(PluginIcon.allCases.count) bundled plugin glyphs, logo, command tile and fallback")
+    }
+
+    private static func verifyPrivateTabSiteIcons() {
+        let safariURL = URL(string: "https://private-safari.example.test/secret")!
+        let safariBrandURL = URL(string: "https://github.com/private/repo")!
+        let diaURL = URL(string: "https://private-dia.example.test/secret")!
+        let chromeURL = URL(string: "https://public-chrome.example.test/page")!
+        let egoURL = URL(string: "https://public-ego.example.test/page")!
+        let safariBookmarkURL = URL(string: "https://safari-bm.example.test/")!
+        let diaBookmarkURL = URL(string: "https://dia-bm.example.test/")!
+
+        let safariTab = SearchResult(source: .chromeTab, target: .init(kind: "chromeTab", identifier: "safari:1:2"),
+                                     title: "Private Safari", subtitle: safariURL.absoluteString, actions: [.switchTo])
+        let safariBrandTab = SearchResult(source: .chromeTab, target: .init(kind: "chromeTab", identifier: "safari:1:3"),
+                                          title: "GitHub", subtitle: safariBrandURL.absoluteString, actions: [.switchTo])
+        let diaTab = SearchResult(source: .chromeTab, target: .init(kind: "chromeTab", identifier: "dia:win-1:tab-2"),
+                                  title: "Private Dia", subtitle: diaURL.absoluteString, actions: [.switchTo])
+        let chromeTab = SearchResult(source: .chromeTab, target: .init(kind: "chromeTab", identifier: "1:4"),
+                                     title: "Public Chrome", subtitle: chromeURL.absoluteString, actions: [.switchTo])
+        let egoTab = SearchResult(source: .chromeTab, target: .init(kind: "chromeTab", identifier: "ego:2:5"),
+                                  title: "Public Ego", subtitle: egoURL.absoluteString, actions: [.switchTo])
+        let safariBookmark = SearchResult(source: .bookmark,
+                                          target: .init(kind: "bookmark.safari", identifier: safariBookmarkURL.absoluteString),
+                                          title: "Safari Bookmark", subtitle: safariBookmarkURL.absoluteString,
+                                          actions: [.openURL(safariBookmarkURL)])
+        let diaBookmark = SearchResult(source: .bookmark,
+                                       target: .init(kind: "bookmark.dia", identifier: diaBookmarkURL.absoluteString),
+                                       title: "Dia Bookmark", subtitle: diaBookmarkURL.absoluteString,
+                                       actions: [.openURL(diaBookmarkURL)])
+
+        let targets = LauncherModel.siteIconPrefetchTargets(
+            for: [safariTab, safariBrandTab, diaTab, chromeTab, egoTab, safariBookmark, diaBookmark]
+        )
+        precondition(targets.urls == [chromeURL, egoURL, safariBookmarkURL, diaBookmarkURL],
+                     "Private-capable browser tabs must never enter site icon prefetch")
+        precondition(targets.byBrowser[.safari] == nil, "Safari has no local favicon database")
+        precondition(targets.byBrowser[.chrome] == [chromeURL])
+        precondition(targets.byBrowser[.ego] == [egoURL])
+        precondition(targets.byBrowser[.dia] == [diaBookmarkURL], "Dia tabs must not query or seed shared favicons")
+
+        precondition(ResultRow.siteIconURL(for: safariTab, category: .browser) == nil)
+        precondition(ResultRow.siteIconURL(for: safariBrandTab, category: .browser) == nil)
+        precondition(ResultRow.siteIconURL(for: diaTab, category: .browser) == nil)
+        precondition(ResultRow.siteIconURL(for: chromeTab, category: .browser) == chromeURL)
+        precondition(ResultRow.siteIconURL(for: egoTab, category: .browser) == egoURL)
+        precondition(ResultRow.siteIconURL(for: safariBookmark, category: .browser) == safariBookmarkURL)
+        precondition(ResultRow.siteIconURL(for: diaBookmark, category: .browser) == diaBookmarkURL)
+        precondition(ResultRow.siteIconURL(for: chromeTab, category: .standard) == nil)
+
+        // Even when an origin favicon is already cached or matches a bundled brand, Safari/Dia tabs draw the generic tab icon.
+        let swatch = pixels(Color.red.frame(width: 20, height: 20), .light, 1)
+        for url in [safariURL, diaURL, chromeURL] {
+            ChatLinkService.shared.seedFavicon(swatch, for: url)
+        }
+        let genericTab = SearchResult(source: .chromeTab, target: .init(kind: "chromeTab", identifier: "1:9"),
+                                      title: "Generic", subtitle: "about:blank", actions: [.switchTo])
+        func iconPixels(for result: SearchResult, scheme: ColorScheme) -> Data {
+            let row = ResultRow(result: result, selected: false, keyword: nil, category: .browser).frame(width: 320)
+            let bitmap = NSBitmapImageRep(data: pixels(row, scheme, 2))!
+            let crop = bitmap.cgImage!.cropping(to: CGRect(
+                x: Int(LauncherLayout.rowHorizontalPadding * 2),
+                y: 0,
+                width: Int(LauncherLayout.rowIconSize * 2),
+                height: bitmap.pixelsHigh
+            ))!
+            return (crop.dataProvider?.data as Data?)!
+        }
+        for scheme in [ColorScheme.light, .dark] {
+            let expected = iconPixels(for: genericTab, scheme: scheme)
+            precondition(iconPixels(for: safariTab, scheme: scheme) == expected,
+                         "Safari tabs must use the generic tab icon")
+            precondition(iconPixels(for: safariBrandTab, scheme: scheme) == expected,
+                         "Safari tabs on bundled brands must still use the generic tab icon")
+            precondition(iconPixels(for: diaTab, scheme: scheme) == expected,
+                         "Dia tabs must use the generic tab icon")
+            precondition(iconPixels(for: chromeTab, scheme: scheme) != expected,
+                         "Non-private Chrome tabs should still display cached site favicons")
+        }
+        print("Verified Safari and Dia tab rows stay off favicon prefetch and render generic tab icons")
     }
 
     private static func verifySystemSettings() async {

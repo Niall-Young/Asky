@@ -351,7 +351,7 @@ extension LauncherModel {
             )
         }
         if canEnterSelectedFolder {
-            actions.append(LauncherAction(title: "搜索文件夹", icon: "folder.open",
+            actions.append(LauncherAction(title: "搜索文件夹", icon: "folder.search",
                                           shortcut: actionPreferences.shortcut(.enterFolder).label, kind: .enterFolder))
         } else if let preview = previewLauncherAction {
             actions.insert(preview, at: 0)
