@@ -3,7 +3,7 @@ import Foundation
 
 enum CalendarDirection { case earlier, later }
 
-/// Independent, contiguous windows on either side of the initial results.
+/// Contiguous windows between today and future dates, including pages evicted from memory.
 struct CalendarWindow {
     static let limit = 100
     static let capacity = 6 * limit
@@ -12,10 +12,16 @@ struct CalendarWindow {
     var cursor: String?
     var includeOngoing = false
 
-    static func initial(at date: Date, search: Bool) -> Self {
-        let today = Calendar.current.startOfDay(for: date)
-        return Self(start: shifted(today, days: search ? -30 : 0), end: shifted(today, days: 30),
-                    includeOngoing: true)
+    static func initial(today: Date, selection: Date?) -> Self {
+        let start = max(today, Calendar.current.startOfDay(for: selection ?? today))
+        return Self(start: start, end: shifted(start, days: 30), includeOngoing: true)
+    }
+
+    func boundedByToday(_ today: Date) -> Self? {
+        guard end > today else { return nil }
+        guard start <= today else { return self }
+        // Restore overnight events when paging back to the first day.
+        return Self(start: today, end: end, cursor: cursor, includeOngoing: true)
     }
 
     static func adjacent(to date: Date, direction: CalendarDirection, days: Int = 30) -> Self {

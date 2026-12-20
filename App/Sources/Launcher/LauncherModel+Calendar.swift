@@ -188,6 +188,7 @@ final class LauncherCalendar {
             resetResults()
         }
     }
+    private var today: Date
     private var windows: [CalendarDirection: CalendarWindow] = [:]
     private var generation = 0
     private(set) var pageRequest: CalendarPageRequest?
@@ -206,6 +207,7 @@ final class LauncherCalendar {
     init(_ command: CalendarCommand, text: String = "", direct: Bool = false, now: Date = Date(),
          parent: LauncherCalendar? = nil, editing: LauncherCalendarEvent? = nil) {
         self.parent = parent
+        today = Calendar.current.startOfDay(for: now)
         original = editing
         self.command = command
         self.direct = direct
@@ -303,7 +305,8 @@ final class LauncherCalendar {
             loadError = Self.disabledMessage
             return
         }
-        let initial = CalendarWindow.initial(at: previous?.start ?? now, search: command == .search && previous == nil)
+        today = Calendar.current.startOfDay(for: now)
+        let initial = CalendarWindow.initial(today: today, selection: previous?.start)
         let request = command == .create
             ? ActionRequest(tool: "calendar_list_calendars", arguments: [:], origin: .launcher, intent: .explicitRequest)
             : initial.request(.later, query: query, groups: selectedIDs)
@@ -322,9 +325,9 @@ final class LauncherCalendar {
             if calendars.isEmpty { loadError = L10n.text("没有可写的日历，请先在系统日历中配置。") }
         } else {
             let rows = result.output?.arrayValue ?? []
-            windows[.earlier] = .adjacent(to: initial.start, direction: .earlier)
+            windows[.earlier] = CalendarWindow.adjacent(to: initial.start, direction: .earlier).boundedByToday(today)
             windows[.later] = initial.advanced(.later, rows: rows)
-            events = rows.compactMap(LauncherCalendarEvent.init).sorted { $0.start < $1.start }
+            events = scheduleEvents(rows).sorted { $0.start < $1.start }
             if let previous, !previous.eventID.isEmpty {
                 selection = events.firstIndex {
                     $0.eventID == previous.eventID && (!previous.recurring || $0.occurrence == previous.occurrence)
@@ -397,6 +400,12 @@ final class LauncherCalendar {
 }
 
 extension LauncherCalendar {
+    private func scheduleEvents(_ rows: [JSONValue]) -> [LauncherCalendarEvent] {
+        rows.compactMap(LauncherCalendarEvent.init).filter { $0.start >= today || $0.end > today }
+    }
+
+    func hasPage(_ direction: CalendarDirection) -> Bool { windows[direction] != nil }
+
     private func resetResults() {
         generation &+= 1
         windows = [:]
@@ -414,20 +423,20 @@ extension LauncherCalendar {
     }
 
     func requestPage(_ direction: CalendarDirection, moveSelection: Bool = false) {
-        guard !loading, !saving, pageRequest == nil, windows[direction] != nil else { return }
+        guard !loading, !saving, pageRequest == nil, hasPage(direction) else { return }
         pageRequest = CalendarPageRequest(direction: direction, moveSelection: moveSelection)
     }
 
     func loadPage(_ request: CalendarPageRequest, using submit: Submit) async {
         let direction = request.direction
-        guard request == pageRequest, var window = windows[direction] else { return }
+        guard request == pageRequest else { return }
         defer { if pageRequest == request { pageRequest = nil } }
         pageErrors[direction] = nil
         paused.remove(direction)
         let selected = selectedEvent?.id
         // Skip gaps without scanning an empty calendar (or a missing search term) indefinitely.
         for days in [90, 180, 180] {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, let window = windows[direction] else { return }
             let result = await submit(window.request(direction, query: query, groups: selectedIDs))
             guard !Task.isCancelled, pageRequest == request else { return }
             guard result.status == .completed else {
@@ -442,10 +451,10 @@ extension LauncherCalendar {
                 return
             }
             let rows = result.output?.arrayValue ?? []
-            window = window.advanced(direction, rows: rows, days: rows.isEmpty ? days : 30)
-            windows[direction] = window
+            windows[direction] = window.advanced(direction, rows: rows, days: rows.isEmpty ? days : 30)
+                .boundedByToday(today)
             var seen = Set(events.compactMap(\.cursor))
-            let additions = rows.compactMap(LauncherCalendarEvent.init).filter { event in
+            let additions = scheduleEvents(rows).filter { event in
                 guard let cursor = event.cursor else { return true }
                 return seen.insert(cursor).inserted
             }
@@ -454,7 +463,7 @@ extension LauncherCalendar {
                 return
             }
         }
-        paused.insert(direction)
+        if hasPage(direction) { paused.insert(direction) }
     }
 
     private func merge(_ page: [LauncherCalendarEvent], direction: CalendarDirection, move: Bool) {
@@ -468,7 +477,8 @@ extension LauncherCalendar {
         if excess > 0 {
             if earlier { combined.removeLast(excess) } else { combined.removeFirst(excess) }
             let other: CalendarDirection = earlier ? .later : .earlier
-            windows[other] = .resume(from: earlier ? combined.last! : combined.first!, direction: other)
+            windows[other] = CalendarWindow.resume(from: earlier ? combined.last! : combined.first!, direction: other)
+                .boundedByToday(today)
             paused.remove(other)
             pageErrors[other] = nil
         }

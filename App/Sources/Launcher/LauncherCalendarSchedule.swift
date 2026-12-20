@@ -35,7 +35,7 @@ struct LauncherCalendarSchedule: View {
                     return nil
                 } action: { edge in
                     // The first layout is already at the top. Wait for a return trip before
-                    // fetching history automatically, so opening Calendar stays anchored on today.
+                    // fetching previous pages, so opening Calendar stays anchored on today.
                     if edge != .earlier { leftTop = true }
                     if let edge, leftTop, !form.paused.contains(edge) { form.requestPage(edge) }
                 }
@@ -96,7 +96,7 @@ struct LauncherCalendarSchedule: View {
     }
 
     private func section(_ event: LauncherCalendarEvent) -> String {
-        let day = event.start
+        let day = max(event.start, calendar.startOfDay(for: now))
         if calendar.isDate(day, inSameDayAs: now) { return L10n.text("今天") }
         if day > now, calendar.isDate(day, equalTo: now, toGranularity: .weekOfYear) {
             return L10n.text("本周")
@@ -159,6 +159,7 @@ struct LauncherCalendarSchedule: View {
         }
         .font(.system(size: 14))
         .lineLimit(1)
+        .opacity(event.hasEnded(at: now) ? 0.5 : 1)
         .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
         .frame(height: LauncherLayout.rowHeight)
         .background(hovered == event.id ? AnyShapeStyle(ThemeColor.kInteractionHover) :
@@ -188,6 +189,8 @@ extension LauncherCalendar {
 }
 
 extension LauncherCalendarEvent {
+    func hasEnded(at now: Date) -> Bool { end <= now }
+
     func countdown(at now: Date) -> String {
         let formatter = RelativeDateTimeFormatter()
         formatter.locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? Locale.current.identifier)
@@ -207,19 +210,22 @@ struct CalendarPageButton: View {
     let direction: CalendarDirection
 
     var body: some View {
-        Group {
-            if form.pageRequest?.direction == direction {
-                ProgressView().controlSize(.small)
-            } else {
-                Button { form.requestPage(direction) } label: {
-                    Text(title).font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                }
-                .buttonStyle(.pressless)
-                .disabled(form.pageRequest != nil)
-            }
+        if form.hasPage(direction) {
+            pageControl.frame(height: LauncherLayout.sectionHeaderHeight)
         }
-        .frame(height: LauncherLayout.sectionHeaderHeight)
+    }
+
+    @ViewBuilder private var pageControl: some View {
+        if form.pageRequest?.direction == direction {
+            ProgressView().controlSize(.small)
+        } else {
+            Button { form.requestPage(direction) } label: {
+                Text(title).font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+            }
+            .buttonStyle(.pressless)
+            .disabled(form.pageRequest != nil)
+        }
     }
 
     private var title: String {

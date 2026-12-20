@@ -160,6 +160,8 @@ private enum CalendarLauncherRegression {
     }
 
     static func browse() async {
+        let now = try! Date("2026-12-20T10:00:00+08:00", strategy: .iso8601)
+        let today = Calendar.current.startOfDay(for: now)
         for command in [CalendarCommand.overview, .search] {
             let form = LauncherCalendar(command, text: command == .search ? " Review " : "")
             await form.load(enabled: false, using: unexpected)
@@ -170,22 +172,39 @@ private enum CalendarLauncherRegression {
             }
             await form.load(enabled: true) { _ in .init(requestID: "empty", status: .completed, output: []) }
             precondition(form.loadError == nil && form.events.isEmpty)
-            await form.load(enabled: true) { request in
+            await form.load(enabled: true, now: now) { request in
                 precondition(request.tool == "calendar_search_events" && request.origin == .launcher)
                 let args = request.arguments
                 precondition(args["query"]?.stringValue == (command == .search ? "Review" : nil))
                 precondition(args["includeNotes"] == true)
                 let from = try! Date(args["start"]!.stringValue!, strategy: .iso8601)
                 let until = try! Date(args["end"]!.stringValue!, strategy: .iso8601)
-                precondition(Calendar.current.dateComponents([.day], from: from, to: until).day == (command == .search ? 60 : 30))
+                precondition(from == today && Calendar.current.dateComponents([.day], from: from, to: until).day == 30)
+                precondition(args["includeOngoing"] == true)
                 return .init(requestID: request.requestID, status: .completed, output: [
-                    ["title": "Review", "start": "2026-12-20T09:00:00+08:00", "end": "2026-12-20T10:00:00+08:00",
+                    ["title": "Yesterday", "start": .string(today.addingTimeInterval(-3600).ISO8601Format()),
+                     "end": .string(today.ISO8601Format())],
+                    ["title": "Overnight", "start": .string(today.addingTimeInterval(-1800).ISO8601Format()),
+                     "end": .string(today.addingTimeInterval(1800).ISO8601Format())],
+                    ["title": "Review", "start": .string(today.addingTimeInterval(3600).ISO8601Format()),
+                     "end": .string(today.addingTimeInterval(7200).ISO8601Format()),
                      "calendar": "Team", "account": "Office", "location": "Lab", "notes": "Agenda"]
                 ])
             }
-            precondition(form.events.count == 1 && !form.loading && form.loadError == nil)
-            let details = form.events[0].details
+            precondition(form.events.map(\.title) == ["Overnight", "Review"] && !form.loading && form.loadError == nil)
+            form.moveSelection(-1)
+            precondition(!form.hasPage(.earlier) && form.pageRequest == nil && form.selection == 0)
+            let review = form.events[1]
+            precondition(!review.hasEnded(at: review.start) && !review.hasEnded(at: review.end.addingTimeInterval(-1)))
+            precondition(review.hasEnded(at: review.end) && review.hasEnded(at: review.end.addingTimeInterval(1)))
+            let details = review.details
             precondition(["Review", "Team", "Office", "Lab", "Agenda"].allSatisfy { details.contains($0) })
+            let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today)!
+            await form.load(enabled: true, now: tomorrow) { request in
+                precondition(request.arguments["start"] == .string(tomorrow.ISO8601Format()))
+                return .init(requestID: "rollover", status: .completed, output: [])
+            }
+            precondition(form.events.isEmpty && !form.hasPage(.earlier))
         }
     }
 
@@ -228,37 +247,34 @@ private enum CalendarLauncherRegression {
         }
         precondition(form.events.first?.cursor == "event-100")
         let selected = form.selectedEvent?.id
-        form.requestPage(.earlier)
-        await form.loadPage(form.pageRequest!) { action in
-            precondition(action.arguments["descending"] == true && action.arguments["cursor"] == "event-100")
-            return .init(requestID: "history", status: .completed, output: [event(100), event(99)])
-        }
-        precondition(form.events.first?.cursor == "event-99" && form.events.count == CalendarWindow.capacity)
-        precondition(Set(form.events.compactMap(\.cursor)).count == form.events.count)
-        precondition(form.selectedEvent?.id != selected)
         form.selection = 0
         form.moveSelection(-1)
-        await form.loadPage(form.pageRequest!) { _ in
-            .init(requestID: "previous", status: .completed, output: [event(98), event(97)])
+        await form.loadPage(form.pageRequest!) { action in
+            precondition(action.arguments["descending"] == true && action.arguments["cursor"] == "event-100")
+            precondition(action.arguments["start"] == .string(time) && action.arguments["includeOngoing"] == true)
+            return .init(requestID: "previous", status: .completed, output: [event(100), event(99), event(98)])
         }
-        precondition(form.selectedEvent?.cursor == "event-98")
+        precondition(form.events.first?.cursor == "event-98" && form.events.count == CalendarWindow.capacity)
+        precondition(Set(form.events.compactMap(\.cursor)).count == form.events.count)
+        precondition(form.selectedEvent?.id != selected && form.selectedEvent?.cursor == "event-99")
+        precondition(!form.hasPage(.earlier))
         let retained = form.selectedEvent?.id
         var windows: [JSONValue] = []
-        form.requestPage(.earlier)
+        form.requestPage(.later)
         await form.loadPage(form.pageRequest!) { action in
-            if let last = windows.last { precondition(last["start"] == action.arguments["end"]) }
+            if let last = windows.last { precondition(last["end"] == action.arguments["start"]) }
             windows.append(action.arguments)
             return .init(requestID: "gap", status: .completed, output: [])
         }
-        precondition(windows.count == 3 && form.paused == [.earlier] && form.selectedEvent?.id == retained)
-        form.requestPage(.earlier)
+        precondition(windows.count == 3 && form.paused == [.later] && form.selectedEvent?.id == retained)
+        form.requestPage(.later)
         var failed: JSONValue?
         await form.loadPage(form.pageRequest!) { action in
             failed = action.arguments
             return .failure("failed", .adapterFailure, "retry")
         }
-        precondition(form.pageErrors[.earlier] != nil && form.selectedEvent?.id == retained)
-        form.requestPage(.earlier)
+        precondition(form.pageErrors[.later] != nil && form.selectedEvent?.id == retained)
+        form.requestPage(.later)
         await form.loadPage(form.pageRequest!) { action in
             precondition(action.arguments == failed)
             form.query = "another search"
@@ -267,17 +283,7 @@ private enum CalendarLauncherRegression {
         precondition(form.events.isEmpty && form.loading && form.pageRequest == nil && form.pageErrors.isEmpty)
         await form.load(enabled: true) { _ in .init(requestID: "empty", status: .completed, output: []) }
         form.requestPage(.earlier)
-        await form.loadPage(form.pageRequest!) { action in
-            precondition(action.arguments["end"] == .string(time))
-            return .init(requestID: "past", status: .completed, output: [event(-1), event(-2)])
-        }
-        precondition(form.events.map(\.cursor) == ["event--2", "event--1"])
-        let past = form.selectedEvent?.id
-        form.requestPage(.earlier)
-        await form.loadPage(form.pageRequest!) { _ in
-            .init(requestID: "more", status: .completed, output: [event(-3)])
-        }
-        precondition(form.selectedEvent?.id == past)
+        precondition(form.pageRequest == nil && !form.hasPage(.earlier))
         form.requestPage(.later)
         await form.loadPage(form.pageRequest!) { _ in
             form.clearGroups()
@@ -311,7 +317,7 @@ private enum CalendarLauncherRegression {
         press(kVK_Escape)
         precondition(!form.filter.isPresented && form.selectedIDs == ["ro", "work"])
         let occurrence = "2026-12-22T09:00:00+08:00"
-        await form.load(enabled: true) { request in
+        await form.load(enabled: true, now: try! Date(occurrence, strategy: .iso8601)) { request in
             precondition(request.arguments["calendarIDs"] == ["ro", "work"] && request.arguments["query"] == "Review")
             return .init(requestID: request.requestID, status: .completed, output: [
                 ["id": "series", "title": "Review", "start": "2026-12-22T10:00:00+08:00",
@@ -381,6 +387,7 @@ private enum CalendarLauncherRegression {
         let form = LauncherCalendar(.overview)
         model.activeForm = .calendar(form)
         let now = Date()
+        let today = Calendar.current.startOfDay(for: now)
         let start = now.addingTimeInterval(55 * 60)
         let holiday = Calendar.current.date(byAdding: .day, value: 2, to: Calendar.current.startOfDay(for: now))!
         await form.loadGroups(enabled: true) { _ in
@@ -392,6 +399,8 @@ private enum CalendarLauncherRegression {
         }
         await form.load(enabled: true) { _ in
             .init(requestID: "preview", status: .completed, output: [
+                ["id": "past", "title": "项目例会", "calendarID": "home", "calendar": "个人",
+                 "start": .string(today.ISO8601Format()), "end": .string(now.ISO8601Format())],
                 ["id": "movie", "title": "《城市之光》周末电影放映与映后交流（城西文化中心一号放映厅）",
                  "start": .string(start.ISO8601Format()), "end": .string(start.addingTimeInterval(9060).ISO8601Format()),
                  "calendarID": "home", "writable": true, "calendar": "个人", "account": "iCloud", "location": "城西文化中心 4 楼"],

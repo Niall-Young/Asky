@@ -17,6 +17,9 @@ struct LauncherCalendarView: View {
             else { LauncherCalendarBrowser(model: model, form: form) { retryButton } }
         }
         .onAppear { if form.isEditor { focus = "title" } }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            if !form.isEditor { form.refreshRevision &+= 1 }
+        }
         .task(id: LoadKey(enabled: enabled, retry: retry)) {
             await form.loadGroups(enabled: enabled) { await model.submitCalendar($0, for: form.command) }
         }
@@ -32,10 +35,6 @@ struct LauncherCalendarView: View {
         .task(id: form.pageRequest) {
             guard enabled, let request = form.pageRequest else { return }
             await form.loadPage(request) { await model.submitCalendar($0, for: form.command) }
-            if !Task.isCancelled, request.direction == .later, form.events.isEmpty,
-               form.paused == [.later], form.pageErrors.isEmpty {
-                form.requestPage(.earlier)
-            }
         }
     }
 
