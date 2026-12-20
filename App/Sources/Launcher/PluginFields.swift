@@ -476,44 +476,28 @@ private struct PluginTextEditor: View {
     }
 
     private var formattingControls: some View {
-        HStack(spacing: 3) {
-            formatButton(.bold, active: formatting.bold) {
-                Text("B").font(.system(size: 15, weight: .bold))
-            }
-            formatButton(.italic, active: formatting.italic) {
-                Text("I").font(.system(size: 15, weight: .semibold, design: .serif)).italic()
-            }
-            formatButton(.underline, active: formatting.underline) {
-                Text("U").font(.system(size: 15, weight: .medium)).underline()
-            }
-            formatButton(.strikethrough, active: formatting.strikethrough) {
-                Text("S").font(.system(size: 15, weight: .medium)).strikethrough()
-            }
-            formatButton(.link, active: formatting.link != nil) {
-                Image(mingCute: "link", size: 16)
-            }
+        HStack(spacing: 2) {
+            formatButton(.bold, icon: "bold", active: formatting.bold)
+            formatButton(.italic, icon: "italic", active: formatting.italic)
+            formatButton(.underline, icon: "underline", active: formatting.underline)
+            formatButton(.strikethrough, icon: "strikethrough", active: formatting.strikethrough)
+            formatButton(.link, icon: "link", active: formatting.link != nil)
             Rectangle()
                 .fill(ThemeColor.kBorder)
-                .frame(width: 1, height: 18)
+                .frame(width: 1, height: 14)
                 .padding(.horizontal, 4)
                 .accessibilityHidden(true)
-            formatButton(.clear, active: false) {
-                Image(mingCute: "format.clear", size: 16)
-            }
+            formatButton(.clear, icon: "format.clear")
         }
     }
 
-    private func formatButton<Label: View>(
-        _ action: SnippetFormatAction,
-        active: Bool,
-        @ViewBuilder label: @escaping () -> Label
-    ) -> some View {
+    private func formatButton(_ action: SnippetFormatAction, icon: String, active: Bool = false) -> some View {
         LauncherEditorToolbarButton(
             title: action.title,
             shortcut: action.shortcut.label,
+            icon: icon,
             isActive: active,
-            action: { performFormat(action) },
-            label: label
+            action: { performFormat(action) }
         )
     }
 
