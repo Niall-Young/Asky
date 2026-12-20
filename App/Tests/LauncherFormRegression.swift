@@ -168,10 +168,16 @@ private enum LauncherFormRegression {
             }
             func entryFrames() -> [CGRect] {
                 let fields = descendants(view).compactMap { $0 as? NSTextField }.filter(\.isEditable)
+                    .map { $0.convert($0.bounds, to: view) }
                 let rows = choices().map { $0.convert($0.bounds, to: view) }
-                return fields.map { $0.convert($0.bounds, to: view) }.filter { field in
+                let entries = fields.filter { field in
                     rows.contains { abs($0.midY - field.midY) < 2 }
                 }
+                // The full-width nickname field shares its trailing edge with the job title.
+                let nickname = fields.max { $0.width < $1.width }!
+                precondition(entries.allSatisfy { abs($0.maxX - nickname.maxX) < 1 },
+                             "Row actions must not reduce the width of contact fields")
+                return entries
             }
             let initial = choices()
             precondition(initial.count == 2)
@@ -201,6 +207,9 @@ private enum LauncherFormRegression {
             try await capture("contact-removed")
             precondition(entryFrames() == inputs && choices().allSatisfy { $0.selectedIndex == 0 })
             contact.input.phones.removeAll()
+            try await capture("contact-email-only")
+            let emailOnly = entryFrames()
+            precondition(emailOnly.count == 1 && emailOnly[0].minX == inputs[0].minX && emailOnly[0].width == inputs[0].width)
             contact.input.emails.removeAll()
             try await capture("contact-empty")
             precondition(choices().isEmpty)

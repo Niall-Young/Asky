@@ -160,11 +160,14 @@ struct ContactEditor: View {
                         .focused($focus, equals: .label(id))
                         .accessibilityLabel(title)
                         input(title, $row.value, .entry(id))
-                        SettingsIconButton(systemImage: "xmark") {
+                    }
+                    .overlay(alignment: .trailing) {
+                        SettingsIconButton(systemImage: "trash") {
                             rows.wrappedValue.removeAll { $0.id == id }
                         }
                         .accessibilityLabel(L10n.text("删除"))
                         .help(L10n.text("删除"))
+                        .alignmentGuide(.trailing) { _ in -8 }
                     }
                 }
             }
