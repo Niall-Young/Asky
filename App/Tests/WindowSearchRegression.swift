@@ -47,7 +47,8 @@ private enum WindowSearchRegression {
         model.reset()
         model.inputText = "sw "
         try require(model.filter == .windows && !model.showsScopeIcon && model.inputText.isEmpty, "Space must enter dedicated window mode")
-        try require(!model.backspaceOnEmptyInput() && model.filter == .windows, "Backspace on empty dedicated window search must stay in window search")
+        try require(model.backspaceOnEmptyInput() && model.filter == .all && !model.hasScope,
+                    "Backspace on empty window search must return to launcher")
         model.reset()
         app.preferences.commandKeywords["windows"] = "win"
         model.inputText = "win README"
@@ -66,6 +67,9 @@ private enum WindowSearchRegression {
         dedicated.showWindowSearch()
         try require(dedicated.isVisible && model.isWindowSearch && !model.showsScopeIcon,
                     "showWindowSearch must present dedicated window search directly")
+        try require(model.backspaceOnEmptyInput() && model.filter == .all && !model.hasScope,
+                    "Backspace on empty directly-opened window search must return to launcher")
+        dedicated.showWindowSearch()
         dedicated.toggleWindowSearch()
         try require(!dedicated.isVisible && model.filter == .all,
                     "toggleWindowSearch must hide an active dedicated window search")

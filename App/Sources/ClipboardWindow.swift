@@ -300,11 +300,9 @@ final class ClipboardController {
             selectType(.all)
             return true
         }
-        if !openedDirectly, let hostCallbacks {
-            hostCallbacks.leaveToSearch()
-            return true
-        }
-        return false
+        guard let hostCallbacks else { return false }
+        hostCallbacks.leaveToSearch()
+        return true
     }
 
     func returnToLauncher() {
@@ -747,6 +745,7 @@ final class ClipboardController {
             }
             return true
         }
+        if !isActionsMenuPresented, matches(.back), query.isEmpty, backspaceOnEmpty() { return true }
         return false
     }
 

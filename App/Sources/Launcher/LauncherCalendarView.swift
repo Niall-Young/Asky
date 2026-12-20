@@ -120,7 +120,7 @@ struct LauncherCalendarBrowser<Retry: View>: View {
                                     textColor: NSColor(ThemeColor.kText.color(for: scheme)),
                                     accessibilityLabel: placeholder, placeholder: placeholder,
                                     placeholderColor: NSColor(ThemeColor.kTextSubtlest.color(for: scheme)),
-                                    backspaceOnEmpty: { false }, move: form.moveSelection,
+                                    backspaceOnEmpty: { form.backspaceOnEmpty(in: model) }, move: form.moveSelection,
                                     submit: { _ in model.performCalendarOperation(.open) },
                                     shortcuts: model.actionPreferences, onCreate: { form.filter.mainField = $0 })
                     .fixedSize(horizontal: false, vertical: true)

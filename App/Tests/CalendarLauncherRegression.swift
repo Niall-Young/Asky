@@ -380,7 +380,15 @@ private enum CalendarLauncherRegression {
         guard case .calendar(let create) = model.activeForm else { fatalError() }
         precondition(create.command == .create && create.parent === form)
         model.closeForm()
-        model.closeForm()
+        form.query = "Review"
+        precondition(!form.backspaceOnEmpty(in: model) && model.calendarBrowser === form)
+        form.query = ""
+        form.toggleGroup("work")
+        precondition(form.selectedIDs == ["work"])
+        press(kVK_Delete)
+        precondition(form.selectedIDs.isEmpty && model.calendarBrowser === form)
+        press(kVK_Delete)
+        precondition(model.activeForm == nil)
     }
 
     static func preview(_ model: LauncherModel) async throws {

@@ -268,9 +268,6 @@ extension LauncherModel {
             }
             return true
         }
-        if filter == .windows {
-            return false
-        }
         if filter != .all {
             guard inputText.isEmpty else { return false }
             leaveCommand()
@@ -613,7 +610,7 @@ extension LauncherModel {
             return
         }
         if r.target.identifier == ContactsCommand.create.rawValue {
-            createContact(direct: true)
+            createContact()
             return
         }
         if r.target.identifier == ContactsCommand.manage.rawValue {

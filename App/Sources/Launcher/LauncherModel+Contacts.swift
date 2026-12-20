@@ -192,7 +192,7 @@ extension LauncherModel {
                               kind: .createContact, table: .localizable)
     }
 
-    func createContact(direct: Bool) {
+    func createContact(direct: Bool = false) {
         guard activeForm == nil, app.isSearchCommandEnabled(ContactsCommand.create.rawValue) else { return }
         closeActionsMenu()
         activeForm = .contact(ContactForm(direct: direct))

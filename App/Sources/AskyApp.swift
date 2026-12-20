@@ -576,12 +576,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             else { launcherModel.openQuicklink(item, query: "") }
         case .contactsCreate:
             launcher.showCommand(query: "")
-            launcherModel.createContact(direct: true)
+            launcherModel.createContact(direct: false)
         case .contactsManage:
             launcherModel.manageContacts()
         case .snippetCreate:
             let target = launcher.isVisible ? launcherModel.snippetPasteTarget : ClipboardPasteTarget.capture()
-            launcherModel.editSnippet(nil, text: target.selectedText(), direct: true)
+            launcherModel.editSnippet(nil, text: target.selectedText(), direct: false)
             launcher.showCommand(query: "")
         case .snippetManage:
             launcherModel.manageSnippets()

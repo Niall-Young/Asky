@@ -223,13 +223,13 @@ struct CommandLinkDispatcher {
             guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
             return Command(L10n.text(AppModel.quicklinkCreate.1)) {
                 launcher.showCommand(query: "")
-                model.activeForm = .quicklink(QuicklinkForm())
+                model.activeForm = .quicklink(QuicklinkForm(direct: false))
             }
         case "contacts-create":
             guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
             return Command(L10n.text(ContactsCommand.create.entry.1)) {
                 launcher.showCommand(query: "")
-                model.createContact(direct: true)
+                model.createContact(direct: false)
             }
         case "contacts-manage":
             guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
@@ -238,7 +238,7 @@ struct CommandLinkDispatcher {
             guard app.isSearchCommandEnabled(id) else { return nil }
             return Command(L10n.text(SnippetCommand.create.entry.1)) {
                 launcher.showCommand(query: "")
-                model.editSnippet(nil, text: text, direct: true)
+                model.editSnippet(nil, text: text, direct: false)
             }
         case "snippet-manage":
             guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
@@ -254,7 +254,7 @@ struct CommandLinkDispatcher {
             guard app.preferences.windowManagementEnabled, text.isEmpty else { return nil }
             return Command(L10n.text("捕获当前窗口为场景")) {
                 launcher.showCommand(query: "")
-                model.activeForm = .capture(WindowRoomCaptureForm(app: model.app))
+                model.activeForm = .capture(WindowRoomCaptureForm(app: model.app, direct: false))
             }
         default: break
         }
@@ -266,7 +266,7 @@ struct CommandLinkDispatcher {
             if let calendar = CalendarCommand(rawValue: id) {
                 return Command(title) {
                     launcher.showCommand(query: "")
-                    model.openCalendar(calendar, text: text, direct: true)
+                    model.openCalendar(calendar, text: text, direct: false)
                 }
             }
             if id == "newChat" {

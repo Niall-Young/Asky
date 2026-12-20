@@ -91,6 +91,16 @@ extension LauncherModel {
 }
 
 extension LauncherCalendar {
+    func backspaceOnEmpty(in model: LauncherModel) -> Bool {
+        guard !isEditor, query.isEmpty, !saving else { return false }
+        if !selectedIDs.isEmpty {
+            clearGroups()
+            return true
+        }
+        model.closeForm()
+        return true
+    }
+
     func handle(_ event: NSEvent, model: LauncherModel) -> Bool {
         if event.type == .leftMouseDown, model.isActionsMenuPresented,
            !model.actionsMenuFrame.contains(event.locationInWindow) { model.closeActionsMenu() }
@@ -123,6 +133,7 @@ extension LauncherCalendar {
             }
             return true
         }
+        if !model.isActionsMenuPresented, matches(.back), backspaceOnEmpty(in: model) { return true }
         guard !model.isActionsMenuPresented, modifiers == .command else { return false }
         let operation: CalendarOperation
         switch Int(event.keyCode) {

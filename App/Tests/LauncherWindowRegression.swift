@@ -1325,9 +1325,9 @@ enum LauncherWindowRegression {
         }
         let create = model.matchSearchCommands(for: "newcontact", pinyinQuery: nil).first!
         model.executeSearchCommand(create)
-        guard case .contact(let form) = model.activeForm else { preconditionFailure("Expected direct contact editor") }
-        try require(form.direct && !form.canSave && form.input.phones.count == 1 && form.input.emails.count == 1,
-                    "Contact editor must start blank")
+        guard case .contact(let form) = model.activeForm else { preconditionFailure("Expected launcher contact editor") }
+        try require(!form.direct && !form.canSave && form.input.phones.count == 1 && form.input.emails.count == 1,
+                    "Contact editor from launcher must start blank and return to launcher")
         form.input.familyName = " \n "
         form.input.jobTitle = "Designer"
         form.input.phones[0].value = "123"
@@ -1337,8 +1337,22 @@ enum LauncherWindowRegression {
                     "Command Return should submit a named contact")
         for _ in 0..<100 where form.isSaving { try await Task.sleep(for: .milliseconds(10)) }
         try require(form.needsAccess && form.error != nil, "Missing permission feedback")
-        try require(model.activeForm?.handle(key(kVK_Escape), model: model) == true && hides == 1,
-                    "Escape should close the direct editor")
+        try require(model.activeForm?.handle(key(kVK_Escape), model: model) == true && model.activeForm == nil && hides == 0,
+                    "Escape from launcher creation form should return to launcher")
+        for keyword in ["qlc", "caln", "snc"] {
+            let command = model.matchSearchCommands(for: keyword, pinyinQuery: nil).first!
+            model.executeSearchCommand(command)
+            try require(model.activeForm != nil, "Expected launcher form for \(keyword)")
+            try require(model.activeForm?.handle(key(kVK_Escape), model: model) == true && model.activeForm == nil && hides == 0,
+                        "Escape from \(keyword) should return to launcher")
+        }
+        model.executeWindowRoomCapture()
+        try require(model.activeForm != nil && model.activeForm?.handle(key(kVK_Escape), model: model) == true &&
+                    model.activeForm == nil && hides == 0,
+                    "Escape from window room capture should return to launcher")
+        model.createContact(direct: true)
+        try require(model.activeForm?.handle(key(kVK_Escape), model: model) == true && model.activeForm == nil && hides == 1,
+                    "Escape should close a direct contact editor")
         model.contactsPermission = { .authorized }
         model.setFilter(.contacts, query: "")
         try require(model.handleActionKey(key(kVK_ANSI_N, .command)), "Missing scoped create shortcut")
@@ -4048,10 +4062,17 @@ enum LauncherWindowRegression {
         try require(!presentation.isClipboard && leftToSearchCount == 2 && hiddenCount == 0,
                     "Escape at root of search-entered Clipboard must return to Search instead of hiding")
 
-        // Direct hotkey Clipboard: Backspace stays put, Escape steps out one level at a time.
+        // Direct hotkey Clipboard: Backspace and Escape both step out one level at a time back to Search.
         clipboard.resumeHostedSession(query: "", scope: .all, openedDirectly: true)
         presentation.isClipboard = true
-        try require(!clipboard.backspaceOnEmpty(), "direct hotkey clipboard must not pop to Search on empty backspace")
+        clipboard.enterScope(.image)
+        try require(clipboard.backspaceOnEmpty() && clipboard.scope == .all && presentation.isClipboard && leftToSearchCount == 2,
+                    "empty backspace in direct hotkey clipboard sub-scope must clear type filter first")
+        try require(clipboard.backspaceOnEmpty() && !presentation.isClipboard && hostVisible
+                    && leftToSearchCount == 3 && hiddenCount == 0 && model.inputText == "设计",
+                    "empty backspace at root of direct hotkey clipboard must return to Search")
+        clipboard.resumeHostedSession(query: "", scope: .all, openedDirectly: true)
+        presentation.isClipboard = true
         let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
                                       windowNumber: 0, context: nil, characters: "\u{1b}",
                                       charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!
@@ -4060,7 +4081,7 @@ enum LauncherWindowRegression {
         try require(clipboard.handleActionKey(escape) && !clipboard.isActionsMenuPresented && presentation.isClipboard,
                     "Escape must dismiss only the clipboard actions menu")
         try require(clipboard.handleActionKey(escape) && !presentation.isClipboard && hostVisible
-                    && leftToSearchCount == 3 && hiddenCount == 0 && model.inputText == "设计",
+                    && leftToSearchCount == 4 && hiddenCount == 0 && model.inputText == "设计",
                     "Escape from direct Clipboard must restore Search without hiding or replacing its query")
 
         clipboard.endHostedSession()
