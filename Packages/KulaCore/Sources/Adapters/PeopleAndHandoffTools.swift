@@ -117,18 +117,12 @@ public final class ContactsBridge: @unchecked Sendable {
         guard !trimmed.isEmpty, limit > 0 else { return [] }
         let normalizedQuery = normalize(trimmed)
         let compactQuery = compact(normalizedQuery)
-        let tokens = normalizedQuery.split(whereSeparator: \.isWhitespace).map(String.init)
+        let tokens = normalizedQuery.split(whereSeparator: \.isWhitespace).map { token in
+            (text: String(token), pinyin: PinyinMatcher.normalizeQuery(String(token)))
+        }
         let queryDigits = normalizedQuery.contains { $0.isLetter || $0 == "@" }
             ? "" : String(normalizedQuery.filter(\.isNumber))
         let pinyin = PinyinMatcher.normalizeQuery(normalizedQuery)
-
-        func matchesPinyin(_ names: [String]) -> Bool {
-            guard let pinyin else { return false }
-            return Set(names).contains { name in
-                guard let candidate = PinyinCandidate(name) else { return false }
-                return PinyinMatcher.matches(queryBytes: pinyin, in: candidate)
-            }
-        }
 
         var ranked: [(rank: Int, person: Person)] = []
         for record in records {
@@ -137,6 +131,13 @@ public final class ContactsBridge: @unchecked Sendable {
             let primaryCompacts = primaryNorms.map(compact).filter { !$0.isEmpty }
             let secondaryNorms = record.secondaryNames.map(normalize).filter { !$0.isEmpty }
             let secondaryCompacts = secondaryNorms.map(compact).filter { !$0.isEmpty }
+
+            lazy var names = primaryCompacts + secondaryCompacts
+            lazy var candidates = Set(names).compactMap { PinyinCandidate($0) }
+            func matchesPinyin(_ bytes: [UInt8]?) -> Bool {
+                guard let bytes else { return false }
+                return candidates.contains { PinyinMatcher.matches(queryBytes: bytes, in: $0) }
+            }
 
             let rank: Int?
             if primaryNorms.contains(normalizedQuery)
@@ -152,12 +153,12 @@ public final class ContactsBridge: @unchecked Sendable {
                 || (!compactQuery.isEmpty && primaryCompacts.contains(where: { $0.contains(compactQuery) })) {
                 rank = 2
             } else if tokens.count > 1 && tokens.allSatisfy({ token in
-                (primaryCompacts + secondaryCompacts).contains { $0.contains(token) }
+                names.contains { $0.contains(token.text) } || matchesPinyin(token.pinyin)
             }) {
                 rank = 3
             } else if secondaryNorms.contains(where: { $0.contains(normalizedQuery) })
                 || secondaryCompacts.contains(where: { $0.contains(compactQuery) })
-                || matchesPinyin(primaryCompacts + secondaryCompacts) {
+                || matchesPinyin(pinyin) {
                 rank = 4
             } else if queryDigits.count >= 3,
                       record.person.phones.contains(where: { String(normalize($0).filter(\.isNumber)).contains(queryDigits) }) {

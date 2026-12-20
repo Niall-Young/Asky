@@ -52,7 +52,8 @@ private enum LauncherEmptySearchRegression {
         let people = (0..<8).compactMap { index in
             ContactsSearchProvider.result(.init(
                 id: "fixture-\(index)", name: "Alex \(index)", nickname: "Lex",
-                phones: ["555-0100", "+1 (555) 0123"], emails: ["one@example.org", "two+tag@example.org"],
+                phones: [" 555-0100 ", "", "+1 (555) 0123", "555-0100", "+1 (555) 0123 "],
+                emails: ["one@example.org", "  ", " two+tag@example.org ", "one@example.org", "two+tag@example.org"],
                 organization: "Studio", thumbnailImageData: index == 0 ? photo : nil
             ))
         }
@@ -155,7 +156,8 @@ private enum LauncherEmptySearchRegression {
         }
         try require(copied == ["555-0100", "+1 (555) 0123", "one@example.org", "two+tag@example.org"])
         try require(model.toast?.message == L10n.text("已复制"))
-        try require(Set(opened).count == 13 && opened.contains { $0.absoluteString == "sms:two%2Btag@example.org" })
+        try require(opened.count == 13 && Set(opened).count == opened.count)
+        try require(opened.contains { $0.absoluteString == "sms:two+tag@example.org" })
         model.setFilter(.all, query: "Alex")
         try await settle()
         try require(model.results.first == application && model.results.filter { $0.source == .contact }.count == 4)

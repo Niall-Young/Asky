@@ -22,6 +22,15 @@ struct ContactsLauncherDomain: LauncherDomainHandler {
     func secondaryActions(for result: SearchResult, in model: LauncherModel) -> [LauncherAction]? {
         guard result.source == .contact else { return nil }
         guard let details = result.contact else { return [] }
+        func uniqueHandles(_ values: [String]) -> [String] {
+            var seen = Set<String>()
+            return values.compactMap { value in
+                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                return !trimmed.isEmpty && seen.insert(trimmed).inserted ? trimmed : nil
+            }
+        }
+        let phones = uniqueHandles(details.phones)
+        let emails = uniqueHandles(details.emails)
         var actions: [LauncherAction] = []
         func copy(_ title: String, _ value: String) {
             actions.append(LauncherAction(title: title, titleArgument: value, icon: "copy",
@@ -33,11 +42,11 @@ struct ContactsLauncherDomain: LauncherDomainHandler {
                                           actionIcon: .application(bundleID: bundle), shortcut: nil,
                                           kind: .result(.openURL(url))))
         }
-        for phone in details.phones { copy("复制电话 %@", phone) }
-        for email in details.emails { copy("复制邮箱 %@", email) }
-        for email in details.emails { open("发送邮件给 %@", .email, email, "com.apple.mail") }
-        for phone in details.phones { open("拨打 %@", .call, phone, "com.apple.FaceTime") }
-        for handle in details.phones + details.emails {
+        for phone in phones { copy("复制电话 %@", phone) }
+        for email in emails { copy("复制邮箱 %@", email) }
+        for email in emails { open("发送邮件给 %@", .email, email, "com.apple.mail") }
+        for phone in phones { open("拨打 %@", .call, phone, "com.apple.FaceTime") }
+        for handle in phones + emails {
             open("发送信息给 %@", .message, handle, "com.apple.MobileSMS")
             open("FaceTime %@", .faceTime, handle, "com.apple.FaceTime")
         }

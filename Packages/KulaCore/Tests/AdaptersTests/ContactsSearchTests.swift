@@ -112,6 +112,19 @@ import Foundation
         #expect(ContactsBridge.match(query: "Alice 杭州", in: rows, limit: 10).map(\.id) == ["company"])
     }
 
+    @Test func mixedTokensMatchPinyinAndLiteralFieldsOnTheSameContact() {
+        let rows = [
+            record(id: "zhang", name: "张小明", organization: "杭州家居"),
+            record(id: "dad", name: "老爸 Dad", organization: "杭州家居"),
+            record(id: "other", name: "张三", organization: "上海家居")
+        ]
+        #expect(ContactsBridge.match(query: "zhang 杭州", in: rows, limit: 10).map(\.id) == ["zhang"])
+        #expect(ContactsBridge.match(query: "laoba 杭州", in: rows, limit: 10).map(\.id) == ["dad"])
+        #expect(ContactsBridge.match(query: "杭州 zxm", in: rows, limit: 10).map(\.id) == ["zhang"])
+        #expect(ContactsBridge.match(query: "老爸 hangzhou", in: rows, limit: 10).map(\.id) == ["dad"])
+        #expect(ContactsBridge.match(query: "laoba 上海", in: rows, limit: 10).isEmpty)
+    }
+
     @Test func directNamesRankAbovePinyinAndHandles() {
         let rows = [
             record(id: "email", name: "A", emails: ["other@example.org", "zhang@example.org"]),
@@ -174,14 +187,27 @@ import Foundation
 
     @Test func handoffURLsEncodeRecipientsWithoutAddingParameters() {
         let mail = "first-last+tag@example.org"
-        #expect(ContactDestination.email.url(for: mail)?.absoluteString == "mailto:first-last%2Btag@example.org")
-        #expect(ContactDestination.message.url(for: mail)?.absoluteString == "sms:first-last%2Btag@example.org")
-        #expect(ContactDestination.call.url(for: "+1 (555) 01-23")?.absoluteString == "tel:%2B15550123")
-        #expect(ContactDestination.faceTime.url(for: "555-0123")?.absoluteString == "facetime:5550123")
-        #expect(ContactDestination.card.url(for: "abc:ABPerson")?.absoluteString == "addressbook://abc%3AABPerson")
+        #expect(ContactDestination.email.url(for: mail)?.absoluteString == "mailto:first-last+tag@example.org")
+        #expect(ContactDestination.message.url(for: mail)?.absoluteString == "sms:first-last+tag@example.org")
+        #expect(ContactDestination.call.url(for: "+1 (555) 01-23")?.absoluteString == "tel:+15550123")
+        #expect(ContactDestination.faceTime.url(for: "+15550123")?.absoluteString == "facetime:+15550123")
+        #expect(ContactDestination.message.url(for: "+15550123")?.absoluteString == "sms:+15550123")
+        #expect(ContactDestination.card.url(for: "abc:ABPerson")?.absoluteString == "addressbook://abc:ABPerson")
         #expect(ContactDestination.email.url(for: "a?bcc=x&body=#%@example.org")?.absoluteString
                 == "mailto:a%3Fbcc%3Dx%26body%3D%23%25@example.org")
         #expect(ContactDestination.email.url(for: "a@example.org\nbcc:other@example.org") == nil)
         #expect(ContactDestination.message.url(for: "  ") == nil)
+        #expect(ContactDestination.card.url(for: "a/b ?#@%:ABPerson")?.absoluteString
+                == "addressbook://a%2Fb%20%3F%23%40%25:ABPerson")
+        for destination in [ContactDestination.email, .message, .call, .faceTime] {
+            let url = destination.url(for: "+1/2;,?&#%")
+            #expect(url?.absoluteString.hasSuffix(":+1%2F2%3B%2C%3F%26%23%25") == true)
+            #expect(url?.query == nil && url?.fragment == nil)
+        }
+        #expect(ContactDestination.email.url(for: "a b@example.org")?.absoluteString == "mailto:a%20b@example.org")
+        for destination in [ContactDestination.card, .email, .message, .call, .faceTime] {
+            #expect(destination.url(for: "123\r\n") == nil)
+            #expect(destination.url(for: "12\t3") == nil)
+        }
     }
 }

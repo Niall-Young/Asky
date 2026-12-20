@@ -52,8 +52,9 @@ public enum ContactDestination: Sendable {
     case card, email, message, call, faceTime
 
     public func url(for value: String) -> URL? {
+        guard value.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
         var handle = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !handle.isEmpty, handle.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+        guard !handle.isEmpty else { return nil }
         let prefix: String = switch self {
         case .card: "addressbook://"
         case .email: "mailto:"
@@ -65,7 +66,7 @@ public enum ContactDestination: Sendable {
             handle.removeAll { $0.isWhitespace || "().-".contains($0) }
             guard handle.contains(where: \.isNumber) else { return nil }
         }
-        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: self == .card ? "-._~" : "-._~@"))
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: self == .card ? "-._~:" : "-._~@+"))
         guard let encoded = handle.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
         return URL(string: prefix + encoded)
     }
