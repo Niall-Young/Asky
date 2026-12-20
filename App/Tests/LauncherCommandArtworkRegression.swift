@@ -1,4 +1,5 @@
 import Contracts
+import DirectActions
 import SwiftUI
 import ToolService
 
@@ -66,6 +67,7 @@ enum LauncherCommandArtworkRegression {
             .map { AgentCapabilityCatalog.tag(for: $0) }
             + ChromeCapability.allCases.map { $0.option.makeTag() }
         for scheme in [ColorScheme.light, .dark] {
+            verifyLinkRows(scheme)
             for id in ["bookmark", "tabs", "browserHistory", "colorHistory"] {
                 verifyResultIcon(id, scheme)
             }
@@ -364,6 +366,41 @@ enum LauncherCommandArtworkRegression {
     }
 
     // At 2× the 1.5 pt inset on either side of the 21 pt tile is exactly three pixels.
+    private static func verifyLinkRows(_ scheme: ColorScheme) {
+        // Both hosts use the same bundled icon. Changing the URL must not change the row.
+        let short = "https://github.com"
+        let long = "https://docs.github.com/articles/using-the-api?section=authentication"
+        let sources: [(SearchSource, String)] = [
+            (.browserHistory, "history.chrome"), (.bookmark, "bookmark.chrome"), (.chromeTab, "chromeTab")
+        ]
+        for (source, kind) in sources {
+            func result(_ address: String, title: String = "API reference") -> SearchResult {
+                SearchResult(source: source, target: .init(kind: kind, identifier: "1:2"),
+                             title: title, subtitle: address, actions: [])
+            }
+            for selected in [true, false] {
+                func render(_ address: String) -> Data {
+                    let row = ResultRow(result: result(address), selected: selected, keyword: nil, category: .browser)
+                    return pixels(row.frame(width: 600), scheme, 2)
+                }
+                precondition(render(short) == render(long), "Unexpected address in \(kind)")
+            }
+            precondition(result(long, title: long).launcherRowTitle == "docs.github.com",
+                         "Untitled pages should use the host")
+        }
+        for template in [long, "obsidian://open?vault=Notes", "~/Projects"] {
+            let link = Quicklink(name: "Project", template: template)
+            func render(_ subtitle: String) -> Data {
+                let result = SearchResult(source: .keyword, target: .init(kind: "quicklink", identifier: link.id.uuidString),
+                                          title: link.name, subtitle: subtitle, actions: [.open])
+                let row = ResultRow(result: result, selected: false, keyword: nil, quicklink: link)
+                return pixels(row.frame(width: 600), scheme, 2)
+            }
+            precondition((render(template) != render("")) == (link.targetKind == .localPath),
+                         "Only local paths should appear beside a Quicklink name")
+        }
+    }
+
     private static func verifyResultIcon(_ id: String, _ scheme: ColorScheme) {
         let result = SearchResult(source: .keyword, target: .init(kind: "search-command", identifier: id),
                                   title: id, actions: [])

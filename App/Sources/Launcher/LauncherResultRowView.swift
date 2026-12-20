@@ -137,7 +137,14 @@ extension SearchResult {
     fileprivate var launcherRowSource: SearchSource { isAppAlias ? .app : source }
 
     var launcherRowTitle: String {
-        isAppAlias && !subtitle.isEmpty ? subtitle : title
+        if isAppAlias && !subtitle.isEmpty { return subtitle }
+        // Browser providers use the full URL as the title for untitled pages.
+        if source == .browserHistory || source == .bookmark || source == .chromeTab,
+           title.isEmpty || title == subtitle,
+           let host = URL(string: subtitle)?.host, !host.isEmpty {
+            return host
+        }
+        return title
     }
 }
 
@@ -260,16 +267,21 @@ struct ResultRow: View {
             } else {
                 let titleTag = result.launcherRowSource == .app ? alias : keyword
                 HStack(alignment: titleTag == nil ? .firstTextBaseline : .center, spacing: 8) {
-                    Text(primaryTitle)
+                    let label = Text(primaryTitle)
                         .font(.system(size: 14)).lineLimit(1)
                         .truncationMode((result.source == .file || result.target.kind == "window-room") ? .middle : .tail)
                         .foregroundStyle(ThemeColor.kText)
                         .layoutPriority(1)
+                    if isQuicklinkResult {
+                        label.help(result.subtitle)
+                    } else {
+                        label
+                    }
                     if let titleTag, !titleTag.isEmpty, result.target.kind != "quicklink-expanded" {
                         LauncherKeyCapTag(text: titleTag)
                             .fixedSize()
                     }
-                    if (isQuicklinkResult || isMenuPermissionResult || isAIExtensionResult), !result.subtitle.isEmpty {
+                    if (quicklink?.targetKind == .localPath || isMenuPermissionResult || isAIExtensionResult), !result.subtitle.isEmpty {
                         Text(result.subtitle)
                             .font(.system(size: 12))
                             .foregroundStyle(ThemeColor.kTextSubtle)
@@ -334,42 +346,20 @@ struct ResultRow: View {
         }
     }
 
-    /// Tab and bookmark rows both end with the owning browser's logo; tabs shorten the
-    /// address to its host, bookmarks keep the full middle-truncated link.
     @ViewBuilder private var browserTitle: some View {
-        let address = result.subtitle
-        let browser = SearchBrowser.source(for: result)
-        let detail = result.source == .chromeTab ? (URL(string: address)?.host ?? address) : address
         HStack(spacing: 8) {
-            browserText(detail: detail)
-                .help(address)
-            if let browser {
-                LauncherActionIconView(icon: .application(bundleID: browser.bundleID), size: 16)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(browser.name)
-                    .help(browser.name)
-            }
-        }
-    }
-
-    private func browserText(detail: String) -> some View {
-        let isTab = result.source == .chromeTab
-        return HStack(alignment: .firstTextBaseline, spacing: isTab ? 24 : 12) {
-            Text(result.title)
+            Text(result.launcherRowTitle)
                 .font(.system(size: 14))
                 .foregroundStyle(ThemeColor.kText)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if !detail.isEmpty, result.title != detail {
-                CappedWidthLayout(maxWidth: isTab ? 140 : 300) {
-                    Text(detail)
-                        .font(.system(size: 12))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-                .layoutPriority(1)
+                .help(result.subtitle)
+            if let browser = SearchBrowser.source(for: result) {
+                LauncherActionIconView(icon: .application(bundleID: browser.bundleID), size: 16)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(browser.name)
+                    .help(browser.name)
             }
         }
     }
