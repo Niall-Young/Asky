@@ -142,11 +142,46 @@ private enum LauncherFormRegression {
             precondition(press(kVK_Escape) && model.activeForm == nil)
             // Exercise the disabled form without requesting permission or reading real events.
             app.calendarEnabled = false
-            let calendar = LauncherCalendar(.create)
+            let day = ChatForm.date("2026-12-20")!
+            let calendar = LauncherCalendar(.create, now: day.addingTimeInterval(12 * 3600))
             calendar.notes = "第一行\n第二行"
             model.activeForm = .calendar(calendar)
             try await capture("calendar")
             precondition(calendar.loadError == LauncherCalendar.disabledMessage && !calendar.canSubmit)
+            func find(_ id: String, in root: NSView) -> NSView? {
+                if root.identifier?.rawValue == id { return root }
+                for child in root.subviews {
+                    if let match = find(id, in: child) { return match }
+                }
+                return nil
+            }
+            for field in ["start-date", "start-time", "end-date", "end-time"] {
+                let id = "calendar-" + field
+                guard let marker = find("chat-form-picker-" + id, in: view) as? ChatFormControlMarker.MarkerView,
+                      let open = marker.trigger else { throw CocoaError(.coderValueNotFound) }
+                open()
+                try await capture(id)
+                guard let overlay = find("form-picker-overlay", in: view) else { throw CocoaError(.coderValueNotFound) }
+                let bounds = overlay.convert(overlay.bounds, to: nil)
+                precondition(view.convert(view.bounds, to: nil).contains(bounds) && bounds.minY >= LauncherLayout.actionBarHeight)
+                precondition(!bounds.intersects(marker.convert(marker.bounds, to: nil)))
+                if field.hasSuffix("date") {
+                    let date = field == "start-date" ? "2026-12-21" : "2026-12-23"
+                    guard let cell = find("chat-form-day-" + date, in: view) as? ChatFormControlMarker.MarkerView,
+                          let select = cell.trigger else { throw CocoaError(.coderValueNotFound) }
+                    select()
+                    precondition(ChatForm.dateString(field == "start-date" ? calendar.start : calendar.end) == date)
+                } else {
+                    let minute = field == "start-time" ? 35 : 50
+                    precondition(find("chat-form-unit-minute-\(minute)", in: view)?.accessibilityPerformPress() == true)
+                    precondition(Calendar.current.component(.minute, from: field == "start-time" ? calendar.start : calendar.end) == minute)
+                }
+                if field.hasPrefix("start") { precondition(calendar.end.timeIntervalSince(calendar.start) == 3600) }
+                FormPickerOverlayController.active?.dismiss(animated: false)
+                view.layoutSubtreeIfNeeded()
+            }
+            precondition(calendar.start == ChatForm.date("2026-12-21")!.addingTimeInterval(13 * 3600 + 35 * 60))
+            precondition(calendar.end == ChatForm.date("2026-12-23")!.addingTimeInterval(14 * 3600 + 50 * 60))
             precondition(press(kVK_Return, .command) && !calendar.saving)
             precondition(press(kVK_Escape) && model.activeForm == nil)
             app.calendarEnabled = true

@@ -42,14 +42,13 @@ struct LauncherCalendarView: View {
                 LauncherField(title) {
                     LauncherFieldInput(title: title, text: $form.title, focus: $focus, index: "title")
                 }
+                let editable = !form.saving && !form.uncertain
                 LauncherField(L10n.text("开始时间")) {
-                    DatePicker(L10n.text("开始时间"), selection: Binding(get: { form.start }, set: form.updateStart),
-                               displayedComponents: [.date, .hourAndMinute])
-                        .labelsHidden()
+                    FormDateTimeInput(id: "calendar-start", label: L10n.text("开始"),
+                                      selection: Binding(get: { form.start }, set: form.updateStart), active: editable)
                 }
                 LauncherField(L10n.text("结束时间")) {
-                    DatePicker(L10n.text("结束时间"), selection: $form.end, displayedComponents: [.date, .hourAndMinute])
-                        .labelsHidden()
+                    FormDateTimeInput(id: "calendar-end", label: L10n.text("结束"), selection: $form.end, active: editable)
                 }
                 let location = L10n.text("地点")
                 LauncherField(location) {
