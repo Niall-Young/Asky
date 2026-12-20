@@ -204,7 +204,7 @@ struct LauncherMultilineEditor: View {
                 text: $text, isFocused: $isFocused, placeholder: placeholder, accessibilityLabel: label,
                 scrollsContent: true, richText: richText, styleRuns: styleRuns,
                 onStyleStateChange: onStyleStateChange,
-                minHeight: 0, textInsets: NSSize(width: 8, height: 8),
+                minHeight: 0, verticalInset: 8,
                 onAttach: onAttach
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)

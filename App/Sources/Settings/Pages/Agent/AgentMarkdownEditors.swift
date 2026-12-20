@@ -79,7 +79,7 @@ private struct SettingsMarkdownDocumentCard: View {
                 accessibilityLabel: accessibilityLabel,
                 accessibilityIdentifier: accessibilityIdentifier,
                 minHeight: minEditorHeight,
-                textInsets: NSSize(width: SettingsMetrics.rowHorizontalPadding, height: SettingsMetrics.rowVerticalPadding)
+                verticalInset: SettingsMetrics.rowVerticalPadding
             )
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)

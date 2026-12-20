@@ -33,6 +33,7 @@ enum SettingsMetrics {
 
     // MARK: Controls
     static let controlHeight: CGFloat = 32
+    static let inputHorizontalPadding: CGFloat = 12
     static let standardInputWidth: CGFloat = 260
     static let keywordInputWidth: CGFloat = 84
     static let hotkeyHorizontalPadding: CGFloat = 5

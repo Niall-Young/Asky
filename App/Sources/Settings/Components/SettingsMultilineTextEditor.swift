@@ -77,7 +77,7 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
 
     /// Shortest editor height; taller content expands the editor instead of scrolling inside it.
     var minHeight: CGFloat = 120
-    var textInsets = NSSize(width: 12, height: 10)
+    var verticalInset: CGFloat = 10
     /// Lets insertion actions use the native selection after SwiftUI finishes mounting the view.
     var onAttach: ((NSTextView) -> Void)?
 
@@ -106,7 +106,7 @@ struct SettingsMultilineTextEditor: NSViewRepresentable {
         editor.isAutomaticDataDetectionEnabled = false
         // TextKit adds line fragment padding inside the container inset.
         let linePadding: CGFloat = 4
-        editor.textContainerInset = NSSize(width: textInsets.width - linePadding, height: textInsets.height)
+        editor.textContainerInset = NSSize(width: SettingsMetrics.inputHorizontalPadding - linePadding, height: verticalInset)
         editor.textContainer?.lineFragmentPadding = linePadding
         editor.isVerticallyResizable = true
         editor.isHorizontallyResizable = false

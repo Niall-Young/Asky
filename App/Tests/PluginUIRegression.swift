@@ -427,8 +427,13 @@ struct PluginUIRegression {
                 precondition(!scroll.hasVerticalScroller && !scroll.hasHorizontalScroller)
                 let indicators = scroll.subviews.compactMap { $0 as? AppKitScrollIndicatorView }
                 precondition(indicators.count == 1 && indicators[0].axes == .vertical)
-                precondition(editor.textContainerOrigin.y == 8 &&
-                             editor.textContainerOrigin.x + (editor.textContainer?.lineFragmentPadding ?? 0) == 8)
+                guard let container = editor.textContainer else { throw CocoaError(.coderValueNotFound) }
+                let leading = editor.textContainerOrigin.x + container.lineFragmentPadding
+                let trailing = scroll.contentSize.width - editor.textContainerOrigin.x
+                    - container.containerSize.width + container.lineFragmentPadding
+                precondition(editor.textContainerOrigin.y == 8)
+                precondition(leading == SettingsMetrics.inputHorizontalPadding && abs(trailing - leading) <= 0.5,
+                             "Multiline text must match single-line field padding on both sides")
                 let clip = scroll.contentView
                 // Sample the middle of the trailing inset, outside the text and inside the border.
                 func sampleRed(at x: CGFloat) -> CGFloat {
