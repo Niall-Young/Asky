@@ -71,7 +71,11 @@ extension View {
 
 extension AppModel {
     func copyCommandLink(_ url: URL) {
-        if ToolService.copyPluginText(url.absoluteString) {
+        copySettingsLink(url.absoluteString)
+    }
+
+    func copySettingsLink(_ text: String) {
+        if ToolService.copyPluginText(text) {
             settingsToast.showSuccess(L10n.text("已复制链接"))
         } else {
             settingsToast.showError(L10n.text("复制失败", table: .plugins))

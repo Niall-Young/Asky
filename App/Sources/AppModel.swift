@@ -277,6 +277,9 @@ final class AppModel {
     var commandCoordinator: CommandCoordinator { CommandCoordinator(app: self) }
 
     func searchCommandDestination(_ id: String) -> SettingsDestination {
+        if Self.quicklinkCommandIDs.contains(id) {
+            return .commands(tab: .quicklinks, editCommandID: id)
+        }
         if CalendarCommand(rawValue: id) != nil {
             return .extensionModule(.calendar, highlightID: "command-\(id)")
         }
@@ -307,8 +310,6 @@ final class AppModel {
             return .extensionModule(.plugins, highlightID: "command-plugins")
         case "applications":
             return .commands(tab: .app, editCommandID: id)
-        case "quickLinks":
-            return .commands(tab: .quicklinks, editCommandID: id)
         case "shortcuts":
             return .commands(tab: .shortcut, editCommandID: id)
         default:
@@ -318,10 +319,10 @@ final class AppModel {
     }
 
     func isStandaloneSearchCommand(_ id: String) -> Bool {
-        if BuiltInSearchFeature.owner(of: id) != nil { return false }
+        if Self.quicklinkCommandIDs.contains(id) || BuiltInSearchFeature.owner(of: id) != nil { return false }
         switch id {
         case "newChat", "clipboard", "files", "calculator", "conversion", "currency", "calculatorHistory", "snippets", "snippet-create", "snippet-manage", "notepad", "notepad-create", "notepad-search", "windowManagement", "systemActions", "systemSettings", "plugins",
-             "applications", "quickLinks", "shortcuts":
+             "applications", "shortcuts":
             return false
         case "windows": return false
         default:
@@ -943,7 +944,7 @@ final class AppModel {
     }
 
     var quicklinks: QuicklinkRegistry {
-        QuicklinkRegistry(quicklinks: preferences.quicklinks.filter(\.enabled))
+        QuicklinkRegistry(quicklinks: preferences.quicklinks)
     }
 
     nonisolated static let standaloneCommands = [
@@ -953,18 +954,31 @@ final class AppModel {
         ("tabs", "搜索开启的标签页", "st"),
         ("bookmark", "搜索书签", "bm"),
         ("browserHistory", "搜索浏览器历史记录", LauncherInputState.browserHistoryKeyword),
-        ("link", "搜索链接", "link"),
+        ("link", "打开链接", "link"),
         ("ai", "询问 AI", "ai"),
         NotepadCommand.create.entry,
         NotepadCommand.search.entry,
     ]
+
+    nonisolated static let quicklinkCreate = ("quicklink-create", "创建快速链接", "qlc")
+    nonisolated static let quicklinkCommandIDs = ["quickLinks", quicklinkCreate.0]
+    nonisolated static let quicklinkCreateAliases = ["新建快速链接", "Create Quicklink", "New Quicklink"]
+
+    static func commandAliases(for id: String) -> [String] {
+        switch id {
+        case "link": ["links", "open link", "search links", "搜索链接", L10n.text("搜索链接")]
+        case "quickLinks": ["quicklink", "quicklinks", "search quicklinks", "快速链接", "搜索指令", L10n.text("搜索指令")]
+        case quicklinkCreate.0: quicklinkCreateAliases
+        default: []
+        }
+    }
 
     nonisolated static let searchCommands = [
         ("newChat", "打开 AI 对话", "newchat"),
         ("clipboard", "剪贴板历史", "cb"),
         NotepadCommand.open.entry,
     ] + standaloneCommands
-        + LauncherFilter.commands + [SnippetCommand.create.entry, SnippetCommand.manage.entry]
+        + LauncherFilter.commands + [quicklinkCreate, SnippetCommand.create.entry, SnippetCommand.manage.entry]
         + CalendarCommand.allCases.map(\.entry)
 
     func commandKeyword(_ id: String) -> String {
@@ -1436,7 +1450,7 @@ final class AppModel {
         return AskyBuiltinToolsConfig(
             store: store,
             exchange: exchange,
-            quicklinks: { loadPrefs().quicklinks.filter(\.enabled) },
+            quicklinks: { loadPrefs().quicklinks },
             windowRooms: { loadPrefs().windowRooms },
             windowTilingOptions: { loadPrefs().windowTilingOptions },
             enabledSystemActions: {

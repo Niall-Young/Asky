@@ -1021,6 +1021,7 @@
 "系统动作" = "Actions système";
 "已启用 %d 项" = "%d activées";
 
+"搜索快速链接" = "Rechercher des liens rapides";
 "快速链接" = "Liens rapides";
 "编辑快速链接" = "Modifier le lien rapide";
 "输入 %@ 的参数" = "Saisir l’argument pour %@";
@@ -1312,6 +1313,7 @@
 "分享使用情况" = "Partager les statistiques";
 "我的使用情况" = "Mon utilisation";
 "无法读取使用情况" = "Impossible de charger les statistiques";
+"创建快速链接" = "Créer un lien rapide";
 "搜索浏览器历史记录" = "Rechercher dans l’historique du navigateur";
 "无法在 %@ 中打开链接" = "Impossible d’ouvrir le lien dans %@";
 "查看、搜索和新建日程" = "Consulter, rechercher et créer des événements";

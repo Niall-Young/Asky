@@ -24,13 +24,13 @@ extension LauncherModel {
             if !event.isARepeat { toggleTypeMenu() }
             return true
         }
-        if showsSnippetTagFilter && matches(.typeFilter) {
-            if !event.isARepeat { toggleSnippetTagMenu() }
+        if showsTagFilter && matches(.typeFilter) {
+            if !event.isARepeat { toggleTagMenu() }
             return true
         }
         if typeMenu.isPresented { return typeMenu.handleKey(event, apply: selectFileType) }
-        if snippetTagMenu.isPresented {
-            return snippetTagMenu.handleKey(event, toggle: toggleSnippetTag, clear: clearSnippetTags)
+        if tagMenu.isPresented {
+            return tagMenu.handleKey(event, toggle: toggleTag, clear: clearTags)
         }
         if matches(.launcherEscape) {
             guard isActionsMenuPresented else { return false }
@@ -161,7 +161,7 @@ extension LauncherModel {
 
     private func createQuicklinkAction(primary: Bool) -> LauncherAction {
         LauncherAction(title: "添加快速链接", icon: primary ? "plus" : "add-circle-dash",
-                       actionIcon: .command(.quickLinks),
+                       actionIcon: .command(.quicklinkCreate),
                        shortcut: primary ? actionPreferences.shortcut(.execute).label : nil,
                        kind: .createQuicklink, table: .commands)
     }
@@ -434,7 +434,9 @@ extension LauncherModel {
         case .calendar(let operation):
             performCalendarOperation(operation)
         case .createQuicklink:
-            activeForm = .quicklink(QuicklinkForm(direct: false))
+            let form = QuicklinkForm(direct: false)
+            if filter == .quickLinks, selectedTags.count == 1 { form.tag = selectedTags.first ?? "" }
+            activeForm = .quicklink(form)
         case .pluginItem(let id, let create):
             openPluginItem(id, create: create)
         case .pluginUI(let generation, let index):

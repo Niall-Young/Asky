@@ -39,6 +39,22 @@ enum SettingsChoiceLayout {
     }
 }
 
+enum SettingsMenuMotion {
+    case standard, quick
+
+    var open: Animation {
+        self == .quick ? .spring(response: 0.16, dampingFraction: 0.92) : SettingsChoiceLayout.openAnimation
+    }
+
+    var close: Animation {
+        self == .quick ? .spring(response: 0.12, dampingFraction: 0.94) : SettingsChoiceLayout.closeAnimation
+    }
+
+    var teardownDelay: TimeInterval {
+        self == .quick ? 0.12 : SettingsChoiceLayout.closeTeardownDelay
+    }
+}
+
 /// Placement and drawing must use the same dimensions, including for menus hosted outside Settings.
 struct MenuRowMetrics: Equatable {
     let minimumWidth: CGFloat
@@ -63,6 +79,7 @@ struct SettingsChoiceSurface<Trigger: View, Menu: View>: View {
     let menuSize: CGSize
     let alignment: Alignment
     var showsCollapsedSurface = true
+    var motion: SettingsMenuMotion = .standard
     @ViewBuilder let trigger: () -> Trigger
     @ViewBuilder let menu: () -> Menu
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -78,7 +95,7 @@ struct SettingsChoiceSurface<Trigger: View, Menu: View>: View {
 
     private var morphAnimation: Animation? {
         guard !reduceMotion else { return nil }
-        return isExpanded ? SettingsChoiceLayout.openAnimation : SettingsChoiceLayout.closeAnimation
+        return isExpanded ? motion.open : motion.close
     }
 
     var body: some View {
@@ -215,6 +232,7 @@ final class SettingsMenuSessionController<Overlay: NSView> {
         let id: UUID
         weak var window: NSWindow?
         let overlay: Overlay
+        let motion: SettingsMenuMotion
         let backdropCursor = ActionArrowCursor.CursorView()
         let isClosing: () -> Bool
         let setClosing: (Bool) -> Void
@@ -232,6 +250,7 @@ final class SettingsMenuSessionController<Overlay: NSView> {
             id: UUID,
             window: NSWindow,
             overlay: Overlay,
+            motion: SettingsMenuMotion = .standard,
             isClosing: @escaping () -> Bool,
             setClosing: @escaping (Bool) -> Void,
             setExpanded: @escaping (Bool) -> Void,
@@ -245,6 +264,7 @@ final class SettingsMenuSessionController<Overlay: NSView> {
             self.id = id
             self.window = window
             self.overlay = overlay
+            self.motion = motion
             self.isClosing = isClosing
             self.setClosing = setClosing
             self.setExpanded = setExpanded
@@ -273,9 +293,14 @@ final class SettingsMenuSessionController<Overlay: NSView> {
         session.backdropCursor.autoresizingMask = [.width, .height]
         contentView.addSubview(overlay, positioned: .above, relativeTo: nil)
         contentView.addSubview(session.backdropCursor, positioned: .below, relativeTo: overlay)
-        contentView.layoutSubtreeIfNeeded()
-        overlay.displayIfNeeded()
-        CATransaction.flush()
+        if session.motion == .quick {
+            // Establish the collapsed glass geometry without flushing the whole window.
+            overlay.layoutSubtreeIfNeeded()
+        } else {
+            contentView.layoutSubtreeIfNeeded()
+            overlay.displayIfNeeded()
+            CATransaction.flush()
+        }
 
         activeSession = session
         onOpenChanged(true)
@@ -285,9 +310,10 @@ final class SettingsMenuSessionController<Overlay: NSView> {
             session.setExpanded(true)
         } else {
             let sessionID = session.id
-            DispatchQueue.main.asyncAfter(deadline: .now() + SettingsChoiceLayout.openFrameDelay) { [weak self] in
+            let delay = session.motion == .quick ? 0 : SettingsChoiceLayout.openFrameDelay
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard let self, self.activeSession?.id == sessionID, !session.isClosing() else { return }
-                withAnimation(SettingsChoiceLayout.openAnimation) {
+                withAnimation(session.motion.open) {
                     session.setExpanded(true)
                 }
             }
@@ -310,11 +336,11 @@ final class SettingsMenuSessionController<Overlay: NSView> {
         }
 
         session.setClosing(true)
-        withAnimation(SettingsChoiceLayout.closeAnimation) {
+        withAnimation(session.motion.close) {
             session.setExpanded(false)
         }
         let closingID = session.id
-        DispatchQueue.main.asyncAfter(deadline: .now() + SettingsChoiceLayout.closeTeardownDelay) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + session.motion.teardownDelay) { [weak self] in
             guard let self, self.activeSession?.id == closingID else { return }
             self.teardownImmediately()
         }

@@ -124,6 +124,9 @@ brew install --cask niall-young/asky/asky
 | 快速预览 | 选中文件或剪贴板项按 `⌃Space`；`⌃⌘F` 全屏，`⌘K` 打开「更多」（含 `⌘S` 另存为、`⌘O` 打开、`⇧⌘C` 复制全部文本） |
 | 搜索窗口 | `⌃⇧W` 或 `sw` 后按空格；`⇧←` / `⇧→` 跨屏移动 |
 | 搜索应用菜单 | `menu` 后按空格，按菜单路径分组浏览 |
+| 打开链接 | 输入 `link example.com` 后按回车，用系统默认浏览器打开网址 |
+| 快速链接 | 在「设置 → 快速链接」中分别设置搜索和创建快速链接的触发词与快捷键。输入 `ql` 后按空格搜索已保存的链接，可按标签筛选、在右侧预览或按 `⌘K` 选择编辑。在 Launcher 输入 `@quicklinks` 加上问题，按回车将问题和快速链接标签带入 AI 对话 |
+| 创建与管理快速链接 | 输入 `qlc` 后按回车新建，填写链接或路径和名称，可选图标和一个分类标签。在「打开方式」中搜索并指定应用，或选「默认」跟随系统设置。所选图标以白色显示在紫色渐变背景上。点击链接框右下角的按钮或按 `⌘P` 插入占位符。按 `⌘↵` 保存或 `Esc` 取消。在设置中悬停于链接行，打开右侧「更多操作」可编辑、创建副本、复制原始链接、复制深层链接或删除 |
 | 文本片段 | `sn` 后按空格搜索，`snc` 新建，`snm` 管理；列表中 `⌘N` 新建、`⌘E` 编辑、`⌘↵` 保存、`⌘K` 更多操作、`⌘P` 按标签筛选 |
 | 记事本 | `⌥N` 或 `note` 打开，`nc` 新建，`ns` 搜索；窗内 `⌘N` 新建、`⌘P` 搜索切换、`⌘⇧P` 切换预览、`⌘W` 隐藏 |
 | 日历 | 用 `cal` 查看日程，`cals` 搜索，`caln` 新建。按 `⌘P` 筛选日历，按 `Return` 打开系统日历。按 `⌘K` 可新建日程、复制详情，或编辑和删除可写日历中的日程。删除前需确认，重复日程只改动选中的这一次。表单中按 `⌘Return` 保存或 `Esc` 取消 |
@@ -309,6 +312,9 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Quick Preview | Press `⌃Space` on a supported file or clipboard item; `⌃⌘F` toggles fullscreen, `⌘K` opens More (`⌘S` save copy, `⌘O` open, `⇧⌘C` copy all text) |
 | Search Windows | Press `⌃⇧W` or type `sw` then Space; `⇧←` / `⇧→` move across displays |
 | Search App Menus | Type `menu` then Space to browse commands grouped by menu path |
+| Open Link | Type `link example.com` and press Return to open the URL in your default browser |
+| Quicklinks | Set separate keywords and shortcuts for Search and Create in Settings → Quicklinks. Type `ql` then Space to search saved links, filter by tag and preview the selection on the right. Choose Edit from `⌘K`. In the Launcher, type `@quicklinks` followed by a question and press Return to open a chat with the question and the Quicklinks tag |
+| Create and manage Quicklinks | Type `qlc` then Return to name a link or path. Optionally choose an icon and one tag. In Open With, search for a specific app or choose Default to follow the system setting. Your icon appears in white on a purple gradient. In the link field, click the placeholder button at the bottom right or press `⌘P` to insert a placeholder. Press `⌘↵` to save or `Esc` to cancel. In Settings, hover over a link and open More Actions on the right to edit, duplicate, copy the original link, copy its deep link or delete it |
 | Snippets | `sn` then Space to search, `snc` to create, `snm` to manage; in the list `⌘N` create, `⌘E` edit, `⌘↵` save, `⌘K` more actions, `⌘P` filter by tag |
 | Notepad | `⌥N` or `note` to open, `nc` to create, `ns` to search; inside the panel `⌘N` new note, `⌘P` search/switch, `⌘⇧P` toggle preview, `⌘W` hide |
 | Calendar | Use `cal` to browse, `cals` to search and `caln` to create. Press `⌘P` to filter calendars or `Return` to open Calendar. Press `⌘K` to create an event or copy its details. For writable calendars, the menu also offers Edit and Delete. Deletion requires confirmation. Edits and deletions affect only the selected occurrence. In the form, press `⌘Return` to save or `Esc` to cancel |

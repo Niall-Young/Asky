@@ -194,7 +194,7 @@ struct LauncherView: View {
                     shortcuts: model.actionPreferences, shortcutScope: "launcher",
                     automaticallyFocus: false, onCreate: { field in
                         model.typeMenu.mainField = field
-                        model.snippetTagMenu.mainField = field
+                        model.tagMenu.mainField = field
                         onSearchFieldCreated(field)
                     }
                 )
@@ -204,9 +204,9 @@ struct LauncherView: View {
                     LauncherTypeButton(type: model.fileType.typeLabel, isPresented: model.typeMenu.isPresented,
                         shortcut: model.actionPreferences.shortcut(.typeFilter).label, toggle: model.toggleTypeMenu)
                 }
-                if model.showsSnippetTagFilter {
-                    LauncherTagButton(title: model.snippetTagFilterTitle, isPresented: model.snippetTagMenu.isPresented,
-                        shortcut: model.actionPreferences.shortcut(.typeFilter).label, toggle: model.toggleSnippetTagMenu)
+                if model.showsTagFilter {
+                    LauncherTagButton(title: model.tagFilterTitle, isPresented: model.tagMenu.isPresented,
+                        shortcut: model.actionPreferences.shortcut(.typeFilter).label, toggle: model.toggleTagMenu)
                 }
             }
             .padding(.horizontal, GlassWindowLayout.contentInset)
@@ -228,8 +228,8 @@ struct LauncherView: View {
         }
         .overlayPreferenceValue(LauncherTagAnchorKey.self) { anchor in
             if let anchor {
-                LauncherTagMenuOverlay(anchor: anchor, menu: model.snippetTagMenu, selection: model.selectedSnippetTags,
-                                       toggle: model.toggleSnippetTag, clear: model.clearSnippetTags)
+                LauncherTagMenuOverlay(anchor: anchor, menu: model.tagMenu, selection: model.selectedTags,
+                                       toggle: model.toggleTag, clear: model.clearTags)
             }
         }
     }
@@ -244,13 +244,14 @@ struct LauncherView: View {
         if model.isBrowserHistoryScope { return L10n.text("搜索浏览器历史记录") }
         if model.isBookmarkScope { return L10n.text("搜索书签") }
         if model.isAIScope { return L10n.text("询问 AI") }
-        if model.isLinkScope { return L10n.text("搜索链接") }
+        if model.isLinkScope { return L10n.text("打开链接") }
         if let command = model.commandInput?.command { return L10n.text(command.name, comment: "Built-in website command") }
         return L10n.text("关键词命令")
     }
 
     private var searchFieldPlaceholder: String {
         if let placeholder = model.pluginUI?.page?.placeholder { return placeholder }
+        if model.filter == .quickLinks { return L10n.text("搜索快速链接") }
         if model.filter == .snippets { return L10n.text("搜索片段名称、关键词或内容", table: .snippets) }
         if model.filter == .systemActions { return L10n.text("搜索系统动作或关键词", table: .systemActions) }
         if model.filter == .systemSettings { return L10n.text("搜索系统设置项或关键词", table: .systemSettings) }
@@ -284,6 +285,9 @@ struct LauncherView: View {
                 SnippetBrowser(model: model)
             } else if let title = model.emptySearchTitle {
                 SearchEmptyState(title: title)
+                    .overlay(alignment: .bottom) {
+                        if model.filter == .quickLinks { LauncherActionBar(model: model) }
+                    }
             } else if model.isSearching, model.results.isEmpty, model.showsBackButton,
                       model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 ProgressView().controlSize(.small)
@@ -331,17 +335,7 @@ struct LauncherView: View {
 
     @ViewBuilder private var commandIcon: some View {
         if let quicklink = model.quicklinkScope {
-            if let appPath = quicklink.normalizedApplicationPath {
-                LauncherSystemArtwork(request: .file(path: appPath), fallback: .quickLinks)
-            } else if quicklink.targetKind == .localPath,
-                      let resolved = try? quicklink.resolve().get() {
-                LauncherSystemArtwork(request: .file(path: resolved.displayTarget), fallback: .files)
-            } else if quicklink.targetKind == .deeplink,
-                      let resolved = try? quicklink.resolve().get() {
-                LauncherSystemArtwork(request: .browser(resolved.url), fallback: .quickLinks)
-            } else {
-                LauncherFunctionIcon(kind: .quickLinks)
-            }
+            QuicklinkArtwork(item: quicklink)
         } else if let entry = model.pluginScope {
             LauncherFunctionIcon(kind: model.pluginIcon(entry))
         } else if model.filter != .all {

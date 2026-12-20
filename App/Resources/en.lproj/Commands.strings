@@ -10,13 +10,15 @@
 "未找到匹配的快速链接" = "No matching quicklinks";
 "暂无自定义快速链接" = "No custom quicklinks yet";
 "添加快速链接" = "Add Quicklink";
+"创建副本" = "Duplicate";
+"%@ 副本" = "%@ Copy";
 "例如：Linear 搜索、项目目录" = "e.g. Linear Search, Projects Folder";
 "链接或路径" = "Link or Path";
 "选择路径…" = "Choose Path";
 "关键词（可选）" = "Keyword (Optional)";
 "打开方式" = "Open With";
 "默认应用…" = "Default App";
-"使用默认应用" = "Use Default App";
+"默认" = "Default";
 
 "应用别名" = "App Aliases";
 "应用快捷键" = "App Hotkeys";
@@ -24,3 +26,9 @@
 "编辑应用快捷键" = "Edit App Hotkey";
 "已隐藏的应用" = "Hidden Applications";
 "创建快捷指令" = "Create Shortcut";
+"请输入快速链接名称" = "Enter a quicklink name";
+"快速链接已删除" = "This quicklink was deleted";
+"已创建快速链接" = "Quicklink created";
+"已保存快速链接" = "Quicklink saved";
+"此关键词已被使用，搜索时将显示多个结果" = "This keyword is shared. Search will show multiple results.";
+"搜索词" = "Search Query";

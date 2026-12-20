@@ -177,7 +177,7 @@ enum ApplicationLanguageRegression {
                 try await checkOtherInterfaces(english: english, app: model)
                 model.preferences.disabledBuiltInCommands = []
                 let launcher = LauncherModel(app: model, searchProviders: [LanguageBrowserProvider(source: .chromeTab), LanguageBrowserProvider(source: .bookmark)], chromeBookmarkAccessAllowed: true)
-                for (trigger, expected) in [("st", "Search Open Tabs"), ("bm", "Search bookmarks"), ("link", "Search links"), ("ai", "Ask AI")] {
+                for (trigger, expected) in [("st", "Search Open Tabs"), ("bm", "Search bookmarks"), ("link", "Open link"), ("ai", "Ask AI")] {
                     launcher.query = trigger
                     try await Task.sleep(for: .milliseconds(200))
                     guard let row = launcher.results.first, let action = launcher.primaryLauncherAction,

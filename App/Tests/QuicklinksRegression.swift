@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Contracts
 import DirectActions
 import Router
@@ -29,7 +30,98 @@ enum QuicklinksRegression {
         application.run()
     }
 
+    private static func verifyCommands(app: AppModel, model: LauncherModel) throws {
+        let commands = ["quickLinks", "quicklink-create"]
+        try require(AppModel.quicklinkCommandIDs == commands, "Quicklinks command order")
+        for id in commands {
+            let destination = SettingsDestination.commands(tab: .quicklinks, editCommandID: id)
+            let matches = SettingsSearchIndex.search(app.commandKeyword(id), app: app).filter { $0.id == "cmd-search-" + id }
+            try require(!app.isStandaloneSearchCommand(id) && app.searchCommandDestination(id) == destination
+                        && matches.count == 1 && matches.first?.destination == destination,
+                        "Settings must route to the Quicklinks row for " + id)
+        }
+        try require(app.isStandaloneSearchCommand("link"), "Open Link belongs to general commands")
+        model.setFilter(.all, query: "link")
+        try require(model.results.first?.title == L10n.text("打开链接"), "Open Link label")
+        model.submit(.executeSelection)
+        model.inputText = "example.com"
+        try require(model.isLinkScope && model.results.first?.source == .link, "Open Link must parse a plain URL")
+        model.submit(.executeSelection)
+        model.setFilter(.all, query: "ql")
+        try require(model.results.first?.title == L10n.text("搜索快速链接"), "Search Quicklinks label")
+        model.submit(.executeSelection)
+        try require(model.filter == .quickLinks && model.results.count == app.preferences.quicklinks.count,
+                    "Search Quicklinks lists saved entries")
+
+        try require(!AppModel.searchCommands.contains { $0.2 == "@quicklinks" }
+                    && !PanelCommand.keywordCommands.contains { app.commandKeyword($0.id) == "@quicklinks" },
+                    "Quicklinks AI is a Launcher mention, not a configurable command")
+        var handoffs: [AgentDraftHandoff] = []
+        let originalAsk = model.onAskAI
+        model.onAskAI = { _ in preconditionFailure("Unexpected unscoped AI request") }
+        model.onAskAIHandoff = { handoffs.append($0) }
+        defer {
+            model.onAskAIHandoff = nil
+            model.onAskAI = originalAsk
+        }
+        model.setFilter(.all, query: "@quicklinks")
+        try require(model.results.first?.target.identifier == "source:quicklinks", "Quicklinks AI mention")
+        model.submit(.executeSelection)
+        model.setFilter(.all, query: "@quicklinks Linear")
+        let previousQuestion = model.results.first
+        model.submit(.executeSelection)
+        try require(handoffs.map(\.prompt) == ["", "Linear"]
+                    && handoffs.allSatisfy { $0.capabilityTags.map(\.source) == [.quicklinks] },
+                    "The mention and inline question must use Quicklinks context")
+        app.settings.enabledSources.remove(.quicklinks)
+        if let previousQuestion { model.execute(previousQuestion, action: previousQuestion.primaryAction) }
+        model.setFilter(.all, query: "@quicklinks")
+        try require(!model.results.contains { $0.target.identifier == "source:quicklinks" }, "Disabled AI source")
+        model.setFilter(.quickLinks, query: "")
+        try require(model.currentAICapabilityTag(includingSelection: true) == nil
+                    && handoffs.count == 2 && !model.results.isEmpty, "Disabled source must block AI only")
+        app.settings.enabledSources.insert(.quicklinks)
+        model.setFilter(.all, query: "")
+    }
+
+    private static func verifyApplicationPicker() throws {
+        let chrome = "/Applications/Google Chrome.app"
+        let notes = "/System/Applications/Notes.app"
+        let saved = "/Volumes/Tools/Reader.app"
+        let form = QuicklinkForm(Quicklink(name: "Docs", template: "example.org", applicationPath: saved))
+        let menu = QuicklinkApplicationMenu()
+        menu.update(apps: [("备忘录", notes), ("Google Chrome", chrome)], defaultPath: chrome, selected: saved)
+        menu.open(selected: form.applicationPath)
+        try require(menu.highlighted == saved && menu.results.contains { $0.id == saved && $0.title == "Reader" },
+                    "keep saved apps outside the current index")
+        try require(menu.results.first?.isDefault == true && menu.results.first?.iconPath == chrome,
+                    "show the system handler first")
+
+        func key(_ code: Int) -> Bool {
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                        windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+                                        isARepeat: false, keyCode: UInt16(code))!
+            return menu.handleKey(event) { form.applicationPath = $0 }
+        }
+        menu.query = "CHRO google"
+        try require(menu.results.map(\.id) == ["", chrome], "following the default and pinning Chrome are distinct")
+        try require(key(kVK_DownArrow) && key(kVK_Return) && form.draft.applicationPath == chrome, "pin the handler")
+        menu.query = "beiwanglu"
+        try require(menu.results.map(\.id) == [notes] && key(kVK_Return) && form.draft.applicationPath == notes,
+                    "search localized app names by Pinyin")
+        menu.query = "no-such-application"
+        try require(menu.results.isEmpty && key(kVK_Return) && form.draft.applicationPath == notes, "ignore empty results")
+        menu.open(selected: form.applicationPath)
+        try require(menu.query.isEmpty && menu.highlighted == notes, "reopen with the current selection")
+        menu.query = "Chrome"
+        try require(key(kVK_Return) && form.draft.applicationPath == nil, "restore the system default")
+        menu.update(apps: [], defaultPath: nil, selected: "")
+        menu.open(selected: "")
+        try require(menu.results.count == 1 && menu.results.first?.isDefault == true, "unknown handler fallback")
+    }
+
     private static func run() async throws {
+        try verifyApplicationPicker()
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-quicklinks-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
 
@@ -43,9 +135,9 @@ enum QuicklinksRegression {
 
         // 2. Add, persist, edit, and delete Quicklinks across AppModel restarts.
         let app = try AppModel(root: root)
-        let webLink = Quicklink(name: "Linear 搜索", template: "https://linear.app/team/search?q={query}", keyword: "lin")
-        let clipLink = Quicklink(name: "划词翻译", template: "https://translate.google.com/?text={clipboard}&d={date}", keyword: "fy")
-        let localLink = Quicklink(name: "项目目录", template: "~/Projects/{query}", keyword: "proj")
+        let webLink = Quicklink(name: "Linear 搜索", template: "https://linear.app/team/search?q={query}", keyword: "lin", iconSymbol: "book", tag: "工作")
+        let clipLink = Quicklink(name: "划词翻译", template: "https://translate.google.com/?text={clipboard}&d={date}", keyword: "fy", tag: "工具")
+        let localLink = Quicklink(name: "项目目录", template: "~/Projects/{query}", keyword: "proj", tag: "工作")
         let deeplink = Quicklink(
             name: "Obsidian 笔记",
             template: "obsidian://open?vault=Notes&file={query}",
@@ -68,24 +160,15 @@ enum QuicklinksRegression {
         try require(coord.aliasProblem("lin", excludingAliasID: UUID()) == nil, "aliases may share a quicklink trigger")
         try require(coord.terminalKeywordProblem("lin") == nil, "terminal may share a quicklink trigger")
 
-        // 3b. A disabled quicklink stays saved but never matches keywords, search, hotkeys, or command links.
-        let disabledLink = Quicklink(name: "停用链接", template: "https://disabled.example.com/?q={query}",
-                                     keyword: "off", enabled: false)
-        reopened.preferences.quicklinks.append(disabledLink)
-        let withDisabled = try AppModel(root: root)
-        try require(withDisabled.preferences.quicklinks.last?.enabled == false, "disabled flag must persist across restart")
-        try require(!withDisabled.quicklinks.quicklinks.contains { $0.id == disabledLink.id },
-                    "disabled quicklink must stay out of the active registry")
-        try require(withDisabled.quicklinks.matchInput("off hello") == nil, "disabled keyword must not enter scope")
-        try require(withDisabled.quicklinks.exactKeywordMatch("off") == nil, "disabled keyword must not match exactly")
-        try require(withDisabled.quicklinks.search("停用").isEmpty, "disabled quicklink must not appear in search")
-        try require(!PanelCommand.quicklink(disabledLink.id).isAvailable(in: withDisabled),
-                    "disabled quicklink must not keep its global hotkey")
-        withDisabled.preferences.quicklinks[withDisabled.preferences.quicklinks.count - 1].enabled = true
-        try require(withDisabled.quicklinks.exactKeywordMatch("off")?.id == disabledLink.id,
-                    "re-enabling must restore keyword matching")
-        await withDisabled.shutdown()
-        reopened.preferences.quicklinks.removeAll { $0.id == disabledLink.id }
+        // 3b. Existing links remain usable even if older versions saved them as disabled.
+        let legacyLinkJSON = #"{"name":"旧链接","template":"https://example.com/?q={query}","keyword":"old","enabled":false}"#
+        let legacyLink = try JSONDecoder().decode(Quicklink.self, from: Data(legacyLinkJSON.utf8))
+        reopened.preferences.quicklinks.append(legacyLink)
+        try require(reopened.quicklinks.matchInput("old hello")?.0.id == legacyLink.id, "legacy keyword must enter scope")
+        try require(reopened.quicklinks.search("旧链接").first?.quicklink.id == legacyLink.id, "legacy link must be searchable")
+        try require(PanelCommand.quicklink(legacyLink.id).isAvailable(in: reopened), "legacy link must support shortcuts")
+        reopened.preferences.quicklinks.removeLast()
+        try require(!PanelCommand.quicklink(legacyLink.id).isAvailable(in: reopened), "deleted link must lose its shortcut")
 
         // 4. Launcher routing, expansion, Pinyin search, ql filter, path traversal guard, and Cmd+K actions.
         var openedURLs: [URL] = []
@@ -102,9 +185,90 @@ enum QuicklinksRegression {
             clipboardTextProvider: { "Swift + 中文" }
         )
 
+        let createID = "quicklink-create"
+        try verifyCommands(app: reopened, model: model)
+        try require(openedURLs.map(\.absoluteString) == ["https://example.com"], "link must use the URL opener")
+        openedURLs.removeAll()
+        let defaultMatches = PanelCommand.keywordCommands.filter { reopened.commandKeyword($0.id) == "qlc" }
+        try require(reopened.commandKeyword(createID) == "qlc"
+                    && coord.launcherKeywordProblem("qlc", excludingCommandID: createID) == nil
+                    && defaultMatches.map(\.id) == [createID],
+                    "expected default creation keyword")
+        try require(coord.isSharedQuicklinkKeyword("QLC", excluding: UUID())
+                    && coord.isSharedQuicklinkKeyword("LIN", excluding: UUID())
+                    && !coord.isSharedQuicklinkKeyword("lin", excluding: webLink.id), "shared keyword detection")
+        guard let panel = PanelCommand.standalone.first(where: { $0.id == createID }) else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        let key = LauncherActionShortcut(code: 106, modifiers: 6912, label: "⌃⌥⇧⌘ F16")
+        panel.writeHotKey(key, into: &reopened.preferences)
+        try require(panel.hotKey(in: reopened.preferences) == key && panel.isAvailable(in: reopened), "hotkey binding")
+        try require(ShortcutCoordinator.conflictingTitle(in: reopened.preferences, for: .panel(.quickLinks),
+                                                        code: key.code, modifiers: key.modifiers) == panel.localizedTitle,
+                    "must reject a duplicate global shortcut")
+        panel.writeHotKey(nil, into: &reopened.preferences)
+        for query in ["创建快速链接", "新建快速链接", "Create Quicklink", "new quicklink", "chuangjiankuaisulianjie", "xinjiankuaisulianjie", "cjkslj", "xjkslj", "QLC", "qlc"] {
+            model.setFilter(.all, query: query)
+            try require(model.results.first?.target.identifier == createID, "creation command missing for " + query)
+        }
+        try require(model.results.filter { model.keyword(for: $0) == "qlc" }.count == 1, "unique default trigger")
+        model.submit(.executeSelection)
+        guard case .quicklink(let draft) = model.activeForm else { throw CocoaError(.coderValueNotFound) }
+        try require(draft.isNew && !draft.direct && settingsOpened == 0, "Return opens a nested creation form")
+        draft.name = "Saved"
+        for invalid in ["", "javascript:alert(1)", "bad link", "~/../secret", "./relative"] {
+            draft.template = invalid
+            draft.submit(model)
+            try require(draft.templateError != nil && model.activeForm != nil, "invalid template accepted")
+        }
+        draft.template = "https://example.org/{query}"
+        draft.name = " "
+        draft.submit(model)
+        try require(draft.nameError != nil && reopened.preferences.quicklinks.count == 4, "missing name")
+        draft.name = "Example"
+        draft.tag = "  资料  "
+        draft.iconSymbol = "bookmark"
+        draft.keyword = "examplelink"
+        draft.submit(model)
+        try require(model.activeForm == nil && model.toast != nil, "saving should close with feedback")
+        model.setFilter(.quickLinks, query: "examplelink")
+        try require(model.results.first.flatMap { model.quicklink(for: $0) } == draft.draft, "saved artwork and keyword")
+        let saved = QuicklinkForm(draft.draft, direct: false)
+        try require(saved.tag == "资料" && saved.iconSymbol == "bookmark", "trim and restore group and icon")
+        model.activeForm = .quicklink(saved)
+        saved.tag = "   "
+        saved.iconSymbol = nil
+        saved.submit(model)
+        try require(model.quicklink(id: draft.id)?.tag == nil && !model.availableTags.contains("资料"), "clear group")
+        reopened.preferences.quicklinks.removeAll { $0.id == draft.id }
+        try require(coord.launcherKeywordProblem("bad keyword", excludingCommandID: createID) != nil, "invalid trigger")
+        _ = try coord.saveLauncherKeyword("customql", for: createID).get()
+        model.setFilter(.all, query: "customql")
+        try require(model.results.first?.target.identifier == createID, "custom creation trigger")
+        model.setFilter(.all, query: "qlc")
+        try require(!model.results.contains { $0.target.identifier == createID }, "old trigger must stop matching")
+        let modifiers = UInt32(controlKey | optionKey | shiftKey)
+        try require(reopened.shortcutCoordinator.applyPanelHotKey(panel, code: 12, modifiers: modifiers, label: "⌃⌥⇧ Q") == .accepted,
+                    "creation shortcut")
+        try require(reopened.shortcutCoordinator.conflictMessage(for: .panel(.quickLinks), code: 12, modifiers: modifiers) != nil,
+                    "creation shortcut must participate in conflicts")
+        reopened.preferences.disabledSearchCommands.insert(createID)
+        model.setFilter(.all, query: "customql")
+        try require(!model.results.contains { $0.target.identifier == createID } && !panel.isAvailable(in: reopened),
+                    "disabling must hide command and disable hotkey")
+        let dispatch = CommandLinkDispatcher(app: reopened, model: model, launcher: LauncherController(model: model),
+                                               performWindowCommand: { _ in preconditionFailure() })
+        try require(await dispatch.resolve(.init(.command, createID)) == nil, "disabled command link must not resolve")
+        reopened.preferences.disabledSearchCommands.remove(createID)
+        panel.writeHotKey(nil, into: &reopened.preferences)
+        try require(await dispatch.resolve(.init(.command, createID, query: "unexpected")) == nil, "no implicit input")
+        _ = try coord.resetLauncherKeyword(for: createID).get()
+        model.setFilter(.all, query: "")
+
         // 4a. Keyword + space enters scope, previews live encoded URL, and opens on Return.
         model.inputText = "lin C++ 中文"
         try require(model.quicklinkScope?.id == webLink.id, "keyword + space must enter quicklink scope")
+        try require(model.quicklinkScope?.iconSymbol == "book", "scope should retain custom artwork")
         try require(model.results.count == 1, "quicklink scope must display live preview row")
         try require(model.results[0].subtitle.contains("C%2B%2B%20"), "live preview must percent-encode + as %2B")
         let scopedLink = try requireURL(model.commandLink(for: model.results[0])?.url, "missing query link")
@@ -153,7 +317,30 @@ enum QuicklinksRegression {
         model.leaveCommand()
         model.query = "ql "
         try require(model.filter == .quickLinks, "ql + space must enter quickLinks filter")
+        try require(model.results.contains { model.quicklink(for: $0)?.iconSymbol == "book" }, "ql must retain custom artwork")
         try require(model.results.count == 4, "empty ql filter must list all custom quicklinks")
+        try require(model.usesSplitResultLayout && model.selectedSplitResult == model.results.first, "split browser")
+        model.move(1)
+        try require(model.selectedSplitResult == model.results[1], "preview follows selection")
+        try require(model.showsTagFilter && Set(model.availableTags) == ["工作", "工具"], "unique Quicklink tags")
+        model.toggleTagMenu()
+        model.tagMenu.query = "gongzuo"
+        try require(model.tagMenu.matches == [.tag("工作")], "search tags by Pinyin")
+        model.tagMenu.activate(model.tagMenu.highlighted, toggle: model.toggleTag, clear: model.clearTags)
+        model.tagMenu.close()
+        try require(model.results.count == 2 && model.tagFilterTitle == "工作", "filter by tag")
+        model.inputText = "翻译"
+        try require(model.results.isEmpty && model.emptySearchTitle != nil, "search intersects selected tag")
+        model.toggleTag("工具")
+        try require(model.results.map(\.target.identifier) == [clipLink.id.uuidString], "union of selected groups")
+        model.inputText = ""
+        try require(model.results.count == 3, "untagged links excluded")
+        model.setFilter(.snippets, query: "")
+        try require(model.selectedTags.isEmpty && !model.availableTags.contains("工作"), "separate tag scopes")
+        model.setFilter(.quickLinks, query: "工具")
+        try require(model.results.map(\.target.identifier) == [clipLink.id.uuidString], "search by tag")
+        model.toggleTag("工作")
+        model.clearTags()
         model.inputText = "xiangmu"
         try require(model.results.first?.target.identifier == localLink.id.uuidString, "ql filter must support Pinyin")
 
@@ -177,14 +364,28 @@ enum QuicklinksRegression {
         guard let create = model.secondaryActions.first(where: { $0.title == "添加快速链接" }) else {
             throw CocoaError(.coderValueNotFound)
         }
+        model.toggleTag("工作")
         model.performLauncherAction(create)
         guard case .quicklink(let new) = model.activeForm else { throw CocoaError(.coderValueNotFound) }
-        try require(new.isNew && !new.canSave(reopened), "Create must start with an empty draft")
+        try require(new.isNew && !new.canSave(reopened) && new.tag == "工作", "new draft inherits the selected tag")
+        new.name = "Xiangmu Docs"
+        new.template = "https://example.org/docs"
+        new.iconSymbol = "book"
+        new.submit(model)
+        try require(model.activeForm == nil && model.filter == .quickLinks && model.toast?.kind == .success,
+                    "saving from the list should return with a toast")
+        try require(model.results.contains { $0.target.identifier == new.id.uuidString }, "new item must appear immediately")
+
+        try require(model.selectedSplitResult?.target.identifier == new.id.uuidString, "select newly created link")
+        let stale = QuicklinkForm(new.draft, direct: false)
+        model.activeForm = .quicklink(stale)
+        reopened.preferences.quicklinks.removeAll { $0.id == new.id }
+        stale.submit(model)
+        try require(model.activeForm != nil && model.toast?.kind == .error && model.quicklink(id: new.id) == nil,
+                    "editing a deleted quicklink must report an error without recreating it")
         model.closeForm()
 
         // Resolve commands without presenting windows, running actions or writing to the system clipboard.
-        let dispatch = CommandLinkDispatcher(app: reopened, model: model, launcher: LauncherController(model: model),
-                                             performWindowCommand: { _ in preconditionFailure("unexpected execution") })
         for (id, _, _) in AppModel.searchCommands {
             let command = await dispatch.resolve(.init(.command, id))
             let available = reopened.isSearchCommandEnabled(id) && (id != "bookmark" || reopened.hasBrowserBookmarks)
@@ -264,9 +465,10 @@ enum QuicklinksRegression {
         }
         reopened.preferences.quicklinks[0].template = scopedLink.absoluteString
         try require(await dispatch.resolve(.init(.quicklink, webLink.id.uuidString)) == nil, "prevent link recursion")
-        reopened.preferences.quicklinks[0].enabled = false
-        try require(await dispatch.resolve(.init(.quicklink, webLink.id.uuidString)) == nil, "disabled quicklink link must not resolve")
-        reopened.preferences.quicklinks[0].enabled = true
+        reopened.preferences.quicklinks[0] = webLink
+        try require(await dispatch.resolve(request) != nil, "saved quicklink must resolve")
+        reopened.preferences.quicklinks.removeFirst()
+        try require(await dispatch.resolve(.init(.quicklink, webLink.id.uuidString)) == nil, "deleted quicklink must not resolve")
 
         await app.shutdown()
         await reopened.shutdown()

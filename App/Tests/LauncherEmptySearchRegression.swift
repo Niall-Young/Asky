@@ -178,7 +178,7 @@ private enum LauncherEmptySearchRegression {
             try require(abs(textOrigin(rootField) - titleX) <= 1)
             try require(model.backspaceOnEmptyInput())
         }
-        for (prefix, placeholder) in [("file ", "搜索文件"), ("app ", "搜索应用"), ("ql ", "搜索指令"), ("sc ", "搜索快捷指令"), ("calc ", "计算与换算历史"), ("st ", "搜索开启的标签页")] {
+        for (prefix, placeholder) in [("file ", "搜索文件"), ("app ", "搜索应用"), ("ql ", "搜索快速链接"), ("sc ", "搜索快捷指令"), ("calc ", "计算与换算历史"), ("st ", "搜索开启的标签页")] {
             model.inputText = prefix
             view.layoutSubtreeIfNeeded()
             try require(model.showsBackButton && !model.showsScopeIcon)
@@ -263,10 +263,24 @@ private enum LauncherEmptySearchRegression {
         browser.navigateBack()
         try await Task.sleep(for: .milliseconds(100))
         try require(!browser.hasScope && !browser.results.contains { $0.source == .chromeTab })
-        app.preferences.quicklinks = [Quicklink(name: "Docs", template: "https://example.org/docs", keyword: "docs")]
+        app.preferences.quicklinks = [
+            Quicklink(name: "Docs", template: "https://example.org/docs", keyword: "docs", iconSymbol: "book", tag: "工作"),
+            Quicklink(name: "Linear", template: "https://linear.app/search?q={query}", tag: "工作"),
+            Quicklink(name: "Projects", template: "~/Projects", iconSymbol: "folder", tag: "项目")
+        ]
         browser.inputText = "ql "
-        try require(!browser.usesSplitResultLayout && browser.results.first?.title == "Docs")
+        try require(browser.usesSplitResultLayout && browser.selectedSplitResult?.title == "Docs")
         try await snapshot(secondary, "browse-ql", expanded: false)
+        try require(browser.handleActionKey(key(35, .command)) && browser.tagMenu.isPresented)
+        try await snapshot(secondary, "browse-ql-tags", expanded: true)
+        browser.tagMenu.query = "项目"
+        try require(browser.handleActionKey(key(36)) && browser.selectedTags == ["项目"])
+        try require(browser.handleActionKey(key(53)) && !browser.tagMenu.isPresented)
+        try require(browser.results.count == 1 && browser.selectedSplitResult?.title == "Projects")
+        try await snapshot(secondary, "browse-ql-filtered", expanded: false)
+        browser.inputText = "docs"
+        try require(browser.results.isEmpty && browser.primaryLauncherAction != nil)
+        try await snapshot(secondary, "browse-ql-empty", expanded: false)
         browser.reset()
 
         let clipboard = ClipboardController(app: app)

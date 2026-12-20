@@ -93,7 +93,8 @@ struct SettingsSecureField: View {
 }
 
 extension View {
-    func settingsInputSurface(scheme: ColorScheme, focused: Bool, horizontalPadding: CGFloat = 12) -> some View {
+    func settingsInputSurface(scheme: ColorScheme, focused: Bool,
+                              horizontalPadding: CGFloat = SettingsMetrics.inputHorizontalPadding) -> some View {
         modifier(SettingsInputSurface(scheme: scheme, focused: focused, horizontalPadding: horizontalPadding))
     }
 

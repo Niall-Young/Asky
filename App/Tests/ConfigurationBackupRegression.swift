@@ -211,7 +211,9 @@ enum ConfigurationBackupRegression {
                 id: UUID(uuidString: "22222222-2222-2222-2222-222222222222")!,
                 name: "GitHub Search",
                 template: "https://github.com/search?q={query}",
-                keyword: "gh"
+                keyword: "gh",
+                iconSymbol: "bookmark",
+                tag: "工作"
             ),
         ]
         srcPrefs.commandKeywords = ["go": "gg", "ai": "ask", "clipboard": ""]
@@ -482,6 +484,7 @@ enum ConfigurationBackupRegression {
         try require(mergeApp.preferences.pluginHotKeys == srcPrefs.pluginHotKeys.merging(["sample/local": localKey]) { _, new in new },
                     "merge must preserve local plugin commands and prefer imported bindings")
         try require(mergeApp.preferences.snippetLayoutSettings == ["local": "saved", "preview": "expanded"], "merge lost layout")
+        try require(mergeApp.preferences.quicklinks.contains(srcPrefs.quicklinks[0]), "merge lost quicklink artwork")
         try require(mergeApp.preferences.quicklinks.count == 2, "merge mode must keep local quicklink and add imported quicklink")
         try require(mergeApp.preferences.windowRooms.count == 2, "merge mode must keep local room and add imported room")
         try require(mergeApp.snippets.count == 2, "merge mode must keep local snippet and add imported snippet")
@@ -566,6 +569,9 @@ enum ConfigurationBackupRegression {
         }
         try assertRejects(Data(#"{"schemaVersion":1,"appSettings":{"fileScopes":["/tmp/../etc/passwd"]},"preferences":{}}"#.utf8), "path traversal") {
             $0 == .invalidValue("appSettings.fileScopes")
+        }
+        try assertRejects(Data(#"{"schemaVersion":1,"appSettings":{},"preferences":{"quicklinks":[{"name":"BadIcon","template":"https://example.org","iconSymbol":"unknown"}]}}"#.utf8), "unknown quicklink icon") {
+            $0 == .invalidValue("preferences.quicklinks.iconSymbol")
         }
         try assertRejects(Data(#"{"schemaVersion":1,"appSettings":{},"preferences":{"quicklinks":[{"name":"Bad","template":"javascript:alert(1)"}]}}"#.utf8), "blocked quicklink scheme") {
             $0 == .invalidValue("preferences.quicklinks.template")

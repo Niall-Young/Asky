@@ -1021,6 +1021,7 @@
 "系统动作" = "System Actions";
 "已启用 %d 项" = "%d enabled";
 
+"搜索快速链接" = "Search Quicklinks";
 "快速链接" = "Quicklinks";
 "编辑快速链接" = "Edit Quicklink";
 "输入 %@ 的参数" = "Enter argument for %@";
@@ -1312,6 +1313,7 @@
 "分享使用情况" = "Share usage";
 "我的使用情况" = "My usage";
 "无法读取使用情况" = "Couldn’t load usage data";
+"创建快速链接" = "Create Quicklink";
 "搜索浏览器历史记录" = "Search Browser History";
 "无法在 %@ 中打开链接" = "Couldn’t open the link in %@";
 "查看、搜索和新建日程" = "View, search and create events";

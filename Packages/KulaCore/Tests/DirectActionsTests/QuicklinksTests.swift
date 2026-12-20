@@ -20,6 +20,29 @@ import Testing
         )
     }
 
+    @Test func iconRoundTripAndLegacyDecoding() throws {
+        let legacy = Data(#"{"name":"Docs","template":"~/Documents","enabled":false}"#.utf8)
+        var link = try JSONDecoder().decode(Quicklink.self, from: legacy)
+        #expect(link.iconSymbol == nil && link.tag == nil)
+        link.iconSymbol = "book"
+        link.tag = "项目"
+        let data = try JSONEncoder().encode(link)
+        let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(fields["enabled"] == nil)
+        #expect(try JSONDecoder().decode(Quicklink.self, from: data) == link)
+    }
+
+    @Test func singleTagIsTrimmedAndSearchable() throws {
+        let docs = Quicklink(name: "Docs", template: "~/Documents", tag: "  工作  ")
+        let home = Quicklink(name: "Home", template: "~/", tag: "   ")
+        #expect(docs.tag == "工作")
+        #expect(home.tag == nil)
+        let registry = QuicklinkRegistry(quicklinks: [docs, home])
+        for term in ["工作", "gongzuo"] {
+            #expect(registry.search(term).map(\.quicklink) == [docs])
+        }
+    }
+
     @Test func webSearchEncodesPlusChineseAndReservedCharacters() throws {
         let link = Quicklink(
             name: "Linear 搜索",
@@ -172,12 +195,12 @@ import Testing
             name: "Linear",
             template: "https://linear.app/team/search?q={query}",
             keyword: "lin",
-            applicationPath: "/Applications/Google Chrome.app"
+            applicationPath: "/Applications/Google Chrome.app",
+            iconSymbol: "book"
         )
         let data = try JSONEncoder().encode(original)
         let decoded = try JSONDecoder().decode(Quicklink.self, from: data)
         #expect(decoded == original)
-        #expect(decoded.enabled)
 
         let minimalJSON = #"{"name":"Notes","template":"~/Documents"}"#
         let minimal = try JSONDecoder().decode(Quicklink.self, from: Data(minimalJSON.utf8))
@@ -185,14 +208,7 @@ import Testing
         #expect(minimal.template == "~/Documents")
         #expect(minimal.normalizedKeyword == nil)
         #expect(minimal.normalizedApplicationPath == nil)
-        #expect(minimal.enabled, "legacy quicklinks without `enabled` must stay enabled")
-    }
-
-    @Test func disabledQuicklinkSurvivesRoundTrip() throws {
-        let disabled = Quicklink(name: "Linear", template: "https://linear.app/search?q={query}", keyword: "lin", enabled: false)
-        let decoded = try JSONDecoder().decode(Quicklink.self, from: try JSONEncoder().encode(disabled))
-        #expect(decoded == disabled)
-        #expect(decoded.enabled == false)
+        #expect(minimal.iconSymbol == nil)
     }
 
     @Test func registryMatchesKeywordScopePinyinAndEmptyCategoryListing() throws {

@@ -68,8 +68,9 @@ public struct Quicklink: Codable, Equatable, Hashable, Identifiable, Sendable {
     public var keyword: String?
     /// Optional absolute path to a `.app` bundle used to open the resolved target.
     public var applicationPath: String?
-    /// Disabled quicklinks stay listed in Settings but never match, search, or open.
-    public var enabled: Bool
+    /// Optional glyph override for the default link icon.
+    public var iconSymbol: String?
+    public var tag: String?
 
     public init(
         id: UUID = UUID(),
@@ -77,14 +78,16 @@ public struct Quicklink: Codable, Equatable, Hashable, Identifiable, Sendable {
         template: String,
         keyword: String? = nil,
         applicationPath: String? = nil,
-        enabled: Bool = true
+        iconSymbol: String? = nil,
+        tag: String? = nil
     ) {
         self.id = id
         self.name = name
         self.template = template
         self.keyword = Self.normalizeOptional(keyword)
         self.applicationPath = Self.normalizeOptional(applicationPath)
-        self.enabled = enabled
+        self.iconSymbol = Self.normalizeOptional(iconSymbol)
+        self.tag = Self.normalizeOptional(tag)
     }
 
     public init(from decoder: Decoder) throws {
@@ -94,7 +97,8 @@ public struct Quicklink: Codable, Equatable, Hashable, Identifiable, Sendable {
         template = try container.decode(String.self, forKey: .template)
         keyword = Self.normalizeOptional(try container.decodeIfPresent(String.self, forKey: .keyword))
         applicationPath = Self.normalizeOptional(try container.decodeIfPresent(String.self, forKey: .applicationPath))
-        enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        iconSymbol = Self.normalizeOptional(try container.decodeIfPresent(String.self, forKey: .iconSymbol))
+        tag = Self.normalizeOptional(try container.decodeIfPresent(String.self, forKey: .tag))
     }
 
     public var normalizedKeyword: String? {
@@ -523,6 +527,10 @@ public struct QuicklinkRegistry: Sendable, Equatable {
                 } else if kw.localizedStandardContains(trimmed) {
                     bestScore = max(bestScore ?? 0, 75)
                 }
+            }
+
+            if let tag = quicklink.tag, tag.localizedStandardContains(trimmed) || PinyinMatcher.matches(trimmed, in: tag) {
+                bestScore = max(bestScore ?? 0, 65)
             }
 
             if bestScore == nil, trimmed.count >= 2, quicklink.template.localizedStandardContains(trimmed) {

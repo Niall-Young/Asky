@@ -10,13 +10,15 @@
 "未找到匹配的快速链接" = "Aucun lien rapide correspondant";
 "暂无自定义快速链接" = "Aucun lien rapide personnalisé";
 "添加快速链接" = "Ajouter un lien rapide";
+"创建副本" = "Dupliquer";
+"%@ 副本" = "Copie de %@";
 "例如：Linear 搜索、项目目录" = "ex. Recherche Linear, Dossier Projets";
 "链接或路径" = "Lien ou chemin";
 "选择路径…" = "Choisir un chemin";
 "关键词（可选）" = "Mot-clé (facultatif)";
 "打开方式" = "Ouvrir avec";
 "默认应用…" = "App par défaut";
-"使用默认应用" = "Utiliser l’app par défaut";
+"默认" = "Par défaut";
 
 "应用别名" = "Alias d’applications";
 "应用快捷键" = "Raccourcis d’applications";
@@ -24,3 +26,9 @@
 "编辑应用快捷键" = "Modifier le raccourci d’application";
 "已隐藏的应用" = "Applications masquées";
 "创建快捷指令" = "Créer un raccourci";
+"请输入快速链接名称" = "Saisissez le nom du lien rapide";
+"快速链接已删除" = "Ce lien rapide a été supprimé";
+"已创建快速链接" = "Lien rapide créé";
+"已保存快速链接" = "Lien rapide enregistré";
+"此关键词已被使用，搜索时将显示多个结果" = "Ce mot-clé est déjà utilisé. La recherche affichera plusieurs résultats.";
+"搜索词" = "Terme de recherche";

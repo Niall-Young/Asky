@@ -13,6 +13,8 @@ extension LauncherModel {
         return (command.0, command.1, localized, PinyinCandidate(command.1), localized == command.1 ? nil : PinyinCandidate(localized))
     }
 
+    private static let quicklinkAliasPinyin = AppModel.quicklinkCreateAliases.compactMap { PinyinCandidate($0) }
+
     static let legacyHistoryTitles = ["计算历史", L10n.text("计算历史")]
 
     static let defaultExpandedAppLimit = 8
@@ -34,7 +36,7 @@ extension LauncherModel {
 
     func setFilter(_ value: LauncherFilter, query: String? = nil) {
         typeMenu.close()
-        snippetTagMenu.close()
+        tagMenu.close()
         fileType = .all
         let text = query ?? (isBrowserHistoryScope ? "" : inputText)
         isClipboardScope = false
@@ -54,10 +56,8 @@ extension LauncherModel {
             menuSearchOpenedDirectly = false
         }
         if value != filter { filterOpenedDirectly = false }
-        if value != .snippets {
-            snippetRows = []
-            selectedSnippetTags.removeAll()
-        }
+        if value != .snippets { snippetRows = [] }
+        if value != filter { selectedTags.removeAll() }
         filter = value
         filterText = text
         if value == .all { inputState.replaceRawQuery(text, keywords: app.keywords, bookmarksEnabled: canSearchBookmarks) }
@@ -260,7 +260,8 @@ extension LauncherModel {
             return nil
         }
         if result.target.kind == "search-command",
-           SnippetCommand(rawValue: result.target.identifier) != nil || CalendarCommand(rawValue: result.target.identifier) != nil {
+           AppModel.quicklinkCommandIDs.contains(result.target.identifier)
+            || SnippetCommand(rawValue: result.target.identifier) != nil || CalendarCommand(rawValue: result.target.identifier) != nil {
             let keyword = app.commandKeyword(result.target.identifier)
             return keyword.isEmpty ? nil : keyword
         }
@@ -315,7 +316,7 @@ extension LauncherModel {
             let snippetCommand = SnippetCommand(rawValue: command.id)
             let notepadCommand = NotepadCommand(rawValue: command.id)
             let calendarCommand = CalendarCommand(rawValue: command.id)
-            let isCategory = calendarCommand != nil || snippetCommand != nil || notepadCommand != nil || LauncherFilter(commandID: command.id) != nil
+            let isCategory = command.id == AppModel.quicklinkCreate.0 || calendarCommand != nil || snippetCommand != nil || notepadCommand != nil || LauncherFilter(commandID: command.id) != nil
                 || ["newChat", "clipboard", "bookmark", "browserHistory", "tabs", "link", "colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
             var exactTitle = false
             var categoryName = false
@@ -335,6 +336,10 @@ extension LauncherModel {
                 } else if let pinyinQuery {
                     if let rawPinyin = command.rawPinyin,
                        PinyinMatcher.matchesCommandName(queryBytes: pinyinQuery, in: rawPinyin) {
+                        categoryName = true
+                    } else if command.id == AppModel.quicklinkCreate.0, Self.quicklinkAliasPinyin.contains(where: {
+                        PinyinMatcher.matchesCommandName(queryBytes: pinyinQuery, in: $0)
+                    }) {
                         categoryName = true
                     } else if let localizedPinyin = command.localizedPinyin,
                               PinyinMatcher.matchesCommandName(queryBytes: pinyinQuery, in: localizedPinyin) {
@@ -371,12 +376,10 @@ extension LauncherModel {
             ["color picker", "colour picker", "eyedropper", "取色"]
         case "colorHistory":
             ["color history", "颜色历史"]
-        case "link":
-            ["links", "search links"]
+        case "link", "quickLinks", AppModel.quicklinkCreate.0:
+            AppModel.commandAliases(for: id)
         case "clipboard":
             ["clipboard", "clipboard history", "search clipboard"]
-        case "quickLinks":
-            ["quicklink", "quicklinks", "search quicklinks", "快速链接", "搜索快速链接"]
         case "shortcuts":
             ["shortcut", "shortcuts", "apple shortcuts", "search shortcuts"]
         case "windows":
@@ -444,6 +447,10 @@ extension LauncherModel {
         if let notepadCommand = NotepadCommand(rawValue: r.target.identifier) {
             onHide()
             onOpenNotepad?(notepadCommand)
+            return
+        }
+        if r.target.identifier == AppModel.quicklinkCreate.0 {
+            activeForm = .quicklink(QuicklinkForm(direct: false))
             return
         }
         if let calendar = CalendarCommand(rawValue: r.target.identifier) {
