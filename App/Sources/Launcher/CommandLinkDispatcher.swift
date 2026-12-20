@@ -216,6 +216,13 @@ struct CommandLinkDispatcher {
         case "snippet-manage":
             guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
             return Command(L10n.text(SnippetCommand.manage.entry.1)) { model.manageSnippets() }
+        case "notepad", "notepad-create", "notepad-search":
+            guard let notepadCommand = NotepadCommand(rawValue: id),
+                  app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
+            return Command(L10n.text(notepadCommand.entry.1)) {
+                model.onHide()
+                model.onOpenNotepad?(notepadCommand)
+            }
         case "window-room-capture":
             guard app.preferences.windowManagementEnabled, text.isEmpty else { return nil }
             return Command(L10n.text("捕获当前窗口为场景")) {

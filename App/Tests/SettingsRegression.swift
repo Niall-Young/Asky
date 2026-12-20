@@ -1033,7 +1033,7 @@ enum SettingsRegression {
                 searchLauncher.onAskAI = { unexpectedPrompts.append($0) }
                 let searchController = LauncherController(model: searchLauncher)
                 if CommandLine.arguments.contains("--search-commands") { searchController.show() }
-                let oneShotCommands = ["colorPicker", "windowPreviousDisplay", "windowNextDisplay"]
+                let oneShotCommands = ["newChat", "notepad", "notepad-create", "notepad-search", "colorPicker", "windowPreviousDisplay", "windowNextDisplay", "snippet-create", "snippet-manage"]
                 for command in model.availableSearchCommands {
                     for customized in [false, true] {
                         let token = customized ? "custom" + command.0 : command.2
@@ -2439,7 +2439,7 @@ enum SettingsRegression {
             (.general, []), (.clipboard, ["cb"]), (.windows, ["wm", "sw"]), (.systemActions, ["sa"]),
             (.commands, ["prev", "next", "link", "ai", "menu"]),
             (.colorPicker, ["co", "coh"]), (.chrome, ["bm", "st"]),
-            (.builtIn, KeywordCommand.builtIn.map(\.keyword)), (.snippets, ["sn", "snc", "snm"]),
+            (.builtIn, KeywordCommand.builtIn.map(\.keyword)), (.snippets, ["sn", "snc", "snm"]), (.notepad, ["note", "nc", "ns"]),
             (.calculator, ["math", "unit", "fx", "calc"]),
             (.shortcuts, ["sw", "cb", "newchat", "menu", "math", "unit", "fx", "calc", "co", "coh", "bm", "st"]
                 + ([PanelCommand.systemSettings] + PanelCommand.featurePanels).map { app.commandKeyword($0.id) })

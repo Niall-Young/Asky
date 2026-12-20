@@ -28,7 +28,7 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
             return ("\(featureCrumb) › \(SettingsTab.calculator.title)", SettingsTab.calculator.iconAsset)
         case "snippets", "snippet-create", "snippet-manage":
             return ("\(featureCrumb) › \(SettingsTab.snippets.title)", SettingsTab.snippets.iconAsset)
-        case "notepad":
+        case "notepad", "notepad-create", "notepad-search":
             return ("\(featureCrumb) › \(SettingsTab.notepad.title)", SettingsTab.notepad.iconAsset)
         case "windowManagement", "windows":
             return ("\(featureCrumb) › \(SettingsTab.windows.title)", SettingsTab.windows.iconAsset)
@@ -59,7 +59,7 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
             let presentation = searchCommandPresentation(item.0, app: app)
             var keywords = [item.0, item.1, item.2, keyword]
             if item.0 == "calculatorHistory" { keywords += LauncherModel.legacyHistoryTitles }
-            if let panel = (PanelCommand.snippetCommands + PanelCommand.searches + PanelCommand.standalone).first(where: { $0.id == item.0 }) {
+            if let panel = (PanelCommand.snippetCommands + PanelCommand.notepadCommands + PanelCommand.searches + PanelCommand.standalone).first(where: { $0.id == item.0 }) {
                 keywords += [panel.localizedTitle, "快捷键", "hotkey", "shortcut"]
                 if let shortcut = panel.hotKey(in: app.preferences) { keywords.append(shortcut.label) }
             }

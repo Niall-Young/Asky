@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var launcher: LauncherController!
     private var launcherModel: LauncherModel!
     private var agentWindow: AgentWindowController!
+    private var notepadWindow: NotepadWindowController!
     private var replyNotifications: AgentReplyNotifications?
     private var clipboard: ClipboardMonitor!
     private let pluginBackground = PluginBackground()
@@ -146,6 +147,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         EditMenu.install()
         launcherModel = LauncherModel(app: model)
+        notepadWindow = NotepadWindowController(app: model)
+        launcherModel.onOpenNotepad = { [weak self] command in self?.openNotepad(command) }
         launcher = LauncherController(model: launcherModel)
         launcher.onOpenSettings = { [weak self] in self?.openSettings() }
         launcherModel.onOpenNewChat = { [weak self] in self?.openNewAgentConversation() }
@@ -222,6 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 activeWindowRoomRestoreTask = nil
             }
             if !model.preferences.snippetsEnabled, launcherModel.snippetForm != nil { launcherModel.snippetForm = nil }
+            if !model.preferences.notepadEnabled { notepadWindow.hide() }
             if !model.preferences.systemActionsEnabled {
                 launcherModel.systemActionProbeTask?.cancel()
                 launcherModel.nowPlayingTransportTask?.cancel()
@@ -431,6 +435,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pressure = nil // MemoryPressureMonitor cancels the dispatch source in deinit.
             model.quickActionRunner.dismiss()
             snippetExpander?.stop()
+            notepadWindow?.hide()
+            model.notepadModel.flushPendingSave()
             launcher?.hide()
             reminders?.stop()
             model.confirmations.rejectAll()
@@ -571,10 +577,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .snippetManage:
             launcherModel.manageSnippets()
         case .notepad:
-            // Wave 2 wires NotepadWindowController.
-            break
+            notepadWindow.toggle()
         default:
             launcher.toggleLauncherFilter(panel.filter)
+        }
+    }
+
+    private func openNotepad(_ command: NotepadCommand) {
+        guard model.preferences.notepadEnabled else { return }
+        switch command {
+        case .open: notepadWindow.show()
+        case .create: notepadWindow.showNewNote()
+        case .search: notepadWindow.showSearch()
         }
     }
 

@@ -264,6 +264,7 @@ final class LauncherModel {
     var onPreviewFile: (PreviewFile) -> Void = { _ in }
     var onAskAI: (String) -> Void = { _ in }
     var onOpenNewChat: (() -> Void)?
+    var onOpenNotepad: ((NotepadCommand) -> Void)?
     var onAskAIHandoff: ((AgentDraftHandoff) -> Void)?
     var onEnterClipboard: (String) -> Void = { _ in }
     var onLeaveClipboard: () -> Void = {}

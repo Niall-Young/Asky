@@ -104,6 +104,11 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
     static let searches: [Self] = [.applications, .files, .quickLinks, .shortcuts]
     static let calculations: [Self] = [.calculator, .conversion, .currency, .calculatorHistory]
     static let snippetCommands: [Self] = [.snippets, .snippetCreate, .snippetManage]
+    static let notepadCommands: [Self] = [
+        .notepad,
+        .command(id: NotepadCommand.create.rawValue, titleKey: NotepadCommand.create.entry.1),
+        .command(id: NotepadCommand.search.rawValue, titleKey: NotepadCommand.search.entry.1),
+    ]
     static let featurePanels: [Self] = [.snippets, .notepad, .windowManagement, .systemActions, .plugins]
     static let tools = calculations + [.systemSettings] + featurePanels + [.snippetCreate, .snippetManage]
     static let standalone = (AppModel.standaloneCommands + LauncherFilter.commands.filter {

@@ -179,6 +179,7 @@ final class AppModel {
     let commandLinkGrants = CommandLinkGrants()
     let store: LocalStore
     let colorHistory: ColorHistory
+    let notepadModel: NotepadModel
     let avatarLibrary: AgentAvatarLibrary
     let tools: ToolService
 
@@ -289,8 +290,8 @@ final class AppModel {
             return .tab(.calculator, highlightID: "command-\(id)")
         case "snippets", "snippet-create", "snippet-manage":
             return .extensionModule(.snippets, highlightID: "command-\(id)")
-        case "notepad":
-            return .extensionModule(.notepad, highlightID: "command-notepad")
+        case "notepad", "notepad-create", "notepad-search":
+            return .extensionModule(.notepad, highlightID: "command-\(id)")
         case "windowManagement":
             return .extensionModule(.windows, highlightID: "command-windowManagement")
         case "windows":
@@ -316,7 +317,7 @@ final class AppModel {
     func isStandaloneSearchCommand(_ id: String) -> Bool {
         if BuiltInSearchFeature.owner(of: id) != nil { return false }
         switch id {
-        case "newChat", "clipboard", "files", "calculator", "conversion", "currency", "calculatorHistory", "snippets", "snippet-create", "snippet-manage", "windowManagement", "systemActions", "systemSettings", "plugins",
+        case "newChat", "clipboard", "files", "calculator", "conversion", "currency", "calculatorHistory", "snippets", "snippet-create", "snippet-manage", "notepad", "notepad-create", "notepad-search", "windowManagement", "systemActions", "systemSettings", "plugins",
              "applications", "quickLinks", "shortcuts":
             return false
         case "windows": return false
@@ -914,12 +915,14 @@ final class AppModel {
         ("bookmark", "搜索书签", "bm"),
         ("link", "搜索链接", "link"),
         ("ai", "询问 AI", "ai"),
+        NotepadCommand.create.entry,
+        NotepadCommand.search.entry,
     ]
 
     nonisolated static let searchCommands = [
         ("newChat", "打开 AI 对话", "newchat"),
         ("clipboard", "剪贴板历史", "cb"),
-        ("notepad", "记事本", "note"),
+        NotepadCommand.open.entry,
     ] + standaloneCommands
         + LauncherFilter.commands + [SnippetCommand.create.entry, SnippetCommand.manage.entry]
 
@@ -970,6 +973,7 @@ final class AppModel {
         self.store = store
         self.browserSearch = store.codableSetting(BrowserSearchSettings.key, as: BrowserSearchSettings.self) ?? .init()
         colorHistory = ColorHistory(store: store)
+        notepadModel = NotepadModel(store: store)
         avatarLibrary = AgentAvatarLibrary(store: store)
         conversationHistory = ConversationHistoryService(store: store)
         let reader = SettingsReader(store: store)
@@ -1406,6 +1410,8 @@ final class AppModel {
                     "clipboard": "cb",
                     "snippets": "sn",
                     "notepad": "note",
+                    "notepad-create": "nc",
+                    "notepad-search": "ns",
                     "windowSearch": "sw",
                     "windowManagement": "wm",
                     "systemActions": "sa",

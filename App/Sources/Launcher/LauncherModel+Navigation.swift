@@ -301,7 +301,8 @@ extension LauncherModel {
                 continue
             }
             let snippetCommand = SnippetCommand(rawValue: command.id)
-            let isCategory = snippetCommand != nil || LauncherFilter(commandID: command.id) != nil
+            let notepadCommand = NotepadCommand(rawValue: command.id)
+            let isCategory = snippetCommand != nil || notepadCommand != nil || LauncherFilter(commandID: command.id) != nil
                 || ["newChat", "clipboard", "bookmark", "tabs", "link", "colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
             var exactTitle = false
             var categoryName = false
@@ -314,6 +315,7 @@ extension LauncherModel {
                 } else if command.rawTitle.localizedStandardContains(trimmed)
                     || command.localizedTitle.localizedStandardContains(trimmed)
                     || snippetCommand?.matchesAlias(trimmed) == true
+                    || notepadCommand?.matchesAlias(trimmed) == true
                     || matchesBuiltInCommandAlias(id: command.id, query: trimmed) {
                     categoryName = true
                 } else if let pinyinQuery {
@@ -420,6 +422,11 @@ extension LauncherModel {
               app.isSearchCommandEnabled(r.target.identifier) else { return }
         if r.target.identifier == "newChat" {
             onOpenNewChat?()
+            return
+        }
+        if let notepadCommand = NotepadCommand(rawValue: r.target.identifier) {
+            onHide()
+            onOpenNotepad?(notepadCommand)
             return
         }
         if r.target.identifier == SnippetCommand.create.rawValue {

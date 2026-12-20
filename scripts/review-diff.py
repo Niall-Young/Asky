@@ -43,6 +43,7 @@ TABLE_CASE_MAP = {
     'systemSettings': 'SystemSettings',
     'windowManagement': 'WindowManagement',
     'snippets': 'Snippets',
+    'notepad': 'Notepad',
     'quickActions': 'QuickActions',
     'commands': 'Commands',
 }

@@ -71,6 +71,7 @@ table_case_map = {
     "systemSettings": "SystemSettings",
     "windowManagement": "WindowManagement",
     "snippets": "Snippets",
+    "notepad": "Notepad",
     "quickActions": "QuickActions",
     "commands": "Commands",
 }

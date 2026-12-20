@@ -1316,3 +1316,5 @@
 "用快捷键呼出浮窗，快速记录和搜索多篇 Markdown 笔记" = "Summon a floating window with a shortcut to quickly jot down and search multiple Markdown notes";
 "启用记事本" = "Enable Notepad";
 "打开记事本" = "Open Notepad";
+"新建笔记" = "New Note";
+"搜索笔记" = "Search Notes";
