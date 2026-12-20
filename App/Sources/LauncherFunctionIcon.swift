@@ -173,7 +173,7 @@ struct LauncherFunctionIcon: View {
             case "files": .files
             case "applications": .applications
             case "shortcuts": .shortcuts
-            case "ai", AppModel.quicklinkAsk.0: .ai
+            case "ai": .ai
             default: .plugin
             }
         }

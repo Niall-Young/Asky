@@ -316,8 +316,7 @@ struct LauncherSearchCommandRow: View {
             accessibilityLabel: displayTitle + " " + L10n.text("触发指令"),
             identifier: commandID == "clipboard" ? "clipboard-launcher-command-keyword" : "command-keyword-" + commandID,
             initialValue: app.commandKeyword(commandID),
-            width: AppModel.quicklinkCommandIDs.contains(commandID)
-                ? SettingsMetrics.quicklinkKeywordInputWidth : SettingsMetrics.keywordInputWidth,
+            width: SettingsMetrics.keywordInputWidth,
             onErrorChange: { keywordError = $0 },
             resetRequest: resetRequest,
             focus: focus ?? $localFocus,

@@ -35,7 +35,6 @@ enum SettingsMetrics {
     static let controlHeight: CGFloat = 32
     static let standardInputWidth: CGFloat = 260
     static let keywordInputWidth: CGFloat = 84
-    static let quicklinkKeywordInputWidth: CGFloat = 112  // Fits @quicklinks at the standard keyword size.
     static let hotkeyHorizontalPadding: CGFloat = 5
     // Only rows with a following checkbox or action need a shared leading edge.
     static var hotkeyColumnMinWidth: CGFloat {

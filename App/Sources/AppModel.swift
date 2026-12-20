@@ -913,8 +913,7 @@ final class AppModel {
     ]
 
     nonisolated static let quicklinkCreate = ("quicklink-create", "创建快速链接", "qlc")
-    nonisolated static let quicklinkAsk = ("quicklink-ask", "询问快速链接", "@quicklinks")
-    nonisolated static let quicklinkCommandIDs = ["quickLinks", quicklinkCreate.0, quicklinkAsk.0]
+    nonisolated static let quicklinkCommandIDs = ["quickLinks", quicklinkCreate.0]
     nonisolated static let quicklinkCreateAliases = ["新建快速链接", "Create Quicklink", "New Quicklink"]
 
     static func commandAliases(for id: String) -> [String] {
@@ -922,7 +921,6 @@ final class AppModel {
         case "link": ["links", "open link", "search links", "搜索链接", L10n.text("搜索链接")]
         case "quickLinks": ["quicklink", "quicklinks", "search quicklinks", "快速链接", "搜索指令", L10n.text("搜索指令")]
         case quicklinkCreate.0: quicklinkCreateAliases
-        case quicklinkAsk.0: ["问问 AI", L10n.text("问问 AI"), "@quicklinks"]
         default: []
         }
     }
@@ -931,7 +929,7 @@ final class AppModel {
         ("newChat", "打开 AI 对话", "newchat"),
         ("clipboard", "剪贴板历史", "cb")
     ] + standaloneCommands
-        + LauncherFilter.commands + [quicklinkCreate, quicklinkAsk, SnippetCommand.create.entry, SnippetCommand.manage.entry]
+        + LauncherFilter.commands + [quicklinkCreate, SnippetCommand.create.entry, SnippetCommand.manage.entry]
 
     func commandKeyword(_ id: String) -> String {
         preferences.commandKeywords[id]
@@ -948,7 +946,6 @@ final class AppModel {
     func isCommandAvailable(_ id: String) -> Bool {
         if let feature = BuiltInSearchFeature.owner(of: id) { return preferences[keyPath: feature.enabledKey] }
         return switch id {
-        case Self.quicklinkAsk.0: settings.enabledSources.contains(.quicklinks)
         case "snippets", "snippet-create", "snippet-manage": preferences.snippetsEnabled
         case "windowManagement": preferences.windowManagementEnabled
         case "systemActions": preferences.systemActionsEnabled

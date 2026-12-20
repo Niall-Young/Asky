@@ -425,10 +425,6 @@ extension LauncherModel {
             onOpenNewChat?()
             return
         }
-        if r.target.identifier == AppModel.quicklinkAsk.0 {
-            submitScopedAskAI(prompt: pendingCommandArgument, tag: AgentCapabilityCatalog.tag(for: .quicklinks))
-            return
-        }
         if r.target.identifier == AppModel.quicklinkCreate.0 {
             activeForm = .quicklink(QuicklinkForm(direct: false))
             return

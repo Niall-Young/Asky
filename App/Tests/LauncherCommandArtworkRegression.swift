@@ -36,8 +36,8 @@ enum LauncherCommandArtworkRegression {
             precondition(MingCute.hasSymbol(kind.symbol), "Missing fallback for \(name)")
             names.insert(name)
         }
-        // Display-move commands share tiling artwork, and Ask Quicklinks uses the AI tile.
-        precondition(names.count == kinds.count - 3)
+        // Only the two display-move commands reuse window tiling artwork.
+        precondition(names.count == kinds.count - 2)
         precondition(Kind.searchCommand("windowPreviousDisplay").assetName == "Launcher-previous-display")
         precondition(Kind.searchCommand("windowNextDisplay").assetName == "Launcher-next-display")
         precondition(Kind.searchCommand("clipboard").assetName == "Launcher-clipboard")
@@ -46,7 +46,6 @@ enum LauncherCommandArtworkRegression {
         precondition(Kind.searchCommand("snippets").assetName == "Launcher-snippets")
         precondition(Kind.searchCommand("link").assetName == "Launcher-link")
         precondition(Kind.searchCommand("quickLinks").assetName == "Launcher-quickLinks")
-        precondition(Kind.searchCommand("quicklink-ask").assetName == "Launcher-ai")
         precondition(Kind.searchCommand("quicklink-create").assetName == "Launcher-quicklink-create")
         precondition(MingCute.hasSymbol(Kind.searchCommand("quicklink-create").symbol))
         precondition(QuicklinkIconCatalog.resolve(nil) == "link" && QuicklinkIconCatalog.resolve("unavailable") == "link")
@@ -78,7 +77,7 @@ enum LauncherCommandArtworkRegression {
             .map { AgentCapabilityCatalog.tag(for: $0) }
             + ChromeCapability.allCases.map { $0.option.makeTag() }
         for scheme in [ColorScheme.light, .dark] {
-            for id in ["bookmark", "tabs", "colorHistory", "link", "quickLinks", "quicklink-create", "quicklink-ask"] {
+            for id in ["bookmark", "tabs", "colorHistory", "link", "quickLinks", "quicklink-create"] {
                 verifyResultIcon(id, scheme)
             }
             for scale in [1, 2] {

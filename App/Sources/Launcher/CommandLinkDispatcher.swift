@@ -207,12 +207,6 @@ struct CommandLinkDispatcher {
 
     private func resolveBuiltIn(_ id: String, text: String) -> Command? {
         switch id {
-        case AppModel.quicklinkAsk.0:
-            guard app.isSearchCommandEnabled(id) else { return nil }
-            return Command(L10n.text(AppModel.quicklinkAsk.1)) {
-                guard app.isSearchCommandEnabled(id) else { return }
-                model.submitScopedAskAI(prompt: text, tag: AgentCapabilityCatalog.tag(for: .quicklinks))
-            }
         case AppModel.quicklinkCreate.0:
             guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
             return Command(L10n.text(AppModel.quicklinkCreate.1)) {

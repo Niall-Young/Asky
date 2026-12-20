@@ -19,11 +19,6 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
 
         var handleDisplay: String { "@" + handle }
 
-        @MainActor func question(_ prompt: String) -> SearchResult {
-            SearchResult(source: .keyword, target: TargetRef(kind: AICapabilitiesLauncherDomain.targetKind, identifier: id),
-                         title: "\(askTitle)：\(prompt)", subtitle: handleDisplay, actions: [.askAI(prompt: prompt)], score: 1200)
-        }
-
         func makeTag() -> MessageCapabilityTag {
             MessageCapabilityTag(
                 id: id,
@@ -38,8 +33,6 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
         var active = app.preferences.activeSources(in: app.settings.enabledSources)
         if app.settings.webSearchEnabled != false { active.insert(.web) }
         if app.settings.advisorReadsMessages != true { active.remove(.messages) }
-
-        if !app.isSearchCommandEnabled(AppModel.quicklinkAsk.0) { active.remove(.quicklinks) }
 
         var list: [Entry] = []
         for source in AgentCapabilityCatalog.mentionOrder where active.contains(source) {
@@ -69,7 +62,7 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
         case .clipboard:
             return ("询问剪贴板历史", "clipboard", ["ask clipboard", "剪贴板"])
         case .quicklinks:
-            return (AppModel.quicklinkAsk.1, "quicklinks", ["ask quicklinks", "quicklink", "快速链接", "问问 AI"])
+            return ("询问快速链接", "quicklinks", ["ask quicklinks", "quicklink", "快速链接"])
         case .windowManagement:
             return ("询问窗口管理", "windows", ["ask windows", "ask window management", "窗口", "分屏", "场景"])
         case .systemActions:
@@ -101,21 +94,8 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
 
     func rootSearchResults(for trimmedQuery: String, pinyinQuery: [UInt8]?, in model: LauncherModel) -> [SearchResult] {
         guard !trimmedQuery.isEmpty else { return [] }
-        // Exact triggers already have a configurable command row. Keep the extension
-        // for ordinary searches and for @quicklinks followed by a question.
-        let askKeyword = model.app.commandKeyword(AppModel.quicklinkAsk.0)
-        var entries = Self.entries(in: model)
-        if askKeyword.caseInsensitiveCompare(trimmedQuery) == .orderedSame {
-            entries.removeAll { $0.source == .quicklinks }
-        }
+        let entries = Self.entries(in: model)
         guard !entries.isEmpty else { return [] }
-
-        if let space = trimmedQuery.firstIndex(where: \.isWhitespace),
-           askKeyword.caseInsensitiveCompare(String(trimmedQuery[..<space])) == .orderedSame,
-           let entry = entries.first(where: { $0.source == .quicklinks }) {
-            let prompt = trimmedQuery[space...].trimmingCharacters(in: .whitespacesAndNewlines)
-            return [entry.question(prompt)]
-        }
 
         // 1. Explicit `@` query in root search:
         //    - `@` lists all active AI extensions
@@ -134,7 +114,16 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
                         || $0.handle.lowercased().hasPrefix(token.lowercased())
                         || $0.aliases.contains(where: { $0.caseInsensitiveCompare(token) == .orderedSame })
                 }
-                return exactOrPrefix.map { $0.question(trailingPrompt) }
+                return exactOrPrefix.map { entry in
+                    SearchResult(
+                        source: .keyword,
+                        target: TargetRef(kind: Self.targetKind, identifier: entry.id),
+                        title: "\(entry.askTitle)：\(trailingPrompt)",
+                        subtitle: entry.handleDisplay,
+                        actions: [.askAI(prompt: trailingPrompt)],
+                        score: 1200
+                    )
+                }
             }
 
             let matched = entries.filter { entry in

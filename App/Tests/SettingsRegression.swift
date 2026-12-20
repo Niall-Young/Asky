@@ -1033,7 +1033,7 @@ enum SettingsRegression {
                 searchLauncher.onAskAI = { unexpectedPrompts.append($0) }
                 let searchController = LauncherController(model: searchLauncher)
                 if CommandLine.arguments.contains("--search-commands") { searchController.show() }
-                let oneShotCommands = ["quicklink-ask", "colorPicker", "windowPreviousDisplay", "windowNextDisplay"]
+                let oneShotCommands = ["colorPicker", "windowPreviousDisplay", "windowNextDisplay"]
                 for command in model.availableSearchCommands {
                     for customized in [false, true] {
                         let token = customized ? "custom" + command.0 : command.2
@@ -1910,7 +1910,7 @@ enum SettingsRegression {
         try capture("search")
         model.settingsRouter.selectTab(.quicklinks)
         try await Task.sleep(for: .milliseconds(300))
-        precondition(keywords().isSuperset(of: ["ql", "qlc", "@quicklinks"]) && !keywords().contains("link"))
+        precondition(keywords().isSuperset(of: ["ql", "qlc"]) && keywords().isDisjoint(with: ["link", "@quicklinks"]))
         model.settingsRouter.selectTab(.apps)
         try await Task.sleep(for: .milliseconds(300))
         precondition(keywords().contains("app") && !keywords().contains("ql"))
@@ -2486,7 +2486,7 @@ enum SettingsRegression {
             (.commands, ["prev", "next", "link", "ai", "menu"]),
             (.colorPicker, ["co", "coh"]), (.chrome, ["bm", "st"]),
             (.builtIn, KeywordCommand.builtIn.map(\.keyword)), (.snippets, ["sn", "snc", "snm"]),
-            (.quicklinks, ["ql", "qlc", "@quicklinks", "gm", "ex"]),
+            (.quicklinks, ["ql", "qlc", "gm", "ex"]),
             (.calculator, ["math", "unit", "fx", "calc"]),
             (.shortcuts, ["sw", "cb", "newchat", "menu", "math", "unit", "fx", "calc", "co", "coh", "bm", "st"]
                 + ([PanelCommand.systemSettings] + PanelCommand.featurePanels).map { app.commandKeyword($0.id) })
@@ -2555,9 +2555,6 @@ enum SettingsRegression {
                     let menu = views.compactMap { $0 as? SettingsMoreMenuAnchorView }.first(where: aligned)
                     precondition(recorder.bounds.width > 0 && recorder.allowsDoubleTapModifier && !recorder.allowsPlainKey)
                     precondition(rect.maxX < recorder.convert(recorder.bounds, to: host).minX)
-                    if keyword == "@quicklinks" {
-                        precondition(matches[0].fittingSize.width <= rect.width, "Show the full Quicklinks AI trigger")
-                    }
                     let hasDefault = ["cb", "sw", "newchat"].contains(keyword)
                     let action = hasDefault ? L10n.text("恢复默认快捷键") : L10n.text("清除快捷键", table: .windowManagement)
                     if tab == .quicklinks && ["gm", "ex"].contains(keyword) {
@@ -2604,7 +2601,7 @@ enum SettingsRegression {
                             precondition(app.preferences.clipboardHotKey == GlobalHotKeySlot.clipboard.defaultShortcut)
                         }
                     }
-                    if ["co", "prev", "next", "st", "bm", "link", "ai", "go", "ql", "qlc", "@quicklinks"].contains(keyword) {
+                    if ["co", "prev", "next", "st", "bm", "link", "ai", "go", "ql", "qlc"].contains(keyword) {
                         let id = AppModel.searchCommands.first { $0.2 == keyword }?.0 ?? keyword
                         app.onPanelHotKeyChange = { panel, _, _ in panel.id == id }
                         precondition(recorder.apply(20, 6656, "⌃⌥⇧ 3") == .accepted)

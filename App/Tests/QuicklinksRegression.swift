@@ -30,8 +30,8 @@ enum QuicklinksRegression {
         application.run()
     }
 
-    private static func verifyCommands(app: AppModel, model: LauncherModel) async throws {
-        let commands = ["quickLinks", "quicklink-create", "quicklink-ask"]
+    private static func verifyCommands(app: AppModel, model: LauncherModel) throws {
+        let commands = ["quickLinks", "quicklink-create"]
         try require(AppModel.quicklinkCommandIDs == commands, "Quicklinks command order")
         for id in commands {
             let destination = SettingsDestination.commands(tab: .quicklinks, editCommandID: id)
@@ -53,10 +53,9 @@ enum QuicklinksRegression {
         try require(model.filter == .quickLinks && model.results.count == app.preferences.quicklinks.count,
                     "Search Quicklinks lists saved entries")
 
-        let id = "quicklink-ask"
-        guard let panel = PanelCommand.standalone.first(where: { $0.id == id }) else { throw CocoaError(.coderValueNotFound) }
-        let dispatcher = CommandLinkDispatcher(app: app, model: model, launcher: LauncherController(model: model),
-                                               performWindowCommand: { _ in preconditionFailure() })
+        try require(!AppModel.searchCommands.contains { $0.2 == "@quicklinks" }
+                    && !PanelCommand.keywordCommands.contains { app.commandKeyword($0.id) == "@quicklinks" },
+                    "Quicklinks AI is a Launcher mention, not a configurable command")
         var handoffs: [AgentDraftHandoff] = []
         let originalAsk = model.onAskAI
         model.onAskAI = { _ in preconditionFailure("Unexpected unscoped AI request") }
@@ -66,36 +65,21 @@ enum QuicklinksRegression {
             model.onAskAI = originalAsk
         }
         model.setFilter(.all, query: "@quicklinks")
-        try require(model.results.first?.target.identifier == id &&
-                    !model.results.contains { $0.target.identifier == "source:quicklinks" }, "One Ask Quicklinks entry")
+        try require(model.results.first?.target.identifier == "source:quicklinks", "Quicklinks AI mention")
         model.submit(.executeSelection)
         model.setFilter(.all, query: "@quicklinks Linear")
-        model.submit(.executeSelection)
-        _ = try app.commandCoordinator.saveLauncherKeyword("askql", for: id).get()
-        model.setFilter(.all, query: "askql")
-        model.submit(.executeSelection)
-        model.setFilter(.all, query: "askql GitHub")
-        model.submit(.executeSelection)
         let previousQuestion = model.results.first
-        _ = try app.commandCoordinator.resetLauncherKeyword(for: id).get()
-        let request = AskyCommandLink(.command, id, query: "docs")
-        let command = await dispatcher.resolve(request)
-        command?.run()
-        try require(handoffs.map(\.prompt) == ["", "Linear", "", "GitHub", "docs"]
+        model.submit(.executeSelection)
+        try require(handoffs.map(\.prompt) == ["", "Linear"]
                     && handoffs.allSatisfy { $0.capabilityTags.map(\.source) == [.quicklinks] },
-                    "Keyword, inline question and deep link must use Quicklinks context")
-        app.preferences.disabledSearchCommands.insert(id)
-        model.setFilter(.all, query: "@quicklinks")
-        try require(!model.results.contains { $0.target.identifier == id || $0.target.identifier == "source:quicklinks" }
-                    && !panel.isAvailable(in: app), "Disabled AI command must not appear or accept shortcuts")
-        app.preferences.disabledSearchCommands.remove(id)
+                    "The mention and inline question must use Quicklinks context")
         app.settings.enabledSources.remove(.quicklinks)
-        command?.run()
         if let previousQuestion { model.execute(previousQuestion, action: previousQuestion.primaryAction) }
+        model.setFilter(.all, query: "@quicklinks")
+        try require(!model.results.contains { $0.target.identifier == "source:quicklinks" }, "Disabled AI source")
         model.setFilter(.quickLinks, query: "")
-        try require(model.currentAICapabilityTag(includingSelection: true) == nil && !panel.isAvailable(in: app)
-                    && handoffs.count == 5 && !model.results.isEmpty, "Disabled source must block AI only")
-        try require(await dispatcher.resolve(request) == nil, "Unavailable AI source must reject command links")
+        try require(model.currentAICapabilityTag(includingSelection: true) == nil
+                    && handoffs.count == 2 && !model.results.isEmpty, "Disabled source must block AI only")
         app.settings.enabledSources.insert(.quicklinks)
         model.setFilter(.all, query: "")
     }
@@ -165,7 +149,7 @@ enum QuicklinksRegression {
         )
 
         let createID = "quicklink-create"
-        try await verifyCommands(app: reopened, model: model)
+        try verifyCommands(app: reopened, model: model)
         try require(openedURLs.map(\.absoluteString) == ["https://example.com"], "link must use the URL opener")
         openedURLs.removeAll()
         let defaultMatches = PanelCommand.keywordCommands.filter { reopened.commandKeyword($0.id) == "qlc" }
