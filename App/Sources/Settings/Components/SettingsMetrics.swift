@@ -128,6 +128,29 @@ struct SettingsCommandRow<Label: View, Controls: View, Checkbox: View>: View {
     }
 }
 
+/// Monochrome symbols occupy the same slot as full-color command artwork.
+struct SettingsListGlyph: View {
+    let symbol: String
+
+    var body: some View {
+        Image(mingCute: symbol, size: SettingsMetrics.listIconSize)
+            .foregroundStyle(ThemeColor.kIconSubtle)
+            .accessibilityHidden(true)
+    }
+}
+
+struct SettingsListLabel: View {
+    let symbol: String
+    let title: String
+
+    var body: some View {
+        HStack(spacing: SettingsMetrics.listIconSpacing) {
+            SettingsListGlyph(symbol: symbol)
+            Text(title)
+        }
+    }
+}
+
 /// Standard title + optional wrapped subtitle used consistently across toggles, pickers, and navigation rows.
 struct SettingsRowLabel: View {
     let title: String

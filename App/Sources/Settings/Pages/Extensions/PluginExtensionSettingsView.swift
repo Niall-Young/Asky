@@ -299,7 +299,7 @@ struct PluginExtensionSettingsView: View {
         let installed = entry.installed
         let update = availableUpdates[installed.id]
         let version = entry.versionLabel
-        return HStack(spacing: SettingsMetrics.rowSpacing) {
+        return HStack(spacing: SettingsMetrics.listIconSpacing) {
             PluginIconPlate(customIcon: icons[installed.repository]?.artwork)
             VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
                 HStack(spacing: 6) {

@@ -27,8 +27,9 @@ struct LocalAIProviderRow: View {
     }
 
     var body: some View {
-        HStack(spacing: SettingsMetrics.rowSpacing) {
-            ModelProviderIcon(image: provider.providerIcon)
+        HStack(spacing: SettingsMetrics.listIconSpacing) {
+            ModelProviderIcon(image: provider.providerIcon, size: SettingsMetrics.listIconSize)
+                .foregroundStyle(ThemeColor.kIconSubtle)
             VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
                 HStack(spacing: SettingsMetrics.rowSpacing) {
                     Text(provider.title)

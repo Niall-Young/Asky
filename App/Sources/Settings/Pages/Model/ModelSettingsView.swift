@@ -220,8 +220,9 @@ struct ModelProfileRow: View {
     }
 
     var body: some View {
-        HStack(spacing: SettingsMetrics.rowSpacing) {
-            ModelProviderIcon(image: profile.providerIcon)
+        HStack(spacing: SettingsMetrics.listIconSpacing) {
+            ModelProviderIcon(image: profile.providerIcon, size: SettingsMetrics.listIconSize)
+                .foregroundStyle(ThemeColor.kIconSubtle)
             Text(profile.providerTitle).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
             SettingsRowActions(items: actions, rowTitle: profile.providerTitle, alwaysUseMenu: true)
