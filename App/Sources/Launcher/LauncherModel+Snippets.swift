@@ -193,6 +193,13 @@ extension LauncherModel {
         }
     }
 
+    func toggleSnippetTagMenu() {
+        guard showsSnippetTagFilter else { return }
+        if snippetTagMenu.isPresented { snippetTagMenu.close(); return }
+        closeActionsMenu()
+        snippetTagMenu.open(snippetTags)
+    }
+
     func toggleSnippetTag(_ tag: String) {
         guard showsSnippetTagFilter else { return }
         if selectedSnippetTags.contains(tag) { selectedSnippetTags.remove(tag) }

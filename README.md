@@ -58,8 +58,6 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 
 「历史记录搜索」默认关闭，需为每个浏览器单独开启。输入 `hy` 后按空格，在本机只读搜索最近 90 天的网页。Asky 不保存浏览记录，也不将其用于主搜索、链接补全或提供给 AI、MCP 和插件。
 
-在搜索栏右侧点「全部浏览器」，可多选已开启历史记录搜索并授权的浏览器。退出历史记录搜索后，筛选恢复为全部。
-
 四款浏览器均通过 macOS 自动化读取标签页，无需安装扩展。Safari 和 Dia 的标签页搜索默认关闭，需分别开启并授权。详见[浏览器搜索设置](docs/plugins.md#浏览器搜索)。
 
 AI 和 MCP 的浏览器工具仅访问 Chrome；停用浏览器搜索后，普通链接与 Quicklinks 仍可打开。
@@ -238,8 +236,6 @@ All five features are on for new installations. Upgrades preserve previous switc
 Enable **Settings › Data Sources › Chrome tabs and bookmarks**, then choose browsers in **Settings › Features › Browser Search** (only Chrome is selected by default). Click an enabled browser’s icon to configure its bookmark folder, tabs, and history.
 
 **History search** is off by default for each browser. Once enabled, type `hy` and press Space to search the last 90 days locally with read-only access. Asky never saves visits, includes them in root search or link suggestions, or shares them with AI, MCP, or plugins.
-
-Click **All Browsers** on the right of the search bar to select one or more browsers with history search enabled and authorized. The filter resets when you leave history search.
 
 All four browsers use macOS Automation for tab search. No browser extension is required. Tab search is off by default for Safari and Dia. Enable and authorize each separately. See [Browser Search settings](docs/plugins.md#浏览器搜索).
 

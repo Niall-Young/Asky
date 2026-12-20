@@ -24,13 +24,13 @@ extension LauncherModel {
             if !event.isARepeat { toggleTypeMenu() }
             return true
         }
-        if showsMultiSelectFilter && matches(.typeFilter) {
-            if !event.isARepeat { toggleMultiSelectMenu() }
+        if showsSnippetTagFilter && matches(.typeFilter) {
+            if !event.isARepeat { toggleSnippetTagMenu() }
             return true
         }
         if typeMenu.isPresented { return typeMenu.handleKey(event, apply: selectFileType) }
-        if multiSelectMenu.isPresented {
-            return multiSelectMenu.handleKey(event, select: selectFilterRow)
+        if snippetTagMenu.isPresented {
+            return snippetTagMenu.handleKey(event, toggle: toggleSnippetTag, clear: clearSnippetTags)
         }
         if matches(.launcherEscape) {
             guard isActionsMenuPresented else { return false }

@@ -34,7 +34,7 @@ extension LauncherModel {
 
     func setFilter(_ value: LauncherFilter, query: String? = nil) {
         typeMenu.close()
-        multiSelectMenu.close()
+        snippetTagMenu.close()
         fileType = .all
         let text = query ?? (isBrowserHistoryScope ? "" : inputText)
         isClipboardScope = false

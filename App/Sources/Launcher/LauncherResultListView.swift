@@ -117,7 +117,7 @@ struct LauncherResultListView: View {
                             .contentShape(Rectangle())
                             .onHover { inside in
                                 guard !model.isActionsMenuPresented, !model.typeMenu.isPresented,
-                                      !model.multiSelectMenu.isPresented else {
+                                      !model.snippetTagMenu.isPresented else {
                                     hoveredSplitID = nil
                                     return
                                 }

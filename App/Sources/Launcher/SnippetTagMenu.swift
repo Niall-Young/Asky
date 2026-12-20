@@ -4,101 +4,44 @@ import SwiftUI
 import Theme
 import ToolService
 
-enum LauncherFilterRow: Hashable {
-    case allTags, allBrowsers
+/// One row in the snippet tag filter: the reset row plus every distinct category.
+enum LauncherTagRow: Hashable {
+    case all
     case tag(String)
-    case browser(SearchBrowser)
 
     var title: String {
         switch self {
-        case .allTags: L10n.text("全部标签", table: .snippets)
-        case .allBrowsers: L10n.text("全部浏览器", table: .launcher)
+        case .all: L10n.text("全部标签", table: .snippets)
         case .tag(let tag): tag
-        case .browser(let browser): browser.name
         }
     }
 
-    var identifier: String {
-        switch self {
-        case .allTags: "snippet-tag-option-all"
-        case .tag(let tag): "snippet-tag-option-" + tag
-        case .allBrowsers: "history-browser-option-all"
-        case .browser(let browser): "history-browser-option-" + browser.rawValue
-        }
+    var tag: String? {
+        if case .tag(let tag) = self { return tag }
+        return nil
     }
 }
 
-extension LauncherModel {
-    var showsMultiSelectFilter: Bool { showsSnippetTagFilter || isBrowserHistoryScope }
-
-    var multiSelectLabel: String {
-        isBrowserHistoryScope ? L10n.text("筛选浏览器", table: .launcher) : L10n.text("筛选标签", table: .snippets)
-    }
-
-    var multiSelectTitle: String {
-        guard isBrowserHistoryScope else { return snippetTagFilterTitle }
-        switch selectedHistoryBrowsers.count {
-        case 0: return LauncherFilterRow.allBrowsers.title
-        case 1: return selectedHistoryBrowsers.first?.name ?? ""
-        default: return L10n.format("已选 %d 个浏览器", table: .launcher, comment: "History browser filter", selectedHistoryBrowsers.count)
-        }
-    }
-
-    func toggleMultiSelectMenu() {
-        guard showsMultiSelectFilter else { return }
-        if multiSelectMenu.isPresented { multiSelectMenu.close(); return }
-        closeActionsMenu()
-        if isBrowserHistoryScope {
-            let browsers = SearchBrowser.allCases.filter(availableHistoryBrowsers.contains)
-            multiSelectMenu.open([.allBrowsers] + browsers.map(LauncherFilterRow.browser))
-        } else {
-            multiSelectMenu.open([.allTags] + snippetTags.map(LauncherFilterRow.tag))
-        }
-    }
-
-    func isFilterRowSelected(_ row: LauncherFilterRow) -> Bool {
-        switch row {
-        case .allTags: selectedSnippetTags.isEmpty
-        case .tag(let tag): selectedSnippetTags.contains(tag)
-        case .allBrowsers: selectedHistoryBrowsers.isEmpty
-        case .browser(let browser): selectedHistoryBrowsers.contains(browser)
-        }
-    }
-
-    func selectFilterRow(_ row: LauncherFilterRow) {
-        switch row {
-        case .allTags: clearSnippetTags()
-        case .tag(let tag): toggleSnippetTag(tag)
-        case .allBrowsers:
-            guard isBrowserHistoryScope, !selectedHistoryBrowsers.isEmpty else { return }
-            selectedHistoryBrowsers.removeAll()
-            update()
-        case .browser(let browser):
-            guard isBrowserHistoryScope, availableHistoryBrowsers.contains(browser) else { return }
-            selectedHistoryBrowsers.formSymmetricDifference([browser])
-            update()
-        }
-    }
-}
-
-/// Toggling a row keeps the menu open so multiple values can be selected.
+/// Multi-select tag filter menu. Toggling a row keeps the menu open so tags can stack.
 @MainActor @Observable
-final class LauncherMultiSelectMenu {
+final class LauncherTagMenu {
     @ObservationIgnored weak var mainField: NSTextField?
-    private var rows: [LauncherFilterRow] = []
+    private var tags: [String] = []
     private var isOpen = false
     var isPresented: Bool { isOpen }
+    var hasTags: Bool { !tags.isEmpty }
     var query = "" {
         didSet {
             highlighted = matches.first
             scrollRevision &+= 1
         }
     }
-    var highlighted: LauncherFilterRow?
+    var highlighted: LauncherTagRow?
     /// Bumped when the highlight moves without the pointer, so a hovered row never scrolls the list.
     var scrollRevision = 0
 
-    var matches: [LauncherFilterRow] {
+    var matches: [LauncherTagRow] {
+        let rows: [LauncherTagRow] = [.all] + tags.map(LauncherTagRow.tag)
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return rows }
         return rows.filter {
@@ -106,16 +49,18 @@ final class LauncherMultiSelectMenu {
         }
     }
 
-    func open(_ options: [LauncherFilterRow]) {
-        rows = options
+    func open(_ options: [String]) {
+        tags = options
         isOpen = true
         query = ""
+        highlighted = .all
+        scrollRevision &+= 1
     }
 
     func close() {
         guard isOpen else { return }
         isOpen = false
-        rows = []
+        tags = []
         query = ""
         highlighted = nil
         if let mainField, let window = mainField.window {
@@ -134,21 +79,29 @@ final class LauncherMultiSelectMenu {
         scrollRevision &+= 1
     }
 
+    func activate(_ row: LauncherTagRow?, toggle: (String) -> Void, clear: () -> Void) {
+        guard let row, matches.contains(row) else { return }
+        switch row {
+        case .all: clear()
+        case .tag(let tag): toggle(tag)
+        }
+    }
+
     /// Other keys go to the menu field editor, never to an action on the rows underneath.
-    func handleKey(_ event: NSEvent, select: (LauncherFilterRow) -> Void) -> Bool {
+    func handleKey(_ event: NSEvent, toggle: (String) -> Void, clear: () -> Void) -> Bool {
         switch event.keyCode {
         case 53: close()
         case 125: move(1)
         case 126: move(-1)
         case 36, 76:
-            if !event.isARepeat, let highlighted, matches.contains(highlighted) { select(highlighted) }
+            if !event.isARepeat { activate(highlighted, toggle: toggle, clear: clear) }
         default: return false
         }
         return true
     }
 }
 
-struct LauncherMultiSelectAnchorKey: PreferenceKey {
+struct LauncherTagAnchorKey: PreferenceKey {
     static var defaultValue: Anchor<CGRect>? { nil }
     static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
         value = nextValue() ?? value
@@ -201,7 +154,7 @@ struct LauncherTagChip: View {
     }
 }
 
-struct LauncherFilterCheckBox: View {
+struct LauncherTagCheckBox: View {
     let isOn: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -219,40 +172,18 @@ struct LauncherFilterCheckBox: View {
     }
 }
 
-private struct HistoryBrowserLogo: View {
-    let browser: SearchBrowser
-
-    var body: some View {
-        Image("Browser-" + browser.rawValue)
-            .renderingMode(.original)
-            .resizable()
-            .scaledToFit()
-            .frame(width: 18, height: 18)
-            .accessibilityHidden(true)
-    }
-}
-
-struct LauncherMultiSelectButton: View {
-    let model: LauncherModel
-    private var isPresented: Bool { model.multiSelectMenu.isPresented }
+struct LauncherTagButton: View {
+    let title: String
+    let isPresented: Bool
+    let shortcut: String
+    let toggle: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let title = model.multiSelectTitle
-        Button(action: model.toggleMultiSelectMenu) {
+        Button(action: toggle) {
             HStack(spacing: 10) {
                 HStack(spacing: 8) {
-                    if model.isBrowserHistoryScope && !model.selectedHistoryBrowsers.isEmpty {
-                        HStack(spacing: -3) {
-                            ForEach(SearchBrowser.allCases.filter(model.selectedHistoryBrowsers.contains), id: \.self) {
-                                HistoryBrowserLogo(browser: $0)
-                            }
-                        }
-                    } else if model.isBrowserHistoryScope {
-                        LauncherActionIconView(icon: .asky, size: 18)
-                    } else {
-                        Image(mingCute: "tag", size: 16).accessibilityHidden(true)
-                    }
+                    Image(mingCute: "tag", size: 16).accessibilityHidden(true)
                     Text(title)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -270,28 +201,30 @@ struct LauncherMultiSelectButton: View {
         .fixedSize()
         .buttonStyle(.pressless)
         .glassHoverFeedback(in: RoundedRectangle(cornerRadius: 12), illumination: !isPresented)
-        .anchorPreference(key: LauncherMultiSelectAnchorKey.self, value: .bounds) { $0 }
+        .anchorPreference(key: LauncherTagAnchorKey.self, value: .bounds) { $0 }
         .opacity(isPresented ? 0 : 1)
         .animation(reduceMotion ? nil : (isPresented ? SettingsChoiceLayout.openAnimation : SettingsChoiceLayout.closeAnimation),
                    value: isPresented)
         .allowsHitTesting(!isPresented)
-        .accessibilityIdentifier(model.isBrowserHistoryScope ? "launcher-history-browser-filter" : "launcher-snippet-tag-filter")
+        .accessibilityIdentifier("launcher-snippet-tag-filter")
         .accessibilityLabel(title)
-        .help(model.multiSelectLabel + "  " + model.actionPreferences.shortcut(.typeFilter).label)
+        .help(L10n.text("筛选标签", table: .snippets) + "  " + shortcut)
     }
 }
 
-struct LauncherMultiSelectMenuOverlay: View {
+struct LauncherTagMenuOverlay: View {
     let anchor: Anchor<CGRect>
-    let model: LauncherModel
-    private var menu: LauncherMultiSelectMenu { model.multiSelectMenu }
+    @Bindable var menu: LauncherTagMenu
+    let selection: Set<String>
+    let toggle: (String) -> Void
+    let clear: () -> Void
     @State private var hoverGate = PointerHoverGate()
 
     var body: some View {
         GeometryReader { geometry in
             let rect = geometry[anchor]
             let rows = menu.matches
-            let divided = rows.count > 1 && (rows.first == .allTags || rows.first == .allBrowsers)
+            let divided = rows.count > 1 && rows.first == .all
             let dividerHeight = divided ? SettingsChoiceLayout.dividerHeight + 16 : 0
             let height = CGFloat(max(1, rows.count)) * 36 + dividerHeight + 2 * SettingsChoiceLayout.dividerInset
             let headerHeight = SettingsChoiceLayout.searchHeaderTotalHeight
@@ -313,25 +246,23 @@ struct LauncherMultiSelectMenuOverlay: View {
         }
     }
 
-    private func menuContent(rows: [LauncherFilterRow], divided: Bool, listHeight: CGFloat) -> some View {
-        @Bindable var menu = model.multiSelectMenu
-        return VStack(spacing: 0) {
+    private func menuContent(rows: [LauncherTagRow], divided: Bool, listHeight: CGFloat) -> some View {
+        VStack(spacing: 0) {
             SettingsChoiceSearchHeader(query: $menu.query, placeholder: L10n.text("搜索…"),
-                                       accessibilityLabel: model.multiSelectLabel) {
+                                       accessibilityLabel: L10n.text("筛选标签", table: .snippets)) {
                 menu.isPresented
             }
             ScrollViewReader { proxy in
                 SearchResultsScrollView {
                     VStack(spacing: 0) {
                         if rows.isEmpty {
-                            Text(model.isBrowserHistoryScope ? L10n.text("没有匹配的浏览器", table: .launcher)
-                                                             : L10n.text("没有匹配的标签", table: .snippets))
+                            Text(L10n.text("没有匹配的标签", table: .snippets))
                                 .foregroundStyle(ThemeColor.kTextSubtle)
                                 .frame(height: 36)
                         }
                         ForEach(rows, id: \.self) { row in
                             self.row(row).id(row)
-                            if divided && row == rows.first {
+                            if divided && row == .all {
                                 SettingsChoiceMenuDivider().padding(.vertical, 8)
                             }
                         }
@@ -352,16 +283,15 @@ struct LauncherMultiSelectMenuOverlay: View {
         }
     }
 
-    private func row(_ row: LauncherFilterRow) -> some View {
-        let isOn = model.isFilterRowSelected(row)
-        return Button { model.selectFilterRow(row) } label: {
+    private func row(_ row: LauncherTagRow) -> some View {
+        let isOn = row.tag.map { selection.contains($0) } ?? selection.isEmpty
+        return Button { menu.activate(row, toggle: toggle, clear: clear) } label: {
             HStack(spacing: 8) {
-                LauncherFilterCheckBox(isOn: isOn)
-                switch row {
-                case .tag(let tag): LauncherTagDot(tag: tag)
-                case .browser(let browser): HistoryBrowserLogo(browser: browser)
-                case .allTags: Image(mingCute: "tag", size: 16).accessibilityHidden(true)
-                case .allBrowsers: LauncherActionIconView(icon: .asky, size: 18)
+                LauncherTagCheckBox(isOn: isOn)
+                if let tag = row.tag {
+                    LauncherTagDot(tag: tag)
+                } else {
+                    Image(mingCute: "tag", size: 16).accessibilityHidden(true)
                 }
                 Text(row.title)
                     .lineLimit(1)
@@ -379,6 +309,6 @@ struct LauncherMultiSelectMenuOverlay: View {
         .buttonStyle(.pressless)
         .onHover { if $0, hoverGate.allowsHover() { menu.highlighted = row } }
         .accessibilityAddTraits(isOn ? .isSelected : [])
-        .accessibilityIdentifier(row.identifier)
+        .accessibilityIdentifier("snippet-tag-option-\(row.tag ?? "all")")
     }
 }

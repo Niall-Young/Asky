@@ -1845,6 +1845,8 @@ enum LauncherWindowRegression {
         let titleX = LauncherLayout.listHorizontalPadding + LauncherLayout.rowHorizontalPadding
             + LauncherLayout.rowIconSize + LauncherLayout.iconSpacing
         try require(abs(textX - titleX) <= 1, "History search text must align with result titles")
+        let trailingSpace = view.bounds.maxX - field.convert(field.bounds, to: view).maxX
+        try require(trailingSpace <= GlassWindowLayout.contentInset + 2, "History must not reserve space for a filter")
         try require(!panel.isVisible && !NSApp.isActive, "History layout check must stay offscreen")
         panel.contentView = nil
         model.inputText = "no-match"
@@ -1888,12 +1890,12 @@ enum LauncherWindowRegression {
         for _ in 0..<40 where model.isBrowserHistoryScope { try await Task.sleep(for: .milliseconds(50)) }
         try require(!model.isBrowserHistoryScope && !model.canSearchBrowserHistory, "Lost permission must invalidate the scope")
         try require(copied.count == 1 && opened.count == 1, "Stale results must block opening and copying")
-        try await checkHistoryBrowserFilter()
-        print("Browser history filter, scope, isolation, authorization, open and copy passed")
+        try await checkCombinedBrowserHistory()
+        print("Combined browser history, scope, isolation, authorization, open and copy passed")
     }
 
-    private static func checkHistoryBrowserFilter() async throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-filter-\(UUID())")
+    private static func checkCombinedBrowserHistory() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-combined-history-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
         var settings = BrowserSearchSettings()
@@ -1917,54 +1919,23 @@ enum LauncherWindowRegression {
         app.browserSearch = settings
         await app.refreshBrowserHistoryAccess()
         let model = LauncherModel(app: app, chromeBookmarkAccessAllowed: false)
-        app.onChromeConfigurationChange = { [weak model] in model?.chromeConfigurationChanged() }
-        func expectSources(_ expected: Set<SearchBrowser>) async throws {
+        func expectSources(_ expected: [SearchBrowser]) async throws {
             for _ in 0..<100 where model.isSearching { try await Task.sleep(for: .milliseconds(20)) }
             try require(!model.isSearching && model.results.count == expected.count &&
-                        Set(model.results.compactMap(SearchBrowser.source(for:))) == expected, "Expected sources \(expected)")
-        }
-        func key(_ code: UInt16, flags: NSEvent.ModifierFlags = []) throws {
-            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
-                windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
-            try require(model.handleActionKey(event), "Filter must handle key \(code)")
+                        model.results.compactMap(SearchBrowser.source(for:)) == expected, "Expected sources \(expected)")
         }
 
+        // Chrome and Dia share a URL. Keep its newest visit alongside ego's distinct URL.
         model.enterBrowserSearch("browserHistory", query: "")
         try await expectSources([.chrome, .ego])
-        try require(model.showsMultiSelectFilter && model.isFilterRowSelected(.allBrowsers), "History defaults to all")
-        try key(UInt16(kVK_ANSI_P), flags: .command)
-        let menu = model.multiSelectMenu
-        try require(menu.matches == [.allBrowsers, .browser(.chrome), .browser(.dia), .browser(.ego)],
-                    "Only enabled history sources in browser order")
-        menu.query = "dia"
-        try require(menu.matches == [.browser(.dia)], "Search browser names")
-        try key(UInt16(kVK_Return))
-        try require(menu.isPresented && model.results.isEmpty && model.multiSelectTitle == "Dia", "Keep menu open and clear old rows")
-        try await expectSources([.dia]) // The newer Chrome visit must not hide the same URL in Dia.
-        menu.query = ""
-        try key(UInt16(kVK_UpArrow))
-        try key(UInt16(kVK_Return))
-        try require(model.selectedHistoryBrowsers == [.dia, .ego] && !model.isFilterRowSelected(.allBrowsers), "Multi-select")
-        try key(UInt16(kVK_Escape))
-        try require(!menu.isPresented && model.isBrowserHistoryScope, "Escape only closes the menu")
+        let shortcut = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+            windowNumber: 0, context: nil, characters: "p", charactersIgnoringModifiers: "p", isARepeat: false,
+            keyCode: UInt16(kVK_ANSI_P))!
+        try require(!model.handleActionKey(shortcut), "Browser history should not intercept the filter shortcut")
         model.inputText = "fixture"
-        try await expectSources([.dia, .ego])
-        model.selectFilterRow(.allBrowsers)
         try await expectSources([.chrome, .ego])
-        try require(model.inputText == "fixture" && app.browserSearch == settings, "Filtering preserves query and settings")
-        model.selectFilterRow(.browser(.chrome))
-        model.selectFilterRow(.browser(.chrome))
-        try require(model.isFilterRowSelected(.allBrowsers), "Removing the last selection restores all browsers")
-        model.selectFilterRow(.browser(.ego))
-        model.leaveCommand()
-        try require(!model.showsMultiSelectFilter && model.selectedHistoryBrowsers.isEmpty, "Filter is scope-local")
-        model.enterBrowserSearch("browserHistory", query: "")
-        try await expectSources([.chrome, .ego])
-        model.toggleMultiSelectMenu()
-        model.selectFilterRow(.browser(.dia))
-        app.browserSearch.historyEnabled.remove(.dia)
-        try require(!menu.isPresented && model.selectedHistoryBrowsers.isEmpty && !model.isBrowserHistoryScope,
-                    "History settings changes dismiss the filter and discard its selection")
+        model.inputText = "other"
+        try await expectSources([.ego])
     }
 
     private static func checkBookmarks(offscreen: Bool) async throws {
