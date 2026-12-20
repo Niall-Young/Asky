@@ -287,7 +287,7 @@
 "进程管道读写失败" = "Falha ao ler ou gravar o pipe do processo";
 "进程输出超出 512 KiB 上限" = "A saída do processo excede o limite de 512 KiB";
 "退出码 %@" = "Código de saída %@";
-"选择 Chrome 文件夹以允许读取书签。Asky 只读取书签文件，不读取浏览历史。" = "Selecione a pasta do Chrome para permitir a leitura de favoritos. O Asky lê apenas arquivos de favoritos, nunca o histórico de navegação.";
+"选择浏览器文件夹以读取书签。历史记录搜索默认关闭，仅在开启后在本机只读访问" = "Selecione a pasta do navegador para ler os favoritos. A pesquisa no histórico fica desativada por padrão. Quando ativada, o acesso é local e somente para leitura.";
 "选择要加入文件搜索范围的文件夹。" = "Escolha uma pasta para incluir nas buscas de arquivos.";
 "通知" = "Notificações";
 "通讯录" = "Contatos";
@@ -618,3 +618,5 @@
 "命令退出码 %d：%@" = "O comando terminou com o código %d: %@";
 "请求标识已被使用" = "Este ID de solicitação já está em uso.";
 "连接已断开，工具执行结果未知，请先核实执行状态" = "Conexão perdida. Verifique se a ferramenta foi executada antes de tentar novamente.";
+"历史记录搜索" = "Pesquisa no histórico";
+"选择浏览器文件夹以允许在本机只读搜索历史记录" = "Selecione a pasta do navegador para pesquisar o histórico localmente em modo somente leitura.";
