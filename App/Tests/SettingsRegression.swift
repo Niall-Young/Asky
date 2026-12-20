@@ -4136,9 +4136,9 @@ enum SettingsRegression {
                 func opaque(_ x: Int, _ y: Int) -> Bool {
                     bitmap.colorAt(x: x * scale, y: y * scale)!.alphaComponent > 0.5
                 }
-                // A centered 48 pt tile spans x = 136..<184 and has transparent corners.
-                precondition(!opaque(135, 24) && opaque(136, 24) && opaque(183, 24) && !opaque(184, 24))
-                precondition(!opaque(136, 0) && !opaque(183, 47), "White canvas visible around \(tab)")
+                // The 48 pt source artwork renders as a centered 56 pt tile.
+                precondition(!opaque(131, 28) && opaque(132, 28) && opaque(187, 28) && !opaque(188, 28))
+                precondition(!opaque(132, 0) && !opaque(187, 55), "White canvas visible around \(tab)")
             }
         }
     }

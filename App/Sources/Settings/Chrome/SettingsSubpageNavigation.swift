@@ -231,7 +231,7 @@ struct SettingsTopEdgeFade: View {
 
 /// The module identity scrolls with the first section, leaving the title bar free for window controls.
 struct SettingsModuleHeader: View {
-    static let iconSize: CGFloat = 48
+    static let iconSize: CGFloat = 56
     let tab: SettingsTab
     let title: String
     let subtitle: String
@@ -249,7 +249,7 @@ struct SettingsModuleHeader: View {
                     .anchorPreference(key: SettingsModuleTitleBounds.self, value: .bounds) { $0 }
                 Text(subtitle)
                     .font(.system(size: SettingsMetrics.rowTitleSize))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .foregroundStyle(ThemeColor.kTextSubtlest)
             }
         }
         .multilineTextAlignment(.center)
