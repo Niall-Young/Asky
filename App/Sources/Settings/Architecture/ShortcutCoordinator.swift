@@ -97,14 +97,14 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
     case shortcutAlias(UUID, String)
     case applications, files, quickLinks, shortcuts
     case calculator, conversion, currency, calculatorHistory
-    case snippets, windowManagement, systemActions, plugins
+    case snippets, notepad, windowManagement, systemActions, plugins
     case systemSettings
     case snippetCreate, snippetManage
 
     static let searches: [Self] = [.applications, .files, .quickLinks, .shortcuts]
     static let calculations: [Self] = [.calculator, .conversion, .currency, .calculatorHistory]
     static let snippetCommands: [Self] = [.snippets, .snippetCreate, .snippetManage]
-    static let featurePanels: [Self] = [.snippets, .windowManagement, .systemActions, .plugins]
+    static let featurePanels: [Self] = [.snippets, .notepad, .windowManagement, .systemActions, .plugins]
     static let tools = calculations + [.systemSettings] + featurePanels + [.snippetCreate, .snippetManage]
     static let standalone = (AppModel.standaloneCommands + LauncherFilter.commands.filter {
         BuiltInSearchFeature.owner(of: $0.0) != nil
@@ -149,7 +149,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
 
     var filter: LauncherFilter {
         switch self {
-        case .command, .terminal, .systemAction, .quicklink, .shortcutAlias: .all
+        case .command, .terminal, .systemAction, .quicklink, .shortcutAlias, .notepad: .all
         case .applications: .applications
         case .files: .files
         case .quickLinks: .quickLinks
@@ -170,6 +170,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         switch self {
         case .command(let id, _): id
         case .terminal: "terminal"
+        case .notepad: "notepad"
         case .systemAction(let action): action.rawValue
         case .quicklink(let uuid), .shortcutAlias(let uuid, _): uuid.uuidString
         case .snippetCreate: SnippetCommand.create.rawValue
@@ -190,6 +191,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
         case .quicklink: L10n.text("快速链接")
         case .shortcutAlias: L10n.text("快捷指令")
         case .snippets: L10n.text("打开文本片段")
+        case .notepad: L10n.text("打开记事本")
         case .snippetCreate: L10n.text(SnippetCommand.create.entry.1)
         case .snippetManage: L10n.text(SnippetCommand.manage.entry.1)
         case .windowManagement: L10n.text("打开窗口分屏与场景")
@@ -210,6 +212,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
     func hotKey(in preferences: SettingsPreferences) -> LauncherActionShortcut? {
         switch self {
         case .snippets: preferences.snippetsHotKey
+        case .notepad: preferences.notepadHotKey
         case .snippetManage: preferences.snippetManageHotKey
         case .snippetCreate: preferences.snippetCreateHotKey
         case .windowManagement: preferences.windowManagementHotKey
@@ -228,6 +231,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
     func writeHotKey(_ shortcut: LauncherActionShortcut?, into preferences: inout SettingsPreferences) {
         switch self {
         case .snippets: preferences.snippetsHotKey = shortcut
+        case .notepad: preferences.notepadHotKey = shortcut
         case .snippetManage: preferences.snippetManageHotKey = shortcut
         case .snippetCreate: preferences.snippetCreateHotKey = shortcut
         case .windowManagement: preferences.windowManagementHotKey = shortcut
@@ -300,6 +304,7 @@ struct ShortcutCoordinator {
         }
         for panel in PanelCommand.bindings(in: preferences) {
             if target == .panel(panel) { continue }
+            if panel == .notepad, !preferences.notepadEnabled { continue }
             if let bound = panel.hotKey(in: preferences), bound.hasSameKeys(as: candidate) {
                 if case .quicklink(let uuid) = panel, let link = preferences.quicklinks.first(where: { $0.id == uuid }) {
                     return link.name

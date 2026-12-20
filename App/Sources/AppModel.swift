@@ -289,6 +289,8 @@ final class AppModel {
             return .tab(.calculator, highlightID: "command-\(id)")
         case "snippets", "snippet-create", "snippet-manage":
             return .extensionModule(.snippets, highlightID: "command-\(id)")
+        case "notepad":
+            return .extensionModule(.notepad, highlightID: "command-notepad")
         case "windowManagement":
             return .extensionModule(.windows, highlightID: "command-windowManagement")
         case "windows":
@@ -431,6 +433,7 @@ final class AppModel {
             let browserChanged = preferences.browserSearchEnabled != oldValue.browserSearchEnabled
             let featuresChanged = browserChanged || preferences.colorPickerEnabled != oldValue.colorPickerEnabled
                 || preferences.snippetsEnabled != oldValue.snippetsEnabled
+                || preferences.notepadEnabled != oldValue.notepadEnabled
                 || preferences.windowManagementEnabled != oldValue.windowManagementEnabled
                 || preferences.systemActionsEnabled != oldValue.systemActionsEnabled
                 || preferences.pluginsEnabled != oldValue.pluginsEnabled
@@ -448,7 +451,8 @@ final class AppModel {
                 }
             }
             if !isApplyingImportedConfiguration, preferences.snippetAutoExpandEnabled != oldValue.snippetAutoExpandEnabled
-                || preferences.snippetsEnabled != oldValue.snippetsEnabled {
+                || preferences.snippetsEnabled != oldValue.snippetsEnabled
+                || preferences.notepadEnabled != oldValue.notepadEnabled {
                 onSnippetsConfigChange?()
             }
             if preferences.systemSettingsEnabled != oldValue.systemSettingsEnabled {
@@ -497,6 +501,7 @@ final class AppModel {
                 || preferences.hiddenShortcutNames != oldValue.hiddenShortcutNames
                 || preferences.calculationHotKeys != oldValue.calculationHotKeys
                 || preferences.snippetsHotKey != oldValue.snippetsHotKey
+                || preferences.notepadHotKey != oldValue.notepadHotKey
                 || preferences.snippetCreateHotKey != oldValue.snippetCreateHotKey
                 || preferences.snippetManageHotKey != oldValue.snippetManageHotKey
                 || preferences.windowManagementHotKey != oldValue.windowManagementHotKey
@@ -913,7 +918,8 @@ final class AppModel {
 
     nonisolated static let searchCommands = [
         ("newChat", "打开 AI 对话", "newchat"),
-        ("clipboard", "剪贴板历史", "cb")
+        ("clipboard", "剪贴板历史", "cb"),
+        ("notepad", "记事本", "note"),
     ] + standaloneCommands
         + LauncherFilter.commands + [SnippetCommand.create.entry, SnippetCommand.manage.entry]
 
@@ -933,6 +939,7 @@ final class AppModel {
         if let feature = BuiltInSearchFeature.owner(of: id) { return preferences[keyPath: feature.enabledKey] }
         return switch id {
         case "snippets", "snippet-create", "snippet-manage": preferences.snippetsEnabled
+        case "notepad", "notepad-create", "notepad-search": preferences.notepadEnabled
         case "windowManagement": preferences.windowManagementEnabled
         case "systemActions": preferences.systemActionsEnabled
         case "systemSettings": preferences.systemSettingsEnabled
@@ -1390,6 +1397,7 @@ final class AppModel {
                     "windowSearch": .string(p.windowSearchHotKeyLabel),
                     "menuSearch": .string(p.menuSearchHotKey?.label ?? ""),
                     "snippets": .string(p.snippetsHotKey?.label ?? ""),
+                    "notepad": .string(p.notepadHotKey?.label ?? ""),
                     "windowManagement": .string(p.windowManagementHotKey?.label ?? ""),
                     "systemActions": .string(p.systemActionsHotKey?.label ?? ""),
                     "systemSettings": .string(p.systemSettingsHotKey?.label ?? ""),
@@ -1397,6 +1405,7 @@ final class AppModel {
                 var defaultKeywords: [String: String] = [
                     "clipboard": "cb",
                     "snippets": "sn",
+                    "notepad": "note",
                     "windowSearch": "sw",
                     "windowManagement": "wm",
                     "systemActions": "sa",

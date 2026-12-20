@@ -1312,3 +1312,7 @@
 "分享使用情况" = "Compartir uso";
 "我的使用情况" = "Mi actividad";
 "无法读取使用情况" = "No se pudieron cargar los datos de uso";
+"记事本" = "Bloc de notas";
+"用快捷键呼出浮窗，快速记录和搜索多篇 Markdown 笔记" = "Abre una ventana flotante con un atajo para escribir y buscar varias notas en Markdown rápidamente";
+"启用记事本" = "Activar Bloc de notas";
+"打开记事本" = "Abrir Bloc de notas";

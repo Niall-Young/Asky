@@ -24,7 +24,7 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
         switch self {
         case .core: [.general, .shortcuts, .permissions]
         case .launcher: [.apps, .builtIn, .commands, .systemActions, .systemSettings, .settingsPages, .quicklinks, .shortcutAliases]
-        case .features: [.clipboard, .snippets, .colorPicker, .chrome, .search, .windows, .calculator, .terminal]
+        case .features: [.clipboard, .snippets, .notepad, .colorPicker, .chrome, .search, .windows, .calculator, .terminal]
         case .intelligence: [.model, .quickActions, .agent, .aiCapabilities, .dataAndMCP, .mcp]
         case .system: [.usage, .extensions, .backup, .about]
         }
@@ -35,7 +35,7 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
 enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
     case general = "advanced"
     case apps, builtIn, commands, systemActions, systemSettings, quicklinks, shortcutAliases
-    case clipboard, snippets, colorPicker, chrome, search, windows, calculator, terminal, mcp, backup, usage
+    case clipboard, snippets, notepad, colorPicker, chrome, search, windows, calculator, terminal, mcp, backup, usage
     case extensions
     case settingsPages
     case shortcuts = "hotkey"
@@ -63,6 +63,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .colorPicker: L10n.text("屏幕取色")
         case .chrome: L10n.text("浏览器搜索")
         case .snippets: SettingsPage.snippets.title
+        case .notepad: SettingsPage.notepad.title
         case .settingsPages: SettingsPageCommands.groupTitle
         case .calculator: L10n.text("计算与换算")
         case .usage: L10n.text("使用情况")
@@ -97,6 +98,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .shortcutAliases: L10n.text("在启动器中搜索并运行 Mac 上的快捷指令")
         case .clipboard: L10n.text("查找并复用之前复制的文字、图片和文件")
         case .snippets: L10n.text("输入简短的关键词，自动展开常用文本")
+        case .notepad: L10n.text("用快捷键呼出浮窗，快速记录和搜索多篇 Markdown 笔记")
         case .colorPicker: L10n.text("拾取屏幕上的颜色，按指定格式复制色值")
         case .chrome: L10n.text("在启动器中搜索浏览器书签和已打开的标签页")
         case .search: L10n.text("搜索 Mac 上的文件和文件夹，选择要索引的目录")
@@ -137,7 +139,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .quicklinks: "MingCute-link"
         case .shortcutAliases: "MingCute-layers"
         case .calculator: "Calculator"
-        case .usage: sidebarIconAsset
+        case .usage, .notepad: sidebarIconAsset
         case .backup: "MingCute-transfer_vertical"
         case .settingsPages: "MingCute-settings_3"
         case .systemSettings: "MingCute-tool"
@@ -165,7 +167,7 @@ extension SettingsTab {
 enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
     case search
     case clipboard
-    case snippets, colorPicker, chrome
+    case snippets, notepad, colorPicker, chrome
     case windows
     case systemActions
     case systemSettings
@@ -186,6 +188,7 @@ enum SettingsExtensionID: String, CaseIterable, Identifiable, Hashable {
         case .colorPicker: .colorPicker
         case .chrome: .chrome
         case .snippets: .snippets
+        case .notepad: .notepad
         case .systemActions: .systemActions
         case .systemSettings: .systemSettings
         }
@@ -273,7 +276,7 @@ enum SettingsDestination: Hashable {
 
 /// Compatibility enum preserving legacy page identifiers for external callers and regression tests.
 enum SettingsPage: String, CaseIterable, Identifiable {
-    case general = "advanced", search, clipboard, snippets, windows, systemActions, systemSettings, model, hotkey, aliases, keywords, terminal
+    case general = "advanced", search, clipboard, snippets, notepad, windows, systemActions, systemSettings, model, hotkey, aliases, keywords, terminal
     case mcp, data, sources, permissions, plugins, about, author
 
     var id: String { rawValue }
@@ -283,6 +286,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .search: L10n.text("文件搜索")
         case .clipboard: NSLocalizedString("剪贴板", comment: "")
         case .snippets: NSLocalizedString("文本片段", comment: "")
+        case .notepad: L10n.text("记事本")
         case .windows: NSLocalizedString("窗口管理", comment: "")
         case .systemActions: NSLocalizedString("系统动作", comment: "")
         case .systemSettings: L10n.text("系统设置", table: .systemSettings)
@@ -312,6 +316,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .search: .extensionModule(.search)
         case .clipboard: .extensionModule(.clipboard)
         case .snippets: .extensionModule(.snippets)
+        case .notepad: .extensionModule(.notepad)
         case .windows: .extensionModule(.windows)
         case .systemActions: .extensionModule(.systemActions)
         case .systemSettings: .extensionModule(.systemSettings)

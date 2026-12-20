@@ -28,6 +28,8 @@ struct CommandsAndAliasesExtensionDescriptor: SettingsExtensionDescriptor {
             return ("\(featureCrumb) › \(SettingsTab.calculator.title)", SettingsTab.calculator.iconAsset)
         case "snippets", "snippet-create", "snippet-manage":
             return ("\(featureCrumb) › \(SettingsTab.snippets.title)", SettingsTab.snippets.iconAsset)
+        case "notepad":
+            return ("\(featureCrumb) › \(SettingsTab.notepad.title)", SettingsTab.notepad.iconAsset)
         case "windowManagement", "windows":
             return ("\(featureCrumb) › \(SettingsTab.windows.title)", SettingsTab.windows.iconAsset)
         case "systemActions":

@@ -74,7 +74,10 @@ final class HotKeyManager {
             if key != .unassignedGlobal { result[.global(slot)] = key }
         }
         result[.menuSearch] = active.menuSearchHotKey
-        for panel in PanelCommand.bindings(in: active) { result[.panel(panel)] = panel.hotKey(in: active) }
+        for panel in PanelCommand.bindings(in: active) {
+            if panel == .notepad, !active.notepadEnabled { continue }
+            result[.panel(panel)] = panel.hotKey(in: active)
+        }
         if active.windowManagementEnabled {
             for command in WindowTilingCommandID.allCases { result[.windowCommand(command)] = active.windowHotKey(for: command) }
             for room in active.windowRooms {

@@ -78,6 +78,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     /// Optional global hotkey for the launcher plugin search panel.
     var pluginsHotKey: LauncherActionShortcut? = nil
     var snippetsEnabled = true
+    var notepadEnabled = true
+    var notepadHotKey: LauncherActionShortcut? = .defaultNotepad
     var snippetPreviewEnabled: Bool {
         get { snippetLayoutSettings["show_preview"] != "false" }
         set { snippetLayoutSettings["show_preview"] = String(newValue) }
@@ -294,6 +296,35 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         return result
     }
 
+    enum CodingKeys: String, CodingKey {
+        case folderBackspaceBehavior, showFilesInRootSearch, launcherWindowMode, launcherInputSourceID
+        case colorPickerEnabled, browserSearchEnabled, screenColorFormat
+        case defaultCurrencyCode, defaultTimeZoneIdentifier, useNumberGroupingSeparator
+        case searchCommandHotKeys, terminalHotKey, systemActionHotKeys, quicklinkHotKeys, calculationHotKeys
+        case brandColor, agentAvatar, customAgentAvatar, appearance, showMenuBarIcon, showDockIcon
+        case hasInitializedLoginItem, liquidGlass, automaticUpdates, language, provider
+        case hotKeyCode, hotKeyModifiers, hotKeyLabel
+        case windowSearchHotKeyCode, windowSearchHotKeyModifiers, windowSearchHotKeyLabel
+        case clipboardHotKeyCode, clipboardHotKeyModifiers, clipboardHotKeyLabel
+        case agentHotKeyCode, agentHotKeyModifiers, agentHotKeyLabel
+        case revealInFinderHotKey, copyPathHotKey, localShortcuts, aliases, applicationHotKeys
+        case hiddenApplicationPaths, hiddenShortcutNames, quickActions, quicklinks, commandKeywords
+        case disabledBuiltInCommands, disabledSearchCommands
+        case windowManagementEnabled, windowManagementShowInLauncher, windowGap, windowCycleMode
+        case windowWrapsDisplays, windowKeepsProportions, windowCommandHotKeys, disabledWindowCommands
+        case windowCommandAliases, pluginsEnabled, pluginHotKeys, pluginsHotKey
+        case snippetsEnabled, notepadEnabled, notepadHotKey
+        case snippetLayoutSettings, snippetHotKeys, snippetAutoExpandEnabled, windowRooms
+        case systemActionsEnabled, disabledSystemActions, systemActionAliases
+        case systemActionConfirmationOverrides, systemActionVolumeStep, systemActionExcludedApps
+        case systemActionEjectScope, systemActionsNowPlayingEnabled
+        case systemSettingsEnabled, disabledSystemSettings, systemSettingAliases
+        case systemSettingHotKeys, systemSettingsHotKey
+        case settingsPageAliases, settingsPageHotKeys, disabledSettingsPageCommands
+        case menuSearchHotKey, snippetsHotKey, snippetCreateHotKey, snippetManageHotKey
+        case windowManagementHotKey, systemActionsHotKey
+    }
+
     init() {}
 
     // Saved preferences from older builds lack newer fields; fill defaults instead of discarding everything.
@@ -371,6 +402,12 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         pluginHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .pluginHotKeys) ?? [:]
         pluginsHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .pluginsHotKey) ?? d.pluginsHotKey
         snippetsEnabled = try c.decodeIfPresent(Bool.self, forKey: .snippetsEnabled) ?? d.snippetsEnabled
+        notepadEnabled = try c.decodeIfPresent(Bool.self, forKey: .notepadEnabled) ?? d.notepadEnabled
+        if c.contains(.notepadHotKey) {
+            notepadHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .notepadHotKey)
+        } else {
+            notepadHotKey = d.notepadHotKey
+        }
         snippetLayoutSettings = try c.decodeIfPresent([String: String].self, forKey: .snippetLayoutSettings) ?? [:]
         snippetHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .snippetHotKeys) ?? [:]
         snippetAutoExpandEnabled = try c.decodeIfPresent(Bool.self, forKey: .snippetAutoExpandEnabled) ?? d.snippetAutoExpandEnabled
@@ -406,6 +443,106 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         if revealInFinderHotKey.hasSameKeys(as: .init(code: UInt32(kVK_Return), modifiers: UInt32(cmdKey), label: "")) {
             _ = setShortcut(.reveal, .revealInFinder)
         }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(folderBackspaceBehavior, forKey: .folderBackspaceBehavior)
+        try c.encode(showFilesInRootSearch, forKey: .showFilesInRootSearch)
+        try c.encode(launcherWindowMode, forKey: .launcherWindowMode)
+        try c.encodeIfPresent(launcherInputSourceID, forKey: .launcherInputSourceID)
+        try c.encode(colorPickerEnabled, forKey: .colorPickerEnabled)
+        try c.encode(browserSearchEnabled, forKey: .browserSearchEnabled)
+        try c.encode(screenColorFormat, forKey: .screenColorFormat)
+        try c.encode(defaultCurrencyCode, forKey: .defaultCurrencyCode)
+        try c.encode(defaultTimeZoneIdentifier, forKey: .defaultTimeZoneIdentifier)
+        try c.encode(useNumberGroupingSeparator, forKey: .useNumberGroupingSeparator)
+        try c.encodeIfPresent(searchCommandHotKeys, forKey: .searchCommandHotKeys)
+        try c.encodeIfPresent(terminalHotKey, forKey: .terminalHotKey)
+        try c.encodeIfPresent(systemActionHotKeys, forKey: .systemActionHotKeys)
+        try c.encodeIfPresent(quicklinkHotKeys, forKey: .quicklinkHotKeys)
+        try c.encode(calculationHotKeys, forKey: .calculationHotKeys)
+        try c.encode(brandColor, forKey: .brandColor)
+        try c.encode(agentAvatar, forKey: .agentAvatar)
+        try c.encodeIfPresent(customAgentAvatar, forKey: .customAgentAvatar)
+        try c.encode(appearance, forKey: .appearance)
+        try c.encode(showMenuBarIcon, forKey: .showMenuBarIcon)
+        try c.encode(showDockIcon, forKey: .showDockIcon)
+        try c.encode(hasInitializedLoginItem, forKey: .hasInitializedLoginItem)
+        try c.encode(liquidGlass, forKey: .liquidGlass)
+        try c.encode(automaticUpdates, forKey: .automaticUpdates)
+        try c.encode(language, forKey: .language)
+        try c.encode(provider, forKey: .provider)
+        try c.encode(hotKeyCode, forKey: .hotKeyCode)
+        try c.encode(hotKeyModifiers, forKey: .hotKeyModifiers)
+        try c.encode(hotKeyLabel, forKey: .hotKeyLabel)
+        try c.encode(windowSearchHotKeyCode, forKey: .windowSearchHotKeyCode)
+        try c.encode(windowSearchHotKeyModifiers, forKey: .windowSearchHotKeyModifiers)
+        try c.encode(windowSearchHotKeyLabel, forKey: .windowSearchHotKeyLabel)
+        try c.encode(clipboardHotKeyCode, forKey: .clipboardHotKeyCode)
+        try c.encode(clipboardHotKeyModifiers, forKey: .clipboardHotKeyModifiers)
+        try c.encode(clipboardHotKeyLabel, forKey: .clipboardHotKeyLabel)
+        try c.encode(agentHotKeyCode, forKey: .agentHotKeyCode)
+        try c.encode(agentHotKeyModifiers, forKey: .agentHotKeyModifiers)
+        try c.encode(agentHotKeyLabel, forKey: .agentHotKeyLabel)
+        try c.encode(revealInFinderHotKey, forKey: .revealInFinderHotKey)
+        try c.encode(copyPathHotKey, forKey: .copyPathHotKey)
+        try c.encode(localShortcuts, forKey: .localShortcuts)
+        try c.encode(aliases, forKey: .aliases)
+        try c.encode(applicationHotKeys, forKey: .applicationHotKeys)
+        try c.encode(hiddenApplicationPaths, forKey: .hiddenApplicationPaths)
+        try c.encode(hiddenShortcutNames, forKey: .hiddenShortcutNames)
+        try c.encode(quickActions, forKey: .quickActions)
+        try c.encode(quicklinks, forKey: .quicklinks)
+        try c.encode(commandKeywords, forKey: .commandKeywords)
+        try c.encode(disabledBuiltInCommands, forKey: .disabledBuiltInCommands)
+        try c.encode(disabledSearchCommands, forKey: .disabledSearchCommands)
+        try c.encode(windowManagementEnabled, forKey: .windowManagementEnabled)
+        try c.encode(windowManagementShowInLauncher, forKey: .windowManagementShowInLauncher)
+        try c.encode(windowGap, forKey: .windowGap)
+        try c.encode(windowCycleMode, forKey: .windowCycleMode)
+        try c.encode(windowWrapsDisplays, forKey: .windowWrapsDisplays)
+        try c.encode(windowKeepsProportions, forKey: .windowKeepsProportions)
+        try c.encode(windowCommandHotKeys, forKey: .windowCommandHotKeys)
+        try c.encode(disabledWindowCommands, forKey: .disabledWindowCommands)
+        try c.encode(windowCommandAliases, forKey: .windowCommandAliases)
+        try c.encode(pluginsEnabled, forKey: .pluginsEnabled)
+        try c.encode(pluginHotKeys, forKey: .pluginHotKeys)
+        try c.encodeIfPresent(pluginsHotKey, forKey: .pluginsHotKey)
+        try c.encode(snippetsEnabled, forKey: .snippetsEnabled)
+        try c.encode(notepadEnabled, forKey: .notepadEnabled)
+        // Encode explicit null when cleared so missing keys in older configs still load the default.
+        if let notepadHotKey {
+            try c.encode(notepadHotKey, forKey: .notepadHotKey)
+        } else {
+            try c.encodeNil(forKey: .notepadHotKey)
+        }
+        try c.encode(snippetLayoutSettings, forKey: .snippetLayoutSettings)
+        try c.encode(snippetHotKeys, forKey: .snippetHotKeys)
+        try c.encode(snippetAutoExpandEnabled, forKey: .snippetAutoExpandEnabled)
+        try c.encode(windowRooms, forKey: .windowRooms)
+        try c.encode(systemActionsEnabled, forKey: .systemActionsEnabled)
+        try c.encode(disabledSystemActions, forKey: .disabledSystemActions)
+        try c.encode(systemActionAliases, forKey: .systemActionAliases)
+        try c.encode(systemActionConfirmationOverrides, forKey: .systemActionConfirmationOverrides)
+        try c.encode(systemActionVolumeStep, forKey: .systemActionVolumeStep)
+        try c.encode(systemActionExcludedApps, forKey: .systemActionExcludedApps)
+        try c.encode(systemActionEjectScope, forKey: .systemActionEjectScope)
+        try c.encode(systemActionsNowPlayingEnabled, forKey: .systemActionsNowPlayingEnabled)
+        try c.encode(systemSettingsEnabled, forKey: .systemSettingsEnabled)
+        try c.encode(disabledSystemSettings, forKey: .disabledSystemSettings)
+        try c.encode(systemSettingAliases, forKey: .systemSettingAliases)
+        try c.encode(systemSettingHotKeys, forKey: .systemSettingHotKeys)
+        try c.encodeIfPresent(systemSettingsHotKey, forKey: .systemSettingsHotKey)
+        try c.encode(settingsPageAliases, forKey: .settingsPageAliases)
+        try c.encode(settingsPageHotKeys, forKey: .settingsPageHotKeys)
+        try c.encode(disabledSettingsPageCommands, forKey: .disabledSettingsPageCommands)
+        try c.encodeIfPresent(menuSearchHotKey, forKey: .menuSearchHotKey)
+        try c.encodeIfPresent(snippetsHotKey, forKey: .snippetsHotKey)
+        try c.encodeIfPresent(snippetCreateHotKey, forKey: .snippetCreateHotKey)
+        try c.encodeIfPresent(snippetManageHotKey, forKey: .snippetManageHotKey)
+        try c.encodeIfPresent(windowManagementHotKey, forKey: .windowManagementHotKey)
+        try c.encodeIfPresent(systemActionsHotKey, forKey: .systemActionsHotKey)
     }
 
     static func normalizedApplicationPath(_ path: String) -> String {
@@ -480,6 +617,7 @@ struct LauncherActionShortcut: Codable, Equatable, Sendable {
 
     static let revealInFinder = Self(code: UInt32(kVK_ANSI_F), modifiers: UInt32(cmdKey), label: "⌘ F")
     static let copyPath = Self(code: UInt32(kVK_ANSI_C), modifiers: UInt32(optionKey | cmdKey), label: "⌥⌘ C")
+    static let defaultNotepad = Self(code: UInt32(kVK_ANSI_N), modifiers: UInt32(optionKey), label: "⌥ N")
 
     var modifierFlags: NSEvent.ModifierFlags {
         var flags: NSEvent.ModifierFlags = []

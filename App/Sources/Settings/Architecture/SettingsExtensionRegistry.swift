@@ -59,6 +59,7 @@ enum SettingsExtensionRegistry {
         SearchExtensionDescriptor(),
         ClipboardExtensionDescriptor(),
         SnippetsExtensionDescriptor(),
+        NotepadExtensionDescriptor(),
         SearchFeatureDescriptor(id: .colorPicker, titleKey: "屏幕取色", subtitleKey: "拾取屏幕颜色并复制色值"),
         SearchFeatureDescriptor(id: .chrome, titleKey: "浏览器搜索", subtitleKey: "搜索浏览器书签和已打开的标签页"),
         WindowManagementExtensionDescriptor(),

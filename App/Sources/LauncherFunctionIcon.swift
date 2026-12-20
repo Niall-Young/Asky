@@ -79,6 +79,9 @@ struct LauncherFunctionIcon: View {
         static let snippetAsk = Kind("snippet-ask", "text.document", ToolIconPalette.teal)
         static let snippetManage = Kind("snippet-manage", "text.document", ToolIconPalette.teal)
         static let snippetCreate = Kind("snippet-create", "text.document", ToolIconPalette.teal)
+        static let notepad = Kind("notepad", "text.document", ToolIconPalette.red)
+        static let notepadCreate = Kind("notepad-create", "text.document", ToolIconPalette.red)
+        static let notepadSearch = Kind("notepad-search", "text.document", ToolIconPalette.red)
         static let windowManagement = Kind("windowManagement", "layout_4_line", ToolIconPalette.indigo)
         static let systemActions = Kind("systemActions", "tool", ToolIconPalette.orange)
         static let systemSettings = Kind("systemSettings", "gearshape", ToolIconPalette.blue)
@@ -145,6 +148,9 @@ struct LauncherFunctionIcon: View {
             case "snippets": .snippets
             case "snippet-create": .snippetCreate
             case "snippet-manage": .snippetManage
+            case "notepad": .notepad
+            case "notepad-create": .notepadCreate
+            case "notepad-search": .notepadSearch
             case "windowManagement": .windowManagement
             case "systemActions": .systemActions
             case "systemSettings": .systemSettings

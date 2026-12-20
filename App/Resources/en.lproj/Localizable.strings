@@ -1312,3 +1312,7 @@
 "分享使用情况" = "Share usage";
 "我的使用情况" = "My usage";
 "无法读取使用情况" = "Couldn’t load usage data";
+"记事本" = "Notepad";
+"用快捷键呼出浮窗，快速记录和搜索多篇 Markdown 笔记" = "Summon a floating window with a shortcut to quickly jot down and search multiple Markdown notes";
+"启用记事本" = "Enable Notepad";
+"打开记事本" = "Open Notepad";

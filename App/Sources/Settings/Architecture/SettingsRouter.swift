@@ -128,7 +128,7 @@ final class SettingsRouter {
             return SettingsPage.general.rawValue
         case .commands, .quicklinks, .apps, .builtIn, .shortcutAliases:
             return SettingsExtensionID.commands.descriptor.legacyTabID(router: self)
-        case .search, .clipboard, .terminal, .windows, .snippets, .chrome, .colorPicker, .systemActions, .systemSettings, .calculator, .backup, .mcp, .quickActions, .aiCapabilities:
+        case .search, .clipboard, .terminal, .windows, .snippets, .notepad, .chrome, .colorPicker, .systemActions, .systemSettings, .calculator, .backup, .mcp, .quickActions, .aiCapabilities:
             return selectedTab.rawValue
         case .settingsPages, .usage:
             return selectedTab.rawValue
@@ -153,7 +153,7 @@ final class SettingsRouter {
     var activePageTitle: String {
         if let selectedPlugin { return selectedPlugin.title }
         switch selectedTab {
-        case .extensions, .search, .clipboard, .shortcuts, .windows, .snippets:
+        case .extensions, .search, .clipboard, .shortcuts, .windows, .snippets, .notepad:
             if let last = extensionPath.last,
                let title = SettingsExtensionRegistry.routeTitle(for: last) {
                 return title

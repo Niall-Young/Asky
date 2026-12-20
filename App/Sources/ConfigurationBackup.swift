@@ -272,7 +272,8 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
              "systemActionsEnabled", "disabledSystemActions", "systemActionAliases", "systemActionsHotKey", "systemActionHotKeys",
              "systemActionConfirmationOverrides", "systemActionVolumeStep", "systemActionExcludedApps", "systemActionEjectScope", "systemActionsNowPlayingEnabled",
              "systemSettingsEnabled", "disabledSystemSettings", "systemSettingAliases", "systemSettingHotKeys", "systemSettingsHotKey",
-             "settingsPageAliases", "settingsPageHotKeys", "disabledSettingsPageCommands"]
+             "settingsPageAliases", "settingsPageHotKeys", "disabledSettingsPageCommands",
+             "notepadEnabled", "notepadHotKey"]
         case .windows:
             ["windowManagementEnabled", "windowManagementShowInLauncher", "windowGap", "windowCycleMode",
              "windowWrapsDisplays", "windowKeepsProportions", "windowCommandHotKeys", "disabledWindowCommands",
@@ -305,6 +306,7 @@ struct AskyConfigurationBackup: Codable, Equatable, Sendable {
     var includesBuiltInSwitches: Bool? = true
     var includesSearchFeatureSwitches: Bool? = true
     var includesPluginFeatureSwitch: Bool? = true
+    var includesNotepadFeatureSwitch: Bool? = true
     // Version 1 is the original complete backup. Older builds must reject partial files.
     var sections: Set<BackupSection>?
     var availableSections: Set<BackupSection> { sections ?? BackupSection.all }
@@ -338,6 +340,7 @@ struct AskyConfigurationBackup: Codable, Equatable, Sendable {
         includesSearchFeatureSwitches = try c.decodeIfPresent(Bool.self, forKey: .includesSearchFeatureSwitches)
         includesBuiltInSwitches = try c.decodeIfPresent(Bool.self, forKey: .includesBuiltInSwitches)
         includesPluginFeatureSwitch = try c.decodeIfPresent(Bool.self, forKey: .includesPluginFeatureSwitch)
+        includesNotepadFeatureSwitch = try c.decodeIfPresent(Bool.self, forKey: .includesNotepadFeatureSwitch)
         schemaVersion = try c.decode(Int.self, forKey: .schemaVersion)
         if schemaVersion == 2 {
             let list = try c.decode([BackupSection].self, forKey: .sections)
@@ -530,10 +533,11 @@ enum ConfigurationBackupCodec {
             let requiredSettings = try object(encoder.encode(BackupAppSettings(from: AppSettings()))).keys
             // Early v2 command exports omitted plugin shortcuts.
             var requiredPrefs = Set(try object(encoder.encode(SettingsPreferences())).keys)
-                .subtracting(["pluginHotKeys", "pluginsHotKey"])
+                .subtracting(["pluginHotKeys", "pluginsHotKey", "notepadHotKey"])
             if backup.includesSearchFeatureSwitches != true { requiredPrefs.subtract(["colorPickerEnabled", "browserSearchEnabled"]) }
             if backup.includesBuiltInSwitches != true { requiredPrefs.remove("snippetsEnabled") }
             if backup.includesPluginFeatureSwitch != true { requiredPrefs.remove("pluginsEnabled") }
+            if backup.includesNotepadFeatureSwitch != true { requiredPrefs.remove("notepadEnabled") }
             for key in sections.settingsKeys.intersection(requiredSettings) where settings[key] == nil || settings[key] is NSNull {
                 throw ConfigurationBackupError.missingRequiredField("appSettings." + key)
             }
@@ -709,6 +713,9 @@ enum ConfigurationBackupCodec {
         }
         if let snippetsHotKey = preferences.snippetsHotKey {
             try validateShortString(snippetsHotKey.label, field: "preferences.snippetsHotKey.label", allowEmpty: false)
+        }
+        if let notepadHotKey = preferences.notepadHotKey {
+            try validateCommandShortcut(notepadHotKey, "preferences.notepadHotKey")
         }
         if let windowManagementHotKey = preferences.windowManagementHotKey {
             try validateShortString(windowManagementHotKey.label, field: "preferences.windowManagementHotKey.label", allowEmpty: false)
@@ -1208,6 +1215,10 @@ enum ConfigurationBackupService {
         if backup.includesPluginFeatureSwitch != true {
             targetPreferences.pluginsEnabled = currentPreferences.pluginsEnabled
         }
+        if backup.includesNotepadFeatureSwitch != true {
+            targetPreferences.notepadEnabled = currentPreferences.notepadEnabled
+            targetPreferences.notepadHotKey = currentPreferences.notepadHotKey
+        }
         targetPreferences.hasInitializedLoginItem = currentPreferences.hasInitializedLoginItem
 
         let targetSnippets: [Snippet]
@@ -1231,6 +1242,7 @@ enum ConfigurationBackupService {
             targetPreferences.terminalHotKey = targetPreferences.terminalHotKey ?? currentPreferences.terminalHotKey
             targetPreferences.menuSearchHotKey = targetPreferences.menuSearchHotKey ?? currentPreferences.menuSearchHotKey
             targetPreferences.snippetsHotKey = targetPreferences.snippetsHotKey ?? currentPreferences.snippetsHotKey
+            targetPreferences.notepadHotKey = targetPreferences.notepadHotKey ?? currentPreferences.notepadHotKey
             targetPreferences.snippetCreateHotKey = targetPreferences.snippetCreateHotKey ?? currentPreferences.snippetCreateHotKey
             targetPreferences.snippetManageHotKey = targetPreferences.snippetManageHotKey ?? currentPreferences.snippetManageHotKey
             targetPreferences.windowManagementHotKey = targetPreferences.windowManagementHotKey ?? currentPreferences.windowManagementHotKey

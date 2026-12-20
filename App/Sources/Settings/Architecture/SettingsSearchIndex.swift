@@ -181,6 +181,9 @@ enum SettingsSearchIndex {
             let tab: SettingsTab
             let destination: SettingsDestination
             switch panel {
+            case .notepad:
+                tab = .notepad
+                destination = .extensionModule(.notepad, highlightID: panel.highlightID)
             case .windowManagement:
                 tab = .windows
                 destination = .extensionModule(.windows, highlightID: panel.highlightID)
@@ -204,7 +207,7 @@ enum SettingsSearchIndex {
                 title: panel.localizedTitle,
                 breadcrumb: "\(group.title) › \(tab.title)",
                 iconAsset: tab.iconAsset,
-                keywords: [panel.hotKey(in: app.preferences)?.label ?? "", panel.filter.title, tab.title, "快捷键", "hotkey", "shortcut"].filter { !$0.isEmpty },
+                keywords: [panel.hotKey(in: app.preferences)?.label ?? "", panel == .notepad ? "notepad" : panel.filter.title, tab.title, "快捷键", "hotkey", "shortcut"].filter { !$0.isEmpty },
                 destination: destination
             ))
         }

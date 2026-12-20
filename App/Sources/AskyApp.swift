@@ -570,6 +570,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             launcher.showCommand(query: "")
         case .snippetManage:
             launcherModel.manageSnippets()
+        case .notepad:
+            // Wave 2 wires NotepadWindowController.
+            break
         default:
             launcher.toggleLauncherFilter(panel.filter)
         }
