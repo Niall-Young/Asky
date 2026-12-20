@@ -172,12 +172,23 @@ enum NotepadRegression {
         model.closeNoteList()
         try require(!model.isNoteListOpen, "Esc/closeNoteList must close list")
 
-        // Deleting a middle/last note switches to next/previous; deleting final note enters empty state.
+        // Deleting a non-selected note preserves selectedNoteID and persisted lastSelectedNoteID.
         let orderBeforeDelete = model.notes.map(\.id)
         try require(orderBeforeDelete.count == 3, "Expected 3 notes before deletion")
         model.selectNote(id: orderBeforeDelete[0])
-        model.performDelete(id: orderBeforeDelete[0])
-        try require(model.selectedNoteID == orderBeforeDelete[1] && model.noteCount == 2,
+        model.performDelete(id: orderBeforeDelete[2])
+        try require(model.selectedNoteID == orderBeforeDelete[0]
+                    && NotepadStore(store: store).loadState().lastSelectedNoteID == orderBeforeDelete[0],
+                    "Deleting a non-selected note must preserve active and persisted selection")
+
+        // Recreate third note so we can test deleting selected first, selected last, and final remaining note.
+        model.prepareForNewNote()
+        model.userDidEditText("Third note for delete sequence")
+        let threeIDs = model.notes.map(\.id)
+        try require(threeIDs.count == 3, "Expected 3 notes before deletion sequence")
+        model.selectNote(id: threeIDs[0])
+        model.performDelete(id: threeIDs[0])
+        try require(model.selectedNoteID == threeIDs[1] && model.noteCount == 2,
                     "Deleting first note must select next note")
 
         let remainingTwo = model.notes.map(\.id)
@@ -425,6 +436,69 @@ enum NotepadRegression {
         hostPanel.cancelOperation(nil)
         try require(escapeFired, "Esc must work once IME composition ends")
 
+        // Explicit document switch while IME marked text is active must discard marked text and load Note B cleanly.
+        textView.replaceEntireDocument("Note A")
+        textView.setSelectedRange(NSRange(location: 6, length: 0))
+        textView.setMarkedText("zhongwen", selectedRange: NSRange(location: 8, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        try require(textView.hasMarkedText(), "Expected active IME marked text before document switch")
+        textView.replaceEntireDocument("Note B clean content")
+        try require(!textView.hasMarkedText() && textView.string == "Note B clean content",
+                    "replaceEntireDocument must discard IME marked text and replace cleanly without cross-note leakage")
+
+        // While isConfirmingDelete / dialog blocking is active, Command shortcuts (⌘W, ⌘N, ⌘P, ⌘B) must be blocked.
+        var dialogActive = true
+        var closeCalledDuringDialog = false
+        var keyHandledDuringDialog = false
+        var escapeDuringDialog = false
+        hostPanel.isBlockedByDialog = { dialogActive }
+        hostPanel.onCloseShortcut = { closeCalledDuringDialog = true }
+        hostPanel.handleKey = { _ in
+            keyHandledDuringDialog = true
+            return true
+        }
+        hostPanel.onEscape = { escapeDuringDialog = true }
+
+        let blockedKeys: [(UInt16, String)] = [
+            (UInt16(kVK_ANSI_W), "w"),
+            (UInt16(kVK_ANSI_N), "n"),
+            (UInt16(kVK_ANSI_P), "p"),
+            (UInt16(kVK_ANSI_B), "b"),
+        ]
+        for (code, chars) in blockedKeys {
+            if let keyEvent = NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: [.command],
+                timestamp: 0,
+                windowNumber: hostPanel.windowNumber,
+                context: nil,
+                characters: chars,
+                charactersIgnoringModifiers: chars,
+                isARepeat: false,
+                keyCode: code
+            ) {
+                hostPanel.sendEvent(keyEvent)
+            }
+        }
+        hostPanel.cancelOperation(nil)
+        try require(!closeCalledDuringDialog && !keyHandledDuringDialog && !escapeDuringDialog,
+                    "Command shortcuts and Esc must be blocked while delete confirmation dialog is active")
+        dialogActive = false
+
+        // When allowsAutoFocus is false (e.g. showSearch / ⌘P overlay open), Coordinator must not steal firstResponder.
+        let searchField = NSTextField(frame: NSRect(x: 0, y: 0, width: 200, height: 24))
+        let containerView = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 400))
+        containerView.addSubview(textView)
+        containerView.addSubview(searchField)
+        hostPanel.contentView = containerView
+        hostPanel.makeFirstResponder(searchField)
+        let focusCoordinator = NotepadEditorView.Coordinator(allowsAutoFocus: false, onTextChange: { _ in })
+        focusCoordinator.textView = textView
+        focusCoordinator.scheduleFocus(nonce: 42)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        try require(hostPanel.firstResponder !== textView,
+                    "NotepadEditorView must not steal focus when allowsAutoFocus is false (showSearch)")
+
         // Edit <-> Preview toggle preserves exact raw Markdown text and flushes unsaved edits.
         let previewRoot = FileManager.default.temporaryDirectory
             .appendingPathComponent("Asky-notepad-preview-\(UUID().uuidString)", isDirectory: true)
@@ -454,27 +528,40 @@ enum NotepadRegression {
         try require(app.preferences.notepadEnabled, "Notepad must be enabled by default")
         try require(app.preferences.notepadHotKey == .defaultNotepad, "Default Notepad hotkey must be ⌥ N")
 
+        let createKey = LauncherActionShortcut(code: UInt32(kVK_ANSI_J), modifiers: UInt32(optionKey | shiftKey), label: "⌥⇧ J")
+        let searchKey = LauncherActionShortcut(code: UInt32(kVK_ANSI_K), modifiers: UInt32(optionKey | shiftKey), label: "⌥⇧ K")
+        app.preferences.searchCommandHotKeys = [
+            NotepadCommand.create.rawValue: createKey,
+            NotepadCommand.search.rawValue: searchKey,
+        ]
         let enabledBindings = HotKeyManager.bindings(in: app.preferences)
-        try require(enabledBindings[.panel(.notepad)] == .defaultNotepad,
-                    "HotKeyManager.bindings must include ⌥ N when notepadEnabled is true")
+        try require(enabledBindings[.panel(.notepad)] == .defaultNotepad
+                    && enabledBindings[.panel(.command(id: NotepadCommand.create.rawValue, titleKey: NotepadCommand.create.entry.1))] == createKey
+                    && enabledBindings[.panel(.command(id: NotepadCommand.search.rawValue, titleKey: NotepadCommand.search.entry.1))] == searchKey,
+                    "HotKeyManager.bindings must include all configured Notepad hotkeys when notepadEnabled is true")
 
         app.preferences.notepadEnabled = false
         let disabledBindings = HotKeyManager.bindings(in: app.preferences)
-        try require(disabledBindings[.panel(.notepad)] == nil,
-                    "HotKeyManager.bindings must NOT register notepadHotKey when notepadEnabled is false")
+        try require(disabledBindings[.panel(.notepad)] == nil
+                    && disabledBindings[.panel(.command(id: NotepadCommand.create.rawValue, titleKey: NotepadCommand.create.entry.1))] == nil
+                    && disabledBindings[.panel(.command(id: NotepadCommand.search.rawValue, titleKey: NotepadCommand.search.entry.1))] == nil,
+                    "HotKeyManager.bindings must NOT register any Notepad hotkeys when notepadEnabled is false")
         try require(!app.isCommandAvailable("notepad")
                     && !app.isCommandAvailable("notepad-create")
                     && !app.isCommandAvailable("notepad-search"),
                     "All 3 Notepad Launcher commands must be unavailable when notepadEnabled is false")
 
-        // When disabled, inactive ⌥ N must not conflict with another binding.
-        let disabledConflict = ShortcutCoordinator.conflictingTitle(
-            in: app.preferences,
-            for: .panel(.snippets),
-            code: LauncherActionShortcut.defaultNotepad.code,
-            modifiers: LauncherActionShortcut.defaultNotepad.modifiers
-        )
-        try require(disabledConflict == nil, "Disabled Notepad hotkey must not cause false conflicts")
+        // When disabled, inactive Notepad bindings must not conflict with another binding.
+        for key in [LauncherActionShortcut.defaultNotepad, createKey, searchKey] {
+            let disabledConflict = ShortcutCoordinator.conflictingTitle(
+                in: app.preferences,
+                for: .panel(.snippets),
+                code: key.code,
+                modifiers: key.modifiers
+            )
+            try require(disabledConflict == nil, "Disabled Notepad hotkey \(key.label) must not cause false conflicts")
+        }
+        app.preferences.searchCommandHotKeys = nil
 
         app.preferences.notepadEnabled = true
         try require(app.isCommandAvailable("notepad")

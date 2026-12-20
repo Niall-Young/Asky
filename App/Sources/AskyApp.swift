@@ -225,7 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 activeWindowRoomRestoreTask = nil
             }
             if !model.preferences.snippetsEnabled, launcherModel.snippetForm != nil { launcherModel.snippetForm = nil }
-            if !model.preferences.notepadEnabled { notepadWindow.hide() }
+            if !model.preferences.notepadEnabled { notepadWindow.hide(force: true) }
             if !model.preferences.systemActionsEnabled {
                 launcherModel.systemActionProbeTask?.cancel()
                 launcherModel.nowPlayingTransportTask?.cancel()
@@ -435,7 +435,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pressure = nil // MemoryPressureMonitor cancels the dispatch source in deinit.
             model.quickActionRunner.dismiss()
             snippetExpander?.stop()
-            notepadWindow?.hide()
+            notepadWindow?.hide(force: true)
             model.notepadModel.flushPendingSave()
             launcher?.hide()
             reminders?.stop()

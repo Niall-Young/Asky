@@ -309,7 +309,7 @@ struct ShortcutCoordinator {
         }
         for panel in PanelCommand.bindings(in: preferences) {
             if target == .panel(panel) { continue }
-            if panel == .notepad, !preferences.notepadEnabled { continue }
+            if !preferences.notepadEnabled, NotepadCommand(rawValue: panel.id) != nil { continue }
             if let bound = panel.hotKey(in: preferences), bound.hasSameKeys(as: candidate) {
                 if case .quicklink(let uuid) = panel, let link = preferences.quicklinks.first(where: { $0.id == uuid }) {
                     return link.name

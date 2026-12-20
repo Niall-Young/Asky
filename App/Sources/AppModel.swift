@@ -452,8 +452,7 @@ final class AppModel {
                 }
             }
             if !isApplyingImportedConfiguration, preferences.snippetAutoExpandEnabled != oldValue.snippetAutoExpandEnabled
-                || preferences.snippetsEnabled != oldValue.snippetsEnabled
-                || preferences.notepadEnabled != oldValue.notepadEnabled {
+                || preferences.snippetsEnabled != oldValue.snippetsEnabled {
                 onSnippetsConfigChange?()
             }
             if preferences.systemSettingsEnabled != oldValue.systemSettingsEnabled {

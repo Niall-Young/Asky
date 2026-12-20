@@ -116,13 +116,14 @@ struct NotepadStoreTests {
         #expect(afterFirst.nextSelectedID == c.id)
         #expect(notepad.loadState().lastSelectedNoteID == c.id)
 
-        // Delete middle (b) -> selects next (a).
+        // Delete middle selected note (b) -> selects next (a).
+        try notepad.setLastSelectedNoteID(b.id)
         let afterMiddle = try notepad.deleteNote(id: b.id)
         #expect(afterMiddle.remaining.map(\.id) == [c.id, a.id])
         #expect(afterMiddle.nextSelectedID == a.id)
         #expect(notepad.loadState().lastSelectedNoteID == a.id)
 
-        // Delete last (a) -> selects previous (c).
+        // Delete last selected note (a) -> selects previous (c).
         let afterLast = try notepad.deleteNote(id: a.id)
         #expect(afterLast.remaining.map(\.id) == [c.id])
         #expect(afterLast.nextSelectedID == c.id)
@@ -138,6 +139,28 @@ struct NotepadStoreTests {
         #expect(afterOnly.remaining.isEmpty)
         #expect(afterOnly.nextSelectedID == nil)
         #expect(notepad.loadState().lastSelectedNoteID == nil)
+    }
+
+    @Test
+    func deleteNonSelectedNotePreservesLastSelectedNoteID() throws {
+        let (root, _, notepad) = try Self.makeTempStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let a = try notepad.createNote(content: "A", now: Self.date(offsetSeconds: 10))
+        let b = try notepad.createNote(content: "B", now: Self.date(offsetSeconds: 20))
+        let c = try notepad.createNote(content: "C", now: Self.date(offsetSeconds: 30))
+
+        // Select c, delete non-selected b -> lastSelectedNoteID stays c.
+        try notepad.setLastSelectedNoteID(c.id)
+        let afterDeleteB = try notepad.deleteNote(id: b.id)
+        #expect(afterDeleteB.remaining.map(\.id) == [c.id, a.id])
+        #expect(afterDeleteB.nextSelectedID == c.id)
+        #expect(notepad.loadState().lastSelectedNoteID == c.id)
+
+        // Reload from disk to confirm persistence.
+        let reloaded = NotepadStore(store: try LocalStore(root: root)).loadState()
+        #expect(reloaded.lastSelectedNoteID == c.id)
+        #expect(reloaded.notes.map(\.id) == [c.id, a.id])
     }
 
     @Test

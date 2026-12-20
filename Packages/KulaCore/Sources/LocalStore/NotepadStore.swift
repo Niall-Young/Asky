@@ -70,7 +70,11 @@ public final class NotepadStore: @unchecked Sendable {
             }
             state.notes.remove(at: index)
             let nextSelectedID: String?
-            if state.notes.isEmpty {
+            if let currentSelected = state.lastSelectedNoteID,
+               currentSelected != id,
+               state.notes.contains(where: { $0.id == currentSelected }) {
+                nextSelectedID = currentSelected
+            } else if state.notes.isEmpty {
                 nextSelectedID = nil
             } else if index < state.notes.count {
                 nextSelectedID = state.notes[index].id

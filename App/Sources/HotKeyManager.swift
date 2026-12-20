@@ -75,7 +75,7 @@ final class HotKeyManager {
         }
         result[.menuSearch] = active.menuSearchHotKey
         for panel in PanelCommand.bindings(in: active) {
-            if panel == .notepad, !active.notepadEnabled { continue }
+            if !active.notepadEnabled, NotepadCommand(rawValue: panel.id) != nil { continue }
             result[.panel(panel)] = panel.hotKey(in: active)
         }
         if active.windowManagementEnabled {

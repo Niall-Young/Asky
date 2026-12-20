@@ -9,6 +9,7 @@ final class NotepadPanel: NSPanel {
     var handleKey: (NSEvent) -> Bool = { _ in false }
     var onEscape: () -> Void = {}
     var onCloseShortcut: () -> Void = {}
+    var isBlockedByDialog: () -> Bool = { false }
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
@@ -17,15 +18,30 @@ final class NotepadPanel: NSPanel {
         (firstResponder as? NSTextView)?.hasMarkedText() == true
     }
 
+    private var hasBlockingDialog: Bool {
+        attachedSheet != nil
+            || isBlockedByDialog()
+            || AppDialogPresenter.shared.activeOverlay(in: self) != nil
+            || AppDialogPresenter.shared.isPresenting(in: self)
+    }
+
     override func cancelOperation(_ sender: Any?) {
-        guard !isComposingMarkedText, attachedSheet == nil else { return }
+        guard !isComposingMarkedText, !hasBlockingDialog else { return }
         onEscape()
     }
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown {
-            // Never intercept keys while IME composition is active or a modal sheet is presented.
-            if !isComposingMarkedText, attachedSheet == nil {
+            if hasBlockingDialog {
+                let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+                if flags.contains(.command) {
+                    return
+                }
+                super.sendEvent(event)
+                return
+            }
+            // Never intercept keys while IME composition is active.
+            if !isComposingMarkedText {
                 let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
                 if flags == .command && event.keyCode == UInt16(kVK_ANSI_W) {
                     onCloseShortcut()
@@ -73,7 +89,7 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
 
     func toggle() {
         guard app.preferences.notepadEnabled else {
-            hide()
+            hide(force: true)
             return
         }
         if isVisible {
@@ -101,8 +117,15 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
         presentPanel()
     }
 
-    func hide() {
+    func hide(force: Bool = false) {
         guard let panel, panel.isVisible else { return }
+        let hasActiveDialog = model.isConfirmingDelete
+            || AppDialogPresenter.shared.activeOverlay(in: panel) != nil
+            || AppDialogPresenter.shared.isPresenting(in: panel)
+        if hasActiveDialog {
+            guard force else { return }
+            model.cancelPendingDeleteConfirmation()
+        }
         model.saveWindowFrameNow(panel.frame)
         model.handleWindowWillHide()
         panel.orderOut(nil)
@@ -144,6 +167,9 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
         }
         panel.onCloseShortcut = { [weak self] in
             self?.hide()
+        }
+        panel.isBlockedByDialog = { [weak self] in
+            self?.model.isConfirmingDelete ?? false
         }
 
         let rootView = NotepadView(

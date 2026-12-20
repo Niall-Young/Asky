@@ -81,7 +81,10 @@ final class NotepadTextView: NSTextView {
     }
 
     func replaceEntireDocument(_ newText: String) {
-        guard !hasMarkedText() else { return }
+        if hasMarkedText() {
+            inputContext?.discardMarkedText()
+            unmarkText()
+        }
         undoManager?.removeAllActions()
         let attrs = baseAttributes()
         if let storage = textStorage {
@@ -260,6 +263,7 @@ struct NotepadEditorView: NSViewRepresentable {
     let text: String
     let documentNonce: UInt64
     let focusNonce: UInt64
+    let allowsAutoFocus: Bool
     let formatRequest: (nonce: UInt64, action: NotepadMarkdownAction)?
     let placeholder: String
     let onTextChange: (String) -> Void
@@ -267,7 +271,7 @@ struct NotepadEditorView: NSViewRepresentable {
     @Environment(\.colorScheme) private var colorScheme
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onTextChange: onTextChange)
+        Coordinator(allowsAutoFocus: allowsAutoFocus, onTextChange: onTextChange)
     }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -313,14 +317,20 @@ struct NotepadEditorView: NSViewRepresentable {
 
         scrollView.documentView = textView
         context.coordinator.textView = textView
+        context.coordinator.allowsAutoFocus = allowsAutoFocus
         context.coordinator.lastDocumentNonce = documentNonce
         context.coordinator.lastFormatNonce = formatRequest?.nonce ?? 0
-        context.coordinator.scheduleFocus(nonce: focusNonce)
+        if allowsAutoFocus {
+            context.coordinator.scheduleFocus(nonce: focusNonce)
+        } else {
+            context.coordinator.lastFocusNonce = focusNonce
+        }
         return scrollView
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.onTextChange = onTextChange
+        context.coordinator.allowsAutoFocus = allowsAutoFocus
         guard let textView = context.coordinator.textView else { return }
 
         textView.placeholderText = placeholder
@@ -336,16 +346,20 @@ struct NotepadEditorView: NSViewRepresentable {
 
         if let formatRequest, context.coordinator.lastFormatNonce != formatRequest.nonce {
             context.coordinator.lastFormatNonce = formatRequest.nonce
-            textView.applyMarkdownAction(formatRequest.action)
+            let action = formatRequest.action
+            DispatchQueue.main.async { [weak textView] in
+                textView?.applyMarkdownAction(action)
+            }
         }
 
-        if context.coordinator.lastFocusNonce != focusNonce {
+        if allowsAutoFocus, context.coordinator.lastFocusNonce != focusNonce {
             context.coordinator.scheduleFocus(nonce: focusNonce)
         }
     }
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
+        var allowsAutoFocus: Bool
         var onTextChange: (String) -> Void
         weak var textView: NotepadTextView?
         var lastDocumentNonce: UInt64 = 0
@@ -353,7 +367,8 @@ struct NotepadEditorView: NSViewRepresentable {
         var lastFormatNonce: UInt64 = 0
         var isApplyingProgrammaticUpdate = false
 
-        init(onTextChange: @escaping (String) -> Void) {
+        init(allowsAutoFocus: Bool, onTextChange: @escaping (String) -> Void) {
+            self.allowsAutoFocus = allowsAutoFocus
             self.onTextChange = onTextChange
         }
 
@@ -367,8 +382,11 @@ struct NotepadEditorView: NSViewRepresentable {
 
         func scheduleFocus(nonce: UInt64) {
             lastFocusNonce = nonce
+            guard allowsAutoFocus else { return }
             DispatchQueue.main.async { [weak self] in
-                guard let textView = self?.textView, let window = textView.window else { return }
+                guard let self, self.allowsAutoFocus,
+                      let textView = self.textView,
+                      let window = textView.window else { return }
                 if window.firstResponder !== textView {
                     window.makeFirstResponder(textView)
                 }

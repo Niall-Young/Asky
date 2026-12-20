@@ -34,6 +34,7 @@ final class NotepadModel {
     private(set) var pendingFormatAction: (nonce: UInt64, action: NotepadMarkdownAction)?
     var isConfirmingDelete: Bool = false
 
+    @ObservationIgnored private var activeDeleteAlert: NSAlert?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var frameSaveTask: Task<Void, Never>?
     @ObservationIgnored private var dirtyNoteID: String?
@@ -304,9 +305,12 @@ final class NotepadModel {
 
     func confirmAndDeleteNote(id: String, in window: NSWindow?) async {
         flushPendingSave()
-        guard let note = notes.first(where: { $0.id == id }) else { return }
+        guard !isConfirmingDelete, let note = notes.first(where: { $0.id == id }) else { return }
         isConfirmingDelete = true
-        defer { isConfirmingDelete = false }
+        defer {
+            activeDeleteAlert = nil
+            isConfirmingDelete = false
+        }
 
         let displayTitle = note.derivedTitle ?? L10n.text("空白笔记", table: .notepad)
         let alert = AppDialog.make()
@@ -314,18 +318,26 @@ final class NotepadModel {
         alert.informativeText = L10n.format("确定要删除「%@」吗？此操作无法撤销", table: .notepad, displayTitle)
         alert.addButton(withTitle: L10n.text("删除")).hasDestructiveAction = true
         alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
+        activeDeleteAlert = alert
 
         let response = await AppDialog.present(alert, for: window)
         guard response == .alertFirstButtonReturn else { return }
         performDelete(id: id)
     }
 
+    func cancelPendingDeleteConfirmation() {
+        if let alert = activeDeleteAlert {
+            AppDialogPresenter.shared.dismiss(alert)
+        }
+    }
+
     func performDelete(id: String) {
         flushPendingSave()
         do {
+            let wasSelected = (selectedNoteID == id || selectedNoteID == nil)
             let outcome = try store.deleteNote(id: id)
             notes = outcome.remaining
-            if selectedNoteID == id || selectedNoteID == nil {
+            if wasSelected {
                 selectedNoteID = outcome.nextSelectedID
                 if let nextID = outcome.nextSelectedID,
                    let nextNote = notes.first(where: { $0.id == nextID }) {
@@ -343,6 +355,8 @@ final class NotepadModel {
                     showingPostDeleteEmptyState = true
                     editorDocumentNonce &+= 1
                 }
+            } else if let selectedNoteID, notes.contains(where: { $0.id == selectedNoteID }) {
+                try store.setLastSelectedNoteID(selectedNoteID)
             }
             let remainingFiltered = filteredNotes
             if remainingFiltered.isEmpty {

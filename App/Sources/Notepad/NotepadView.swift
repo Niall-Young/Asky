@@ -129,6 +129,7 @@ struct NotepadView: View {
                 text: model.draftText,
                 documentNonce: model.editorDocumentNonce,
                 focusNonce: model.editorFocusNonce,
+                allowsAutoFocus: !model.isNoteListOpen && !model.isPreviewMode && !model.showingPostDeleteEmptyState,
                 formatRequest: model.pendingFormatAction,
                 placeholder: L10n.text("开始记录 Markdown 笔记", table: .notepad),
                 onTextChange: { model.userDidEditText($0) }
@@ -386,6 +387,7 @@ private struct NotepadNoteListOverlay: View {
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .padding(14)
         }
+        .background(ActionArrowCursor())
         .onAppear {
             searchFocused = true
         }
