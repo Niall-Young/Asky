@@ -4,6 +4,7 @@ import DirectActions
 public struct LauncherInputState: Equatable {
     /// Default scope keyword: `bm ` searches Chrome bookmarks only.
     public static let bookmarkKeyword = "bm"
+    public static let browserHistoryKeyword = "hy"
     /// Default token that enters terminal mode; users may customise it.
     public static let defaultTerminalKeyword = ">"
 
@@ -13,28 +14,32 @@ public struct LauncherInputState: Equatable {
     public private(set) var tabs = false
     public var tabToken = "st"
     public private(set) var bookmarks = false
+    public private(set) var browserHistory = false
     public private(set) var terminal = false
     public private(set) var links = false
     public private(set) var ai = false
     public var bookmarkToken = Self.bookmarkKeyword
+    public var browserHistoryToken = Self.browserHistoryKeyword
     public var linkToken = "link"
     public var aiToken = "ai"
     public var terminalKeyword = Self.defaultTerminalKeyword
 
     public init() {}
 
-    public var hasScope: Bool { command != nil || tabs || bookmarks || terminal || links || ai }
+    public var hasScope: Bool { command != nil || tabs || bookmarks || browserHistory || terminal || links || ai }
 
     public var rawQuery: String {
         if terminal { return terminalKeyword + " " + text }
         if tabs { return tabToken + " " + text }
         if bookmarks { return bookmarkToken + " " + text }
+        if browserHistory { return browserHistoryToken + " " + text }
         if links { return linkToken + " " + text }
         if ai { return aiToken + " " + text }
         return command.map { $0.keyword + " " + text } ?? text
     }
 
-    public mutating func edit(_ value: String, keywords: KeywordRegistry, bookmarksEnabled: Bool = true) {
+    public mutating func edit(_ value: String, keywords: KeywordRegistry, bookmarksEnabled: Bool = true,
+                              browserHistoryEnabled: Bool = true) {
         pendingKeyword = nil
         if !hasScope, let query = Self.matchTerminal(value, keyword: terminalKeyword) {
             terminal = true
@@ -44,6 +49,9 @@ public struct LauncherInputState: Equatable {
             text = query
         } else if bookmarksEnabled, !hasScope, let query = Self.matchTerminal(value, keyword: bookmarkToken) {
             bookmarks = true
+            text = query
+        } else if browserHistoryEnabled, !hasScope, let query = Self.matchTerminal(value, keyword: browserHistoryToken) {
+            browserHistory = true
             text = query
         } else if !hasScope, let query = Self.matchTerminal(value, keyword: linkToken) {
             links = true
@@ -59,15 +67,22 @@ public struct LauncherInputState: Equatable {
         }
     }
 
-    public mutating func replaceRawQuery(_ value: String, keywords: KeywordRegistry, bookmarksEnabled: Bool = true) {
+    public mutating func replaceRawQuery(_ value: String, keywords: KeywordRegistry, bookmarksEnabled: Bool = true,
+                              browserHistoryEnabled: Bool = true) {
         leaveCommand()
-        edit(value, keywords: keywords, bookmarksEnabled: bookmarksEnabled)
+        edit(value, keywords: keywords, bookmarksEnabled: bookmarksEnabled, browserHistoryEnabled: browserHistoryEnabled)
     }
 
     /// Enters bookmark search with `query` already typed.
     public mutating func enterBookmarks(_ query: String) {
         leaveCommand()
         bookmarks = true
+        text = query
+    }
+
+    public mutating func enterBrowserHistory(_ query: String) {
+        leaveCommand()
+        browserHistory = true
         text = query
     }
 
@@ -107,6 +122,7 @@ public struct LauncherInputState: Equatable {
         tabs = false
         command = nil
         bookmarks = false
+        browserHistory = false
         terminal = false
         links = false
         ai = false

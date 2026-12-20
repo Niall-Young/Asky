@@ -235,6 +235,7 @@ struct LauncherView: View {
         if model.filter != .all { return L10n.text(model.filter.title, table: .launcher, comment: "Launcher filter") }
         if model.isTerminalScope { return L10n.text("终端命令") }
         if model.isTabScope { return L10n.text("搜索开启的标签页") }
+        if model.isBrowserHistoryScope { return L10n.text("搜索浏览器历史记录") }
         if model.isBookmarkScope { return L10n.text("搜索书签") }
         if model.isAIScope { return L10n.text("询问 AI") }
         if model.isLinkScope { return L10n.text("搜索链接") }

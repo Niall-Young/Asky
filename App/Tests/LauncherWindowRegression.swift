@@ -1,4 +1,6 @@
 import AppKit
+import DirectActions
+import SQLite3
 import SwiftUI
 import AVKit
 import Carbon.HIToolbox
@@ -52,9 +54,10 @@ enum LauncherWindowRegression {
         let lifecycleOnly = CommandLine.arguments.contains("--lifecycle-offscreen")
         let selectionOnly = CommandLine.arguments.contains("--stale-selection")
         let offscreenRouting = CommandLine.arguments.contains("--ai-routing") && CommandLine.arguments.contains("--offscreen")
+        let historyOnly = CommandLine.arguments.contains("--browser-history")
         let offscreenBookmarks = CommandLine.arguments.contains("--bookmarks") && CommandLine.arguments.contains("--offscreen")
         let offscreen = actionsLayoutOnly || secondaryActionsOnly || unifiedClipboardOnly || searchEdgeOnly
-            || lifecycleOnly || selectionOnly || offscreenRouting || offscreenBookmarks
+            || lifecycleOnly || selectionOnly || offscreenRouting || offscreenBookmarks || historyOnly
         application.setActivationPolicy(offscreen ? .prohibited : .accessory)
         Task { @MainActor in
             do {
@@ -103,6 +106,8 @@ enum LauncherWindowRegression {
                         try await checkFilePreview()
                     } else if CommandLine.arguments.contains("--compact-results") {
                         try await checkCompactResults()
+                    } else if historyOnly {
+                        try await checkBrowserHistory()
                     } else if CommandLine.arguments.contains("--bookmarks") {
                         try await checkBookmarks(offscreen: offscreenBookmarks)
                     } else if selectionOnly {
@@ -1760,6 +1765,184 @@ enum LauncherWindowRegression {
         capture.waitUntilExit()
         try require(capture.terminationStatus == 0, "empty shell screenshot must succeed")
         print("compact results: PDF/folder types and mixed native rows rendered")
+    }
+
+    private static func checkBrowserHistory() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-history-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let folder = root.appending(path: "Fixture")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let database = folder.appending(path: "History.db")
+        var db: OpaquePointer?
+        try require(sqlite3_open(database.path, &db) == SQLITE_OK, "Create history fixture")
+        let rc = sqlite3_exec(db, """
+            CREATE TABLE history_items(id INTEGER PRIMARY KEY, url TEXT);
+            CREATE TABLE history_visits(history_item, title, visit_time);
+            INSERT INTO history_items VALUES (1, 'https://fixture.invalid/page');
+            INSERT INTO history_visits VALUES (1, 'Fixture page', \(Date.now.timeIntervalSinceReferenceDate));
+            """, nil, nil, nil)
+        sqlite3_close(db)
+        try require(rc == SQLITE_OK, "Write synthetic visit")
+        app.browserSearch.enabled = [.safari]
+        app.browserSearch.historyFolders[.safari] = try folder.bookmarkData(
+            options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess], includingResourceValuesForKeys: nil, relativeTo: nil)
+        let snapshot = app.browserSearch
+        let provider = BrowserHistoryProvider(load: {
+            var settings = snapshot
+            settings.historyEnabled = [.safari]
+            return try settings.history(chromeAccess: nil)
+        })
+        var opened: [(URL, URL)] = []
+        var copied: [String] = []
+        let model = LauncherModel(app: app, searchProviders: [provider],
+            transientCopier: { copied.append($0); return true },
+            resultCopier: { _ in preconditionFailure("History copy must be transient") },
+            urlOpener: { _ in preconditionFailure("History must use the original browser") },
+            quicklinkTargetOpener: { opened.append(($0, $1)) })
+        app.onChromeConfigurationChange = { [weak model] in model?.chromeConfigurationChanged() }
+        model.onAskAI = { _ in preconditionFailure("History cannot reach AI") }
+        model.onAskAIHandoff = { _ in preconditionFailure("History cannot reach AI") }
+        model.prepareForPresentation()
+        try require(AppModel.searchCommands.filter { $0.2 == "hy" }.map { $0.0 } == ["browserHistory"] &&
+                    !KeywordCommand.builtIn.contains { $0.keyword == "hy" }, "Unique history keyword")
+        try require(BuiltInSearchFeature.browserSearch.commandIDs.contains("browserHistory") &&
+                    PanelCommand.standalone.contains { $0.id == "browserHistory" }, "History in both settings lists")
+        model.query = "hy fixture"
+        try require(!model.isBrowserHistoryScope && !model.canSearchBrowserHistory, "History must default to off")
+        app.browserSearch.historyEnabled = [.safari]
+        model.query = "hy"
+        try require(!model.results.contains { $0.target.identifier == "browserHistory" }, "No command before authorization")
+        await app.refreshBrowserHistoryAccess()
+        try require(model.canSearchBrowserHistory, "A readable synthetic folder enables the command")
+        for query in ["fixture", "hy", "搜索浏览器历史记录"] {
+            model.query = query
+            try await Task.sleep(for: .milliseconds(130))
+            try require(!model.results.contains { $0.source == .browserHistory }, "History escaped its scope")
+            if query != "fixture" {
+                try require(model.results.contains { $0.target.identifier == "browserHistory" }, "Missing command")
+            }
+        }
+        guard let command = model.results.first(where: { $0.target.identifier == "browserHistory" }) else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        model.execute(command, action: .open)
+        try await Task.sleep(for: .milliseconds(200))
+        try require(model.isBrowserHistoryScope && model.results.count == 1, "Command must show recent visits")
+        try require(model.showsBackButton && !model.showsScopeIcon, "History must show only the back button")
+        let presentation = LauncherPresentationState()
+        presentation.isPresented = true
+        presentation.hasExpanded = true
+        let panel = LauncherPanel()
+        panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight))
+        var searchField: NSTextField?
+        let view = NSHostingView(rootView: LauncherView(model: model, presentation: presentation,
+                                                       onSearchFieldCreated: { searchField = $0 }))
+        panel.contentView = view
+        view.layoutSubtreeIfNeeded()
+        guard let field = searchField else { throw CocoaError(.coderValueNotFound) }
+        let textX = field.convert(field.bounds, to: nil).minX + field.alignmentRectInsets.left
+        let titleX = LauncherLayout.listHorizontalPadding + LauncherLayout.rowHorizontalPadding
+            + LauncherLayout.rowIconSize + LauncherLayout.iconSpacing
+        try require(abs(textX - titleX) <= 1, "History search text must align with result titles")
+        let trailingSpace = view.bounds.maxX - field.convert(field.bounds, to: view).maxX
+        try require(trailingSpace <= GlassWindowLayout.contentInset + 2, "History must not reserve space for a filter")
+        try require(!panel.isVisible && !NSApp.isActive, "History layout check must stay offscreen")
+        panel.contentView = nil
+        let copyKey = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+            windowNumber: 0, context: nil, characters: "c", charactersIgnoringModifiers: "c", isARepeat: false,
+            keyCode: UInt16(kVK_ANSI_C))!
+        model.inputText = "no-match"
+        try require(model.results.isEmpty, "Previous history rows must be removed synchronously")
+        try require(!model.handleActionKey(copyKey), "Copy must ignore a previous history selection")
+        try await Task.sleep(for: .milliseconds(170))
+        try require(model.results.isEmpty && model.emptySearchTitle != nil, "Empty history has no AI fallback")
+        model.query = "hy fixture"
+        try await Task.sleep(for: .milliseconds(200))
+        guard let row = model.selectedActionResult, row.source == .browserHistory,
+              case .direct(let copy) = model.secondaryActionPresentation,
+              case .result(.copy) = copy.kind else { throw CocoaError(.coderValueNotFound) }
+        try require(copy.shortcut == "⌘ C", "History copy button must display Command-C")
+        try require(model.commandLink(for: row) == nil && model.currentAICapabilityTag(includingSelection: true) == nil,
+                    "No command links or AI context for visits")
+        let activityCount = ActivityStore(app.store).count()
+        model.submit(.submitToAI)
+        try require(model.handleActionKey(copyKey), "Command-C must copy the selected history URL")
+        for _ in 0..<40 where copied.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        try require(copied == [row.subtitle], "Command-C must transiently copy only the URL")
+        model.performLauncherAction(copy)
+        try await Task.sleep(for: .milliseconds(200))
+        model.submit(.executeSelection)
+        try await Task.sleep(for: .milliseconds(200))
+        try require(ActivityStore(app.store).count() == activityCount, "History actions must not create activity records")
+        try require(copied == [row.subtitle, row.subtitle] && opened.count == 1 && opened.first?.0.absoluteString == row.subtitle &&
+                    opened.first?.1 == NSWorkspace.shared.urlForApplication(withBundleIdentifier: SearchBrowser.safari.bundleID),
+                    "Expected transient copy and source-browser open")
+        app.browserSearch.historyEnabled.remove(.safari)
+        try require(!model.isBrowserHistoryScope && !model.results.contains(row), "Disable clears visible results")
+        try require(!model.handleActionKey(copyKey), "Disabled history must not intercept Command-C")
+        model.execute(command, action: .open)
+        model.execute(row, action: row.primaryAction)
+        model.execute(row, action: .copy(row.subtitle))
+        try require(!model.isBrowserHistoryScope, "Stale command must be rejected")
+        app.browserSearch.historyEnabled.insert(.safari)
+        await app.refreshBrowserHistoryAccess()
+        model.query = "hy "
+        try await Task.sleep(for: .milliseconds(150))
+        guard let current = model.selectedActionResult, current.source == .browserHistory else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        try FileManager.default.removeItem(at: database)
+        model.execute(current, action: current.primaryAction)
+        for _ in 0..<40 where model.isBrowserHistoryScope { try await Task.sleep(for: .milliseconds(50)) }
+        try require(!model.isBrowserHistoryScope && !model.canSearchBrowserHistory, "Lost permission must invalidate the scope")
+        try require(copied.count == 2 && opened.count == 1, "Stale results must block opening and copying")
+        try await checkCombinedBrowserHistory()
+        print("Combined browser history, scope, isolation, authorization, open and copy passed")
+    }
+
+    private static func checkCombinedBrowserHistory() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-combined-history-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        var settings = BrowserSearchSettings()
+        settings.enabled = Set(SearchBrowser.allCases)
+        settings.historyEnabled = [.chrome, .dia, .ego]
+        let now = Int64(Date.now.timeIntervalSince1970 + 11_644_473_600) * 1_000_000
+        for (index, browser) in [SearchBrowser.chrome, .dia, .ego].enumerated() {
+            let folder = root.appending(path: browser.rawValue)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            var db: OpaquePointer?
+            try require(sqlite3_open(folder.appending(path: "History").path, &db) == SQLITE_OK, "Create browser fixture")
+            defer { sqlite3_close(db) }
+            let url = browser == .ego ? "other" : "shared"
+            try require(sqlite3_exec(db, """
+                CREATE TABLE urls(url, title, last_visit_time);
+                INSERT INTO urls VALUES ('https://fixture.invalid/\(url)', '\(browser.name)', \(now - Int64(index) * 1_000_000));
+                """, nil, nil, nil) == SQLITE_OK, "Write browser fixture")
+            settings.historyFolders[browser] = try folder.bookmarkData(
+                options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess], includingResourceValuesForKeys: nil, relativeTo: nil)
+        }
+        app.browserSearch = settings
+        await app.refreshBrowserHistoryAccess()
+        let model = LauncherModel(app: app, chromeBookmarkAccessAllowed: false)
+        func expectSources(_ expected: [SearchBrowser]) async throws {
+            for _ in 0..<100 where model.isSearching { try await Task.sleep(for: .milliseconds(20)) }
+            try require(!model.isSearching && model.results.count == expected.count &&
+                        model.results.compactMap(SearchBrowser.source(for:)) == expected, "Expected sources \(expected)")
+        }
+
+        // Chrome and Dia share a URL. Keep its newest visit alongside ego's distinct URL.
+        model.enterBrowserSearch("browserHistory", query: "")
+        try await expectSources([.chrome, .ego])
+        let shortcut = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+            windowNumber: 0, context: nil, characters: "p", charactersIgnoringModifiers: "p", isARepeat: false,
+            keyCode: UInt16(kVK_ANSI_P))!
+        try require(!model.handleActionKey(shortcut), "Browser history should not intercept the filter shortcut")
+        model.inputText = "fixture"
+        try await expectSources([.chrome, .ego])
+        model.inputText = "other"
+        try await expectSources([.ego])
     }
 
     private static func checkBookmarks(offscreen: Bool) async throws {

@@ -321,11 +321,11 @@
 "已复制代码" = "Code copied";
 
 "授权 Chrome 书签" = "Allow Chrome bookmarks";
-"选择 Chrome 文件夹以允许读取书签。Asky 只读取书签文件，不读取浏览历史。" = "Select the Chrome folder to allow reading bookmarks. Asky reads bookmark files only, not browsing history.";
+"选择浏览器文件夹以读取书签。历史记录搜索默认关闭，仅在开启后在本机只读访问" = "Select the browser folder to read bookmarks. History search is off by default. When enabled, it reads history locally without modifying it.";
 "授权" = "Allow";
 
 "Chrome 书签与链接搜索" = "Chrome bookmarks and link search";
-"授权 Chrome 文件夹后启用书签和链接搜索；不读取浏览历史。" = "Allow access to the Chrome folder to enable bookmark and link search. Browsing history is not read.";
+"授权 Chrome 文件夹后可搜索书签和链接。历史记录搜索默认关闭，仅在开启后在本机只读访问" = "Allow access to the Chrome folder to search bookmarks and links. History search is off by default. When enabled, it reads history locally without modifying it.";
 "未授权，请选择 Chrome 书签文件夹" = "Not authorized. Select the Chrome bookmarks folder.";
 "未找到 Chrome 书签目录" = "Chrome bookmarks folder not found.";
 "无法读取 Chrome 书签目录" = "Chrome bookmarks folder is inaccessible.";
@@ -817,7 +817,7 @@
 "查找并复用之前复制的文字、图片和文件" = "Find and reuse text, images and files you copied earlier";
 "输入简短的关键词，自动展开常用文本" = "Expand short keywords into text you use often";
 "拾取屏幕上的颜色，按指定格式复制色值" = "Pick a color on screen and copy it in your preferred format";
-"在启动器中搜索浏览器书签和已打开的标签页" = "Search bookmarks and open browser tabs from the launcher";
+"在启动器中搜索浏览器书签、已打开的标签页和历史记录" = "Search bookmarks, open tabs, and browser history in the launcher";
 "搜索 Mac 上的文件和文件夹，选择要索引的目录" = "Find files on your Mac and choose which folders to index";
 "快速排列窗口，保存并恢复常用布局" = "Arrange windows and save layouts to restore later";
 "在启动器中做计算，换算单位、货币和时区" = "Calculate and convert units, currencies and time zones";
@@ -1284,7 +1284,7 @@
 "清空取色历史？" = "Clear color history?";
 "无法更新取色历史" = "Couldn’t update color history";
 "浏览器搜索" = "Browser Search";
-"搜索浏览器书签和已打开的标签页" = "Search browser bookmarks and open tabs";
+"搜索浏览器书签、已打开的标签页和历史记录" = "Search bookmarks, open tabs, and browser history";
 "读取剪贴板" = "Allow this plugin to read the clipboard?";
 "读取选中文本" = "Allow this plugin to read the selected text?";
 "定时刷新" = "Refresh periodically";
@@ -1312,3 +1312,5 @@
 "分享使用情况" = "Share usage";
 "我的使用情况" = "My usage";
 "无法读取使用情况" = "Couldn’t load usage data";
+"搜索浏览器历史记录" = "Search Browser History";
+"无法在 %@ 中打开链接" = "Couldn’t open the link in %@";

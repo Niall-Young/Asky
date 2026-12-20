@@ -376,7 +376,7 @@ final class PluginUISession {
                 transient["selection"] = model.snippetPasteTarget.selectedText()
                 send("action", value: action.value)
             case "clipboard.read" where source.plugin.manifest.capabilities?.contains("clipboard.read") == true:
-                transient["clipboard"] = NSPasteboard.general.string(forType: .string) ?? ""
+                transient["clipboard"] = ClipboardAccess.currentPlainText()
                 send("action", value: action.value)
             case "clipboard.history":
                 guard let offset = action.offset, (1...20).contains(offset) else { return }

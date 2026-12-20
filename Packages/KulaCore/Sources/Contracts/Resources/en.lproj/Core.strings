@@ -287,7 +287,7 @@
 "进程管道读写失败" = "Failed to read or write the process pipe";
 "进程输出超出 512 KiB 上限" = "Process output exceeds the 512 KiB limit";
 "退出码 %@" = "Exit code %@";
-"选择 Chrome 文件夹以允许读取书签。Asky 只读取书签文件，不读取浏览历史。" = "Select the Chrome folder to allow reading bookmarks. Asky reads bookmark files only, not browsing history.";
+"选择浏览器文件夹以读取书签。历史记录搜索默认关闭，仅在开启后在本机只读访问" = "Select the browser folder to read bookmarks. History search is off by default. When enabled, it reads history locally without modifying it.";
 "选择要加入文件搜索范围的文件夹。" = "Choose a folder to include in file searches.";
 "通知" = "Notifications";
 "通讯录" = "Contacts";
@@ -618,3 +618,5 @@
 "命令退出码 %d：%@" = "Command exited with code %d: %@";
 "请求标识已被使用" = "This request ID is already in use.";
 "连接已断开，工具执行结果未知，请先核实执行状态" = "Connection lost. Check whether the tool ran before retrying.";
+"历史记录搜索" = "History search";
+"选择浏览器文件夹以允许在本机只读搜索历史记录" = "Select a browser folder to search its history locally with read-only access.";

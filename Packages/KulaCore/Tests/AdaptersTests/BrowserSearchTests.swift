@@ -5,6 +5,15 @@ import Contracts
 @testable import Adapters
 
 struct BrowserSearchTests {
+    @Test func existingFolderAndTabGrantsDoNotOptInToHistory() throws {
+        let legacy = Data(#"{"enabled":["chrome","safari"],"folders":["safari","AQ=="],"safariTabsEnabled":true}"#.utf8)
+        var settings = try JSONDecoder().decode(BrowserSearchSettings.self, from: legacy)
+        #expect(settings.historyEnabled.isEmpty && settings.historySources.isEmpty)
+        settings.historyEnabled = [.chrome, .dia]
+        #expect(settings.historySources == [.chrome])
+        #expect(try JSONDecoder().decode(BrowserSearchSettings.self, from: JSONEncoder().encode(settings)) == settings)
+    }
+
     @Test func privateTabSourcesRequireIndependentConsentAfterUpgrade() throws {
         var settings = BrowserSearchSettings()
         #expect(!settings.safariTabsEnabled && !settings.diaTabsEnabled)

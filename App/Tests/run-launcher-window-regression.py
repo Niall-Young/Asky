@@ -58,6 +58,10 @@ if "--plugin-ui" in sys.argv:
 if "--snippets" in sys.argv:
     test_source = "SnippetLauncherRegression.swift"
     command += ["-j", "4"]
+if "--browser-history" in sys.argv or "--bookmarks" in sys.argv:
+    command += ["-j", "4"]
+    if "--offscreen" not in sys.argv:
+        sys.argv.append("--offscreen")
 if "--unified-clipboard" in sys.argv:
     command += ["-j", "4"]
 if "--quick-actions" in sys.argv:

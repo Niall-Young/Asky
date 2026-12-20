@@ -188,6 +188,7 @@ enum QuicklinksRegression {
         for (id, _, _) in AppModel.searchCommands {
             let command = await dispatch.resolve(.init(.command, id))
             let available = reopened.isSearchCommandEnabled(id) && (id != "bookmark" || reopened.hasBrowserBookmarks)
+                && (id != "browserHistory" || reopened.hasBrowserHistory)
             try require((command != nil) == available, "Built-in command availability: " + id)
         }
         for preset in KeywordCommand.builtIn {

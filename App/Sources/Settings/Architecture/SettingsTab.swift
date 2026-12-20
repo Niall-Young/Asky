@@ -98,7 +98,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .clipboard: L10n.text("查找并复用之前复制的文字、图片和文件")
         case .snippets: L10n.text("输入简短的关键词，自动展开常用文本")
         case .colorPicker: L10n.text("拾取屏幕上的颜色，按指定格式复制色值")
-        case .chrome: L10n.text("在启动器中搜索浏览器书签和已打开的标签页")
+        case .chrome: L10n.text("在启动器中搜索浏览器书签、已打开的标签页和历史记录")
         case .search: L10n.text("搜索 Mac 上的文件和文件夹，选择要索引的目录")
         case .windows: L10n.text("快速排列窗口，保存并恢复常用布局")
         case .calculator: L10n.text("在启动器中做计算，换算单位、货币和时区")

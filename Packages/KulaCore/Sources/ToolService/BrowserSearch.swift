@@ -46,6 +46,9 @@ public enum SearchBrowser: String, CaseIterable, Codable, Sendable {
         if result.source == .chromeTab, result.target.kind == "chromeTab" {
             return BrowserTabTarget(result.target.identifier)?.browser
         }
+        if result.source == .browserHistory, result.target.kind.hasPrefix("history.") {
+            return Self(rawValue: String(result.target.kind.dropFirst("history.".count)))
+        }
         if result.source == .bookmark, result.target.kind.hasPrefix("bookmark.") {
             return Self(rawValue: String(result.target.kind.dropFirst("bookmark.".count)))
         }
@@ -88,6 +91,10 @@ public struct BrowserSearchSettings: Codable, Equatable, Sendable {
     public var safariTabsEnabled = false
     public var diaTabsEnabled = false
 
+    public var historyFolders: [SearchBrowser: Data] = [:]
+    public var historyEnabled: Set<SearchBrowser> = []
+    public var historySources: Set<SearchBrowser> { enabled.intersection(historyEnabled) }
+
     public var tabSources: Set<SearchBrowser> {
         var sources = enabled
         if !safariTabsEnabled { sources.remove(.safari) }
@@ -97,15 +104,38 @@ public struct BrowserSearchSettings: Codable, Equatable, Sendable {
 
     public init() {}
 
-    private enum CodingKeys: CodingKey { case enabled, folders, safariTabsEnabled, diaTabsEnabled }
+    private enum CodingKeys: CodingKey { case enabled, folders, safariTabsEnabled, diaTabsEnabled, historyEnabled, historyFolders }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         enabled = try values.decode(Set<SearchBrowser>.self, forKey: .enabled)
         folders = try values.decode([SearchBrowser: Data].self, forKey: .folders)
+        historyFolders = try values.decodeIfPresent([SearchBrowser: Data].self, forKey: .historyFolders) ?? [:]
+        historyEnabled = try values.decodeIfPresent(Set<SearchBrowser>.self, forKey: .historyEnabled) ?? []
         // Previous browser selections did not include consent for potentially private tabs.
         diaTabsEnabled = try values.decodeIfPresent(Bool.self, forKey: .diaTabsEnabled) ?? false
         safariTabsEnabled = try values.decodeIfPresent(Bool.self, forKey: .safariTabsEnabled) ?? false
+    }
+
+    public func historyGrant(for browser: SearchBrowser, chromeAccess: Data?) -> Data? {
+        historyFolders[browser] ?? (browser == .chrome ? chromeAccess : folders[browser])
+    }
+
+    public func history(chromeAccess: Data?, now: Date = .now) throws -> [BrowserHistoryEntry] {
+        var entries = [BrowserHistoryEntry]()
+        var readable = false
+        for browser in SearchBrowser.allCases where historySources.contains(browser) {
+            try Task.checkCancellation()
+            let grant = historyGrant(for: browser, chromeAccess: chromeAccess)
+            guard browser == .safari || grant != nil,
+                  let items = try? BrowserHistoryService.read(root: browser.bookmarkRoot, accessBookmark: grant,
+                                                              browser: browser, now: now) else { continue }
+            readable = true
+            entries = BrowserHistoryService.latest(entries + items)
+        }
+        try Task.checkCancellation()
+        guard readable else { throw BrowserHistoryService.ReadFailure.unreadable }
+        return entries
     }
 
     public func bookmarks(chromeAccess: Data?) throws -> [ChromeBookmark] {

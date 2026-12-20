@@ -36,7 +36,7 @@ extension LauncherModel {
         typeMenu.close()
         snippetTagMenu.close()
         fileType = .all
-        let text = query ?? inputText
+        let text = query ?? (isBrowserHistoryScope ? "" : inputText)
         isClipboardScope = false
         clipboardScopeText = ""
         quicklinkScope = nil
@@ -112,6 +112,11 @@ extension LauncherModel {
             return
         }
         guard hasScope else { return }
+        if isBrowserHistoryScope {
+            inputState.replaceRawQuery("", keywords: app.keywords)
+            update()
+            return
+        }
         if isClipboardScope {
             isClipboardScope = false
             clipboardScopeText = ""
@@ -156,7 +161,7 @@ extension LauncherModel {
         guard showsBackButton else { return }
         typeMenu.close()
         closeActionsMenu()
-        if isClipboardScope || pluginScope != nil {
+        if isClipboardScope || pluginScope != nil || isBrowserHistoryScope {
             leaveCommand()
         } else if let previous = folderStack.popLast() {
             if folderStack.isEmpty && filter == .all { fileType = .all }
@@ -302,7 +307,7 @@ extension LauncherModel {
             }
             let snippetCommand = SnippetCommand(rawValue: command.id)
             let isCategory = snippetCommand != nil || LauncherFilter(commandID: command.id) != nil
-                || ["newChat", "clipboard", "bookmark", "tabs", "link", "colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
+                || ["newChat", "clipboard", "bookmark", "browserHistory", "tabs", "link", "colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
             var exactTitle = false
             var categoryName = false
             if isCategory && !trimmed.isEmpty {
@@ -327,6 +332,7 @@ extension LauncherModel {
                 }
             }
             guard exact || categoryName,
+                  command.id != "browserHistory" || canSearchBrowserHistory,
                   command.id != "bookmark" || canSearchBookmarks,
                   command.id != "tabs" || tabCoordinator != nil else { continue }
             let result = SearchResult(source: .keyword, target: TargetRef(kind: "search-command", identifier: command.id),
@@ -344,6 +350,8 @@ extension LauncherModel {
         let isASCII = query.allSatisfy(\.isASCII)
         if isASCII && lower.count < 3 { return false }
         let aliases: [String] = switch id {
+        case "browserHistory":
+            ["history", "browser history", "browsing history", "浏览历史", "历史记录"]
         case "bookmark":
             ["bookmark", "bookmarks", "search bookmarks", "chrome bookmarks", "书签"]
         case "tabs":
@@ -468,7 +476,7 @@ extension LauncherModel {
             setFilter(category, query: pendingCommandArgument)
             return
         }
-        if r.target.identifier == "tabs" || r.target.identifier == "bookmark" {
+        if ["tabs", "bookmark", "browserHistory"].contains(r.target.identifier) {
             enterBrowserSearch(r.target.identifier, query: pendingCommandArgument)
             return
         }
@@ -492,6 +500,7 @@ extension LauncherModel {
     func enterBrowserSearch(_ id: String, query: String) {
         switch id {
         case "tabs" where canSearchTabs: inputState.enterTabs(query)
+        case "browserHistory" where canSearchBrowserHistory: inputState.enterBrowserHistory(query)
         case "bookmark" where canSearchBookmarks: inputState.enterBookmarks(query)
         default: return
         }
@@ -502,6 +511,7 @@ extension LauncherModel {
         let windowMgmtInLauncher = app.preferences.windowManagementEnabled && app.preferences.windowManagementShowInLauncher
         return AppModel.searchCommands.compactMap { command in
             guard app.isSearchCommandEnabled(command.0),
+                  command.0 != "browserHistory" || canSearchBrowserHistory,
                   command.0 != "bookmark" || canSearchBookmarks,
                   command.0 != "tabs" || tabCoordinator != nil else { return nil }
             if windowMgmtInLauncher,
@@ -594,7 +604,8 @@ extension LauncherModel {
 
     func searchScopedBrowser(_ text: String) {
         let searchingTabs = inputState.tabs
-        let scopedCoordinator = searchingTabs ? tabCoordinator : bookmarkCoordinator
+        let searchingHistory = isBrowserHistoryScope
+        let scopedCoordinator = searchingHistory ? historyCoordinator : (searchingTabs ? tabCoordinator : bookmarkCoordinator)
         let revision = inputRevision
         direct = []
         let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -622,7 +633,7 @@ extension LauncherModel {
                 // A batch that arrives after the query moved on belongs to a superseded
                 // search and must never replace the newer query's rows.
                 guard let self, revision == self.inputRevision,
-                      searchingTabs ? self.inputState.tabs : self.inputState.bookmarks,
+                      searchingHistory ? self.isBrowserHistoryScope : (searchingTabs ? self.inputState.tabs : self.inputState.bookmarks),
                       self.inputState.text == text else { return }
                 self.batches = [batch]
                 self.remainingSearchProviders = 0
