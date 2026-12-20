@@ -12,8 +12,10 @@ Use `LauncherActionLabel` with its default text and shortcut for form buttons (i
 
 Use `MoreActionRowLabel` for expanded Launcher, Clipboard and Content Preview menu rows. Keep the icon on the left and shortcuts right-aligned. Settings menu rows keep their own compact layout with leading icons.
 
-Every action carries the logo of the thing it acts on, and `LauncherActionIcon` resolves it without a fallback path. An action that targets an application (pasting into a captured app, opening an app or file/URL in its handler app, revealing in Finder) uses `.application`/`.applicationBundle`/`.defaultAppForFile`/`.defaultAppForURL`; an action that belongs to an Asky command uses `.command` with the same `LauncherFunctionIcon.Kind` as its result row; an action Asky performs on its own behalf uses `.asky`. Never attach a MingCute stand-in to an application or command case, and never add a "if the icon is missing" branch — AppKit always answers with a real icon.
+Keep command artwork on leading footer actions. Use `.command` with the result row’s `LauncherFunctionIcon.Kind` or `.asky` for Asky itself.
 
-Use `.glyph` only for operations that act on nothing but the selection. Reuse the same glyph for related actions, even within one menu. Use `doc.on.clipboard` for copying a path, filename or bundle ID, `copy` for other copy actions, `gearshape` for configuration, `edit-3` for editing and `delete-3` for clearing a shortcut in Settings.
+In expanded Launcher, Clipboard and Content Preview menus, show the target application’s logo for actions such as pasting into a captured app, opening a file or URL in its handler, or revealing in Finder. Use the captured `.appImage` or let AppKit resolve the application icon without a missing-image branch.
+
+For all other menu actions use the operation’s monochrome MingCute glyph, including `sparkles` for Ask AI. Reuse the same glyph for related actions, even within one menu. Use `doc.on.clipboard` for copying a path, filename or bundle ID, `copy` for other copy actions, `gearshape` for configuration, `edit-3` for editing and `delete-3` for clearing a shortcut in Settings.
 
 Use `add-circle-dash` only for plus icons inside the Launcher's glass More menu. Keep the plain `plus` on footer and Settings buttons.

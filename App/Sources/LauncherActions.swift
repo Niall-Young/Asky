@@ -5,11 +5,10 @@ import Theme
 import ToolService
 import UniformTypeIdentifiers
 
-/// Every action names the logo of the thing it acts on, so rendering has exactly one path
-/// per case. There is no fallback: an action that targets an application resolves that
-/// application's artwork, and an action that belongs to Asky uses Asky's own artwork.
+/// Leading footer actions can show command artwork. More menus use operation
+/// glyphs unless the action targets a specific application.
 enum LauncherActionIcon: Equatable {
-    /// The action's own glyph, for operations that act on nothing but the selection.
+    /// The operation's monochrome MingCute symbol.
     case glyph(String)
     /// Bundled Asky command artwork, shared with the result row for the same command.
     case command(LauncherFunctionIcon.Kind)
@@ -554,7 +553,12 @@ struct LauncherActionsMenu: View {
     @State private var hoverGate = PointerHoverGate()
 
     static func icon(for action: LauncherAction) -> LauncherActionIcon {
-        action.actionIcon == .glyph("plus") ? .glyph("add-circle-dash") : action.actionIcon
+        switch action.actionIcon {
+        case .appImage, .application, .applicationBundle, .defaultAppForFile, .defaultAppForURL:
+            action.actionIcon
+        case .glyph, .command, .asky, .asset:
+            .glyph(action.icon == "plus" ? "add-circle-dash" : action.icon)
+        }
     }
 
     var body: some View {

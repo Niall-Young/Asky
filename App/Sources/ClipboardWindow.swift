@@ -91,7 +91,7 @@ enum ClipboardHistoryAction: Equatable {
     func actionIcon(destinationIcon: NSImage?) -> LauncherActionIcon {
         switch self {
         case .preview: .glyph("eye")
-        case .askAI: .command(.ai)
+        case .askAI: .glyph("sparkles")
         case .copy, .copyColor: .glyph("copy")
         case .pasteKeepingOpen, .pastePlainText, .pasteImage:
             destinationIcon.map { .appImage($0) } ?? .glyph("paste")

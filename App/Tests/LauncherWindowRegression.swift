@@ -1283,8 +1283,15 @@ enum LauncherWindowRegression {
                     MingCute.assets["edit-3"] == "MingCute-edit_3", "Edit Snippet must use the MingCute edit-3 glyph")
         let create = SnippetOperation.create.action
         try require(create.actionIcon == .command(.snippetCreate) &&
-                    LauncherActionsMenu.icon(for: create) == .command(.snippetCreate),
-                    "New Snippet must show the snippet command artwork in the footer and the menu")
+                    LauncherActionsMenu.icon(for: create) == .glyph("add-circle-dash"),
+                    "New Snippet must keep command artwork in the footer and use the add glyph in More")
+        let ask = LauncherAction(action: .askAI(prompt: "test"), source: .askAI)
+        try require(ask.actionIcon == .command(.ai) && LauncherActionsMenu.icon(for: ask) == .glyph("sparkles") &&
+                    ClipboardHistoryAction.askAI.actionIcon(destinationIcon: nil) == .glyph("sparkles"),
+                    "Launcher and Clipboard More menus must use the Ask AI glyph")
+        let finder = LauncherAction(action: .revealInFinder, source: .file)
+        try require(LauncherActionsMenu.icon(for: finder) == .application(bundleID: "com.apple.finder"),
+                    "Reveal in Finder must keep the target application logo in More")
         try require(!model.toggleActionsMenu() && !model.isActionsMenuPresented, "No single-item More menu")
         model.selection = 1
         try require(model.toggleActionsMenu() && model.isActionsMenuPresented, "Two actions must keep More")
