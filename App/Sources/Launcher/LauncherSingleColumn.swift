@@ -3,11 +3,12 @@ import Theme
 
 /// Keep labels and controls centered as a group across all rows.
 struct LauncherSingleColumn<Content: View>: View {
+    var spacing: CGFloat = 22
     @ViewBuilder let content: Content
 
     var body: some View {
         LauncherScrollView(headerHeight: LauncherLayout.secondaryHeaderHeight) {
-            VStack(spacing: 22) { content }
+            VStack(spacing: spacing) { content }
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, GlassWindowLayout.contentInset)
                 .padding(.top, 12)

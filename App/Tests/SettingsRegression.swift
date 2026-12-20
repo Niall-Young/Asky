@@ -1058,7 +1058,14 @@ enum SettingsRegression {
                             }
                         }
                         // Only scoped commands accept more input after selection.
-                        if !oneShotCommands.contains(command.0) {
+                        if command.0 == "quicklink-create" {
+                            searchLauncher.submit(.executeSelection)
+                            guard case .quicklink(let draft) = searchLauncher.activeForm else {
+                                fatalError("Create Quicklink must open the Launcher editor")
+                            }
+                            precondition(draft.isNew && !draft.direct)
+                            searchLauncher.closeForm()
+                        } else if !oneShotCommands.contains(command.0) {
                             searchLauncher.submit(.executeSelection)
                             precondition(searchLauncher.hasScope && searchLauncher.inputText.isEmpty)
                             precondition(searchLauncher.isTabScope == (command.0 == "tabs"))
@@ -2437,7 +2444,7 @@ enum SettingsRegression {
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let pages: [(SettingsTab, [String])] = [
             (.general, []), (.clipboard, ["cb"]), (.windows, ["wm", "sw"]), (.systemActions, ["sa"]),
-            (.commands, ["prev", "next", "link", "ai", "menu"]),
+            (.commands, ["prev", "next", "link", "ai", "qlc", "menu"]),
             (.colorPicker, ["co", "coh"]), (.chrome, ["bm", "st"]),
             (.builtIn, KeywordCommand.builtIn.map(\.keyword)), (.snippets, ["sn", "snc", "snm"]),
             (.calculator, ["math", "unit", "fx", "calc"]),

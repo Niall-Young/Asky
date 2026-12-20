@@ -207,6 +207,12 @@ struct CommandLinkDispatcher {
 
     private func resolveBuiltIn(_ id: String, text: String) -> Command? {
         switch id {
+        case AppModel.quicklinkCreate.0:
+            guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
+            return Command(L10n.text(AppModel.quicklinkCreate.1)) {
+                launcher.showCommand(query: "")
+                model.activeForm = .quicklink(QuicklinkForm())
+            }
         case "snippet-create":
             guard app.isSearchCommandEnabled(id) else { return nil }
             return Command(L10n.text(SnippetCommand.create.entry.1)) {

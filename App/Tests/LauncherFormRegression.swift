@@ -124,20 +124,44 @@ private enum LauncherFormRegression {
             let link = QuicklinkForm()
             model.activeForm = .quicklink(link)
             try await capture("quicklink")
+            precondition(press(kVK_Return, .command) && link.attemptedSave && model.activeForm != nil)
+            precondition(link.nameError != nil && link.templateError != nil && app.preferences.quicklinks.isEmpty)
+            try await capture("quicklink-errors")
+            guard let editor = link.editor else { throw CocoaError(.coderValueNotFound) }
+            link.pasteClipboard(" \thttps://example.com/?q=\r\n")
+            link.insert("{query}")
+            precondition(link.template == "https://example.com/?q={query}" && link.templateError == nil)
+            editor.selectAll(nil)
+            link.pasteClipboard("  ~/My Projects/Notes.txt\n")
+            precondition(link.template == "~/My Projects/Notes.txt" && link.templateError == nil)
+            editor.selectAll(nil)
+            link.insert("https://example.com/key?x=1")
+            editor.setSelectedRange((editor.string as NSString).range(of: "key"))
+            link.insert("{query}")
+            precondition(link.template == "https://example.com/{query}?x=1")
             link.name = " Search "
             link.template = "https://example.com/{query}"
             link.keyword = "bad keyword"
             precondition(press(kVK_Return, .command) && model.activeForm != nil)
+            precondition(link.keywordError(app) != nil)
             link.keyword = "Web"
+            link.iconSymbol = "book"
+            link.choosingIcon = true
+            try await capture("quicklink-icons")
+            link.choosingIcon = false
             precondition(press(kVK_Return, .command) && model.activeForm == nil)
             guard let item = app.preferences.quicklinks.last else { throw CocoaError(.coderValueNotFound) }
-            precondition(item.name == "Search" && item.keyword == "web")
+            precondition(item.name == "Search" && item.keyword == "web" && item.iconSymbol == "book" && item.enabled)
             app.preferences.quicklinks[app.preferences.quicklinks.count - 1].enabled = false
             let edit = QuicklinkForm(item)
             model.activeForm = .quicklink(edit)
+            precondition(edit.iconSymbol == "book")
+            try await capture("quicklink-edit")
+            edit.iconSymbol = nil
             edit.name = "Updated"
             precondition(press(kVK_Return, .command) && app.preferences.quicklinks.last?.enabled == false)
             precondition(app.preferences.quicklinks.last?.id == item.id && app.preferences.quicklinks.last?.name == "Updated")
+            precondition(app.preferences.quicklinks.last?.iconSymbol == nil)
             app.preferences.quicklinks.removeAll()
             let room = WindowRoomCaptureForm(app: app, direct: false) {
                 [WindowRoomCapturedWindow(id: "sample", bundleIdentifier: "com.apple.Safari",

@@ -196,18 +196,7 @@ struct ResultRow: View {
             return aiExtensionBundleID.map { .application(bundleID: $0) }
         }
         if result.target.kind.hasPrefix("plugin-") || result.target.kind == "search-command" || result.target.kind == "window-command" || result.target.kind == "window-room" || result.target.kind == "window-room-capture" || result.target.kind == "snippet" || result.target.kind == "quick-action" || result.target.kind == "system-action" || result.target.kind == SystemSettingsLauncherDomain.resultKind || result.target.kind == SettingsPageCommands.resultKind || result.target.kind == "application-menu-permission" || QuitAskyCommand.isResult(result) { return nil }
-        if let quicklink {
-            if let appPath = quicklink.normalizedApplicationPath {
-                return .file(path: appPath)
-            }
-            if quicklink.targetKind == .localPath, let resolved = try? quicklink.resolve().get() {
-                return .file(path: resolved.displayTarget)
-            }
-            if quicklink.targetKind == .deeplink, let resolved = try? quicklink.resolve().get() {
-                return .browser(resolved.url)
-            }
-            return nil
-        }
+        if isQuicklinkResult { return nil } // QuicklinkIcon owns the target artwork.
         if result.target.kind == "application-window", let applicationIconPath, !applicationIconPath.isEmpty {
             return .file(path: applicationIconPath)
         }
@@ -518,12 +507,8 @@ struct ResultRow: View {
             LauncherFunctionIcon(kind: .ai)
         case .bookmark, .keyword:
             if isQuicklinkResult {
-                if artworkRequest != nil {
-                    systemIcon(fallback: quicklink?.targetKind == .localPath ? .files : .quickLinks,
-                               isApplication: quicklink?.normalizedApplicationPath != nil || quicklink?.targetKind != .localPath)
-                } else {
-                    LauncherFunctionIcon(kind: quicklink?.targetKind == .localPath ? .files : .quickLinks)
-                }
+                if let quicklink { QuicklinkIcon(item: quicklink) }
+                else { LauncherFunctionIcon(kind: .quickLinks) }
             } else if result.source == .keyword, let keyword, CommandIcon.Brand(rawValue: keyword) != nil {
                 CommandIcon(keyword: keyword)
             } else if result.target.kind == "launcher-alias", case .runShortcut = result.primaryAction {
@@ -705,6 +690,27 @@ struct LauncherSystemArtwork: View {
             guard !Task.isCancelled else { return }
             image = value?.icon
             loadedRequest = request
+        }
+    }
+}
+
+/// Shared by results, the active scope, Settings and the live editor preview.
+struct QuicklinkIcon: View {
+    let item: Quicklink
+
+    var body: some View {
+        if let symbol = item.iconSymbol, WindowRoomIconCatalog.curatedSymbols.contains(symbol) {
+            LauncherFunctionIcon(kind: .quicklinkSymbol(symbol))
+        } else if let path = item.normalizedApplicationPath {
+            LauncherSystemArtwork(request: .file(path: path), fallback: .quickLinks, isApplicationRow: true)
+        } else if let target = try? item.resolve().get() {
+            if target.kind == .localPath {
+                LauncherSystemArtwork(request: .file(path: target.displayTarget), fallback: .files)
+            } else {
+                LauncherSystemArtwork(request: .browser(target.url), fallback: .quickLinks, isApplicationRow: true)
+            }
+        } else {
+            LauncherFunctionIcon(kind: .quickLinks)
         }
     }
 }

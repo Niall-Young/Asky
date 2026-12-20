@@ -24,3 +24,8 @@
 "编辑应用快捷键" = "Edit App Hotkey";
 "已隐藏的应用" = "Hidden Applications";
 "创建快捷指令" = "Create Shortcut";
+"请输入快速链接名称" = "Enter a quicklink name";
+"快速链接已删除" = "This quicklink was deleted";
+"从剪贴板粘贴" = "Paste from Clipboard";
+"打开时自动填入搜索词、剪贴板内容、日期、时间或日期和时间" = "These placeholders insert the query, clipboard text, date, time or both date and time when the link opens.";
+"默认图标" = "Default Icon";

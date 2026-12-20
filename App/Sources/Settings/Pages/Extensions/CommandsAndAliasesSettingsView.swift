@@ -41,6 +41,7 @@ struct CommandsAndAliasesSettingsView: View {
             let localized = L10n.text($0.1)
             return app.commandKeyword($0.0).localizedStandardContains(term)
                 || CommandShortcut.launcher(app, commandID: $0.0).label.localizedStandardContains(term)
+                || ($0.0 == AppModel.quicklinkCreate.0 && AppModel.quicklinkCreateAliases.contains { $0.localizedStandardContains(term) })
                 || $0.0.localizedStandardContains(term)
                 || $0.1.localizedStandardContains(term)
                 || localized.localizedStandardContains(term)
@@ -305,6 +306,7 @@ struct CommandsAndAliasesSettingsView: View {
                 ForEach(items) { item in
                     let shortcut = CommandShortcut(app: app, panel: .quicklink(item.id))
                     SettingsCommandRow(title: item.name, actions: quicklinkActions(item, shortcut: shortcut), error: shortcut.error) {
+                        QuicklinkIcon(item: item).settingsListIcon()
                         VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
                             Text(item.name)
                                 .font(.system(size: SettingsMetrics.rowTitleSize))

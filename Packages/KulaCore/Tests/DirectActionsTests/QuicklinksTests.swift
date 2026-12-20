@@ -172,7 +172,8 @@ import Testing
             name: "Linear",
             template: "https://linear.app/team/search?q={query}",
             keyword: "lin",
-            applicationPath: "/Applications/Google Chrome.app"
+            applicationPath: "/Applications/Google Chrome.app",
+            iconSymbol: "book"
         )
         let data = try JSONEncoder().encode(original)
         let decoded = try JSONDecoder().decode(Quicklink.self, from: data)
@@ -185,6 +186,7 @@ import Testing
         #expect(minimal.template == "~/Documents")
         #expect(minimal.normalizedKeyword == nil)
         #expect(minimal.normalizedApplicationPath == nil)
+        #expect(minimal.iconSymbol == nil)
         #expect(minimal.enabled, "legacy quicklinks without `enabled` must stay enabled")
     }
 

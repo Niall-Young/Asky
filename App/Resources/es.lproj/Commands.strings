@@ -24,3 +24,8 @@
 "编辑应用快捷键" = "Editar atajo de aplicación";
 "已隐藏的应用" = "Aplicaciones ocultas";
 "创建快捷指令" = "Crear atajo";
+"请输入快速链接名称" = "Escribe un nombre para el enlace rápido";
+"快速链接已删除" = "El enlace rápido se ha eliminado";
+"从剪贴板粘贴" = "Pegar del portapapeles";
+"打开时自动填入搜索词、剪贴板内容、日期、时间或日期和时间" = "Al abrir el enlace, se insertan la búsqueda, el contenido del portapapeles, la fecha, la hora o ambas.";
+"默认图标" = "Icono predeterminado";

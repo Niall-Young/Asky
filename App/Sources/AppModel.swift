@@ -911,11 +911,14 @@ final class AppModel {
         ("ai", "询问 AI", "ai"),
     ]
 
+    nonisolated static let quicklinkCreate = ("quicklink-create", "创建快速链接", "qlc")
+    nonisolated static let quicklinkCreateAliases = ["新建快速链接", "Create Quicklink", "New Quicklink"]
+
     nonisolated static let searchCommands = [
         ("newChat", "打开 AI 对话", "newchat"),
         ("clipboard", "剪贴板历史", "cb")
     ] + standaloneCommands
-        + LauncherFilter.commands + [SnippetCommand.create.entry, SnippetCommand.manage.entry]
+        + LauncherFilter.commands + [quicklinkCreate, SnippetCommand.create.entry, SnippetCommand.manage.entry]
 
     func commandKeyword(_ id: String) -> String {
         preferences.commandKeywords[id]

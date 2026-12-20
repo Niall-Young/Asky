@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Contracts
 import DirectActions
 import Router
@@ -22,7 +23,7 @@ enum QuicklinksRegression {
                 print("Quicklinks native regression passed")
                 exit(0)
             } catch {
-                fputs("Quicklinks regression failed: \(error)\n", stderr)
+                fputs("Quicklinks regression failed: \(error.localizedDescription)\n", stderr)
                 exit(1)
             }
         }
@@ -185,6 +186,56 @@ enum QuicklinksRegression {
         // Resolve commands without presenting windows, running actions or writing to the system clipboard.
         let dispatch = CommandLinkDispatcher(app: reopened, model: model, launcher: LauncherController(model: model),
                                              performWindowCommand: { _ in preconditionFailure("unexpected execution") })
+        let createID = "quicklink-create"
+        try require(AppModel.searchCommands.filter { $0.2 == "qlc" }.map { $0.0 } == [createID], "unique default")
+        try require(coord.launcherKeywordProblem("qlc", excludingCommandID: createID) == nil, "valid default")
+        for term in ["创建快速链接", "新建快速链接", "Create Quicklink", "new quicklink", "cjkslj", "xjkslj", "QLC"] {
+            model.setFilter(.all, query: term)
+            try require(model.results.first?.target == TargetRef(kind: "search-command", identifier: createID),
+                        "missing creation command for " + term)
+        }
+        model.submit(.executeSelection)
+        guard case .quicklink(let draft) = model.activeForm else { throw CocoaError(.coderValueNotFound) }
+        try require(draft.isNew && !draft.direct && settingsOpened == 0, "Return opens a nested creation form")
+        draft.name = "Saved"
+        for invalid in ["", "javascript:alert(1)", "bad link", "~/../secret", "./relative"] {
+            draft.template = invalid
+            draft.submit(model)
+            try require(draft.templateError != nil && model.activeForm != nil, "invalid template accepted")
+        }
+        draft.template = "https://example.org/{query}"
+        draft.name = " "
+        draft.submit(model)
+        try require(draft.nameError != nil && reopened.preferences.quicklinks.count == 4, "missing name")
+        draft.name = "Example"
+        draft.iconSymbol = "book"
+        draft.keyword = "examplelink"
+        draft.submit(model)
+        try require(model.activeForm == nil && model.toast != nil, "saving should close with feedback")
+        model.setFilter(.quickLinks, query: "examplelink")
+        try require(model.results.first.flatMap { model.quicklink(for: $0) } == draft.draft, "saved artwork and keyword")
+        reopened.preferences.quicklinks.removeAll { $0.id == draft.id }
+        _ = try coord.saveLauncherKeyword("makeql", for: createID).get()
+        model.setFilter(.all, query: "makeql")
+        try require(model.results.first?.target.identifier == createID, "custom trigger")
+        model.setFilter(.all, query: "qlc")
+        try require(!model.results.contains { $0.target.identifier == createID }, "old trigger must stop matching")
+        _ = try coord.resetLauncherKeyword(for: createID).get()
+        guard let panel = PanelCommand.launcherCommands.first(where: { $0.id == createID }) else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        let modifiers = UInt32(controlKey | optionKey | shiftKey)
+        try require(reopened.shortcutCoordinator.applyPanelHotKey(panel, code: 12, modifiers: modifiers, label: "⌃⌥⇧ Q") == .accepted,
+                    "creation shortcut")
+        try require(reopened.shortcutCoordinator.conflictMessage(for: .panel(.quickLinks), code: 12, modifiers: modifiers) != nil,
+                    "creation shortcut must participate in conflicts")
+        reopened.preferences.disabledSearchCommands.insert(createID)
+        model.setFilter(.all, query: "qlc")
+        try require(!panel.isAvailable(in: reopened) && !model.results.contains { $0.target.identifier == createID },
+                    "disabled creation command")
+        try require(await dispatch.resolve(.init(.command, createID)) == nil, "disabled creation command link")
+        reopened.preferences.disabledSearchCommands.remove(createID)
+        try require(await dispatch.resolve(.init(.command, createID, query: "unexpected")) == nil, "no implicit input")
         for (id, _, _) in AppModel.searchCommands {
             let command = await dispatch.resolve(.init(.command, id))
             let available = reopened.isSearchCommandEnabled(id) && (id != "bookmark" || reopened.hasBrowserBookmarks)

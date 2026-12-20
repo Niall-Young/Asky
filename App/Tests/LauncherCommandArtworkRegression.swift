@@ -42,6 +42,8 @@ enum LauncherCommandArtworkRegression {
         precondition(Kind.searchCommand("colorPicker").assetName == "Launcher-colorPicker")
         precondition(Kind.searchCommand("colorHistory").assetName == "Launcher-colorHistory")
         precondition(Kind.searchCommand("snippets").assetName == "Launcher-snippets")
+        precondition(Kind.searchCommand("quicklink-create").assetName == "Launcher-quicklink-create")
+        precondition(MingCute.hasSymbol(Kind.searchCommand("quicklink-create").symbol))
         precondition(Kind.searchCommand("snippet-create").assetName == "Launcher-snippet-create")
         precondition(Kind.searchCommand("snippet-manage").assetName == "Launcher-snippet-manage")
         precondition(Kind.searchCommand("plugins").assetName == "Launcher-plugins")
@@ -66,7 +68,7 @@ enum LauncherCommandArtworkRegression {
             .map { AgentCapabilityCatalog.tag(for: $0) }
             + ChromeCapability.allCases.map { $0.option.makeTag() }
         for scheme in [ColorScheme.light, .dark] {
-            for id in ["bookmark", "tabs", "colorHistory"] {
+            for id in ["bookmark", "tabs", "colorHistory", "quicklink-create"] {
                 verifyResultIcon(id, scheme)
             }
             for scale in [1, 2] {

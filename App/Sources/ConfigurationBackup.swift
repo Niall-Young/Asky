@@ -791,6 +791,9 @@ enum ConfigurationBackupCodec {
                     throw ConfigurationBackupError.invalidValue("preferences.quicklinks.keyword")
                 }
             }
+            if let symbol = quicklink.iconSymbol, !WindowRoomIconCatalog.curatedSymbols.contains(symbol) {
+                throw ConfigurationBackupError.invalidValue("preferences.quicklinks.iconSymbol")
+            }
             if let appPath = quicklink.applicationPath {
                 try validateSafePath(appPath, field: "preferences.quicklinks.applicationPath")
             }

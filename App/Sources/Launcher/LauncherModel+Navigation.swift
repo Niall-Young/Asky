@@ -13,6 +13,8 @@ extension LauncherModel {
         return (command.0, command.1, localized, PinyinCandidate(command.1), localized == command.1 ? nil : PinyinCandidate(localized))
     }
 
+    private static let quicklinkAliasPinyin = AppModel.quicklinkCreateAliases.compactMap { PinyinCandidate($0) }
+
     static let legacyHistoryTitles = ["计算历史", L10n.text("计算历史")]
 
     static let defaultExpandedAppLimit = 8
@@ -248,7 +250,8 @@ extension LauncherModel {
             || result.target.kind == AICapabilitiesLauncherDomain.targetKind {
             return nil
         }
-        if result.target.kind == "search-command", SnippetCommand(rawValue: result.target.identifier) != nil {
+        if result.target.kind == "search-command",
+           result.target.identifier == AppModel.quicklinkCreate.0 || SnippetCommand(rawValue: result.target.identifier) != nil {
             let keyword = app.commandKeyword(result.target.identifier)
             return keyword.isEmpty ? nil : keyword
         }
@@ -301,7 +304,7 @@ extension LauncherModel {
                 continue
             }
             let snippetCommand = SnippetCommand(rawValue: command.id)
-            let isCategory = snippetCommand != nil || LauncherFilter(commandID: command.id) != nil
+            let isCategory = command.id == AppModel.quicklinkCreate.0 || snippetCommand != nil || LauncherFilter(commandID: command.id) != nil
                 || ["newChat", "clipboard", "bookmark", "tabs", "link", "colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
             var exactTitle = false
             var categoryName = false
@@ -319,6 +322,10 @@ extension LauncherModel {
                 } else if let pinyinQuery {
                     if let rawPinyin = command.rawPinyin,
                        PinyinMatcher.matchesCommandName(queryBytes: pinyinQuery, in: rawPinyin) {
+                        categoryName = true
+                    } else if command.id == AppModel.quicklinkCreate.0, Self.quicklinkAliasPinyin.contains(where: {
+                        PinyinMatcher.matchesCommandName(queryBytes: pinyinQuery, in: $0)
+                    }) {
                         categoryName = true
                     } else if let localizedPinyin = command.localizedPinyin,
                               PinyinMatcher.matchesCommandName(queryBytes: pinyinQuery, in: localizedPinyin) {
@@ -356,6 +363,8 @@ extension LauncherModel {
             ["links", "search links"]
         case "clipboard":
             ["clipboard", "clipboard history", "search clipboard"]
+        case AppModel.quicklinkCreate.0:
+            AppModel.quicklinkCreateAliases
         case "quickLinks":
             ["quicklink", "quicklinks", "search quicklinks", "快速链接", "搜索快速链接"]
         case "shortcuts":
@@ -420,6 +429,10 @@ extension LauncherModel {
               app.isSearchCommandEnabled(r.target.identifier) else { return }
         if r.target.identifier == "newChat" {
             onOpenNewChat?()
+            return
+        }
+        if r.target.identifier == AppModel.quicklinkCreate.0 {
+            activeForm = .quicklink(QuicklinkForm(direct: false))
             return
         }
         if r.target.identifier == SnippetCommand.create.rawValue {

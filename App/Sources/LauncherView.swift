@@ -324,17 +324,7 @@ struct LauncherView: View {
 
     @ViewBuilder private var commandIcon: some View {
         if let quicklink = model.quicklinkScope {
-            if let appPath = quicklink.normalizedApplicationPath {
-                LauncherSystemArtwork(request: .file(path: appPath), fallback: .quickLinks)
-            } else if quicklink.targetKind == .localPath,
-                      let resolved = try? quicklink.resolve().get() {
-                LauncherSystemArtwork(request: .file(path: resolved.displayTarget), fallback: .files)
-            } else if quicklink.targetKind == .deeplink,
-                      let resolved = try? quicklink.resolve().get() {
-                LauncherSystemArtwork(request: .browser(resolved.url), fallback: .quickLinks)
-            } else {
-                LauncherFunctionIcon(kind: .quickLinks)
-            }
+            QuicklinkIcon(item: quicklink)
         } else if let entry = model.pluginScope {
             LauncherFunctionIcon(kind: model.pluginIcon(entry))
         } else if model.filter != .all {
