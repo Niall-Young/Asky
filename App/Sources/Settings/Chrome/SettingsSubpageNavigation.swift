@@ -55,6 +55,8 @@ struct SettingsNavigationRow<Leading: View>: View {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(ThemeColor.kTextSubtlest)
+                        // Center the narrow chevron on the same axis as trailing row actions.
+                        .padding(.trailing, 4)
                         .accessibilityHidden(true)
                 }
             }
