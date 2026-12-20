@@ -349,6 +349,107 @@ extension LauncherModel {
         }?.keyword
     }
 
+    /// Active user-facing trigger keyword or alias rendered as a filled tag on Launcher result rows.
+    /// Distinct from `keyword(for:)`, which preserves canonical built-in IDs for brand artwork lookup.
+    func commandTag(for result: SearchResult) -> String? {
+        let kind = result.target.kind
+        let id = result.target.identifier
+        if kind == "quicklink-expanded"
+            || kind == "application-menu-item"
+            || kind == "application-menu-permission"
+            || kind == AICapabilitiesLauncherDomain.targetKind {
+            return nil
+        }
+        if kind == "launcher-alias" {
+            return result.title.isEmpty ? nil : result.title
+        }
+        switch result.source {
+        case .app, .shortcut:
+            if kind == "application-window" { return nil }
+            let alias = configuredAlias(for: result) ?? ""
+            return alias.isEmpty ? nil : alias
+        default:
+            break
+        }
+        if kind == "search-command" {
+            let trigger = app.commandKeyword(id)
+            return trigger.isEmpty ? nil : trigger
+        }
+        if kind == Self.fileSearchKind {
+            let trigger = app.commandKeyword("files")
+            return trigger.isEmpty ? nil : trigger
+        }
+        if kind == "tab-search" {
+            let trigger = app.commandKeyword("tabs")
+            return trigger.isEmpty ? nil : trigger
+        }
+        if kind == Self.bookmarkSearchKind {
+            let trigger = app.commandKeyword("bookmark")
+            return trigger.isEmpty ? nil : trigger
+        }
+        if kind == Self.browserHistorySearchKind {
+            let trigger = app.commandKeyword("browserHistory")
+            return trigger.isEmpty ? nil : trigger
+        }
+        if kind == "terminal-command" {
+            let trigger = app.settings.terminalCommandKeyword.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trigger.isEmpty ? nil : trigger
+        }
+        if kind == "snippet" {
+            let trigger = app.snippets.first(where: { $0.id == id })?.normalizedKeyword ?? ""
+            return trigger.isEmpty ? nil : trigger
+        }
+        if Self.isQuicklinkKind(kind) {
+            let trigger = quicklink(for: result)?.normalizedKeyword ?? ""
+            return trigger.isEmpty ? nil : trigger
+        }
+        if kind == "window-room", let uuid = UUID(uuidString: id) {
+            let trigger = app.preferences.windowRoom(id: uuid)?.keyword ?? ""
+            return trigger.isEmpty ? nil : trigger
+        }
+        if kind == "window-command", let command = WindowTilingCommandID(rawValue: id) {
+            let alias = app.preferences.windowCommandAlias(command)
+            return alias.isEmpty ? nil : alias
+        }
+        if kind == "quick-action" {
+            let alias = app.preferences.quickActions.active(id)?.alias ?? ""
+            return alias.isEmpty ? nil : alias
+        }
+        if kind == "system-action", let actionID = SystemActionID(rawValue: id) {
+            let alias = app.preferences.systemActionAlias(actionID)
+            return alias.isEmpty ? nil : alias
+        }
+        if kind == SystemSettingsLauncherDomain.resultKind {
+            let alias = app.preferences.systemSettingAliases[id] ?? ""
+            return alias.isEmpty ? nil : alias
+        }
+        if kind == SettingsPageCommands.resultKind {
+            let alias = app.preferences.settingsPageAliases[id] ?? ""
+            return alias.isEmpty ? nil : alias
+        }
+        if kind == "plugin-command" {
+            let trigger = pluginCommands.first { $0.id == id }?.command.keyword ?? ""
+            return trigger.isEmpty ? nil : trigger
+        }
+        if result.source == .keyword {
+            if kind == "keyword-match",
+               let active = app.keywords.commands.first(where: { $0.url(for: "")?.absoluteString == id })?.keyword,
+               !active.isEmpty {
+                return active
+            }
+            if let command = commandInput?.command, !command.keyword.isEmpty {
+                return command.keyword
+            }
+            let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let active = app.keywords.commands.first(where: { $0.url(for: trimmed)?.absoluteString == id })?.keyword,
+               !active.isEmpty {
+                return active
+            }
+            return keyword(for: result)
+        }
+        return nil
+    }
+
     func matchSearchCommands(for trimmed: String, pinyinQuery: [UInt8]?) -> [SearchResult] {
         let windowMgmtInLauncher = app.preferences.windowManagementEnabled && app.preferences.windowManagementShowInLauncher
         var exactMatches: [SearchResult] = []

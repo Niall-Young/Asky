@@ -82,6 +82,7 @@ enum LauncherCommandArtworkRegression {
             + ChromeCapability.allCases.map { $0.option.makeTag() }
         for scheme in [ColorScheme.light, .dark] {
             verifyLinkRows(scheme)
+            verifyCommandTagsAndMetadata(scheme)
             for id in ["bookmark", "tabs", "browserHistory", "colorHistory", "link", "quickLinks", "quicklink-create", "contacts", "contacts-create", "contacts-manage"] {
                 verifyResultIcon(id, scheme)
             }
@@ -196,6 +197,10 @@ enum LauncherCommandArtworkRegression {
                     }
                 }
             }
+        }
+        if let dumpFlag = CommandLine.arguments.firstIndex(of: "--dump-preview"),
+           CommandLine.arguments.indices.contains(dumpFlag + 1) {
+            try dumpRowPreview(to: URL(filePath: CommandLine.arguments[dumpFlag + 1]))
         }
         print("Verified \(names.count) command icons, \(sources.count) data sources and custom window artwork at 1x and 2x in both appearances")
     }
@@ -527,6 +532,124 @@ enum LauncherCommandArtworkRegression {
             }
             precondition((render(template) != render("")) == (link.targetKind == .localPath),
                          "Only local paths should appear beside a Quicklink name")
+        }
+    }
+
+    private static func verifyCommandTagsAndMetadata(_ scheme: ColorScheme) {
+        precondition(LauncherLayout.rowHeight == 40 && LauncherLayout.sectionHeaderHeight == 32,
+                     "Expected upgraded Launcher row and section header geometry")
+        precondition(LauncherCommandTag.height == 22 && LauncherTypography.rowTitleSize > LauncherTypography.rowSubtitleSize
+                     && LauncherTypography.rowSubtitleSize > LauncherTypography.rowTagSize,
+                     "Expected balanced Launcher typography hierarchy")
+
+        // Filled command tags must paint their interior surface without a bordered keycap outline.
+        let tagBitmap = NSBitmapImageRep(data: pixels(LauncherCommandTag(text: "go", emphasized: false), scheme, 2))!
+        let interiorAlpha = tagBitmap.colorAt(x: 4, y: tagBitmap.pixelsHigh / 2)?.alphaComponent ?? 0
+        precondition(interiorAlpha > 0.05, "Expected filled background inside LauncherCommandTag")
+        let selectedTagPixels = pixels(LauncherCommandTag(text: "go", emphasized: true), scheme, 2)
+        let normalTagPixels = pixels(LauncherCommandTag(text: "go", emphasized: false), scheme, 2)
+        precondition(selectedTagPixels != normalTagPixels, "Selected LauncherCommandTag should lift its fill")
+
+        // Website search rows show clean host metadata and filled command tag.
+        let google = SearchResult(source: .keyword, target: .init(kind: "url", identifier: "https://www.google.com/search?q=orca"),
+                                  title: "Google 搜索", actions: [])
+        let googleWithTag = ResultRow(result: google, selected: false, keyword: "go", commandTag: "go")
+        let googleWithoutTag = ResultRow(result: google, selected: false, keyword: "go", commandTag: "")
+        precondition(pixels(googleWithTag.frame(width: 600), scheme, 2) != pixels(googleWithoutTag.frame(width: 600), scheme, 2),
+                     "Expected command tag to render on built-in web search row")
+
+        // File rows show abbreviated parent path beside filename.
+        let homeFile = SearchResult(source: .file, target: .init(kind: "file", identifier: NSHomeDirectory() + "/orca"),
+                                    title: "orca", actions: [])
+        let rootFile = SearchResult(source: .file, target: .init(kind: "file", identifier: "/orca"),
+                                    title: "orca", actions: [])
+        precondition(pixels(ResultRow(result: homeFile, selected: false, keyword: nil).frame(width: 600), scheme, 2)
+                     != pixels(ResultRow(result: rootFile, selected: false, keyword: nil).frame(width: 600), scheme, 2),
+                     "Expected file row to render parent directory metadata")
+
+        // Search commands show module subtitle and creation commands use semantic accent color.
+        let createContact = SearchResult(source: .keyword, target: .init(kind: "search-command", identifier: ContactsCommand.create.rawValue),
+                                         title: "新建联系人", actions: [])
+        let searchContact = SearchResult(source: .keyword, target: .init(kind: "search-command", identifier: ContactsCommand.search.rawValue),
+                                         title: "新建联系人", actions: [])
+        precondition(pixels(ResultRow(result: createContact, selected: false, keyword: nil, commandTag: "newcontact").frame(width: 600), scheme, 2)
+                     != pixels(ResultRow(result: searchContact, selected: false, keyword: nil, commandTag: "newcontact").frame(width: 600), scheme, 2),
+                     "Expected creation commands to differentiate type label color")
+    }
+
+    private static func dumpRowPreview(to directory: URL) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let sampleRows: [(section: String?, row: ResultRow)] = [
+            ("APP 应用", ResultRow(
+                result: SearchResult(source: .app, target: .init(kind: "app", identifier: "/Applications/Safari.app"),
+                                     title: "Orca", actions: []),
+                selected: false, keyword: nil)),
+            ("文件文档", ResultRow(
+                result: SearchResult(source: .file, target: .init(kind: "file", identifier: NSHomeDirectory() + "/orca"),
+                                     title: "orca", actions: []),
+                selected: false, keyword: nil)),
+            ("搜索指令", ResultRow(
+                result: SearchResult(source: .bookmark, target: .init(kind: LauncherModel.bookmarkSearchKind, identifier: "orca"),
+                                     title: "搜索书签", subtitle: "orca", actions: []),
+                selected: false, keyword: nil, commandTag: "bm")),
+            (nil, ResultRow(
+                result: SearchResult(source: .chromeTab, target: .init(kind: "tab-search", identifier: "orca"),
+                                     title: "搜索开启的标签页", subtitle: "orca", actions: []),
+                selected: false, keyword: nil, commandTag: "st")),
+            (nil, ResultRow(
+                result: SearchResult(source: .keyword, target: .init(kind: "search-command", identifier: ContactsCommand.create.rawValue),
+                                     title: "新建联系人", actions: []),
+                selected: false, keyword: nil, commandTag: "newcontact")),
+            (nil, ResultRow(
+                result: SearchResult(source: .keyword, target: .init(kind: "search-command", identifier: SnippetCommand.search.rawValue),
+                                     title: "搜索文本片段", actions: []),
+                selected: false, keyword: nil, commandTag: "sn")),
+            ("系统动作", ResultRow(
+                result: SearchResult(source: .keyword, target: .init(kind: "system-action", identifier: SystemActionID.darkMode.rawValue),
+                                     title: "深色模式", subtitle: "已开启", actions: []),
+                selected: false, keyword: nil, commandTag: "dark")),
+            ("AI 扩展", ResultRow(
+                result: SearchResult(source: .keyword, target: .init(kind: AICapabilitiesLauncherDomain.targetKind, identifier: "source:calendar"),
+                                     title: "询问日历", subtitle: "@calendar", actions: []),
+                selected: false, keyword: nil)),
+            ("默认搜索", ResultRow(
+                result: SearchResult(source: .keyword, target: .init(kind: "url", identifier: "https://www.google.com/search?q=orca"),
+                                     title: "Google 搜索", actions: []),
+                selected: true, keyword: "go", commandTag: "go")),
+            (nil, ResultRow(
+                result: SearchResult(source: .keyword, target: .init(kind: "url", identifier: "https://www.youtube.com/results?search_query=orca"),
+                                     title: "YouTube 搜索", actions: []),
+                selected: false, keyword: "yt", commandTag: "yt")),
+            (nil, ResultRow(
+                result: SearchResult(source: .keyword, target: .init(kind: "url", identifier: "https://www.douyin.com/search/orca"),
+                                     title: "抖音搜索", actions: []),
+                selected: false, keyword: "dy", commandTag: "dy")),
+        ]
+        for scheme in [ColorScheme.dark, .light] {
+            let surface = scheme == .dark
+                ? Color(.sRGB, red: 0.14, green: 0.14, blue: 0.15, opacity: 1)
+                : Color(.sRGB, red: 0.96, green: 0.96, blue: 0.97, opacity: 1)
+            let preview = VStack(spacing: 0) {
+                ForEach(Array(sampleRows.enumerated()), id: \.offset) { _, item in
+                    if let header = item.section {
+                        Text(header)
+                            .font(LauncherTypography.sectionHeader)
+                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
+                            .padding(.top, 6)
+                            .padding(.bottom, 4)
+                            .frame(height: LauncherLayout.sectionHeaderHeight, alignment: .bottom)
+                    }
+                    item.row
+                }
+            }
+            .padding(.horizontal, LauncherLayout.listHorizontalPadding)
+            .padding(.vertical, 12)
+            .frame(width: LauncherLayout.toolbarWidth)
+            .background(surface)
+            let name = scheme == .dark ? "launcher-rows-dark.png" : "launcher-rows-light.png"
+            try pixels(preview, scheme, 2).write(to: directory.appending(path: name))
         }
     }
 

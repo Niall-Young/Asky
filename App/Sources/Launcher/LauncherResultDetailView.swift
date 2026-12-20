@@ -169,7 +169,7 @@ struct LauncherResultDetailView: View {
                 .init(L10n.text("分类", table: .snippets)) { LauncherTagChip(text: tag) }
             },
             link.normalizedKeyword.map { keyword in
-                .init(L10n.text("关键词")) { Text(verbatim: keyword).foregroundStyle(ThemeColor.kText) }
+                .init(L10n.text("关键词")) { LauncherCommandTag(text: keyword) }
             },
             .init(L10n.text("打开方式", table: .commands)) {
                 let appName = link.normalizedApplicationPath.map { URL(filePath: $0).deletingPathExtension().lastPathComponent }

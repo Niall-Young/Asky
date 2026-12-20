@@ -19,7 +19,7 @@ public enum Appearance: String, Sendable, CaseIterable {
 public enum Palette {
     static let blackHex: UInt32 = 0x0E0F11
     static let whiteHex: UInt32 = 0xFFFFFF
-    static let steps = [100, 90, 80, 70, 60, 50, 40, 30, 20, 10, 8, 6, 4, 2, 0]
+    static let steps = [100, 90, 80, 70, 60, 50, 40, 30, 20, 14, 12, 10, 8, 6, 4, 2, 0]
 
     public static let values: [String: RGBA] = {
         var v: [String: RGBA] = [:]
@@ -42,6 +42,10 @@ public enum Palette {
         v["green"] = RGBA(hex: 0x28EEA5, alpha: 1)
         v["linkLight"] = RGBA(hex: 0x146BD9, alpha: 1)
         v["linkDark"] = RGBA(hex: 0x73B8FF, alpha: 1)
+        v["accentPurpleLight"] = RGBA(hex: 0x6A4FE0, alpha: 1)
+        v["accentPurpleDark"] = RGBA(hex: 0xA896FF, alpha: 1)
+        v["accentTealLight"] = RGBA(hex: 0x0E7C7B, alpha: 1)
+        v["accentTealDark"] = RGBA(hex: 0x56D4CC, alpha: 1)
         return v
     }()
 }
@@ -59,6 +63,8 @@ public enum SemanticColors {
         "textNegative": ("Palette/negativeLight", "Palette/negativeDark"),
         "textPositive": ("Palette/positiveLight", "Palette/positiveDark"),
         "textLink": ("Palette/linkLight", "Palette/linkDark"),
+        "textAccentPurple": ("Palette/accentPurpleLight", "Palette/accentPurpleDark"),
+        "textAccentTeal": ("Palette/accentTealLight", "Palette/accentTealDark"),
         "textSelected": ("Colors/textPrimary", "Colors/textPrimary"),
         "icon": ("Palette/black80", "Palette/white80"),
         "iconSubtle": ("Palette/black60", "Palette/white60"),
@@ -88,6 +94,8 @@ public enum SemanticColors {
         "backgroundNeutral": ("Palette/black6", "Palette/white6"),
         "backgroundNeutralHover": ("Palette/black8", "Palette/white8"),
         "backgroundNeutralIntense": ("Palette/black20", "Palette/white20"),
+        "backgroundTag": ("Palette/black8", "Palette/white10"),
+        "backgroundTagSelected": ("Palette/black12", "Palette/white14"),
         "backgroundSelected": ("Colors/backgroundPrimarySubtle", "Colors/backgroundPrimarySubtle"),
         "backgroundSelectedIntense": ("Colors/backgroundPrimary", "Colors/backgroundPrimary"),
         "Overlay": ("Palette/black20", "Palette/black60"),

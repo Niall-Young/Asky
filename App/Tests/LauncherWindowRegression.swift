@@ -2852,8 +2852,9 @@ enum LauncherWindowRegression {
         try await Task.sleep(for: .milliseconds(450))
         try require(model.results.count == 1, "cancelled local batches must not replace the AI selection")
         if let panel = NSApp.windows.first(where: { $0 is LauncherPanel }) as? LauncherPanel {
-            try require(abs(panel.frame.height - 103) <= 1,
-                        "single AI category must omit the 30 pt header from native window height")
+            let expectedHeight = LauncherLayout.inputHeight + 1 + LauncherLayout.rowHeight
+            try require(abs(panel.frame.height - expectedHeight) <= 1,
+                        "single AI category must omit the section header from native window height")
         }
         model.submit(.executeSelection)
         try require(submitted == [prompt], "ordinary Return must hand the prompt to AI once")

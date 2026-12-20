@@ -3,6 +3,7 @@ import Contracts
 import DirectActions
 import Router
 import Search
+import SwiftUI
 import Theme
 import ToolService
 
@@ -176,9 +177,9 @@ enum LauncherLayout {
     static let iconSpacing: CGFloat = 10
     static let searchIconSize: CGFloat = 22
     static let shellCornerRadius: CGFloat = 24
-    // Compact, single-line results based on the supplied Tinycast reference.
+    // Compact, single-line results with balanced hierarchy for title, inline metadata and command tags.
     static let answerCardHeight: CGFloat = 124
-    static let rowHeight: CGFloat = 38
+    static let rowHeight: CGFloat = 40
     static let rowIconSize: CGFloat = 24
     static let expandedHeight: CGFloat = 480
 
@@ -187,7 +188,7 @@ enum LauncherLayout {
         return min(expandedHeight, max(inputHeight, available))
     }
 
-    static let sectionHeaderHeight: CGFloat = 30
+    static let sectionHeaderHeight: CGFloat = 32
     static let rowSpacing: CGFloat = 0
     static let listHorizontalPadding = GlassWindowLayout.edgeInset
     static let actionBarHeight: CGFloat = 56
@@ -197,6 +198,27 @@ enum LauncherLayout {
     static let listBottomPadding = GlassWindowLayout.edgeInset
     static let rowHorizontalPadding = GlassWindowLayout.contentInset - listHorizontalPadding
     static let rowCornerRadius: CGFloat = 10
+}
+
+/// Shared typography scale across Launcher results, command tags, section headers and action chrome.
+enum LauncherTypography {
+    static let rowTitleSize: CGFloat = 14.5
+    static let rowSubtitleSize: CGFloat = 13.5
+    static let rowTagSize: CGFloat = 12.5
+    static let rowAccessorySize: CGFloat = 13
+    static let sectionHeaderSize: CGFloat = 12.5
+    static let actionBarSize: CGFloat = 13
+    static let menuRowSize: CGFloat = 13.5
+
+    static let rowTitle = Font.system(size: rowTitleSize)
+    static let rowTitleMedium = Font.system(size: rowTitleSize, weight: .medium)
+    static let rowSubtitle = Font.system(size: rowSubtitleSize)
+    static let rowTag = Font.system(size: rowTagSize, weight: .medium)
+    static let rowAccessory = Font.system(size: rowAccessorySize)
+    static let rowAccessoryMedium = Font.system(size: rowAccessorySize, weight: .medium)
+    static let sectionHeader = Font.system(size: sectionHeaderSize, weight: .medium)
+    static let actionBarTitle = Font.system(size: actionBarSize, weight: .medium)
+    static let menuRowTitle = Font.system(size: menuRowSize)
 }
 
 /// Transient surfaces outside the single launcher shell.

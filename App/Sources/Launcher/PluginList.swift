@@ -59,7 +59,14 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
                           spacing: LauncherLayout.rowSpacing) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
                         if columns == 1, let group = item.listGroup, index == 0 || rows[index - 1].listGroup != group {
-                            Text(group).foregroundStyle(ThemeColor.kTextSubtle).frame(maxWidth: .infinity, alignment: .leading)
+                            Text(group)
+                                .font(LauncherTypography.sectionHeader)
+                                .foregroundStyle(ThemeColor.kTextSubtle)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
+                                .padding(.top, 6)
+                                .padding(.bottom, 4)
+                                .frame(height: LauncherLayout.sectionHeaderHeight, alignment: .bottom)
                         }
                         row(item, at: index).id(item.id)
                     }
@@ -95,13 +102,18 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
                     .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 6))
                     .accessibilityHidden(true)
             }
-            Text(item.listTitle).truncationMode(.middle)
+            Text(item.listTitle)
+                .font(LauncherTypography.rowTitle)
+                .foregroundStyle(ThemeColor.kText)
+                .truncationMode(.middle)
             if let subtitle = subtitle?(item) ?? item.listSubtitle {
                 if !stacked { Spacer() }
-                Text(subtitle).truncationMode(.middle).foregroundStyle(ThemeColor.kTextSubtle)
+                Text(subtitle)
+                    .font(LauncherTypography.rowSubtitle)
+                    .truncationMode(.middle)
+                    .foregroundStyle(ThemeColor.kTextSubtlest)
             }
         }
-            .font(.system(size: 14))
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: stacked ? .center : .leading)
             .padding(.horizontal, LauncherLayout.rowHorizontalPadding)

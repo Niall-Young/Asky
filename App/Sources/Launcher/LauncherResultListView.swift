@@ -79,7 +79,7 @@ struct LauncherResultListView: View {
     }
 
     private func sectionHeader(_ title: String) -> some View {
-        Text(title).font(.system(size: 12, weight: .medium))
+        Text(title).font(LauncherTypography.sectionHeader)
             .lineLimit(1)
             .truncationMode(.middle)
             .accessibilityAddTraits(.isHeader)
@@ -112,6 +112,7 @@ struct LauncherResultListView: View {
                                 result: r,
                                 selected: i == model.selection,
                                 keyword: model.keyword(for: r),
+                                commandTag: model.commandTag(for: r),
                                 pluginIcon: model.pluginResultIcon(r),
                                 shortcutBadge: model.windowCommandShortcutLabel(for: r),
                                 terminalApplication: model.terminalApplication,
@@ -235,6 +236,7 @@ struct LauncherResultListView: View {
                                     )
                                 } else {
                                     ResultRow(result: r, selected: i == model.selection, keyword: model.keyword(for: r),
+                                              commandTag: model.commandTag(for: r),
                                               pluginIcon: model.pluginResultIcon(r),
                                               shortcutBadge: model.windowCommandShortcutLabel(for: r),
                                               terminalApplication: model.terminalApplication,
@@ -439,12 +441,12 @@ private struct NowPlayingLauncherCard: View {
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(snapshot.title)
-                            .font(.system(size: 13.5, weight: .medium))
+                            .font(LauncherTypography.rowTitleMedium)
                             .foregroundStyle(ThemeColor.kText)
                             .lineLimit(1)
                         Text(subtitle)
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
+                            .font(LauncherTypography.rowSubtitle)
+                            .foregroundStyle(ThemeColor.kTextSubtlest)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 8)

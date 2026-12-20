@@ -398,7 +398,7 @@ struct LauncherActionLabel: View {
             Text(localizedTitle).lineLimit(1)
             if let shortcut { LauncherActionKeyCap(value: shortcut) }
         }
-        .font(.system(size: 12, weight: .medium))
+        .font(LauncherTypography.actionBarTitle)
         .foregroundStyle(isNegative ? ThemeColor.kTextNegative : ThemeColor.kText)
         .padding(.leading, leadingInset)
         .padding(.trailing, shortcut == nil ? 12 : 7)
@@ -533,6 +533,31 @@ struct LauncherKeyCapTag: View {
     }
 }
 
+/// Filled background pill used for command keywords and aliases in Launcher rows (distinct from bordered shortcut keycaps).
+struct LauncherCommandTag: View {
+    static let height: CGFloat = 22
+    static let minWidth: CGFloat = 22
+    static let cornerRadius: CGFloat = 6
+
+    let text: String
+    var emphasized = false
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(LauncherTypography.rowTag)
+            .foregroundStyle(ThemeColor.kTextSubtle)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, text.count == 1 ? 6 : 7)
+            .frame(minWidth: Self.minWidth, minHeight: Self.height)
+            .frame(height: Self.height)
+            .background(
+                emphasized ? ThemeColor.kBackgroundTagSelected : ThemeColor.kBackgroundTag,
+                in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+            )
+    }
+}
+
 struct MoreActionRowLabel: View {
     let icon: LauncherActionIcon
     let title: String
@@ -546,7 +571,7 @@ struct MoreActionRowLabel: View {
             Spacer(minLength: minimumGap)
             if let shortcut { LauncherActionKeyCap(value: shortcut).fixedSize() }
         }
-        .font(.system(size: 13))
+        .font(LauncherTypography.menuRowTitle)
         .padding(.horizontal, 10)
         .frame(height: 36)
         .contentShape(Rectangle())

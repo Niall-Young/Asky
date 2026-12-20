@@ -17,7 +17,8 @@ struct SnippetBrowser: View {
                 } detail: {
                     if let snippet = model.selectedSnippet {
                         PluginDetail(text: snippet.content, metadata: metadata(snippet),
-                                     chipSources: [SnippetCommand.categoryField]).id(snippet.id)
+                                     chipSources: [SnippetCommand.categoryField],
+                                     tagSources: ["keyword"]).id(snippet.id)
                     }
                 }
             }

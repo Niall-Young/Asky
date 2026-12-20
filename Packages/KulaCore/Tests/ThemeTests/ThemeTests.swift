@@ -54,6 +54,14 @@ import Testing
         #expect(ThemeColor.kIconDisabled.rgba(for: .light)?.alpha == 0.3)
         #expect(ThemeColor.kBackgroundDisabled.rgba(for: .light)?.alpha == 0.02)
         #expect(ThemeColor.kBackgroundNeutralHover.rgba(for: .dark)?.alpha == 0.08)
+        #expect(ThemeColor.kBackgroundTag.rgba(for: .light)?.alpha == 0.08)
+        #expect(ThemeColor.kBackgroundTag.rgba(for: .dark)?.alpha == 0.10)
+        #expect(ThemeColor.kBackgroundTagSelected.rgba(for: .light)?.alpha == 0.12)
+        #expect(ThemeColor.kBackgroundTagSelected.rgba(for: .dark)?.alpha == 0.14)
+        #expect(ThemeColor.kTextAccentPurple.rgba(for: .light) == RGBA(hex: 0x6A4FE0, alpha: 1))
+        #expect(ThemeColor.kTextAccentPurple.rgba(for: .dark) == RGBA(hex: 0xA896FF, alpha: 1))
+        #expect(ThemeColor.kTextAccentTeal.rgba(for: .light) == RGBA(hex: 0x0E7C7B, alpha: 1))
+        #expect(ThemeColor.kTextAccentTeal.rgba(for: .dark) == RGBA(hex: 0x56D4CC, alpha: 1))
         #expect(ThemeColor.kOverlay.rgba(for: .dark)?.alpha == 0.6)
     }
 }

@@ -78,6 +78,7 @@ struct PluginDetail: View {
     var markdown = false
     /// Metadata sources rendered as tag pills instead of plain text.
     var chipSources: Set<String> = []
+    var tagSources: Set<String> = []
 
     private var content: Text {
         if markdown, let formatted = try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
@@ -107,6 +108,8 @@ struct PluginDetail: View {
                     if entry.keycap == true { LauncherActionKeyCap(value: entry.value ?? "") }
                     else if let source = entry.source, chipSources.contains(source) {
                         LauncherTagChip(text: entry.value ?? "")
+                    } else if let source = entry.source, tagSources.contains(source) {
+                        LauncherCommandTag(text: entry.value ?? "")
                     } else { Text(verbatim: entry.value ?? "") }
                 }
             }

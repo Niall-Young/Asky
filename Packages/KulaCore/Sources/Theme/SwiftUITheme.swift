@@ -58,6 +58,8 @@ extension ShapeStyle where Self == ThemeColor {
     public static var kTextDisabled: ThemeColor { ThemeColor("textDisabled") }
     public static var kTextInverted: ThemeColor { ThemeColor("textInverted") }
     public static var kTextLink: ThemeColor { ThemeColor("textLink") }
+    public static var kTextAccentPurple: ThemeColor { ThemeColor("textAccentPurple") }
+    public static var kTextAccentTeal: ThemeColor { ThemeColor("textAccentTeal") }
     public static var kWarning: ThemeColor { ThemeColor("textWarning") }
     public static var kTextNegative: ThemeColor { ThemeColor("textNegative") }
     public static var kTextPositive: ThemeColor { ThemeColor("textPositive") }
@@ -72,6 +74,8 @@ extension ShapeStyle where Self == ThemeColor {
     public static var kBackgroundSelected: ThemeColor { ThemeColor("backgroundSelected") }
     public static var kBackgroundNeutral: ThemeColor { ThemeColor("backgroundNeutral") }
     public static var kBackgroundNeutralHover: ThemeColor { ThemeColor("backgroundNeutralHover") }
+    public static var kBackgroundTag: ThemeColor { ThemeColor("backgroundTag") }
+    public static var kBackgroundTagSelected: ThemeColor { ThemeColor("backgroundTagSelected") }
     public static var kBackgroundPrimary: ThemeColor { ThemeColor("backgroundPrimary") }
     public static var kBackgroundNegative: ThemeColor { ThemeColor("backgroundNegative") }
     public static var kBackgroundWarningSubtle: ThemeColor { ThemeColor("backgroundWarningSubtle") }

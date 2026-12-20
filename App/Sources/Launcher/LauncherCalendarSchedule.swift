@@ -113,7 +113,7 @@ struct LauncherCalendarSchedule: View {
                 Text(shortDate(now)).foregroundStyle(ThemeColor.kTextSubtlest)
             }
         }
-        .font(.system(size: 12, weight: .medium))
+        .font(LauncherTypography.sectionHeader)
         .accessibilityAddTraits(.isHeader)
         .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
         .padding(.bottom, 5)
@@ -157,7 +157,7 @@ struct LauncherCalendarSchedule: View {
                 Image(mingCute: "arrow.clockwise", size: 16).foregroundStyle(ThemeColor.kIconSubtle)
             }
         }
-        .font(.system(size: 14))
+        .font(LauncherTypography.rowTitle)
         .lineLimit(1)
         .opacity(event.hasEnded(at: now) ? 0.5 : 1)
         .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
@@ -220,7 +220,7 @@ struct CalendarPageButton: View {
             ProgressView().controlSize(.small)
         } else {
             Button { form.requestPage(direction) } label: {
-                Text(title).font(.system(size: 12, weight: .medium))
+                Text(title).font(LauncherTypography.sectionHeader)
                     .foregroundStyle(ThemeColor.kTextSubtle)
             }
             .buttonStyle(.pressless)

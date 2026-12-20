@@ -1405,7 +1405,7 @@ private struct ClipboardHistoryRow: View {
             }
             .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize).clipShape(RoundedRectangle(cornerRadius: 6))
             Text(displayTitle)
-                .font(.system(size: 14)).foregroundStyle(ThemeColor.kText).lineLimit(1)
+                .font(LauncherTypography.rowTitle).foregroundStyle(ThemeColor.kText).lineLimit(1)
                 .truncationMode(item.kind == .file ? .middle : .tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
