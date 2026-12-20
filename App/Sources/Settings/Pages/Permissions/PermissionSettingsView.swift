@@ -34,11 +34,11 @@ final class PermissionSettingsModel {
         }
     }
 
-    func refresh() async {
+    func refresh(_ permissions: [SystemPermission] = PermissionSettingsModel.permissions) async {
         guard requesting == nil else { return }
         revision += 1
         let currentRevision = revision
-        for permission in Self.permissions {
+        for permission in permissions {
             let state = await readState(permission)
             guard revision == currentRevision, requesting == nil, !Task.isCancelled else { return }
             states[permission] = state
@@ -51,7 +51,6 @@ struct PermissionSettingsView: View {
     @State private var requestingChrome = false
     @State private var refreshing = false
     @State private var model = PermissionSettingsModel()
-    @Environment(\.colorScheme) private var colorScheme
 
     private var showsChrome: Bool {
         app.chromeEnabled && app.browserSearch.enabled.contains(.chrome)
@@ -67,34 +66,7 @@ struct PermissionSettingsView: View {
             SettingsForm {
                 Section {
                     ForEach(PermissionSettingsModel.permissions) { permission in
-                        HStack(spacing: SettingsMetrics.rowSpacing) {
-                            Text(NSLocalizedString(permission.title, comment: ""))
-                            if let state = model.states[permission] {
-                                SettingsStatusBadge(title: tagTitle(state), tone: tagTone(state))
-                                    .accessibilityLabel(NSLocalizedString(state.rawValue, comment: ""))
-                            }
-                            Spacer(minLength: 12)
-                            if permission.supportsAppDrag {
-                                SettingsButton(NSLocalizedString(model.states[permission] == .authorized ? "重新授权" : "去授权", comment: "")) {
-                                    PermissionAuthorizationWindow.shared.show(permission, colorScheme: colorScheme)
-                                }
-                            } else {
-                                HStack(spacing: 8) {
-                                    if let state = model.states[permission], permission.canRequest(from: state) {
-                                        SettingsButton(NSLocalizedString("请求授权", comment: ""),
-                                                       isLoading: model.requesting == permission,
-                                                       loadingTitle: NSLocalizedString("正在请求…", comment: "")) {
-                                            Task {
-                                                if let error = await model.request(permission) {
-                                                    app.settingsToast.showError(error)
-                                                }
-                                            }
-                                        }.disabled(model.requesting != nil)
-                                    }
-                                    SettingsButton(NSLocalizedString("打开系统设置", comment: "")) { openSettings(permission) }
-                                }.fixedSize()
-                            }
-                        }
+                        PermissionSettingsRow(permission: permission, model: model, toast: app.settingsToast)
                     }
 
                     if showsChrome {
@@ -137,18 +109,60 @@ struct PermissionSettingsView: View {
                 }
             }
         }
-        // The Settings window is hosted in AppKit, where scenePhase stays `.background`, so the
-        // auto-refresh must not depend on it. Poll while the page is mounted and refresh as soon
-        // as the app becomes active again (for example, after returning from System Settings).
-        .task {
-            while !Task.isCancelled {
-                if !requestingChrome && model.requesting == nil { await refresh() }
-                do { try await Task.sleep(for: .seconds(2)) }
-                catch { return }
-            }
+        .onPermissionRefresh { await refresh() }
+    }
+
+    private func refresh(userInitiated: Bool = false) async {
+        guard !requestingChrome, !refreshing, model.requesting == nil else { return }
+        let feedback = userInitiated ? SettingsRefreshFeedback() : nil
+        if userInitiated { refreshing = true }
+        defer {
+            if userInitiated { refreshing = false }
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await refresh() }
+        await model.refresh()
+        await app.refreshChromeBookmarkAccess()
+        await feedback?.waitIfNeeded()
+        if userInitiated && !Task.isCancelled {
+            app.settingsToast.showSuccess(NSLocalizedString("已刷新权限状态", comment: ""))
+        }
+    }
+}
+
+struct PermissionSettingsRow: View {
+    let permission: SystemPermission
+    let model: PermissionSettingsModel
+    let toast: SettingsToastModel
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Text(NSLocalizedString(permission.title, comment: ""))
+            if let state = model.states[permission] {
+                SettingsStatusBadge(title: tagTitle(state), tone: tagTone(state))
+                    .padding(.leading, SettingsMetrics.rowSpacing)
+                    .accessibilityLabel(NSLocalizedString(state.rawValue, comment: ""))
+            }
+            Spacer(minLength: 8)
+            if permission.supportsAppDrag {
+                SettingsButton(NSLocalizedString(model.states[permission] == .authorized ? "重新授权" : "去授权", comment: "")) {
+                    PermissionAuthorizationWindow.shared.show(permission, colorScheme: colorScheme)
+                }
+            } else {
+                HStack(spacing: 8) {
+                    if let state = model.states[permission], permission.canRequest(from: state) {
+                        SettingsButton(NSLocalizedString("请求授权", comment: ""),
+                                       isLoading: model.requesting == permission,
+                                       loadingTitle: NSLocalizedString("正在请求…", comment: "")) {
+                            Task {
+                                if let error = await model.request(permission) {
+                                    toast.showError(error)
+                                }
+                            }
+                        }.disabled(model.requesting != nil)
+                    }
+                    SettingsButton(NSLocalizedString("打开系统设置", comment: "")) { openSettings() }
+                }.fixedSize()
+            }
         }
     }
 
@@ -167,23 +181,27 @@ struct PermissionSettingsView: View {
         }
     }
 
-    private func refresh(userInitiated: Bool = false) async {
-        guard !requestingChrome, !refreshing, model.requesting == nil else { return }
-        let feedback = userInitiated ? SettingsRefreshFeedback() : nil
-        if userInitiated { refreshing = true }
-        defer {
-            if userInitiated { refreshing = false }
-        }
-        await model.refresh()
-        await app.refreshChromeBookmarkAccess()
-        await feedback?.waitIfNeeded()
-        if userInitiated && !Task.isCancelled {
-            app.settingsToast.showSuccess(NSLocalizedString("已刷新权限状态", comment: ""))
-        }
-    }
-
-    private func openSettings(_ permission: SystemPermission) {
+    private func openSettings() {
         do { try SystemPermissions.openSettings(permission) }
-        catch { app.settingsToast.showError(error.localizedDescription) }
+        catch { toast.showError(error.localizedDescription) }
+    }
+}
+
+extension View {
+    @MainActor
+    func onPermissionRefresh(_ refresh: @escaping @MainActor () async -> Void) -> some View {
+        // The Settings window is hosted in AppKit, where scenePhase stays `.background`, so the
+        // auto-refresh must not depend on it. Poll while the page is mounted and refresh as soon
+        // as the app becomes active again (for example, after returning from System Settings).
+        self.task {
+            while !Task.isCancelled {
+                await refresh()
+                do { try await Task.sleep(for: .seconds(2)) }
+                catch { return }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await refresh() }
+        }
     }
 }

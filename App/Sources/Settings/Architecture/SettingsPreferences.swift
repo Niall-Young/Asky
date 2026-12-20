@@ -77,6 +77,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var pluginHotKeys: [String: LauncherActionShortcut] = [:]
     /// Optional global hotkey for the launcher plugin search panel.
     var pluginsHotKey: LauncherActionShortcut? = nil
+    var contactsEnabled = true
     var snippetsEnabled = true
     var notepadEnabled = true
     var notepadHotKey: LauncherActionShortcut? = .defaultNotepad
@@ -313,7 +314,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         case windowManagementEnabled, windowManagementShowInLauncher, windowGap, windowCycleMode
         case windowWrapsDisplays, windowKeepsProportions, windowCommandHotKeys, disabledWindowCommands
         case windowCommandAliases, pluginsEnabled, pluginHotKeys, pluginsHotKey
-        case snippetsEnabled, notepadEnabled, notepadHotKey
+        case contactsEnabled, snippetsEnabled, notepadEnabled, notepadHotKey
         case snippetLayoutSettings, snippetHotKeys, snippetAutoExpandEnabled, windowRooms
         case systemActionsEnabled, disabledSystemActions, systemActionAliases
         case systemActionConfirmationOverrides, systemActionVolumeStep, systemActionExcludedApps
@@ -401,6 +402,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         pluginsEnabled = try c.decodeIfPresent(Bool.self, forKey: .pluginsEnabled) ?? d.pluginsEnabled
         pluginHotKeys = try c.decodeIfPresent([String: LauncherActionShortcut].self, forKey: .pluginHotKeys) ?? [:]
         pluginsHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .pluginsHotKey) ?? d.pluginsHotKey
+        contactsEnabled = try c.decodeIfPresent(Bool.self, forKey: .contactsEnabled) ?? d.contactsEnabled
         snippetsEnabled = try c.decodeIfPresent(Bool.self, forKey: .snippetsEnabled) ?? d.snippetsEnabled
         notepadEnabled = try c.decodeIfPresent(Bool.self, forKey: .notepadEnabled) ?? d.notepadEnabled
         if c.contains(.notepadHotKey) {
@@ -509,6 +511,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         try c.encode(pluginsEnabled, forKey: .pluginsEnabled)
         try c.encode(pluginHotKeys, forKey: .pluginHotKeys)
         try c.encodeIfPresent(pluginsHotKey, forKey: .pluginsHotKey)
+        try c.encode(contactsEnabled, forKey: .contactsEnabled)
         try c.encode(snippetsEnabled, forKey: .snippetsEnabled)
         try c.encode(notepadEnabled, forKey: .notepadEnabled)
         // Encode explicit null when cleared so missing keys in older configs still load the default.

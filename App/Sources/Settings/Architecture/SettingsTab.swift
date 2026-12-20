@@ -24,7 +24,7 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
         switch self {
         case .core: [.general, .shortcuts, .permissions]
         case .launcher: [.apps, .builtIn, .commands, .systemActions, .systemSettings, .settingsPages, .quicklinks, .shortcutAliases]
-        case .features: [.clipboard, .snippets, .notepad, .calendar, .colorPicker, .chrome, .search, .windows, .calculator, .terminal]
+        case .features: [.clipboard, .snippets, .notepad, .calendar, .contacts, .colorPicker, .chrome, .search, .windows, .calculator, .terminal]
         case .intelligence: [.model, .quickActions, .agent, .aiCapabilities, .dataAndMCP, .mcp]
         case .system: [.usage, .extensions, .backup, .about]
         }
@@ -35,7 +35,7 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
 enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
     case general = "advanced"
     case apps, builtIn, commands, systemActions, systemSettings, quicklinks, shortcutAliases
-    case clipboard, snippets, notepad, calendar, colorPicker, chrome, search, windows, calculator, terminal, mcp, backup, usage
+    case clipboard, snippets, notepad, calendar, contacts, colorPicker, chrome, search, windows, calculator, terminal, mcp, backup, usage
     case extensions
     case settingsPages
     case shortcuts = "hotkey"
@@ -62,6 +62,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .systemSettings: L10n.text("系统设置", table: .systemSettings)
         case .colorPicker: L10n.text("屏幕取色")
         case .chrome: L10n.text("浏览器搜索")
+        case .contacts: L10n.text("联系人", table: .launcher)
         case .snippets: SettingsPage.snippets.title
         case .notepad: SettingsPage.notepad.title
         case .calendar: L10n.text("日历")
@@ -99,6 +100,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .shortcutAliases: L10n.text("在启动器中搜索并运行 Mac 上的快捷指令")
         case .clipboard: L10n.text("查找并复用之前复制的文字、图片和文件")
         case .calendar: L10n.text("查看、搜索和新建日程")
+        case .contacts: L10n.text("在启动器中搜索和新建联系人")
         case .snippets: L10n.text("输入简短的关键词，自动展开常用文本")
         case .notepad: L10n.text("用快捷键呼出浮窗，快速记录和搜索多篇 Markdown 笔记")
         case .colorPicker: L10n.text("拾取屏幕上的颜色，按指定格式复制色值")
@@ -141,7 +143,7 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
         case .quicklinks: "MingCute-link"
         case .shortcutAliases: "MingCute-layers"
         case .calculator: "Calculator"
-        case .usage, .notepad, .calendar: sidebarIconAsset
+        case .usage, .notepad, .calendar, .contacts: sidebarIconAsset
         case .backup: "MingCute-transfer_vertical"
         case .settingsPages: "MingCute-settings_3"
         case .systemSettings: "MingCute-tool"

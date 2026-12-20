@@ -25,6 +25,9 @@ extension LauncherModel {
             return .init(.quicklink, item.id.uuidString, query: quicklinkScope?.id == item.id ? quicklinkText : nil)
         }
         switch result.target.kind {
+        case "contact":
+            guard result.contact != nil, canAccessContacts else { return nil }
+            return .init(.contact, id)
         case "search-command": return .init(.command, id)
         case "window-room-capture": return .init(.command, result.target.kind)
         case "tab-search": return .init(.command, "tabs", query: id)
@@ -45,7 +48,9 @@ extension LauncherModel {
     }
 
     func copyCommandLink(_ url: URL) {
-        let copied = ToolService.copyPluginText(url.absoluteString)
+        let copied = selectedActionResult?.contact != nil
+            ? transientCopier(url.absoluteString)
+            : ToolService.copyPluginText(url.absoluteString)
         if copied { onHide() }
         showToast(copied ? L10n.text("已复制链接") : L10n.text("复制失败", table: .plugins),
                   kind: copied ? .success : .error)

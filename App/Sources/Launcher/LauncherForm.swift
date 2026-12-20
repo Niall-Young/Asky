@@ -21,6 +21,7 @@ enum LauncherTokenMenu {
 @MainActor
 enum LauncherForm {
     case calendar(LauncherCalendar)
+    case contact(ContactForm)
     case snippet(SnippetForm)
     case quickAction(QuickActionForm)
     case quicklink(QuicklinkForm)
@@ -66,6 +67,7 @@ enum LauncherForm {
             if !event.isARepeat {
                 switch self {
                 case .calendar(let form): form.submit(model)
+                case .contact(let form): form.submit(model)
                 case .snippet(let form): form.submit(model)
                 case .quickAction(let form): form.submit(model)
                 case .quicklink(let form): form.submit(model)
@@ -96,6 +98,7 @@ extension LauncherModel {
         self.activeForm = nil
         switch activeForm {
         case .calendar(let form) where !form.direct: return
+        case .contact(let form) where !form.direct: return
         case .snippet(let form) where !form.direct: return
         case .quicklink(let form) where !form.direct: return
         case .capture(let form) where !form.direct: return
@@ -111,6 +114,8 @@ struct LauncherFormLayout<Content: View>: View {
     let title: String
     var singleColumn = false
     var isPrompt = false
+    var cancelTitle = "取消"
+    var submitTitle = "保存"
     var canSubmit = true
     let error: String?
     var askAIShortcut: String? = nil
@@ -153,7 +158,7 @@ struct LauncherFormLayout<Content: View>: View {
                     .nativeGlassBackground(in: Capsule())
                 } else {
                     Button(action: cancel) {
-                        LauncherActionLabel(title: "取消", shortcut: "Esc", tableName: "Localizable")
+                        LauncherActionLabel(title: cancelTitle, shortcut: "Esc", tableName: "Localizable")
                     }
                 }
                 Spacer()
@@ -166,7 +171,7 @@ struct LauncherFormLayout<Content: View>: View {
                     }
                 }
                 Button(action: submit) {
-                    LauncherActionLabel(title: isPrompt ? "确定" : "保存", shortcut: isPrompt ? "↵" : "⌘ ↵",
+                    LauncherActionLabel(title: isPrompt ? "确定" : submitTitle, shortcut: isPrompt ? "↵" : "⌘ ↵",
                                         tableName: "Localizable")
                 }
                 .disabled(!canSubmit)

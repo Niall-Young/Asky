@@ -82,6 +82,7 @@ enum AgentCapabilityCatalog {
     static func commandIcon(for source: DataSourceID) -> LauncherFunctionIcon.Kind? {
         switch source {
         case .snippets: .snippets
+        case .contacts: .contacts
         case .askySettings: .calculator
         case .quicklinks: .quickLinks
         case .windowManagement: .windowManagement

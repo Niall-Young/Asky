@@ -101,6 +101,9 @@ struct LauncherFunctionIcon: View {
         static let snippets = Kind("snippets", "text.document", ToolIconPalette.teal)
         static let snippetAsk = Kind("snippet-ask", "text.document", ToolIconPalette.teal)
         static let snippetManage = Kind("snippet-manage", "text.document", ToolIconPalette.teal)
+        static let contacts = Kind("contacts", "person.crop.circle", ToolIconPalette.blue)
+        static let contactsCreate = Kind("contacts-create", "person.crop.circle", ToolIconPalette.blue)
+        static let contactsManage = Kind("contacts-manage", "person.crop.circle", ToolIconPalette.blue)
         static let snippetCreate = Kind("snippet-create", "text.document", ToolIconPalette.teal)
         static let notepad = Kind("notepad", "text.document", ToolIconPalette.red)
         static let notepadCreate = Kind("notepad-create", "text.document", ToolIconPalette.red)
@@ -163,6 +166,9 @@ struct LauncherFunctionIcon: View {
             case "currency": .currency
             case "calculatorHistory": .calculatorHistory
             case "windows": .windows
+            case "contacts": .contacts
+            case "contacts-create": .contactsCreate
+            case "contacts-manage": .contactsManage
             case "menuItems": .menuItems
             case "tabs": .tabs
             case "bookmark": .bookmark

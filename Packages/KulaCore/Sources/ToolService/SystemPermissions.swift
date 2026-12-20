@@ -85,18 +85,22 @@ public enum SystemPermissions {
         }
     }
 
+    public nonisolated static var contactsState: PermissionState {
+        switch CNContactStore.authorizationStatus(for: .contacts) {
+        case .notDetermined: return .notDetermined
+        case .authorized: return .authorized
+        case .denied: return .denied
+        case .restricted: return .restricted
+        @unknown default: return .restricted
+        }
+    }
+
     public static func state(_ permission: SystemPermission) async -> PermissionState {
         switch permission {
         case .calendar: return eventState(EKEventStore.authorizationStatus(for: .event))
         case .reminders: return eventState(EKEventStore.authorizationStatus(for: .reminder))
         case .contacts:
-            switch CNContactStore.authorizationStatus(for: .contacts) {
-            case .notDetermined: return .notDetermined
-            case .authorized: return .authorized
-            case .denied: return .denied
-            case .restricted: return .restricted
-            @unknown default: return .restricted
-            }
+            return contactsState
         case .screenRecording: return CGPreflightScreenCaptureAccess() ? .authorized : .denied
         case .accessibility: return AXIsProcessTrusted() ? .authorized : .denied
         case .automation: return .perTarget

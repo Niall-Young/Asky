@@ -282,7 +282,9 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
         case "source:notes":
             return firstApp(["Notes.app"])
         case "source:contacts":
-            return firstApp(["Contacts.app"])
+            return firstSearchCommand([ContactsCommand.search.rawValue])
+                ?? firstSearchCommand(Set(ContactsCommand.allCases.map(\.rawValue)))
+                ?? firstApp(["Contacts.app"])
         case "source:maps":
             return firstApp(["Maps.app"])
         case "source:messages":

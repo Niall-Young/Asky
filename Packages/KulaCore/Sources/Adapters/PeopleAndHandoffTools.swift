@@ -12,10 +12,83 @@ public final class ContactsBridge: @unchecked Sendable {
     public init() {}
 
     public var authorized: Bool {
-        CNContactStore.authorizationStatus(for: .contacts) == .authorized
+        SystemPermissions.contactsState == .authorized
     }
 
     public func request() async -> Bool { (try? await store.requestAccess(for: .contacts)) ?? false }
+
+    public struct NewContact: Sendable {
+        public struct Entry: Sendable, Identifiable {
+            public enum Label: Hashable, Sendable { case mobile, work, home, other, custom(String?) }
+            public let id = UUID()
+            var originalID: String?
+            public var label: Label
+            public var value: String
+
+            public init(_ label: Label, _ value: String = "") {
+                self.label = label
+                self.value = value
+            }
+
+            var systemLabel: String? {
+                switch label {
+                case .mobile: CNLabelPhoneNumberMobile
+                case .work: CNLabelWork
+                case .home: CNLabelHome
+                case .other: CNLabelOther
+                case .custom(let label): label
+                }
+            }
+        }
+
+        public var familyName = ""
+        public var givenName = ""
+        public var nickname = ""
+        public var organizationName = ""
+        public var jobTitle = ""
+        public var phones: [Entry] = [.init(.mobile)]
+        public var emails: [Entry] = [.init(.home)]
+
+        public init() {}
+
+        public var isValid: Bool {
+            [givenName, familyName, nickname, organizationName].contains {
+                !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+        }
+    }
+
+    public static func mutableContact(from input: NewContact) -> CNMutableContact {
+        let contact = CNMutableContact()
+        func trim(_ text: String) -> String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        contact.familyName = trim(input.familyName)
+        contact.givenName = trim(input.givenName)
+        contact.nickname = trim(input.nickname)
+        contact.organizationName = trim(input.organizationName)
+        contact.jobTitle = trim(input.jobTitle)
+        contact.phoneNumbers = input.phones.compactMap { entry in
+            let value = trim(entry.value)
+            guard !value.isEmpty else { return nil }
+            return CNLabeledValue(label: entry.systemLabel, value: CNPhoneNumber(stringValue: value))
+        }
+        contact.emailAddresses = input.emails.compactMap { entry in
+            let value = trim(entry.value)
+            guard !value.isEmpty else { return nil }
+            return CNLabeledValue(label: entry.systemLabel, value: value as NSString)
+        }
+        return contact
+    }
+
+    public enum CreationError: Error { case missingIdentity }
+
+    public func createContact(_ input: NewContact) throws -> String {
+        guard input.isValid else { throw CreationError.missingIdentity }
+        let contact = Self.mutableContact(from: input)
+        let request = CNSaveRequest()
+        request.add(contact, toContainerWithIdentifier: nil)
+        try store.execute(request)
+        return contact.identifier
+    }
 
     static let keys: [CNKeyDescriptor] = [
         CNContactFormatter.descriptorForRequiredKeys(for: .fullName),
@@ -29,25 +102,45 @@ public final class ContactsBridge: @unchecked Sendable {
         CNContactPhoneNumbersKey as CNKeyDescriptor,
         CNContactEmailAddressesKey as CNKeyDescriptor,
         CNContactOrganizationNameKey as CNKeyDescriptor,
-        CNContactBirthdayKey as CNKeyDescriptor,
+        CNContactIdentifierKey as CNKeyDescriptor,
     ]
 
     public struct Person: Sendable, Hashable {
         public var id: String
         public var name: String
         public var nickname: String
-        public var phones: [String]
-        public var emails: [String]
+        public var isMyCard = false
+        typealias Field = SearchResult.ContactDetails.Field
+        var phoneFields: [Field]
+        var emailFields: [Field]
+        var additionalFields: [Field] = []
+        public var phones: [String] {
+            get { phoneFields.map(\.value) }
+            set { phoneFields = newValue.map { Field($0) } }
+        }
+        public var emails: [String] {
+            get { emailFields.map(\.value) }
+            set { emailFields = newValue.map { Field($0) } }
+        }
         public var organization: String
+        public var thumbnailImageData: Data?
         public var handles: [String] { phones + emails }
 
-        public init(id: String, name: String, nickname: String = "", phones: [String], emails: [String], organization: String) {
+        public init(id: String, name: String, nickname: String = "", phones: [String], emails: [String], organization: String,
+                    thumbnailImageData: Data? = nil) {
+            self.init(id: id, name: name, nickname: nickname, phoneFields: phones.map { Field($0) },
+                      emailFields: emails.map { Field($0) }, organization: organization, thumbnailImageData: thumbnailImageData)
+        }
+
+        init(id: String, name: String, nickname: String, phoneFields: [Field], emailFields: [Field],
+             organization: String, thumbnailImageData: Data?) {
             self.id = id
             self.name = name
             self.nickname = nickname
-            self.phones = phones
-            self.emails = emails
+            self.phoneFields = phoneFields
+            self.emailFields = emailFields
             self.organization = organization
+            self.thumbnailImageData = thumbnailImageData
         }
     }
 
@@ -62,26 +155,24 @@ public final class ContactsBridge: @unchecked Sendable {
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let nickname = c.nickname.trimmingCharacters(in: .whitespacesAndNewlines)
         let organization = c.organizationName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let displayName: String
-        if !formatted.isEmpty {
-            displayName = formatted
-        } else if !nickname.isEmpty {
-            displayName = nickname
-        } else {
-            displayName = organization
-        }
+        let phones = c.phoneNumbers.map { Person.Field($0.value.stringValue, label: $0.label) }
+        let emails = c.emailAddresses.map { Person.Field($0.value as String, label: $0.label) }
+        let displayName = [formatted, nickname, organization].first { !$0.isEmpty }
+            ?? phones.first?.value ?? emails.first?.value ?? ""
         return Person(
             id: c.identifier,
             name: displayName,
             nickname: nickname,
-            phones: c.phoneNumbers.map { $0.value.stringValue },
-            emails: c.emailAddresses.map { $0.value as String },
-            organization: organization
+            phoneFields: phones,
+            emailFields: emails,
+            organization: organization,
+            thumbnailImageData: c.isKeyAvailable(CNContactThumbnailImageDataKey) ? c.thumbnailImageData : nil
         )
     }
 
-    func searchRecord(_ c: CNContact) -> SearchRecord {
-        let p = person(c)
+    func searchRecord(_ c: CNContact, myCardID: String? = nil) -> SearchRecord {
+        var p = person(c)
+        p.isMyCard = p.id == myCardID
         let family = c.familyName.trimmingCharacters(in: .whitespacesAndNewlines)
         let middle = c.middleName.trimmingCharacters(in: .whitespacesAndNewlines)
         let given = c.givenName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -117,15 +208,27 @@ public final class ContactsBridge: @unchecked Sendable {
         guard !trimmed.isEmpty, limit > 0 else { return [] }
         let normalizedQuery = normalize(trimmed)
         let compactQuery = compact(normalizedQuery)
-        let tokens = normalizedQuery.split(whereSeparator: \.isWhitespace).map(String.init)
-        let queryDigits = String(trimmed.filter(\.isNumber))
+        let tokens = normalizedQuery.split(whereSeparator: \.isWhitespace).map { token in
+            (text: String(token), pinyin: PinyinMatcher.normalizeQuery(String(token)))
+        }
+        let queryDigits = normalizedQuery.contains { $0.isLetter || $0 == "@" }
+            ? "" : String(normalizedQuery.filter(\.isNumber))
+        let pinyin = PinyinMatcher.normalizeQuery(normalizedQuery)
 
         var ranked: [(rank: Int, person: Person)] = []
         for record in records {
+            guard !Task.isCancelled else { return [] }
             let primaryNorms = record.primaryNames.map(normalize).filter { !$0.isEmpty }
             let primaryCompacts = primaryNorms.map(compact).filter { !$0.isEmpty }
             let secondaryNorms = record.secondaryNames.map(normalize).filter { !$0.isEmpty }
             let secondaryCompacts = secondaryNorms.map(compact).filter { !$0.isEmpty }
+
+            lazy var names = primaryCompacts + secondaryCompacts
+            lazy var candidates = Set(names).compactMap { PinyinCandidate($0) }
+            func matchesPinyin(_ bytes: [UInt8]?) -> Bool {
+                guard let bytes else { return false }
+                return candidates.contains { PinyinMatcher.matches(queryBytes: bytes, in: $0) }
+            }
 
             let rank: Int?
             if primaryNorms.contains(normalizedQuery)
@@ -140,21 +243,16 @@ public final class ContactsBridge: @unchecked Sendable {
             } else if primaryNorms.contains(where: { $0.contains(normalizedQuery) })
                 || (!compactQuery.isEmpty && primaryCompacts.contains(where: { $0.contains(compactQuery) })) {
                 rank = 2
-            } else if tokens.count > 1 {
-                let combined = (primaryNorms + secondaryNorms).joined(separator: " ")
-                let combinedCompact = compact(combined)
-                if tokens.allSatisfy({ token in
-                    combined.contains(token) || (!compact(token).isEmpty && combinedCompact.contains(compact(token)))
-                }) {
-                    rank = 3
-                } else {
-                    rank = nil
-                }
+            } else if tokens.count > 1 && tokens.allSatisfy({ token in
+                names.contains { $0.contains(token.text) } || matchesPinyin(token.pinyin)
+            }) {
+                rank = 3
             } else if secondaryNorms.contains(where: { $0.contains(normalizedQuery) })
-                || (!compactQuery.isEmpty && secondaryCompacts.contains(where: { $0.contains(compactQuery) })) {
+                || secondaryCompacts.contains(where: { $0.contains(compactQuery) })
+                || matchesPinyin(pinyin) {
                 rank = 4
             } else if queryDigits.count >= 3,
-                      record.person.phones.contains(where: { String($0.filter(\.isNumber)).contains(queryDigits) }) {
+                      record.person.phones.contains(where: { String(normalize($0).filter(\.isNumber)).contains(queryDigits) }) {
                 rank = 5
             } else if (normalizedQuery.contains("@") || compactQuery.count >= 3),
                       record.person.emails.contains(where: { normalize($0).contains(normalizedQuery) }) {
@@ -169,6 +267,7 @@ public final class ContactsBridge: @unchecked Sendable {
         }
 
         ranked.sort { lhs, rhs in
+            if lhs.person.isMyCard != rhs.person.isMyCard { return lhs.person.isMyCard }
             if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
             if lhs.person.name.count != rhs.person.name.count { return lhs.person.name.count < rhs.person.name.count }
             let order = lhs.person.name.localizedStandardCompare(rhs.person.name)
@@ -178,33 +277,73 @@ public final class ContactsBridge: @unchecked Sendable {
         return Array(ranked.prefix(limit).map(\.person))
     }
 
-    public func search(_ name: String, limit: Int) throws -> [Person] {
+    static func browse(_ records: [SearchRecord], limit: Int) -> [Person] {
+        guard limit > 0 else { return [] }
+        let sorted = records.map(\.person).filter { !$0.name.isEmpty }.sorted {
+            if $0.isMyCard != $1.isMyCard { return $0.isMyCard }
+            let order = $0.name.localizedStandardCompare($1.name)
+            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+        }
+        return Array(sorted.prefix(limit))
+    }
+
+    public func search(_ name: String, limit: Int, allowEmpty: Bool = false) throws -> [Person] {
+        try search(name, limit: limit, allowEmpty: allowEmpty, forLauncher: false)
+    }
+
+    private func search(_ name: String, limit: Int, allowEmpty: Bool, forLauncher: Bool) throws -> [Person] {
         guard authorized else { throw ToolError(.permissionDenied, CoreLocalization.text("未获得通讯录访问权限")) }
         let query = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty, limit > 0 else { return [] }
+        guard allowEmpty || !query.isEmpty, limit > 0 else { return [] }
+        try Task.checkCancellation()
+        // Identify My Card before truncating results. Other tools keep their normal ranking.
+        let myCardID = forLauncher ? launcherMyCardID : nil
         // Apple's predicateForContacts(matchingName:) only matches word prefixes, so searching "爸"
         // misses "老爸" or "张爸爸". Combine it with a full unified scan for substring and nickname matches.
-        let predicateMatched = (try? store.unifiedContacts(
+        let predicateMatched: [CNContact] = query.isEmpty ? [] : (try? store.unifiedContacts(
             matching: CNContact.predicateForContacts(matchingName: query),
             keysToFetch: Self.keys
         )) ?? []
+        try Task.checkCancellation()
         let predicateIDs = Set(predicateMatched.map(\.identifier))
         var records: [SearchRecord] = []
         var seenIDs: Set<String> = []
         let request = CNContactFetchRequest(keysToFetch: Self.keys)
-        try store.enumerateContacts(with: request) { contact, _ in
+        try store.enumerateContacts(with: request) { contact, stop in
+            if Task.isCancelled { stop.pointee = true; return }
             guard seenIDs.insert(contact.identifier).inserted else { return }
-            records.append(self.searchRecord(contact))
+            records.append(self.searchRecord(contact, myCardID: myCardID))
         }
+        try Task.checkCancellation()
+        if query.isEmpty { return Self.browse(records, limit: limit) }
         for contact in predicateMatched where seenIDs.insert(contact.identifier).inserted {
-            records.append(self.searchRecord(contact))
+            records.append(self.searchRecord(contact, myCardID: myCardID))
         }
         return Self.match(query: query, in: records, predicateMatchedIDs: predicateIDs, limit: limit)
     }
 
+    /// Keep photos and personal details out of the full scan and the AI tools.
+    func launcherPeople(_ query: String, limit: Int, allowEmpty: Bool) throws -> [Person] {
+        var people = try search(query, limit: limit, allowEmpty: allowEmpty, forLauncher: true)
+        try Task.checkCancellation()
+        guard !people.isEmpty, authorized else { return [] }
+        let predicate = CNContact.predicateForContacts(withIdentifiers: people.map(\.id))
+        let matches = try? store.unifiedContacts(matching: predicate, keysToFetch: Self.launcherDetailKeys)
+        let byID = Dictionary((matches ?? []).map { ($0.identifier, $0) }, uniquingKeysWith: { first, _ in first })
+        for i in people.indices {
+            try Task.checkCancellation()
+            if let card = byID[people[i].id] {
+                people[i].thumbnailImageData = card.thumbnailImageData
+                people[i].additionalFields = Self.additionalFields(card)
+            }
+        }
+        return people
+    }
+
     public func get(_ id: String) throws -> Person {
         guard authorized else { throw ToolError(.permissionDenied, CoreLocalization.text("未获得通讯录访问权限")) }
-        do { return person(try store.unifiedContact(withIdentifier: id, keysToFetch: Self.keys)) } catch {
+        let keys = Self.keys + [CNContactThumbnailImageDataKey as CNKeyDescriptor]
+        do { return person(try store.unifiedContact(withIdentifier: id, keysToFetch: keys)) } catch {
             throw ToolError(.targetNotFound, CoreLocalization.text("找不到联系人"))
         }
     }

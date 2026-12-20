@@ -18,6 +18,7 @@ final class LauncherModel {
         PluginsLauncherDomain(),
         WindowManagementLauncherDomain(),
         MenuSearchLauncherDomain(),
+        ContactsLauncherDomain(),
         SnippetsLauncherDomain(),
         SystemActionsLauncherDomain(),
         SystemSettingsLauncherDomain(),
@@ -79,6 +80,33 @@ final class LauncherModel {
     var windowTerminationObserver: NSObjectProtocol?
     var windowSpaceObserver: NSObjectProtocol?
     var windowRefreshTask: Task<Void, Never>?
+    var contactsPermission: @MainActor () -> PermissionState = { SystemPermissions.contactsState }
+    var requestContactsPermission: @MainActor () async -> PermissionState = {
+        (try? await SystemPermissions.request(.contacts)) ?? SystemPermissions.contactsState
+    }
+    var saveContact: @Sendable (ContactsBridge, ContactsBridge.NewContact) async throws -> Void = { bridge, input in
+        _ = try await Task.detached(priority: .userInitiated) { try bridge.createContact(input) }.value
+    }
+    var supportsFaceTimeAudio = URL(string: "facetime-audio:").flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0) } != nil
+    var loadContactEdit: @MainActor (ContactsBridge, String) async throws -> ContactsBridge.Edit = { bridge, id in
+        try await Task.detached(priority: .userInitiated) { try bridge.beginEdit(id: id) }.value
+    }
+    var saveContactEdit: @MainActor (ContactsBridge, ContactsBridge.Edit, ContactsBridge.NewContact) async throws -> Void = { bridge, edit, input in
+        try await Task.detached(priority: .userInitiated) { try bridge.saveEdit(edit, input: input) }.value
+    }
+    var confirmContactDeletion: @MainActor (String) async -> Bool = { name in
+        guard let window = NSApp.keyWindow as? LauncherPanel else { return false }
+        let alert = AppDialog.make()
+        alert.messageText = L10n.text("删除联系人", table: .launcher)
+        alert.informativeText = L10n.format("从通讯录中删除「%@」？", table: .launcher, name)
+        alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
+        alert.addButton(withTitle: L10n.text("删除")).hasDestructiveAction = true
+        return await AppDialog.present(alert, for: window) == .alertSecondButtonReturn
+    }
+    var removeContact: @MainActor (ContactsBridge, String, String) async throws -> Void = { bridge, id, name in
+        try await Task.detached(priority: .userInitiated) { try bridge.deleteContact(id: id, expectedName: name) }.value
+    }
+    var contactsPermissionTask: Task<Void, Never>?
     var menuSnapshot: ApplicationMenuSnapshot?
     var menuSnapshotTask: Task<Void, Never>?
     var menuSnapshotTargetPID: pid_t?
@@ -551,6 +579,9 @@ final class LauncherModel {
         })
         configuredShowFilesInRootSearch = app.preferences.showFilesInRootSearch
         var providers: [any SearchProvider] = [apps, shortcuts]
+        if filter.includes(.contact), app.preferences.contactsEnabled {
+            providers.append(ContactsSearchProvider(contacts: app.native.contacts, category: filter == .contacts))
+        }
         if filter == .files || configuredShowFilesInRootSearch {
             providers.append(filter == .files ? files.filtered(by: fileType) : files)
         }
@@ -617,6 +648,7 @@ final class LauncherModel {
         pluginText = ""
         windowSnapshot = nil
         stopObservingWindowTerminations()
+        cancelContactsPermission()
         cancelMenuSearchTask()
         menuSnapshot = nil
         menuSearchOpenedDirectly = false
@@ -757,7 +789,8 @@ final class LauncherModel {
     }
     var showsScopeIcon: Bool { hasScope && !showsBackButton }
     var usesSplitResultLayout: Bool {
-        folderScope != nil || filter == .files || filter == .calculatorHistory || filter == .colorHistory || filter == .quickLinks
+        if filter == .contacts { return results.first?.contact != nil }
+        return folderScope != nil || filter == .files || filter == .calculatorHistory || filter == .colorHistory || filter == .quickLinks
     }
     var selectedSplitResult: SearchResult? {
         guard usesSplitResultLayout, results.indices.contains(selection) else { return nil }
@@ -844,6 +877,12 @@ final class LauncherModel {
         if let scope = quicklinkScope { updateQuicklinkScope(scope); return }
         if let scope = pluginScope { updatePluginScope(scope); return }
         if let folder = folderScope { searchFolder(folder); return }
+        if filter != .contacts, contactsPermissionTask != nil { cancelContactsPermission() }
+        if filter == .contacts, !app.isSearchCommandEnabled(ContactsCommand.search.rawValue) {
+            setFilter(.all, query: "")
+            return
+        }
+        if filter == .contacts, !prepareContactsSearch() { return }
         if filter == .windows { searchWindows(); return }
         if filter == .menuItems { searchMenuItems(); return }
         if filter == .colorHistory { searchColorHistory(); return }
@@ -897,7 +936,7 @@ final class LauncherModel {
             return
         }
 
-        let browsing = emptyInput && [.applications, .files, .shortcuts].contains(filter)
+        let browsing = emptyInput && [.applications, .files, .shortcuts, .contacts].contains(filter)
         let route: Route
         if browsing {
             route = .search(query: "")
@@ -957,6 +996,10 @@ final class LauncherModel {
 
         batches = router.includesSearch(route) ? retainedBatches(for: query) : []
         var excludedSources: Set<SearchSource> = []
+        if filter == .all, router.includesSearch(route), searchSources.contains(.contact),
+           !app.isSearchCommandEnabled("contacts") || query.hasPrefix("@") || contactsPermission() != .authorized {
+            excludedSources.insert(.contact)
+        }
         if router.includesSearch(route), searchProviders == nil {
             if filter.includes(.app), let warmApps = browsing
                 ? apps.cachedDefaultResults(limit: filter.providerLimit)
@@ -1020,7 +1063,15 @@ final class LauncherModel {
                     }) { [weak self] batch in
                         guard let self, revision == self.inputRevision else { return }
                         self.batches.removeAll { $0.provider == batch.provider }
-                        self.batches.append(batch)
+                        if batch.provider == .contact, self.contactsPermission() != .authorized {
+                            if self.filter == .contacts { self.update(); return }
+                        } else {
+                            var visible = batch
+                            if batch.provider == .contact, self.filter == .all {
+                                visible.results = Array(batch.results.prefix(ContactsSearchProvider.rootLimit))
+                            }
+                            self.batches.append(visible)
+                        }
                         self.remainingSearchProviders = max(0, self.remainingSearchProviders - 1)
                         self.isSearching = self.remainingSearchProviders > 0
                         self.publish()
@@ -1176,7 +1227,7 @@ final class LauncherModel {
                 score: 1
             ))
         }
-        let order: [SearchSource] = [.shortcut, .app, .link, .bookmark, .browserHistory, .file, .chromeTab, .keyword, .calculator, .conversion, .currency, .timeZone, .terminal]
+        let order: [SearchSource] = [.shortcut, .app, .link, .bookmark, .browserHistory, .file, .chromeTab, .keyword, .calculator, .conversion, .currency, .timeZone, .terminal, .contact]
         let explicitAIQuery = AICapabilitiesLauncherDomain.isExplicitAIQuery(query)
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         // Preserve the order within each group. In particular, exact triggers own
@@ -1321,7 +1372,7 @@ final class LauncherModel {
         if isActionsMenuPresented { performHighlightedAction(); return }
         switch kind {
         case .submitToAI:
-            guard !isBrowserHistoryScope else { return }
+            guard !isBrowserHistoryScope, filter != .contacts else { return }
             let text = (isAIScope ? inputText : query).trimmingCharacters(in: .whitespacesAndNewlines)
             if hasScope, !isAIScope, let tag = currentAICapabilityTag(includingSelection: text.isEmpty) {
                 submitScopedAskAI(prompt: text, tag: tag)
@@ -1653,7 +1704,7 @@ final class LauncherModel {
                 }
                 return nil
             }
-        case .applications, .files, .menuItems, .systemSettings, .plugins:
+        case .applications, .files, .contacts, .menuItems, .systemSettings, .plugins:
             return nil
         }
     }

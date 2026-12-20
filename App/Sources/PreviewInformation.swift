@@ -1,7 +1,7 @@
 import SwiftUI
 import Theme
 
-/// Two-column information below a clipboard or snippet preview.
+/// Two-column information below a preview.
 struct PreviewInformation: View {
     struct Row {
         let label: String
@@ -14,11 +14,15 @@ struct PreviewInformation: View {
     }
 
     private let rows: [Row]
+    private let labelWidth: CGFloat?
 
-    init(rows: [Row]) { self.rows = rows }
+    init(rows: [Row], labelWidth: CGFloat? = nil) {
+        self.rows = rows
+        self.labelWidth = labelWidth
+    }
 
     init(_ rows: Row?...) {
-        self.rows = rows.compactMap { $0 }
+        self.init(rows: rows.compactMap { $0 })
     }
 
     var body: some View {
@@ -26,7 +30,11 @@ struct PreviewInformation: View {
             ForEach(rows.indices, id: \.self) { index in
                 let row = rows[index]
                 HStack(spacing: 24) {
-                    Text(row.label).fixedSize(horizontal: true, vertical: false)
+                    if let labelWidth {
+                        Text(row.label).lineLimit(1).frame(width: labelWidth, alignment: .leading).help(row.label)
+                    } else {
+                        Text(row.label).fixedSize(horizontal: true, vertical: false)
+                    }
                     row.value
                         .multilineTextAlignment(.trailing)
                         .frame(maxWidth: .infinity, alignment: .trailing)

@@ -14,7 +14,7 @@ struct SettingsView: View {
             case .general:
                 GeneralSettingsView(app: app)
             case .search, .calculator, .clipboard, .terminal, .extensions, .shortcuts,
-                 .windows, .snippets, .notepad, .calendar, .chrome, .colorPicker, .systemActions, .systemSettings, .commands, .apps, .builtIn, .quicklinks, .shortcutAliases:
+                 .windows, .snippets, .notepad, .calendar, .contacts, .chrome, .colorPicker, .systemActions, .systemSettings, .commands, .apps, .builtIn, .quicklinks, .shortcutAliases:
                 SettingsFeatureStack(app: app, tab: app.settingsRouter.selectedTab)
                     .id(app.settingsRouter.selectedTab)
             case .quickActions:

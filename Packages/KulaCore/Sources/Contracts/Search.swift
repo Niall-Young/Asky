@@ -1,7 +1,7 @@
 import Foundation
 
 public enum SearchSource: String, Sendable, Codable, CaseIterable {
-    case app, file, link, bookmark, browserHistory, chromeTab, clipboard, keyword, calculator, conversion, currency, timeZone, terminal, shortcut, askAI
+    case app, file, contact, link, bookmark, browserHistory, chromeTab, clipboard, keyword, calculator, conversion, currency, timeZone, terminal, shortcut, askAI
 }
 
 /// Only web URLs may become launcher links; arbitrary schemes are never inferred.
@@ -54,6 +54,57 @@ public struct SearchResult: Sendable, Hashable, Identifiable {
         }
         return "\(source.rawValue):\(target.identifier)"
     }
+    /// In-memory only. Never encode handles or photos into the target identifier.
+    public struct ContactDetails: Sendable, Hashable {
+        public struct Field: Sendable, Hashable {
+            public let value: String
+            public let label: String?
+
+            public init(_ value: String, label: String? = nil) {
+                self.value = value
+                self.label = label
+            }
+        }
+
+        public let phoneFields: [Field]
+        public let emailFields: [Field]
+        public let additionalFields: [Field]
+        public var phones: [String] { phoneFields.map(\.value) }
+        public var emails: [String] { emailFields.map(\.value) }
+        public let organization: String
+        public let nickname: String
+        public let thumbnailImageData: Data?
+        public let browseSection: String?
+        public let isMyCard: Bool
+
+        public init(phones: [String], emails: [String], thumbnailImageData: Data?) {
+            self.init(phoneFields: phones.map { Field($0) }, emailFields: emails.map { Field($0) },
+                      thumbnailImageData: thumbnailImageData)
+        }
+
+        public init(phoneFields: [Field], emailFields: [Field], organization: String = "", nickname: String = "",
+                    thumbnailImageData: Data?, browseSection: String? = nil, additionalFields: [Field] = [],
+                    isMyCard: Bool = false) {
+            // The preview and actions must use the same values, in address book order.
+            func unique(_ fields: [Field]) -> [Field] {
+                var seen = Set<String>()
+                return fields.compactMap { field in
+                    let value = field.value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !value.isEmpty, seen.insert(value).inserted else { return nil }
+                    return Field(value, label: field.label)
+                }
+            }
+            self.phoneFields = unique(phoneFields)
+            self.emailFields = unique(emailFields)
+            self.additionalFields = additionalFields
+            self.organization = organization
+            self.nickname = nickname
+            self.thumbnailImageData = thumbnailImageData
+            self.browseSection = browseSection
+            self.isMyCard = isMyCard
+        }
+    }
+    public var contact: ContactDetails?
     public var source: SearchSource
     public var target: TargetRef
     public var title: String

@@ -119,6 +119,7 @@ struct CommandCoordinator {
         let value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         // An explicit empty string unbinds the trigger. Removing the override restores it.
         if value.isEmpty, id == "menuItems" || GlobalHotKeySlot.allCases.contains(where: { $0.commandID == id })
+            || ContactsCommand(rawValue: id) != nil
             || PanelCommand.tools.contains(where: { $0.id == id }) || BuiltInSearchFeature.owner(of: id) != nil {
             app.preferences.commandKeywords[id] = ""
             return .success("")

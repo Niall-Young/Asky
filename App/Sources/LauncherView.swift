@@ -121,6 +121,7 @@ struct LauncherView: View {
             if let form = model.activeForm {
                 switch form {
                 case .calendar(let form): LauncherCalendarView(model: model, form: form).id(ObjectIdentifier(form))
+                case .contact(let form): ContactEditor(model: model, form: form).id(ObjectIdentifier(form))
                 case .snippet(let form): SnippetFormView(model: model, form: form).id(ObjectIdentifier(form))
                 case .quickAction(let form): QuickActionEditor(model: model, form: form).id(ObjectIdentifier(form))
                 case .quicklink(let form): QuicklinkEditor(model: model, form: form).id(ObjectIdentifier(form))
@@ -286,7 +287,7 @@ struct LauncherView: View {
             } else if let title = model.emptySearchTitle {
                 SearchEmptyState(title: title)
                     .overlay(alignment: .bottom) {
-                        if model.filter == .quickLinks { LauncherActionBar(model: model) }
+                        if model.filter == .quickLinks || model.createContactAction != nil { LauncherActionBar(model: model) }
                     }
             } else if model.isSearching, model.results.isEmpty, model.showsBackButton,
                       model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

@@ -34,7 +34,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 
 ### 核心功能
 
-- **快速搜索与 Quicklinks**：统一检索应用、本地文件、macOS 系统设置、应用窗口与前台菜单栏命令，支持拼音匹配、分类过滤、文件夹浏览、网页搜索、终端命令，以及带 `{query}`、`{clipboard}` 和时间占位符的自定义 Quicklinks。文件搜索默认列出最近使用或最近修改的项目，选中即可在右侧预览；索引遵循 `.gitignore` 等忽略规则，并支持自定义通配符。
+- **快速搜索与 Quicklinks**：统一检索应用、本地文件、已授权的联系人、macOS 系统设置、应用窗口与前台菜单栏命令，支持拼音匹配、分类过滤、文件夹浏览、网页搜索、终端命令，以及带 `{query}`、`{clipboard}` 和时间占位符的自定义 Quicklinks。文件搜索默认列出最近使用或最近修改的项目，选中即可在右侧预览；索引遵循 `.gitignore` 等忽略规则，并支持自定义通配符。
 - **剪贴板历史与快速预览**：记录文本、图片与文件，支持图片 OCR 检索、内容类型筛选、自动粘贴与拖拽。有可粘贴的目标时，可在「更多」中将图片粘贴为 PNG 或 TIFF。选中图片、视频、PDF、DOCX、RTF、Markdown 或源码文件，按 `⌃Space` 即可快速预览。
 - **计算、换算与取色**：在同一输入框完成数学计算、单位、汇率与时区换算（如 `12+1`、`1美元 in 日元`、`UTC 8 in Tokyo`），并保留本机历史供搜索；也可拾取屏幕颜色，按 HEX、RGB、RGBA、HSL 或 HSLA 格式显示和复制。
 - **原生 AI 助手**：支持本机 AI 命令行工具（Codex、Claude Code、Cursor、OpenCode 2）与兼容 OpenAI 的模型服务，内置免 Key 联网检索和本地 Markdown 记忆。可拖入截图、PDF 等附件并支持 OCR，也能调用日历、提醒事项、备忘录、通讯录、地图与短信草稿等系统能力，并与文本片段、浏览器书签与标签页、Quicklinks、窗口场景、系统动作、系统设置、计算换算及剪贴板历史双向联动。
@@ -123,6 +123,9 @@ brew install --cask niall-young/asky/asky
 | 快速操作 | 选中文字后按操作的全局快捷键，或在启动器搜索操作名；`Return` 置入，`⌘C` 复制，`⌘R` 重试，`⌘D` 查看改动 |
 | 快速预览 | 选中文件或剪贴板项按 `⌃Space`；`⌃⌘F` 全屏，`⌘K` 打开「更多」（含 `⌘S` 另存为、`⌘O` 打开、`⇧⌘C` 复制全部文本） |
 | 搜索窗口 | `⌃⇧W` 或 `sw` 后按空格；`⇧←` / `⇧→` 跨屏移动 |
+| 搜索联系人 | 输入 `contact` 后按空格，首次进入时按提示授权。可按姓名、昵称、单位、拼音、电话或邮箱搜索。系统指定的「我的名片」在浏览时置顶，搜索时仅在匹配后置顶。右侧名片显示所有电话、邮箱，以及通讯录中保存的 Telegram 等社交账号、网址、地址和生日等信息。`Return` 打开通讯录，`⌘K` 可编辑、新建、确认删除、复制姓名或深层链接，也可逐项复制、指定号码拨号，或选择收件人发邮件、发信息或进行 FaceTime 通话 |
+| 新建联系人 | 输入 `newcontact`，或在联系人搜索页按 `⌘N`。填写姓、名、昵称或公司中的至少一项。用各组顶部的按钮添加电话或邮箱，点输入框右侧的垃圾桶图标移除该行。点右下角「完成」或按 `⌘Return` 保存到 macOS 通讯录，点左下角「退出」或按 `Esc` 放弃填写 |
+| 管理联系人 | 输入 `contacts` 打开「设置 → 联系人」，可在此请求通讯录授权或打开系统设置管理权限，也可启用或停用联系人功能、设置三条指令的关键词和快捷键 |
 | 搜索应用菜单 | `menu` 后按空格，按菜单路径分组浏览 |
 | 打开链接 | 输入 `link example.com` 后按回车，用系统默认浏览器打开网址 |
 | 快速链接 | 在「设置 → 快速链接」中分别设置搜索和创建快速链接的触发词与快捷键。输入 `ql` 后按空格搜索已保存的链接，可按标签筛选、在右侧预览或按 `⌘K` 选择编辑。在 Launcher 输入 `@quicklinks` 加上问题，按回车将问题和快速链接标签带入 AI 对话 |
@@ -159,6 +162,7 @@ brew install --cask niall-young/asky/asky
 | `asky://settings/<tab>` | 跳转到[设置页](Packages/KulaCore/Sources/Router/AskyURLRoute.swift)，如 `apps`、`quicklinks`、`calculator`、`quickActions`、`sources`、`mcp`、`usage`、`backup`；旧链接 `dataAndMCP` 仍可打开数据来源 |
 | `asky://color-picker` | 启动屏幕取色 |
 | `asky://command/files?q=PDF` / `asky://command/go?q=Swift` | 进入文件搜索或内置网站指令并预填搜索词 |
+| `asky://contact/<id>` | 在 Asky 中定位本机通讯录中的指定联系人。需要通讯录权限，链接只包含联系人标识符 |
 | `asky://window-command/left-half` / `asky://window-room/<UUID>` | 将窗口移到左半屏或恢复窗口场景 |
 | `asky://system-action/lock-screen` | 执行已启用的系统动作 |
 | `asky://system-setting/trackpad` | 打开已启用的 macOS 系统设置面板 |
@@ -222,7 +226,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search, clipboard
 
 ### Features
 
-- **Quick Search & Quicklinks**: Search apps, local files, macOS System Settings panes, open windows, and frontmost app menu commands — with Chinese Pinyin matching, category filters, folder browsing, web search, terminal commands, and custom Quicklinks supporting `{query}`, `{clipboard}`, and date/time placeholders. File Search opens with recently used or recently modified items, with a preview pane for the selection; indexing respects `.gitignore` and supports custom glob patterns.
+- **Quick Search & Quicklinks**: Search apps, local files, contacts (with permission), macOS System Settings panes, open windows, and frontmost app menu commands — with Chinese Pinyin matching, category filters, folder browsing, web search, terminal commands, and custom Quicklinks supporting `{query}`, `{clipboard}`, and date/time placeholders. File Search opens with recently used or recently modified items, with a preview pane for the selection; indexing respects `.gitignore` and supports custom glob patterns.
 - **Clipboard History & Quick Preview**: Track plain text, images, and files with on-device OCR search, content type filters, auto-paste, and drag-out. When a paste target is available, open **More** to paste an image as PNG or TIFF. Press `⌃Space` to preview images, videos, PDFs, DOCX, RTF, Markdown, or source files.
 - **Calculations, Conversions & Color Picker**: Do math, unit, currency, and time-zone conversions in the same input bar (e.g. `12+1`, `1 USD in JPY`, `UTC 8 in Tokyo`), with searchable local history; or pick a screen color and display or copy it as HEX, RGB, RGBA, HSL, or HSLA.
 - **Native AI Assistant**: Connect locally installed AI command-line tools (Codex, Claude Code, Cursor, OpenCode 2) or OpenAI-compatible model services, with keyless web research and local Markdown memory built in. Attach screenshots, PDFs, and more (with OCR), and use Calendar, Reminders, Notes, Contacts, Maps, and Messages drafts — plus two-way integrations with Snippets, browser bookmarks and tabs, Quicklinks, Window Rooms, System Actions, Asky Settings, Calculator/Conversions, and Clipboard History.
@@ -311,6 +315,9 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Quick Actions | Press an action’s global shortcut over selected text, or search for it; `Return` inserts, `⌘C` copies, `⌘R` retries, `⌘D` toggles changes |
 | Quick Preview | Press `⌃Space` on a supported file or clipboard item; `⌃⌘F` toggles fullscreen, `⌘K` opens More (`⌘S` save copy, `⌘O` open, `⇧⌘C` copy all text) |
 | Search Windows | Press `⌃⇧W` or type `sw` then Space; `⇧←` / `⇧→` move across displays |
+| Search Contacts | Type `contact` then Space and grant access when prompted. Search by name, nickname, organization, Pinyin, phone number, or email. The contact marked “My Card” in macOS appears first when browsing or when it matches your search. The card on the right shows all numbers and emails, plus social accounts such as Telegram, websites, addresses, and birthdays saved in Contacts. Press `Return` to open Contacts. Use `⌘K` to edit, create, confirm deletion, copy a name, field, or deep link, or choose a recipient for a call, email, message, or FaceTime call. |
+| Create Contact | Type `newcontact` or press `⌘N` in Search Contacts. Enter at least a first name, last name, nickname, or company. Use the button at the top of each group to add a phone number or email address. Click the trash icon beside an input to remove that row. Click Done at the bottom right or press `⌘Return` to save to macOS Contacts. Click Quit at the bottom left or press `Esc` to discard the draft. |
+| Manage Contacts | Type `contacts` to open Settings → Contacts. Request access to Contacts or open System Settings to manage access. You can also enable or disable the feature and customize keywords and shortcuts for all three commands. |
 | Search App Menus | Type `menu` then Space to browse commands grouped by menu path |
 | Open Link | Type `link example.com` and press Return to open the URL in your default browser |
 | Quicklinks | Set separate keywords and shortcuts for Search and Create in Settings → Quicklinks. Type `ql` then Space to search saved links, filter by tag and preview the selection on the right. Choose Edit from `⌘K`. In the Launcher, type `@quicklinks` followed by a question and press Return to open a chat with the question and the Quicklinks tag |
@@ -347,6 +354,7 @@ Invoke Asky from `open`, Apple Shortcuts, or external links:
 | `asky://settings/<tab>` | Open a [settings page](Packages/KulaCore/Sources/Router/AskyURLRoute.swift), e.g. `apps`, `quicklinks`, `calculator`, `quickActions`, `sources`, `mcp`, `usage`, or `backup`; `dataAndMCP` still opens Data Sources |
 | `asky://color-picker` | Launch the screen color picker |
 | `asky://command/files?q=PDF` / `asky://command/go?q=Swift` | Prefill file search or a built-in website command |
+| `asky://contact/<id>` | Show a specific local contact in Asky. Requires Contacts access. The link contains only the contact identifier. |
 | `asky://window-command/left-half` / `asky://window-room/<UUID>` | Tile a window or restore a window room |
 | `asky://system-action/lock-screen` | Run an enabled system action |
 | `asky://system-setting/trackpad` | Open an enabled macOS System Settings pane |

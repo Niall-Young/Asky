@@ -18,6 +18,7 @@ struct SettingsFeatureStack: View {
             case .colorPicker: SearchFeatureSettingsView(app: app, feature: .colorPicker)
             case .chrome: SearchFeatureSettingsView(app: app, feature: .browserSearch)
             case .calendar: CalendarExtensionSettingsView(app: app)
+            case .contacts: ContactsExtensionSettingsView(app: app)
             case .snippets: SnippetsExtensionSettingsView(app: app)
             case .notepad: NotepadExtensionSettingsView(app: app)
             case .systemActions: SystemActionsSettingsView(app: app)

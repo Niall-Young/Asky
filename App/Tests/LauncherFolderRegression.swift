@@ -61,6 +61,7 @@ private enum LauncherFolderRegression {
         try require(!rows.contains { ["Excluded", ".hidden", "Logo.svg"].contains($0.title) }, "listing must respect exclusions, hidden files and depth")
         let app = try AppModel(root: root.appending(path: "store"))
         let model = LauncherModel(app: app, searchProviders: [FolderFixtureProvider(folder: folder)])
+        model.contactsPermission = { .denied }
         let controller = LauncherController(model: model)
         controller.show()
         defer { controller.hide() }

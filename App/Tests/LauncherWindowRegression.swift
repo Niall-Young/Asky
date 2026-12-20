@@ -74,6 +74,7 @@ enum LauncherWindowRegression {
                         try await checkActionsLayout()
                     } else if secondaryActionsOnly {
                         try checkSecondaryActions()
+                        try await checkContactForm()
                     } else if searchEdgeOnly {
                         try await checkSearchEdge(appearance)
                     } else if unifiedClipboardOnly {
@@ -145,6 +146,7 @@ enum LauncherWindowRegression {
         typealias Mode = LauncherController.InitialMode
         precondition(Mode.search(query: nil).usesLauncherInputSource)
         precondition(Mode.launcherFilter(.files, query: "notes").usesLauncherInputSource)
+        precondition(Mode.launcherFilter(.contacts, query: nil).usesLauncherInputSource)
         for mode in [Mode.command(query: ""), .windowSearch(query: nil), .menuSearch,
                      .launcherFilter(.menuItems, query: nil), .launcherFilter(.windows, query: nil),
                      .clipboard(query: nil, scope: .all, openedDirectly: true)] {
@@ -1305,6 +1307,60 @@ enum LauncherWindowRegression {
         try check(.command(.bookmark), "bookmark", row: SearchResult(
             source: .keyword, target: TargetRef(kind: "search-command", identifier: "bookmark"),
             title: "搜索书签", actions: [.open]))
+    }
+
+    private static func checkContactForm() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-contact-form-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
+        var hides = 0
+        model.onHide = { hides += 1 }
+        model.contactsPermission = { .denied }
+        model.saveContact = { _, _ in preconditionFailure("Denied access must never write a contact") }
+        func key(_ code: Int, _ modifiers: NSEvent.ModifierFlags = []) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                            windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+                            isARepeat: false, keyCode: UInt16(code))!
+        }
+        let create = model.matchSearchCommands(for: "newcontact", pinyinQuery: nil).first!
+        model.executeSearchCommand(create)
+        guard case .contact(let form) = model.activeForm else { preconditionFailure("Expected direct contact editor") }
+        try require(form.direct && !form.canSave && form.input.phones.count == 1 && form.input.emails.count == 1,
+                    "Contact editor must start blank")
+        form.input.familyName = " \n "
+        form.input.jobTitle = "Designer"
+        form.input.phones[0].value = "123"
+        try require(!form.canSave, "Phone and job alone cannot identify a contact")
+        form.input.nickname = "Alex"
+        try require(form.canSave && model.activeForm?.handle(key(kVK_Return, .command), model: model) == true,
+                    "Command Return should submit a named contact")
+        for _ in 0..<100 where form.isSaving { try await Task.sleep(for: .milliseconds(10)) }
+        try require(form.needsAccess && form.error != nil, "Missing permission feedback")
+        try require(model.activeForm?.handle(key(kVK_Escape), model: model) == true && hides == 1,
+                    "Escape should close the direct editor")
+        model.contactsPermission = { .authorized }
+        model.setFilter(.contacts, query: "")
+        try require(model.handleActionKey(key(kVK_ANSI_N, .command)), "Missing scoped create shortcut")
+        guard case .contact(let scoped) = model.activeForm else { preconditionFailure("Expected scoped contact editor") }
+        model.contactsPermission = { .notDetermined }
+        model.requestContactsPermission = { [weak model] in
+            model?.contactsPermission = { .authorized }
+            return .authorized
+        }
+        model.saveContact = { _, input in precondition(input.organizationName == "Example") }
+        scoped.input.organizationName = "Example"
+        scoped.submit(model)
+        for _ in 0..<100 where scoped.isSaving { try await Task.sleep(for: .milliseconds(10)) }
+        try require(model.activeForm == nil && model.filter == .contacts && hides == 1 &&
+                    model.toast?.message == L10n.text("已添加联系人"), "Scoped save must return to contacts")
+        model.setFilter(.all, query: "")
+        let manage = model.matchSearchCommands(for: "contacts", pinyinQuery: nil).first!
+        model.results = [manage]
+        try require(model.secondaryActions.contains { $0.actionIcon == .application(bundleID: "com.apple.AddressBook") },
+                    "Manage Contacts must offer the system app")
+        model.executeSearchCommand(manage)
+        try require(app.settingsRouter.selectedTab == .contacts && hides == 2, "Manage Contacts must open Settings")
     }
 
     private static func checkSecondaryActions() throws {

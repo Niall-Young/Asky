@@ -96,12 +96,18 @@ struct LauncherResultListView: View {
             && model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let header = showsRecent ? L10n.text("最近项目", table: .launcher)
             : (model.filter == .quickLinks ? L10n.text("快速链接") : nil)
+        let results = visibleResults
+        let startsWithInitial = results.first?.contact?.browseSection != nil
         return HStack(spacing: 0) {
             ScrollViewReader { proxy in
                 LauncherScrollView(footerHeight: footerHeight, fadeEnd: 0.35, origin: "launcher-results-origin") {
                     LazyVStack(spacing: LauncherLayout.rowSpacing) {
                         if let header { sectionHeader(header) }
-                        ForEach(Array(visibleResults.enumerated()), id: \.element.id) { i, r in
+                        ForEach(Array(results.enumerated()), id: \.element.id) { i, r in
+                            if let initial = r.contact?.browseSection,
+                               i == 0 || results[i - 1].contact?.browseSection != initial {
+                                sectionHeader(initial)
+                            }
                             ResultRow(
                                 result: r,
                                 selected: i == model.selection,
@@ -136,7 +142,7 @@ struct LauncherResultListView: View {
                                 }
                             )
                             .accessibilityElement(children: .combine)
-                            .accessibilityLabel(r.title)
+                            .accessibilityLabel(r.launcherRowAccessibilityLabel)
                             .accessibilityAddTraits(i == model.selection ? [.isSelected, .isButton] : [.isButton])
                             .accessibilityAction {
                                 model.selection = i
@@ -146,7 +152,7 @@ struct LauncherResultListView: View {
                         }
                     }
                     .padding(.horizontal, LauncherLayout.listHorizontalPadding)
-                    .padding(.top, header == nil ? LauncherLayout.listTopPadding : 0)
+                    .padding(.top, header == nil && !startsWithInitial ? LauncherLayout.listTopPadding : 0)
                     .padding(.bottom, bottomPadding)
                 }
                 .onChange(of: model.query) { _, _ in
@@ -241,7 +247,7 @@ struct LauncherResultListView: View {
                                 }
                             }
                             .buttonStyle(.pressless)
-                            .accessibilityLabel(i == 0 && model.hasAnswerCard ? model.answerCardLabel : r.launcherRowTitle)
+                            .accessibilityLabel(i == 0 && model.hasAnswerCard ? model.answerCardLabel : r.launcherRowAccessibilityLabel)
                             .accessibilityAddTraits(i == model.selection ? .isSelected : [])
                             .onHover { inside in
                                 guard inside, !model.isActionsMenuPresented else { return }
@@ -339,6 +345,9 @@ struct LauncherResultSections {
         if result.target.kind == "window-command" {
             return L10n.text("窗口分屏")
         }
+        if result.target.kind == "search-command", ContactsCommand(rawValue: result.target.identifier) != nil {
+            return L10n.text("联系人", table: .launcher)
+        }
         if result.target.kind == "snippet" ||
             (result.target.kind == "search-command" && SnippetCommand(rawValue: result.target.identifier) != nil) {
             return L10n.text("文本片段")
@@ -380,6 +389,7 @@ struct LauncherResultSections {
         case .bookmark: L10n.text("书签")
         case .browserHistory: L10n.text("浏览器历史记录", table: .launcher)
         case .chromeTab: L10n.text("标签页", table: .launcher)
+        case .contact: L10n.text("联系人", table: .launcher)
         case .shortcut: L10n.text("快捷指令")
         case .keyword: L10n.text("默认搜索")
         case .askAI: "AI"

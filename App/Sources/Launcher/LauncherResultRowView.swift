@@ -136,6 +136,11 @@ extension SearchResult {
     private var isAppAlias: Bool { target.kind == "launcher-alias" && primaryAction == .open }
     fileprivate var launcherRowSource: SearchSource { isAppAlias ? .app : source }
 
+    var launcherRowAccessibilityLabel: String {
+        guard contact?.isMyCard == true else { return launcherRowTitle }
+        return launcherRowTitle + ", " + L10n.text("我的名片", table: .launcher)
+    }
+
     var launcherRowTitle: String {
         if isAppAlias && !subtitle.isEmpty { return subtitle }
         // Browser providers use the full URL as the title for untitled pages.
@@ -145,6 +150,31 @@ extension SearchResult {
             return host
         }
         return title
+    }
+}
+
+struct ContactAvatar: View {
+    let title: String
+    let thumbnail: Data?
+    var size = LauncherLayout.rowIconSize
+
+    var body: some View {
+        Group {
+            if let thumbnail, let image = NSImage(data: thumbnail) {
+                Image(nsImage: image).resizable().scaledToFill()
+            } else {
+                Circle().fill(ThemeColor.kBackgroundNeutral)
+                    .overlay {
+                        let initial = title.first { $0.isLetter || $0.isNumber } ?? title.first ?? "?"
+                        Text(String(initial).uppercased())
+                            .font(.system(size: size / 2, weight: .medium))
+                            .foregroundStyle(ThemeColor.kText)
+                    }
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+        .accessibilityHidden(true)
     }
 }
 
@@ -247,7 +277,7 @@ struct ResultRow: View {
 
     var body: some View {
         HStack(spacing: LauncherLayout.iconSpacing) {
-            icon.resultRowIcon(isLogo: sample == nil && result.source != .currency
+            icon.resultRowIcon(isLogo: sample == nil && result.contact == nil && result.source != .currency
                 && (result.source != .file || result.target.kind == LauncherModel.fileSearchKind))
             if category == .browser {
                 browserTitle
@@ -259,6 +289,13 @@ struct ResultRow: View {
                     .truncationMode((result.source == .file || result.target.kind == "window-room") ? .middle : .tail)
                     .foregroundStyle(ThemeColor.kText)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if result.contact?.isMyCard == true {
+                    Text(typeLabel)
+                        .font(.system(size: 12))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
             } else {
                 let titleTag = result.launcherRowSource == .app ? alias : keyword
                 HStack(alignment: titleTag == nil ? .firstTextBaseline : .center, spacing: 8) {
@@ -276,7 +313,7 @@ struct ResultRow: View {
                         LauncherKeyCapTag(text: titleTag)
                             .fixedSize()
                     }
-                    if (quicklink?.targetKind == .localPath || isMenuPermissionResult || isAIExtensionResult), !result.subtitle.isEmpty {
+                    if (quicklink?.targetKind == .localPath || isMenuPermissionResult || isAIExtensionResult || result.source == .contact), !result.subtitle.isEmpty {
                         Text(result.subtitle)
                             .font(.system(size: 12))
                             .foregroundStyle(ThemeColor.kTextSubtle)
@@ -394,6 +431,9 @@ struct ResultRow: View {
         if result.target.kind == "search-command", CalendarCommand(rawValue: result.target.identifier) != nil {
             return L10n.text("日历")
         }
+        if result.target.kind == "search-command", ContactsCommand(rawValue: result.target.identifier) != nil {
+            return L10n.text("联系人", table: .launcher)
+        }
         if result.target.kind == "snippet" ||
             (result.target.kind == "search-command" && SnippetCommand(rawValue: result.target.identifier) != nil) {
             return L10n.text("文本片段", table: .launcher, comment: "Result type")
@@ -433,6 +473,9 @@ struct ResultRow: View {
         case .link: key = "链接"
         case .browserHistory: key = "浏览器历史记录"
         case .bookmark: key = "书签"
+        case .contact:
+            if result.contact?.isMyCard == true { return L10n.text("我的名片", table: .launcher) }
+            key = result.contact == nil ? "系统权限" : "联系人"
         case .chromeTab: key = "标签页"
         case .clipboard: key = "剪贴板"
         case .keyword: key = "命令"
@@ -499,6 +542,12 @@ struct ResultRow: View {
                        isApplication: result.launcherRowSource == .app)
         case .shortcut:
             systemIcon(fallback: .shortcuts)
+        case .contact:
+            if let contact = result.contact {
+                ContactAvatar(title: result.title, thumbnail: contact.thumbnailImageData)
+            } else {
+                LauncherFunctionIcon(kind: .searchCommand("contacts"))
+            }
         case .chromeTab:
             LauncherFunctionIcon(kind: .tabs)
         case .terminal:

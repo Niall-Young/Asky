@@ -160,6 +160,18 @@ struct CommandLinkDispatcher {
                 let target = launcher.isVisible ? model.snippetPasteTarget : ClipboardPasteTarget.capture()
                 model.runQuickAction(id: id, target: target)
             }
+        case .contact:
+            guard model.canAccessContacts, text.isEmpty else { return nil }
+            let bridge = app.native.contacts
+            guard let result = try? await Task.detached(priority: .userInitiated, operation: {
+                try bridge.launcherContact(id: id)
+            }).value, model.canAccessContacts else { return nil }
+            // Keep private display names out of stored command link grants.
+            return Command(L10n.text("搜索联系人"), revision: id) {
+                guard model.canAccessContacts else { return }
+                launcher.showLauncherFilter(.contacts, query: result.title)
+                model.showLinkedContact(result)
+            }
         case .snippet:
             guard app.preferences.snippetsEnabled,
                   let snippet = app.snippets.first(where: { $0.id == id && $0.enabled }) else { return nil }
@@ -213,6 +225,15 @@ struct CommandLinkDispatcher {
                 launcher.showCommand(query: "")
                 model.activeForm = .quicklink(QuicklinkForm())
             }
+        case "contacts-create":
+            guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
+            return Command(L10n.text(ContactsCommand.create.entry.1)) {
+                launcher.showCommand(query: "")
+                model.createContact(direct: true)
+            }
+        case "contacts-manage":
+            guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
+            return Command(L10n.text(ContactsCommand.manage.entry.1)) { model.manageContacts() }
         case "snippet-create":
             guard app.isSearchCommandEnabled(id) else { return nil }
             return Command(L10n.text(SnippetCommand.create.entry.1)) {

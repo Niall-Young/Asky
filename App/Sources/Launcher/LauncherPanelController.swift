@@ -200,7 +200,7 @@ final class LauncherController {
                 return
             }
             self.model.closeActionsMenu()
-            guard !self.model.isConfirmingQuit, !self.model.isConfirmingAction,
+            guard !self.model.requestingContactsAccess, !self.model.isConfirmingQuit, !self.model.isConfirmingAction,
                   !self.model.isConfirmingPluginCommand,
                   !AppDialogPresenter.shared.isPresenting(in: self.panel) else { return }
             self.hide()
@@ -810,7 +810,7 @@ final class LauncherController {
         }
         outsideClickDismissal.show(contains: { [weak self] point in
             guard let self else { return false }
-            if self.panel.attachedSheet != nil || self.model.isConfirmingQuit || self.model.isConfirmingAction || self.model.isConfirmingPluginCommand
+            if self.panel.attachedSheet != nil || self.model.requestingContactsAccess || self.model.isConfirmingQuit || self.model.isConfirmingAction || self.model.isConfirmingPluginCommand
                 || self.clipboard.isConfirmingClearAllDialog
                 || AppDialogPresenter.shared.isPresenting(in: self.panel) { return true }
             if ContentPreviewWindow.quick.contains(point, from: self.panel) { return true }

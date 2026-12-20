@@ -1,5 +1,6 @@
 import Adapters
 import AppKit
+import Contacts
 import Contracts
 import DirectActions
 import Search
@@ -43,6 +44,265 @@ private enum LauncherEmptySearchRegression {
             throw NSError(domain: "LauncherEmptySearchRegression", code: line,
                           userInfo: [NSLocalizedDescriptionKey: "Empty search assertion failed at line \(line)"])
         }
+    }
+
+    static func checkContacts(app: AppModel, panel: LauncherPanel, presentation: LauncherPresentationState,
+                              appearance: NSAppearance.Name) async throws {
+        let photo = NSImage(named: "AskyLauncherMark")?.tiffRepresentation
+        try require(photo != nil)
+        let names = ["Alex Chen", "Alex Diaz", "Alex Li", "Alex Park", "陈晓", "林悦", "叶青", "周舟"]
+        var people = names.enumerated().compactMap { index, name in
+            var person = ContactsBridge.Person(
+                id: "fixture-\(index)", name: name, nickname: "Lex",
+                phones: [" 555-0100 ", "", "+1 (555) 0123", "555-0100", "+1 (555) 0123 "],
+                emails: ["one@example.org", "  ", " two+tag@example.org ", "one@example.org", "two+tag@example.org"],
+                organization: "Studio", thumbnailImageData: index == 0 ? photo : nil
+            )
+            person.isMyCard = index == 0
+            return ContactsSearchProvider.result(person, browsing: true)
+        }
+        people[4].contact = .init(
+            phoneFields: [.init("555-0101", label: CNLabelPhoneNumberMobile), .init("555-0102", label: CNLabelPhoneNumberMobile)],
+            emailFields: [], thumbnailImageData: nil, browseSection: "C"
+        )
+        people[5].contact = .init(phoneFields: [], emailFields: [], thumbnailImageData: nil, browseSection: "L",
+                                  additionalFields: [.init("@lin_home", label: "Telegram"), .init("@lin_studio", label: "Telegram"),
+                                                     .init("https://example.org", label: "主页")])
+        people[6].contact = .init(phoneFields: [], emailFields: [], thumbnailImageData: nil, browseSection: "Y")
+        let application = SearchResult(source: .app, target: TargetRef(kind: "app", identifier: "/Alex.app"),
+                                       title: "Alex", actions: [.open], score: 1)
+        var copied: [String] = []
+        var opened: [URL] = []
+        let model = LauncherModel(app: app, searchProviders: [
+            CategoryFixture(source: .contact, rows: people), CategoryFixture(source: .app, rows: [application])
+        ], chromeBookmarkAccessAllowed: false, transientCopier: { copied.append($0); return true },
+           resultCopier: { _ in preconditionFailure("Contact copy must be transient") },
+           urlOpener: { opened.append($0); return true })
+        var permission = PermissionState.notDetermined
+        var requests = 0
+        model.supportsFaceTimeAudio = true
+        model.contactsPermission = { permission }
+        model.requestContactsPermission = {
+            requests += 1
+            try? await Task.sleep(for: .milliseconds(30))
+            permission = requests == 1 ? .denied : .authorized
+            return permission
+        }
+        func settle() async throws {
+            for _ in 0..<150 where model.isSearching { try await Task.sleep(for: .milliseconds(20)) }
+            try require(!model.isSearching)
+        }
+        try require(PanelCommand.launcherCommands.filter { $0.id == "contacts" } == [.contacts])
+        try require(PanelCommand.contacts.filter == .contacts && app.commandKeyword("contacts") == "contact")
+        for query in ["newcontact", "新建联系人", "添加联系人", "创建联系人", "Create Contact", "New Contact", "Add Contact"] {
+            model.query = query
+            try require(model.results.contains { $0.target.identifier == "contacts-create" })
+        }
+        for query in ["contacts", "管理联系人", "联系人设置", "Manage Contacts"] {
+            model.query = query
+            try require(model.results.contains { $0.target.identifier == "contacts-manage" })
+        }
+        for query in ["contact", "contacts", "联系人", "通讯录"] {
+            model.query = query
+            try require(model.results.contains { $0.target.kind == "search-command" && $0.target.identifier == "contacts" })
+        }
+        model.query = "@contacts"
+        try require(model.results.first?.target.identifier == "source:contacts")
+        for state in [PermissionState.notDetermined, .denied, .restricted] {
+            permission = state
+            model.query = "Alex"
+            try await settle()
+            try require(model.results.first == application && !model.results.contains { $0.source == .contact })
+            try require(requests == 0)
+        }
+
+        model.query = "contact "
+        try require(model.filter == .contacts && !model.usesSplitResultLayout)
+        try require(model.results.map(\.target.kind) == [ContactsLauncherDomain.permissionKind])
+        try require(model.primaryLauncherAction?.title == "前往系统权限" && model.secondaryActions.first?.actionIcon == .command(.contactsCreate))
+        permission = .notDetermined
+        model.update()
+        model.inputText = "Alex"
+        try await settle()
+        try require(requests == 1 && model.results.map(\.target.kind) == [ContactsLauncherDomain.permissionKind])
+        permission = .notDetermined
+        model.update()
+        model.inputText = "Alex Chen"
+        try await settle()
+        try require(requests == 2 && model.results == [people[0]])
+        try require(model.usesSplitResultLayout && model.selectedSplitResult == people[0])
+        model.inputText = "nobody"
+        try await settle()
+        try require(model.results.isEmpty && model.emptySearchTitle == L10n.text("无匹配结果"))
+        try require(!model.usesSplitResultLayout && model.selectedSplitResult == nil)
+        model.inputText = ""
+        try await settle()
+        try require(model.results == people && model.selectedActionResult?.subtitle == "Studio")
+        let myCard = L10n.text("我的名片", table: .launcher)
+        try require(model.selectedSplitResult?.contact?.isMyCard == true)
+        try require(people[0].launcherRowAccessibilityLabel.contains(myCard))
+        try require(people[1].launcherRowAccessibilityLabel == people[1].title)
+        try require(model.selectedSplitResult?.contact?.phones == ["555-0100", "+1 (555) 0123"])
+        try require(model.selectedSplitResult?.contact?.emails == ["one@example.org", "two+tag@example.org"])
+        model.move(1)
+        try require(model.selectedSplitResult == people[1] && model.selectedActionResult == people[1])
+        model.move(-1)
+        try require(model.selectedSplitResult == people[0])
+        model.onAskAI = { _ in preconditionFailure("Contacts must stay local") }
+        model.submit(.submitToAI)
+        let view = NSHostingView(rootView: LauncherView(model: model, presentation: presentation)
+            .background(Color(nsColor: .windowBackgroundColor)))
+        panel.contentView = view
+        func snapshotContact(_ name: String) async throws {
+            view.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(170))
+            view.layoutSubtreeIfNeeded()
+            guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            try bitmap.representation(using: .png, properties: [:])?.write(
+                to: URL(filePath: "build/\(name)-\(appearance.rawValue).png"))
+            try require(!panel.isVisible && !NSApp.isActive)
+        }
+        try await snapshotContact("contacts")
+        model.move(4)
+        try require(model.selectedSplitResult == people[4] && model.selectedActionResult == people[4])
+        try await snapshotContact("contacts-mobile")
+        try require(model.toggleActionsMenu())
+        model.actionSearchQuery = "555-0102"
+        try require(model.filteredSecondaryActions.count == 5)
+        model.performHighlightedAction()
+        try require(copied == ["555-0102"])
+        model.move(1)
+        try await snapshotContact("contacts-telegram")
+        try require(model.toggleActionsMenu())
+        model.actionSearchQuery = "Telegram"
+        try require(model.filteredSecondaryActions.count == 2)
+        model.move(1)
+        model.performHighlightedAction()
+        try require(copied == ["555-0102", "@lin_studio"])
+        copied.removeAll()
+
+        model.move(1)
+        try require(model.toggleActionsMenu())
+        try await snapshotContact("contacts-name-actions")
+        let bare = model.secondaryActions
+        try require(bare.count == 5 && bare.last?.isNegative == true)
+        guard let link = bare.first(where: { if case .copyCommandLink = $0.kind { true } else { false } }),
+              let edit = bare.first(where: { if case .editContact = $0.kind { true } else { false } }),
+              let delete = bare.last else { throw CocoaError(.coderValueNotFound) }
+        model.performLauncherAction(link)
+        try require(copied == ["asky://contact/fixture-6"])
+        copied.removeAll()
+        var savedID: String?
+        model.loadContactEdit = { _, id in
+            var draft = ContactsBridge.NewContact()
+            draft.familyName = "叶"
+            draft.givenName = "青"
+            draft.phones = [.init(.custom("Studio"), "555-0104")]
+            return .init(id: id, original: draft)
+        }
+        model.saveContactEdit = { _, edit, draft in
+            guard draft.givenName == "清" else { throw CocoaError(.coderInvalidValue) }
+            savedID = edit.id
+        }
+        model.performLauncherAction(edit)
+        for _ in 0..<40 where model.activeForm == nil { try await Task.sleep(for: .milliseconds(10)) }
+        guard case .contact(let editor) = model.activeForm else { throw CocoaError(.coderValueNotFound) }
+        try require(editor.edit?.id == "fixture-6" && editor.input.givenName == "青")
+        try await snapshotContact("contacts-edit")
+        editor.input.givenName = "清"
+        editor.submit(model)
+        for _ in 0..<40 where model.activeForm != nil { try await Task.sleep(for: .milliseconds(10)) }
+        try await settle()
+        try require(savedID == "fixture-6" && model.activeForm == nil)
+        model.showLinkedContact(people[6])
+        try require(model.results == [people[6]] && model.selectedSplitResult == people[6])
+        var removed: [String] = []
+        model.removeContact = { _, id, _ in removed.append(id) }
+        model.confirmContactDeletion = { _ in false }
+        model.performLauncherAction(delete)
+        while model.isConfirmingAction { try await Task.sleep(for: .milliseconds(10)) }
+        try require(removed.isEmpty)
+        model.confirmContactDeletion = { _ in permission = .denied; return true }
+        model.performLauncherAction(delete)
+        while model.isConfirmingAction { try await Task.sleep(for: .milliseconds(10)) }
+        try require(removed.isEmpty && model.commandLink(for: people[6]) == nil)
+        permission = .authorized
+        model.confirmContactDeletion = { $0 == "叶青" }
+        model.performLauncherAction(delete)
+        while model.isConfirmingAction { try await Task.sleep(for: .milliseconds(10)) }
+        try require(removed == ["fixture-6"])
+        try await settle()
+        model.inputText = "Alex"
+        try await settle()
+        try require(model.usesSplitResultLayout && model.selectedSplitResult == people[0])
+        try require(model.primaryLauncherAction?.actionIcon == .application(bundleID: "com.apple.AddressBook"))
+        model.submit(.executeSelection)
+        try require(opened.map(\.absoluteString) == ["addressbook://fixture-0"])
+        try require(model.toggleActionsMenu())
+        model.actionSearchQuery = "two+tag"
+        try require(model.filteredSecondaryActions.count == 5)
+        model.closeActionsMenu()
+        let actions = model.secondaryActions
+        try require(actions.last?.isNegative == true)
+        for action in actions {
+            let icon = LauncherActionsMenu.icon(for: action)
+            switch action.kind {
+            case .createContact:
+                try require(action.actionIcon == .command(.contactsCreate) && action.shortcut == "⌘ N")
+                model.performLauncherAction(action)
+                guard case .contact(let form) = model.activeForm else { throw CocoaError(.coderInvalidValue) }
+                try require(!form.direct)
+                try await snapshotContact("contact-form")
+                model.closeForm()
+                try require(model.filter == .contacts)
+                continue
+            case .result(.copy(let value)):
+                try require(icon == .glyph("copy") && (action.localizedTitle.contains(value) || value == people[0].title))
+            case .result(.openURL(let url)):
+                try require(icon == .defaultAppForURL(url))
+            case .editContact, .deleteContact, .copyCommandLink:
+                continue
+            default:
+                try require(false)
+            }
+            model.performLauncherAction(action)
+            if case .result(.copy) = action.kind {
+                try require(model.toast?.message == L10n.text("已复制"))
+            }
+        }
+        try require(copied == ["Alex Chen", "555-0100", "+1 (555) 0123", "one@example.org", "two+tag@example.org", "Studio", "Lex"])
+        try require(opened.count == 17 && Set(opened).count == opened.count)
+        try require(opened.contains { $0.absoluteString == "sms:two+tag@example.org" })
+        model.setFilter(.all, query: "Alex")
+        try await settle()
+        try require(model.results.first == application && model.results.filter { $0.source == .contact }.count == 4)
+        try require(!model.usesSplitResultLayout && model.selectedSplitResult == nil)
+        model.query = "@contacts"
+        try await settle()
+        try require(model.results.first?.target.identifier == "source:contacts")
+        model.setFilter(.contacts, query: "Alex")
+        model.reset()
+        try await Task.sleep(for: .milliseconds(120))
+        try require(model.results.isEmpty && model.batches.isEmpty && model.contactsPermissionTask == nil)
+        let empty = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
+        empty.contactsPermission = { .authorized }
+        empty.setFilter(.contacts, query: "")
+        try require(empty.emptySearchTitle == L10n.text("暂无联系人", table: .launcher))
+        try require(empty.secondaryActions.first?.actionIcon == .command(.contactsCreate))
+        app.preferences.contactsEnabled = false
+        defer { app.preferences.contactsEnabled = true }
+        model.setFilter(.all, query: "Alex")
+        try await settle()
+        try require(!model.results.contains { $0.source == .contact })
+        for keyword in ["contact", "newcontact", "contacts"] {
+            model.query = keyword
+            try require(!model.results.contains { ContactsCommand(rawValue: $0.target.identifier) != nil && $0.target.kind == "search-command" })
+        }
+        model.setFilter(.contacts, query: "")
+        try require(model.filter == .all && requests == 2)
     }
 
     static func check(_ appearance: NSAppearance.Name) async throws {
@@ -282,6 +542,8 @@ private enum LauncherEmptySearchRegression {
         try require(browser.results.isEmpty && browser.primaryLauncherAction != nil)
         try await snapshot(secondary, "browse-ql-empty", expanded: false)
         browser.reset()
+
+        try await checkContacts(app: app, panel: panel, presentation: presentation, appearance: appearance)
 
         let clipboard = ClipboardController(app: app)
         let history = NSHostingView(rootView: ClipboardHistoryView(controller: clipboard))

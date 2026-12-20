@@ -3,7 +3,7 @@ import Foundation
 /// IDs come from the command catalog, never from a display name or a configurable trigger.
 public struct AskyCommandLink: Equatable, Sendable {
     public enum Kind: String, CaseIterable, Sendable {
-        case command, quicklink, snippet, plugin
+        case command, quicklink, snippet, plugin, contact
         case windowCommand = "window-command"
         case windowRoom = "window-room"
         case systemAction = "system-action"

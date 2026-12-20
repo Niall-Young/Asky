@@ -363,6 +363,68 @@ private enum LauncherFormRegression {
             precondition(app.preferences.windowRooms.last?.hideOtherWindows == true)
             precondition(app.preferences.windowRooms.last?.items.count == 1)
             app.preferences.windowRooms.removeAll()
+
+            let contact = ContactForm(direct: false)
+            model.activeForm = .contact(contact)
+            try await capture("contact")
+            func descendants(_ node: NSView) -> [NSView] {
+                [node] + node.subviews.flatMap { descendants($0) }
+            }
+            func choices() -> [SettingsChoiceAnchorView] {
+                descendants(view).compactMap { $0 as? SettingsChoiceAnchorView }
+            }
+            func entryFrames() -> [CGRect] {
+                let fields = descendants(view).compactMap { $0 as? NSTextField }.filter(\.isEditable)
+                    .map { $0.convert($0.bounds, to: view) }
+                let rows = choices().map { $0.convert($0.bounds, to: view) }
+                let entries = fields.filter { field in
+                    rows.contains { abs($0.midY - field.midY) < 2 }
+                }
+                // The full-width nickname field shares its trailing edge with the job title.
+                let nickname = fields.max { $0.width < $1.width }!
+                precondition(entries.allSatisfy { abs($0.maxX - nickname.maxX) < 1 },
+                             "Row actions must not reduce the width of contact fields")
+                return entries
+            }
+            let initial = choices()
+            precondition(initial.count == 2)
+            let phone = initial.first { $0.itemTitles.contains(L10n.text("手机")) }!
+            let email = initial.first { !$0.itemTitles.contains(L10n.text("手机")) }!
+            let firstFrame = phone.convert(phone.bounds, to: view)
+            let inputs = entryFrames()
+            precondition(inputs.count == 2)
+            phone.selectItem(at: 2)
+            email.selectItem(at: 1)
+            precondition(contact.input.phones[0].label == .work && contact.input.emails[0].label == .work)
+            contact.input.phones.append(.init(.mobile))
+            contact.input.emails.append(.init(.home))
+            try await capture("contact-multiple")
+            let expanded = entryFrames()
+            precondition(expanded.count == 4 && phone.convert(phone.bounds, to: view) == firstFrame)
+            precondition(expanded.allSatisfy { $0.minX == inputs[0].minX && $0.width == inputs[0].width })
+            guard let scroll = phone.enclosingScrollView, let document = scroll.documentView else {
+                throw CocoaError(.coderValueNotFound)
+            }
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, document.bounds.height - scroll.contentSize.height)))
+            try await capture("contact-bottom")
+            precondition(scroll.documentVisibleRect.maxY >= document.bounds.maxY - 1)
+            scroll.contentView.scroll(to: .zero)
+            contact.input.phones.removeFirst()
+            contact.input.emails.removeFirst()
+            try await capture("contact-removed")
+            precondition(entryFrames() == inputs && choices().allSatisfy { $0.selectedIndex == 0 })
+            contact.input.phones.removeAll()
+            try await capture("contact-email-only")
+            let emailOnly = entryFrames()
+            precondition(emailOnly.count == 1 && emailOnly[0].minX == inputs[0].minX && emailOnly[0].width == inputs[0].width)
+            contact.input.emails.removeAll()
+            try await capture("contact-empty")
+            precondition(choices().isEmpty)
+            contact.input.phones.append(.init(.mobile))
+            contact.input.emails.append(.init(.home))
+            try await capture("contact-restored")
+            precondition(entryFrames() == inputs && choices().count == 2)
+            precondition(press(kVK_Escape) && model.activeForm == nil)
             model.reset()
             precondition(model.activeForm == nil)
         }

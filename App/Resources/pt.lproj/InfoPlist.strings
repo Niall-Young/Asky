@@ -1,5 +1,5 @@
 "NSCalendarsFullAccessUsageDescription" = "O Asky lê ou cria eventos do calendário e verifica conflitos quando você solicita explicitamente.";
 "NSRemindersFullAccessUsageDescription" = "O Asky lê ou cria lembretes quando você solicita explicitamente.";
-"NSContactsUsageDescription" = "O Asky identifica contatos para tarefas iniciadas por você.";
+"NSContactsUsageDescription" = "O Asky busca contatos neste Mac e identifica contatos para as tarefas iniciadas por você.";
 "NSAppleEventsUsageDescription" = "O Asky lista e alterna abas do navegador, além de pesquisar e adicionar conteúdo em pastas autorizadas do Notas.";
 "NSBluetoothAlwaysUsageDescription" = "O Asky usa o Bluetooth para verificar o estado da conexão dos fones de ouvido emparelhados e conectá-los ou desconectá-los a seu pedido.";

@@ -261,7 +261,8 @@ extension LauncherModel {
         }
         if result.target.kind == "search-command",
            AppModel.quicklinkCommandIDs.contains(result.target.identifier)
-            || SnippetCommand(rawValue: result.target.identifier) != nil || CalendarCommand(rawValue: result.target.identifier) != nil {
+            || SnippetCommand(rawValue: result.target.identifier) != nil
+            || ContactsCommand(rawValue: result.target.identifier) != nil || CalendarCommand(rawValue: result.target.identifier) != nil {
             let keyword = app.commandKeyword(result.target.identifier)
             return keyword.isEmpty ? nil : keyword
         }
@@ -316,7 +317,8 @@ extension LauncherModel {
             let snippetCommand = SnippetCommand(rawValue: command.id)
             let notepadCommand = NotepadCommand(rawValue: command.id)
             let calendarCommand = CalendarCommand(rawValue: command.id)
-            let isCategory = command.id == AppModel.quicklinkCreate.0 || calendarCommand != nil || snippetCommand != nil || notepadCommand != nil || LauncherFilter(commandID: command.id) != nil
+            let isCategory = command.id == AppModel.quicklinkCreate.0 || calendarCommand != nil || snippetCommand != nil || notepadCommand != nil
+                || ContactsCommand(rawValue: command.id) != nil || LauncherFilter(commandID: command.id) != nil
                 || ["newChat", "clipboard", "bookmark", "browserHistory", "tabs", "link", "colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(command.id)
             var exactTitle = false
             var categoryName = false
@@ -402,6 +404,12 @@ extension LauncherModel {
             ["files", "search files"]
         case "applications":
             ["applications", "apps", "search apps"]
+        case "contacts-create":
+            ["新建联系人", "添加联系人", "创建联系人", "create contact", "new contact", "add contact"]
+        case "contacts-manage":
+            ["管理联系人", "联系人设置", "manage contacts", "contacts settings"]
+        case "contacts":
+            ["contact", "contacts", "search contacts", "联系人", "通讯录", "通訊錄", "聯絡人"]
         case "menuItems":
             ["menus", "menu items", "app menu", "search menu"]
         default:
@@ -455,6 +463,14 @@ extension LauncherModel {
         }
         if let calendar = CalendarCommand(rawValue: r.target.identifier) {
             openCalendar(calendar, text: pendingCommandArgument)
+            return
+        }
+        if r.target.identifier == ContactsCommand.create.rawValue {
+            createContact(direct: true)
+            return
+        }
+        if r.target.identifier == ContactsCommand.manage.rawValue {
+            manageContacts()
             return
         }
         if r.target.identifier == SnippetCommand.create.rawValue {

@@ -63,6 +63,20 @@ extension LauncherModel {
                 return false
             }
         }
+        if Self.createContactShortcut.matches(event), let action = createContactAction {
+            if !event.isARepeat { performLauncherAction(action) }
+            return true
+        }
+        if let result = selectedActionResult, result.contact != nil {
+            if Self.editContactShortcut.matches(event) {
+                if !event.isARepeat { editContact(result) }
+                return true
+            }
+            if Self.deleteContactShortcut.matches(event) {
+                if !event.isARepeat { deleteContact(result) }
+                return true
+            }
+        }
         if let operation = snippetOperations.first(where: { $0.shortcut.matches(event) }),
            selectedActionResult?.target.kind == "snippet" || filter == .snippets {
             if !event.isARepeat { performSnippetOperation(operation) }
@@ -261,12 +275,19 @@ extension LauncherModel {
             table: .launcher
         )
         guard let result = selectedActionResult, result.primaryAction != nil else {
+            if let createContactAction { return [createContactAction] }
             if hasScope, !isAIScope, currentAICapabilityTag(includingSelection: false) != nil {
                 return [scopedAskAction]
             }
             return []
         }
         var actions = secondaryActions(for: result)
+        if result.contact == nil, let createContactAction { actions.append(createContactAction) }
+        if result.target.kind == "search-command", result.target.identifier == ContactsCommand.manage.rawValue {
+            actions.insert(LauncherAction(title: "打开「通讯录」", icon: "arrow.up.right",
+                                          actionIcon: .application(bundleID: "com.apple.AddressBook"),
+                                          shortcut: nil, kind: .openAddressBook, table: .localizable), at: 0)
+        }
         if Self.isQuicklinkKind(result.target.kind) || builtInCommandIDs[result.id] == "quickLinks" {
             actions.append(createQuicklinkAction(primary: false))
         }
@@ -433,6 +454,17 @@ extension LauncherModel {
         switch action.kind {
         case .calendar(let operation):
             performCalendarOperation(operation)
+        case .createContact:
+            guard createContactAction != nil else { return }
+            createContact(direct: false)
+        case .editContact(let id):
+            if let result, result.target.identifier == id { editContact(result) }
+        case .deleteContact(let id):
+            if let result, result.target.identifier == id { deleteContact(result) }
+        case .openAddressBook:
+            guard app.isSearchCommandEnabled(ContactsCommand.manage.rawValue) else { return }
+            if ContactsCommand.openAddressBook() { onHide() }
+            else { showToast(L10n.text("无法打开「通讯录」"), kind: .error) }
         case .createQuicklink:
             let form = QuicklinkForm(direct: false)
             if filter == .quickLinks, selectedTags.count == 1 { form.tag = selectedTags.first ?? "" }
