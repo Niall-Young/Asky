@@ -58,6 +58,12 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
     var model: NotepadModel { app.notepadModel }
     var isVisible: Bool { panel?.isVisible == true }
 
+    #if DEBUG
+    func preparePanelForTesting() -> NotepadPanel {
+        ensurePanel()
+    }
+    #endif
+
     init(app: AppModel) {
         self.app = app
         super.init()

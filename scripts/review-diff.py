@@ -215,6 +215,26 @@ HOTSPOT_RULES: tuple[HotspotRule, ...] = (
         ),
     ),
     HotspotRule(
+        id='H11-notepad',
+        title='Built-in Notepad window, Markdown editor, multi-note store & shortcuts',
+        patterns=(
+            r'^App/Sources/Notepad/',
+            r'^App/Sources/Launcher/LauncherModel\+Notepad\.swift$',
+            r'^App/Sources/Settings/Pages/Extensions/NotepadExtensionSettingsView\.swift$',
+            r'^Packages/KulaCore/Sources/Contracts/Notepad',
+            r'^Packages/KulaCore/Sources/LocalStore/NotepadStore\.swift$',
+        ),
+        history='issue-74',
+        checklist=(
+            'Keep NotepadPanel wrapped via WindowSurface.glassContentView (E4), IME-safe marked-text guards, and E13 cursor guards.',
+            'Verify NotepadStore persistence, multi-screen frame clamping, and disabled notepadEnabled hotkey gating.',
+        ),
+        tests=(
+            '(cd Packages/KulaCore && swift test --filter NotepadStoreTests)',
+            'python3 App/Tests/run-notepad-regression.py',
+        ),
+    ),
+    HotspotRule(
         id='H8-link-preview-cards',
         title='Link preview cards, Weibo avatars & scroll-anchor stability',
         patterns=(

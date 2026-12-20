@@ -1,0 +1,544 @@
+import AppKit
+import Carbon.HIToolbox
+import Contracts
+import Foundation
+import LocalStore
+import SwiftUI
+import Theme
+import ToolService
+
+@main @MainActor
+enum NotepadRegression {
+    private static func require(_ condition: Bool, _ message: String) throws {
+        if !condition {
+            throw NSError(
+                domain: "NotepadRegression",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: message]
+            )
+        }
+    }
+
+    static func main() {
+        let application = NSApplication.shared
+        application.setActivationPolicy(.accessory)
+        Task { @MainActor in
+            do {
+                try await run()
+                print("Notepad native regression passed")
+                exit(0)
+            } catch {
+                fputs("Notepad regression failed: \(error)\n", stderr)
+                exit(1)
+            }
+        }
+        application.run()
+    }
+
+    private static var renderOutputDirectory: URL? {
+        let args = CommandLine.arguments
+        if let idx = args.firstIndex(of: "--render-dir"), idx + 1 < args.count {
+            return URL(fileURLWithPath: args[idx + 1], isDirectory: true)
+        }
+        return nil
+    }
+
+    private static func run() async throws {
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Asky-notepad-regression-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+
+        try await checkPersistenceAndEmptyGuard(root: tempRoot.appendingPathComponent("persist", isDirectory: true))
+        try await checkMultiNoteCRUDSearchAndEmptyStates(root: tempRoot.appendingPathComponent("crud", isDirectory: true))
+        try await checkWindowSurfaceMultiScreenAndVisualRender(root: tempRoot.appendingPathComponent("window", isDirectory: true))
+        try checkMarkdownEditorListsAndIMEGuard()
+        try await checkSettingsHotKeyLauncherAndAssets(root: tempRoot.appendingPathComponent("integration", isDirectory: true))
+    }
+
+    // MARK: - 1. Persistence & Empty-Note Guard
+
+    private static func checkPersistenceAndEmptyGuard(root: URL) async throws {
+        let store = try LocalStore(root: root)
+        let model = NotepadModel(store: store)
+        try require(model.notes.isEmpty && model.selectedNoteID == nil && model.draftText.isEmpty,
+                    "Fresh NotepadModel must start empty")
+        try require(!model.showingPostDeleteEmptyState,
+                    "Fresh NotepadModel must show blank editor directly, not post-delete empty state")
+
+        // Opening, flushing, and hiding with no input must leave 0 persisted notes.
+        model.prepareForShow()
+        model.flushPendingSave()
+        model.handleWindowWillHide()
+        try require(NotepadStore(store: store).notes().isEmpty,
+                    "Closing without typing must persist zero empty notes")
+
+        // First non-empty input lazily creates and persists a note.
+        let initialContent = "# Meeting Notes\nAction items for Q4"
+        model.userDidEditText(initialContent)
+        guard let createdID = model.selectedNoteID else {
+            throw NSError(domain: "NotepadRegression", code: 2, userInfo: [NSLocalizedDescriptionKey: "Expected lazy note creation"])
+        }
+        try require(model.noteCount == 1, "Expected 1 note after first input")
+        try require(model.activeNoteTitle == "Meeting Notes", "derivedTitle must strip leading heading marker")
+
+        // Persist window frame and reload in a fresh store/model instance.
+        let savedRect = NSRect(x: 140, y: 180, width: 510, height: 560)
+        model.saveWindowFrameNow(savedRect)
+        model.flushPendingSave()
+
+        let reopenedStore = try LocalStore(root: root)
+        let reopenedModel = NotepadModel(store: reopenedStore)
+        try require(reopenedModel.noteCount == 1, "Reloaded model must restore saved note")
+        try require(reopenedModel.selectedNoteID == createdID, "Reloaded model must restore lastSelectedNoteID")
+        try require(reopenedModel.draftText == initialContent, "Reloaded model must restore exact content")
+        let restoredFrame = reopenedModel.savedWindowFrame()
+        try require(restoredFrame == NotepadWindowRect(x: 140, y: 180, width: 510, height: 560),
+                    "Reloaded model must restore exact saved window frame")
+        print("1. Persistence and empty-note guard passed")
+    }
+
+    // MARK: - 2. Multi-Note CRUD, Search, Sorting & Empty States
+
+    private static func checkMultiNoteCRUDSearchAndEmptyStates(root: URL) async throws {
+        let store = try LocalStore(root: root)
+        let model = NotepadModel(store: store)
+
+        model.userDidEditText("# Alpha Plan\nFirst body text")
+        guard let firstID = model.selectedNoteID else { fatalError("missing firstID") }
+        try await Task.sleep(for: .milliseconds(20))
+
+        // ⌘N starts a fresh draft without overwriting Note 1.
+        model.prepareForNewNote()
+        try require(model.selectedNoteID == nil && model.draftText.isEmpty, "prepareForNewNote must clear draft")
+        try require(model.noteCount == 1, "prepareForNewNote alone must not create an empty note")
+
+        model.userDidEditText("- [ ] Beta Checklist\n包含中文搜索关键词")
+        guard let secondID = model.selectedNoteID else { fatalError("missing secondID") }
+        try require(secondID != firstID && model.noteCount == 2, "Second note must have distinct ID")
+        try require(model.notes.first?.id == secondID, "Notes must be sorted by updatedAt desc")
+        try require(model.activeNoteTitle == "Beta Checklist", "derivedTitle must strip task list marker")
+
+        // Pending edit on Note 2 must flush cleanly before switching to Note 1.
+        let editedSecond = "- [x] Beta Checklist\n包含中文搜索关键词\nUpdated before switch"
+        model.userDidEditText(editedSecond)
+        let nonceBeforeSwitch = model.editorDocumentNonce
+        model.selectNote(id: firstID)
+        try require(model.selectedNoteID == firstID, "selectNote must switch active note")
+        try require(model.draftText == "# Alpha Plan\nFirst body text", "Target note must load without cross-contamination")
+        try require(model.editorDocumentNonce != nonceBeforeSwitch, "Switching notes must bump editorDocumentNonce")
+        try require(model.notes.first(where: { $0.id == secondID })?.content == editedSecond,
+                    "Previous note edits must flush synchronously before switching")
+
+        // Marker-only note must display localized untitled placeholder.
+        try await Task.sleep(for: .milliseconds(20))
+        model.prepareForNewNote()
+        model.userDidEditText("###   \n> \n- [ ] ")
+        guard let blankID = model.selectedNoteID else { fatalError("missing blankID") }
+        try require(model.selectedNote?.derivedTitle == nil, "Marker-only note must have nil derivedTitle")
+        try require(model.activeNoteTitle == L10n.text("空白笔记", table: .notepad),
+                    "Marker-only note must display localized untitled title")
+
+        // Verify stripping of ordered list, unordered list, blockquote markers.
+        let orderedItem = NoteItem(content: "1. Ordered Title\nDetail line")
+        let quoteItem = NoteItem(content: "> Quoted Heading\nMore")
+        let bulletItem = NoteItem(content: "- Bullet Title\nSub")
+        try require(orderedItem.derivedTitle == "Ordered Title", "Ordered marker strip failed")
+        try require(quoteItem.derivedTitle == "Quoted Heading", "Blockquote marker strip failed")
+        try require(bulletItem.derivedTitle == "Bullet Title", "Bullet marker strip failed")
+
+        // ⌘P live search (case-insensitive English + Chinese across title and body) and keyboard navigation.
+        model.openNoteList()
+        try require(model.isNoteListOpen, "openNoteList must open overlay")
+        model.searchQuery = "alpha"
+        try require(model.filteredNotes.map(\.id) == [firstID], "Case-insensitive English search failed")
+        model.searchQuery = "中文搜索"
+        try require(model.filteredNotes.map(\.id) == [secondID], "Chinese body search failed")
+        model.searchQuery = ""
+        try require(model.filteredNotes.count == 3, "Clearing query must restore all 3 notes")
+
+        model.listSelectionIndex = 0
+        model.moveListSelection(delta: 1)
+        try require(model.listSelectionIndex == 1, "Down navigation failed")
+        model.moveListSelection(delta: -1)
+        try require(model.listSelectionIndex == 0, "Up navigation failed")
+        model.moveListSelection(delta: 2)
+        let targetID = model.filteredNotes[model.listSelectionIndex].id
+        model.openHighlightedListNote()
+        try require(!model.isNoteListOpen && model.selectedNoteID == targetID,
+                    "Enter on highlighted row must open note and close list")
+
+        model.openNoteList()
+        model.closeNoteList()
+        try require(!model.isNoteListOpen, "Esc/closeNoteList must close list")
+
+        // Deleting a middle/last note switches to next/previous; deleting final note enters empty state.
+        let orderBeforeDelete = model.notes.map(\.id)
+        try require(orderBeforeDelete.count == 3, "Expected 3 notes before deletion")
+        model.selectNote(id: orderBeforeDelete[0])
+        model.performDelete(id: orderBeforeDelete[0])
+        try require(model.selectedNoteID == orderBeforeDelete[1] && model.noteCount == 2,
+                    "Deleting first note must select next note")
+
+        let remainingTwo = model.notes.map(\.id)
+        model.selectNote(id: remainingTwo[1])
+        model.performDelete(id: remainingTwo[1])
+        try require(model.selectedNoteID == remainingTwo[0] && model.noteCount == 1,
+                    "Deleting last item must select previous note")
+
+        model.performDelete(id: remainingTwo[0])
+        try require(model.notes.isEmpty && model.selectedNoteID == nil && model.showingPostDeleteEmptyState,
+                    "Deleting final note must enter post-delete empty state")
+
+        // ⌘N from post-delete empty state still creates a fresh note.
+        model.prepareForNewNote()
+        try require(!model.showingPostDeleteEmptyState, "prepareForNewNote must exit post-delete empty state")
+        model.userDidEditText("Reborn note")
+        try require(model.noteCount == 1 && model.draftText == "Reborn note", "Creating note after empty state failed")
+
+        // clearAllNotes empties all notes while preserving window frame.
+        model.saveWindowFrameNow(NSRect(x: 200, y: 210, width: 480, height: 500))
+        model.clearAllNotes()
+        try require(model.noteCount == 0 && model.selectedNoteID == nil && model.draftText.isEmpty,
+                    "clearAllNotes must reset all notes and draft")
+        try require(model.savedWindowFrame() == NotepadWindowRect(x: 200, y: 210, width: 480, height: 500),
+                    "clearAllNotes must preserve saved window frame")
+        _ = blankID
+        print("2. Multi-note CRUD, search, sorting and empty states passed")
+    }
+
+    // MARK: - 3. Window Surface, Multi-Screen Clamping & Offscreen Visual Render
+
+    private static func checkWindowSurfaceMultiScreenAndVisualRender(root: URL) async throws {
+        let app = try AppModel(root: root)
+        let controller = NotepadWindowController(app: app)
+        let panel = controller.preparePanelForTesting()
+
+        try require(panel.canBecomeKey && panel.canBecomeMain, "NotepadPanel must become key and main")
+        try require(panel.level == .floating, "NotepadPanel must float at .floating level")
+        try require(panel.collectionBehavior.contains(.canJoinAllSpaces)
+                    && panel.collectionBehavior.contains(.fullScreenAuxiliary),
+                    "NotepadPanel must join all spaces and full-screen auxiliary")
+        try require(!panel.hidesOnDeactivate, "NotepadPanel must not auto-hide on deactivate")
+        try require(panel.hasShadow, "NotepadPanel must have system shadow")
+        try require(panel.minSize == NSSize(width: 340, height: 320), "NotepadPanel minSize mismatch")
+        try require(panel.contentView != nil && !(panel.contentView is NSHostingView<NotepadView>),
+                    "NotepadPanel contentView must be wrapped via WindowSurface.glassContentView")
+
+        // Multi-screen placement recovery: off-screen (disconnected display) & oversized frames.
+        let primary = NotepadWindowRect(x: 0, y: 25, width: 1440, height: 875)
+        let disconnected = NotepadWindowRect(x: 3200, y: 300, width: 460, height: 520)
+        let relocated = NotepadWindowPlacement.resolvedFrame(
+            saved: disconnected,
+            visibleScreens: [primary],
+            activeScreen: primary
+        )
+        try require(relocated.minX >= primary.minX && relocated.maxX <= primary.maxX
+                    && relocated.minY >= primary.minY && relocated.maxY <= primary.maxY,
+                    "Off-screen saved frame must relocate inside visible screen bounds")
+
+        let oversized = NotepadWindowRect(x: -100, y: -50, width: 2200, height: 1500)
+        let clamped = NotepadWindowPlacement.resolvedFrame(
+            saved: oversized,
+            visibleScreens: [primary],
+            activeScreen: primary
+        )
+        try require(clamped.width <= primary.width && clamped.height <= primary.height
+                    && clamped.minX >= primary.minX && clamped.maxX <= primary.maxX
+                    && clamped.minY >= primary.minY && clamped.maxY <= primary.maxY,
+                    "Oversized frame must shrink and clamp inside visible screen bounds")
+
+        // Offscreen render Light & Dark modes across Edit, Preview, and ⌘P search overlay.
+        let model = app.notepadModel
+        model.userDidEditText("""
+        # Project Roadmap
+
+        - [x] Floating glass window
+        - [ ] **Markdown** *formatting* and `inline code`
+
+        1. First step
+        2. Second step
+
+        ```swift
+        let title = "Asky Notepad"
+        ```
+        """)
+        model.prepareForNewNote()
+        model.userDidEditText("# 设计评审\n整理本周会议结论与待办清单")
+        model.selectNote(id: model.notes.last!.id)
+
+        let renderSize = NSSize(width: 460, height: 520)
+        let outDir = renderOutputDirectory
+        if let outDir {
+            try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+        }
+
+        let modes: [(name: String, configure: () -> Void)] = [
+            ("edit", {
+                model.isNoteListOpen = false
+                model.isPreviewMode = false
+            }),
+            ("preview", {
+                model.isNoteListOpen = false
+                model.isPreviewMode = true
+            }),
+            ("search", {
+                model.isPreviewMode = false
+                model.openNoteList()
+            }),
+        ]
+
+        for scheme in [ColorScheme.light, .dark] {
+            for mode in modes {
+                mode.configure()
+                let renderWindow = NSWindow(
+                    contentRect: NSRect(origin: .zero, size: renderSize),
+                    styleMask: .borderless,
+                    backing: .buffered,
+                    defer: false
+                )
+                renderWindow.isOpaque = false
+                renderWindow.backgroundColor = .clear
+                renderWindow.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+                let host = NSHostingView(
+                    rootView: NotepadView(model: model, close: {}, deleteCurrent: {}, deleteNote: { _ in })
+                        .frame(width: renderSize.width, height: renderSize.height)
+                        .environment(\.colorScheme, scheme)
+                )
+                host.sizingOptions = []
+                host.frame = NSRect(origin: .zero, size: renderSize)
+                renderWindow.contentView = WindowSurface.glassContentView(host, cornerRadius: NotepadWindowController.cornerRadius)
+                if let surface = renderWindow.contentView {
+                    WindowSurface.updateCorners(of: surface, radius: NotepadWindowController.cornerRadius, circular: true)
+                }
+                try await Task.sleep(for: .milliseconds(160))
+                renderWindow.contentView?.layoutSubtreeIfNeeded()
+                guard let view = renderWindow.contentView,
+                      let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                    throw NSError(domain: "NotepadRegression", code: 3, userInfo: [NSLocalizedDescriptionKey: "Failed to create offscreen bitmap"])
+                }
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                guard let png = bitmap.representation(using: .png, properties: [:]), !png.isEmpty else {
+                    throw NSError(domain: "NotepadRegression", code: 4, userInfo: [NSLocalizedDescriptionKey: "Failed to encode rendered PNG"])
+                }
+                if let outDir {
+                    let fileName = "notepad-\(mode.name)-\(scheme == .dark ? "dark" : "light").png"
+                    try png.write(to: outDir.appendingPathComponent(fileName))
+                }
+            }
+        }
+        await app.shutdown()
+        print("3. Window surface, multi-screen clamping and offscreen visual renders passed")
+    }
+
+    // MARK: - 4. Markdown Editing, List Editing & IME Marked-Text Guard
+
+    private static func checkMarkdownEditorListsAndIMEGuard() throws {
+        let storage = NSTextStorage()
+        let layoutManager = NSLayoutManager()
+        storage.addLayoutManager(layoutManager)
+        let container = NSTextContainer(size: NSSize(width: 400, height: 1000))
+        layoutManager.addTextContainer(container)
+        let textView = NotepadTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 400), textContainer: container)
+        textView.allowsUndo = true
+
+        let hostPanel = NotepadPanel(
+            contentRect: NSRect(x: -10000, y: -10000, width: 400, height: 400),
+            styleMask: [.borderless, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        hostPanel.contentView = textView
+        hostPanel.makeFirstResponder(textView)
+
+        // Formatting actions via NotepadTextView.applyMarkdownAction + native Undo.
+        func checkAction(_ initial: String, range: NSRange, action: NotepadMarkdownAction, expected: String) throws {
+            textView.replaceEntireDocument(initial)
+            textView.setSelectedRange(range)
+            textView.applyMarkdownAction(action)
+            try require(textView.string == expected,
+                        "Action \(action.rawValue) expected \(expected.debugDescription), got \(textView.string.debugDescription)")
+        }
+
+        try checkAction("hello", range: NSRange(location: 0, length: 5), action: .bold, expected: "**hello**")
+        try checkAction("hello", range: NSRange(location: 0, length: 5), action: .italic, expected: "*hello*")
+        try checkAction("hello", range: NSRange(location: 0, length: 5), action: .strikethrough, expected: "~~hello~~")
+        try checkAction("code", range: NSRange(location: 0, length: 4), action: .inlineCode, expected: "`code`")
+        try checkAction("let x = 1", range: NSRange(location: 0, length: 9), action: .codeBlock, expected: "```\nlet x = 1\n```")
+        try checkAction("Title", range: NSRange(location: 0, length: 0), action: .heading1, expected: "# Title")
+        try checkAction("Title", range: NSRange(location: 0, length: 0), action: .heading2, expected: "## Title")
+        try checkAction("Title", range: NSRange(location: 0, length: 0), action: .heading3, expected: "### Title")
+        try checkAction("Title", range: NSRange(location: 0, length: 0), action: .heading, expected: "# Title")
+        try checkAction("Item", range: NSRange(location: 0, length: 0), action: .unorderedList, expected: "- Item")
+        try checkAction("Item", range: NSRange(location: 0, length: 0), action: .orderedList, expected: "1. Item")
+        try checkAction("Task", range: NSRange(location: 0, length: 0), action: .taskList, expected: "- [ ] Task")
+        try checkAction("Asky", range: NSRange(location: 0, length: 4), action: .link, expected: "[Asky](url)")
+
+        // Undo restores pre-formatting text.
+        textView.undoManager?.undo()
+        try require(textView.string == "Asky", "Native Undo after formatting failed; got \(textView.string.debugDescription)")
+
+        // ComposerListEditing inside NotepadTextView.
+        textView.replaceEntireDocument("- first")
+        textView.setSelectedRange(NSRange(location: 7, length: 0))
+        textView.insertNewline(nil)
+        try require(textView.string == "- first\n- ", "Return must auto-continue unordered list")
+
+        textView.insertNewline(nil)
+        try require(textView.string == "- first\n", "Return on empty list item must exit list")
+
+        textView.replaceEntireDocument("1. one\n2. two\n3. three")
+        textView.setSelectedRange(NSRange(location: 10, length: 0))
+        textView.insertTab(nil)
+        try require(textView.string == "1. one\n  1. two\n2. three",
+                    "Tab must indent and renumber ordered lists; got \(textView.string.debugDescription)")
+
+        textView.insertBacktab(nil)
+        try require(textView.string == "1. one\n2. two\n3. three",
+                    "Shift-Tab must outdent and renumber ordered lists; got \(textView.string.debugDescription)")
+
+        textView.replaceEntireDocument("```\n- fenced")
+        textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
+        textView.insertNewline(nil)
+        try require(textView.string == "```\n- fenced\n",
+                    "Code fence must suppress list continuation; got \(textView.string.debugDescription)")
+
+        // IME marked-text guard: formatting and Esc must not fire while marked text is active.
+        var escapeFired = false
+        hostPanel.onEscape = { escapeFired = true }
+        textView.replaceEntireDocument("你好")
+        textView.setSelectedRange(NSRange(location: 2, length: 0))
+        textView.setMarkedText("shijie", selectedRange: NSRange(location: 6, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        try require(textView.hasMarkedText(), "Expected active IME marked text")
+
+        let textDuringIME = textView.string
+        textView.applyMarkdownAction(.bold)
+        try require(textView.string == textDuringIME, "Formatting must not modify text during IME composition")
+        hostPanel.cancelOperation(nil)
+        try require(!escapeFired, "Esc must not dismiss window during IME composition")
+
+        textView.unmarkText()
+        try require(!textView.hasMarkedText(), "Expected marked text cleared")
+        textView.setSelectedRange(NSRange(location: 0, length: 2))
+        textView.applyMarkdownAction(.bold)
+        try require(textView.string.hasPrefix("**你好**"), "Formatting must work after IME unmark")
+        hostPanel.cancelOperation(nil)
+        try require(escapeFired, "Esc must work once IME composition ends")
+
+        // Edit <-> Preview toggle preserves exact raw Markdown text and flushes unsaved edits.
+        let previewRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Asky-notepad-preview-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: previewRoot) }
+        let previewStore = try LocalStore(root: previewRoot)
+        let previewModel = NotepadModel(store: previewStore)
+        let rawMarkdown = "# Title\n\n- [ ] Check **bold** & ~~strike~~"
+        previewModel.userDidEditText(rawMarkdown)
+        previewModel.togglePreviewMode()
+        try require(previewModel.isPreviewMode && previewModel.draftText == rawMarkdown,
+                    "Switching to preview must preserve exact raw Markdown")
+        previewModel.togglePreviewMode()
+        try require(!previewModel.isPreviewMode && previewModel.draftText == rawMarkdown,
+                    "Returning to edit must preserve exact raw Markdown")
+        try require(NotepadStore(store: previewStore).notes().first?.content == rawMarkdown,
+                    "Preview toggle must flush unsaved edits to store")
+        print("4. Markdown formatting, ComposerListEditing, IME guard and preview toggle passed")
+    }
+
+    // MARK: - 5. Settings, HotKey, Launcher & Asset Catalog Integration
+
+    private static func checkSettingsHotKeyLauncherAndAssets(root: URL) async throws {
+        let app = try AppModel(root: root)
+        defer { Task { @MainActor in await app.shutdown() } }
+
+        // Default ⌥ N registered when enabled, omitted when disabled.
+        try require(app.preferences.notepadEnabled, "Notepad must be enabled by default")
+        try require(app.preferences.notepadHotKey == .defaultNotepad, "Default Notepad hotkey must be ⌥ N")
+
+        let enabledBindings = HotKeyManager.bindings(in: app.preferences)
+        try require(enabledBindings[.panel(.notepad)] == .defaultNotepad,
+                    "HotKeyManager.bindings must include ⌥ N when notepadEnabled is true")
+
+        app.preferences.notepadEnabled = false
+        let disabledBindings = HotKeyManager.bindings(in: app.preferences)
+        try require(disabledBindings[.panel(.notepad)] == nil,
+                    "HotKeyManager.bindings must NOT register notepadHotKey when notepadEnabled is false")
+        try require(!app.isCommandAvailable("notepad")
+                    && !app.isCommandAvailable("notepad-create")
+                    && !app.isCommandAvailable("notepad-search"),
+                    "All 3 Notepad Launcher commands must be unavailable when notepadEnabled is false")
+
+        // When disabled, inactive ⌥ N must not conflict with another binding.
+        let disabledConflict = ShortcutCoordinator.conflictingTitle(
+            in: app.preferences,
+            for: .panel(.snippets),
+            code: LauncherActionShortcut.defaultNotepad.code,
+            modifiers: LauncherActionShortcut.defaultNotepad.modifiers
+        )
+        try require(disabledConflict == nil, "Disabled Notepad hotkey must not cause false conflicts")
+
+        app.preferences.notepadEnabled = true
+        try require(app.isCommandAvailable("notepad")
+                    && app.isCommandAvailable("notepad-create")
+                    && app.isCommandAvailable("notepad-search"),
+                    "All 3 Notepad Launcher commands must be available when notepadEnabled is true")
+        try require(app.commandKeyword("notepad") == "note"
+                    && app.commandKeyword("notepad-create") == "nc"
+                    && app.commandKeyword("notepad-search") == "ns",
+                    "Default Notepad keywords must be note / nc / ns")
+
+        // Conflict detection and clearing + Codable persistence of explicit nil vs missing key.
+        let activeConflict = ShortcutCoordinator.conflictingTitle(
+            in: app.preferences,
+            for: .panel(.snippets),
+            code: LauncherActionShortcut.defaultNotepad.code,
+            modifiers: LauncherActionShortcut.defaultNotepad.modifiers
+        )
+        try require(activeConflict != nil, "Active Notepad hotkey must report conflict with duplicate binding")
+
+        app.shortcutCoordinator.clearPanelHotKey(.notepad)
+        try require(app.preferences.notepadHotKey == nil, "clearPanelHotKey must clear notepadHotKey to nil")
+        let encodedCleared = try JSONEncoder().encode(app.preferences)
+        let decodedCleared = try JSONDecoder().decode(SettingsPreferences.self, from: encodedCleared)
+        try require(decodedCleared.notepadHotKey == nil, "Explicitly cleared nil notepadHotKey must survive Codable round-trip")
+
+        let legacyDecoded = try JSONDecoder().decode(SettingsPreferences.self, from: Data("{}".utf8))
+        try require(legacyDecoded.notepadHotKey == .defaultNotepad && legacyDecoded.notepadEnabled,
+                    "Missing keys in legacy JSON must default to notepadEnabled=true and ⌥ N")
+
+        // Launcher aliases.
+        try require(NotepadCommand.open.matchesAlias("note")
+                    && NotepadCommand.open.matchesAlias("notes")
+                    && NotepadCommand.open.matchesAlias("notepad")
+                    && NotepadCommand.open.matchesAlias("记事本")
+                    && NotepadCommand.open.matchesAlias("笔记"),
+                    "NotepadCommand.open alias matching failed")
+        try require(NotepadCommand.create.matchesAlias("新建笔记")
+                    && NotepadCommand.create.matchesAlias("new note"),
+                    "NotepadCommand.create alias matching failed")
+        try require(NotepadCommand.search.matchesAlias("搜索笔记")
+                    && NotepadCommand.search.matchesAlias("search notes"),
+                    "NotepadCommand.search alias matching failed")
+
+        // SettingsSearchIndex discovery.
+        for term in ["记事本", "Notepad", "note"] {
+            let results = SettingsSearchIndex.search(term, app: app)
+            try require(results.contains {
+                if case .extensionModule(.notepad, _) = $0.destination { return true }
+                return false
+            }, "SettingsSearchIndex must find Notepad settings for query \(term.debugDescription)")
+        }
+
+        // Asset Catalog icons load cleanly.
+        let assetNames = [
+            "SettingsSidebar-notepad",
+            "SettingsHeader-notepad",
+            "Launcher-notepad",
+            "Launcher-notepad-create",
+            "Launcher-notepad-search",
+        ]
+        for asset in assetNames {
+            try require(NSImage(named: asset) != nil, "Missing Asset Catalog image \(asset)")
+        }
+        print("5. Settings, HotKey, Launcher and Asset Catalog integration passed")
+    }
+}

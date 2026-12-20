@@ -45,6 +45,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 #### 内置工具
 
 - **[文本片段](docs/snippets.md)**：居中等宽的双栏编辑器，左侧编辑富文本，右侧填写属性并勾选是否启用。支持分类搜索、标签多选筛选、动态占位符和全局关键词展开
+- **[记事本](docs/notepad.md)**：`⌥N` 随时呼出的原生毛玻璃浮窗，支持多篇 Markdown 笔记、自动列表续行与缩进、实时渲染预览、`⌘P` 极速搜索与本地自动保存
 - **窗口管理**：分屏、快捷键预设与多窗口场景
 - **系统动作**：控制音量、外观与媒体播放，可单独配置快捷键与确认选项
 - **屏幕取色**：按所选格式复制色值，保留最近 200 种颜色
@@ -119,6 +120,7 @@ brew install --cask niall-young/asky/asky
 | 搜索窗口 | `⌃⇧W` 或 `sw` 后按空格；`⇧←` / `⇧→` 跨屏移动 |
 | 搜索应用菜单 | `menu` 后按空格，按菜单路径分组浏览 |
 | 文本片段 | `sn` 后按空格搜索，`snc` 新建，`snm` 管理；列表中 `⌘N` 新建、`⌘E` 编辑、`⌘↵` 保存、`⌘K` 更多操作、`⌘P` 按标签筛选 |
+| 记事本 | `⌥N` 或 `note` 打开，`nc` 新建，`ns` 搜索；窗内 `⌘N` 新建、`⌘P` 搜索切换、`⌘⇧P` 切换预览、`⌘W` 隐藏 |
 | 窗口管理 | `wm` 后按空格（或全局快捷键）浏览分屏与多窗口场景 |
 | 系统动作 | `sa` 后按空格（或全局快捷键）浏览开关与正在播放；支持内联音量，如 `设置音量 50` |
 | 系统设置 | `ss` 后按空格浏览，或直接搜索系统设置项 |
@@ -130,7 +132,7 @@ brew install --cask niall-young/asky/asky
 | 切屏 | `prev` / `next` 后回车 |
 | 通用 | `⌘,` 打开设置；`⌘K` 展开「更多」操作；`⌘P` 筛选内容类型；`Esc` 逐级返回或隐藏面板 |
 
-> 指令词与全局快捷键可在各自的设置页修改，在「设置 › 快捷键 › 指令与快捷键」中可重置或清除。多个命令可共用一个指令词，例如把应用与文件搜索都设为 `s`，输入 `s report` 后选择搜索方式。剪贴板 `cb`、文本片段 `sn` / `snc` / `snm`、窗口管理 `wm` / `sw`、系统动作 `sa`、系统设置 `ss` 可在对应设置页同一行配置；搜索应用菜单 `menu` 在「设置 › 启动器 › 搜索指令」中配置。终端快捷键只打开输入框，不会自动执行命令。
+> 指令词与全局快捷键可在各自的设置页修改，在「设置 › 快捷键 › 指令与快捷键」中可重置或清除。多个命令可共用一个指令词，例如把应用与文件搜索都设为 `s`，输入 `s report` 后选择搜索方式。剪贴板 `cb`、文本片段 `sn` / `snc` / `snm`、记事本 `note` / `nc` / `ns`、窗口管理 `wm` / `sw`、系统动作 `sa`、系统设置 `ss` 可在对应设置页同一行配置；搜索应用菜单 `menu` 在「设置 › 启动器 › 搜索指令」中配置。终端快捷键只打开输入框，不会自动执行命令。
 
 更多示例见[使用指南](https://asky.work/docs)。
 
@@ -222,12 +224,13 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search, clipboard
 #### Built-in tools
 
 - **[Snippets](docs/snippets.md)**: edit rich text on the left and set properties or enable the snippet on the right in a centered layout with equal columns. Includes category search, multi-select tag filtering, dynamic placeholders, and global keyword expansion
+- **[Notepad](docs/notepad.md)**: summon a native floating glass window with `⌥N` for multiple Markdown notes with automatic list continuation and indentation, live rendered preview, instant `⌘P` search, and local persistence
 - **Window Management**: tiling, shortcut presets, and multi-window scenes
 - **System Actions**: control volume, appearance, and media playback, each with its own shortcut and confirmation options
 - **Pick Screen Color**: copy colors in your preferred format and keep the last 200 distinct colors
 - **Browser Search**: find tabs and bookmarks in Chrome, Safari, Dia, and ego(lite)
 
-All five features are on for new installations. Upgrades preserve previous switches, keywords, shortcuts, and data; removed or previously uninstalled features stay off until enabled in their settings.
+All six features are on for new installations. Upgrades preserve previous switches, keywords, shortcuts, and data; removed or previously uninstalled features stay off until enabled in their settings.
 
 #### Browser Search setup
 
@@ -296,6 +299,7 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Search Windows | Press `⌃⇧W` or type `sw` then Space; `⇧←` / `⇧→` move across displays |
 | Search App Menus | Type `menu` then Space to browse commands grouped by menu path |
 | Snippets | `sn` then Space to search, `snc` to create, `snm` to manage; in the list `⌘N` create, `⌘E` edit, `⌘↵` save, `⌘K` more actions, `⌘P` filter by tag |
+| Notepad | `⌥N` or `note` to open, `nc` to create, `ns` to search; inside the panel `⌘N` new note, `⌘P` search/switch, `⌘⇧P` toggle preview, `⌘W` hide |
 | Window Management | Type `wm` then Space (or use its global shortcut) for tiling and Window Rooms |
 | System Actions | Type `sa` then Space (or use its global shortcut) for enabled actions and Now Playing; inline volume works, e.g. `Set Volume 50` |
 | System Settings | Type `ss` then Space to browse, or search for a macOS settings pane directly |
@@ -307,7 +311,7 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Switch displays | `prev` / `next`, then `Return` |
 | General | `⌘,` opens Settings; `⌘K` opens More; `⌘P` filters by type; `Esc` steps back or hides the panel |
 
-> Edit keywords and global shortcuts on each feature’s settings page; reset or clear them in **Settings › Shortcuts › Commands and Shortcuts**. Commands can share a keyword — set both Apps and File Search to `s`, then type `s report` and choose how to search. Configure `cb`, `sn` / `snc` / `snm`, `wm` / `sw`, `sa`, and `ss` in the same row on their settings pages, and `menu` in **Settings › Launcher › Search Commands**. Terminal shortcuts only open the input field without running a command.
+> Edit keywords and global shortcuts on each feature’s settings page; reset or clear them in **Settings › Shortcuts › Commands and Shortcuts**. Commands can share a keyword — set both Apps and File Search to `s`, then type `s report` and choose how to search. Configure `cb`, `sn` / `snc` / `snm`, `note` / `nc` / `ns`, `wm` / `sw`, `sa`, and `ss` in the same row on their settings pages, and `menu` in **Settings › Launcher › Search Commands**. Terminal shortcuts only open the input field without running a command.
 
 See the [user guide](https://asky.work/docs) (Chinese) for more examples.
 
