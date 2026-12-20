@@ -45,7 +45,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 #### 内置工具
 
 - **[文本片段](docs/snippets.md)**：居中等宽的双栏编辑器，左侧编辑富文本，右侧填写属性并勾选是否启用。支持分类搜索、标签多选筛选、动态占位符和全局关键词展开
-- **日历** 在启动器中查看从今天起 7 天的日程、搜索或新建日程。在「设置 › 功能 › 日历」授予完全访问权限，启用开关与「数据来源」同步
+- **日历** 按日期展示从今天起 7 天的日程，突出显示下一项的开始时间和倒计时。可按关键词搜索，也可同时筛选多个日历。在「设置 › 功能 › 日历」授予完全访问权限，启用开关与「数据来源」同步
 - **窗口管理**：分屏、快捷键预设与多窗口场景
 - **系统动作**：控制音量、外观与媒体播放，可单独配置快捷键与确认选项
 - **屏幕取色**：按所选格式复制色值，保留最近 200 种颜色
@@ -120,7 +120,7 @@ brew install --cask niall-young/asky/asky
 | 搜索窗口 | `⌃⇧W` 或 `sw` 后按空格；`⇧←` / `⇧→` 跨屏移动 |
 | 搜索应用菜单 | `menu` 后按空格，按菜单路径分组浏览 |
 | 文本片段 | `sn` 后按空格搜索，`snc` 新建，`snm` 管理；列表中 `⌘N` 新建、`⌘E` 编辑、`⌘↵` 保存、`⌘K` 更多操作、`⌘P` 按标签筛选 |
-| 日历 | `cal` 查看日程，`cals` 搜索，`caln` 新建。在左侧选中日程，右侧预览标题、备注和日程信息。双击日程或按 `Return` 复制详情。新建时点日期打开月历，点时间选择小时和分钟。按 `⌘Return` 保存或 `Esc` 取消 |
+| 日历 | 用 `cal` 查看日程，`cals` 搜索，`caln` 新建。按 `⌘P` 筛选日历，按 `Return` 打开系统日历。按 `⌘K` 可新建日程、复制详情，或编辑和删除可写日历中的日程。删除前需确认，重复日程只改动选中的这一次。表单中按 `⌘Return` 保存或 `Esc` 取消 |
 | 窗口管理 | `wm` 后按空格（或全局快捷键）浏览分屏与多窗口场景 |
 | 系统动作 | `sa` 后按空格（或全局快捷键）浏览开关与正在播放；支持内联音量，如 `设置音量 50` |
 | 系统设置 | `ss` 后按空格浏览，或直接搜索系统设置项 |
@@ -183,7 +183,7 @@ Debug 和 Release 均使用 Developer ID Application 签名，Release 分发前�
 ./scripts/check.sh
 ```
 
-Debug 构建后可运行离屏回归检查：`python3 App/Tests/run-launcher-window-regression.py --command-artwork` 检查图标，`--forms` 检查表单，`--calendar` 检查日历指令和深浅色日程预览，`--snippets --commands-only` 检查片段指令，`--window-snap` 检查窗口拖动、吸附与脱离。
+Debug 构建后可用 `python3 App/Tests/run-launcher-window-regression.py --command-artwork` 离屏检查图标，`--forms` 检查表单，`--calendar` 检查日程筛选、操作菜单和深浅色日程列表，`--snippets --commands-only` 检查片段指令，`--window-snap` 检查窗口拖动、吸附与脱离。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -224,7 +224,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search, clipboard
 #### Built-in tools
 
 - **[Snippets](docs/snippets.md)**: edit rich text on the left and set properties or enable the snippet on the right in a centered layout with equal columns. Includes category search, multi-select tag filtering, dynamic placeholders, and global keyword expansion
-- **Calendar** shows the next seven days starting today. Search or create events in the Launcher. Grant full access in **Settings › Features › Calendar**. Its switch is shared with **Data Sources**
+- **Calendar** groups the next seven days by date, starting today, and shows the next event’s start time and countdown. Search by keyword and filter by one or more calendars. Grant full access in **Settings › Features › Calendar**. Its switch is shared with **Data Sources**
 - **Window Management**: tiling, shortcut presets, and multi-window scenes
 - **System Actions**: control volume, appearance, and media playback, each with its own shortcut and confirmation options
 - **Pick Screen Color**: copy colors in your preferred format and keep the last 200 distinct colors
@@ -299,7 +299,7 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Search Windows | Press `⌃⇧W` or type `sw` then Space; `⇧←` / `⇧→` move across displays |
 | Search App Menus | Type `menu` then Space to browse commands grouped by menu path |
 | Snippets | `sn` then Space to search, `snc` to create, `snm` to manage; in the list `⌘N` create, `⌘E` edit, `⌘↵` save, `⌘K` more actions, `⌘P` filter by tag |
-| Calendar | Use `cal` to browse, `cals` to search and `caln` to create. Select an event on the left to preview its title, notes and details on the right. Double-click the event or press `Return` to copy its details. Click a date to open the calendar or a time to choose the hour and minute. Press `⌘Return` to save or `Esc` to cancel |
+| Calendar | Use `cal` to browse, `cals` to search and `caln` to create. Press `⌘P` to filter calendars or `Return` to open Calendar. Press `⌘K` to create an event or copy its details. For writable calendars, the menu also offers Edit and Delete. Deletion requires confirmation. Edits and deletions affect only the selected occurrence. In the form, press `⌘Return` to save or `Esc` to cancel |
 | Window Management | Type `wm` then Space (or use its global shortcut) for tiling and Window Rooms |
 | System Actions | Type `sa` then Space (or use its global shortcut) for enabled actions and Now Playing; inline volume works, e.g. `Set Volume 50` |
 | System Settings | Type `ss` then Space to browse, or search for a macOS settings pane directly |
@@ -362,7 +362,7 @@ Run repository rule checks and unit tests (pass `--app` to also build the Debug 
 ./scripts/check.sh
 ```
 
-After a Debug build, run offscreen regressions with `python3 App/Tests/run-launcher-window-regression.py`: `--command-artwork` checks icons, `--forms` checks forms, `--calendar` checks calendar commands and event previews in light and dark modes, `--snippets --commands-only` checks snippet commands, and `--window-snap` checks window dragging, snapping, and release.
+After a Debug build, use `python3 App/Tests/run-launcher-window-regression.py --command-artwork` to check icons offscreen. The flag `--forms` checks forms, `--calendar` checks calendar filters, actions and schedule views in light and dark modes, `--snippets --commands-only` checks snippet commands, and `--window-snap` checks window dragging, snapping, and release.
 
 | Directory | Responsibility |
 | --- | --- |

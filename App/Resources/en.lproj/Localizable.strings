@@ -1322,3 +1322,14 @@
 "日程已创建" = "Event created";
 "请选择日历" = "Choose a calendar";
 "暂无日程" = "No events";
+"打开日历" = "Open Calendar";
+"全部日历" = "All Calendars";
+"筛选日历" = "Filter Calendars";
+"已选 %d 个日历" = "%d calendars selected";
+"下一项" = "Next Up";
+"本周" = "This Week";
+"下周" = "Next Week";
+"编辑日程" = "Edit Event";
+"复制日程" = "Copy Event";
+"删除日程" = "Delete Event";
+"请在日历中核实操作结果" = "Check the result in Calendar";

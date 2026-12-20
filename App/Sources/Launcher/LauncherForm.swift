@@ -28,6 +28,9 @@ enum LauncherForm {
     case pluginItem(PluginItemForm)
 
     func handle(_ event: NSEvent, model: LauncherModel) -> Bool {
+        if case .calendar(let calendar) = self, !calendar.isEditor {
+            return calendar.handle(event, model: model)
+        }
         guard event.type == .keyDown, (event.window?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
         if case .snippet(let form) = self, !form.isPrompt, model.canAskAboutSnippets,
@@ -50,8 +53,6 @@ enum LauncherForm {
                 return true
             }
         }
-        if case .calendar(let calendar) = self, calendar.command != .create,
-           calendar.handle(event, modifiers: modifiers, model: model) { return true }
         switch Int(event.keyCode) {
         case kVK_Escape:
             model.closeForm()
@@ -78,7 +79,15 @@ enum LauncherForm {
 extension LauncherModel {
     func closeForm() {
         guard let activeForm else { return }
-        if case .calendar(let form) = activeForm, form.saving { return }
+        if case .calendar(let form) = activeForm {
+            guard !form.saving else { return }
+            closeActionsMenu()
+            form.filter.close()
+            if let parent = form.parent {
+                self.activeForm = .calendar(parent)
+                return
+            }
+        }
         self.activeForm = nil
         switch activeForm {
         case .calendar(let form) where !form.direct: return

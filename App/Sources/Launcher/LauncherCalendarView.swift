@@ -13,11 +13,14 @@ struct LauncherCalendarView: View {
 
     var body: some View {
         Group {
-            if form.command == .create { editor }
+            if form.isEditor { editor }
             else { LauncherCalendarBrowser(model: model, form: form) { retryButton } }
         }
-        .onAppear { if form.command == .create { focus = "title" } }
-        .task(id: LoadKey(enabled: enabled, query: form.query, retry: retry)) {
+        .onAppear { if form.isEditor { focus = "title" } }
+        .task(id: LoadKey(enabled: enabled, retry: retry)) {
+            await form.loadGroups(enabled: enabled) { await model.submitCalendar($0, for: form.command) }
+        }
+        .task(id: LoadKey(enabled: enabled, retry: retry + form.refreshRevision, query: form.query, groups: form.selectedIDs)) {
             if enabled && !form.query.isEmpty {
                 do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
             }
@@ -29,12 +32,14 @@ struct LauncherCalendarView: View {
 
     private struct LoadKey: Equatable {
         let enabled: Bool
-        let query: String
         let retry: Int
+        var query = ""
+        var groups: Set<String> = []
     }
 
     private var editor: some View {
-        LauncherFormLayout(icon: .calendarCreate, title: L10n.text("新建日程"), singleColumn: true,
+        LauncherFormLayout(icon: form.original == nil ? .calendarCreate : .calendar,
+                           title: form.original == nil ? L10n.text("新建日程") : L10n.text("编辑日程"), singleColumn: true,
                            canSubmit: enabled && form.canSubmit, error: form.inlineError,
                            cancel: model.closeForm, submit: { form.submit(model) }) {
             LauncherSingleColumn {
@@ -43,19 +48,27 @@ struct LauncherCalendarView: View {
                     LauncherFieldInput(title: title, text: $form.title, focus: $focus, index: "title")
                 }
                 let editable = !form.saving && !form.uncertain
-                LauncherField(L10n.text("开始时间")) {
-                    FormDateTimeInput(id: "calendar-start", label: L10n.text("开始"),
-                                      selection: Binding(get: { form.start }, set: form.updateStart), active: editable)
-                }
-                LauncherField(L10n.text("结束时间")) {
-                    FormDateTimeInput(id: "calendar-end", label: L10n.text("结束"), selection: $form.end, active: editable)
+                if form.original?.allDay == true {
+                    LauncherField(L10n.text("全天")) {
+                        FormTemporalInput(field: form.dayField, value: $form.dayRange, active: editable)
+                    }
+                } else {
+                    LauncherField(L10n.text("开始时间")) {
+                        FormDateTimeInput(id: "calendar-start", label: L10n.text("开始"),
+                                          selection: Binding(get: { form.start }, set: form.updateStart), active: editable)
+                    }
+                    LauncherField(L10n.text("结束时间")) {
+                        FormDateTimeInput(id: "calendar-end", label: L10n.text("结束"), selection: $form.end, active: editable)
+                    }
                 }
                 let location = L10n.text("地点")
                 LauncherField(location) {
                     LauncherFieldInput(title: location, text: $form.location, focus: $focus, index: "location")
                 }
                 LauncherField(L10n.text("目标日历")) {
-                    if form.loading {
+                    if let event = form.original {
+                        Text(event.calendar).foregroundStyle(ThemeColor.kTextSubtle)
+                    } else if form.loading {
                         ProgressView().controlSize(.small)
                     } else if form.loadError != nil {
                         retryButton
@@ -96,15 +109,21 @@ struct LauncherCalendarBrowser<Retry: View>: View {
         VStack(spacing: 0) {
             HStack(spacing: LauncherLayout.iconSpacing) {
                 LauncherBackButton(action: model.closeForm)
-                let placeholder = L10n.text(form.command.entry.1)
+                let placeholder = L10n.text("搜索日程")
                 LauncherSearchField(text: $form.query, fontSize: LauncherLayout.inputFontSize,
                                     textColor: NSColor(ThemeColor.kText.color(for: scheme)),
                                     accessibilityLabel: placeholder, placeholder: placeholder,
                                     placeholderColor: NSColor(ThemeColor.kTextSubtlest.color(for: scheme)),
                                     backspaceOnEmpty: { false }, move: form.moveSelection,
-                                    submit: { _ in form.copyDetails(model) }, shortcuts: model.actionPreferences)
+                                    submit: { _ in model.performCalendarOperation(.open) },
+                                    shortcuts: model.actionPreferences, onCreate: { form.filter.mainField = $0 })
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity)
+                LauncherTagButton(title: form.filterTitle, isPresented: form.filter.isPresented,
+                                  shortcut: model.actionPreferences.shortcut(.typeFilter).label,
+                                  toggle: { form.toggleFilter(model) }, filterTitle: form.filter.filterTitle,
+                                  identifier: "launcher-calendar-filter", symbol: "calendar")
+                    .disabled(!enabled || form.calendars.isEmpty)
             }
             .padding(.horizontal, GlassWindowLayout.contentInset)
             .frame(height: LauncherLayout.inputHeight)
@@ -125,62 +144,21 @@ struct LauncherCalendarBrowser<Retry: View>: View {
                 } else if form.events.isEmpty {
                     SearchEmptyState(title: L10n.text("暂无日程"))
                 } else {
-                    eventList
+                    TimelineView(.everyMinute) { _ in
+                        LauncherCalendarSchedule(model: model, form: form, now: Date())
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .overlay(alignment: .bottom) { actionBar }
+            .overlay(alignment: .bottom) { LauncherActionBar(model: model) }
         }
-    }
-
-    private var actionBar: some View {
-        HStack {
-            if model.app.isSearchCommandEnabled(CalendarCommand.create.rawValue) {
-                Button { model.openCalendar(.create, direct: form.direct) } label: {
-                    LauncherActionLabel(title: "新建日程", shortcut: "⌘ N", tableName: "Localizable",
-                                        style: .leading(.command(.calendarCreate)))
-                }
-            }
-            Spacer()
-            if enabled && !form.events.isEmpty {
-                Button { form.copyDetails(model) } label: {
-                    LauncherActionLabel(title: "复制", shortcut: "↵", tableName: "Localizable")
-                }
+        .overlayPreferenceValue(LauncherTagAnchorKey.self) { anchor in
+            if let anchor {
+                LauncherTagMenuOverlay(anchor: anchor, menu: form.filter, selection: form.selectedIDs,
+                                       toggle: form.toggleGroup, clear: form.clearGroups,
+                                       optionIdentifier: "calendar-filter-option", symbol: "calendar")
             }
         }
-        .buttonStyle(LauncherActionButtonStyle())
-        .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
-        .frame(height: LauncherLayout.actionBarHeight, alignment: .bottom)
-    }
-
-    private var eventList: some View {
-        LauncherListDetail {
-            PluginList(selection: $form.selection, query: form.query, submit: { form.copyDetails(model) },
-                       rows: form.events, iconBox: { _ in "calendar" }) { _ in EmptyView() }
-        } detail: {
-            if form.events.indices.contains(form.selection) {
-                let event = form.events[form.selection]
-                PluginDetail(title: event.title, text: event.notes, metadata: event.metadata, metadataLineLimit: 2)
-                    .textSelection(.enabled)
-                    .id(event.id)
-            }
-        }
-    }
-}
-
-extension LauncherCalendarEvent: PluginListRow {
-    var listIcon: PluginIcon? { nil }
-    var listGroup: String? { nil }
-    var listTitle: String { title }
-    var listSubtitle: String? {
-        let date = start.formatted(.dateTime.month(.defaultDigits).day())
-        return date + " " + (allDay ? L10n.text("全天") : start.formatted(date: .omitted, time: .shortened))
-    }
-
-    var metadata: [PluginPage.Metadata] {
-        var rows = [PluginPage.Metadata(label: L10n.text("时间"), value: timeRange)]
-        if !calendar.isEmpty { rows.append(.init(label: L10n.text("日历"), value: calendar)) }
-        if !location.isEmpty { rows.append(.init(label: L10n.text("地点"), value: location)) }
-        return rows
+        .onChange(of: form.selectedEvent?.id) { _, _ in model.closeActionsMenu() }
     }
 }

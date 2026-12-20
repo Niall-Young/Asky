@@ -1,5 +1,4 @@
 import AppKit
-import Carbon.HIToolbox
 import Contracts
 import Scheduler
 import ToolService
@@ -60,6 +59,19 @@ extension LauncherModel {
 struct LauncherCalendarEvent {
     // Occurrences of a recurring event can share the same EventKit identifier.
     let id = UUID().uuidString
+    let eventID: String
+    let calendarID: String
+    let recurring: Bool
+    let occurrence: String?
+    let writable: Bool
+
+    var target: [String: JSONValue]? {
+        guard writable, !eventID.isEmpty, !recurring || occurrence?.isEmpty == false else { return nil }
+        var args: [String: JSONValue] = ["id": .string(eventID)]
+        if let occurrence, !occurrence.isEmpty { args["occurrence"] = .string(occurrence) }
+        return args
+    }
+
     let title: String
     let start: Date
     let end: Date
@@ -71,6 +83,11 @@ struct LauncherCalendarEvent {
     init?(_ value: JSONValue) {
         guard let start = try? Date(value["start"]?.stringValue ?? "", strategy: .iso8601),
               let end = try? Date(value["end"]?.stringValue ?? "", strategy: .iso8601) else { return nil }
+        eventID = value["id"]?.stringValue ?? ""
+        calendarID = value["calendarID"]?.stringValue ?? ""
+        recurring = value["recurring"]?.boolValue == true
+        occurrence = value["occurrence"]?.stringValue
+        writable = value["writable"]?.boolValue == true
         self.start = start
         self.end = end
         title = value["title"]?.stringValue ?? ""
@@ -101,6 +118,62 @@ final class LauncherCalendar {
 
     let command: CalendarCommand
     let direct: Bool
+    let parent: LauncherCalendar?
+    let original: LauncherCalendarEvent?
+    var isEditor: Bool { command == .create || original != nil }
+    var selectedEvent: LauncherCalendarEvent? { events.indices.contains(selection) ? events[selection] : nil }
+    let filter = LauncherTagMenu(allTitle: L10n.text("全部日历"), filterTitle: L10n.text("筛选日历"),
+                                 emptyTitle: L10n.text("无匹配结果"))
+    private(set) var selectedIDs: Set<String> = [] {
+        didSet {
+            if selectedIDs != oldValue {
+                events = []
+                selection = 0
+                loading = true
+            }
+        }
+    }
+    var filterTitle: String {
+        switch selectedIDs.count {
+        case 0: filter.allTitle
+        case 1: calendars.calendarOptions.first { selectedIDs.contains($0.0) }?.1 ?? filter.allTitle
+        default: L10n.format("已选 %d 个日历", selectedIDs.count)
+        }
+    }
+
+    func toggleFilter(_ model: LauncherModel) {
+        if filter.isPresented { filter.close(); return }
+        guard !calendars.isEmpty else { return }
+        model.closeActionsMenu()
+        filter.open(calendars.map(\.id), labels: Dictionary(uniqueKeysWithValues: calendars.calendarOptions),
+                    images: calendars.reduce(into: [:]) { $0[$1.id] = $1.tagImage })
+    }
+
+    func toggleGroup(_ id: String) {
+        guard calendars.contains(where: { $0.id == id }) else { return }
+        selectedIDs.formSymmetricDifference([id])
+    }
+
+    func clearGroups() { selectedIDs.removeAll() }
+
+    func loadGroups(enabled: Bool, using submit: Submit) async {
+        guard !isEditor else { return }
+        guard enabled else { filter.close(); calendars = []; clearGroups(); return }
+        let result = await submit(ActionRequest(tool: "calendar_list_calendars", arguments: [:],
+                                                origin: .launcher, intent: .explicitRequest))
+        guard !Task.isCancelled else { return }
+        guard result.status == .completed else {
+            if result.error?.code == .permissionDenied || result.error?.code == .sourceDisabled {
+                filter.close()
+                calendars = []
+                clearGroups()
+            }
+            return
+        }
+        calendars = MessageCalendarChoice.choices(result.output, writableOnly: false)
+        selectedIDs.formIntersection(calendars.map(\.id))
+    }
+
     var title: String
     private(set) var start: Date
     var end: Date
@@ -111,11 +184,13 @@ final class LauncherCalendar {
     var query: String {
         didSet {
             guard query != oldValue else { return }
-            // Do not copy a stale selection while a new query is being debounced.
+            // Do not act on a stale selection while a new query is being debounced.
+            selection = 0
             events = []
             loading = true
         }
     }
+    var refreshRevision = 0
     var selection = 0
     private(set) var events: [LauncherCalendarEvent] = []
     private(set) var loading = true
@@ -125,7 +200,10 @@ final class LauncherCalendar {
     private(set) var error: String?
     private var didValidate = false
 
-    init(_ command: CalendarCommand, text: String = "", direct: Bool = false, now: Date = Date()) {
+    init(_ command: CalendarCommand, text: String = "", direct: Bool = false, now: Date = Date(),
+         parent: LauncherCalendar? = nil, editing: LauncherCalendarEvent? = nil) {
+        self.parent = parent
+        original = editing
         self.command = command
         self.direct = direct
         title = command == .create ? text : ""
@@ -133,6 +211,17 @@ final class LauncherCalendar {
         let next = Calendar.current.dateInterval(of: .hour, for: now)?.end ?? now.addingTimeInterval(3600)
         start = next
         end = next.addingTimeInterval(3600)
+        if let editing {
+            title = editing.title
+            start = editing.start
+            end = editing.end
+            location = editing.location
+            calendarID = editing.calendarID
+            notes = editing.notes
+            loading = false
+        } else if command == .create, let ids = parent?.selectedIDs, ids.count == 1 {
+            calendarID = ids.first ?? ""
+        }
     }
 
     func updateStart(_ date: Date) {
@@ -141,14 +230,44 @@ final class LauncherCalendar {
         end = date.addingTimeInterval(duration > 0 ? duration : 3600)
     }
 
+    let dayField = ChatForm.Field(id: "calendar-days", type: .dateRange, label: L10n.text("全天"),
+                                  required: true, options: nil, allowCustom: nil, components: nil, defaultValue: nil)
+    private var partialRange: String?
+    // EventKit excludes the end day. The date range picker includes it.
+    var dayRange: String {
+        get { partialRange ?? dayField.dateRangeString(start: start, end: end.addingTimeInterval(-1)) }
+        set {
+            guard let range = dayField.dateRangeComponents(newValue),
+                  let nextDay = Calendar.current.date(byAdding: .day, value: 1, to: range.end) else {
+                partialRange = newValue
+                return
+            }
+            partialRange = nil
+            start = range.start
+            end = nextDay
+        }
+    }
+
     var canSubmit: Bool {
-        command == .create && !loading && !saving && !uncertain && loadError == nil
-            && calendars.contains { $0.id == calendarID }
+        guard !loading, !saving, !uncertain, loadError == nil else { return false }
+        if let original { return original.target != nil && partialRange == nil && !changes.isEmpty }
+        return command == .create && calendars.contains { $0.id == calendarID }
+    }
+
+    private var changes: [String: JSONValue] {
+        guard let original else { return [:] }
+        var args: [String: JSONValue] = [:]
+        if title != original.title { args["title"] = .string(title.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        if start != original.start { args["start"] = .string(start.ISO8601Format()) }
+        if end != original.end { args["end"] = .string(end.ISO8601Format()) }
+        if location != original.location { args["location"] = .string(location) }
+        if notes != original.notes { args["notes"] = .string(notes) }
+        return args
     }
 
     func validationError(at now: Date) -> String? {
         if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return L10n.text("请填写日程标题") }
-        if start <= now { return L10n.text("须晚于当前时间") }
+        if original == nil && start <= now { return L10n.text("须晚于当前时间") }
         if end <= start { return L10n.text("须晚于开始时间") }
         return nil
     }
@@ -169,11 +288,12 @@ final class LauncherCalendar {
     }
 
     func load(enabled: Bool, now: Date = Date(), using submit: Submit) async {
-        guard !saving, !uncertain else { return }
+        guard original == nil, !saving, !uncertain else { return }
         error = nil
         loading = true
         loadError = nil
-        calendars = []
+        let previous = selectedEvent
+        if command == .create { calendars = [] }
         events = []
         selection = 0
         guard enabled else {
@@ -193,6 +313,7 @@ final class LauncherCalendar {
                 "start": .string(from.ISO8601Format()), "end": .string(until.ISO8601Format()),
                 "limit": .number(200), "includeNotes": .bool(true)
             ]
+            if !selectedIDs.isEmpty { arguments["calendarIDs"] = .array(selectedIDs.sorted().map(JSONValue.string)) }
             let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
             if !term.isEmpty { arguments["query"] = .string(term) }
             request = ActionRequest(tool: "calendar_search_events", arguments: .object(arguments),
@@ -213,6 +334,11 @@ final class LauncherCalendar {
             if calendars.isEmpty { loadError = L10n.text("没有可写的日历，请先在系统日历中配置。") }
         } else {
             events = (result.output?.arrayValue ?? []).compactMap(LauncherCalendarEvent.init).sorted { $0.start < $1.start }
+            if let previous, !previous.eventID.isEmpty {
+                selection = events.firstIndex {
+                    $0.eventID == previous.eventID && (!previous.recurring || $0.occurrence == previous.occurrence)
+                } ?? 0
+            }
         }
     }
 
@@ -222,15 +348,22 @@ final class LauncherCalendar {
         didValidate = true
         error = nil
         guard validationError(at: now) == nil else { return false }
-        let draft = MessageCalendarDraft(title: title, start: start, end: end, location: location,
-                                         calendar: calendarID, notes: notes)
+        let request: ActionRequest
+        if let target = original?.target {
+            request = ActionRequest(tool: "calendar_update_event", arguments: .object(target.merging(changes) { _, new in new }),
+                                    origin: .launcher, intent: .explicitRequest)
+        } else {
+            let draft = MessageCalendarDraft(title: title, start: start, end: end, location: location,
+                                             calendar: calendarID, notes: notes)
+            request = ActionRequest(tool: "calendar_create_event", arguments: draft.arguments,
+                                    origin: .launcher, intent: .explicitRequest)
+        }
         saving = true
         defer { saving = false }
-        let result = await submit(ActionRequest(tool: "calendar_create_event", arguments: draft.arguments,
-                                                origin: .launcher, intent: .explicitRequest))
+        let result = await submit(request)
         if result.status == .completed { return true }
         uncertain = result.status == .pendingVerification
-        if uncertain { error = L10n.text("创建结果待核实，请勿重复创建。") }
+        if uncertain { error = original == nil ? L10n.text("创建结果待核实，请勿重复创建。") : L10n.text("请在日历中核实操作结果") }
         else if result.error?.code == .permissionDenied || result.error?.code == .sourceDisabled {
             loadError = failure(result)
         } else { error = failure(result) }
@@ -246,7 +379,7 @@ final class LauncherCalendar {
             }
             guard saved, case .calendar(let current) = model.activeForm, current === self else { return }
             model.closeForm()
-            model.showToast(L10n.text("日程已创建"), kind: .success)
+            model.showToast(original == nil ? L10n.text("日程已创建") : L10n.text("已保存"), kind: .success)
         }
     }
 
@@ -254,24 +387,16 @@ final class LauncherCalendar {
         selection = max(0, min(events.count - 1, selection + delta))
     }
 
-    func handle(_ event: NSEvent, modifiers: NSEvent.ModifierFlags, model: LauncherModel) -> Bool {
-        switch (Int(event.keyCode), modifiers) {
-        case (kVK_UpArrow, []): moveSelection(-1)
-        case (kVK_DownArrow, []): moveSelection(1)
-        case (kVK_ANSI_N, .command):
-            if !event.isARepeat { model.openCalendar(.create, direct: direct) }
-        case (kVK_Return, []), (kVK_ANSI_KeypadEnter, []):
-            if !event.isARepeat { copyDetails(model) }
-        default: return false
+    func delete(_ event: LauncherCalendarEvent, using submit: Submit) async -> ExecutionResult? {
+        guard !saving, selectedEvent?.id == event.id, let target = event.target else { return nil }
+        saving = true
+        defer { saving = false }
+        let result = await submit(ActionRequest(tool: "calendar_delete_event", arguments: .object(target),
+                                                origin: .launcher, intent: .explicitRequest))
+        if result.status == .completed {
+            events.removeAll { $0.id == event.id }
+            moveSelection(0)
         }
-        return true
-    }
-
-    func copyDetails(_ model: LauncherModel) {
-        guard model.app.isSearchCommandEnabled(command.rawValue), events.indices.contains(selection) else { return }
-        NSPasteboard.general.clearContents()
-        if NSPasteboard.general.setString(events[selection].details, forType: .string) {
-            model.showToast(L10n.text("已复制"), kind: .success)
-        }
+        return result
     }
 }

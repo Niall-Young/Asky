@@ -62,30 +62,7 @@ struct LauncherView: View {
 
     var body: some View {
         let sessionID = presentation.sessionID
-        return searchShell
-            .overlayPreferenceValue(LauncherMoreAnchorKey.self) { anchor in
-                GeometryReader { geometry in
-                    if presentation.isPresented, !presentation.isClipboard, let anchor {
-                        let rect = geometry[anchor]
-                        let availableHeight = max(32, rect.maxY - 12)
-                        let width = LauncherLayout.searchableActionsMenuWidth
-                        let height = LauncherMorphingActions.menuHeight(
-                            for: model.filteredSecondaryActions, availableHeight: availableHeight
-                        )
-                        let hitRect = CGRect(x: rect.maxX - width, y: geometry.size.height - rect.maxY,
-                                             width: width, height: height)
-                        let surfaceWidth = model.isActionsMenuPresented ? width : rect.width
-                        let surfaceHeight = model.isActionsMenuPresented ? height : rect.height
-                        LauncherMorphingActions(model: model, menuHeight: height)
-                            .frame(width: surfaceWidth, height: surfaceHeight, alignment: .bottomTrailing)
-                            .position(x: rect.maxX - surfaceWidth / 2, y: rect.maxY - surfaceHeight / 2)
-                            .onChange(of: hitRect, initial: true) { _, frame in
-                                guard presentation.isPresented, presentation.sessionID == sessionID else { return }
-                                model.actionsMenuFrame = frame
-                            }
-                    }
-                }
-            }
+        return withActions(searchShell)
             .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
                 onHeightChange(sessionID, height)
             }
@@ -107,6 +84,34 @@ struct LauncherView: View {
                 } else if isEmptyRoot {
                     presentation.hasExpanded = false
                     if model.activeForm == nil { model.refreshForWindowModeChange() }
+                }
+            }
+    }
+
+    func withActions<Content: View>(_ content: Content) -> some View {
+        let sessionID = presentation.sessionID
+        return content
+            .overlayPreferenceValue(LauncherMoreAnchorKey.self) { anchor in
+                GeometryReader { geometry in
+                    if presentation.isPresented, !presentation.isClipboard, let anchor {
+                        let rect = geometry[anchor]
+                        let availableHeight = max(32, rect.maxY - 12)
+                        let width = LauncherLayout.searchableActionsMenuWidth
+                        let height = LauncherMorphingActions.menuHeight(
+                            for: model.filteredSecondaryActions, availableHeight: availableHeight
+                        )
+                        let hitRect = CGRect(x: rect.maxX - width, y: geometry.size.height - rect.maxY,
+                                             width: width, height: height)
+                        let surfaceWidth = model.isActionsMenuPresented ? width : rect.width
+                        let surfaceHeight = model.isActionsMenuPresented ? height : rect.height
+                        LauncherMorphingActions(model: model, menuHeight: height)
+                            .frame(width: surfaceWidth, height: surfaceHeight, alignment: .bottomTrailing)
+                            .position(x: rect.maxX - surfaceWidth / 2, y: rect.maxY - surfaceHeight / 2)
+                            .onChange(of: hitRect, initial: true) { _, frame in
+                                guard presentation.isPresented, presentation.sessionID == sessionID else { return }
+                                model.actionsMenuFrame = frame
+                            }
+                    }
                 }
             }
     }

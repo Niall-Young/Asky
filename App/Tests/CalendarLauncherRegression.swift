@@ -22,8 +22,9 @@ private enum CalendarLauncherRegression {
         try commands(app, model)
         await create()
         await browse()
+        await actions(model)
         try await preview(model)
-        print("PASS: Calendar commands, Settings, backup, validation, create, conflicts, duplicate protection, cancellation, overview and search")
+        print("PASS: Calendar commands, Settings, backup, validation, create, conflicts, duplicate protection, cancellation, overview, search, calendar filters, actions and schedule previews")
     }
 
     static func commands(_ app: AppModel, _ model: LauncherModel) throws {
@@ -187,50 +188,153 @@ private enum CalendarLauncherRegression {
         }
     }
 
-    static func preview(_ model: LauncherModel) async throws {
+    static func actions(_ model: LauncherModel) async {
         model.app.preferences.disabledSearchCommands.remove(CalendarCommand.create.rawValue)
-        let form = LauncherCalendar(.overview)
-        await form.load(enabled: true) { _ in
-            .init(requestID: "preview", status: .completed, output: [
-                ["id": "series", "title": "《城市之光》周末电影放映与映后交流（城西文化中心一号放映厅）",
-                 "start": "2026-12-20T13:40:00+08:00", "end": "2026-12-20T16:11:00+08:00",
-                 "calendar": "个人", "account": "iCloud", "location": "城西文化中心 4 楼",
-                 "notes": "https://example.com/tickets/review?event=20261220\n放映结束后有导演交流会"],
-                ["id": "series", "title": "冬至", "allDay": true,
-                 "start": "2026-12-22T00:00:00+08:00", "end": "2026-12-23T00:00:00+08:00"]
+        let form = LauncherCalendar(.search, text: "Review")
+        model.activeForm = .calendar(form)
+        func press(_ key: Int, _ flags: NSEvent.ModifierFlags = []) {
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                windowNumber: 0, context: nil, characters: "", charactersIgnoringModifiers: "",
+                isARepeat: false, keyCode: UInt16(key))!
+            precondition(model.activeForm?.handle(event, model: model) == true)
+        }
+        await form.loadGroups(enabled: true) { request in
+            precondition(request.tool == "calendar_list_calendars")
+            return .init(requestID: request.requestID, status: .completed, output: [work, home, readOnly])
+        }
+        press(kVK_ANSI_P, .command)
+        precondition(form.filter.isPresented && form.filter.matches.count == 4)
+        form.filter.query = "Office"
+        precondition(form.filter.matches == [.tag("work")])
+        press(kVK_Return)
+        precondition(form.filterTitle == "Team · Office")
+        form.filter.query = "Other"
+        press(kVK_Return)
+        press(kVK_Escape)
+        precondition(!form.filter.isPresented && form.selectedIDs == ["ro", "work"])
+        let occurrence = "2026-12-22T09:00:00+08:00"
+        await form.load(enabled: true) { request in
+            precondition(request.arguments["calendarIDs"] == ["ro", "work"] && request.arguments["query"] == "Review")
+            return .init(requestID: request.requestID, status: .completed, output: [
+                ["id": "series", "title": "Review", "start": "2026-12-22T10:00:00+08:00",
+                 "end": "2026-12-22T11:00:00+08:00", "occurrence": .string(occurrence), "recurring": true,
+                 "calendarID": "work", "writable": true, "location": "Lab", "notes": "Agenda"],
+                ["id": "ro", "title": "Review", "start": "2026-12-23T00:00:00+08:00",
+                 "end": "2026-12-24T00:00:00+08:00", "allDay": true, "calendarID": "ro", "writable": false]
             ])
         }
-        let first = form.events[0], second = form.events[1]
-        precondition(first.id != second.id && first.listTitle == first.title)
-        precondition(first.metadata.compactMap(\.value) == [first.timeRange, "个人 · iCloud", first.location])
-        precondition(second.metadata.compactMap(\.value) == [second.timeRange])
-        precondition(second.listSubtitle?.contains(L10n.text("全天")) == true)
-        let originalSelection = model.selection
+        let target = form.events[0]
+        precondition(model.primaryLauncherAction?.title == "打开日历")
+        precondition(model.secondaryActions.map(\.title) == ["新建日程", "编辑日程", "复制日程", "删除日程"])
+        precondition(model.secondaryActions.last?.isNegative == true)
+        press(kVK_ANSI_K, .command)
+        precondition(model.isActionsMenuPresented)
+        press(kVK_DownArrow)
+        precondition(model.actionSelection == 1 && form.selection == 0)
+        model.actionSearchQuery = L10n.text("编辑日程")
+        precondition(model.filteredSecondaryActions.count == 1)
+        press(kVK_Return)
+        guard case .calendar(let editor) = model.activeForm else { fatalError() }
+        precondition(editor.original?.id == target.id && !editor.canSubmit && editor.notes == "Agenda")
+        editor.location = ""
+        editor.notes = "Revised"
+        let saved = await editor.save(enabled: true) { request in
+            precondition(request.tool == "calendar_update_event" && request.origin == .launcher)
+            precondition(request.arguments == ["id": "series", "occurrence": .string(occurrence),
+                                               "location": "", "notes": "Revised"])
+            return .init(requestID: request.requestID, status: .completed)
+        }
+        precondition(saved)
+        press(kVK_Escape)
+        precondition(model.calendarBrowser === form && form.query == "Review")
+        press(kVK_DownArrow)
+        precondition(model.secondaryActions.map(\.title) == ["新建日程", "复制日程"])
+        let stale = await form.delete(target, using: unexpected)
+        precondition(stale == nil)
+        press(kVK_UpArrow)
+        for status in [ExecutionStatus.rejected, .completed] {
+            _ = await form.delete(target) { request in
+                precondition(request.tool == "calendar_delete_event" && request.origin == .launcher)
+                precondition(request.arguments == ["id": "series", "occurrence": .string(occurrence)])
+                return .init(requestID: request.requestID, status: status)
+            }
+            precondition(form.events.count == (status == .completed ? 1 : 2))
+        }
+        let day = Calendar.current.startOfDay(for: Date())
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: day)!
+        let holiday = LauncherCalendarEvent(["id": "holiday", "title": "All day", "writable": true, "allDay": true,
+                                             "start": .string(day.ISO8601Format()), "end": .string(tomorrow.ISO8601Format())])!
+        let allDay = LauncherCalendar(.search, editing: holiday)
+        precondition(allDay.dayField.dateRangeComponents(allDay.dayRange)?.end == day)
+        allDay.dayRange = allDay.dayField.partialDateRangeString(start: day)
+        precondition(!allDay.canSubmit)
+        allDay.dayRange = allDay.dayField.dateRangeString(start: day, end: tomorrow)
+        precondition(allDay.canSubmit && allDay.end == Calendar.current.date(byAdding: .day, value: 2, to: day))
+        form.clearGroups()
+        precondition(form.selectedIDs.isEmpty && form.selectedEvent == nil)
+        press(kVK_ANSI_N, .command)
+        guard case .calendar(let create) = model.activeForm else { fatalError() }
+        precondition(create.command == .create && create.parent === form)
+        model.closeForm()
+        model.closeForm()
+    }
+
+    static func preview(_ model: LauncherModel) async throws {
+        let form = LauncherCalendar(.overview)
+        model.activeForm = .calendar(form)
+        let now = Date()
+        let start = now.addingTimeInterval(55 * 60)
+        let holiday = Calendar.current.date(byAdding: .day, value: 2, to: Calendar.current.startOfDay(for: now))!
+        await form.loadGroups(enabled: true) { _ in
+            .init(requestID: "groups", status: .completed, output: [
+                ["id": "home", "name": "个人", "account": "iCloud", "colorRGB": [0.08, 0.57, 0.78], "writable": true],
+                ["id": "days", "name": "节假日", "colorRGB": [0.78, 0.19, 0.82], "writable": false],
+                ["id": "work", "name": "工作", "colorRGB": [0.12, 0.68, 0.42], "writable": true]
+            ])
+        }
+        await form.load(enabled: true) { _ in
+            .init(requestID: "preview", status: .completed, output: [
+                ["id": "movie", "title": "《城市之光》周末电影放映与映后交流（城西文化中心一号放映厅）",
+                 "start": .string(start.ISO8601Format()), "end": .string(start.addingTimeInterval(9060).ISO8601Format()),
+                 "calendarID": "home", "writable": true, "calendar": "个人", "account": "iCloud", "location": "城西文化中心 4 楼"],
+                ["id": "holiday", "title": "冬至", "allDay": true, "calendar": "节假日", "calendarID": "days",
+                 "start": .string(holiday.ISO8601Format()), "end": .string(holiday.addingTimeInterval(86400).ISO8601Format())],
+                ["id": "series", "title": "设计周会", "calendarID": "work", "recurring": true,
+                 "start": .string(holiday.addingTimeInterval(36000).ISO8601Format()),
+                 "end": .string(holiday.addingTimeInterval(39600).ISO8601Format())]
+            ])
+        }
+        precondition(form.nextEvent(at: now)?.eventID == "movie" && form.nextEvent(at: start)?.eventID == "holiday")
+        precondition(form.nextEvent(at: holiday.addingTimeInterval(40000)) == nil)
         let size = NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
+        let presentation = LauncherPresentationState()
+        presentation.isPresented = true
         for scheme in [ColorScheme.light, .dark] {
             let panel = LauncherPanel()
             panel.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
             panel.setContentSize(size)
-            let view = LauncherCalendarBrowser(model: model, form: form) { EmptyView() }
+            let browser = LauncherCalendarBrowser(model: model, form: form) { EmptyView() }
+            let view = LauncherView(model: model, presentation: presentation).withActions(browser)
                 .frame(width: size.width, height: size.height)
                 .background(scheme == .light ? Color.white : Color(white: 0.13))
                 .environment(\.colorScheme, scheme)
             let host = NSHostingView(rootView: view)
             panel.contentView = host
-            for index in 0...1 {
-                form.moveSelection(index == 0 ? -1 : 1)
-                precondition(form.selection == index && model.selection == originalSelection)
+            for state in ["schedule", "filter", "actions"] {
+                if state == "filter" { form.toggleFilter(model) }
+                if state == "actions" { precondition(model.toggleActionsMenu()) }
                 host.layoutSubtreeIfNeeded()
-                try await Task.sleep(for: .milliseconds(150))
+                try await Task.sleep(for: .milliseconds(400))
                 host.layoutSubtreeIfNeeded()
                 precondition(!panel.isVisible && !NSApp.isActive && host.bounds.size == size)
                 guard let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
                     throw CocoaError(.fileWriteUnknown)
                 }
                 host.cacheDisplay(in: host.bounds, to: bitmap)
-                let url = URL(filePath: "build/calendar-browser-\(scheme)-\(index).png")
+                let url = URL(filePath: "build/calendar-\(state)-\(scheme).png")
                 try bitmap.representation(using: .png, properties: [:])?.write(to: url)
             }
+            model.closeActionsMenu()
         }
     }
 }

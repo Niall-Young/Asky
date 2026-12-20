@@ -13,23 +13,32 @@ struct MessageCalendarChoice: Identifiable {
     let account: String
     var isDefault = false
     var tagImage: NSImage?
+    var tint: Color?
 
     @MainActor static func writableChoices(_ value: JSONValue?) -> [Self] {
+        choices(value, writableOnly: true)
+    }
+
+    @MainActor static func choices(_ value: JSONValue?, writableOnly: Bool) -> [Self] {
         (value?.arrayValue ?? []).compactMap {
-            guard $0["writable"]?.boolValue == true,
+            guard !writableOnly || $0["writable"]?.boolValue == true,
                   let id = $0["id"]?.stringValue, !id.isEmpty, let name = $0["name"]?.stringValue else { return nil }
+            let tint = tagColor(rgb: $0["colorRGB"]?.arrayValue)
             return Self(id: id, name: name, account: $0["account"]?.stringValue ?? "",
                         isDefault: $0["isDefault"]?.boolValue == true,
-                        tagImage: tagImage(name: name, rgb: $0["colorRGB"]?.arrayValue))
+                        tagImage: tint.flatMap { tagImage(name: name, tint: $0) }, tint: tint)
         }
     }
 
-    @MainActor private static func tagImage(name: String, rgb: [JSONValue]?) -> NSImage? {
+    @MainActor private static func tagColor(rgb: [JSONValue]?) -> Color? {
         guard let rgb, rgb.count == 3 else { return nil }
         let channels = rgb.compactMap(\.numberValue)
         guard channels.count == 3, channels.allSatisfy({ (0...1).contains($0) }) else { return nil }
         let bytes = channels.map { UInt8(($0 * 255).rounded()) }
-        let tint = ScreenColor(red: bytes[0], green: bytes[1], blue: bytes[2]).previewColor
+        return ScreenColor(red: bytes[0], green: bytes[1], blue: bytes[2]).previewColor
+    }
+
+    @MainActor private static func tagImage(name: String, tint: Color) -> NSImage? {
         let size = SettingsChoiceLayout.iconSize
         let renderer = ImageRenderer(content: LauncherTagDot(tag: name, tint: tint).frame(width: size, height: size))
         renderer.scale = 2

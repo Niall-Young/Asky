@@ -1322,3 +1322,14 @@
 "日程已创建" = "Événement créé";
 "请选择日历" = "Choisissez un calendrier";
 "暂无日程" = "Aucun événement";
+"打开日历" = "Ouvrir Calendrier";
+"全部日历" = "Tous les calendriers";
+"筛选日历" = "Filtrer les calendriers";
+"已选 %d 个日历" = "%d calendriers sélectionnés";
+"下一项" = "À suivre";
+"本周" = "Cette semaine";
+"下周" = "Semaine prochaine";
+"编辑日程" = "Modifier l’événement";
+"复制日程" = "Copier l’événement";
+"删除日程" = "Supprimer l’événement";
+"请在日历中核实操作结果" = "Vérifiez le résultat dans Calendrier";
