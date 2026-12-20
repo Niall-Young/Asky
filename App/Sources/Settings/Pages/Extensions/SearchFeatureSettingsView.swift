@@ -186,19 +186,15 @@ private struct BrowserSearchRow: View {
         let title = L10n.text("历史记录搜索", table: .plugins)
         let enabled = app.browserSearch.historyEnabled.contains(browser)
         let state = app.browserHistoryStates[browser]
-        return LabeledContent(title) {
-            if enabled, let state {
-                Text(historyStatus(state))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                if state != .authorized {
-                    SettingsButton(L10n.text("去授权")) {
-                        Task { await app.authorizeBrowserHistoryFolder(browser) }
-                    }
-                    if browser == .safari && safariNeedsDiskAccess && state == .denied {
-                        SettingsButton(L10n.text("完全磁盘访问")) {
-                            PermissionAuthorizationWindow.shared.show(.fullDiskAccess, colorScheme: scheme)
-                        }
-                    }
+        let issue = enabled ? state.flatMap(historyAccessIssue) : nil
+        return HStack(spacing: SettingsMetrics.rowSpacing) {
+            SettingsRowLabel(title: title, subtitle: issue)
+                .fixedSize()
+            Spacer(minLength: 0)
+            if issue != nil {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { historyAccessActions }
+                    VStack(alignment: .trailing, spacing: 6) { historyAccessActions }
                 }
             }
             Toggle(title, isOn: Binding(get: { enabled }, set: { value in
@@ -215,6 +211,7 @@ private struct BrowserSearchRow: View {
                 }
             }))
             .toggleStyle(.settingsSwitch(showsLabel: false))
+            .accessibilityHint(enabled && state == .authorized ? L10n.text("已授权") : "")
             .accessibilityIdentifier("browser-history-" + browser.rawValue)
         }
         .frame(minHeight: 29)
@@ -224,9 +221,20 @@ private struct BrowserSearchRow: View {
         }
     }
 
-    private func historyStatus(_ state: BrowserHistoryService.AccessState) -> String {
+    @ViewBuilder private var historyAccessActions: some View {
+        SettingsButton(L10n.text("去授权")) {
+            Task { await app.authorizeBrowserHistoryFolder(browser) }
+        }
+        if browser == .safari && safariNeedsDiskAccess && app.browserHistoryStates[browser] == .denied {
+            SettingsButton(L10n.text("完全磁盘访问")) {
+                PermissionAuthorizationWindow.shared.show(.fullDiskAccess, colorScheme: scheme)
+            }
+        }
+    }
+
+    private func historyAccessIssue(_ state: BrowserHistoryService.AccessState) -> String? {
         switch state {
-        case .authorized: L10n.text("已授权")
+        case .authorized: nil
         case .denied: L10n.text("未授权")
         case .missing: L10n.text("未找到历史记录文件", table: .plugins)
         case .unreadable: L10n.text("无法读取历史记录", table: .plugins)
@@ -243,7 +251,8 @@ private struct BrowserSearchRow: View {
         case .chrome, .ego:
             LabeledContent(title) {
                 Text(L10n.text("首次搜索时授权", table: .plugins))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                    .foregroundStyle(ThemeColor.kTextSubtlest)
             }
             .frame(minHeight: 29)
         case .safari, .dia:
