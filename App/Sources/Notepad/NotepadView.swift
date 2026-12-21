@@ -129,7 +129,7 @@ struct NotepadView: View {
         NotepadPicker.actionsFrame(in: size, count: count)
     }
 
-    private static let headerInset: CGFloat = AgentLayout.headerControlInset + AgentLayout.headerControlSize
+    static let headerInset: CGFloat = AgentLayout.headerControlInset + AgentLayout.headerControlSize + 12
     private static let footerInset: CGFloat = AgentLayout.headerControlInset + AgentLayout.headerControlSize + 12
 
     private var header: some View {

@@ -699,6 +699,11 @@ enum NotepadRegression {
                 }
                 if mode.name == "edit", let editor = model.editor {
                     try require(editor.usesFindBar, "Find must stay inside the note")
+                    let expectedTopInset = NotepadView.headerInset
+                    try require(expectedTopInset >= AgentLayout.headerControlInset + AgentLayout.headerControlSize + 12,
+                                "Notepad header inset must keep breathing room below top buttons: \(expectedTopInset)")
+                    try require(abs((editor.enclosingScrollView?.contentInsets.top ?? 0) - expectedTopInset) < 0.5,
+                                "Notepad editor scroll view top inset must match headerInset: \(String(describing: editor.enclosingScrollView?.contentInsets.top))")
                 }
                 if mode.name == "commands" || mode.name == "filtered-actions" {
                     let expected = NotepadView.actionsMenuFrame(in: renderSize, count: model.filteredActions.count)
