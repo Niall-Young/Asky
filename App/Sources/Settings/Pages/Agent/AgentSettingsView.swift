@@ -288,13 +288,13 @@ private struct AgentReplyNotificationRow: View {
             Spacer(minLength: 8)
             HStack(spacing: SettingsMetrics.rowSpacing) {
                 if permission == .denied || permission == .restricted {
-                    SettingsButton(NSLocalizedString("打开系统设置", comment: "")) {
+                    SettingsButton(L10n.text("去授权")) {
                         do { try SystemPermissions.openSettings(.notifications) }
                         catch { app.settingsToast.showError(error.localizedDescription) }
                     }
                 } else if permission == .notDetermined && app.settings.agentReplyNotifications == true {
                     // A restored preference does not grant permission on this Mac.
-                    SettingsButton(NSLocalizedString("请求授权", comment: "")) { setEnabled(true) }
+                    SettingsButton(L10n.text("去授权")) { setEnabled(true) }
                         .disabled(requesting)
                 }
                 Toggle(title, isOn: Binding(

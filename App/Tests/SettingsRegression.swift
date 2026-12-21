@@ -55,7 +55,7 @@ enum SettingsRegression {
                 }
                 if permissionRows {
                     try await assertPermissionRefreshRace()
-                    for permission in [SystemPermission.contacts, .calendar, .accessibility, .fullDiskAccess] {
+                    for permission in [SystemPermission.contacts, .calendar, .accessibility, .automation, .fullDiskAccess] {
                         try await assertPermissionRow(permission)
                     }
                     print("Feature permission rows and refresh regressions passed")
@@ -1664,12 +1664,20 @@ enum SettingsRegression {
                 }
                 let background = brightness(bitmap.pixelsWide - 12, midY)
                 var ink = 0
-                for x in stride(from: bitmap.pixelsWide / 2, to: bitmap.pixelsWide - 20, by: 2) {
+                for x in stride(from: bitmap.pixelsWide * 2 / 3, to: bitmap.pixelsWide - 20, by: 2) {
                     for y in stride(from: midY - 14, through: midY + 14, by: 2) {
                         if abs(brightness(x, y) - background) > 0.3 { ink += 1 }
                     }
                 }
                 return ink
+            }
+
+            if permission == .automation {
+                state = .perTarget
+                await model.refresh([permission])
+                let perTarget = try actionInk("per-target")
+                precondition(perTarget == 0, "Per-target automation rows hide the grant button")
+                continue
             }
 
             if permission.supportsAppDrag {
@@ -1679,7 +1687,7 @@ enum SettingsRegression {
                 state = .authorized
                 await model.refresh([permission])
                 let authorized = try actionInk("authorized")
-                precondition(authorized > 0 && denied > 0, "Keep the grant action visible in both states")
+                precondition(denied > 0 && authorized == 0, "Hide the grant action once authorized")
                 continue
             }
 
@@ -1699,8 +1707,8 @@ enum SettingsRegression {
             await model.refresh([permission])
             precondition(model.states[permission] == .denied)
             let denied = try actionInk("denied")
-            precondition(initial > denied && authorized == denied && denied > 0,
-                         "Only the initial state adds Request Access alongside Open System Settings")
+            precondition(initial > 0 && denied == initial && authorized == 0,
+                         "Unauthorized states show one unified grant button; authorized rows hide it")
         }
     }
 

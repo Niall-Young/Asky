@@ -670,16 +670,14 @@ final class AppModel {
     var chromeBookmarkAccessState: ChromeBookmarkService.AccessState? { browserBookmarkStates[.chrome] }
 
     @discardableResult
-    func refreshChromeBookmarkAccess(includingChrome: Bool = false) async -> ChromeBookmarkService.AccessState {
+    func refreshChromeBookmarkAccess() async -> ChromeBookmarkService.AccessState {
         guard chromeEnabled else { return .denied }
         let revision = chromeRevision
         let access = settings.chromeBookmarkFolderAccess
         let sources = browserSearch
         let states = await Task.detached(priority: .userInitiated) {
             var result: [SearchBrowser: ChromeBookmarkService.AccessState] = [:]
-            var browsers = sources.bookmarkSources
-            if includingChrome && sources.enabled.contains(.chrome) { browsers.insert(.chrome) }
-            for browser in browsers {
+            for browser in sources.bookmarkSources {
                 result[browser] = sources.bookmarkAccess(for: browser, chromeAccess: access)
             }
             return result
@@ -692,15 +690,6 @@ final class AppModel {
             syncHotKeys()
         }
         return hasBrowserBookmarks ? .authorized : .denied
-    }
-
-    func authorizeChromeBookmarkFolder(_ browser: SearchBrowser = .chrome) async {
-        guard chromeEnabled, browserSearch.enabled.contains(browser),
-              let access = await ToolService.chooseChromeBookmarkFolder(browser), chromeEnabled,
-              browserSearch.enabled.contains(browser) else { return }
-        if browser == .chrome { settings.chromeBookmarkFolderAccess = access }
-        else { browserSearch.folders[browser] = access }
-        await refreshChromeBookmarkAccess(includingChrome: true)
     }
 
     var settings: AppSettings {

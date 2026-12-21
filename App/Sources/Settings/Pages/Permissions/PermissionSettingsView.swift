@@ -48,17 +48,11 @@ final class PermissionSettingsModel {
 
 struct PermissionSettingsView: View {
     @Bindable var app: AppModel
-    @State private var requestingChrome = false
     @State private var refreshing = false
     @State private var model = PermissionSettingsModel()
 
-    private var showsChrome: Bool {
-        app.chromeEnabled && app.browserSearch.enabled.contains(.chrome)
-    }
-
     private var hasPendingStates: Bool {
         PermissionSettingsModel.permissions.contains { model.states[$0] == nil }
-            || (showsChrome && app.chromeBookmarkAccessState == nil)
     }
 
     var body: some View {
@@ -69,21 +63,13 @@ struct PermissionSettingsView: View {
                         PermissionSettingsRow(permission: permission, model: model, toast: app.settingsToast)
                     }
 
-                    if showsChrome {
-                        BookmarkPermissionRow(app: app, browser: .chrome,
-                                              title: L10n.text("Chrome 书签与链接搜索"),
-                                              requesting: $requestingChrome)
-                            .help(L10n.text("授权 Chrome 文件夹后可搜索书签和链接。历史记录搜索默认关闭，仅在开启后在本机只读访问"))
-                            .disabled(model.requesting != nil)
-                    }
-
                     HStack {
                         Spacer()
                         SettingsButton(NSLocalizedString("刷新权限状态", comment: ""), systemImage: "arrow.clockwise",
                                        isLoading: refreshing) {
                             Task { await refresh(userInitiated: true) }
                         }
-                        .disabled(refreshing || requestingChrome || model.requesting != nil)
+                        .disabled(refreshing || model.requesting != nil)
                     }
                 } header: {
                     SettingsListHeader(title: NSLocalizedString("系统权限", comment: "")) {
@@ -100,14 +86,13 @@ struct PermissionSettingsView: View {
     }
 
     private func refresh(userInitiated: Bool = false) async {
-        guard !requestingChrome, !refreshing, model.requesting == nil else { return }
+        guard !refreshing, model.requesting == nil else { return }
         let feedback = userInitiated ? SettingsRefreshFeedback() : nil
         if userInitiated { refreshing = true }
         defer {
             if userInitiated { refreshing = false }
         }
         await model.refresh()
-        await app.refreshChromeBookmarkAccess(includingChrome: true)
         await feedback?.waitIfNeeded()
         if userInitiated && !Task.isCancelled {
             app.settingsToast.showSuccess(NSLocalizedString("已刷新权限状态", comment: ""))
@@ -161,32 +146,6 @@ struct PermissionSettingsLabel: View {
     }
 }
 
-struct BookmarkPermissionRow: View {
-    let app: AppModel
-    let browser: SearchBrowser
-    let title: String
-    @Binding var requesting: Bool
-
-    var body: some View {
-        let access = app.browserBookmarkStates[browser]
-        HStack(spacing: 0) {
-            PermissionSettingsLabel(title: title, state: access.map { $0 == .authorized ? .authorized : .denied },
-                                    detail: access.map { browser == .chrome ? L10n.text($0.rawValue) :
-                                        ($0 == .authorized ? L10n.text("书签已授权", table: .plugins) : L10n.text("未授权")) })
-            Spacer(minLength: 8)
-            SettingsButton(L10n.text(access == .authorized ? "重新授权" : "去授权"),
-                           isLoading: requesting, loadingTitle: L10n.text("正在请求…")) {
-                requesting = true
-                Task {
-                    defer { requesting = false }
-                    await app.authorizeChromeBookmarkFolder(browser)
-                }
-            }
-            .accessibilityIdentifier("browser-bookmarks-" + browser.rawValue)
-        }
-    }
-}
-
 struct PermissionSettingsRow: View {
     let permission: SystemPermission
     let model: PermissionSettingsModel
@@ -197,26 +156,27 @@ struct PermissionSettingsRow: View {
         HStack(spacing: 0) {
             PermissionSettingsLabel(title: permission.title, state: model.states[permission])
             Spacer(minLength: 8)
-            if permission.supportsAppDrag {
-                SettingsButton(NSLocalizedString(model.states[permission] == .authorized ? "重新授权" : "去授权", comment: "")) {
-                    PermissionAuthorizationWindow.shared.show(permission, colorScheme: colorScheme)
+            if let state = model.states[permission], state != .authorized, state != .perTarget {
+                SettingsButton(L10n.text("去授权"),
+                               isLoading: model.requesting == permission ? true : nil) {
+                    grant(from: state)
                 }
-            } else {
-                HStack(spacing: 8) {
-                    if let state = model.states[permission], permission.canRequest(from: state) {
-                        SettingsButton(NSLocalizedString("请求授权", comment: ""),
-                                       isLoading: model.requesting == permission,
-                                       loadingTitle: NSLocalizedString("正在请求…", comment: "")) {
-                            Task {
-                                if let error = await model.request(permission) {
-                                    toast.showError(error)
-                                }
-                            }
-                        }.disabled(model.requesting != nil)
-                    }
-                    SettingsButton(NSLocalizedString("打开系统设置", comment: "")) { openSettings() }
-                }.fixedSize()
+                .disabled(model.requesting != nil)
             }
+        }
+    }
+
+    private func grant(from state: PermissionState) {
+        if permission.supportsAppDrag {
+            PermissionAuthorizationWindow.shared.show(permission, colorScheme: colorScheme)
+        } else if permission.canRequest(from: state) {
+            Task {
+                if let error = await model.request(permission) {
+                    toast.showError(error)
+                }
+            }
+        } else {
+            openSettings()
         }
     }
 
