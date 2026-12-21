@@ -51,6 +51,49 @@ struct ChatMarkdownFenceTracker {
     }
 }
 
+/// The file preview and the editable Notepad use the same typography at their own reading sizes.
+struct MarkdownTextStyle {
+    static let preview = MarkdownTextStyle(fontSize: 14)
+    let fontSize: CGFloat
+
+    static let headingWeight: NSFont.Weight = .semibold
+    static let headingTop: CGFloat = 16
+    static let headingBottom: CGFloat = 6
+    static let paragraphGap: CGFloat = 12
+    static let listGap: CGFloat = 8
+    static let bulletWidth: CGFloat = 12
+    static let markerGap: CGFloat = 5
+    static let quoteWidth: CGFloat = 3
+    static let quoteGap: CGFloat = 12
+    static let blockInset: CGFloat = 14
+    static let blockVerticalInset: CGFloat = 12
+    static let blockRadius: CGFloat = 12
+
+    var lineSpacing: CGFloat {
+        TextStyle(size: fontSize, weight: 400, mode: .default).lineHeight - fontSize * 1.2
+    }
+    var codeSize: CGFloat { max(11, fontSize - 0.5) }
+    var inlineCodeSize: CGFloat { max(11, fontSize - 1) }
+    var inlineCodeFont: NSFont { .monospacedSystemFont(ofSize: inlineCodeSize, weight: .regular) }
+    var headingFont: NSFont { .systemFont(ofSize: fontSize, weight: Self.headingWeight) }
+
+    func paragraph(monospaced: Bool = false) -> NSMutableParagraphStyle {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = fontSize < 13.5 ? 3 : (monospaced ? 4 : lineSpacing)
+        return paragraph
+    }
+
+    static func highlight(_ text: String, as language: SyntaxLanguage, in styled: NSMutableAttributedString,
+                          offset: Int = 0, scheme: ColorScheme) {
+        for token in SyntaxHighlighter.highlight(text, as: language) {
+            let range = NSRange(location: offset + token.location, length: token.length)
+            guard NSMaxRange(range) <= styled.length else { continue }
+            let color = ChatSyntaxPalette.color(for: token.kind, isDark: scheme == .dark)
+            styled.addAttribute(.foregroundColor, value: color, range: range)
+        }
+    }
+}
+
 /// Shared by live replies, reopened history and local file previews; the stored content remains Markdown source.
 struct ChatMarkdownView: View, Equatable {
     let text: String
@@ -68,10 +111,9 @@ struct ChatMarkdownView: View, Equatable {
         lhs.text == rhs.text && lhs.fileDirectory == rhs.fileDirectory && lhs.compactQuote == rhs.compactQuote
     }
 
-    private static let bodyStyle = TextStyle(size: 14, weight: 400, mode: .default)
-    private var resolvedFontSize: CGFloat { compactQuote ? 12.5 : Self.bodyStyle.size }
+    private var resolvedFontSize: CGFloat { compactQuote ? 12.5 : MarkdownTextStyle.preview.fontSize }
     private var resolvedLineSpacing: CGFloat {
-        compactQuote ? 3 : (Self.bodyStyle.lineHeight - Self.bodyStyle.size * 1.2)
+        compactQuote ? 3 : MarkdownTextStyle.preview.lineSpacing
     }
     private var resolvedForeground: ThemeColor {
         compactQuote ? ThemeColor("textSubtle") : ThemeColor("text")
@@ -332,7 +374,7 @@ struct ChatMarkdownView: View, Equatable {
                 }
                     .fixedSize(horizontal: false, vertical: true)
                     .lineSpacing(lineSpacing)
-                    .markdownMargin(top: 0, bottom: isCompact ? 6 : 12)
+                    .markdownMargin(top: 0, bottom: isCompact ? 6 : MarkdownTextStyle.paragraphGap)
             }
             .markdownTextStyle(\.link) {
                 ForegroundColor(ChatInlineText.linkSwiftUIColor(for: colorScheme))
@@ -343,7 +385,7 @@ struct ChatMarkdownView: View, Equatable {
                 ChatInlineText(markdown: "", literal: true, shrinkToFit: true,
                                bullet: .forLevel(configuration.listLevel),
                                fontSize: fontSize, nonInteractive: isCompact)
-                    .frame(width: 12, alignment: .trailing)
+                    .frame(width: MarkdownTextStyle.bulletWidth, alignment: .trailing)
             }
             .markdownBlockStyle(\.numberedListMarker) { configuration in
                 let marker = "\(configuration.itemNumber)."
@@ -359,21 +401,21 @@ struct ChatMarkdownView: View, Equatable {
                     .labelStyle(ChatListItemLabelStyle())
                     // Tight Markdown lists discard bottom margins between items.
                     // Keep items compactly grouped while leaving section headings distinct above them.
-                    .markdownMargin(top: isCompact ? 3 : 8, bottom: isCompact ? 3 : 8)
+                    .markdownMargin(top: isCompact ? 3 : MarkdownTextStyle.listGap, bottom: isCompact ? 3 : MarkdownTextStyle.listGap)
             }
             .markdownBlockStyle(\.codeBlock) { configuration in
                 ChatCodeBlock(configuration: configuration, standaloneInBubble: standaloneCodeBlock, compactQuote: isCompact)
                     .markdownMargin(top: 0, bottom: standaloneCodeBlock ? 0 : (isCompact ? 6 : 16))
             }
             .markdownTextStyle(\.code) {
-                FontSize(isCompact ? 11.5 : 13)
+                FontSize(MarkdownTextStyle(fontSize: fontSize).inlineCodeSize)
                 FontFamilyVariant(.monospaced)
                 BackgroundColor(ThemeColor("backgroundNeutral").color(for: colorScheme))
             }
             .markdownBlockStyle(\.blockquote) { configuration in
-                HStack(spacing: isCompact ? 8 : 12) {
+                HStack(spacing: isCompact ? 8 : MarkdownTextStyle.quoteGap) {
                     RoundedRectangle(cornerRadius: 4)
-                        .fill(ThemeColor.kBorderIntense).frame(width: isCompact ? 2.5 : 3)
+                        .fill(ThemeColor.kBorderIntense).frame(width: isCompact ? 2.5 : MarkdownTextStyle.quoteWidth)
                     configuration.label
                         .environment(\.chatInlineForeground, ThemeColor("textSubtle"))
                         .markdownTextStyle {
@@ -423,11 +465,11 @@ struct ChatMarkdownView: View, Equatable {
 
     // Headings stay at body size like prose, using semibold weight and clearer top rhythm for lightweight grouping.
     private static func heading(_ configuration: BlockConfiguration, compactQuote: Bool = false) -> some View {
-        let fontSize: CGFloat = compactQuote ? 12.5 : bodyStyle.size
-        let lineSpacing: CGFloat = compactQuote ? 3 : (bodyStyle.lineHeight - bodyStyle.size * 1.2)
+        let fontSize: CGFloat = compactQuote ? 12.5 : MarkdownTextStyle.preview.fontSize
+        let lineSpacing: CGFloat = compactQuote ? 3 : MarkdownTextStyle.preview.lineSpacing
         return ChatInlineText(
             markdown: stripHeadingPrefix(configuration.content.renderMarkdown()),
-            weight: .semibold,
+            weight: MarkdownTextStyle.headingWeight,
             fontSize: fontSize,
             nonInteractive: compactQuote
         )
@@ -436,7 +478,7 @@ struct ChatMarkdownView: View, Equatable {
                 FontWeight(.semibold)
             }
             .lineSpacing(lineSpacing)
-            .markdownMargin(top: compactQuote ? 6 : 16, bottom: compactQuote ? 3 : 6)
+            .markdownMargin(top: compactQuote ? 6 : MarkdownTextStyle.headingTop, bottom: compactQuote ? 3 : MarkdownTextStyle.headingBottom)
     }
 
     static func stripHeadingPrefix(_ raw: String) -> String {
@@ -592,7 +634,7 @@ private extension EnvironmentValues {
 
 private struct ChatListItemLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 5) {
+        HStack(alignment: .firstTextBaseline, spacing: MarkdownTextStyle.markerGap) {
             configuration.icon
             configuration.title
         }
@@ -1158,11 +1200,11 @@ private extension EnvironmentValues {
     }
 }
 
-private extension NSAttributedString.Key {
+extension NSAttributedString.Key {
     static let chatInlineCode = NSAttributedString.Key("AskyInlineCode")
 }
 
-private final class ChatInlineLayoutManager: NSLayoutManager {
+private final class ChatInlineLayoutManager: MarkdownLayoutManager {
     override func fillBackgroundRectArray(_ rectArray: UnsafePointer<NSRect>, count rectCount: Int,
         forCharacterRange charRange: NSRange, color: NSColor) {
         guard let view = textContainers.first?.textView as? ChatSelectableTextView,
@@ -1177,7 +1219,10 @@ private final class ChatInlineLayoutManager: NSLayoutManager {
         super.fillBackgroundRectArray(rectArray, count: rectCount, forCharacterRange: charRange, color: tint)
         NSGraphicsContext.restoreGraphicsState()
     }
+}
 
+/// Draw the same baseline-aligned inline code background in read-only and editable text.
+class MarkdownLayoutManager: NSLayoutManager {
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
         guard let storage = textStorage, !textContainers.isEmpty else { return }
         let characters = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
@@ -1185,7 +1230,7 @@ private final class ChatInlineLayoutManager: NSLayoutManager {
             guard let color = value as? NSColor else { return }
             let glyphs = glyphRange(forCharacterRange: range, actualCharacterRange: nil)
             let font = storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont
-                ?? NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+                ?? MarkdownTextStyle.preview.inlineCodeFont
             enumerateLineFragments(forGlyphRange: glyphs) { fragment, _, container, lineGlyphs, _ in
                 let segment = NSIntersectionRange(glyphs, lineGlyphs)
                 guard segment.length > 0 else { return }
@@ -1648,8 +1693,8 @@ private struct ChatInlineNativeText: NSViewRepresentable {
     let background: NSColor
     let linkColor: NSColor
 
-    private var monospacedFontSize: CGFloat { max(11, fontSize - 0.5) }
-    private var inlineCodeFontSize: CGFloat { max(11, fontSize - 1) }
+    private var typography: MarkdownTextStyle { MarkdownTextStyle(fontSize: fontSize) }
+    private var monospacedFontSize: CGFloat { typography.codeSize }
 
     @MainActor
     final class Measurement {
@@ -1784,9 +1829,7 @@ private final class ChatSourceTextViewPool {
 
         let entry = ChatInlineTextMeasurer.shared.entry(for: renderKey) {
             let result = NSMutableAttributedString()
-            let paragraph = NSMutableParagraphStyle()
-            let compact = fontSize < 13.5
-            paragraph.lineSpacing = monospaced ? (compact ? 3 : 4) : (compact ? 3 : (TextStyle(size: 14, weight: 400, mode: .default).lineHeight - 14 * 1.2))
+            let paragraph = typography.paragraph(monospaced: monospaced)
             var hasSources = false
             if monospaced, let syntaxLanguage {
                 let raw = String(content.characters)
@@ -1796,12 +1839,7 @@ private final class ChatSourceTextViewPool {
                     .foregroundColor: foreground,
                     .paragraphStyle: paragraph
                 ])
-                let highlights = SyntaxHighlighter.highlight(raw, as: syntaxLanguage)
-                let length = styled.length
-                for highlight in highlights where highlight.location + highlight.length <= length {
-                    let color = ChatSyntaxPalette.color(for: highlight.kind, isDark: colorScheme == .dark)
-                    styled.addAttribute(.foregroundColor, value: color, range: highlight.range)
-                }
+                MarkdownTextStyle.highlight(raw, as: syntaxLanguage, in: styled, scheme: colorScheme)
                 result.append(styled)
             } else if let bullet {
                 let attachment = ChatMarkdownCache.shared.bulletAttachment(for: bullet, color: foreground)
@@ -1876,7 +1914,7 @@ private final class ChatSourceTextViewPool {
                         var text = runTexts[runIndex]
                         if style.code {
                             text = " " + text + " "
-                            attributes[.font] = NSFont.monospacedSystemFont(ofSize: inlineCodeFontSize, weight: .regular)
+                            attributes[.font] = typography.inlineCodeFont
                             attributes[.chatInlineCode] = background
                         }
                         result.append(NSAttributedString(string: text, attributes: attributes))
@@ -2193,12 +2231,12 @@ private struct ChatCodeBlock: View {
             block
         } else {
             block
-                .padding(.horizontal, 14)
-                .padding(.vertical, 12)
+                .padding(.horizontal, MarkdownTextStyle.blockInset)
+                .padding(.vertical, MarkdownTextStyle.blockVerticalInset)
                 .background(backgroundFill)
-                .clipShape(.rect(cornerRadius: 12))
+                .clipShape(.rect(cornerRadius: MarkdownTextStyle.blockRadius))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 12)
+                    RoundedRectangle(cornerRadius: MarkdownTextStyle.blockRadius)
                         .strokeBorder(borderColor, lineWidth: 1)
                         .allowsHitTesting(false)
                 }

@@ -300,6 +300,24 @@ enum NotepadRegression {
             ("edit", { model.selectNote(id: projectID) }),
             ("search", { model.openNoteList() }),
             ("compact", { model.prepareForNewNote() }),
+            ("markdown", {
+                model.prepareForNewNote()
+                model.userDidEditText("""
+                # Heading
+                中文正文与行内代码 `asklnf`，还有 **粗体** 和 [链接](url)。
+
+                > 一段引用文字
+                > 第二行也保留引用样式。
+
+                - 完成设计
+                - 检查代码
+
+                ```swift
+                let message = "Hello, Asky"
+                print(message)
+                ```
+                """)
+            }),
         ]
 
         for scheme in [ColorScheme.light, .dark] {
@@ -376,7 +394,8 @@ enum NotepadRegression {
                         (editor.typingAttributes[.font] as? NSFont)?.pointSize == font(at: 0)?.pointSize,
                         "A space must collapse the prefix and leave a full-height caret for H\(level): \(line)")
             type("标题")
-            try require(font(at: level + 1)?.fontDescriptor.symbolicTraits.contains(.bold) == true,
+            try require(font(at: 0) == NotepadTextView.typography.headingFont &&
+                        font(at: level + 1)?.pointSize == NotepadTextView.editorFont.pointSize,
                         "Text entered after the space must immediately be a heading")
             editor.setSelectedRange(NSRange(location: level + 1, length: 0))
             editor.deleteBackward(nil)
@@ -415,7 +434,7 @@ enum NotepadRegression {
 
     private static func checkMarkdownEditorListsAndIMEGuard() throws {
         let storage = NSTextStorage()
-        let layoutManager = NSLayoutManager()
+        let layoutManager = NotepadLayoutManager()
         storage.addLayoutManager(layoutManager)
         let container = NSTextContainer(size: NSSize(width: 400, height: 1000))
         layoutManager.addTextContainer(container)
@@ -583,7 +602,8 @@ enum NotepadRegression {
             storage.attribute(key, at: (markdown as NSString).range(of: word).location, effectiveRange: nil)
         }
         func font(_ word: String) -> NSFont? { attribute(.font, word) as? NSFont }
-        try require(textView.string == markdown && (font("标题")?.pointSize ?? 0) > 20,
+        try require(textView.string == markdown && font("标题")?.pointSize == NotepadTextView.editorFont.pointSize &&
+                    font("#") == NotepadTextView.typography.headingFont,
                     "Heading must render without changing source or UTF-16 positions")
         try require(attribute(.foregroundColor, "#") as? NSColor == .clear && (font("**加粗")?.pointSize ?? 10) < 1,
                     "Markdown punctuation should collapse in the live editor")
@@ -595,6 +615,14 @@ enum NotepadRegression {
                     "Strikethrough and links should render inline")
         try require(font("code")?.isFixedPitch == true && font("**literal")?.isFixedPitch == true,
                     "Inline and fenced code must use monospace and preserve literal markers")
+        try require(font("code") == NotepadTextView.typography.inlineCodeFont &&
+                    attribute(.chatInlineCode, "code") as? NSColor == ThemeColor.kBackgroundNeutral.nsColor(for: .light) &&
+                    attribute(.backgroundColor, "code") == nil,
+                    "Inline code must use the preview's padded, rounded background")
+        textView.editorScheme = .dark
+        try require(attribute(.chatInlineCode, "code") as? NSColor == ThemeColor.kBackgroundNeutral.nsColor(for: .dark) &&
+                    attribute(.foregroundColor, "链接") as? NSColor == ThemeColor.kTextLink.nsColor(for: .dark),
+                    "Changing appearance must refresh the inline code and link palette")
         textView.setSelectedRange((markdown as NSString).range(of: "url"))
         textView.updateMarkdownSelection()
         try require((font("url")?.pointSize ?? 0) >= 12 && textView.string == markdown,

@@ -41,27 +41,21 @@ final class NotepadTextView: NSTextView {
             if oldValue != placeholderColor { needsDisplay = true }
         }
     }
-    var editorTextColor: NSColor = .labelColor {
+    var editorTextColor: NSColor { ThemeColor.kText.nsColor(for: editorScheme) }
+
+    static let typography = MarkdownTextStyle(fontSize: 16)
+    static let editorFont = NSFont.systemFont(ofSize: typography.fontSize, weight: .regular)
+    var editorScheme: ColorScheme = .light {
         didSet {
-            if oldValue != editorTextColor {
-                applyTypographyToStorage()
-            }
+            if oldValue != editorScheme { applyTypographyToStorage() }
         }
-    }
-
-    static let editorFont = NSFont.systemFont(ofSize: 16, weight: .regular)
-
-    private var baseParagraphStyle: NSParagraphStyle {
-        let style = NSMutableParagraphStyle()
-        style.lineSpacing = 5
-        return style
     }
 
     func baseAttributes() -> [NSAttributedString.Key: Any] {
         [
             .font: Self.editorFont,
             .foregroundColor: editorTextColor,
-            .paragraphStyle: baseParagraphStyle,
+            .paragraphStyle: Self.typography.paragraph(),
         ]
     }
 
@@ -129,7 +123,7 @@ final class NotepadTextView: NSTextView {
         let attrs: [NSAttributedString.Key: Any] = [
             .font: Self.editorFont,
             .foregroundColor: placeholderColor,
-            .paragraphStyle: baseParagraphStyle,
+            .paragraphStyle: Self.typography.paragraph(),
         ]
         let origin = textContainerOrigin
         let padding = textContainer.lineFragmentPadding
@@ -287,7 +281,7 @@ struct NotepadEditorView: NSViewRepresentable {
         scrollView.scrollerStyle = .overlay
 
         let textStorage = NSTextStorage()
-        let layoutManager = NSLayoutManager()
+        let layoutManager = NotepadLayoutManager()
         textStorage.addLayoutManager(layoutManager)
 
         let textContainer = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
@@ -314,7 +308,7 @@ struct NotepadEditorView: NSViewRepresentable {
         textView.isGrammarCheckingEnabled = false
         textView.smartInsertDeleteEnabled = false
         textView.placeholderText = placeholder
-        textView.editorTextColor = ThemeColor.kText.nsColor(for: colorScheme)
+        textView.editorScheme = colorScheme
         textView.placeholderColor = ThemeColor.kTextSubtlest.nsColor(for: colorScheme)
         textView.replaceEntireDocument(text)
 
@@ -337,7 +331,7 @@ struct NotepadEditorView: NSViewRepresentable {
         guard let textView = context.coordinator.textView else { return }
 
         textView.placeholderText = placeholder
-        textView.editorTextColor = ThemeColor.kText.nsColor(for: colorScheme)
+        textView.editorScheme = colorScheme
         textView.placeholderColor = ThemeColor.kTextSubtlest.nsColor(for: colorScheme)
 
         if context.coordinator.lastDocumentNonce != documentNonce {

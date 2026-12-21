@@ -318,7 +318,7 @@ private struct NotepadButton: View {
                 .frame(minWidth: 28, idealWidth: 36, maxWidth: 36, minHeight: 36)
                 .background {
                     if hovered {
-                        Circle().fill(destructive ? ThemeColor.kBackgroundNegative : ThemeColor.kInteractionHover)
+                        Circle().fill(ThemeColor.kInteractionHover)
                     }
                 }
                 .contentShape(.rect)

@@ -1,4 +1,7 @@
 import AppKit
+import SwiftUI
+import Theme
+import ToolService
 import cmark_gfm
 import cmark_gfm_extensions
 
@@ -8,7 +11,7 @@ import cmark_gfm_extensions
 final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
     private static let replacement = NSAttributedString.Key("NotepadDisplayGlyph")
     private static let zeroWidthSpace: unichar = 0x200B
-    private var headingPrefixes: Set<NSRange> = []
+    private var blockPrefixes: Set<NSRange> = []
     private var markers: [NSRange] = []
     private var revealed: Set<NSRange> = []
     private var source = ""
@@ -30,16 +33,19 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
         guard !editor.hasMarkedText(), let storage = editor.textStorage else { return }
         source = editor.string
         markers.removeAll(keepingCapacity: true)
-        headingPrefixes.removeAll(keepingCapacity: true)
+        blockPrefixes.removeAll(keepingCapacity: true)
         let styled = NSMutableAttributedString(string: source, attributes: editor.baseAttributes())
         if styled.length > 0 {
-            parse(styled)
+            parse(styled, scheme: editor.editorScheme)
             revealed = visibleMarkers(at: editor.selectedRange())
             for marker in markers {
                 if revealed.contains(marker) {
                     styled.setAttributes(editor.baseAttributes(), range: marker)
                     styled.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: marker)
-                } else if headingPrefixes.contains(marker) {
+                } else if styled.attribute(.chatInlineCode, at: marker.location, effectiveRange: nil) != nil {
+                    // Let the two delimiters provide the preview's nonbreaking-space padding.
+                    styled.addAttribute(Self.replacement, value: unichar(0xA0), range: marker)
+                } else if blockPrefixes.contains(marker) {
                     // Keep the heading's line height and caret even before its first letter.
                     styled.addAttributes([Self.replacement: Self.zeroWidthSpace,
                                           .foregroundColor: NSColor.clear], range: marker)
@@ -47,7 +53,6 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                     // Almost zero advance, but still an insertion position for editing the delimiter.
                     styled.addAttributes([.font: NSFont.systemFont(ofSize: 0.01),
                                           .foregroundColor: NSColor.clear], range: marker)
-                    styled.removeAttribute(.backgroundColor, range: marker)
                 }
             }
             // Only invalidate changed runs. Replacing the document here would reset the
@@ -76,7 +81,8 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
         editor.typingAttributes = attributes
     }
 
-    private func parse(_ styled: NSMutableAttributedString) {
+    private func parse(_ styled: NSMutableAttributedString, scheme: ColorScheme) {
+        let typography = NotepadTextView.typography
         cmark_gfm_core_extensions_ensure_registered()
         guard let parser = cmark_parser_new(CMARK_OPT_DEFAULT) else { return }
         defer { cmark_parser_free(parser) }
@@ -99,6 +105,16 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                   let range = positions.range(of: node) else { continue }
             let start = range.location
             let end = NSMaxRange(range)
+            // A Markdown separator line already occupies space in TextKit. Give it the
+            // preview's paragraph gap without changing the source or the active empty line.
+            if cmark_node_parent(node) == document, start > 1 {
+                let previous = text.lineRange(for: NSRange(location: start - 1, length: 0))
+                if previous.length <= 2, text.substring(with: previous).allSatisfy(\.isNewline) {
+                    let gap = NSMutableParagraphStyle()
+                    gap.maximumLineHeight = MarkdownTextStyle.paragraphGap
+                    styled.addAttribute(.paragraphStyle, value: gap, range: previous)
+                }
+            }
             switch cmark_node_get_type(node) {
             case CMARK_NODE_HEADING:
                 let level = Int(cmark_node_get_heading_level(node))
@@ -107,7 +123,7 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                 if text.character(at: start) == 35 {
                     guard hasSeparator(at: start + level, in: text) else { continue }
                     let prefix = NSRange(location: start, length: level + 1)
-                    headingPrefixes.insert(prefix)
+                    blockPrefixes.insert(prefix)
                     markers.append(prefix)
                 } else {
                     // cmark treats a single dash after a paragraph as a Setext underline.
@@ -122,12 +138,12 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                         continue
                     }
                 }
-                let size: CGFloat = switch level { case 1: 26; case 2: 22; case 3: 19; default: 17 }
-                let paragraph = NSMutableParagraphStyle()
-                paragraph.paragraphSpacing = 6
-                paragraph.lineSpacing = 3
-                styled.addAttributes([.font: NSFont.systemFont(ofSize: size, weight: .bold),
-                                      .paragraphStyle: paragraph], range: range)
+                let paragraph = typography.paragraph()
+                if start > 1, text.character(at: start - 2) != 10 {
+                    paragraph.paragraphSpacingBefore = MarkdownTextStyle.headingTop
+                }
+                paragraph.paragraphSpacing = MarkdownTextStyle.headingBottom
+                styled.addAttributes([.font: typography.headingFont, .paragraphStyle: paragraph], range: range)
             case CMARK_NODE_STRONG, CMARK_NODE_EMPH:
                 let bold = cmark_node_get_type(node) == CMARK_NODE_STRONG
                 let font = styled.attribute(.font, at: start, effectiveRange: nil) as? NSFont ?? NotepadTextView.editorFont
@@ -139,7 +155,8 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                 }
                 hidePair(in: range, width: bold ? 2 : 1)
             case CMARK_NODE_LINK:
-                styled.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
+                styled.addAttributes([.underlineStyle: NSUnderlineStyle.single.rawValue,
+                                      .foregroundColor: ThemeColor.kTextLink.nsColor(for: scheme)], range: range)
                 if text.character(at: start) == 91,
                    let last = cmark_node_last_child(node), let label = positions.range(of: last),
                    NSMaxRange(label) < end, text.character(at: NSMaxRange(label)) == 93 {
@@ -147,15 +164,21 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                     markers.append(NSRange(location: NSMaxRange(label), length: end - NSMaxRange(label)))
                 }
             case CMARK_NODE_CODE:
-                styleCode(range, in: styled)
                 // cmark omits the backticks from inline code source positions.
                 var width = 0
                 while start > width, end + width < text.length,
                       text.character(at: start - width - 1) == 96, text.character(at: end + width) == 96 {
                     width += 1
                 }
-                if width > 0 { hidePair(in: NSRange(location: start - width, length: range.length + 2 * width), width: width) }
+                let padded = width > 0 ? NSRange(location: start - 1, length: range.length + 2) : range
+                styled.addAttributes([.font: typography.inlineCodeFont,
+                                      .chatInlineCode: ThemeColor.kBackgroundNeutral.nsColor(for: scheme)], range: padded)
+                if width > 0 { hidePair(in: padded, width: 1) }
+                if width > 1 {
+                    hidePair(in: NSRange(location: start - width, length: range.length + 2 * width), width: width - 1)
+                }
             case CMARK_NODE_CODE_BLOCK:
+                var content = range
                 let firstLine = text.lineRange(for: NSRange(location: start, length: 0))
                 let opening = text.substring(with: firstLine).trimmingCharacters(in: .whitespacesAndNewlines)
                 if opening.hasPrefix("```") || opening.hasPrefix("~~~") {
@@ -163,16 +186,42 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                     let first = text.substring(with: firstLine).drop(while: { $0 == " " || $0 == "\t" })
                     guard first.contains(where: { $0.isWhitespace }) else { continue }
                     markers.append(firstLine)
+                    content.location = NSMaxRange(firstLine)
+                    content.length = max(0, end - content.location)
                     let lastLine = text.lineRange(for: NSRange(location: end - 1, length: 0))
                     let closing = text.substring(with: lastLine).trimmingCharacters(in: .whitespacesAndNewlines)
                     if lastLine != firstLine, closing.count >= 3, closing.allSatisfy({ $0 == opening.first }) {
                         markers.append(lastLine)
+                        content.length = lastLine.location - content.location
                     }
                 }
-                styleCode(range, in: styled)
+                let paragraph = typography.paragraph(monospaced: true)
+                paragraph.firstLineHeadIndent = MarkdownTextStyle.blockInset
+                paragraph.headIndent = MarkdownTextStyle.blockInset
+                paragraph.tailIndent = -MarkdownTextStyle.blockInset
+                paragraph.minimumLineHeight = MarkdownTextStyle.blockVerticalInset
+                styled.addAttributes([.font: NSFont.monospacedSystemFont(ofSize: typography.codeSize, weight: .regular),
+                                      .paragraphStyle: paragraph,
+                                      .notepadCodeBorder: ThemeColor.kBorder.nsColor(for: scheme),
+                                      .notepadCodeBlock: ThemeColor.kBackgroundNeutral.nsColor(for: scheme)], range: range)
+                if content.length > 0, let info = cmark_node_get_fence_info(node),
+                   let language = SyntaxLanguage(fenceLanguage: String(cString: info)) {
+                    MarkdownTextStyle.highlight(text.substring(with: content), as: language, in: styled,
+                                                offset: content.location, scheme: scheme)
+                }
             case CMARK_NODE_ITEM:
-                guard [42, 43, 45].contains(text.character(at: start)), hasSeparator(at: start + 1, in: text) else { continue }
+                let bullet = [42, 43, 45].contains(text.character(at: start))
+                guard !bullet || hasSeparator(at: start + 1, in: text) else { continue }
                 let task = String(cString: cmark_node_get_type_string(node)) == "tasklist"
+                let paragraph = typography.paragraph()
+                if cmark_node_next(node) != nil { paragraph.paragraphSpacing = MarkdownTextStyle.listGap }
+                if bullet && !task {
+                    let width = ("• " as NSString).size(withAttributes: [.font: NotepadTextView.editorFont]).width
+                    paragraph.headIndent = MarkdownTextStyle.bulletWidth + MarkdownTextStyle.markerGap
+                    paragraph.firstLineHeadIndent = max(0, paragraph.headIndent - width)
+                }
+                styled.addAttribute(.paragraphStyle, value: paragraph, range: range)
+                guard bullet else { continue }
                 let checked = task && cmark_gfm_extensions_get_tasklist_item_checked(node)
                 let glyph: unichar = task ? (checked ? 0x2611 : 0x2610) : 0x2022
                 let symbol = NSRange(location: start, length: 1)
@@ -185,8 +234,21 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                 }
             case CMARK_NODE_BLOCK_QUOTE:
                 guard hasSeparator(at: start + 1, in: text) else { continue }
-                styled.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: range)
-                styled.addAttribute(Self.replacement, value: unichar(0x2502), range: NSRange(location: start, length: 1))
+                let paragraph = typography.paragraph()
+                paragraph.firstLineHeadIndent = MarkdownTextStyle.quoteWidth + MarkdownTextStyle.quoteGap
+                paragraph.headIndent = paragraph.firstLineHeadIndent
+                styled.addAttributes([.foregroundColor: ThemeColor.kTextSubtle.nsColor(for: scheme),
+                                      .notepadQuote: ThemeColor.kBorderIntense.nsColor(for: scheme),
+                                      .paragraphStyle: paragraph], range: range)
+                var offset = start
+                while offset < end {
+                    if text.character(at: offset) == 62, hasSeparator(at: offset + 1, in: text) {
+                        let prefix = NSRange(location: offset, length: 2)
+                        blockPrefixes.insert(prefix)
+                        markers.append(prefix)
+                    }
+                    offset = NSMaxRange(text.lineRange(for: NSRange(location: offset, length: 0)))
+                }
             case CMARK_NODE_TEXT, CMARK_NODE_PARAGRAPH, CMARK_NODE_LIST:
                 continue
             default:
@@ -208,11 +270,6 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
         guard range.length > 2 * width else { return }
         markers.append(NSRange(location: range.location, length: width))
         markers.append(NSRange(location: NSMaxRange(range) - width, length: width))
-    }
-
-    private func styleCode(_ range: NSRange, in styled: NSMutableAttributedString) {
-        styled.addAttributes([.font: NSFont.monospacedSystemFont(ofSize: 15, weight: .regular),
-                              .backgroundColor: NSColor.labelColor.withAlphaComponent(0.07)], range: range)
     }
 
     // Substitute marker glyphs at layout time only. The backing characters stay editable.
@@ -263,5 +320,47 @@ private struct SourcePositions {
         let end = lines[last] + Int(cmark_node_get_end_column(node))
         guard offsets.indices.contains(start), offsets.indices.contains(end), offsets[end] > offsets[start] else { return nil }
         return NSRange(location: offsets[start], length: offsets[end] - offsets[start])
+    }
+}
+
+private extension NSAttributedString.Key {
+    static let notepadCodeBorder = Self("NotepadCodeBorder")
+    static let notepadCodeBlock = Self("NotepadCodeBlock")
+    static let notepadQuote = Self("NotepadQuote")
+}
+
+/// Draw block decorations below the shared inline backgrounds and native selection.
+final class NotepadLayoutManager: MarkdownLayoutManager {
+    override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        guard let storage = textStorage, let container = textContainers.first else { return }
+        let visible = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
+        for key in [NSAttributedString.Key.notepadCodeBlock, .notepadQuote] {
+            storage.enumerateAttribute(key, in: visible) { value, range, _ in
+                guard let color = value as? NSColor else { return }
+                // A dirty rect may start in the middle of a block. Round only its actual ends.
+                var block = NSRange()
+                _ = storage.attribute(key, at: range.location, longestEffectiveRange: &block,
+                                      in: NSRange(location: 0, length: storage.length))
+                let glyphs = self.glyphRange(forCharacterRange: block, actualCharacterRange: nil)
+                guard glyphs.length > 0 else { return }
+                let top = self.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil).minY
+                let bottom = self.lineFragmentRect(forGlyphAt: NSMaxRange(glyphs) - 1, effectiveRange: nil).maxY
+                let quote = key == .notepadQuote
+                let padding = container.lineFragmentPadding
+                let rect = NSRect(x: origin.x + padding, y: origin.y + top,
+                                  width: quote ? MarkdownTextStyle.quoteWidth : container.containerSize.width - 2 * padding,
+                                  height: bottom - top)
+                let radius = quote ? rect.width / 2 : MarkdownTextStyle.blockRadius
+                let bounds = quote ? rect : rect.insetBy(dx: 0.5, dy: 0.5)
+                let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
+                color.setFill()
+                path.fill()
+                if !quote, let border = storage.attribute(.notepadCodeBorder, at: range.location, effectiveRange: nil) as? NSColor {
+                    border.setStroke()
+                    path.stroke()
+                }
+            }
+        }
+        super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
     }
 }
