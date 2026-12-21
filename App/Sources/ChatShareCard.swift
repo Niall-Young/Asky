@@ -1440,7 +1440,7 @@ private struct ShareScopeToggle: View {
     @Namespace private var indicator
 
     private var indicatorFill: Color {
-        if SurfaceCompatibility.useLegacyMaterial && !isDark {
+        if !SurfaceCompatibility.supportsLiquidGlass && !isDark {
             return Color.black.opacity(0.09)
         }
         return isDark ? Color.white.opacity(0.18) : Color.white.opacity(0.68)

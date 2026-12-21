@@ -137,7 +137,7 @@ struct Composer: View {
     }
 
     private var useNativeLiquidGlass: Bool {
-        !SurfaceCompatibility.useLegacyMaterial && !reduceTransparency && contrast != .increased
+        SurfaceCompatibility.supportsLiquidGlass && !reduceTransparency && contrast != .increased
     }
 
     var body: some View {

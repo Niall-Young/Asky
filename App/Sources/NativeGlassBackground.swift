@@ -32,7 +32,9 @@ enum SurfaceCompatibility {
         return false
     }
 
-    /// Pre-26 systems, or Liquid Glass turned off in settings, use blur plus a border.
+    /// Pre-26 systems, or Liquid Glass turned off in settings, use frosted blur on window
+    /// backdrop surfaces. In-window glass controls check `supportsLiquidGlass` directly so
+    /// turning the setting off only changes the backdrop layer.
     static var useLegacyMaterial: Bool {
         !supportsLiquidGlass || !state.liquidGlassEnabled
     }
@@ -124,6 +126,7 @@ private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
     var glassOpacity: Double
     var forceOpaque: Bool
     var windowBackdrop: Bool
+    var followsLiquidGlassSetting: Bool
     var matchesActiveAppearance: Bool
     @Environment(\.matchesActiveGlassAppearance) private var inheritedMatchesActiveAppearance
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -131,13 +134,18 @@ private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
     @Environment(\.colorScheme) private var scheme
 
     private var opaque: Bool { forceOpaque || reduceTransparency || contrast == .increased }
+    private var usesLegacyMaterial: Bool {
+        (windowBackdrop || followsLiquidGlassSetting)
+            ? SurfaceCompatibility.useLegacyMaterial
+            : !SurfaceCompatibility.supportsLiquidGlass
+    }
     private var activeCompensation: Bool {
-        (matchesActiveAppearance || inheritedMatchesActiveAppearance) && !opaque && WindowSurface.usesNativeGlass
+        (matchesActiveAppearance || inheritedMatchesActiveAppearance) && !opaque && !usesLegacyMaterial
     }
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
+        if #available(macOS 26, *), !usesLegacyMaterial {
             let glass: Glass = clear ? .clear : .regular
             content
                 .background {
@@ -221,7 +229,7 @@ private struct LegacyFloatingShadow: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
 
     private var needsFallbackShadow: Bool {
-        SurfaceCompatibility.useLegacyMaterial || reduceTransparency || contrast == .increased
+        !SurfaceCompatibility.supportsLiquidGlass || reduceTransparency || contrast == .increased
     }
 
     @ViewBuilder
@@ -243,10 +251,12 @@ extension View {
     func nativeGlassBackground<S: InsettableShape>(in shape: S, interactive: Bool = false,
                                                    clear: Bool = false, glassOpacity: Double = 1,
                                                    forceOpaque: Bool = false, windowBackdrop: Bool = false,
+                                                   followsLiquidGlassSetting: Bool = false,
                                                    matchesActiveAppearance: Bool = false) -> some View {
         modifier(NativeGlassBackground(shape: shape, interactive: interactive, clear: clear,
                                        glassOpacity: glassOpacity, forceOpaque: forceOpaque,
                                        windowBackdrop: windowBackdrop,
+                                       followsLiquidGlassSetting: followsLiquidGlassSetting,
                                        matchesActiveAppearance: matchesActiveAppearance))
     }
 
@@ -332,7 +342,7 @@ private struct CompatibleGlassButtonStyle: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial,
+        if #available(macOS 26, *), SurfaceCompatibility.supportsLiquidGlass,
            !reduceTransparency, contrast != .increased {
             if prominent { content.buttonStyle(.glassProminent).tint(SolidWindowPalette.actionFill(scheme)) }
             else { content.buttonStyle(.glass) }

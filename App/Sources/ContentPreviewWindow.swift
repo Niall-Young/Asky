@@ -1430,7 +1430,7 @@ private final class AlignedPlayerView: AVPlayerView {
 
     private func armControlsObserverIfNeeded() {
         guard window != nil, controlsLayoutObserver == nil else { return }
-        guard #available(macOS 26.0, *), !SurfaceCompatibility.useLegacyMaterial else { return }
+        guard #available(macOS 26.0, *), SurfaceCompatibility.supportsLiquidGlass else { return }
         // AVKit creates its pane asynchronously. Resolve its position at the
         // end of the event cycle, then disarm the observer once aligned so idle
         // main-runloop turns never traverse the view tree.

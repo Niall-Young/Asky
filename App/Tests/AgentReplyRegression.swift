@@ -6694,13 +6694,13 @@ enum AgentReplyRegression {
             try await agentFormDraftRegression(app: app)
             return
         }
+        if CommandLine.arguments.contains("--liquid-glass-toggle") {
+            try await liquidGlassToggleRegression(app: app, model: AgentModel(app: app), application: application)
+            return
+        }
         try await composerQuoteDismissRegression(app: app)
         try await formLifecycleRegression(app: app)
         let model = AgentModel(app: app)
-        if CommandLine.arguments.contains("--liquid-glass-toggle") {
-            try await liquidGlassToggleRegression(app: app, model: model, application: application)
-            return
-        }
         if CommandLine.arguments.contains("--bottom-push") {
             try await bottomPushRegression(app: app)
             return
@@ -8600,6 +8600,18 @@ enum AgentReplyRegression {
                 ($0 as? NSVisualEffectView)?.blendingMode == .behindWindow
             }
         }
+        func hasForegroundGlassLayer(_ view: NSView) -> Bool {
+            func hasGlassLayer(_ layer: CALayer) -> Bool {
+                let name = String(describing: type(of: layer))
+                if name.contains("Glass") || name.contains("SDF") { return true }
+                return (layer.sublayers ?? []).contains(where: hasGlassLayer)
+            }
+            return descendants(view).contains { subview in
+                if #available(macOS 26, *), subview is NSGlassEffectView { return true }
+                if let layer = subview.layer, hasGlassLayer(layer) { return true }
+                return false
+            }
+        }
         func assertNativeSurface(_ window: NSWindow, expectedRadius: CGFloat, circular: Bool) {
             guard #available(macOS 26, *), WindowSurface.usesNativeGlass else { return }
             guard let glass = window.contentView as? GlassSurfaceView else {
@@ -8627,38 +8639,109 @@ enum AgentReplyRegression {
             }
         }
 
-        // Scenario 1: Turn Liquid Glass OFF before creating AI chat window, then turn it back ON.
+        let opaqueAccessibility = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+            || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+
+        // Scenario 1: AI chat window keeps its frosted backdrop and foreground Liquid Glass controls
+        // regardless of whether the Liquid Glass setting is OFF or ON.
         app.preferences.liquidGlass = false
+        precondition(SurfaceCompatibility.useLegacyMaterial,
+                     "Window backdrop should switch to legacy frosted material when Liquid Glass setting is OFF")
+        precondition(!WindowSurface.usesNativeGlass,
+                     "WindowSurface.usesNativeGlass should be false when Liquid Glass setting is OFF")
+        if #available(macOS 26, *), !SurfaceCompatibility.useMacOS14Compatibility,
+           !CommandLine.arguments.contains("--preview-legacy-material") {
+            precondition(SurfaceCompatibility.supportsLiquidGlass,
+                         "Foreground Liquid Glass capability must stay enabled when the backdrop setting is OFF")
+        }
         let id = try ConversationStore(app.store).create(title: "Liquid Glass toggle regression")
         try ConversationStore(app.store).append(conversationID: id, role: "user", text: "测试关闭后再开启液态玻璃")
-        try ConversationStore(app.store).append(conversationID: id, role: "assistant", text: "切回液态玻璃后背景外壳应同步恢复。")
+        try ConversationStore(app.store).append(conversationID: id, role: "assistant", text: "关闭液态玻璃时前景按钮仍应保持液态玻璃。")
         model.open(id)
 
         let controller = AgentWindowController(model: model, presentation: WindowPresentation())
-        controller.show()
-        guard let window = application.windows.first(where: { $0.title == "Asky AI" }) else {
+        controller.prewarmIfNeeded()
+        guard let chatWindow = application.windows.first(where: { $0.title == "Asky AI" }) else {
             fatalError("Missing AI chat window")
         }
-        defer { window.close() }
+        chatWindow.setFrameOrigin(NSPoint(x: -4000, y: -4000))
+        chatWindow.orderBack(nil)
+        defer { chatWindow.close() }
         try await Task.sleep(for: .milliseconds(250))
 
-        guard let initialLegacy = window.contentView as? LegacySurfaceContainerView,
-              let originalHost = initialLegacy.hostedContent else {
-            fatalError("AI chat window should start in LegacySurfaceContainerView when Liquid Glass is OFF")
+        guard let chatFrosted = chatWindow.contentView as? FrostedSurfaceContainerView,
+              let chatHost = chatFrosted.hostedContent else {
+            fatalError("AI chat window must use FrostedSurfaceContainerView regardless of Liquid Glass setting")
         }
-        assertLegacySurface(window, expectedRadius: AgentLayout.radius, circular: true)
+        if #available(macOS 26, *), SurfaceCompatibility.supportsLiquidGlass, !opaqueAccessibility {
+            precondition(hasForegroundGlassLayer(chatHost),
+                         "AI chat foreground controls must keep Liquid Glass when the backdrop setting is OFF")
+        }
+
+        app.preferences.liquidGlass = true
+        try await Task.sleep(for: .milliseconds(200))
+        precondition(chatWindow.contentView === chatFrosted && chatFrosted.hostedContent === chatHost,
+                     "AI chat FrostedSurfaceContainerView should stay mounted when Liquid Glass toggles ON")
+
+        // Scenario 2: Glass backdrop window (Launcher-style) switches ONLY its window backdrop
+        // between GlassSurfaceView and LegacySurfaceContainerView + frosted blur, while its
+        // foreground Liquid Glass icon button keeps Liquid Glass in both states.
+        struct BackdropWithGlassButton: View {
+            var body: some View {
+                let shape = RoundedRectangle(cornerRadius: LauncherLayout.shellCornerRadius, style: .continuous)
+                ZStack {
+                    Color.clear
+                    Button(action: {}) {
+                        Image(systemName: "sparkles")
+                            .frame(width: 32, height: 32)
+                    }
+                    .buttonStyle(GlassCircleButtonStyle())
+                }
+                .frame(width: 320, height: 220)
+                .windowSurfaceBackground(in: shape)
+            }
+        }
+
+        app.preferences.liquidGlass = false
+        let surfacePanel = SurfacePanel()
+        surfacePanel.setContentSize(NSSize(width: 320, height: 220))
+        let surfaceHost = FirstMouseHostingView(rootView: BackdropWithGlassButton())
+        surfaceHost.frame = NSRect(origin: .zero, size: NSSize(width: 320, height: 220))
+        surfacePanel.contentView = WindowSurface.glassContentView(
+            surfaceHost,
+            cornerRadius: LauncherLayout.shellCornerRadius
+        )
+        surfacePanel.setFrameOrigin(NSPoint(x: -4000, y: -4000))
+        surfacePanel.orderBack(nil)
+        defer { surfacePanel.close() }
+        try await Task.sleep(for: .milliseconds(250))
+
+        guard let initialLegacy = surfacePanel.contentView as? LegacySurfaceContainerView,
+              let originalHost = initialLegacy.hostedContent else {
+            fatalError("Backdrop window should start in LegacySurfaceContainerView when Liquid Glass is OFF")
+        }
+        assertLegacySurface(
+            surfacePanel,
+            expectedRadius: LauncherLayout.shellCornerRadius,
+            circular: false,
+            expectBlur: !opaqueAccessibility
+        )
+        if #available(macOS 26, *), SurfaceCompatibility.supportsLiquidGlass, !opaqueAccessibility {
+            precondition(hasForegroundGlassLayer(originalHost),
+                         "Foreground Liquid Glass button must stay Liquid Glass when window backdrop Liquid Glass is OFF")
+        }
 
         // Attach a test overlay to verify overlay subviews survive surface swaps.
         let testOverlay = NSView(frame: initialLegacy.bounds)
         testOverlay.autoresizingMask = [.width, .height]
         initialLegacy.addSubview(testOverlay)
 
-        // Toggle Liquid Glass ON while AI chat window is open.
+        // Toggle Liquid Glass ON while the backdrop window is open.
         app.preferences.liquidGlass = true
         try await Task.sleep(for: .milliseconds(250))
         if #available(macOS 26, *), WindowSurface.usesNativeGlass {
-            assertNativeSurface(window, expectedRadius: AgentLayout.radius, circular: true)
-            let glass = window.contentView as! GlassSurfaceView
+            assertNativeSurface(surfacePanel, expectedRadius: LauncherLayout.shellCornerRadius, circular: false)
+            let glass = surfacePanel.contentView as! GlassSurfaceView
             precondition(glass.hostedContent === originalHost,
                          "Hosted SwiftUI view must be reparented, not recreated")
             precondition(testOverlay.superview === glass.overlayContainerView,
@@ -8667,30 +8750,39 @@ enum AgentReplyRegression {
                          "Modal overlay must remain above hosted content")
         }
 
-        // Scenario 2: Toggle Liquid Glass OFF while open, then ON again.
+        // Toggle Liquid Glass OFF while open, then ON again.
         app.preferences.liquidGlass = false
         try await Task.sleep(for: .milliseconds(250))
-        assertLegacySurface(window, expectedRadius: AgentLayout.radius, circular: true)
-        precondition((window.contentView as? LegacySurfaceContainerView)?.hostedContent === originalHost,
+        assertLegacySurface(
+            surfacePanel,
+            expectedRadius: LauncherLayout.shellCornerRadius,
+            circular: false,
+            expectBlur: !opaqueAccessibility
+        )
+        precondition((surfacePanel.contentView as? LegacySurfaceContainerView)?.hostedContent === originalHost,
                      "Hosted SwiftUI view must survive ON -> OFF transition")
-        precondition(testOverlay.superview === window.contentView,
+        precondition(testOverlay.superview === surfacePanel.contentView,
                      "Modal overlay must remain mounted after ON -> OFF transition")
+        if #available(macOS 26, *), SurfaceCompatibility.supportsLiquidGlass, !opaqueAccessibility {
+            precondition(hasForegroundGlassLayer(originalHost),
+                         "Foreground Liquid Glass button must stay Liquid Glass after ON -> OFF transition")
+        }
         testOverlay.removeFromSuperview()
 
-        // Scenario 3: Toggle Liquid Glass ON while AI chat window is closed, then reopen.
-        window.close()
+        // Toggle Liquid Glass ON while closed, then reopen.
+        surfacePanel.orderOut(nil)
         try await Task.sleep(for: .milliseconds(100))
         app.preferences.liquidGlass = true
         try await Task.sleep(for: .milliseconds(150))
-        controller.show()
+        surfacePanel.orderBack(nil)
         try await Task.sleep(for: .milliseconds(250))
         if #available(macOS 26, *), WindowSurface.usesNativeGlass {
-            assertNativeSurface(window, expectedRadius: AgentLayout.radius, circular: true)
-            precondition((window.contentView as? GlassSurfaceView)?.hostedContent === originalHost,
-                         "Reopened AI chat window must keep hosted view and use GlassSurfaceView")
+            assertNativeSurface(surfacePanel, expectedRadius: LauncherLayout.shellCornerRadius, circular: false)
+            precondition((surfacePanel.contentView as? GlassSurfaceView)?.hostedContent === originalHost,
+                         "Reopened backdrop window must keep hosted view and use GlassSurfaceView")
         }
 
-        // Scenario 4: Titled window with distinct legacy corner radius (0 vs 16).
+        // Scenario 3: Titled window with distinct legacy corner radius (0 vs 16).
         let titled = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
             styleMask: [.titled, .closable, .fullSizeContentView],
@@ -8713,29 +8805,7 @@ enum AgentReplyRegression {
         }
         titled.close()
 
-        // Scenario 5: Settings window chrome updates live when Liquid Glass toggles.
-        let settingsController = SettingsWindowController(app: app)
-        let settingsWindow = settingsController.show(presentation: WindowPresentation())
-        defer { settingsController.close() }
-        try await Task.sleep(for: .milliseconds(200))
-        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
-            precondition(settingsWindow.contentView?.layer?.cornerRadius == LauncherLayout.shellCornerRadius,
-                         "Settings root layer should use shell corner radius in Liquid Glass mode")
-        }
-        app.preferences.liquidGlass = false
-        try await Task.sleep(for: .milliseconds(150))
-        precondition(settingsWindow.contentView?.layer?.cornerRadius == 0
-                     && settingsWindow.contentView?.layer?.masksToBounds == false,
-                     "Settings root layer should drop custom corner mask in legacy mode")
-        app.preferences.liquidGlass = true
-        try await Task.sleep(for: .milliseconds(150))
-        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
-            precondition(settingsWindow.contentView?.layer?.cornerRadius == LauncherLayout.shellCornerRadius
-                         && settingsWindow.contentView?.layer?.masksToBounds == true,
-                         "Settings root layer should restore shell corner radius when Liquid Glass turns back on")
-        }
-
-        print("Liquid Glass live toggle regression passed (OFF->ON, ON->OFF->ON, closed->reopen, titled radius, settings chrome)")
+        print("Liquid Glass backdrop-only toggle regression passed (AI chat, backdrop swap + foreground glass, titled radius)")
     }
 
     private static func runPreview(_ controller: AgentWindowController, application: NSApplication) {

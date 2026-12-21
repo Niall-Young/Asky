@@ -88,7 +88,7 @@ private struct SettingsDialogCloseButton: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial,
+        if #available(macOS 26, *), SurfaceCompatibility.supportsLiquidGlass,
            !reduceTransparency, contrast != .increased {
             SettingsDialogNativeGlassCloseButton(action: action)
         } else {

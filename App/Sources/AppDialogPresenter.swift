@@ -191,7 +191,7 @@ struct AppDialogActionButton: View {
     }
 
     var body: some View {
-        if #available(macOS 26, *), !solid, !SurfaceCompatibility.useLegacyMaterial,
+        if #available(macOS 26, *), !solid, SurfaceCompatibility.supportsLiquidGlass,
            !reduceTransparency, contrast != .increased {
             AppDialogNativeGlassActionButton(
                 title: title,

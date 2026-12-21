@@ -123,7 +123,7 @@ struct SettingsPageSearch: View {
 
     var body: some View {
         Group {
-            if #available(macOS 26, *), !SurfaceCompatibility.useLegacyMaterial {
+            if #available(macOS 26, *), SurfaceCompatibility.supportsLiquidGlass {
                 GlassEffectContainer {
                     surface.glassEffect(.identity)
                 }

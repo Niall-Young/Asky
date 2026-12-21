@@ -89,7 +89,7 @@ struct SettingsChoiceSurface<Trigger: View, Menu: View>: View {
 
     private var useNativeLiquidGlass: Bool {
         if #available(macOS 26, *) {
-            return !SurfaceCompatibility.useLegacyMaterial && !reduceTransparency && contrast != .increased
+            return SurfaceCompatibility.supportsLiquidGlass && !reduceTransparency && contrast != .increased
         }
         return false
     }

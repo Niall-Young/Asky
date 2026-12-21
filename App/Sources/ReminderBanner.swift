@@ -548,7 +548,7 @@ private struct ReminderBannerCard: View {
         .opacity(contentVisible ? 1 : 0)
         .frame(height: foldedHeight, alignment: .top)
         .clipped()
-        .nativeGlassBackground(in: shape)
+        .nativeGlassBackground(in: shape, followsLiquidGlassSetting: true)
         .onHover { hovering = $0 }
         .accessibilityElement(children: .contain)
     }

@@ -130,6 +130,8 @@ struct ClipboardStatusToast: View {
     var inPanel = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.locale) private var locale
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     // Dynamic errors and untranslated fallback keys can bypass E2's resource check.
     static func displayMessage(_ message: String, locale: Locale) -> String {
@@ -184,7 +186,9 @@ struct ClipboardStatusToast: View {
         .padding(.horizontal, 22)
         .padding(.vertical, 15)
         .background {
-            let nativeGlass = WindowSurface.usesNativeGlass
+            let nativeGlass = inPanel
+                ? WindowSurface.usesNativeGlass
+                : (SurfaceCompatibility.supportsLiquidGlass && !reduceTransparency && contrast != .increased)
             if !nativeGlass {
                 edge.opacity(scheme == .dark ? 0.065 : 0.02)
             }
