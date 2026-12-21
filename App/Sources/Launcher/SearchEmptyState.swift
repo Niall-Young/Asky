@@ -30,6 +30,8 @@ extension LauncherModel {
             if !hasQuery { return L10n.text(isTabScope ? "暂无打开的标签页" : "暂无书签", table: .launcher) }
         case .snippets:
             return nil // SnippetBrowser owns its split view and creation action.
+        case .notepadSearch:
+            return nil // NotepadSearchBrowser owns its split view and creation action.
         case .windowManagement:
             return hasQuery ? L10n.text("无匹配结果") : L10n.text("暂无可用的分屏或场景指令")
         case .systemActions:

@@ -408,6 +408,7 @@ final class AppModel {
     @ObservationIgnored var onRestoreWindowRoom: ((WindowRoom) -> Void)?
     @ObservationIgnored var onHotKeyRecordingChange: ((Bool) -> Void)?
     @ObservationIgnored var onMenuBarIconVisibilityChange: ((Bool) -> Void)?
+    @ObservationIgnored var onNotepadMenuBarIconVisibilityChange: ((Bool) -> Void)?
     @ObservationIgnored var onDockIconVisibilityChange: ((Bool) -> Void)?
     @ObservationIgnored var onRebuildFileIndex: (() -> Void)?
     @ObservationIgnored var onConfigurationImported: (() -> Void)?
@@ -417,6 +418,10 @@ final class AppModel {
         didSet {
             if preferences.showMenuBarIcon != oldValue.showMenuBarIcon {
                 onMenuBarIconVisibilityChange?(preferences.showMenuBarIcon)
+            }
+            if preferences.showNotepadMenuBarIcon != oldValue.showNotepadMenuBarIcon
+                || preferences.notepadEnabled != oldValue.notepadEnabled {
+                onNotepadMenuBarIconVisibilityChange?(isNotepadMenuBarIconVisible)
             }
             if preferences.showDockIcon != oldValue.showDockIcon {
                 onDockIconVisibilityChange?(preferences.showDockIcon)
@@ -938,6 +943,10 @@ final class AppModel {
                         triggerKeywords: preferences.commandKeywords)
     }
 
+    var isNotepadMenuBarIconVisible: Bool {
+        preferences.notepadEnabled && preferences.showNotepadMenuBarIcon
+    }
+
     var quicklinks: QuicklinkRegistry {
         QuicklinkRegistry(quicklinks: preferences.quicklinks)
     }
@@ -952,7 +961,6 @@ final class AppModel {
         ("link", "打开链接", "link"),
         ("ai", "询问 AI", "ai"),
         NotepadCommand.create.entry,
-        NotepadCommand.search.entry,
     ]
 
     nonisolated static let quicklinkCreate = ("quicklink-create", "创建快速链接", "qlc")

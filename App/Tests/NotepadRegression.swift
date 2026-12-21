@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 import Contracts
 import Foundation
 import LocalStore
+import Router
 import SwiftUI
 import Theme
 import ToolService
@@ -1607,6 +1608,27 @@ enum NotepadRegression {
                     && NotepadCommand.search.matchesAlias("search notes"),
                     "NotepadCommand.search alias matching failed")
 
+        // Menu bar icon setting defaults OFF, tracks notepadEnabled, and survives Codable round-trip.
+        try require(!app.preferences.showNotepadMenuBarIcon && !app.isNotepadMenuBarIconVisible,
+                    "Notepad menu bar icon must default to OFF")
+        var menuBarEvents: [Bool] = []
+        app.onNotepadMenuBarIconVisibilityChange = { menuBarEvents.append($0) }
+        app.preferences.showNotepadMenuBarIcon = true
+        try require(app.isNotepadMenuBarIconVisible && menuBarEvents == [true],
+                    "Enabling showNotepadMenuBarIcon must publish visibility true")
+        app.preferences.notepadEnabled = false
+        try require(!app.isNotepadMenuBarIconVisible && menuBarEvents == [true, false],
+                    "Disabling notepadEnabled must hide the Notepad menu bar icon")
+        app.preferences.notepadEnabled = true
+        try require(app.isNotepadMenuBarIconVisible && menuBarEvents == [true, false, true],
+                    "Re-enabling notepadEnabled must restore the Notepad menu bar icon")
+        let encodedMenuBar = try JSONEncoder().encode(app.preferences)
+        let decodedMenuBar = try JSONDecoder().decode(SettingsPreferences.self, from: encodedMenuBar)
+        try require(decodedMenuBar.showNotepadMenuBarIcon,
+                    "showNotepadMenuBarIcon must survive Codable round-trip")
+        app.preferences.showNotepadMenuBarIcon = false
+        app.onNotepadMenuBarIconVisibilityChange = nil
+
         // SettingsSearchIndex discovery.
         for term in ["记事本", "Notepad", "note"] {
             let results = SettingsSearchIndex.search(term, app: app)
@@ -1615,9 +1637,16 @@ enum NotepadRegression {
                 return false
             }, "SettingsSearchIndex must find Notepad settings for query \(term.debugDescription)")
         }
+        try require(SettingsSearchIndex.search("菜单栏", app: app).contains {
+            if case .extensionModule(.notepad, let highlightID) = $0.destination {
+                return highlightID == "notepad-menubar-icon"
+            }
+            return false
+        }, "SettingsSearchIndex must find Notepad menu bar icon toggle")
 
         // Asset Catalog icons load cleanly.
         let assetNames = [
+            "NotepadStatusIcon",
             "MingCute-hashtag",
             "MingCute-list_ordered",
             "MingCute-filled-down_small",
@@ -1631,6 +1660,73 @@ enum NotepadRegression {
         for asset in assetNames {
             try require(NSImage(named: asset) != nil, "Missing Asset Catalog image \(asset)")
         }
+
+        // Search Notes Launcher secondary page, date grouping, and actions.
+        let now = Date()
+        let cal = Calendar.current
+        let pinnedNote = try app.notepadModel.store.createNote(content: "# Pinned Guide\n> Quote block\n\n```swift\nlet x = 1\n```", now: now)
+        try app.notepadModel.store.setPinned(true, id: pinnedNote.id)
+        let todayNote = try app.notepadModel.store.createNote(content: "# Today Plan\n- [x] Ship search view", now: now)
+        let earlierDate = cal.date(byAdding: .month, value: -2, to: now) ?? now.addingTimeInterval(-60 * 86400)
+        let earlierNote = try app.notepadModel.store.createNote(content: "# Archive Note\nOlder markdown body", now: earlierDate)
+        app.notepadModel.prepareForShow()
+
+        try require(NotepadSearchGroup.group(for: app.notepadModel.notes.first(where: { $0.id == pinnedNote.id })!, now: now, calendar: cal) == .pinned,
+                    "Pinned note must group under .pinned")
+        try require(NotepadSearchGroup.group(for: app.notepadModel.notes.first(where: { $0.id == todayNote.id })!, now: now, calendar: cal) == .today,
+                    "Today's note must group under .today")
+        try require(NotepadSearchGroup.group(for: app.notepadModel.notes.first(where: { $0.id == earlierNote.id })!, now: now, calendar: cal) == .earlier,
+                    "Two-month-old note must group under .earlier")
+
+        var copiedTexts: [String] = []
+        let launcher = LauncherModel(app: app, searchProviders: [], transientCopier: {
+            copiedTexts.append($0)
+            return true
+        })
+        var openedCommands: [NotepadCommand] = []
+        var openedNoteIDs: [String] = []
+        var hideCount = 0
+        launcher.onOpenNotepad = { openedCommands.append($0) }
+        launcher.onOpenNotepadNote = { openedNoteIDs.append($0) }
+        launcher.onHide = { hideCount += 1 }
+
+        launcher.query = "ns "
+        try require(launcher.filter == .notepadSearch && openedCommands.isEmpty,
+                    "Typing 'ns ' must enter .notepadSearch Launcher subpage directly")
+        try require(launcher.notepadSearchRows.count == 3 && launcher.selectedNotepadNote?.id == pinnedNote.id,
+                    "Search Notes subpage must list all notes with pinned note first")
+        try require(launcher.primaryLauncherAction?.title == "打开笔记",
+                    "Primary action in Search Notes must be 打开笔记")
+
+        launcher.inputText = "Today"
+        try require(launcher.notepadSearchRows.map(\.id) == [todayNote.id],
+                    "Query in Search Notes must filter notes live")
+        launcher.submit(.executeSelection)
+        try require(openedNoteIDs == [todayNote.id] && hideCount == 1,
+                    "Submitting a selected note must hide Launcher and open that exact note")
+
+        launcher.performNotepadSearchOperation(.copyMarkdown)
+        try require(copiedTexts.last == todayNote.content,
+                    "copyMarkdown must copy full note Markdown source")
+        launcher.performNotepadSearchOperation(.copyLink)
+        try require(copiedTexts.last == AskyURLRoute.noteURL(id: todayNote.id)?.absoluteString,
+                    "copyLink must copy note deep link URL")
+
+        launcher.inputText = "no-such-note-xyz"
+        try require(launcher.notepadSearchRows.isEmpty && launcher.primaryLauncherAction?.title == "新建笔记",
+                    "Empty Search Notes results must offer 新建笔记 as primary action")
+        launcher.submit(.executeSelection)
+        try require(openedCommands == [.create],
+                    "Submitting empty Search Notes must trigger create note")
+
+        // Render NotepadSearchBrowser offscreen to verify Markdown preview + metadata layout.
+        launcher.inputText = ""
+        let host = NSHostingView(rootView: NotepadSearchBrowser(model: launcher).frame(width: 750, height: 428))
+        host.layoutSubtreeIfNeeded()
+        try require(host.fittingSize.width > 0 && host.fittingSize.height > 0,
+                    "NotepadSearchBrowser must lay out cleanly")
+
+        app.notepadModel.clearAllNotes()
         print("5. Settings, HotKey, Launcher and Asset Catalog integration passed")
     }
 }

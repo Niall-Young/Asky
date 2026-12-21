@@ -243,7 +243,7 @@ struct CommandLinkDispatcher {
         case "snippet-manage":
             guard app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
             return Command(L10n.text(SnippetCommand.manage.entry.1)) { model.manageSnippets() }
-        case "notepad", "notepad-create", "notepad-search":
+        case "notepad", "notepad-create":
             guard let notepadCommand = NotepadCommand(rawValue: id),
                   app.isSearchCommandEnabled(id), text.isEmpty else { return nil }
             return Command(L10n.text(notepadCommand.entry.1)) {
@@ -288,7 +288,7 @@ struct CommandLinkDispatcher {
                 return Command(title) {
                     if filter == .windows {
                         launcher.showWindowSearch(query: text)
-                    } else if PanelCommand.tools.contains(where: { $0.filter == filter }) {
+                    } else if filter == .notepadSearch || PanelCommand.tools.contains(where: { $0.filter == filter }) {
                         launcher.showLauncherFilter(filter, query: text)
                     } else {
                         if filter == .menuItems { launcher.showCommand(query: "") }

@@ -80,6 +80,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var contactsEnabled = true
     var snippetsEnabled = true
     var notepadEnabled = true
+    var showNotepadMenuBarIcon = false
     var notepadHotKey: LauncherActionShortcut? = .defaultNotepad
     var snippetPreviewEnabled: Bool {
         get { snippetLayoutSettings["show_preview"] != "false" }
@@ -314,7 +315,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         case windowManagementEnabled, windowManagementShowInLauncher, windowGap, windowCycleMode
         case windowWrapsDisplays, windowKeepsProportions, windowCommandHotKeys, disabledWindowCommands
         case windowCommandAliases, pluginsEnabled, pluginHotKeys, pluginsHotKey
-        case contactsEnabled, snippetsEnabled, notepadEnabled, notepadHotKey
+        case contactsEnabled, snippetsEnabled, notepadEnabled, showNotepadMenuBarIcon, notepadHotKey
         case snippetLayoutSettings, snippetHotKeys, snippetAutoExpandEnabled, windowRooms
         case systemActionsEnabled, disabledSystemActions, systemActionAliases
         case systemActionConfirmationOverrides, systemActionVolumeStep, systemActionExcludedApps
@@ -405,6 +406,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         contactsEnabled = try c.decodeIfPresent(Bool.self, forKey: .contactsEnabled) ?? d.contactsEnabled
         snippetsEnabled = try c.decodeIfPresent(Bool.self, forKey: .snippetsEnabled) ?? d.snippetsEnabled
         notepadEnabled = try c.decodeIfPresent(Bool.self, forKey: .notepadEnabled) ?? d.notepadEnabled
+        showNotepadMenuBarIcon = try c.decodeIfPresent(Bool.self, forKey: .showNotepadMenuBarIcon) ?? d.showNotepadMenuBarIcon
         if c.contains(.notepadHotKey) {
             notepadHotKey = try c.decodeIfPresent(LauncherActionShortcut.self, forKey: .notepadHotKey)
         } else {
@@ -514,6 +516,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         try c.encode(contactsEnabled, forKey: .contactsEnabled)
         try c.encode(snippetsEnabled, forKey: .snippetsEnabled)
         try c.encode(notepadEnabled, forKey: .notepadEnabled)
+        try c.encode(showNotepadMenuBarIcon, forKey: .showNotepadMenuBarIcon)
         // Encode explicit null when cleared so missing keys in older configs still load the default.
         if let notepadHotKey {
             try c.encode(notepadHotKey, forKey: .notepadHotKey)

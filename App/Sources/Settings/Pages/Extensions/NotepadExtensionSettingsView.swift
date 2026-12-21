@@ -22,6 +22,12 @@ struct NotepadExtensionSettingsView: View {
                     Toggle(L10n.text("启用记事本"), isOn: $app.preferences.notepadEnabled)
                         .accessibilityIdentifier("notepad-enabled-toggle")
                         .settingsHighlightTarget("notepad-enabled", router: app.settingsRouter)
+
+                    Toggle(L10n.text("显示菜单栏图标"), isOn: $app.preferences.showNotepadMenuBarIcon)
+                        .disabled(!enabled)
+                        .opacity(enabled ? 1 : 0.5)
+                        .accessibilityIdentifier("notepad-menubar-icon-toggle")
+                        .settingsHighlightTarget("notepad-menubar-icon", router: app.settingsRouter)
                 }
 
                 Section(L10n.text("指令与快捷键")) {
@@ -84,6 +90,14 @@ struct NotepadExtensionDescriptor: SettingsExtensionDescriptor {
                 keywords: ["notepad", "note", "markdown", "记事本", "笔记", "浮窗", app.preferences.notepadHotKey?.label ?? ""]
                     .filter { !$0.isEmpty },
                 destination: .extensionModule(.notepad, highlightID: "notepad-enabled")
+            ),
+            SettingsSearchItem(
+                id: "notepad-menubar-icon",
+                title: L10n.text("显示菜单栏图标"),
+                breadcrumb: crumb,
+                iconAsset: iconAsset,
+                keywords: ["notepad", "note", "menu bar", "status bar", "icon", "记事本", "笔记", "菜单栏", "图标"],
+                destination: .extensionModule(.notepad, highlightID: "notepad-menubar-icon")
             ),
             SettingsSearchItem(
                 id: "notepad-clear-all",

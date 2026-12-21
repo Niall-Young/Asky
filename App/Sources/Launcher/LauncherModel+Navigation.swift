@@ -105,6 +105,7 @@ extension LauncherModel {
         }
         if value != filter { filterOpenedDirectly = false }
         if value != .snippets { snippetRows = [] }
+        if value != .notepadSearch { notepadSearchRows = [] }
         if value != filter { selectedTags.removeAll() }
         filter = value
         filterText = text
@@ -596,7 +597,7 @@ extension LauncherModel {
             onOpenNewChat?()
             return
         }
-        if let notepadCommand = NotepadCommand(rawValue: r.target.identifier) {
+        if let notepadCommand = NotepadCommand(rawValue: r.target.identifier), notepadCommand != .search {
             onHide()
             onOpenNotepad?(notepadCommand)
             return

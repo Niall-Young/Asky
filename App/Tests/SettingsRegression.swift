@@ -1043,7 +1043,7 @@ enum SettingsRegression {
                 searchLauncher.onAskAI = { unexpectedPrompts.append($0) }
                 let searchController = LauncherController(model: searchLauncher)
                 if CommandLine.arguments.contains("--search-commands") { searchController.show() }
-                let oneShotCommands = ["newChat", "notepad", "notepad-create", "notepad-search", "colorPicker", "windowPreviousDisplay", "windowNextDisplay", "snippet-create", "snippet-manage"]
+                let oneShotCommands = ["newChat", "notepad", "notepad-create", "colorPicker", "windowPreviousDisplay", "windowNextDisplay", "snippet-create", "snippet-manage"]
                 for command in model.availableSearchCommands {
                     for customized in [false, true] {
                         let token = customized ? "custom" + command.0 : command.2

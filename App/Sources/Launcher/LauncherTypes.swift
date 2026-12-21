@@ -80,11 +80,13 @@ final class ShortcutsProvider: SearchProvider, @unchecked Sendable {
 
 enum LauncherFilter: String, CaseIterable, Identifiable {
     case all, applications, files, contacts, quickLinks, shortcuts, calculator, conversion, currency, calculatorHistory, colorHistory, windows, windowManagement, snippets, systemActions, systemSettings, plugins, menuItems
+    case notepadSearch = "notepad-search"
     static let commands: [(String, String, String)] = [
         ("windows", "搜索窗口", "sw"),
         ("windowManagement", "窗口分屏与场景", "wm"),
         ("menuItems", "搜索应用菜单", "menu"),
         SnippetCommand.search.entry,
+        NotepadCommand.search.entry,
         ("systemActions", "系统动作", "sa"),
         ("systemSettings", "系统设置", "ss"),
         ("plugins", "搜索插件", ""),
@@ -114,6 +116,7 @@ enum LauncherFilter: String, CaseIterable, Identifiable {
         case .windowManagement: "窗口分屏与场景"
         case .menuItems: "应用菜单"
         case .snippets: "文本片段"
+        case .notepadSearch: "搜索笔记"
         case .systemActions: "系统动作"
         case .systemSettings: "系统设置"
         case .plugins: "插件"
@@ -135,7 +138,7 @@ enum LauncherFilter: String, CaseIterable, Identifiable {
         case .windows: source == .app
         case .windowManagement: source == .keyword
         case .menuItems: source == .keyword
-        case .snippets, .colorHistory: source == .keyword
+        case .snippets, .colorHistory, .notepadSearch: source == .keyword
         case .systemActions: source == .keyword
         case .systemSettings: source == .keyword
         case .plugins: source == .keyword

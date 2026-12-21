@@ -20,6 +20,7 @@ final class LauncherModel {
         MenuSearchLauncherDomain(),
         ContactsLauncherDomain(),
         SnippetsLauncherDomain(),
+        NotepadLauncherDomain(),
         SystemActionsLauncherDomain(),
         SystemSettingsLauncherDomain(),
         SettingsPagesLauncherDomain(),
@@ -133,6 +134,7 @@ final class LauncherModel {
         set { activeForm = newValue.map(LauncherForm.snippet) }
     }
     var snippetRows: [Snippet] = []
+    var notepadSearchRows: [NoteItem] = []
     let tagMenu = LauncherTagMenu()
     /// Tag selections belong to the current browser and reset when switching scopes.
     var selectedTags: Set<String> = []
@@ -236,10 +238,10 @@ final class LauncherModel {
     }
     @ObservationIgnored var actionsMenuFrame = CGRect.zero
     var isActionsMenuPresented = false
-    var actionSelection = 0
-    /// Bumped only by keyboard navigation, so a row the pointer highlights never scrolls the menu.
     @ObservationIgnored var appMenuFrame = CGRect.zero
     var isAppMenuPresented = false
+    var actionSelection = 0
+    /// Bumped only by keyboard navigation, so a row the pointer highlights never scrolls the menu.
     var actionScrollRevision = 0
     var actionSearchQuery = "" {
         didSet {
@@ -299,6 +301,7 @@ final class LauncherModel {
     var onAskAI: (String) -> Void = { _ in }
     var onOpenNewChat: (() -> Void)?
     var onOpenNotepad: ((NotepadCommand) -> Void)?
+    var onOpenNotepadNote: ((String) -> Void)?
     var onAskAIHandoff: ((AgentDraftHandoff) -> Void)?
     var onEnterClipboard: (String) -> Void = { _ in }
     var onLeaveClipboard: () -> Void = {}
@@ -892,6 +895,7 @@ final class LauncherModel {
         if filter == .menuItems { searchMenuItems(); return }
         if filter == .colorHistory { searchColorHistory(); return }
         if filter == .snippets { searchSnippets(); return }
+        if filter == .notepadSearch { searchNotes(); return }
         if filter == .quickLinks { searchQuicklinks(); return }
         if filter == .windowManagement { searchWindowManagement(); return }
         if filter == .systemActions { searchSystemActions(); return }
@@ -1387,7 +1391,7 @@ final class LauncherModel {
             onAskAI(text)
         case .executeSelection:
             if let pluginUI { pluginUI.invoke(0); return }
-            if filter == .quickLinks, results.isEmpty, !hasStaleResults, let action = primaryLauncherAction {
+            if (filter == .quickLinks || filter == .notepadSearch), results.isEmpty, !hasStaleResults, let action = primaryLauncherAction {
                 performLauncherAction(action)
                 return
             }
@@ -1709,7 +1713,7 @@ final class LauncherModel {
                 }
                 return nil
             }
-        case .applications, .files, .contacts, .menuItems, .systemSettings, .plugins:
+        case .applications, .files, .contacts, .menuItems, .systemSettings, .plugins, .notepadSearch:
             return nil
         }
     }

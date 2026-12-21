@@ -49,6 +49,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
   - 代码块自动高亮语法。点击左上角的 `Auto` 可搜索并选择语言，右上角按钮可单独复制代码。
   - 底部工具栏分为文字格式、插入内容和列表三组。展开右侧菜单可选择无序、有序或任务列表，点击复选框即可勾选任务。列表自动续行和缩进。可从中间一组插入图片，也可直接拖入图片或粘贴截图。
   - 按 `⌘P` 搜索标题或正文。蓝点标记当前笔记，其他笔记显示上次打开或编辑时间。用上下键选择笔记，也可置顶或删除。按 `⇧⌘K` 搜索操作，可创建副本、复制笔记链接或将内容添加到 AI 对话草稿。内容自动保存在本机
+  - 可在「设置 › 功能 › 记事本」开启专属菜单栏图标（点击直接切换浮窗，右键可快速新建或搜索笔记）；启动器中的「搜索笔记」（`ns`）会进入双栏二级页，左侧按置顶与时间分组展示笔记，右侧实时渲染 Markdown 预览与元信息
 - **日历** 仅显示和搜索今天及以后的日程。今天已结束的日程显示为灰色，下一项会显示开始时间和倒计时。滚动或使用方向键可加载更多日程。可按关键词搜索，也可同时筛选多个日历。在「设置 › 功能 › 日历」授予完全访问权限，启用开关与「数据来源」同步
 - **窗口管理**：分屏、快捷键预设与多窗口场景
 - **系统动作**：控制音量、外观与媒体播放，可单独配置快捷键与确认选项
@@ -248,6 +249,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search, clipboard
   - Code blocks highlight syntax automatically. Click `Auto` in the top left to search for and select a language, or the copy button in the top right to copy just the code.
   - The bottom toolbar groups tools for formatting text, inserting content, and creating lists. Open the menu on the right for bulleted, numbered, or task lists. Click a checkbox to mark a task complete. Lists continue and indent automatically. Use the middle group to insert an image, drag it into a note, or paste a screenshot.
   - Press `⌘P` to search by title or content. A blue dot marks the current note. Other notes show when you last opened or edited them. Use the arrow keys to select a note, or pin or delete it from the list. Press `⇧⌘K` to search actions such as duplicating a note, copying its link, or adding its contents to an AI chat draft. Notes autosave locally.
+  - Enable an optional dedicated Notepad menu bar icon in **Settings › Features › Notepad** (click to toggle the panel, right-click for quick actions). **Search Notes** (`ns`) opens a split Launcher view with pinned/date-grouped notes on the left and a live Markdown preview with metadata on the right.
 - **Calendar** shows and searches events from today onward. Events that ended today appear dimmed. The next event shows its start time and a countdown. Scroll or use the arrow keys to load more events. Search by keyword and filter by one or more calendars. Grant full access in **Settings › Features › Calendar**. Its switch is shared with **Data Sources**
 - **Window Management**: tiling, shortcut presets, and multi-window scenes
 - **System Actions**: control volume, appearance, and media playback, each with its own shortcut and confirmation options

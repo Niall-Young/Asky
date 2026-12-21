@@ -82,6 +82,12 @@ extension LauncherModel {
             if !event.isARepeat { performSnippetOperation(operation) }
             return true
         }
+        if filter == .notepadSearch,
+           let operation = NotepadSearchOperation.allCases.first(where: { $0.shortcut.matches(event) }),
+           operation == .create || selectedNotepadNote != nil {
+            if !event.isARepeat { performNotepadSearchOperation(operation) }
+            return true
+        }
         if matches(.copyCommandLink), let result = selectedActionResult, let url = commandLink(for: result)?.url {
             if !event.isARepeat {
                 closeActionsMenu()
@@ -185,6 +191,13 @@ extension LauncherModel {
         if let pluginUI { return pluginUI.launcherAction(0) }
         if filter == .quickLinks && results.isEmpty { return createQuicklinkAction(primary: true) }
         if filter == .snippets && results.isEmpty { return SnippetOperation.create.action }
+        if filter == .notepadSearch && results.isEmpty {
+            return NotepadSearchOperation.create.action(
+                pinned: false,
+                primary: true,
+                executeShortcut: actionPreferences.shortcut(.execute).label
+            )
+        }
         guard let result = selectedActionResult, let action = result.primaryAction else { return nil }
         if QuitAskyCommand.isResult(result) {
             return LauncherAction(title: "退出 Asky", icon: "power", actionIcon: .command(.quit),
@@ -236,6 +249,8 @@ extension LauncherModel {
         isAppMenuPresented = false
     }
 
+    var finderLauncherAction: LauncherAction? { nil }
+
     var selectedPreviewFile: PreviewFile? {
         guard let result = selectedActionResult, result.source == .file, result.target.kind != Self.fileSearchKind else { return nil }
         guard !canEnterSelectedFolder, let file = PreviewFile(url: URL(filePath: result.target.identifier)), file.isRegularFile else { return nil }
@@ -249,8 +264,6 @@ extension LauncherModel {
     }
 
     enum SecondaryActionPresentation {
-    var finderLauncherAction: LauncherAction? { nil }
-
         case none, direct(LauncherAction), menu
     }
 
@@ -385,6 +398,10 @@ extension LauncherModel {
         if [.file, .app].contains(result.source), result.actions.contains(.revealInFinder) {
             actions.append(LauncherAction(title: "复制文件名", icon: "doc.on.clipboard",
                                           shortcut: actionPreferences.shortcut(.copyName).label, kind: .copyFileName, group: .copy))
+            if result.primaryAction != .revealInFinder {
+                actions.append(LauncherAction(action: .revealInFinder, source: result.source,
+                                              shortcut: actionPreferences.revealInFinderHotKey.label, group: .finder))
+            }
             actions.append(LauncherAction(title: "展示文件信息", icon: "info.circle",
                                           shortcut: actionPreferences.shortcut(.fileInfo).label, kind: .showFileInfo, group: .finder))
         }
@@ -398,14 +415,11 @@ extension LauncherModel {
         }
         return actions
     }
-            if result.primaryAction != .revealInFinder {
-                actions.append(LauncherAction(action: .revealInFinder, source: result.source,
-                                              shortcut: actionPreferences.revealInFinderHotKey.label, group: .finder))
-            }
 
     @discardableResult
     func toggleActionsMenu() -> Bool {
         if isActionsMenuPresented { closeActionsMenu(); return true }
+        closeAppMenu()
         calendarBrowser?.filter.close()
         applicationStateRevision &+= 1
         windowActionCanMoveDisplay = ToolService.launcherHasMultipleDisplays
@@ -419,7 +433,6 @@ extension LauncherModel {
         actionSearchQuery = ""
         actionSelection = 0
         actionMenuTarget = selectedActionResult
-        closeAppMenu()
         isActionsMenuPresented = true
         return true
     }
@@ -525,7 +538,7 @@ extension LauncherModel {
         case .result(let value):
             if let result { execute(result, action: value) }
         case .tileWindow, .moveWindowDisplay, .minimizeWindow, .hideWindowApplication, .quitWindowApplication, .closeWindow,
-             .snippet, .openQuicklink, .copyQuicklinkTarget, .revealQuicklinkInFinder, .editQuicklink,
+             .snippet, .notepad, .openQuicklink, .copyQuicklinkTarget, .revealQuicklinkInFinder, .editQuicklink,
              .showPackageContents, .copyBundleID, .configureAppAlias, .configureAppHotKey,
              .hideApplication, .quitApplication, .forceQuitApplication, .restartApplication, .hideApplicationFromSearch:
             break

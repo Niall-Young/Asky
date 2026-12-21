@@ -45,3 +45,14 @@
 "无法插入图片" = "Couldn’t insert image";
 "折叠标题" = "Collapse Heading";
 "展开标题" = "Expand Heading";
+"隐藏菜单栏图标" = "Hide Menu Bar Icon";
+"打开笔记" = "Open Note";
+"搜索笔记…" = "Search notes…";
+"置顶" = "Pinned";
+"今天" = "Today";
+"昨天" = "Yesterday";
+"本周" = "This Week";
+"本月" = "This Month";
+"更早" = "Earlier";
+"修改时间" = "Modified";
+"创建时间" = "Created";

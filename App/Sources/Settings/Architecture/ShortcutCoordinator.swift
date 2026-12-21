@@ -113,7 +113,7 @@ enum PanelCommand: Hashable, Identifiable, Sendable {
     ]
     static let featurePanels: [Self] = [.snippets, .notepad, .windowManagement, .systemActions, .plugins]
     static let tools = calculations + [.systemSettings] + featurePanels + [.snippetCreate, .snippetManage]
-    static let standalone = (AppModel.standaloneCommands + [AppModel.quicklinkCreate] + LauncherFilter.commands.filter {
+    static let standalone = (AppModel.standaloneCommands + [NotepadCommand.search.entry, AppModel.quicklinkCreate] + LauncherFilter.commands.filter {
         BuiltInSearchFeature.owner(of: $0.0) != nil
     }).map { Self.command(id: $0.0, titleKey: $0.1) }
     static let websites = KeywordCommand.builtIn.map { Self.command(id: $0.keyword, titleKey: $0.name) }

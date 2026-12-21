@@ -273,7 +273,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
              "systemActionConfirmationOverrides", "systemActionVolumeStep", "systemActionExcludedApps", "systemActionEjectScope", "systemActionsNowPlayingEnabled",
              "systemSettingsEnabled", "disabledSystemSettings", "systemSettingAliases", "systemSettingHotKeys", "systemSettingsHotKey",
              "settingsPageAliases", "settingsPageHotKeys", "disabledSettingsPageCommands",
-             "notepadEnabled", "notepadHotKey"]
+             "notepadEnabled", "showNotepadMenuBarIcon", "notepadHotKey"]
         case .windows:
             ["windowManagementEnabled", "windowManagementShowInLauncher", "windowGap", "windowCycleMode",
              "windowWrapsDisplays", "windowKeepsProportions", "windowCommandHotKeys", "disabledWindowCommands",
@@ -535,7 +535,7 @@ enum ConfigurationBackupCodec {
             let requiredSettings = try object(encoder.encode(BackupAppSettings(from: AppSettings()))).keys
             // Early v2 command exports omitted plugin shortcuts.
             var requiredPrefs = Set(try object(encoder.encode(SettingsPreferences())).keys)
-                .subtracting(["pluginHotKeys", "pluginsHotKey", "notepadHotKey"])
+                .subtracting(["pluginHotKeys", "pluginsHotKey", "notepadHotKey", "showNotepadMenuBarIcon"])
             if backup.includesSearchFeatureSwitches != true { requiredPrefs.subtract(["colorPickerEnabled", "browserSearchEnabled"]) }
             if backup.includesBuiltInSwitches != true { requiredPrefs.remove("snippetsEnabled") }
             if backup.includesContactsFeatureSwitch != true { requiredPrefs.remove("contactsEnabled") }
@@ -1229,6 +1229,7 @@ enum ConfigurationBackupService {
         }
         if backup.includesNotepadFeatureSwitch != true {
             targetPreferences.notepadEnabled = currentPreferences.notepadEnabled
+            targetPreferences.showNotepadMenuBarIcon = currentPreferences.showNotepadMenuBarIcon
             targetPreferences.notepadHotKey = currentPreferences.notepadHotKey
         }
         targetPreferences.hasInitializedLoginItem = currentPreferences.hasInitializedLoginItem

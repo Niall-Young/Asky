@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var reminders: ProactiveReminders!
     private var activeWindowRoomRestoreTask: Task<Void, Never>?
     private var statusItem: NSStatusItem?
+    private var notepadStatusItem: NSStatusItem?
     private var settingsWindow: SettingsWindowController!
     private var pressure: MemoryPressureMonitor?
     private var appearanceObserver: AppAppearanceObserver?
@@ -155,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             agentWindow.showPrefilling(prompt: draft.isEmpty ? text : draft + "\n\n" + text)
         }
         launcherModel.onOpenNotepad = { [weak self] command in self?.openNotepad(command) }
+        launcherModel.onOpenNotepadNote = { [weak self] id in self?.notepadWindow.showNote(id: id) }
         launcher = LauncherController(model: launcherModel)
         launcher.onOpenSettings = { [weak self] in self?.openSettings() }
         launcherModel.onOpenNewChat = { [weak self] in self?.openNewAgentConversation() }
@@ -216,8 +218,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.snippetExpander?.setPaused(recording)
         }
         installStatusItem()
+        installNotepadStatusItem()
         model.onMenuBarIconVisibilityChange = { [weak self] visible in
             self?.statusItem?.isVisible = visible
+        }
+        model.onNotepadMenuBarIconVisibilityChange = { [weak self] visible in
+            self?.notepadStatusItem?.isVisible = visible
         }
         clipboard = ClipboardMonitor(app: model)
         clipboard.start()
@@ -243,6 +249,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if (launcherModel.filter == .colorHistory && !model.preferences.colorPickerEnabled)
                 || (launcherModel.filter == .contacts && !model.preferences.contactsEnabled)
                 || (launcherModel.filter == .snippets && !model.preferences.snippetsEnabled)
+                || (launcherModel.filter == .notepadSearch && !model.preferences.notepadEnabled)
                 || (launcherModel.filter == .windowManagement && !model.preferences.windowManagementEnabled)
                 || (launcherModel.filter == .systemActions && !model.preferences.systemActionsEnabled)
                 || (launcherModel.filter == .plugins && !model.preferences.pluginsEnabled) {
@@ -564,6 +571,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard !launcherModel.isConfirmingPluginCommand else { return }
         switch panel {
         case .command, .systemAction:
+            if case .command(let id, _) = panel, id == NotepadCommand.search.rawValue {
+                launcher.toggleLauncherFilter(.notepadSearch)
+                return
+            }
             let kind: AskyCommandLink.Kind = if case .systemAction = panel { .systemAction } else { .command }
             Task { @MainActor in
                 let command = await commandDispatcher.resolve(AskyCommandLink(kind, panel.id))
@@ -603,7 +614,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch command {
         case .open: notepadWindow.show()
         case .create: notepadWindow.showNewNote()
-        case .search: notepadWindow.showSearch()
+        case .search: launcher.showLauncherFilter(.notepadSearch)
         }
     }
 
@@ -708,6 +719,84 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         item.menu = menu
         item.isVisible = model.preferences.showMenuBarIcon
         statusItem = item
+    }
+
+    private func installNotepadStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        let icon = NSImage(named: "NotepadStatusIcon")
+        icon?.size = NSSize(width: 18, height: 18)
+        icon?.isTemplate = true
+        let label = L10n.text("记事本")
+        icon?.accessibilityDescription = label
+        item.button?.image = icon
+        item.button?.toolTip = label
+        item.button?.setAccessibilityLabel(label)
+        item.button?.target = self
+        item.button?.action = #selector(handleNotepadStatusItemClick(_:))
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        item.isVisible = model.isNotepadMenuBarIconVisible
+        notepadStatusItem = item
+    }
+
+    @objc private func handleNotepadStatusItemClick(_ sender: NSStatusBarButton) {
+        guard model.preferences.notepadEnabled else { return }
+        if let event = NSApp.currentEvent,
+           event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
+            presentNotepadStatusMenu(from: sender)
+            return
+        }
+        notepadWindow.toggle()
+    }
+
+    private func presentNotepadStatusMenu(from button: NSStatusBarButton) {
+        guard let item = notepadStatusItem else { return }
+        let menu = NSMenu()
+        menu.delegate = self
+        if let shortcut = model.preferences.notepadHotKey {
+            add(menu, "打开记事本", #selector(openNotepadFromStatusBar), shortcut: shortcut)
+        } else {
+            add(menu, "打开记事本", #selector(openNotepadFromStatusBar))
+        }
+        add(menu, "新建笔记", #selector(createNoteFromStatusBar))
+        add(menu, "搜索笔记", #selector(searchNotesFromStatusBar))
+        menu.addItem(.separator())
+        add(menu, "设置…", #selector(openNotepadSettingsFromStatusBar))
+        let hideItem = menu.addItem(
+            withTitle: L10n.text("隐藏菜单栏图标", table: .notepad),
+            action: #selector(hideNotepadStatusItem),
+            keyEquivalent: ""
+        )
+        hideItem.target = self
+        hideAutomaticImage(hideItem)
+        item.menu = menu
+        button.performClick(nil)
+        item.menu = nil
+    }
+
+    @objc private func openNotepadFromStatusBar() {
+        notepadWindow.show()
+    }
+
+    @objc private func createNoteFromStatusBar() {
+        notepadWindow.showNewNote()
+    }
+
+    @objc private func searchNotesFromStatusBar() {
+        openNotepad(.search)
+    }
+
+    @objc private func openNotepadSettingsFromStatusBar() {
+        model.openSettings(.extensionModule(.notepad))
+    }
+
+    @objc private func hideNotepadStatusItem() {
+        model.preferences.showNotepadMenuBarIcon = false
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        if menu === notepadStatusItem?.menu {
+            notepadStatusItem?.menu = nil
+        }
     }
 
     /// Rebuilt on every open so check marks and shortcuts always mirror the current settings.

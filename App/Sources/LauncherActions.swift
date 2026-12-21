@@ -152,6 +152,7 @@ struct LauncherAction {
         case editCommand(String), disableCommand(String)
         case createContact, openAddressBook, editContact(String), deleteContact(String)
         case snippet(SnippetOperation)
+        case notepad(NotepadSearchOperation)
         case calendar(CalendarOperation)
         case pluginUI(UUID, Int)
         case createQuicklink, pluginItem(String, create: Bool)
@@ -166,6 +167,7 @@ struct LauncherAction {
     static func isNegativeKind(_ kind: Kind) -> Bool {
         if case .calendar(.delete) = kind { return true }
         if case .snippet(.delete) = kind { return true }
+        if case .notepad(.delete) = kind { return true }
         if case .disableCommand = kind { return true }
         if case .deleteContact = kind { return true }
         if case .deleteColor = kind { return true }
@@ -728,7 +730,7 @@ struct MorphingActionsContainer<MenuContent: View>: View {
 
     private var useNativeLiquidGlass: Bool {
         if #available(macOS 26, *) {
-            return !SurfaceCompatibility.useLegacyMaterial && !reduceTransparency && contrast != .increased
+            return SurfaceCompatibility.supportsLiquidGlass && !reduceTransparency && contrast != .increased
         }
         return false
     }

@@ -258,6 +258,7 @@ struct LauncherView: View {
         if let name = model.quicklinkScope?.name { return name }
         if let title = model.pluginScope?.command.title { return title }
         if model.filter == .colorHistory { return L10n.text("取色历史") }
+        if model.filter == .notepadSearch { return L10n.text("搜索笔记") }
         if model.filter != .all { return L10n.text(model.filter.title, table: .launcher, comment: "Launcher filter") }
         if model.isTerminalScope { return L10n.text("终端命令") }
         if model.isTabScope { return L10n.text("搜索开启的标签页") }
@@ -273,6 +274,7 @@ struct LauncherView: View {
         if let placeholder = model.pluginUI?.page?.placeholder { return placeholder }
         if model.filter == .quickLinks { return L10n.text("搜索快速链接") }
         if model.filter == .snippets { return L10n.text("搜索片段名称、关键词或内容", table: .snippets) }
+        if model.filter == .notepadSearch { return L10n.text("搜索笔记…", table: .notepad) }
         if model.filter == .systemActions { return L10n.text("搜索系统动作或关键词", table: .systemActions) }
         if model.filter == .systemSettings { return L10n.text("搜索系统设置项或关键词", table: .systemSettings) }
         if model.filter == .plugins { return L10n.text("搜索插件或命令") }
@@ -303,6 +305,8 @@ struct LauncherView: View {
                 PluginContentView(model: model, session: session, page: page)
             } else if model.filter == .snippets {
                 SnippetBrowser(model: model)
+            } else if model.filter == .notepadSearch {
+                NotepadSearchBrowser(model: model)
             } else if let title = model.emptySearchTitle {
                 SearchEmptyState(title: title)
                     .overlay(alignment: .bottom) {
