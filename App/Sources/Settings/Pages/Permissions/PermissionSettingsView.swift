@@ -131,32 +131,21 @@ struct FeaturePermissionRow: View {
 }
 
 struct PermissionSettingsLabel: View {
-    enum Style { case badge, subtitle }
-
     let title: String
     let state: PermissionState?
     var detail: String? = nil
-    var style: Style = .badge
 
     var body: some View {
-        switch style {
-        case .subtitle:
-            SettingsRowLabel(title: title, subtitle: state.map(tagTitle))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(title)
-                .accessibilityValue(detail ?? state.map { L10n.text($0.rawValue) } ?? "")
-        case .badge:
-            HStack(spacing: SettingsMetrics.rowSpacing) {
-                Text(title)
-                if let state {
-                    SettingsStatusBadge(title: tagTitle(state), tone: tagTone(state))
-                        .accessibilityLabel(detail ?? L10n.text(state.rawValue))
-                }
+        HStack(spacing: SettingsMetrics.rowSpacing) {
+            Text(title)
+            if let state {
+                SettingsStatusBadge(title: Self.tagTitle(state), tone: tagTone(state))
+                    .accessibilityLabel(detail ?? L10n.text(state.rawValue))
             }
         }
     }
 
-    private func tagTitle(_ state: PermissionState) -> String {
+    static func tagTitle(_ state: PermissionState) -> String {
         switch state {
         case .authorized: NSLocalizedString("已授权", comment: "")
         case .perTarget: NSLocalizedString("按需授权", comment: "")
@@ -172,30 +161,85 @@ struct PermissionSettingsLabel: View {
     }
 }
 
+struct BrowserPermissionLabel<Actions: View>: View {
+    let title: String
+    let status: String?
+    var detail: String?
+    @ViewBuilder var actions: Actions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
+            Text(title)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { details }
+                VStack(alignment: .leading, spacing: 6) { details }
+            }
+            .font(.system(size: SettingsMetrics.rowSubtitleSize))
+        }
+        .frame(maxWidth: .infinity, minHeight: SettingsMetrics.rowMinHeight, alignment: .leading)
+    }
+
+    @ViewBuilder private var details: some View {
+        if let status {
+            Text(status)
+                .foregroundStyle(ThemeColor.kTextSubtlest)
+                .accessibilityLabel(detail ?? status)
+        }
+        actions
+    }
+}
+
+struct BrowserPermissionLink: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .foregroundStyle(ThemeColor.kTextLink)
+        }
+        .buttonStyle(.pressless)
+        .pointingHandCursor()
+        .accessibilityRemoveTraits(.isButton)
+        .accessibilityAddTraits(.isLink)
+    }
+}
+
 struct BookmarkPermissionRow: View {
     let app: AppModel
     let browser: SearchBrowser
     let title: String
     @Binding var requesting: Bool
-    var labelStyle: PermissionSettingsLabel.Style = .badge
+    var inline: Bool = false
 
     var body: some View {
         let access = app.browserBookmarkStates[browser]
-        HStack(spacing: 0) {
-            PermissionSettingsLabel(title: title, state: access.map { $0 == .authorized ? .authorized : .denied },
-                                    detail: access.map { browser == .chrome ? L10n.text($0.rawValue) :
-                                        ($0 == .authorized ? L10n.text("书签已授权", table: .plugins) : L10n.text("未授权")) },
-                                    style: labelStyle)
-            Spacer(minLength: 8)
-            SettingsButton(L10n.text(access == .authorized ? "重新授权" : "去授权"),
-                           isLoading: requesting, loadingTitle: L10n.text("正在请求…")) {
-                requesting = true
-                Task {
-                    defer { requesting = false }
-                    await app.authorizeChromeBookmarkFolder(browser)
-                }
+        let state: PermissionState? = access.map { $0 == .authorized ? .authorized : .denied }
+        let detail = access.map { browser == .chrome ? L10n.text($0.rawValue) :
+            ($0 == .authorized ? L10n.text("书签已授权", table: .plugins) : L10n.text("未授权")) }
+        let actionTitle = L10n.text(access == .authorized ? "重新授权" : "去授权")
+        let loadingTitle = L10n.text("正在请求…")
+        if inline {
+            BrowserPermissionLabel(title: title, status: state.map(PermissionSettingsLabel.tagTitle), detail: detail) {
+                BrowserPermissionLink(title: requesting ? loadingTitle : actionTitle, action: authorize)
+                    .disabled(requesting)
+                    .accessibilityIdentifier("browser-bookmarks-" + browser.rawValue)
             }
-            .accessibilityIdentifier("browser-bookmarks-" + browser.rawValue)
+        } else {
+            HStack(spacing: 0) {
+                PermissionSettingsLabel(title: title, state: state, detail: detail)
+                Spacer(minLength: 8)
+                SettingsButton(actionTitle, isLoading: requesting, loadingTitle: loadingTitle, action: authorize)
+                    .accessibilityIdentifier("browser-bookmarks-" + browser.rawValue)
+            }
+        }
+    }
+
+    private func authorize() {
+        requesting = true
+        Task {
+            defer { requesting = false }
+            await app.authorizeChromeBookmarkFolder(browser)
         }
     }
 }
