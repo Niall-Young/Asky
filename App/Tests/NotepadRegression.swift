@@ -916,6 +916,13 @@ enum NotepadRegression {
 
     private static func checkTaskMarks(_ editor: NotepadTextView, layout: NotepadLayoutManager,
                                        container: NSTextContainer) throws {
+        let originalInset = editor.textContainerInset
+        let originalCursor = NSCursor.current
+        defer {
+            editor.textContainerInset = originalInset
+            originalCursor.set()
+        }
+        editor.textContainerInset = NSSize(width: 19, height: 20)
         let source = "- [ ] 计划拍照\n- [x] 订好车票\n- 普通项目"
         editor.replaceEntireDocument(source)
         let selection = (source as NSString).range(of: "车票")
@@ -927,12 +934,33 @@ enum NotepadRegression {
             return NSPoint(x: editor.textContainerOrigin.x + container.lineFragmentPadding + 8,
                            y: editor.textContainerOrigin.y + line.midY)
         }
+        func checkCursor(at point: NSPoint, expected: NSCursor, modifiers: NSEvent.ModifierFlags = []) throws {
+            let location = editor.convert(point, to: nil)
+            let number = editor.window!.windowNumber
+            let move = NSEvent.mouseEvent(with: .mouseMoved, location: location, modifierFlags: modifiers,
+                timestamp: 0, windowNumber: number, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!
+            let update = NSEvent.enterExitEvent(with: .cursorUpdate, location: location, modifierFlags: modifiers,
+                timestamp: 0, windowNumber: number, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)!
+            let previous: NSCursor = expected == .arrow ? .iBeam : .arrow
+            previous.set()
+            editor.mouseMoved(with: move)
+            try require(NSCursor.current == expected, "Wrong task cursor on mouseMoved at \(point): \(NSCursor.current)")
+            previous.set()
+            editor.cursorUpdate(with: update)
+            try require(NSCursor.current == expected, "Wrong task cursor on cursorUpdate at \(point): \(NSCursor.current)")
+        }
         for scheme in [ColorScheme.light, .dark] {
             editor.editorScheme = scheme
             editor.setSelectedRange(selection)
             let first = point("计划")
-            try require(!editor.toggleTask(at: point("普通")) &&
-                        !editor.toggleTask(at: NSPoint(x: first.x + 25, y: first.y)),
+            let body = NSPoint(x: first.x + 25, y: first.y)
+            try checkCursor(at: first, expected: .arrow)
+            try checkCursor(at: body, expected: .iBeam)
+            try checkCursor(at: point("订好"), expected: .arrow)
+            try checkCursor(at: point("普通"), expected: .iBeam)
+            try checkCursor(at: first, expected: .iBeam, modifiers: .shift)
+            try require(!editor.toggleTask(at: point("普通")) && !editor.toggleTask(at: body) &&
+                        !editor.toggleTask(at: first, modifiers: .shift),
                         "Ordinary bullets and task text must remain editable")
             try require(editor.toggleTask(at: first) && editor.string == source.replacingOccurrences(of: "[ ]", with: "[x]") &&
                         editor.selectedRange() == selection, "Checking a task must preserve the text selection")

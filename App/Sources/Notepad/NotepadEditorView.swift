@@ -155,14 +155,19 @@ final class NotepadTextView: NSTextView {
 
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
-        if event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty, toggleTask(at: point) { return }
+        if toggleTask(at: point, modifiers: event.modifierFlags) { return }
         super.mouseDown(with: event)
     }
 
-    func toggleTask(at point: NSPoint) -> Bool {
+    private func taskIndex(at point: NSPoint, modifiers: NSEvent.ModifierFlags) -> Int? {
+        guard modifiers.intersection([.command, .shift, .option, .control]).isEmpty,
+              isEditable, !hasMarkedText(), let layout = layoutManager as? NotepadLayoutManager else { return nil }
         let local = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
-        guard isEditable, !hasMarkedText(), let layout = layoutManager as? NotepadLayoutManager,
-              let index = layout.taskIndex(at: local), let storage = textStorage else { return false }
+        return layout.taskIndex(at: local)
+    }
+
+    func toggleTask(at point: NSPoint, modifiers: NSEvent.ModifierFlags = []) -> Bool {
+        guard let index = taskIndex(at: point, modifiers: modifiers), let storage = textStorage else { return false }
         let range = NSRange(location: index, length: 1)
         let replacement = (storage.string as NSString).character(at: index) == 32 ? "x" : " "
         guard shouldChangeText(in: range, replacementString: replacement) else { return false }
@@ -175,13 +180,22 @@ final class NotepadTextView: NSTextView {
 
     // MARK: - Rule E13 Cursor Guard
 
+    private func applyTaskCursor(_ event: NSEvent) -> Bool {
+        let point = convert(event.locationInWindow, from: nil)
+        guard taskIndex(at: point, modifiers: event.modifierFlags) != nil else { return false }
+        NSCursor.arrow.set()
+        return true
+    }
+
     override func cursorUpdate(with event: NSEvent) {
-        guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
+        guard !ActionArrowCursor.applyIfCovered(event, in: window), !applyTaskCursor(event) else { return }
         super.cursorUpdate(with: event)
     }
 
     override func mouseMoved(with event: NSEvent) {
-        guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
+        guard !ActionArrowCursor.applyIfCovered(event, in: window), !applyTaskCursor(event) else { return }
+        // Leaving a mark within the same text view need not trigger cursorUpdate.
+        if NSCursor.current == .arrow { NSCursor.iBeam.set() }
         super.mouseMoved(with: event)
     }
 
