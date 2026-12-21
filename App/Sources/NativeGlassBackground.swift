@@ -507,6 +507,28 @@ extension View {
     }
 }
 
+struct GlassToolbarCapsule: ViewModifier {
+    let inset: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let shape = Capsule(style: .circular)
+        let dark = scheme == .dark
+        content
+            .padding(inset)
+            .nativeGlassBackground(in: shape)
+            .background {
+                shape.fill(.white.opacity(dark ? 0.10 : 0.52))
+                    .shadow(color: .black.opacity(dark ? 0.18 : 0.06), radius: 4, y: 1)
+            }
+            .overlay {
+                shape.strokeBorder(ThemeColor.kBorderIntense, lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            }
+            .actionArrowCursor()
+    }
+}
+
 struct GlassCircleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label

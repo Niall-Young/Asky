@@ -461,6 +461,7 @@ enum NotepadRegression {
                 model.prepareForNewNote()
                 model.userDidEditText("`ytag`打撒的\n``` ")
             }),
+            ("list-hover", { model.selectNote(id: projectID) }),
             ("list-menu", {
                 model.prepareForNewNote()
                 model.userDidEditText("# 周末计划\n- [x] 订好往返车票\n- [ ] 带上相机和备用电池")
@@ -541,9 +542,20 @@ enum NotepadRegression {
                     }
                     return nil
                 }
+                if mode.name == "list-hover" || mode.name == "list-menu" {
+                    guard let anchor = descendant(SettingsMoreMenuAnchorView.self, in: host),
+                          let initial = anchor.resolveWindowPlacement()?.rect else {
+                        throw NSError(domain: "NotepadRegression", code: 6)
+                    }
+                    try require(anchor.itemTitles.count == 3, "One trigger must hold all three list actions")
+                    try require(initial.size == CGSize(width: 46, height: 34),
+                                "The list and chevron must share the entire glass capsule: \(initial)")
+                    anchor.hoverAction?(true)
+                    try await Task.sleep(for: .milliseconds(50))
+                    try require(anchor.resolveWindowPlacement()?.rect == initial, "Hover must not shift or resize the list button")
+                }
                 if mode.name == "list-menu" {
                     let anchor = descendant(SettingsMoreMenuAnchorView.self, in: host)
-                    try require(anchor?.itemTitles.count == 3, "One trigger must hold all three list actions")
                     anchor?.openMenu()
                     try await Task.sleep(for: .milliseconds(250))
                     let menu = SettingsMoreMenuPresenter.shared.activeOverlay
@@ -554,7 +566,10 @@ enum NotepadRegression {
                     menu?.layoutSubtreeIfNeeded()
                     if let menu {
                         let menuRect = menu.model.placement.menuRect
-                        try require(menuRect.maxY < menu.model.triggerRect.minY, "List choices must not cover the toolbar")
+                        let trigger = menu.model.triggerRect
+                        try require(abs(menuRect.maxX - trigger.maxX) <= 0.5 &&
+                                    abs(menuRect.maxY + 8 - trigger.minY) <= 0.5,
+                                    "List choices must expand upward from the right capsule without covering the toolbar")
                         let hit = view.hitTest(NSPoint(x: menuRect.midX, y: view.bounds.height - menuRect.midY))
                         try require(hit?.isDescendant(of: menu) == true, "List choices must receive clicks over the editor")
                     }

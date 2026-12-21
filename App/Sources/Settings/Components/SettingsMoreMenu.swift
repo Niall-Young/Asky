@@ -123,6 +123,9 @@ final class SettingsMoreMenuAnchorView: NSView {
     var isMenuOpen: Bool = false
     var openAction: (() -> Void)?
     var closeAction: (() -> Void)?
+    #if DEBUG
+    var hoverAction: ((Bool) -> Void)?
+    #endif
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -150,6 +153,7 @@ private struct SettingsMoreMenuAnchorReader: NSViewRepresentable {
     let isMenuOpen: Bool
     let onOpen: () -> Void
     let onClose: () -> Void
+    let onHover: (Bool) -> Void
 
     func makeNSView(context: Context) -> SettingsMoreMenuAnchorView {
         let view = SettingsMoreMenuAnchorView()
@@ -167,6 +171,9 @@ private struct SettingsMoreMenuAnchorReader: NSViewRepresentable {
         view.isMenuOpen = isMenuOpen
         view.openAction = onOpen
         view.closeAction = onClose
+        #if DEBUG
+        view.hoverAction = onHover
+        #endif
     }
 }
 
@@ -238,18 +245,35 @@ struct SettingsMoreMenu: View {
         }
     }
 
-    var body: some View {
-        Button(action: openMenu) {
-            triggerIcon
-                .renderingMode(.template)
-                .foregroundStyle(ThemeColor.kIconSubtle)
+    @ViewBuilder private var trigger: some View {
+        if aboveTriggerGap != nil {
+            Button(action: openMenu) {
+                triggerIcon
+                    .renderingMode(.template)
+                    .foregroundStyle(hovered && enabled ? ThemeColor.kIcon : ThemeColor("iconSubtlest"))
+                    .padding(.horizontal, 6)
+                    .settingsRowHoverFill(hovered && enabled)
+                    .modifier(GlassToolbarCapsule(inset: 3))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.pressless)
+        } else {
+            Button(action: openMenu) {
+                triggerIcon
+                    .renderingMode(.template)
+                    .foregroundStyle(ThemeColor.kIconSubtle)
+            }
+            .buttonStyle(.pressless)
+            .frame(width: SettingsMoreMenuLayout.triggerSize, height: SettingsMoreMenuLayout.triggerSize)
+            .contentShape(Capsule())
+            .settingsRowHoverFill(hovered && enabled)
         }
-        .buttonStyle(.pressless)
-        .frame(width: SettingsMoreMenuLayout.triggerSize, height: SettingsMoreMenuLayout.triggerSize)
-        .contentShape(Capsule())
-        .settingsRowHoverFill(hovered && enabled)
-        .onHover { hovered = $0 }
-        .opacity(isPresenting && aboveTriggerGap == nil ? 0 : 1)
+    }
+
+    var body: some View {
+        trigger
+        .onHover(perform: setHovered)
+        .opacity(isPresenting ? 0 : 1)
         .allowsHitTesting(!isPresenting)
         .background(
             SettingsMoreMenuAnchorReader(
@@ -257,7 +281,8 @@ struct SettingsMoreMenu: View {
                 titles: actionTitles,
                 isMenuOpen: isPresenting,
                 onOpen: openMenu,
-                onClose: closeMenu
+                onClose: closeMenu,
+                onHover: setHovered
             )
             .allowsHitTesting(false)
         )
@@ -270,6 +295,8 @@ struct SettingsMoreMenu: View {
             isPresenting = false
         }
     }
+
+    private func setHovered(_ value: Bool) { hovered = value }
 
     private func openMenu() {
         guard enabled, !items.isEmpty, let anchor = anchorBox.view else { return }
@@ -437,22 +464,27 @@ private struct SettingsMoreMenuOverlayView: View {
                 triggerSize: model.triggerRect.size,
                 menuSize: placement.menuRect.size,
                 alignment: placement.alignment,
-                showsCollapsedSurface: model.aboveTriggerGap == nil,
                 motion: model.motion
             ) {
                 collapsedTrigger
             } menu: {
                 menuContainer(placement: placement)
             }
-            .background {
-                if model.aboveTriggerGap != nil && model.isExpanded {
-                    let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius, style: .continuous)
-                    shape.fill(SolidWindowPalette.windowBackground(scheme))
+            .background(alignment: placement.alignment) {
+                if model.aboveTriggerGap != nil {
+                    let rect = model.isExpanded ? placement.menuRect : model.triggerRect
+                    let shape = RoundedRectangle(cornerRadius: model.isExpanded
+                        ? SettingsChoiceLayout.menuCornerRadius : rect.height / 2, style: .circular)
+                    shape.fill(model.isExpanded ? SolidWindowPalette.windowBackground(scheme)
+                               : .white.opacity(scheme == .dark ? 0.10 : 0.52))
                         .overlay(shape.strokeBorder(ThemeColor.kBorderIntense, lineWidth: 0.5))
-                        .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
+                        .frame(width: rect.width, height: rect.height)
+                        .shadow(color: .black.opacity(0.16), radius: model.isExpanded ? 12 : 4, y: model.isExpanded ? 4 : 1)
                 }
             }
             .position(x: placement.menuRect.midX, y: placement.menuRect.midY)
+            .offset(y: model.aboveTriggerGap != nil && !model.isExpanded
+                    ? model.triggerRect.maxY - placement.menuRect.maxY : 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .ignoresSafeArea()
@@ -462,7 +494,7 @@ private struct SettingsMoreMenuOverlayView: View {
     private var collapsedTrigger: some View {
         triggerIcon
             .renderingMode(.template)
-            .foregroundStyle(ThemeColor.kIconSubtle)
+            .foregroundStyle(model.aboveTriggerGap == nil ? ThemeColor.kIconSubtle : ThemeColor("iconSubtlest"))
             .frame(width: model.triggerRect.width, height: model.triggerRect.height)
     }
 

@@ -123,29 +123,31 @@ struct NotepadView: View {
             NotepadButton(symbol: "plus", tooltip: L10n.text("新建笔记") + "  ⌘N",
                           identifier: "notepad-new-note-button", action: model.prepareForNewNote)
         }
-        .modifier(NotepadCapsule(inset: 4))
+        .modifier(GlassToolbarCapsule(inset: 4))
     }
 
     private var formattingBar: some View {
-        HStack(spacing: 0) {
-            formatButton("hashtag", .heading, L10n.text("标题", table: .notepad) + "  ⌘⇧H / ⌘1–3")
-            formatButton("bold", .bold, L10n.text("加粗", table: .notepad) + "  ⌘B")
-            formatButton("italic", .italic, L10n.text("斜体", table: .notepad) + "  ⌘I")
-            formatButton("strikethrough", .strikethrough, L10n.text("删除线", table: .notepad) + "  ⌘⇧X")
-            separator
-            NotepadButton(symbol: "photo", tooltip: L10n.text("插入图片", table: .notepad),
-                          identifier: "notepad-insert-image", role: .format) {
-                model.editor?.chooseImage()
+        HStack(spacing: 8) {
+            HStack(spacing: 0) {
+                formatButton("hashtag", .heading, L10n.text("标题", table: .notepad) + "  ⌘⇧H / ⌘1–3")
+                formatButton("bold", .bold, L10n.text("加粗", table: .notepad) + "  ⌘B")
+                formatButton("italic", .italic, L10n.text("斜体", table: .notepad) + "  ⌘I")
+                formatButton("strikethrough", .strikethrough, L10n.text("删除线", table: .notepad) + "  ⌘⇧X")
             }
-            formatButton("link", .link, L10n.text("链接", table: .notepad) + "  ⌘K")
-            formatButton("chevron.left.forwardslash.chevron.right", .inlineCode, L10n.text("行内代码", table: .notepad) + "  ⌘E")
-            formatButton("text.token", .codeBlock, L10n.text("代码块", table: .notepad) + "  ⌘⌥C")
-            separator
+            .modifier(GlassToolbarCapsule(inset: 3))
+            HStack(spacing: 0) {
+                NotepadButton(symbol: "photo", tooltip: L10n.text("插入图片", table: .notepad),
+                              identifier: "notepad-insert-image", role: .format) {
+                    model.editor?.chooseImage()
+                }
+                formatButton("link", .link, L10n.text("链接", table: .notepad) + "  ⌘K")
+                formatButton("chevron.left.forwardslash.chevron.right", .inlineCode, L10n.text("行内代码", table: .notepad) + "  ⌘E")
+                formatButton("text.token", .codeBlock, L10n.text("代码块", table: .notepad) + "  ⌘⌥C")
+            }
+            .modifier(GlassToolbarCapsule(inset: 3))
             listMenu
-                .padding(.horizontal, 3)
         }
         .fixedSize()
-        .modifier(NotepadCapsule(inset: 3))
     }
 
     private var listMenu: some View {
@@ -154,7 +156,7 @@ struct NotepadView: View {
             .action(L10n.text("无序列表", table: .notepad) + "  ⌘⇧U", icon: "checklist") { model.requestFormat(.unorderedList) },
             .action(L10n.text("有序列表", table: .notepad) + "  ⌘⇧O", icon: "list-ordered") { model.requestFormat(.orderedList) },
             .action(L10n.text("任务列表", table: .notepad) + "  ⌘⇧L", icon: "list-check-3") { model.requestFormat(.taskList) }
-        ], triggerIcon: Self.listIcon, triggerIdentifier: "notepad-format-list-menu", aboveTriggerGap: 10)
+        ], triggerIcon: Self.listIcon, triggerIdentifier: "notepad-format-list-menu", aboveTriggerGap: 8)
         .environment(\.settingsMoreMenuMotion, .quick)
         .accessibilityLabel(title)
         .help(title)
@@ -170,11 +172,6 @@ struct NotepadView: View {
         }
         return Image(nsImage: image)
     }()
-
-    private var separator: some View {
-        Rectangle().fill(ThemeColor.kBorderIntense).frame(width: 0.5, height: 14)
-            .frame(width: 7)
-    }
 
     private func formatButton(_ symbol: String, _ action: NotepadMarkdownAction, _ tooltip: String) -> some View {
         NotepadButton(symbol: symbol, tooltip: tooltip, identifier: "notepad-format-\(action.rawValue)",
@@ -201,28 +198,6 @@ struct NotepadView: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-private struct NotepadCapsule: ViewModifier {
-    let inset: CGFloat
-    @Environment(\.colorScheme) private var scheme
-
-    func body(content: Content) -> some View {
-        let shape = Capsule(style: .circular)
-        let dark = scheme == .dark
-        content
-            .padding(inset)
-            .nativeGlassBackground(in: shape)
-            .background {
-                shape.fill(.white.opacity(dark ? 0.10 : 0.52))
-                    .shadow(color: .black.opacity(dark ? 0.18 : 0.06), radius: 4, y: 1)
-            }
-            .overlay {
-                shape.strokeBorder(ThemeColor.kBorderIntense, lineWidth: 0.5)
-                    .allowsHitTesting(false)
-            }
-            .actionArrowCursor()
     }
 }
 
