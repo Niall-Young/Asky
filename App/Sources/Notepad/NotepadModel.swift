@@ -105,10 +105,6 @@ final class NotepadModel {
         return L10n.text("新建笔记")
     }
 
-    var characterCount: Int {
-        NotepadImages.characterCount(draftText)
-    }
-
     // MARK: - Window Session Transitions
 
     func prepareForShow() {

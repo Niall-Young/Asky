@@ -95,7 +95,6 @@ struct NotepadView: View {
                 .padding(.leading, 16)
             Color.clear
                 .background(WindowSnapDragArea(placement: nil))
-                .help(L10n.format("%d 字", table: .notepad, model.characterCount))
             headerActions
                 .padding(.trailing, 8)
         }
@@ -419,9 +418,8 @@ private struct NotepadPicker: View {
         LazyVStack(alignment: .leading, spacing: 0) {
             Text(L10n.text("笔记", table: .notepad))
                 .font(.system(size: 11))
-                .foregroundStyle(ThemeColor.kTextSubtle.opacity(0.90))
-                .padding(.leading, 8)
-                .padding(.top, 6)
+                .foregroundStyle(ThemeColor.kTextSubtlest)
+                .padding(.leading, NotepadListRow.textInset)
                 .frame(height: NotepadListRow.sectionHeight)
                 .id("notepad-list-heading")
             ForEach(Array(notes.enumerated()), id: \.element.id) { index, note in
@@ -513,8 +511,11 @@ private struct NotepadRowButton: NSViewRepresentable {
 }
 
 private struct NotepadListRow: View {
-    static let sectionHeight: CGFloat = 32
-    static let height: CGFloat = 58
+    static let sectionHeight: CGFloat = 36
+    static let height: CGFloat = 64
+    static let textInset: CGFloat = 12
+    private static let buttonSize: CGFloat = 28
+    private static let buttonSpacing: CGFloat = 8
     let note: NoteItem
     let active: Bool
     let selected: Bool
@@ -545,34 +546,26 @@ private struct NotepadListRow: View {
         return L10n.format("%@打开", table: .notepad, time)
     }
 
-    private var count: String {
-        let length = NotepadImages.characterCount(note.content)
-        if length == 1 { return L10n.text("1 字", table: .notepad) }
-        return L10n.format("%d 字", table: .notepad, length)
-    }
-
     var body: some View {
         HStack(spacing: 0) {
             Button(action: onSelect) {
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 5) {
                     Text(title)
+                        .font(.system(size: 13))
                         .foregroundStyle(ThemeColor.kText)
                         .frame(height: 20)
-                    HStack(spacing: 4) {
+                    HStack(spacing: 6) {
                         if active {
                             Circle().fill(Color(nsColor: .systemBlue)).frame(width: 5, height: 5)
                         }
                         Text(status)
-                        Text("•")
-                        Text(count).layoutPriority(1)
                     }
-                    .foregroundStyle(ThemeColor.kTextSubtle.opacity(0.90))
-                    .frame(height: 20)
+                    .font(.system(size: 12))
+                    .foregroundStyle(active ? ThemeColor.kTextSubtle : ThemeColor.kTextSubtlest)
+                    .frame(height: 16)
                 }
-                .font(.system(size: 13))
                 .lineLimit(1)
-                .padding(.leading, 8)
-                .padding(.trailing, 8)
+                .padding(.horizontal, Self.textInset)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: Self.height)
                 .contentShape(.rect)
@@ -583,22 +576,22 @@ private struct NotepadListRow: View {
                               tooltip: note.isPinned ? L10n.text("取消置顶") : L10n.text("置顶笔记", table: .notepad),
                               identifier: "notepad-list-pin-\(note.id)",
                               tint: note.isPinned || hoveringPin ? .kText : .kIconSubtle, action: onPin)
-                    .frame(width: 28, height: 28)
+                    .frame(width: Self.buttonSize, height: Self.buttonSize)
                     .background { if hoveringPin { Circle().fill(ThemeColor.kInteractionHover) } }
                     .onHover { hoveringPin = $0 }
                     // Keep the pin under the pointer when hovering reveals Delete.
-                    .padding(.trailing, selected ? 4 : 36)
+                    .padding(.trailing, Self.buttonSpacing + (selected ? 0 : Self.buttonSize))
             }
             if selected {
                 NotepadRowButton(symbol: "trash", tooltip: L10n.text("删除笔记", table: .notepad),
                               identifier: "notepad-list-delete-\(note.id)",
-                              tint: hoveringDelete ? .kTextNegative : .kIconSubtle, action: onDelete)
-                    .frame(width: 28, height: 28)
+                              tint: hoveringDelete ? .kText : .kIconSubtle, action: onDelete)
+                    .frame(width: Self.buttonSize, height: Self.buttonSize)
                     .background { if hoveringDelete { Circle().fill(ThemeColor.kInteractionHover) } }
                     .onHover { hoveringDelete = $0 }
             }
         }
-        .padding(.trailing, 6)
+        .padding(.trailing, 8)
         .contentShape(.rect)
         .background {
             if selected {

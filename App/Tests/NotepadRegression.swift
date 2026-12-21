@@ -261,8 +261,8 @@ enum NotepadRegression {
         board.setData(data, forType: .tiff)
         try require(editor.pasteImage(from: board), "Image paste must be recognized")
         let source = editor.string
-        try require(source.hasPrefix("📷\n![") && source.hasSuffix(")\n") &&
-                    NotepadImages.characterCount(source) == 3, "Replace selection without counting image paths")
+        try require(source.hasPrefix("📷\n![") && source.hasSuffix(")\n") && !source.contains("杭州"),
+                    "Pasting an image must replace the selected text with its Markdown reference")
         editor.undoManager?.undo()
         try require(editor.string == "📷杭州", "Image insertion must undo as one edit")
         editor.undoManager?.redo()

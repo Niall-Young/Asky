@@ -18,11 +18,6 @@ final class NotepadImages {
         previews.totalCostLimit = 32 * 1024 * 1024
     }
 
-    static func characterCount(_ text: String) -> Int {
-        guard text.contains(prefix) else { return text.count }
-        return text.replacing(reference, with: "").count
-    }
-
     private func file(for path: String) -> URL? {
         guard path.hasPrefix(Self.prefix) else { return nil }
         let name = String(path.dropFirst(Self.prefix.count))

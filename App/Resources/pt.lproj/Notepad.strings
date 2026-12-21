@@ -7,7 +7,6 @@
 "笔记" = "Notas";
 "%@打开" = "Aberta %@";
 "%@编辑" = "Editada %@";
-"1 字" = "1 caractere";
 "没有匹配的笔记" = "Nenhuma nota encontrada";
 "搜索与切换笔记" = "Pesquisar e alternar notas";
 "删除笔记" = "Excluir nota";
@@ -19,7 +18,6 @@
 "确定要清空全部 %d 篇笔记吗？此操作无法撤销" = "Tem certeza de que deseja limpar todas as %d notas? Esta ação não pode ser desfeita";
 "清空" = "Limpar";
 "已清空全部笔记" = "Todas as notas foram limpas";
-"%d 字" = "%d car.";
 "标题" = "Título";
 "加粗" = "Negrito";
 "斜体" = "Itálico";
