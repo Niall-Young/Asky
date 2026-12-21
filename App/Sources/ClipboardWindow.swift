@@ -1226,13 +1226,12 @@ private struct ClipboardActionBar: View {
                                 title: destination == nil ? "粘贴到光标位置" : "粘贴到 %@",
                                 shortcut: controller.shortcutPreferences.shortcut(.paste).label,
                                 tableName: "Clipboard",
-                                titleArgument: destination?.name,
-                                style: .leading(destination?.icon.map { .appImage($0) } ?? .glyph("paste"))
+                                titleArgument: destination?.name
                             )
                         } else {
                             LauncherActionLabel(
                                 title: "复制到剪贴板", shortcut: controller.shortcutPreferences.shortcut(.clipboardCopy).label,
-                                tableName: "Clipboard", style: .leading(.glyph("copy"))
+                                tableName: "Clipboard"
                             )
                         }
                     }

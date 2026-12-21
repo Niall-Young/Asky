@@ -5,8 +5,8 @@ import Theme
 import ToolService
 import UniformTypeIdentifiers
 
-/// Leading footer actions can show command artwork. More menus use operation
-/// glyphs unless the action targets a specific application.
+/// Action icons for menus and rows. More menus use operation glyphs unless the
+/// action targets a specific application.
 enum LauncherActionIcon: Equatable {
     /// The operation's monochrome MingCute symbol.
     case glyph(String)
@@ -93,7 +93,6 @@ enum LauncherActionAppIconCache {
 struct LauncherActionIconView: View {
     let icon: LauncherActionIcon
     var size: CGFloat = 16
-    var normalizeAppMargins = false
 
     var body: some View {
         content
@@ -113,15 +112,10 @@ struct LauncherActionIconView: View {
         case .asset(let name):
             logo(Image(name))
         case .appImage(let image):
-            let bitmap = LauncherActionAppIconCache.rasterized(image)
-            if normalizeAppMargins {
-                LauncherApplicationIcon(image: bitmap)
-            } else {
-                logo(Image(nsImage: bitmap))
-            }
+            logo(Image(nsImage: LauncherActionAppIconCache.rasterized(image)))
         case .application, .applicationBundle, .defaultAppForFile, .defaultAppForURL:
             if let request = icon.artworkRequest {
-                LauncherSystemArtwork(request: request, fallback: .applications, isApplicationRow: normalizeAppMargins)
+                LauncherSystemArtwork(request: request, fallback: .applications, isApplicationRow: false)
             }
         }
     }
@@ -278,13 +272,13 @@ struct LauncherActionBar: View {
             Spacer(minLength: 12)
             HStack(spacing: 8) {
                 if let primary = model.primaryLauncherAction {
-                    actionButton(primary, style: .leading(primary.actionIcon))
+                    actionButton(primary)
                 }
                 switch model.secondaryActionPresentation {
                 case .none:
                     EmptyView()
                 case .direct(let action):
-                    actionButton(action, style: .textOnly)
+                    actionButton(action)
                         .fixedSize()
                         .accessibilityIdentifier("launcher-secondary-button")
                 case .menu:
@@ -300,11 +294,11 @@ struct LauncherActionBar: View {
         .frame(height: LauncherLayout.actionBarHeight, alignment: .bottom)
     }
 
-    private func actionButton(_ action: LauncherAction, style: LauncherActionLabel.Style) -> some View {
+    private func actionButton(_ action: LauncherAction) -> some View {
         Button { model.performLauncherAction(action) } label: {
             LauncherActionLabel(title: action.title, shortcut: action.shortcut,
                                 tableName: action.localizationTable.rawValue, isNegative: action.isNegative,
-                                titleArgument: action.titleArgument, style: style)
+                                titleArgument: action.titleArgument)
         }
         .buttonStyle(LauncherActionButtonStyle())
     }
@@ -316,18 +310,6 @@ struct LauncherActionLabel: View {
     var tableName = "Launcher"
     var isNegative = false
     var titleArgument: String?
-    enum Style {
-        case textOnly
-        case leading(LauncherActionIcon)
-    }
-    var style: Style = .textOnly
-
-    private var leadingInset: CGFloat {
-        switch style {
-        case .textOnly: 14
-        case .leading: 12
-        }
-    }
 
     var localizedTitle: String {
         let format = NSLocalizedString(title, tableName: tableName, comment: "Launcher action")
@@ -336,15 +318,12 @@ struct LauncherActionLabel: View {
 
     var body: some View {
         HStack(spacing: 7) {
-            if case .leading(let actionIcon) = style {
-                LauncherActionIconView(icon: actionIcon, normalizeAppMargins: true)
-            }
             Text(localizedTitle).lineLimit(1)
             if let shortcut { LauncherActionKeyCap(value: shortcut) }
         }
         .font(LauncherTypography.actionBarTitle)
         .foregroundStyle(isNegative ? ThemeColor.kTextNegative : ThemeColor.kText)
-        .padding(.leading, leadingInset)
+        .padding(.leading, 14)
         .padding(.trailing, shortcut == nil ? 14 : 8)
         .frame(height: 36)
         .contentShape(Capsule())

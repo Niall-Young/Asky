@@ -1224,7 +1224,7 @@ enum LauncherWindowRegression {
         controller.dismiss()
     }
 
-    private static func checkFooterLogo(scheme: ColorScheme, scale: Int) throws {
+    private static func checkFooterLabelAndIcons(scheme: ColorScheme, scale: Int) throws {
         func render(_ view: some View) throws -> NSBitmapImageRep {
             let renderer = ImageRenderer(content: view
                 .environment(\.colorScheme, scheme)
@@ -1233,13 +1233,16 @@ enum LauncherWindowRegression {
             guard let image = renderer.cgImage else { throw CocoaError(.fileReadUnknown) }
             return NSBitmapImageRep(cgImage: image)
         }
-        func footer(_ icon: LauncherActionIcon) throws -> NSBitmapImageRep {
-            try render(LauncherActionLabel(title: "打开链接", shortcut: "↵", style: .leading(icon)))
-        }
         let text = try render(LauncherActionLabel(title: "打开链接", shortcut: "↵"))
-        let glyph = try footer(.glyph("link"))
-        try require(text.pixelsHigh == 36 * scale && glyph.pixelsWide - text.pixelsWide == 21 * scale,
-                    "Text-only footer buttons must omit the icon slot and preserve 36 pt footer height")
+        let noShortcut = try render(LauncherActionLabel(title: "打开链接", shortcut: nil))
+        try require(text.pixelsHigh == 36 * scale && noShortcut.pixelsHigh == 36 * scale && text.pixelsWide > noShortcut.pixelsWide,
+                    "Footer buttons must preserve 36 pt height and omit leading icon slot")
+        let leadingMarginHasInk = (0..<text.pixelsHigh).contains { y in
+            (0..<(10 * scale)).contains { x in
+                (text.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.25
+            }
+        }
+        try require(!leadingMarginHasInk, "Footer button leading inset must not render an icon at \(scale)x")
 
         func ink(_ pixels: NSBitmapImageRep, center: Int) -> [Range<Int>] {
             let area = (-12 * scale)..<(12 * scale)
@@ -1258,17 +1261,16 @@ enum LauncherWindowRegression {
             guard right > left else { return [] }
             return [left..<right, top..<bottom]
         }
-        func check(_ icon: LauncherActionIcon, _ name: String, square: Bool = true, row: SearchResult? = nil) throws {
-            let logo = try footer(icon)
-            try require(logo.pixelsWide == glyph.pixelsWide && logo.pixelsHigh == 36 * scale,
-                        "Footer logos must preserve the glyph slot and button height")
-            let bounds = ink(logo, center: 20)
-            let slot = (-8 * scale)..<(8 * scale)
-            let fits = bounds.contains(slot) && bounds.allSatisfy {
-                $0.count <= slot.count && abs($0.lowerBound + $0.upperBound) <= 1
+        func check(_ icon: LauncherActionIcon, _ name: String, row: SearchResult? = nil) throws {
+            let iconPixels = try render(LauncherActionIconView(icon: icon, size: 16))
+            try require(iconPixels.pixelsWide == 16 * scale && iconPixels.pixelsHigh == 16 * scale,
+                        "Action icon \(name) must preserve 16 pt size at \(scale)x")
+            let hasPixels = (0..<iconPixels.pixelsHigh).contains { y in
+                (0..<iconPixels.pixelsWide).contains { x in
+                    (iconPixels.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.25
+                }
             }
-            try require(square ? bounds == [slot, slot] : fits,
-                        "Expected centered 16 pt \(name) in footer at \(scale)x, got \(bounds)")
+            try require(hasPixels, "Action icon \(name) must render non-empty pixels at \(scale)x")
             if let row {
                 let result = try render(ResultRow(result: row, selected: false, keyword: nil).frame(width: 300))
                 let center = Int(LauncherLayout.rowHorizontalPadding + LauncherLayout.rowIconSize / 2)
@@ -1296,8 +1298,8 @@ enum LauncherWindowRegression {
             source: .app, target: TargetRef(kind: "app", identifier: finder), title: "Finder", actions: [.open]))
         try check(.applicationBundle(path: finder), "application path")
         try check(.application(bundleID: "com.google.Chrome"), "switch tab")
-        try check(.defaultAppForURL(URL(string: "https://github.com")!), "URL handler", square: false)
-        try check(.defaultAppForFile(path: "/tmp/asky.txt"), "file handler", square: false)
+        try check(.defaultAppForURL(URL(string: "https://github.com")!), "URL handler")
+        try check(.defaultAppForFile(path: "/tmp/asky.txt"), "file handler")
         try check(.asky, "Asky")
         for brand in CommandIcon.Brand.allCases {
             try check(.asset(brand.asset), brand.asset)
@@ -1472,7 +1474,7 @@ enum LauncherWindowRegression {
                     "Configured actions must share the edit-3 icon")
         let scheme: ColorScheme = NSApp.appearance?.name == .darkAqua ? .dark : .light
         for scale in [1, 2] {
-            try checkFooterLogo(scheme: scheme, scale: scale)
+            try checkFooterLabelAndIcons(scheme: scheme, scale: scale)
             let renderer = ImageRenderer(content: LauncherActionsMenu(model: model)
                 .environment(\.colorScheme, scheme)
                 .environment(\.displayScale, CGFloat(scale)))
@@ -1512,7 +1514,7 @@ enum LauncherWindowRegression {
                     break
                 }
             }
-            try require(hasTrailingPrimaryButton, "Right primary action button must render leading icon at \(scale)x")
+            try require(hasTrailingPrimaryButton, "Right primary action button must render at \(scale)x")
 
             let previewState = PreviewChromeState()
             previewState.file = .image(URL(filePath: "/System/Applications/Notes.app"))
@@ -1523,7 +1525,7 @@ enum LauncherWindowRegression {
                 .environment(\.colorScheme, scheme)
                 .environment(\.displayScale, CGFloat(scale)))
             previewRenderer.scale = CGFloat(scale)
-            try require(previewRenderer.cgImage != nil, "PreviewActionBar must render with leading icons at \(scale)x")
+            try require(previewRenderer.cgImage != nil, "PreviewActionBar must render at \(scale)x")
 
             for kind in [ClipboardHistoryAction.preview, .copy, .revealInFinder, .pasteImage(.png), .pasteImage(.tiff),
                          .copyColor(.hex), .copyColor(.rgba), .pasteKeepingOpen, .pastePlainText, .askAI, .delete, .clearAll] {

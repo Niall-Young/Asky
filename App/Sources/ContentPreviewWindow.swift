@@ -884,8 +884,7 @@ struct PreviewActionBar: View {
             LauncherActionLabel(
                 title: state.isExpanded ? "还原窗口" : "全屏",
                 shortcut: shortcut,
-                tableName: state.isExpanded ? "Localizable" : "WindowManagement",
-                style: .leading(.glyph(state.isExpanded ? "fullscreen.exit" : "arrow.up.left.and.arrow.down.right"))
+                tableName: state.isExpanded ? "Localizable" : "WindowManagement"
             )
         }
         .buttonStyle(LauncherActionButtonStyle())
