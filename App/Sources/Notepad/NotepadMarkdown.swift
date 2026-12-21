@@ -39,7 +39,7 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
         guard !editor.hasMarkedText(), editor.string == source else { return }
         if visibleMarkers(at: editor.selectedRange()) != revealed {
             render(in: editor)
-        } else if !codeContent.isEmpty {
+        } else {
             updateTypingAttributes(in: editor)
         }
     }
@@ -107,9 +107,15 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
         var attributes = editor.baseAttributes()
         let selection = editor.selectedRange()
         if selection.length == 0, selection.location > 0, let storage = editor.textStorage,
-           selection.location <= storage.length,
-           storage.attribute(Self.replacement, at: selection.location - 1, effectiveRange: nil) as? unichar == Self.zeroWidthSpace {
-            attributes[.font] = storage.attribute(.font, at: selection.location - 1, effectiveRange: nil)
+           selection.location <= storage.length {
+            let previous = selection.location - 1
+            // Keep the insertion point and IME at heading size even after an inline delimiter.
+            if let heading = storage.attribute(.notepadHeadingFont, at: previous, effectiveRange: nil) as? NSFont {
+                attributes[.font] = heading
+                attributes[.paragraphStyle] = storage.attribute(.paragraphStyle, at: previous, effectiveRange: nil)
+            } else if storage.attribute(Self.replacement, at: previous, effectiveRange: nil) as? unichar == Self.zeroWidthSpace {
+                attributes[.font] = storage.attribute(.font, at: previous, effectiveRange: nil)
+            }
         }
         if selection.length == 0, isCode(at: selection.location) {
             attributes[.font] = Self.codeFont
@@ -200,7 +206,16 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                     paragraph.paragraphSpacingBefore = MarkdownTextStyle.headingTop
                 }
                 paragraph.paragraphSpacing = MarkdownTextStyle.headingBottom
-                styled.addAttributes([.font: typography.headingFont, .paragraphStyle: paragraph], range: range)
+                let size: CGFloat = switch level {
+                case 1: 26
+                case 2: 22
+                case 3: 20
+                case 4: 19
+                case 5: 18
+                default: 17
+                }
+                let font = MarkdownTextStyle(fontSize: size).headingFont
+                styled.addAttributes([.font: font, .notepadHeadingFont: font, .paragraphStyle: paragraph], range: range)
             case CMARK_NODE_STRONG, CMARK_NODE_EMPH:
                 let bold = cmark_node_get_type(node) == CMARK_NODE_STRONG
                 let font = styled.attribute(.font, at: start, effectiveRange: nil) as? NSFont ?? NotepadTextView.editorFont
@@ -441,6 +456,7 @@ extension NSAttributedString.Key {
 }
 
 private extension NSAttributedString.Key {
+    static let notepadHeadingFont = Self("NotepadHeadingFont")
     static let notepadImage = Self("NotepadImage")
     static let notepadOpenFence = Self("NotepadOpenFence")
     static let notepadCodeBorder = Self("NotepadCodeBorder")

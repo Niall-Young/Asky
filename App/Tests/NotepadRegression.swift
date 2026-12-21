@@ -339,9 +339,13 @@ enum NotepadRegression {
         let panel = controller.preparePanelForTesting()
 
         try require(panel.canBecomeKey && panel.canBecomeMain, "NotepadPanel must become key and main")
-        for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            let button = panel.standardWindowButton(type)
-            try require(button?.isHidden == false && button?.isEnabled == true, "Missing native window control")
+        try require(!panel.styleMask.contains(.titled) && !panel.isOpaque && panel.backgroundColor == .clear,
+                    "A system title bar or opaque window would cover the Launcher glass")
+        try require(panel.contentView?.layer?.cornerRadius == LauncherLayout.shellCornerRadius &&
+                    panel.contentView?.layer?.cornerCurve == .circular,
+                    "Notepad must track the Launcher shell radius and curve")
+        if #available(macOS 26, *), WindowSurface.usesNativeGlass {
+            try require(panel.contentView is GlassSurfaceView, "Notepad must use the Launcher's Liquid Glass surface")
         }
         try require(controller.windowShouldClose(panel) == false, "Red button must reuse the floating panel")
         try require(panel.level == .floating, "NotepadPanel must float at .floating level")
@@ -457,6 +461,24 @@ enum NotepadRegression {
                 model.prepareForNewNote()
                 model.userDidEditText("`ytag`打撒的\n``` ")
             }),
+            ("headings", {
+                model.prepareForNewNote()
+                model.userDidEditText("""
+                # 设计评审
+                正文与 **粗体**、*斜体*、~~删除线~~
+                ## 界面布局
+                ### 窗口与工具栏
+                #### 编辑区
+                ##### 文字格式
+                ###### 参考资料
+                阅读 [设计文档](https://example.com) 与 `README.md`
+
+                > 先确认标题层级，再核对正文样式
+
+                - [x] 检查浅色模式
+                - [ ] 检查深色模式
+                """)
+            }),
             ("markdown", {
                 model.prepareForNewNote()
                 model.userDidEditText("""
@@ -487,8 +509,6 @@ enum NotepadRegression {
                     backing: .buffered,
                     defer: false
                 )
-                renderWindow.titleVisibility = .hidden
-                renderWindow.titlebarAppearsTransparent = true
                 renderWindow.isOpaque = false
                 renderWindow.backgroundColor = .clear
                 renderWindow.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
@@ -514,20 +534,32 @@ enum NotepadRegression {
                     try require(editor.usesFindBar, "Find must stay inside the note")
                 }
                 if mode.name == "long-title" {
-                    func dragArea(in view: NSView) -> NSView? {
-                        if view is WindowSnapDragArea.DragView { return view }
+                    func descendant<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+                        if let match = view as? T { return match }
                         for child in view.subviews {
-                            if let area = dragArea(in: child) { return area }
+                            if let match = descendant(type, in: child) { return match }
                         }
                         return nil
                     }
-                    for offset in [20, 48, 76] {
-                        let point = NSPoint(x: view.bounds.width - CGFloat(offset), y: view.bounds.height - 16)
+                    let controls = descendant(NotepadWindowControls.Controls.self, in: host)
+                    let buttons = controls?.arrangedSubviews.compactMap { $0 as? NSButton } ?? []
+                    let types: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+                    try require(buttons.count == types.count, "Missing native window controls")
+                    for (button, type) in zip(buttons, types) {
+                        let native = NSWindow.standardWindowButton(type, for: panel.styleMask)
+                        let rect = button.convert(button.bounds, to: view)
+                        try require(button.action == native?.action && button.target === renderWindow &&
+                                    button.isEnabled && !button.isHiddenOrHasHiddenAncestor &&
+                                    view.hitTest(NSPoint(x: rect.midX, y: rect.midY)) === button,
+                                    "Native window button must be reachable and target its own panel")
+                    }
+                    for offset in [26, 54, 82] {
+                        let point = NSPoint(x: view.bounds.width - CGFloat(offset), y: view.bounds.height - 26)
                         let hit = view.hitTest(point)
                         try require(hit === host || hit?.isDescendant(of: host) == true,
                                     "Native title bar intercepted a note action: \(String(describing: hit))")
                     }
-                    let dragFrame = dragArea(in: host).map { $0.convert($0.bounds, to: host) } ?? .zero
+                    let dragFrame = descendant(WindowSnapDragArea.DragView.self, in: host).map { $0.convert($0.bounds, to: host) } ?? .zero
                     try require(dragFrame.width > 0 && dragFrame.maxX <= host.bounds.width - 3 * 28,
                                 "Dragging the title must not intercept actions, search or new note")
                 }
@@ -560,6 +592,7 @@ enum NotepadRegression {
             storage.attribute(.foregroundColor, at: offset, effectiveRange: nil) as? NSColor == editor.editorTextColor
         }
 
+        var previousSize = CGFloat.greatestFiniteMagnitude
         for level in 1...6 {
             editor.replaceEntireDocument("")
             let hashes = String(repeating: "#", count: level)
@@ -575,9 +608,16 @@ enum NotepadRegression {
                         (editor.typingAttributes[.font] as? NSFont)?.pointSize == font(at: 0)?.pointSize,
                         "A space must collapse the prefix and leave a full-height caret for H\(level): \(line)")
             type("标题")
-            try require(font(at: 0) == NotepadTextView.typography.headingFont &&
-                        font(at: level + 1)?.pointSize == NotepadTextView.editorFont.pointSize,
-                        "Text entered after the space must immediately be a heading")
+            let size = font(at: level + 1)?.pointSize ?? 0
+            try require(size < previousSize && size > NotepadTextView.editorFont.pointSize &&
+                        font(at: 0)?.pointSize == size && (editor.typingAttributes[.font] as? NSFont)?.pointSize == size,
+                        "H\(level) must keep its own size for the prefix, Chinese text and caret")
+            previousSize = size
+            editor.insertNewline(nil)
+            type("正文")
+            try require(font(at: storage.length - 1)?.pointSize == NotepadTextView.editorFont.pointSize,
+                        "Headings must not leak into the next paragraph")
+            editor.replaceEntireDocument(hashes + " 标题")
             editor.setSelectedRange(NSRange(location: level + 1, length: 0))
             editor.deleteBackward(nil)
             try require(editor.string == hashes + "标题" && isPlain(at: 0), "Deleting the space must undo heading styling")
@@ -834,8 +874,8 @@ enum NotepadRegression {
             storage.attribute(key, at: (markdown as NSString).range(of: word).location, effectiveRange: nil)
         }
         func font(_ word: String) -> NSFont? { attribute(.font, word) as? NSFont }
-        try require(textView.string == markdown && font("标题")?.pointSize == NotepadTextView.editorFont.pointSize &&
-                    font("#") == NotepadTextView.typography.headingFont,
+        try require(textView.string == markdown && (font("标题")?.pointSize ?? 0) > NotepadTextView.editorFont.pointSize &&
+                    font("#")?.pointSize == font("标题")?.pointSize,
                     "Heading must render without changing source or UTF-16 positions")
         try require(attribute(.foregroundColor, "#") as? NSColor == .clear && (font("**加粗")?.pointSize ?? 10) < 1,
                     "Markdown punctuation should collapse in the live editor")

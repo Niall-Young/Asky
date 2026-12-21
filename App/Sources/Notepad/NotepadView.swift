@@ -34,6 +34,9 @@ struct NotepadView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 formattingBar
+                    .padding(.horizontal, 12)
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -81,27 +84,31 @@ struct NotepadView: View {
                 .allowsHitTesting(false)
             }
         }
-        .background(SolidWindowPalette.windowBackground(scheme).opacity(0.72), in: surface)
+        .clipShape(surface)
         .windowSurfaceBackground(in: surface)
     }
 
     private var header: some View {
         HStack(spacing: 0) {
+            NotepadWindowControls()
+                .fixedSize()
+                .padding(.leading, 16)
             Color.clear
                 .background(WindowSnapDragArea(placement: nil))
                 .help(L10n.format("%d 字", table: .notepad, model.characterCount))
             headerActions
-                .padding(.trailing, 6)
+                .padding(.trailing, 8)
         }
-        .frame(height: 32)
+        .frame(height: 36)
         .overlay {
             Text(model.activeNoteTitle)
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 13))
                 .foregroundStyle(ThemeColor.kTextSubtle)
                 .lineLimit(1)
-                .padding(.horizontal, 98)
+                .padding(.horizontal, 108)
                 .allowsHitTesting(false)
         }
+        .padding(.top, 8)
     }
 
     private var headerActions: some View {
@@ -116,7 +123,7 @@ struct NotepadView: View {
             NotepadButton(symbol: "plus", tooltip: L10n.text("新建笔记") + "  ⌘N",
                           identifier: "notepad-new-note-button", action: model.prepareForNewNote)
         }
-        .actionArrowCursor()
+        .modifier(NotepadCapsule(inset: 4))
     }
 
     private var formattingBar: some View {
@@ -139,14 +146,9 @@ struct NotepadView: View {
             formatButton("list-ordered", .orderedList, L10n.text("有序列表", table: .notepad) + "  ⌘⇧O")
             formatButton("list-check-3", .taskList, L10n.text("任务列表", table: .notepad) + "  ⌘⇧L")
         }
-        .frame(maxWidth: 400)
-        .padding(.horizontal, 11)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity)
-        .overlay(alignment: .top) {
-            Rectangle().fill(ThemeColor.kBorder).frame(height: 0.5).padding(.horizontal, 16)
-        }
-        .actionArrowCursor()
+        // Eleven 28 pt controls and three separators compress evenly at minimum width.
+        .frame(maxWidth: 11 * 28 + 3 * 7)
+        .modifier(NotepadCapsule(inset: 3))
     }
 
     private var separator: some View {
@@ -182,6 +184,28 @@ struct NotepadView: View {
     }
 }
 
+private struct NotepadCapsule: ViewModifier {
+    let inset: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let shape = Capsule(style: .circular)
+        let dark = scheme == .dark
+        content
+            .padding(inset)
+            .nativeGlassBackground(in: shape)
+            .background {
+                shape.fill(.white.opacity(dark ? 0.10 : 0.52))
+                    .shadow(color: .black.opacity(dark ? 0.18 : 0.06), radius: 4, y: 1)
+            }
+            .overlay {
+                shape.strokeBorder(ThemeColor.kBorderIntense, lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            }
+            .actionArrowCursor()
+    }
+}
+
 private struct NoteTip {
     let anchor: Anchor<CGRect>
     let text: String
@@ -206,11 +230,11 @@ private struct NotepadButton: View {
     @State private var hovered = false
     @State private var showTip = false
 
-    private var iconSize: CGFloat { 16 }
+    private var iconSize: CGFloat { role == .standard ? 18 : 16 }
 
     private var tint: ThemeColor {
         if hovered && role == .delete { return .kTextNegative }
-        if !hovered && role == .format { return .kTextSubtle }
+        if !hovered && role == .format { return ThemeColor("iconSubtlest") }
         if role == .pin || role == .delete { return .kText }
         return .kIcon
     }
@@ -219,14 +243,13 @@ private struct NotepadButton: View {
         Button(action: action) {
             Image(mingCute: symbol, size: iconSize)
                 .foregroundStyle(tint)
-                .frame(width: role == .format ? 27 : 28, height: 28)
+                .frame(width: role == .format ? nil : 28, height: 28)
+                .frame(maxWidth: role == .format ? .infinity : nil)
                 .background {
                     if hovered {
-                        RoundedRectangle(cornerRadius: role == .format || role == .standard ? 7 : 14)
-                            .fill(ThemeColor.kInteractionHover)
+                        Circle().fill(ThemeColor.kInteractionHover)
                     }
                 }
-                .frame(maxWidth: role == .format ? .infinity : nil)
                 .contentShape(.rect)
         }
         .buttonStyle(.pressless)

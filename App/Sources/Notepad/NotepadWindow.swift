@@ -3,9 +3,39 @@ import Carbon.HIToolbox
 import Contracts
 import SwiftUI
 
-/// Titled, resizable floating panel hosting the built-in Notepad.
+/// Keep AppKit's widgets and their native actions without a titled frame drawing
+/// a second background and imposing its own corner geometry on the glass.
+struct NotepadWindowControls: NSViewRepresentable {
+    final class Controls: NSStackView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            for case let button as NSButton in arrangedSubviews {
+                button.target = window
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> Controls {
+        let controls = Controls()
+        controls.orientation = .horizontal
+        controls.alignment = .centerY
+        controls.spacing = 9
+        for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            if let button = NSWindow.standardWindowButton(type, for: NotepadPanel.windowStyle) {
+                controls.addArrangedSubview(button)
+            }
+        }
+        return controls
+    }
+
+    func updateNSView(_ controls: Controls, context: Context) {}
+}
+
+/// Borderless, resizable floating panel hosting the built-in Notepad.
 /// Does not auto-hide on deactivation and protects IME marked text from shortcut interception.
 final class NotepadPanel: NSPanel {
+    static let windowStyle: NSWindow.StyleMask = [.borderless, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+
     var handleKey: (NSEvent) -> Bool = { _ in false }
     var onEscape: () -> Void = {}
     var onCloseShortcut: () -> Void = {}
@@ -64,7 +94,7 @@ final class NotepadPanel: NSPanel {
 /// for the floating Notepad window.
 @MainActor
 final class NotepadWindowController: NSObject, NSWindowDelegate {
-    static let cornerRadius: CGFloat = 14
+    static let cornerRadius = LauncherLayout.shellCornerRadius
     private static let minimumSize = NSSize(width: 340, height: 320)
 
     private let app: AppModel
@@ -147,7 +177,7 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
         let initialRect = resolvedFrame()
         let panel = NotepadPanel(
             contentRect: initialRect,
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            styleMask: NotepadPanel.windowStyle,
             backing: .buffered,
             defer: false
         )
@@ -159,8 +189,6 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
         panel.isMovableByWindowBackground = false
         panel.minSize = Self.minimumSize
         panel.contentMinSize = Self.minimumSize
@@ -200,6 +228,7 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
 
     private func presentPanel() {
         let panel = ensurePanel()
+        WindowSurface.reconcile(panel)
         if panel.isMiniaturized {
             panel.deminiaturize(nil)
         } else if !panel.isVisible {
