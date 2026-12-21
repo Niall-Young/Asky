@@ -25,13 +25,18 @@ final class ChatSelectionGroup {
         if !entries.contains(where: { $0.view === view }) { entries.append(Entry(view: view)) }
     }
 
+    // A pooled text view may already have been reassigned to a different turn.
+    private var registeredViews: [ChatSelectableTextView] {
+        entries.compactMap(\.view).filter { $0.selectionGroup === self }
+    }
+
     private func firstBaselineWindowY(for view: ChatSelectableTextView) -> CGFloat {
         let rect = view.convert(view.bounds, to: nil)
         return rect.maxY - view.firstBaselineOffsetFromTop
     }
 
     var orderedViews: [ChatSelectableTextView] {
-        entries.compactMap(\.view).filter { $0.window != nil && !$0.isHidden }.sorted {
+        registeredViews.filter { $0.window != nil && !$0.isHidden }.sorted {
             let aY = firstBaselineWindowY(for: $0), bY = firstBaselineWindowY(for: $1)
             if abs(aY - bY) > 4 { return aY > bY }
             let a = $0.convert($0.bounds, to: nil), b = $1.convert($1.bounds, to: nil)
@@ -54,7 +59,7 @@ final class ChatSelectionGroup {
     }
 
     func clear(except kept: ChatSelectableTextView? = nil) {
-        for view in entries.compactMap(\.view) where view !== kept {
+        for view in registeredViews where view !== kept {
             view.setSelectedRange(NSRange(location: min(view.selectedRange().location, (view.string as NSString).length), length: 0))
         }
     }
@@ -100,6 +105,11 @@ final class ChatSelectionGroup {
         return forward ? views.last(where: { $0.selectedRange().length > 0 }) : views.first(where: { $0.selectedRange().length > 0 })
     }
 
+    func beginSelection(in view: ChatSelectableTextView, at point: NSPoint) {
+        anchorView = view
+        anchorIndex = view.characterIndexForInsertion(at: view.convert(point, from: nil))
+    }
+
     private static let dragThreshold: CGFloat = 3
 
     /// Returns false for ordinary clicks (including slight pointer jitter), preserving NSTextView's
@@ -120,9 +130,8 @@ final class ChatSelectionGroup {
             }
         }
         guard let next = dragEvent else { return false }
-        if !event.modifierFlags.contains(.shift) || anchorView == nil {
-            anchorView = view
-            anchorIndex = view.characterIndexForInsertion(at: view.convert(event.locationInWindow, from: nil))
+        if !event.modifierFlags.contains(.shift) || anchorView?.selectionGroup !== self {
+            beginSelection(in: view, at: startLocation)
         }
         window.makeFirstResponder(view)
         var latest = next

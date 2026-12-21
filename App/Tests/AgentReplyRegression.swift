@@ -5562,6 +5562,67 @@ enum AgentReplyRegression {
         print("Selection regression passed: 5 colors in light/dark, formula source, real menu action, deduplication, composer focus, failed-send preservation, send and history restore")
     }
 
+    private static func selectionPoint(_ view: ChatSelectableTextView, _ index: Int) -> NSPoint {
+        let manager = view.layoutManager!, container = view.textContainer!
+        let glyph = manager.glyphRange(forCharacterRange: NSRange(location: index, length: 1), actualCharacterRange: nil)
+        let rect = manager.boundingRect(forGlyphRange: glyph, in: container)
+        return view.convert(NSPoint(x: rect.minX + view.textContainerOrigin.x + 0.1,
+                                    y: rect.midY + view.textContainerOrigin.y), to: nil)
+    }
+
+    private static func turnSelectionRegression(app: AppModel) {
+        let model = AgentModel(app: app)
+        let replies = [
+            ChatResponseGroup(id: "turn", items: [
+                ChatItem(id: "progress", kind: .toolNarration, text: "Progress"),
+                ChatItem(id: "first", kind: .assistant, text: "First **Alpha**\n\nMiddle"),
+                ChatItem(id: "last", kind: .assistant, text: "Omega Last")
+            ]),
+            ChatResponseGroup(id: "other", items: [ChatItem(id: "single", kind: .assistant, text: "Other")])
+        ]
+        let layouts = ChatTranscriptBubbleLayout.resolve(replies)
+        let popover = ChatBubblePopoverController()
+        let host = NSHostingView(rootView: VStack {
+            ForEach(replies.indices, id: \.self) { index in
+                ResponseGroupView(group: replies[index], layout: layouts[index], model: model,
+                                  bubblePopover: popover, brandColor: model.brandColor, canDelete: false,
+                                  formStates: [], arrivalTransition: nil).equatable()
+            }
+        })
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: 600),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let texts = descendants(host).compactMap { $0 as? ChatSelectableTextView }
+        guard let first = texts.first(where: { $0.string == "First Alpha" }),
+              let last = texts.first(where: { $0.string == "Omega Last" }),
+              let progress = texts.first(where: { $0.string == "Progress" }),
+              let other = texts.first(where: { $0.string == "Other" }),
+              let group = first.selectionGroup else { preconditionFailure("Missing offscreen reply text") }
+        precondition(last.selectionGroup === group && other.selectionGroup !== group && progress.selectionGroup !== group)
+        precondition(first.contextActions?.copyFullTurn != nil && last.contextActions?.copyFullTurn != nil)
+        precondition(other.contextActions?.copyFullTurn == nil && progress.contextActions?.copyFullTurn == nil)
+        precondition(ChatShareTurnText.merged(from: replies[0].content) == "First **Alpha**\n\nMiddle\n\nOmega Last")
+        let start = selectionPoint(first, 6), end = selectionPoint(last, 5)
+        group.beginSelection(in: first, at: start)
+        group.extend(to: end)
+        precondition(first.selectedContent == "Alpha\nMiddle\nOmega")
+        group.beginSelection(in: last, at: end)
+        group.extend(to: start)
+        precondition(last.selectedContent == "Alpha\nMiddle\nOmega")
+        group.selectAll()
+        precondition(first.selectedContent == "First Alpha\nMiddle\nOmega Last")
+        precondition(other.selectedContent.isEmpty && progress.selectedContent.isEmpty)
+        // Reuse of a pooled block in another turn must detach it from the old selection.
+        last.selectionGroup = other.selectionGroup
+        other.selectionGroup?.register(last)
+        group.clear()
+        precondition(last.localSelectedContent == "Omega Last" && first.selectedContent.isEmpty)
+        precondition(!window.isVisible)
+        print("Turn selection passed: partial drags in both directions, select all, copy scopes and view reuse")
+    }
+
     static func continuousSelectionPreview() async throws {
         let window = NSWindow(contentRect: NSRect(x: 140, y: 140, width: 680, height: 620),
                               styleMask: [.titled], backing: .buffered, defer: false)
@@ -5599,23 +5660,16 @@ enum AgentReplyRegression {
         precondition(texts.first { $0.string.contains("第二项") }!.bounds.height > first.bounds.height * 2)
         let group = first.selectionGroup!
         precondition(texts.allSatisfy { $0.selectionGroup === group })
-        func point(_ view: ChatSelectableTextView, _ index: Int) -> NSPoint {
-            let manager = view.layoutManager!, container = view.textContainer!
-            let glyph = manager.glyphRange(forCharacterRange: NSRange(location: index, length: 1), actualCharacterRange: nil)
-            let rect = manager.boundingRect(forGlyphRange: glyph, in: container)
-            return view.convert(NSPoint(x: rect.minX + view.textContainerOrigin.x + 0.1,
-                                        y: rect.midY + view.textContainerOrigin.y), to: nil)
-        }
         func event(_ type: NSEvent.EventType, _ point: NSPoint, in target: NSWindow) -> NSEvent {
             NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: target.windowNumber,
                 context: nil, eventNumber: 1, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)!
         }
         func drag(_ from: ChatSelectableTextView, _ start: Int, _ to: ChatSelectableTextView, _ end: Int) {
-            let destination = point(to, end)
+            let destination = selectionPoint(to, end)
             NSApplication.shared.postEvent(event(.leftMouseDragged, destination, in: window), atStart: false)
             NSApplication.shared.postEvent(event(.leftMouseUp, destination, in: window), atStart: false)
-            from.mouseDown(with: event(.leftMouseDown, point(from, start), in: window))
+            from.mouseDown(with: event(.leftMouseDown, selectionPoint(from, start), in: window))
         }
         drag(first, 5, last, 10)
         let expected = "Alpha\n•\t第一项 Apple\n•\t第二项 Banana \(wrapped)\n◦\t嵌套项 Cherry\n•\t第三项 Date\n1.\t有序一 Echo\n2.\t有序二 Foxtrot\n结束段落 Omega"
@@ -6329,6 +6383,7 @@ enum AgentReplyRegression {
             let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: root) }
             let app = try AppModel(root: root)
+            turnSelectionRegression(app: app)
             try await reactionRegression(app: app, capture: false)
             try await toolRepliesRegression(app: app)
             try await formLifecycleRegression(app: app)

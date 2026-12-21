@@ -166,6 +166,7 @@ struct AssistantSideActionBar: View {
     let onSelectReaction: (String) -> Void
     let onReply: () -> Void
     let onCopy: () -> Void
+    var onCopyFullTurn: (() -> Void)? = nil
     let onShare: () -> Void
     @State private var emojiAnchor = ChatBubbleAnchorBox()
     @State private var moreAnchor = ChatBubbleAnchorBox()
@@ -212,7 +213,7 @@ struct AssistantSideActionBar: View {
                 bubblePopover.toggle(
                     moreTarget,
                     anchor: anchor,
-                    payload: .assistantMore(timestamp: timestamp, onCopy: onCopy, onShare: onShare)
+                    payload: .assistantMore(timestamp: timestamp, onCopy: onCopy, onCopyFullTurn: onCopyFullTurn, onShare: onShare)
                 )
             }
             .background(ChatBubbleAnchorReader(box: moreAnchor).allowsHitTesting(false))
@@ -369,7 +370,7 @@ struct ChatBubble: View {
     let model: AgentModel
     let bubblePopover: ChatBubblePopoverController
     var grouping: ChatBubbleGrouping = .solo
-    var fullTurnShareText: String? = nil
+    var fullTurnText: String? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoverState = UserMessageHoverState()
     @State private var replyUnavailable = false
@@ -571,6 +572,7 @@ struct ChatBubble: View {
                             onSelectReaction: { model.toggleUserReaction($0, for: item.id) },
                             onReply: actions.reply,
                             onCopy: actions.copy,
+                            onCopyFullTurn: actions.copyFullTurn,
                             onShare: actions.share
                         )
                     }
@@ -599,7 +601,7 @@ struct ChatBubble: View {
                     let linkShareAction: () -> Void = {
                         ChatShareWindowController.shared.show(
                             text: ChatLinkCard.replyQuoteText(for: link),
-                            fullTurnText: fullTurnShareText,
+                            fullTurnText: fullTurnText,
                             colorScheme: scheme
                         )
                     }
@@ -718,7 +720,7 @@ struct ChatBubble: View {
                         let shareAction: () -> Void = {
                             ChatShareWindowController.shared.show(
                                 text: summary,
-                                fullTurnText: fullTurnShareText,
+                                fullTurnText: fullTurnText,
                                 colorScheme: scheme
                             )
                         }
@@ -779,7 +781,7 @@ struct ChatBubble: View {
                                 let shareAction: () -> Void = {
                                     ChatShareWindowController.shared.show(
                                         text: model.shareTextForGeneratedFile(file),
-                                        fullTurnText: fullTurnShareText,
+                                        fullTurnText: fullTurnText,
                                         colorScheme: scheme
                                     )
                                 }
@@ -843,20 +845,24 @@ struct ChatBubble: View {
     }
 
     private var assistantContextActions: ChatBubbleContextActions {
-        ChatBubbleContextActions(
-            copy: {
-                if MessageClipboard.copy(item.text) {
-                    model.showToast(NSLocalizedString("已复制", comment: ""), kind: .success)
-                }
-            },
+        let turn = item.kind == .assistant ? fullTurnText : nil
+        func copy(_ text: String) {
+            if MessageClipboard.copy(text) { selectionCopyFeedbackAction() }
+        }
+        return ChatBubbleContextActions(
+            copy: { copy(item.text) },
+            copyFullTurn: turn.map { text in { copy(text) } },
             reply: { model.addQuote(item.text, sourceMessageID: item.id, kind: .reply) },
-            share: { ChatShareWindowController.shared.show(text: item.text, fullTurnText: fullTurnShareText, colorScheme: scheme) }
+            share: { ChatShareWindowController.shared.show(text: item.text, fullTurnText: fullTurnText, colorScheme: scheme) }
         )
     }
 
     @ViewBuilder
     private func assistantContextMenuItems(_ actions: ChatBubbleContextActions) -> some View {
         Button(NSLocalizedString("复制", comment: ""), action: actions.copy)
+        if let copyFullTurn = actions.copyFullTurn {
+            Button(NSLocalizedString("复制整轮回复", comment: ""), action: copyFullTurn)
+        }
         Button(NSLocalizedString("回复消息", comment: ""), action: actions.reply)
         Button(NSLocalizedString("分享回复", comment: ""), action: actions.share)
     }

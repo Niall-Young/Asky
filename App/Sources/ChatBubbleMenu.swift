@@ -23,8 +23,18 @@ enum ChatBubblePopoverTarget: Hashable {
 
 enum ChatBubblePopoverPayload {
     case emojiPicker(selectedEmoji: String?, accentColor: Color, onSelect: (String) -> Void)
-    case assistantMore(timestamp: Date?, onCopy: () -> Void, onShare: () -> Void)
+    case assistantMore(timestamp: Date?, onCopy: () -> Void, onCopyFullTurn: (() -> Void)? = nil, onShare: () -> Void)
     case userMore(timestamp: Date?, canDelete: Bool, onReply: () -> Void, onDelete: () -> Void)
+
+    var moreMenuHeight: CGFloat {
+        switch self {
+        case .assistantMore(let timestamp, _, let copyFullTurn, _):
+            ChatBubbleMoreMenuLayout.menuHeight(hasTimestamp: timestamp != nil, rowCount: copyFullTurn == nil ? 2 : 3)
+        case .userMore(let timestamp, _, _, _):
+            ChatBubbleMoreMenuLayout.menuHeight(hasTimestamp: timestamp != nil, rowCount: 2)
+        case .emojiPicker: 0
+        }
+    }
 }
 
 @MainActor @Observable
@@ -361,7 +371,7 @@ struct ChatBubblePopoverPresentation: ViewModifier {
     @ViewBuilder
     private func morphMoreMenuContent(for payload: ChatBubblePopoverPayload, size: CGSize) -> some View {
         switch payload {
-        case .assistantMore(let timestamp, let onCopy, let onShare):
+        case .assistantMore(let timestamp, let onCopy, let onCopyFullTurn, let onShare):
             ChatBubbleMoreMenuView(timestamp: timestamp) {
                 ChatBubbleMoreRow(title: NSLocalizedString("复制", comment: "")) {
                     dismissMorphMenu(animated: true)
@@ -371,6 +381,16 @@ struct ChatBubblePopoverPresentation: ViewModifier {
                         .frame(width: AgentMenuLayout.iconSize, height: AgentMenuLayout.iconSize)
                 }
                 .accessibilityIdentifier("bubble-more-copy")
+
+                if let onCopyFullTurn {
+                    ChatBubbleMoreRow(title: NSLocalizedString("复制整轮回复", comment: "")) {
+                        dismissMorphMenu(animated: true)
+                        onCopyFullTurn()
+                    } icon: {
+                        Image(mingCute: "copy", size: AgentMenuLayout.iconSize)
+                    }
+                    .accessibilityIdentifier("bubble-more-copy-turn")
+                }
 
                 ChatBubbleMoreRow(title: NSLocalizedString("分享", comment: "")) {
                     dismissMorphMenu(animated: true)
@@ -442,7 +462,7 @@ struct ChatBubblePopoverPresentation: ViewModifier {
         case .emojiPicker:
             return CGSize(width: 244, height: 40)
         case .assistantMore, .userMore:
-            return CGSize(width: AgentMenuLayout.width, height: ChatBubbleMoreMenuLayout.menuHeight(hasTimestamp: true, rowCount: 2))
+            return CGSize(width: AgentMenuLayout.width, height: controller.payload?.moreMenuHeight ?? 0)
         }
     }
 
@@ -454,14 +474,7 @@ struct ChatBubblePopoverPresentation: ViewModifier {
     ) -> (menuRect: CGRect, alignment: Alignment) {
         let margin = SettingsChoiceLayout.edgeMargin
         let menuWidth = max(AgentMenuLayout.width, trigger.width)
-        let hasTimestamp: Bool
-        switch payload {
-        case .assistantMore(let timestamp, _, _), .userMore(let timestamp, _, _, _):
-            hasTimestamp = timestamp != nil
-        case .emojiPicker:
-            hasTimestamp = false
-        }
-        let menuHeight = max(trigger.height, ChatBubbleMoreMenuLayout.menuHeight(hasTimestamp: hasTimestamp, rowCount: 2))
+        let menuHeight = max(trigger.height, payload.moreMenuHeight)
 
         let horizontal: HorizontalAlignment
         let originX: CGFloat

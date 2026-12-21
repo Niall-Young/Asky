@@ -5,6 +5,7 @@ import ToolService
 
 struct ChatBubbleContextActions {
     let copy: () -> Void
+    let copyFullTurn: (() -> Void)?
     let reply: () -> Void
     let share: () -> Void
 }
@@ -128,6 +129,12 @@ class ChatSelectableTextView: NSTextView {
         )
         copyItem.target = self
         menu.addItem(copyItem)
+        if contextActions?.copyFullTurn != nil {
+            let copyTurn = NSMenuItem(title: NSLocalizedString("复制整轮回复", comment: ""),
+                                      action: #selector(performFullTurnCopy(_:)), keyEquivalent: "")
+            copyTurn.target = self
+            menu.addItem(copyTurn)
+        }
 
         let replyItem = NSMenuItem(
             title: NSLocalizedString("回复消息", comment: ""),
@@ -155,6 +162,10 @@ class ChatSelectableTextView: NSTextView {
 
     @objc private func performBubbleCopy(_ sender: Any?) {
         contextActions?.copy()
+    }
+
+    @objc private func performFullTurnCopy(_ sender: Any?) {
+        contextActions?.copyFullTurn?()
     }
 
     @objc private func performBubbleReply(_ sender: Any?) {
@@ -283,7 +294,11 @@ final class ChatSelectionMenu {
             if event.window !== self.panel {
                 let insideText = event.type != .scrollWheel && event.window === self.textView?.window
                     && self.textView.map { $0.bounds.contains($0.convert(event.locationInWindow, from: nil)) } == true
-                self.close(clearSelection: !insideText)
+                let insideSelection = event.type == .rightMouseDown && event.window === self.textView?.window
+                    && self.textView?.selectionGroup?.orderedViews.contains {
+                        $0.selectedRange().length > 0 && $0.bounds.contains($0.convert(event.locationInWindow, from: nil))
+                    } == true
+                self.close(clearSelection: !insideText && !insideSelection)
             }
             return event
         }

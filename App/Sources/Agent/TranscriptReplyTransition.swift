@@ -118,6 +118,7 @@ struct ResponseGroupView: View, Equatable {
     var canDelete: Bool
     var formStates: [FormSnapshot]
     var arrivalTransition: TranscriptReplyTransition.ActiveTransition?
+    @State private var replySelection = ChatSelectionGroup()
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.group == rhs.group
@@ -130,13 +131,13 @@ struct ResponseGroupView: View, Equatable {
 
     var body: some View {
         let content = group.content
-        let fullTurnShareText = ChatShareTurnText.merged(from: content)
+        let fullTurnText = ChatShareTurnText.merged(from: content)
         let replyStartIndex = content.firstIndex(where: { $0.kind != .user && $0.kind != .toolNarration && !$0.isLiveCalendarResult }) ?? content.count
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(content.enumerated().prefix(replyStartIndex)), id: \.element.id) { index, item in
                 let grouping = index < layout.itemGroupings.count ? layout.itemGroupings[index] : .solo
                 let topSpacing = index < layout.itemTopSpacings.count ? layout.itemTopSpacings[index] : 0
-                message(item, grouping: grouping, fullTurnShareText: fullTurnShareText)
+                message(item, grouping: grouping, fullTurnText: fullTurnText)
                     .padding(.top, topSpacing)
             }
             if group.showsThinkingIndicator {
@@ -147,7 +148,7 @@ struct ResponseGroupView: View, Equatable {
                     ForEach(Array(content.enumerated().dropFirst(replyStartIndex)), id: \.element.id) { index, item in
                         let grouping = index < layout.itemGroupings.count ? layout.itemGroupings[index] : .solo
                         let topSpacing = index < layout.itemTopSpacings.count ? layout.itemTopSpacings[index] : 0
-                        message(item, grouping: grouping, fullTurnShareText: fullTurnShareText)
+                        message(item, grouping: grouping, fullTurnText: fullTurnText)
                             .padding(.top, topSpacing)
                     }
                 }
@@ -156,10 +157,11 @@ struct ResponseGroupView: View, Equatable {
         }
     }
 
-    private func message(_ item: ChatItem, grouping: ChatBubbleGrouping, fullTurnShareText: String?) -> some View {
+    private func message(_ item: ChatItem, grouping: ChatBubbleGrouping, fullTurnText: String?) -> some View {
         return VStack(alignment: .leading, spacing: 6) {
             ChatBubble(item: item, model: model, bubblePopover: bubblePopover,
-                grouping: grouping, fullTurnShareText: fullTurnShareText)
+                grouping: grouping, fullTurnText: fullTurnText)
+                .environment(\.chatSelectionGroup, item.kind == .assistant ? replySelection : nil)
             if item.needsPermissionSettings {
                 Button(NSLocalizedString("管理权限…", comment: "")) { model.openSettings(permissions: true) }
                     .buttonStyle(.link)

@@ -103,7 +103,9 @@ struct ChatMarkdownView: View, Equatable {
     /// Compact non-interactive rendering used inside sent reply quote bubbles so formatted
     /// Markdown, LaTeX formulas, tables, and code blocks keep their real structure.
     var compactQuote: Bool = false
-    @State private var selectionGroup = ChatSelectionGroup()
+    @Environment(\.chatSelectionGroup) private var replySelection
+    @State private var localSelection = ChatSelectionGroup()
+    private var selectionGroup: ChatSelectionGroup { replySelection ?? localSelection }
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.chatMarkdownInBubble) private var inBubble
 
