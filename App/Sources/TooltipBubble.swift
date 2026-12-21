@@ -3,10 +3,23 @@ import Theme
 
 /// Shared appearance for in-window tooltips. The host controls placement and timing.
 struct TooltipBubble: View {
+    static let leadingPadding: CGFloat = 10
+    static let verticalPadding: CGFloat = 5
+    static let trailingPaddingWithoutShortcut: CGFloat = 10
+    static let trailingPaddingWithShortcut: CGFloat = verticalPadding
+    static let cornerRadiusWithoutShortcut: CGFloat = 9
+    static let cornerRadiusWithShortcut: CGFloat = LauncherActionKeyCap.tagCornerRadius + verticalPadding
+
     let text: String
     var shortcut: String? = nil
 
+    private var hasShortcut: Bool {
+        guard let shortcut else { return false }
+        return !shortcut.isEmpty
+    }
+
     var body: some View {
+        let cornerRadius = hasShortcut ? Self.cornerRadiusWithShortcut : Self.cornerRadiusWithoutShortcut
         HStack(spacing: 6) {
             Text(verbatim: text)
                 .font(.system(size: 12))
@@ -16,9 +29,10 @@ struct TooltipBubble: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .padding(.leading, Self.leadingPadding)
+        .padding(.trailing, hasShortcut ? Self.trailingPaddingWithShortcut : Self.trailingPaddingWithoutShortcut)
+        .padding(.vertical, Self.verticalPadding)
+        .nativeGlassBackground(in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .legacyFloatingShadow(radius: 6, y: 2)
         .allowsHitTesting(false)
         .accessibilityHidden(true)

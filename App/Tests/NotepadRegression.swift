@@ -700,28 +700,90 @@ enum NotepadRegression {
                 if mode.name == "edit", let editor = model.editor {
                     try require(editor.usesFindBar, "Find must stay inside the note")
                 }
-                if mode.name == "long-title" {
-                    let controls = descendant(NotepadWindowControls.Controls.self, in: host)
-                    let buttons = controls?.arrangedSubviews.compactMap { $0 as? NSButton } ?? []
-                    let types: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
-                    try require(buttons.count == types.count, "Missing native window controls")
-                    for (button, type) in zip(buttons, types) {
-                        let native = NSWindow.standardWindowButton(type, for: panel.styleMask)
-                        let rect = button.convert(button.bounds, to: view)
-                        try require(button.action == native?.action && button.target === renderWindow &&
-                                    button.isEnabled && !button.isHiddenOrHasHiddenAncestor &&
-                                    view.hitTest(NSPoint(x: rect.midX, y: rect.midY)) === button,
-                                    "Native window button must be reachable and target its own panel")
+                if mode.name == "commands" || mode.name == "filtered-actions" {
+                    let expected = NotepadView.actionsMenuFrame(in: renderSize, count: model.filteredActions.count)
+                    try require(expected.minX == AgentLayout.headerControlInset
+                                && expected.minY == AgentLayout.headerControlInset,
+                                "Actions menu must anchor to the top-left button instead of centering: \(expected)")
+                    if let searchField = descendant(NSTextField.self, in: host) {
+                        let rect = searchField.convert(searchField.bounds, to: host)
+                        let topEdgeInTopDown = host.isFlipped ? rect.minY : host.bounds.height - rect.maxY
+                        try require(rect.minX >= expected.minX && rect.minX <= expected.minX + 48
+                                    && topEdgeInTopDown >= expected.minY && topEdgeInTopDown <= expected.minY + 32,
+                                    "Actions menu search field must render near the top-left anchor: \(rect)")
                     }
+                }
+                if mode.name == "long-title" {
+                    func allButtons(in root: NSView) -> [NSButton] {
+                        var result: [NSButton] = []
+                        if let button = root as? NSButton { result.append(button) }
+                        for child in root.subviews { result.append(contentsOf: allButtons(in: child)) }
+                        return result
+                    }
+                    let trafficActions = Set(
+                        [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+                            .compactMap { NSWindow.standardWindowButton($0, for: panel.styleMask)?.action }
+                    )
+                    let trafficLights = allButtons(in: host).filter { button in
+                        button.action.map { trafficActions.contains($0) } ?? false
+                    }
+                    try require(trafficLights.isEmpty, "Notepad must not render macOS traffic light buttons")
+
+                    let leftButtonPoint = NSPoint(
+                        x: AgentLayout.headerControlInset + AgentLayout.headerControlSize / 2,
+                        y: view.bounds.height - AgentLayout.headerControlInset - AgentLayout.headerControlSize / 2
+                    )
+                    let leftHit = view.hitTest(leftButtonPoint)
+                    try require(leftHit === host || leftHit?.isDescendant(of: host) == true,
+                                "Top-left actions menu button must be reachable: \(String(describing: leftHit))")
+
                     for offset in [36, 72, 108] {
                         let point = NSPoint(x: view.bounds.width - CGFloat(offset), y: view.bounds.height - 36)
                         let hit = view.hitTest(point)
                         try require(hit === host || hit?.isDescendant(of: host) == true,
-                                    "Native title bar intercepted a note action: \(String(describing: hit))")
+                                    "Header right-side action must be reachable: \(String(describing: hit))")
                     }
                     let dragFrame = descendant(WindowSnapDragArea.DragView.self, in: host).map { $0.convert($0.bounds, to: host) } ?? .zero
-                    try require(dragFrame.width > 0 && dragFrame.maxX <= host.bounds.width - 3 * AgentLayout.headerControlSize,
-                                "Dragging the title must not intercept actions, search or new note")
+                    try require(dragFrame.width > 0
+                                && dragFrame.minX >= AgentLayout.headerControlInset + AgentLayout.headerControlSize - 0.5
+                                && dragFrame.maxX <= host.bounds.width - AgentLayout.headerControlInset - 3 * AgentLayout.headerControlSize + 0.5,
+                                "Dragging the title must sit between left menu and right 3 buttons: \(dragFrame)")
+
+                    try require(TooltipBubble.trailingPaddingWithShortcut == TooltipBubble.verticalPadding
+                                && TooltipBubble.trailingPaddingWithoutShortcut == TooltipBubble.leadingPadding
+                                && TooltipBubble.cornerRadiusWithShortcut == LauncherActionKeyCap.tagCornerRadius + TooltipBubble.verticalPadding,
+                                "TooltipBubble must balance top, bottom, and trailing padding around shortcut keycaps")
+                    if let outDir {
+                        let tipSize = NSSize(width: 180, height: 64)
+                        let tipWindow = NSWindow(
+                            contentRect: NSRect(origin: .zero, size: tipSize),
+                            styleMask: [.borderless],
+                            backing: .buffered,
+                            defer: false
+                        )
+                        tipWindow.isOpaque = false
+                        tipWindow.backgroundColor = .clear
+                        tipWindow.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+                        let tipHost = NSHostingView(
+                            rootView: ZStack {
+                                ThemeColor.kBackground.color(for: scheme, opaque: true)
+                                TooltipBubble(text: L10n.text("新建笔记"), shortcut: "⌘N")
+                                    .fixedSize()
+                            }
+                            .frame(width: tipSize.width, height: tipSize.height)
+                            .environment(\.colorScheme, scheme)
+                        )
+                        tipHost.frame = NSRect(origin: .zero, size: tipSize)
+                        tipWindow.contentView = tipHost
+                        tipHost.layoutSubtreeIfNeeded()
+                        if let tipBitmap = tipHost.bitmapImageRepForCachingDisplay(in: tipHost.bounds) {
+                            tipHost.cacheDisplay(in: tipHost.bounds, to: tipBitmap)
+                            let tipName = "notepad-tooltip-\(scheme == .dark ? "dark" : "light").png"
+                            try tipBitmap.representation(using: .png, properties: [:])?.write(
+                                to: outDir.appendingPathComponent(tipName)
+                            )
+                        }
+                    }
                 }
                 view.cacheDisplay(in: view.bounds, to: bitmap)
                 guard let png = bitmap.representation(using: .png, properties: [:]), !png.isEmpty else {

@@ -3,34 +3,6 @@ import Carbon.HIToolbox
 import Contracts
 import SwiftUI
 
-/// Keep AppKit's widgets and their native actions without a titled frame drawing
-/// a second background and imposing its own corner geometry on the glass.
-struct NotepadWindowControls: NSViewRepresentable {
-    final class Controls: NSStackView {
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            for case let button as NSButton in arrangedSubviews {
-                button.target = window
-            }
-        }
-    }
-
-    func makeNSView(context: Context) -> Controls {
-        let controls = Controls()
-        controls.orientation = .horizontal
-        controls.alignment = .centerY
-        controls.spacing = 9
-        for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            if let button = NSWindow.standardWindowButton(type, for: NotepadPanel.windowStyle) {
-                controls.addArrangedSubview(button)
-            }
-        }
-        return controls
-    }
-
-    func updateNSView(_ controls: Controls, context: Context) {}
-}
-
 /// Borderless, resizable floating panel hosting the built-in Notepad.
 /// Does not auto-hide on deactivation and protects IME marked text from shortcut interception.
 final class NotepadPanel: NSPanel {
@@ -210,7 +182,8 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
 
         let rootView = NotepadView(
             model: model,
-            deleteNote: { [weak self] id in self?.confirmDelete(id: id) }
+            deleteNote: { [weak self] id in self?.confirmDelete(id: id) },
+            close: { [weak self] in self?.hide() }
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea()
@@ -281,7 +254,7 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
     // MARK: - NSWindowDelegate
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        // The native red button shares ⌘W's save-and-hide lifecycle.
+        // Closing shares ⌘W's save-and-hide lifecycle.
         hide()
         return false
     }
