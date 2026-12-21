@@ -64,6 +64,53 @@ public enum OCRHelperClient {
         return texts
     }
 
+    /// Locates selected text inside a window snapshot using the short-lived `asky-ocr` helper,
+    /// passing the selection text via stdin so it never appears in process arguments.
+    public nonisolated static func locateSelection(
+        in imagePath: String,
+        text: String,
+        pointer: CGPoint? = nil,
+        timeout: TimeInterval = 1.8,
+        executable: URL? = bundledExecutableURL
+    ) async -> OCRHelperProtocol.LocateResult? {
+        guard let executable, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let request = OCRHelperProtocol.LocateRequest(
+            text: text,
+            pointerX: pointer.map { Double($0.x) },
+            pointerY: pointer.map { Double($0.y) }
+        )
+        guard let payload = try? JSONEncoder().encode(request) else { return nil }
+        let process = Process(), stdinPipe = Pipe(), stdoutPipe = Pipe()
+        process.executableURL = executable
+        process.arguments = [OCRHelperProtocol.locateFlag, imagePath]
+        process.standardInput = stdinPipe
+        process.standardOutput = stdoutPipe
+        process.standardError = FileHandle.nullDevice
+        do { try process.run() } catch { return nil }
+
+        let deadline = DispatchWorkItem { terminateWithEscalation(process) }
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + timeout, execute: deadline)
+        defer { deadline.cancel() }
+
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<OCRHelperProtocol.LocateResult?, Never>) in
+                DispatchQueue.global(qos: .userInitiated).async {
+                    try? stdinPipe.fileHandleForWriting.write(contentsOf: payload)
+                    try? stdinPipe.fileHandleForWriting.close()
+                    let data = (try? stdoutPipe.fileHandleForReading.readToEnd()) ?? Data()
+                    process.waitUntilExit()
+                    guard process.terminationStatus == 0 else {
+                        continuation.resume(returning: nil)
+                        return
+                    }
+                    continuation.resume(returning: OCRHelperProtocol.decodeLocate(data))
+                }
+            }
+        } onCancel: {
+            terminateWithEscalation(process)
+        }
+    }
+
     /// Generates a downsampled PNG thumbnail inside the short-lived helper process so
     /// full-size image decodes never retain dirty malloc pages in the main app.
     public nonisolated static func writeThumbnail(from source: URL, to dest: URL, maxPixelSize: Int,

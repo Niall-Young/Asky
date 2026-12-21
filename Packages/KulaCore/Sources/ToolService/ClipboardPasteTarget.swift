@@ -228,6 +228,15 @@ public struct ClipboardPasteTarget {
                                                                     expectedText: text, windowBounds: windowFrame) {
             resolvedBounds.precise = descendantBounds
         }
+        if resolvedBounds.precise == nil, resolvedBounds.caret == nil,
+           let visualBounds = await SelectionVisualLocator.locate(
+               text: text,
+               in: application,
+               preferredWindowFrame: windowFrame,
+               pointer: capturedPointerLocation
+           ) {
+            resolvedBounds.precise = visualBounds
+        }
 
         let role = element.flatMap { Self.attribute($0, kAXRoleAttribute) as? String }
         let anchorElement = focusedElement() ?? element
@@ -792,10 +801,6 @@ public struct ClipboardPasteTarget {
             let isSmallComparedToWindow = windowFrame.map { element.height < $0.height * 0.65 } ?? true
             let isCompact = isCompactRole || element.height <= 140 || (element.height <= 240 && isSmallComparedToWindow)
             if isCompact {
-                if let pointer, element.contains(pointer), element.width > 360 {
-                    let clampedX = min(max(pointer.x, element.minX + 16), element.maxX - 16)
-                    return NSRect(x: clampedX - 1, y: element.minY, width: 2, height: element.height)
-                }
                 return element
             }
         }

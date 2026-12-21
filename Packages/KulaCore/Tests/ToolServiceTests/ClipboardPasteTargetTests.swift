@@ -1,5 +1,7 @@
 import AppKit
+import CoreText
 import Testing
+@testable import TextRecognition
 @testable import ToolService
 
 @Suite(.serialized) @MainActor
@@ -659,12 +661,12 @@ struct ClipboardPasteTargetTests {
             preciseSelection: nil, caretBounds: nil, elementFrame: inputBox,
             elementRole: kAXTextAreaRole, windowFrame: window, pointer: farPointer) == inputBox)
 
-        // 4. Inside a wide compact input box, keep vertical anchoring on the box and track pointer X.
+        // 4. Inside a wide compact input box, anchor to the control instead of chasing a drifted pointer.
         let insideInput = NSPoint(x: 420, y: 150)
         let wideInputAnchor = ClipboardPasteTarget.resolvedAnchorBounds(
             preciseSelection: nil, caretBounds: nil, elementFrame: inputBox,
             elementRole: kAXTextAreaRole, windowFrame: window, pointer: insideInput)
-        #expect(wideInputAnchor == NSRect(x: 419, y: 120, width: 2, height: 90))
+        #expect(wideInputAnchor == inputBox)
 
         // 5. Large container uses captured pointer only when pointer is inside the container;
         // otherwise falls back inside the container instead of chasing an off-window pointer.
@@ -682,5 +684,90 @@ struct ClipboardPasteTargetTests {
         if let fallback = offWindowFallback {
             #expect(largeWeb.contains(fallback.origin))
         }
+    }
+
+    @Test func visualLocatorMapsVisionCoordinatesAcrossPrimaryAndSecondaryScreens() {
+        let primary = CGRect(x: 0, y: 0, width: 1470, height: 956)
+        let secondary = CGRect(x: -2560, y: 0, width: 2560, height: 1440)
+        let screens = [primary, secondary]
+
+        let mainWindow = NSRect(x: 0, y: 107, width: 1470, height: 816)
+        let sample = OCRHelperProtocol.LocateResult(x: 0.1, y: 0.25, width: 0.2, height: 0.05, highlighted: true)
+        let mappedMain = SelectionVisualLocator.screenRect(from: sample, windowFrame: mainWindow, screens: screens)
+        #expect(mappedMain != nil)
+        if let r = mappedMain {
+            #expect(abs(r.minX - 147.0) < 0.01)
+            #expect(abs(r.minY - (107.0 + 0.25 * 816.0)) < 0.01)
+            #expect(abs(r.width - 294.0) < 0.01)
+            #expect(abs(r.height - 40.8) < 0.01)
+        }
+
+        let sideWindow = NSRect(x: -2560, y: 0, width: 2560, height: 1318)
+        let mappedSide = SelectionVisualLocator.screenRect(from: sample, windowFrame: sideWindow, screens: screens)
+        #expect(mappedSide != nil)
+        if let r = mappedSide {
+            #expect(abs(r.minX - (-2560.0 + 256.0)) < 0.01)
+            #expect(abs(r.minY - (0.25 * 1318.0)) < 0.01)
+        }
+
+        let invalid = OCRHelperProtocol.LocateResult(x: 1.5, y: 0.2, width: 0.1, height: 0.1, highlighted: false)
+        #expect(SelectionVisualLocator.screenRect(from: invalid, windowFrame: mainWindow, screens: screens) == nil)
+    }
+
+    @Test func ocrMatchRangeSupportsExactWhitespaceFoldedAndSingleCharOcrDrop() {
+        let exact = ImageTextRecognizer.matchRange(of: "你是谁", in: "前缀你是谁后缀")
+        #expect(exact?.1 == 3)
+        if let range = exact?.0 {
+            #expect(String("前缀你是谁后缀"[range]) == "你是谁")
+        }
+
+        let folded = ImageTextRecognizer.matchRange(of: "hello world", in: "hello   world!")
+        #expect(folded?.1 == 2)
+
+        let fuzzy = ImageTextRecognizer.matchRange(of: "有些时候快的离谱", in: "有些时候快离谱")
+        #expect(fuzzy?.1 == 1)
+        #expect(ImageTextRecognizer.matchRange(of: "完全无关", in: "你好世界") == nil)
+    }
+
+    @Test func visualLocatorPrefersHighlightedSelectionAmongDuplicateTextMatches() throws {
+        // Render two identical "你是谁" lines on a dark background:
+        // top line (unselected) has no highlight; bottom line (selected) has a green selection highlight.
+        let width = 640, height = 320
+        let rep = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        )!
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSColor(srgbRed: 0.12, green: 0.12, blue: 0.12, alpha: 1).setFill()
+        NSRect(x: 0, y: 0, width: width, height: height).fill()
+
+        // Highlight behind the bottom occurrence (Vision y is bottom-left, so y=70 is near bottom).
+        NSColor(srgbRed: 0.18, green: 0.42, blue: 0.28, alpha: 1).setFill()
+        NSRect(x: 54, y: 66, width: 120, height: 38).fill()
+
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 28, weight: .regular),
+            .foregroundColor: NSColor.white,
+        ]
+        // Top occurrence (unselected, y=220 in AppKit/Vision bottom-left coordinates)
+        NSAttributedString(string: "你是谁", attributes: attrs).draw(at: NSPoint(x: 60, y: 220))
+        // Bottom occurrence (selected with green highlight, y=70)
+        NSAttributedString(string: "你是谁", attributes: attrs).draw(at: NSPoint(x: 60, y: 70))
+        NSGraphicsContext.restoreGraphicsState()
+
+        let cgImage = try #require(rep.cgImage)
+        // Even when the pointer is far away near the top-right corner (near the unselected copy),
+        // highlight contrast must pick the bottom highlighted selection.
+        let located = ImageTextRecognizer.locateSelection(
+            in: cgImage,
+            text: "你是谁",
+            pointer: CGPoint(x: 0.85, y: 0.80)
+        )
+        let hit = try #require(located)
+        #expect(hit.highlighted)
+        #expect(hit.y < 0.45)
+        #expect(hit.x < 0.25)
     }
 }
