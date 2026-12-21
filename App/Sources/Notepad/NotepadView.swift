@@ -109,7 +109,7 @@ struct NotepadView: View {
             NotepadButton(symbol: "command", tooltip: L10n.text("笔记操作", table: .notepad) + "  ⇧⌘K",
                           identifier: "notepad-actions", action: model.openActions)
                 .anchorPreference(key: NotepadPickerAnchors.self, value: .bounds) { [.actions: $0] }
-            NotepadButton(symbol: "square.stack.3d.up",
+            NotepadButton(symbol: "album-2",
                           tooltip: L10n.text("搜索与切换笔记", table: .notepad) + "  ⌘P",
                           identifier: "notepad-note-list-button", action: model.toggleNoteList)
                 .anchorPreference(key: NotepadPickerAnchors.self, value: .bounds) { [.notes: $0] }

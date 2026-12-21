@@ -84,6 +84,7 @@ enum MingCute {
         "car.fill": "MingCute-filled-car",
         "person.crop.circle": "MingCute-user_4",
         "square.stack.3d.up": "MingCute-layers",
+        "album-2": "MingCute-album_2",
         "puzzlepiece.extension": "MingCute-plugin_2",
         "gearshape": "MingCute-settings_3",
         "keyboard": "MingCute-keyboard",
