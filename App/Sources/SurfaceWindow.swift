@@ -381,7 +381,7 @@ final class FrostedSurfaceContainerView: NSView {
 
         effectView.frame = bounds
         effectView.autoresizingMask = [.width, .height]
-        effectView.material = .hudWindow
+        effectView.material = SolidWindowPalette.frostedBackdropMaterial
         effectView.blendingMode = .behindWindow
         effectView.state = .active
         effectView.wantsLayer = true
@@ -663,11 +663,11 @@ private struct WindowSurfaceBackground<S: InsettableShape>: ViewModifier {
                 if !usesNativeGlass {
                     Group {
                         if opaque {
-                            shape.fill(ThemeColor.kBackground.color(for: scheme, opaque: true))
+                            shape.fill(SolidWindowPalette.windowBackground(scheme))
                         } else {
                             ZStack {
                                 LegacyBackdropBlur(scheme: scheme)
-                                shape.fill(ThemeColor.kBackground.color(for: scheme, opaque: false))
+                                shape.fill(SolidWindowPalette.frostedWindowWash(scheme))
                             }
                             .clipShape(shape)
                         }
@@ -679,8 +679,7 @@ private struct WindowSurfaceBackground<S: InsettableShape>: ViewModifier {
             .overlay {
                 if !usesNativeGlass {
                     shape.strokeBorder(
-                        opaque ? ThemeColor.kText.color(for: scheme).opacity(0.55)
-                               : ThemeColor.kBorder.color(for: scheme),
+                        SolidWindowPalette.frostedWindowBorder(scheme, contrast: opaque ? .increased : contrast),
                         lineWidth: 1
                     )
                     .allowsHitTesting(false)
@@ -721,9 +720,13 @@ enum SolidWindowPalette {
         return NSColor(srgbRed: value, green: value, blue: value, alpha: 1)
     }
 
-    /// High-opacity neutral wash layered over `.hudWindow` behind-window blur for AI chat
-    /// and Notepad workspaces: enough translucency to feel genuinely frosted while keeping
-    /// foreground text and controls high-contrast over bright or busy backdrops.
+    /// Shared AppKit behind-window blur material for all frosted translucent surfaces
+    /// (AI chat, Notepad, Settings sidebar, and every floating window when Liquid Glass is off).
+    static let frostedBackdropMaterial: NSVisualEffectView.Material = .hudWindow
+
+    /// High-opacity neutral wash layered over `frostedBackdropMaterial` behind-window blur:
+    /// enough translucency to feel genuinely frosted while keeping foreground text and controls
+    /// high-contrast over bright or busy backdrops.
     static func frostedWindowWash(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? gray(0x1C, alpha: 0.76) : gray(0xFC, alpha: 0.78)
     }

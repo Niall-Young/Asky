@@ -62,8 +62,8 @@ struct SettingsSidebar: View {
                 SolidWindowPalette.sidebarBackground(scheme)
             } else {
                 ZStack(alignment: .bottom) {
-                    LegacyBackdropBlur(scheme: scheme, material: .popover)
-                    SolidWindowPalette.sidebarFrostedWash(scheme)
+                    LegacyBackdropBlur(scheme: scheme)
+                    SolidWindowPalette.frostedWindowWash(scheme)
                     EllipticalGradient(
                         colors: [SettingsPalette.brandTint(scheme).opacity(scheme == .dark ? 0.18 : 0.13), .clear],
                         center: .bottom, startRadiusFraction: 0, endRadiusFraction: 1

@@ -169,11 +169,11 @@ private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
                 .background {
                     Group {
                         if opaque {
-                            shape.fill(ThemeColor.kBackground.color(for: scheme, opaque: true))
+                            shape.fill(SolidWindowPalette.windowBackground(scheme))
                         } else if windowBackdrop {
                             ZStack {
                                 LegacyBackdropBlur(scheme: scheme)
-                                shape.fill(ThemeColor.kBackground.color(for: scheme, opaque: false))
+                                shape.fill(SolidWindowPalette.frostedWindowWash(scheme))
                             }
                             .clipShape(shape)
                         } else {
@@ -185,11 +185,11 @@ private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
                             ZStack {
                                 if clear {
                                     shape.fill(.thinMaterial)
-                                    shape.fill(ThemeColor.kBackground.color(for: scheme, opaque: false)
-                                        .opacity(0.35 * glassOpacity))
+                                    shape.fill(SolidWindowPalette.frostedWindowWash(scheme)
+                                        .opacity(0.45 * glassOpacity))
                                 } else {
                                     shape.fill(.regularMaterial)
-                                    shape.fill(ThemeColor.kBackground.color(for: scheme, opaque: false)
+                                    shape.fill(SolidWindowPalette.frostedWindowWash(scheme)
                                         .opacity(glassOpacity))
                                 }
                             }
@@ -199,11 +199,13 @@ private struct NativeGlassBackground<S: InsettableShape>: ViewModifier {
                     .accessibilityHidden(true)
                 }
                 .overlay {
-                    shape.strokeBorder(opaque ? ThemeColor.kText.color(for: scheme).opacity(0.55)
-                                       : ThemeColor.kBorder.color(for: scheme)
-                                           .opacity(clear ? 0.85 : 1), lineWidth: 1)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+                    shape.strokeBorder(
+                        SolidWindowPalette.frostedWindowBorder(scheme, contrast: opaque ? .increased : contrast)
+                            .opacity(opaque ? 1 : (clear ? 0.85 : 1)),
+                        lineWidth: 1
+                    )
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 }
         }
     }
@@ -256,7 +258,7 @@ extension View {
 /// AppKit blurs the live content behind the window; its public API owns the radius.
 struct LegacyBackdropBlur: NSViewRepresentable {
     let scheme: ColorScheme
-    var material: NSVisualEffectView.Material = .underWindowBackground
+    var material: NSVisualEffectView.Material = SolidWindowPalette.frostedBackdropMaterial
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
