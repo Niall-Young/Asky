@@ -1,8 +1,14 @@
 import SwiftUI
 
-/// Each pane scrolls independently behind its fixed header. Content stays faintly
-/// visible beneath the header band while fading in smoothly as it leaves the
-/// header; rows below the header always keep full contrast.
+private struct LauncherScrollMetrics: Equatable, Sendable {
+    var contentFrame: CGRect = .zero
+    var viewportHeight: CGFloat = 0
+}
+
+/// Each pane scrolls independently behind its fixed header and optional footer.
+/// Scrolled content progressively softens and fades before reaching fixed chrome
+/// text so rows never visually clash with the search bar or bottom actions,
+/// while resting content remains 100% crisp.
 struct LauncherScrollView<Content: View>: View {
     var headerHeight = LauncherLayout.inputHeight
     var topInset: CGFloat = 0
@@ -11,22 +17,63 @@ struct LauncherScrollView<Content: View>: View {
     var origin: String?
     var continuousText = false
     @ViewBuilder let content: Content
-    @State private var contentFrame: CGRect = .zero
+    @State private var metrics = LauncherScrollMetrics()
     @State private var indicatorTarget = ScrollIndicatorTarget()
 
-    private var travel: CGFloat {
-        min(LauncherLayout.rowHeight, max(0, -contentFrame.minY))
+    private var topProgress: CGFloat {
+        min(1, max(0, -metrics.contentFrame.minY) / 16)
     }
 
-    /// Slow ramp under the search text, accelerating smoothly to full contrast
-    /// exactly at the header's lower edge so rows never snap opaque as they leave.
-    private func headerFadeStops(fade: CGFloat) -> [Gradient.Stop] {
-        (0...10).map { step in
-            let t = CGFloat(step) / 10
-            let ramp = max(0, (t - 0.5) / 0.5)
-            let opacity = 0.2 * t + 0.8 * ramp * ramp
-            return .init(color: .black.opacity(opacity), location: fade * t)
+    private var bottomProgress: CGFloat {
+        guard footerHeight > 0, metrics.viewportHeight > 0 else { return 0 }
+        return min(1, max(0, metrics.contentFrame.maxY - metrics.viewportHeight) / 16)
+    }
+
+    private var topClearEnd: CGFloat {
+        headerHeight * 0.44
+    }
+
+    private var topFadeEnd: CGFloat {
+        headerHeight + min(8, headerHeight * 0.125) * topProgress
+    }
+
+    private var bottomFadeSpan: CGFloat {
+        guard footerHeight > 0 else { return 0 }
+        return footerHeight + min(14, footerHeight * 0.22) * bottomProgress
+    }
+
+    private var blurSpec: ScrollEdgeBlurSpec {
+        let topMaxRadius = min(7.0, headerHeight * 0.11) * topProgress
+        let bottomMaxRadius = footerHeight > 0 ? min(5.5, footerHeight * 0.10) * bottomProgress : 0
+        return ScrollEdgeBlurSpec(
+            topSolidEnd: topClearEnd,
+            topFadeEnd: topFadeEnd,
+            topMaxRadius: topMaxRadius,
+            bottomFadeHeight: bottomFadeSpan,
+            bottomSolidHeight: footerHeight > 0 ? footerHeight * fadeEnd : 0,
+            bottomMaxRadius: bottomMaxRadius
+        )
+    }
+
+    private func maskStops(for height: CGFloat) -> [Gradient.Stop] {
+        let bottomStart = footerHeight > 0 ? max(0, height - bottomFadeSpan) : height
+        let effectiveTopFadeEnd = min(bottomStart, topFadeEnd)
+        var stops = ScrollEdgeFadeCurve.topHeaderStops(
+            height: height,
+            clearEnd: min(effectiveTopFadeEnd, topClearEnd),
+            fadeEnd: effectiveTopFadeEnd
+        )
+        if footerHeight > 0 {
+            let clearStartY = max(bottomStart, height - footerHeight * fadeEnd)
+            stops += ScrollEdgeFadeCurve.bottomFooterStops(
+                height: height,
+                fadeStartY: bottomStart,
+                clearStartY: clearStartY
+            )
+        } else {
+            stops.append(.init(color: .black, location: 1))
         }
+        return stops
     }
 
     var body: some View {
@@ -37,35 +84,22 @@ struct LauncherScrollView<Content: View>: View {
                 .overlay(alignment: .top) {
                     if let origin { Color.clear.frame(height: 0).id(origin) }
                 }
-                .background(ScrollIndicatorProbe(target: indicatorTarget))
-                .onGeometryChange(for: CGRect.self) { geometry in
-                    geometry.frame(in: .scrollView)
-                } action: { contentFrame = $0 }
+                .background {
+                    ScrollIndicatorProbe(target: indicatorTarget)
+                    ScrollEdgeBlurProbe(spec: blurSpec)
+                }
+                .onGeometryChange(for: LauncherScrollMetrics.self) { geometry in
+                    LauncherScrollMetrics(
+                        contentFrame: geometry.frame(in: .scrollView),
+                        viewportHeight: geometry.bounds(of: .scrollView)?.height ?? 0
+                    )
+                } action: { metrics = $0 }
         }
         .scrollIndicators(.never)
-        .overlay(alignment: .top) {
-            // Keep selectable text in one native view. Blur only the area behind the
-            // header instead of blurring the entire paragraph as it scrolls.
-            if continuousText {
-                Rectangle().fill(.ultraThinMaterial)
-                    .frame(height: headerHeight)
-                    .mask(LinearGradient(colors: [.black, .black, .clear], startPoint: .top, endPoint: .bottom))
-                    .opacity(min(1, travel / 12))
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
         .mask {
             GeometryReader { geometry in
                 let height = max(1, geometry.size.height)
-                let bottomInset = footerHeight > 0 ? footerHeight + max(0, height - overlap) * 0.06 : 0
-                let bottom = max(0, height - bottomInset)
-                let fade = min(bottom, headerHeight) / height
-                LinearGradient(stops: headerFadeStops(fade: fade) + [
-                    .init(color: .black, location: bottom / height),
-                    .init(color: footerHeight > 0 ? .clear : .black,
-                          location: max(0, 1 - footerHeight * fadeEnd / height))
-                ], startPoint: .top, endPoint: .bottom)
+                LinearGradient(stops: maskStops(for: height), startPoint: .top, endPoint: .bottom)
             }
         }
         // Keep the covered band outside the scroll view's interactive bounds.
@@ -75,9 +109,9 @@ struct LauncherScrollView<Content: View>: View {
             // Exclude the fixed chrome from both the content and its visible portion.
             GeometryReader { viewport in
                 let height = viewport.size.height
-                let total = contentFrame.height - overlap - footerHeight
+                let total = metrics.contentFrame.height - overlap - footerHeight
                 if height > 0, total > height {
-                    FadingScrollIndicator(offset: -contentFrame.minY, viewport: height, total: total,
+                    FadingScrollIndicator(offset: -metrics.contentFrame.minY, viewport: height, total: total,
                                           axis: .vertical, target: indicatorTarget)
                         .frame(width: viewport.size.width, height: height)
                 }

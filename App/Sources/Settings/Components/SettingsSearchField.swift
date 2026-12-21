@@ -197,14 +197,27 @@ struct SettingsPageSearch: View {
     }
 }
 
-/// Fade only the scrolled content. Search, dividers and the underlying material stay clear.
+/// Fade and softly blur only the scrolled content. Search, dividers and the underlying material stay clear.
 struct SearchResultsScrollView<Content: View>: View {
-    var topFade: CGFloat = 18
+    var topFade: CGFloat = 20
     var bottomFade: CGFloat = 0
     @ViewBuilder var content: () -> Content
     @State private var fades = EdgeInsets()
     @State private var contentFrame: CGRect = .zero
     @State private var indicatorTarget = ScrollIndicatorTarget()
+
+    private var blurSpec: ScrollEdgeBlurSpec {
+        let topProgress = topFade > 0 ? min(1, fades.top / topFade) : 0
+        let bottomProgress = bottomFade > 0 ? min(1, fades.bottom / bottomFade) : 0
+        return ScrollEdgeBlurSpec(
+            topSolidEnd: fades.top * 0.18,
+            topFadeEnd: fades.top,
+            topMaxRadius: 3.5 * topProgress,
+            bottomFadeHeight: fades.bottom,
+            bottomSolidHeight: fades.bottom * 0.18,
+            bottomMaxRadius: 3.5 * bottomProgress
+        )
+    }
 
     var body: some View {
         let topLimit = topFade
@@ -221,22 +234,21 @@ struct SearchResultsScrollView<Content: View>: View {
                 .onGeometryChange(for: CGRect.self) { content in
                     content.frame(in: .scrollView)
                 } action: { contentFrame = $0 }
-                .background(ScrollIndicatorProbe(target: indicatorTarget))
+                .background {
+                    ScrollIndicatorProbe(target: indicatorTarget)
+                    ScrollEdgeBlurProbe(spec: blurSpec)
+                }
         }
         .scrollIndicators(.never)
         .mask {
             VStack(spacing: 0) {
-                LinearGradient(colors: [.clear, .black.opacity(0.2), .black.opacity(0.8), .black],
+                LinearGradient(stops: ScrollEdgeFadeCurve.edgeFadeStops(fadeIn: true),
                                startPoint: .top, endPoint: .bottom)
                     .frame(height: fades.top)
                 Color.black
-                LinearGradient(stops: [
-                    .init(color: .black, location: 0),
-                    .init(color: .black.opacity(0.8), location: 0.35),
-                    .init(color: .black.opacity(0.2), location: 0.75),
-                    .init(color: .clear, location: 1)
-                ], startPoint: .top, endPoint: .bottom)
-                .frame(height: fades.bottom)
+                LinearGradient(stops: ScrollEdgeFadeCurve.edgeFadeStops(fadeIn: false),
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: fades.bottom)
             }
         }
         .overlay {

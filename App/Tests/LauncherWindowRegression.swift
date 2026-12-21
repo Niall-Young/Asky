@@ -1059,11 +1059,22 @@ enum LauncherWindowRegression {
             }
         }
         let top = try await sample(at: 0)
+        if let scroll = scrollView(in: view) {
+            try require((scroll.layer?.filters ?? []).isEmpty,
+                        "Resting launcher scroll view without overflow must not keep an active blur filter")
+        }
         let scrolled = try await sample(at: 40)
+        if let scroll = scrollView(in: view) {
+            let hasVariableBlur = (scroll.layer?.filters ?? []).contains {
+                ($0 as? CIFilter)?.name == "asky.scrollEdgeVariableBlur"
+            }
+            try require(scroll.layerUsesCoreImageFilters && hasVariableBlur,
+                        "Scrolled launcher view must install progressive variable blur on its scroll view")
+        }
         try require(top[0] < 0.02 && top[1] < 0.02 && top[2] > 0.95,
                     "Resting launcher content below the header must stay opaque: \(top)")
-        try require((0.06...0.20).contains(scrolled[0]) && scrolled[1] > scrolled[0] && scrolled[1] < 0.52,
-                    "Scrolled launcher content must stay faint beneath the header: \(scrolled)")
+        try require(scrolled[0] < 0.03 && scrolled[1] > 0.12 && scrolled[1] < 0.42,
+                    "Scrolled launcher content must stay virtually clear behind search text and soft below it: \(scrolled)")
         try require(scrolled[2] > 0.95,
                     "Content leaving the header must reach full contrast at any scroll travel: \(scrolled)")
 
@@ -1072,12 +1083,14 @@ enum LauncherWindowRegression {
         let ys = stride(from: 4.0, through: 72.0, by: 4.0).map { CGFloat($0) }
         let profile = try await sample(at: 64, ys: ys)
         let band = Array(zip(ys, profile)).filter { $0.0 <= header }
-        try require(band.filter({ $0.0 <= 44 }).allSatisfy { $0.1 < 0.40 },
-                    "Content beneath the search text must stay faint: \(profile)")
-        try require(zip(band, band.dropFirst()).allSatisfy { $0.1 <= $1.1 },
+        try require(band.filter({ $0.0 <= 32 }).allSatisfy { $0.1 < 0.04 },
+                    "Content directly behind the search text center must stay clear: \(profile)")
+        try require(band.filter({ $0.0 <= 44 }).allSatisfy { $0.1 < 0.25 },
+                    "Content near the search text baseline must stay very faint: \(profile)")
+        try require(zip(band, band.dropFirst()).allSatisfy { $0.1 <= $1.1 + 0.005 },
                     "Header fade must increase monotonically toward the header's lower edge: \(profile)")
         let maxStep = zip(band, band.dropFirst()).map { abs($1.1 - $0.1) }.max() ?? 1
-        try require(maxStep < 0.22,
+        try require(maxStep < 0.24,
                     "Header fade must ease in without an abrupt opacity step (max 4 pt step \(maxStep)): \(profile)")
         try require(profile.last! > 0.95, "Content below the header must stay opaque: \(profile)")
 

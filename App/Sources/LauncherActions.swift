@@ -637,7 +637,7 @@ struct SearchableActionsMenu<Rows: View>: View {
                     rows()
                 } else {
                     ScrollViewReader { proxy in
-                        SearchResultsScrollView(bottomFade: 14) { rows() }
+                        SearchResultsScrollView(bottomFade: 18) { rows() }
                             .focusable(false)
                             .onChange(of: scrollRevision) { _, _ in
                                 guard let selected = highlightedRow() else { return }
