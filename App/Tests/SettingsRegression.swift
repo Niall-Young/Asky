@@ -4143,6 +4143,14 @@ enum SettingsRegression {
                 view.layoutSubtreeIfNeeded()
                 try await Task.sleep(for: .milliseconds(300))
                 precondition(!window.isVisible && !window.isKeyWindow)
+                func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+                guard let metric = descendants(view).compactMap({ $0 as? SettingsSolidSegmentedControlView })
+                    .first(where: { $0.accessibilityIdentifier() == "usage-metric" }) else {
+                    preconditionFailure("Missing daily usage filter")
+                }
+                let widths = metric.subviews.compactMap { ($0 as? NSButton)?.frame.width }
+                precondition(widths.count == UsageMetric.allCases.count && Set(widths).count == 1 && widths[0] > 0,
+                             "Daily usage filters should have equal widths")
                 guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { fatalError("capture") }
                 view.cacheDisplay(in: view.bounds, to: bitmap)
                 try bitmap.representation(using: .png, properties: [:])!.write(

@@ -73,6 +73,7 @@ struct UsageSettingsView: View {
                 heading(L10n.text("每日使用量"))
                 Spacer()
                 SettingsSegmentedControl(selection: $metric, options: UsageMetric.allCases.map { ($0, $0.title) },
+                                         equalWidths: true,
                                          identifier: "usage-metric", accessibilityLabel: L10n.text("每日使用量"))
             }
             VStack(spacing: 12) {

@@ -6,6 +6,7 @@ import Theme
 struct SettingsSegmentedControl<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(Value, String)]
+    var equalWidths = false
     var identifier: String = ""
     var accessibilityLabel: String = ""
 
@@ -13,6 +14,7 @@ struct SettingsSegmentedControl<Value: Hashable>: View {
         SettingsSolidSegmentedRepresentable(
             selection: $selection,
             options: options,
+            equalWidths: equalWidths,
             identifier: identifier,
             accessibilityLabel: accessibilityLabel
         )
@@ -23,6 +25,7 @@ struct SettingsSegmentedControl<Value: Hashable>: View {
 private struct SettingsSolidSegmentedRepresentable<Value: Hashable>: NSViewRepresentable {
     @Binding var selection: Value
     let options: [(Value, String)]
+    let equalWidths: Bool
     var identifier: String = ""
     var accessibilityLabel: String = ""
     @Environment(\.colorScheme) private var scheme
@@ -46,6 +49,7 @@ private struct SettingsSolidSegmentedRepresentable<Value: Hashable>: NSViewRepre
         }
         view.update(
             titles: options.map(\.1),
+            equalWidths: equalWidths,
             selectedIndex: options.firstIndex { $0.0 == selection } ?? -1,
             scheme: scheme,
             contrast: contrast,
@@ -75,6 +79,7 @@ final class SettingsSolidSegmentedControlView: NSView {
     var segmentCount: Int { buttons.count }
 
     private var titles: [String] = []
+    private var equalWidths = false
     private var scheme: ColorScheme = .light
     private var contrast: ColorSchemeContrast = .standard
     private var enabled: Bool = true
@@ -166,6 +171,7 @@ final class SettingsSolidSegmentedControlView: NSView {
 
     func update(
         titles: [String],
+        equalWidths: Bool,
         selectedIndex: Int,
         scheme: ColorScheme,
         contrast: ColorSchemeContrast,
@@ -184,8 +190,9 @@ final class SettingsSolidSegmentedControlView: NSView {
         if !enabled { hoveredIndex = nil }
         setAccessibilityIdentifier(identifier)
         setAccessibilityLabel(accessibilityLabel)
-        if self.titles != titles {
+        if self.titles != titles || self.equalWidths != equalWidths {
             self.titles = titles
+            self.equalWidths = equalWidths
             rebuildButtons()
         } else {
             updateIdentifiers()
@@ -202,6 +209,9 @@ final class SettingsSolidSegmentedControlView: NSView {
     private func rebuildButtons() {
         buttons.forEach { $0.removeFromSuperview() }
         segmentWidths = titles.map(Self.segmentWidth)
+        if equalWidths, let widest = segmentWidths.max() {
+            segmentWidths = Array(repeating: widest, count: titles.count)
+        }
         buttons = titles.enumerated().map { index, title in
             let button = NSButton(title: title, target: self, action: #selector(press(_:)))
             button.isBordered = false
