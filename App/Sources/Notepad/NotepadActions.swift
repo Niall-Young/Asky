@@ -97,7 +97,7 @@ extension NotepadModel {
             userDidEditText(text)
         case .chat: onAddToChat?(draftText)
         case .pin:
-            if let note = selectedNote { togglePin(note) }
+            if let selectedNoteID { togglePin(id: selectedNoteID) }
         case .browse: openNoteList()
         case .back: navigate(back: true)
         case .forward: navigate(back: false)

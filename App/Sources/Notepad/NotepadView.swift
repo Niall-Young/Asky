@@ -215,7 +215,7 @@ private struct NoteTipKey: PreferenceKey {
 }
 
 private struct NotepadButton: View {
-    enum Role { case standard, format, pin, delete }
+    enum Role { case standard, format }
 
     let symbol: String
     let tooltip: String
@@ -228,9 +228,7 @@ private struct NotepadButton: View {
     private var iconSize: CGFloat { role == .standard ? 18 : 16 }
 
     private var tint: ThemeColor {
-        if hovered && role == .delete { return .kTextNegative }
         if !hovered && role == .format { return ThemeColor("iconSubtlest") }
-        if role == .pin || role == .delete { return .kText }
         return .kIcon
     }
 
@@ -363,8 +361,7 @@ private struct NotepadPicker: View {
         VStack(spacing: 0) {
             SettingsChoiceSearchHeader(query: $model.searchQuery,
                 placeholder: picker == .notes ? L10n.text("搜索笔记", table: .notepad)
-                    : L10n.text("搜索操作", table: .notepad),
-                compact: picker == .notes) { model.picker == picker }
+                    : L10n.text("搜索操作", table: .notepad)) { model.picker == picker }
                 .id(model.searchFocusNonce)
                 .accessibilityIdentifier(picker == .notes ? "notepad-search-field" : "notepad-action-search")
 
@@ -378,7 +375,9 @@ private struct NotepadPicker: View {
                     .onChange(of: model.listSelectionIndex, initial: true) { _, index in
                         if picker == .notes && index == 0 {
                             proxy.scrollTo("notepad-list-heading", anchor: .top)
-                        } else {
+                        } else if picker == .notes, notes.indices.contains(index) {
+                            proxy.scrollTo(notes[index].id)
+                        } else if picker == .actions {
                             proxy.scrollTo(index)
                         }
                     }
@@ -393,7 +392,7 @@ private struct NotepadPicker: View {
         if picker == .actions {
             return SettingsChoiceLayout.searchHeaderTotalHeight + max(78, CGFloat(count) * 36 + 34)
         }
-        let header = SettingsSearchField.compactMenuHeight + SettingsChoiceLayout.dividerHeight
+        let header = SettingsChoiceLayout.searchHeaderTotalHeight
         let rows = CGFloat(min(6, max(1, count)))
         return header + NotepadListRow.sectionHeight + rows * NotepadListRow.height + 8
     }
@@ -429,10 +428,9 @@ private struct NotepadPicker: View {
                 NotepadListRow(note: note, active: note.id == model.selectedNoteID,
                                selected: index == model.listSelectionIndex,
                                onSelect: { model.selectNote(id: note.id) },
-                               onPin: { model.togglePin(note) }, onDelete: { deleteNote(note.id) })
+                               onPin: { model.togglePin(id: note.id) }, onDelete: { deleteNote(note.id) })
                     .onHover { if $0 { model.listSelectionIndex = index } }
                     .padding(.bottom, index == notes.count - 1 ? 8 : 0)
-                    .id(index)
             }
         }
         .padding(.horizontal, 8)
@@ -467,6 +465,53 @@ private struct NotepadPicker: View {
     }
 }
 
+/// Give each row action its own hit target inside the scrolling picker.
+private struct NotepadRowButton: NSViewRepresentable {
+    let symbol: String
+    let tooltip: String
+    let identifier: String
+    let tint: ThemeColor
+    let action: () -> Void
+
+    final class Control: NSButton {
+        var invoke: (() -> Void)?
+        private var trackingClick = false
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override var acceptsFirstResponder: Bool { false }
+
+        override func mouseDown(with event: NSEvent) { trackingClick = true }
+
+        override func mouseUp(with event: NSEvent) {
+            defer { trackingClick = false }
+            guard trackingClick, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+            runAction()
+        }
+
+        @objc func runAction() { invoke?() }
+    }
+
+    func makeNSView(context: Context) -> Control {
+        let button = Control()
+        button.isBordered = false
+        button.imagePosition = .imageOnly
+        button.target = button
+        button.action = #selector(Control.runAction)
+        (button.cell as? NSButtonCell)?.highlightsBy = []
+        return button
+    }
+
+    func updateNSView(_ button: Control, context: Context) {
+        button.invoke = action
+        button.identifier = NSUserInterfaceItemIdentifier(identifier)
+        button.setAccessibilityIdentifier(identifier)
+        button.setAccessibilityLabel(tooltip)
+        button.toolTip = tooltip
+        button.image = MingCute.image(symbol, size: 16)
+        button.contentTintColor = NSColor(tint.color(for: context.environment.colorScheme))
+    }
+}
+
 private struct NotepadListRow: View {
     static let sectionHeight: CGFloat = 32
     static let height: CGFloat = 58
@@ -477,6 +522,9 @@ private struct NotepadListRow: View {
     let onPin: () -> Void
     let onDelete: () -> Void
     @Environment(\.colorScheme) private var scheme
+
+    @State private var hoveringPin = false
+    @State private var hoveringDelete = false
 
     private var title: String {
         // A bare hash is still text until a space turns it into a heading.
@@ -504,50 +552,59 @@ private struct NotepadListRow: View {
     }
 
     var body: some View {
-        Button(action: onSelect) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title)
-                    .foregroundStyle(ThemeColor.kText)
-                    .frame(height: 20)
-                HStack(spacing: 4) {
-                    if active {
-                        Circle().fill(Color(nsColor: .systemBlue)).frame(width: 5, height: 5)
+        HStack(spacing: 0) {
+            Button(action: onSelect) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title)
+                        .foregroundStyle(ThemeColor.kText)
+                        .frame(height: 20)
+                    HStack(spacing: 4) {
+                        if active {
+                            Circle().fill(Color(nsColor: .systemBlue)).frame(width: 5, height: 5)
+                        }
+                        Text(status)
+                        Text("•")
+                        Text(count).layoutPriority(1)
                     }
-                    Text(status)
-                    Text("•")
-                    Text(count).layoutPriority(1)
+                    .foregroundStyle(ThemeColor.kTextSubtle.opacity(0.90))
+                    .frame(height: 20)
                 }
-                .foregroundStyle(ThemeColor.kTextSubtle.opacity(0.90))
-                .frame(height: 20)
+                .font(.system(size: 13))
+                .lineLimit(1)
+                .padding(.leading, 8)
+                .padding(.trailing, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: Self.height)
+                .contentShape(.rect)
             }
-            .font(.system(size: 13))
-            .lineLimit(1)
-            .padding(.leading, 8)
-            .padding(.trailing, selected ? 68 : (note.isPinned ? 36 : 8))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: Self.height)
-            .contentShape(.rect)
+            .buttonStyle(.pressless)
+            if selected || note.isPinned {
+                NotepadRowButton(symbol: note.isPinned ? "pin.fill" : "pin",
+                              tooltip: note.isPinned ? L10n.text("取消置顶") : L10n.text("置顶笔记", table: .notepad),
+                              identifier: "notepad-list-pin-\(note.id)",
+                              tint: note.isPinned || hoveringPin ? .kText : .kIconSubtle, action: onPin)
+                    .frame(width: 28, height: 28)
+                    .background { if hoveringPin { Circle().fill(ThemeColor.kInteractionHover) } }
+                    .onHover { hoveringPin = $0 }
+                    // Keep the pin under the pointer when hovering reveals Delete.
+                    .padding(.trailing, selected ? 4 : 36)
+            }
+            if selected {
+                NotepadRowButton(symbol: "trash", tooltip: L10n.text("删除笔记", table: .notepad),
+                              identifier: "notepad-list-delete-\(note.id)",
+                              tint: hoveringDelete ? .kTextNegative : .kIconSubtle, action: onDelete)
+                    .frame(width: 28, height: 28)
+                    .background { if hoveringDelete { Circle().fill(ThemeColor.kInteractionHover) } }
+                    .onHover { hoveringDelete = $0 }
+            }
         }
-        .buttonStyle(.pressless)
+        .padding(.trailing, 6)
+        .contentShape(.rect)
         .background {
             if selected {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(ThemeColor("backgroundNeutralIntense").opacity(scheme == .dark ? 0.78 : 0.57))
             }
-        }
-        .overlay(alignment: .trailing) {
-            HStack(spacing: 4) {
-                if selected || note.isPinned {
-                    NotepadButton(symbol: note.isPinned ? "pin.fill" : "pin",
-                                  tooltip: note.isPinned ? L10n.text("取消置顶") : L10n.text("置顶笔记", table: .notepad),
-                                  identifier: "notepad-list-pin-\(note.id)", role: .pin, action: onPin)
-                }
-                if selected {
-                    NotepadButton(symbol: "trash", tooltip: L10n.text("删除笔记", table: .notepad),
-                                  identifier: "notepad-list-delete-\(note.id)", role: .delete, action: onDelete)
-                }
-            }
-            .padding(.trailing, 6)
         }
     }
 }

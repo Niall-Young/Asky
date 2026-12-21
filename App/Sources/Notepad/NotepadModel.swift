@@ -45,6 +45,7 @@ final class NotepadModel {
     @ObservationIgnored private var activeDeleteAlert: NSAlert?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var frameSaveTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingPins: [String: Bool] = [:]
     @ObservationIgnored private var dirtyNoteID: String?
     @ObservationIgnored private var dirtyContent: String?
     @ObservationIgnored private var terminateObserver: NSObjectProtocol?
@@ -180,6 +181,7 @@ final class NotepadModel {
         // Lazy creation on first non-empty input: never persist empty notes when opened with 0 notes.
         if selectedNoteID == nil {
             guard !newText.isEmpty else { return }
+            flushPendingSave()
             do {
                 let created = try store.createNote(content: newText)
                 forwardStack.removeAll()
@@ -221,6 +223,18 @@ final class NotepadModel {
     func flushPendingSave() {
         saveTask?.cancel()
         saveTask = nil
+        for (id, pinned) in pendingPins {
+            do {
+                try store.setPinned(pinned, id: id)
+            } catch {
+                NSLog("Notepad setPinned failed: %@", error.localizedDescription)
+                if let index = notes.firstIndex(where: { $0.id == id }),
+                   let saved = store.notes().first(where: { $0.id == id }) {
+                    notes[index].isPinned = saved.isPinned
+                }
+            }
+        }
+        pendingPins.removeAll()
         guard let id = dirtyNoteID, let content = dirtyContent else { return }
         dirtyNoteID = nil
         dirtyContent = nil
@@ -333,15 +347,14 @@ final class NotepadModel {
         selectNote(id: list[listSelectionIndex].id)
     }
 
-    func togglePin(_ note: NoteItem) {
-        flushPendingSave()
-        do {
-            try store.setPinned(!note.isPinned, id: note.id)
-            notes = store.notes()
-            listSelectionIndex = filteredNotes.firstIndex { $0.id == note.id } ?? 0
-        } catch {
-            NSLog("Notepad setPinned failed: %@", error.localizedDescription)
-        }
+    func togglePin(id: String) {
+        guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
+        // Reflect the click before serializing the notebook. Repeated clicks on
+        // the same row only need to persist the final state.
+        notes[index].isPinned.toggle()
+        pendingPins[id] = notes[index].isPinned
+        listSelectionIndex = filteredNotes.firstIndex { $0.id == id } ?? 0
+        scheduleDebouncedSave()
     }
 
     func requestFormat(_ action: NotepadMarkdownAction) {
@@ -424,6 +437,7 @@ final class NotepadModel {
     }
 
     func clearAllNotes() {
+        pendingPins.removeAll()
         saveTask?.cancel()
         saveTask = nil
         dirtyNoteID = nil

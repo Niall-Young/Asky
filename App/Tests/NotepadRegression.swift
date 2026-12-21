@@ -161,12 +161,24 @@ enum NotepadRegression {
         try require(model.filteredNotes.count == 3, "Clearing query must restore all 3 notes")
 
         let pinned = model.filteredNotes.last!
-        model.togglePin(pinned)
+        model.togglePin(id: pinned.id)
         try require(model.filteredNotes.first?.id == pinned.id && model.listSelectionIndex == 0,
                     "Pinning should move both note and highlight to the top")
-        model.togglePin(model.filteredNotes[0])
+        model.togglePin(id: pinned.id)
         try require(model.listSelectionIndex == 2 && model.filteredNotes.last?.id == pinned.id,
                     "Unpinning should restore chronological order and retain highlight")
+        let activeID = model.selectedNoteID
+        model.searchQuery = "alpha"
+        model.togglePin(id: firstID)
+        model.togglePin(id: firstID)
+        model.togglePin(id: firstID)
+        try require(model.filteredNotes.first?.isPinned == true && model.searchQuery == "alpha" &&
+                    model.selectedNoteID == activeID, "Rapid pin changes must preserve the filter and editor")
+        model.flushPendingSave()
+        try require(model.store.notes().first?.id == firstID && model.store.notes().first?.isPinned == true,
+                    "Flushing must preserve the final pin state")
+        model.togglePin(id: firstID)
+        model.searchQuery = ""
         model.listSelectionIndex = 0
         model.moveListSelection(delta: 1)
         try require(model.listSelectionIndex == 1, "Down navigation failed")
@@ -681,6 +693,53 @@ enum NotepadRegression {
                 if let outDir {
                     let fileName = "notepad-\(mode.name)-\(scheme == .dark ? "dark" : "light").png"
                     try png.write(to: outDir.appendingPathComponent(fileName))
+                }
+                if mode.name == "list", let id = sample.selectedNoteID {
+                    let identifier = "notepad-list-pin-" + id
+                    func pinButton(in root: NSView) -> NSButton? {
+                        if let button = root as? NSButton, button.identifier?.rawValue == identifier { return button }
+                        for child in root.subviews {
+                            if let button = pinButton(in: child) { return button }
+                        }
+                        return nil
+                    }
+                    guard let pin = pinButton(in: host) else { throw NSError(domain: "NotepadRegression", code: 10) }
+                    let rect = pin.convert(pin.bounds, to: nil)
+                    let point = NSPoint(x: rect.midX, y: rect.midY)
+                    func clickPin() throws {
+                        guard let target = view.hitTest(view.convert(point, from: nil)) as? NSButton,
+                              target.identifier?.rawValue == identifier else {
+                            throw NSError(domain: "NotepadRegression", code: 11)
+                        }
+                        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                            let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: renderWindow.windowNumber,
+                                context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
+                            if type == .leftMouseDown { target.mouseDown(with: event) } else { target.mouseUp(with: event) }
+                        }
+                    }
+                    let outline = pin.image?.tiffRepresentation
+                    try clickPin()
+                    try require(sample.selectedNote?.isPinned == true && sample.isNoteListOpen,
+                                "Pinning the first row must take effect on mouse-up without opening the note")
+                    try await Task.sleep(for: .milliseconds(50))
+                    host.layoutSubtreeIfNeeded()
+                    try require(pinButton(in: host)?.image?.tiffRepresentation != outline &&
+                                pinButton(in: host)?.toolTip == L10n.text("取消置顶"),
+                                "The first row must switch to a filled pin even when its index stays unchanged")
+                    if let outDir {
+                        view.cacheDisplay(in: view.bounds, to: bitmap)
+                        let name = "notepad-pinned-\(scheme == .dark ? "dark" : "light").png"
+                        try bitmap.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent(name))
+                    }
+                    sample.listSelectionIndex = 1
+                    try await Task.sleep(for: .milliseconds(50))
+                    host.layoutSubtreeIfNeeded()
+                    try clickPin()
+                    try require(sample.selectedNote?.isPinned == false && sample.isNoteListOpen,
+                                "The pin must stay clickable in the same place when Delete disappears")
+                    sample.flushPendingSave()
+                    try require(sample.store.notes().first?.isPinned == false, "Unpinning must survive reload")
                 }
                 if mode.name == "list-menu" {
                     let menu = SettingsMoreMenuPresenter.shared.activeOverlay

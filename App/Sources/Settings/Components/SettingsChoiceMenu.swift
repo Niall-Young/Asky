@@ -713,7 +713,6 @@ struct SettingsChoiceSearchHeader: View {
     @Binding var query: String
     let placeholder: String
     var accessibilityLabel: String? = nil
-    var compact = false
     let canFocus: () -> Bool
     @FocusState private var searchFocused: Bool
 
@@ -721,9 +720,9 @@ struct SettingsChoiceSearchHeader: View {
         VStack(spacing: 0) {
             SettingsSearchField(query: $query, focus: $searchFocused, placeholder: placeholder,
                                 identifier: "settings-choice-search", accessibilityLabel: accessibilityLabel,
-                                surface: .menu(horizontalInset: 16, compact: compact))
+                                surface: .menu(horizontalInset: 16))
             SettingsChoiceMenuDivider()
-                .padding(.horizontal, compact ? 1 : SettingsChoiceLayout.dividerInset)
+                .padding(.horizontal, SettingsChoiceLayout.dividerInset)
         }
         .onAppear {
             DispatchQueue.main.async {
