@@ -175,7 +175,6 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
         let rootView = NotepadView(
             model: model,
             close: { [weak self] in self?.hide() },
-            deleteCurrent: { [weak self] in self?.confirmDeleteCurrentNote() },
             deleteNote: { [weak self] id in self?.confirmDelete(id: id) }
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -324,11 +323,6 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
     }
 
     // MARK: - Delete Confirmation
-
-    private func confirmDeleteCurrentNote() {
-        guard let id = model.selectedNoteID else { return }
-        confirmDelete(id: id)
-    }
 
     private func confirmDelete(id: String) {
         guard let panel else { return }

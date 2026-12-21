@@ -300,6 +300,10 @@ enum NotepadRegression {
             ("edit", { model.selectNote(id: projectID) }),
             ("search", { model.openNoteList() }),
             ("compact", { model.prepareForNewNote() }),
+            ("long-title", {
+                model.prepareForNewNote()
+                model.userDidEditText("# 设计评审与开发排期会议纪要及下周跟进事项")
+            }),
             ("markdown", {
                 model.prepareForNewNote()
                 model.userDidEditText("""
@@ -323,7 +327,7 @@ enum NotepadRegression {
         for scheme in [ColorScheme.light, .dark] {
             for mode in modes {
                 mode.configure()
-                let renderSize = mode.name == "compact" ? panel.minSize : NSSize(width: 460, height: 520)
+                let renderSize = ["compact", "long-title"].contains(mode.name) ? panel.minSize : NSSize(width: 460, height: 520)
                 let renderWindow = NSWindow(
                     contentRect: NSRect(origin: .zero, size: renderSize),
                     styleMask: .borderless,
@@ -334,7 +338,7 @@ enum NotepadRegression {
                 renderWindow.backgroundColor = .clear
                 renderWindow.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
                 let host = NSHostingView(
-                    rootView: NotepadView(model: model, close: {}, deleteCurrent: {}, deleteNote: { _ in })
+                    rootView: NotepadView(model: model, close: {}, deleteNote: { _ in })
                         .frame(width: renderSize.width, height: renderSize.height)
                         .environment(\.colorScheme, scheme)
                 )
@@ -349,6 +353,18 @@ enum NotepadRegression {
                 guard let view = renderWindow.contentView,
                       let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
                     throw NSError(domain: "NotepadRegression", code: 3, userInfo: [NSLocalizedDescriptionKey: "Failed to create offscreen bitmap"])
+                }
+                if mode.name == "long-title" {
+                    func dragArea(in view: NSView) -> NSView? {
+                        if view is WindowSnapDragArea.DragView { return view }
+                        for child in view.subviews {
+                            if let area = dragArea(in: child) { return area }
+                        }
+                        return nil
+                    }
+                    let dragFrame = dragArea(in: host).map { $0.convert($0.bounds, to: host) } ?? .zero
+                    try require(dragFrame.width > 0 && dragFrame.maxX <= host.bounds.width - 3 * 28,
+                                "Dragging the title must not intercept search, new note or close")
                 }
                 view.cacheDisplay(in: view.bounds, to: bitmap)
                 guard let png = bitmap.representation(using: .png, properties: [:]), !png.isEmpty else {
