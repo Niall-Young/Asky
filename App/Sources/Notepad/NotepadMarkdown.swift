@@ -54,6 +54,9 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                 } else if styled.attribute(.chatInlineCode, at: marker.location, effectiveRange: nil) != nil {
                     // Let the two delimiters provide the preview's nonbreaking-space padding.
                     styled.addAttribute(Self.replacement, value: unichar(0xA0), range: marker)
+                    if marker.location == 0 || (source as NSString).character(at: marker.location - 1) == 10 {
+                        styled.addAttribute(.kern, value: -NotepadLayoutManager.inlineGap, range: marker)
+                    }
                 } else if blockPrefixes.contains(marker) {
                     // Keep the heading's line height and caret even before its first letter.
                     styled.addAttributes([Self.replacement: Self.zeroWidthSpace,
@@ -137,9 +140,11 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
             let end = NSMaxRange(range)
             // A Markdown separator line already occupies space in TextKit. Give it the
             // preview's paragraph gap without changing the source or the active empty line.
+            var followsBlankLine = false
             if cmark_node_parent(node) == document, start > 1 {
                 let previous = text.lineRange(for: NSRange(location: start - 1, length: 0))
                 if previous.length <= 2, text.substring(with: previous).allSatisfy(\.isNewline) {
+                    followsBlankLine = true
                     let gap = NSMutableParagraphStyle()
                     gap.maximumLineHeight = MarkdownTextStyle.paragraphGap
                     styled.addAttribute(.paragraphStyle, value: gap, range: previous)
@@ -210,13 +215,20 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
             case CMARK_NODE_CODE_BLOCK:
                 var block = range
                 var content = range
-                var openAtEnd = false
                 let firstLine = text.lineRange(for: NSRange(location: start, length: 0))
                 let opening = text.substring(with: firstLine).trimmingCharacters(in: .whitespacesAndNewlines)
+                var pendingFence = false
+                var closingLine: NSRange?
                 if opening.hasPrefix("```") || opening.hasPrefix("~~~") {
                     // Leave an unfinished opening fence visible until Space or Return.
                     let first = text.substring(with: firstLine).drop(while: { $0 == " " || $0 == "\t" })
                     guard first.contains(where: { $0.isWhitespace }) else { continue }
+                    if first.last?.isNewline == false {
+                        // A pasted or restored fence followed by a space has no body line yet.
+                        guard opening.allSatisfy({ $0 == opening.first }) else { continue }
+                        pendingFence = true
+                        blockPrefixes.insert(firstLine)
+                    }
                     markers.append(firstLine)
                     content.location = NSMaxRange(firstLine)
                     content.length = max(0, end - content.location)
@@ -224,26 +236,51 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                     let closing = text.substring(with: lastLine).trimmingCharacters(in: .whitespacesAndNewlines)
                     let fenceLength = opening.prefix { $0 == opening.first }.count
                     if lastLine != firstLine, closing.count >= fenceLength, closing.allSatisfy({ $0 == opening.first }) {
+                        closingLine = lastLine
                         markers.append(lastLine)
                         content.length = lastLine.location - content.location
                     } else if NSMaxRange(lastLine) == text.length {
                         // cmark ends at the last source character, before the trailing line break.
                         // TextKit draws the live caret on an extra fragment after that break.
-                        openAtEnd = true
                         block.length = text.length - start
                         content.length = text.length - content.location
                         styled.addAttribute(.notepadOpenFence, value: true, range: block)
                     }
                 }
                 codeContent.append(content)
-                let paragraph = Self.codeParagraph()
-                if content.length == 0 && !openAtEnd {
-                    // Adjacent opening and closing fences have no content line of their own.
-                    paragraph.minimumLineHeight = MarkdownTextStyle.blockVerticalInset + typography.codeSize / 2
-                }
-                styled.addAttributes([.font: Self.codeFont, .paragraphStyle: paragraph,
+                styled.addAttributes([.font: Self.codeFont, .paragraphStyle: Self.codeParagraph(),
                                       .notepadCodeBorder: ThemeColor.kBorder.nsColor(for: scheme),
                                       .notepadCodeBlock: ThemeColor.kBackgroundNeutral.nsColor(for: scheme)], range: block)
+                if content.location > start {
+                    // Hidden fence lines supply the insets. Keep paragraph gaps outside the fill.
+                    let header = Self.codeParagraph()
+                    if firstLine.location > 0 && !followsBlankLine {
+                        header.paragraphSpacingBefore = MarkdownTextStyle.paragraphGap
+                    }
+                    // The final insertion line has no trailing line spacing. Split it across the insets.
+                    if closingLine == nil { header.minimumLineHeight += header.lineSpacing / 2 }
+                    header.lineSpacing = 0
+                    if pendingFence {
+                        header.paragraphSpacingBefore += header.minimumLineHeight
+                        styled.addAttributes([.font: NotepadTextView.editorFont,
+                                              .notepadPendingFence: header.minimumLineHeight], range: firstLine)
+                    }
+                    if let closingLine {
+                        let footer = Self.codeParagraph()
+                        footer.lineSpacing = 0
+                        if content.length == 0 {
+                            // Adjacent fences have no body line of their own.
+                            header.minimumLineHeight += typography.codeSize / 2
+                            footer.minimumLineHeight = header.minimumLineHeight
+                        }
+                        let next = NSMaxRange(closingLine)
+                        if next < text.length, text.character(at: next) != 10, text.character(at: next) != 13 {
+                            footer.paragraphSpacing = MarkdownTextStyle.paragraphGap
+                        }
+                        styled.addAttribute(.paragraphStyle, value: footer, range: closingLine)
+                    }
+                    styled.addAttribute(.paragraphStyle, value: header, range: firstLine)
+                }
                 if content.length > 0, let info = cmark_node_get_fence_info(node),
                    let language = SyntaxLanguage(fenceLanguage: String(cString: info)) {
                     MarkdownTextStyle.highlight(text.substring(with: content), as: language, in: styled,
@@ -363,6 +400,10 @@ private struct SourcePositions {
     }
 }
 
+extension NSAttributedString.Key {
+    static let notepadPendingFence = Self("NotepadPendingFence")
+}
+
 private extension NSAttributedString.Key {
     static let notepadOpenFence = Self("NotepadOpenFence")
     static let notepadCodeBorder = Self("NotepadCodeBorder")
@@ -372,11 +413,16 @@ private extension NSAttributedString.Key {
 
 /// Draw block decorations below the shared inline backgrounds and native selection.
 final class NotepadLayoutManager: MarkdownLayoutManager {
-    override var inlineCodeOuterGap: CGFloat { 4 }
+    static let inlineGap: CGFloat = 4
+    override var inlineCodeOuterGap: CGFloat { Self.inlineGap }
 
     func blockBounds(for glyphs: NSRange, open: Bool) -> (top: CGFloat, bottom: CGFloat) {
-        let top = lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: nil).minY
-        var bottom = lineFragmentRect(forGlyphAt: NSMaxRange(glyphs) - 1, effectiveRange: nil).maxY
+        var top = lineFragmentUsedRect(forGlyphAt: glyphs.location, effectiveRange: nil).minY
+        if open, let inset = textStorage?.attribute(.notepadPendingFence,
+            at: characterIndexForGlyph(at: glyphs.location), effectiveRange: nil) as? CGFloat {
+            top -= inset
+        }
+        var bottom = lineFragmentUsedRect(forGlyphAt: NSMaxRange(glyphs) - 1, effectiveRange: nil).maxY
         if open {
             bottom = max(bottom, extraLineFragmentRect.maxY) + MarkdownTextStyle.blockVerticalInset
             bottom = max(bottom, top + 2 * MarkdownTextStyle.blockVerticalInset + 22)

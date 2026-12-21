@@ -386,7 +386,7 @@ enum NotepadRegression {
             }),
             ("open-code", {
                 model.prepareForNewNote()
-                model.userDidEditText("对照`inline`文字\n```\n")
+                model.userDidEditText("`ytag`打撒的\n``` ")
             }),
             ("markdown", {
                 model.prepareForNewNote()
@@ -553,6 +553,38 @@ enum NotepadRegression {
                     "The toolbar must create an empty heading ready for input")
     }
 
+    private static func checkCodeBlockLayout(_ editor: NotepadTextView, layout: NotepadLayoutManager,
+                                             container: NSTextContainer) throws {
+        guard let window = editor.window else { throw NSError(domain: "NotepadRegression", code: 5) }
+        let prefix = "`ytag`打撒的\n"
+        for fence in ["``` ", "```\n", "~~~ ", "```\n\n```"] {
+            let source = prefix + fence
+            editor.replaceEntireDocument(source)
+            let start = prefix.utf16.count
+            editor.setSelectedRange(NSRange(location: start + 4, length: 0))
+            layout.ensureLayout(for: container)
+            let glyphs = layout.glyphRange(forCharacterRange: NSRange(location: start, length: fence.utf16.count),
+                                           actualCharacterRange: nil)
+            let bounds = layout.blockBounds(for: glyphs, open: !fence.hasSuffix("```"))
+            let previous = layout.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil)
+            let screen = editor.firstRect(forCharacterRange: editor.selectedRange(), actualRange: nil)
+            let caret = editor.convert(window.convertFromScreen(screen), from: nil)
+            let middle = editor.textContainerOrigin.y + (bounds.top + bounds.bottom) / 2
+            try require(abs(bounds.top - previous.maxY - MarkdownTextStyle.paragraphGap) < 0.5 &&
+                        abs(caret.midY - middle) < 0.5 && caret.height >= 17 &&
+                        abs(caret.minX - editor.textContainerOrigin.x - container.lineFragmentPadding -
+                            MarkdownTextStyle.blockInset) < 0.5,
+                        "Code caret must be full height and centered inside the block: \(caret), \(bounds)")
+            try require(editor.string == source, "Layout must preserve the original Markdown")
+            editor.insertText("let x", replacementRange: editor.selectedRange())
+            try require(editor.string.contains("\nlet x"), "Code must not disappear into the opening fence")
+        }
+        editor.replaceEntireDocument(prefix + "```")
+        editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
+        editor.insertText(NSAttributedString(string: " "), replacementRange: editor.selectedRange())
+        try require(editor.string == prefix + "```\n", "An attributed Space must also start the body")
+    }
+
     private static func checkMarkdownEditorListsAndIMEGuard() throws {
         let storage = NSTextStorage()
         let layoutManager = NotepadLayoutManager()
@@ -577,6 +609,7 @@ enum NotepadRegression {
         textView.delegate = coordinator
         try withExtendedLifetime(coordinator) {
             try checkBlockTriggers(textView, storage: storage, layout: layoutManager, container: container)
+            try checkCodeBlockLayout(textView, layout: layoutManager, container: container)
         }
         textView.delegate = nil
 

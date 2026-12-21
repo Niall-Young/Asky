@@ -1246,7 +1246,7 @@ class MarkdownLayoutManager: NSLayoutManager {
                     width: horizontalBounds.width, height: ceil(font.ascender - font.descender) + 2)
                 color.setFill()
                 let gap = self.inlineCodeOuterGap
-                let left = segment.location == glyphs.location ? gap : 0
+                let left = segment.location == glyphs.location && segment.location != lineGlyphs.location ? gap : 0
                 let right = NSMaxRange(segment) == NSMaxRange(glyphs) ? gap : 0
                 let bounds = NSRect(x: pill.minX + left, y: pill.minY,
                                     width: max(0, pill.width - left - right), height: pill.height)

@@ -180,12 +180,18 @@ final class NotepadTextView: NSTextView {
     override func insertText(_ insertString: Any, replacementRange: NSRange) {
         // A space after a fresh fence starts the body. Otherwise the first text typed
         // after that space would disappear into the hidden language marker.
-        if !hasMarkedText(), insertString as? String == " ", selectedRange().length == 0,
+        let input = (insertString as? NSAttributedString)?.string ?? insertString as? String
+        if !hasMarkedText(), let input, selectedRange().length == 0,
            replacementRange.location == NSNotFound || replacementRange == selectedRange(),
            let storage = textStorage, selectedRange().location == storage.length, storage.length >= 3 {
+            if storage.attribute(.notepadPendingFence, at: storage.length - 1, effectiveRange: nil) != nil,
+               let first = input.first, !first.isNewline {
+                super.insertText("\n" + input, replacementRange: replacementRange)
+                return
+            }
             let start = storage.length - 3
             let text = string as NSString
-            if (start == 0 || text.character(at: start - 1) == 10),
+            if input == " ", (start == 0 || text.character(at: start - 1) == 10),
                ["```", "~~~"].contains(text.substring(from: start)), !markdown.isCode(at: start) {
                 super.insertText("\n", replacementRange: replacementRange)
                 return
