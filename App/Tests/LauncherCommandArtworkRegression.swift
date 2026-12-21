@@ -538,12 +538,13 @@ enum LauncherCommandArtworkRegression {
     private static func verifyCommandTagsAndMetadata(_ scheme: ColorScheme) {
         precondition(LauncherLayout.rowHeight == 40 && LauncherLayout.sectionHeaderHeight == 32,
                      "Expected upgraded Launcher row and section header geometry")
-        precondition(LauncherCommandTag.height == 22 && LauncherTypography.rowTitleSize > LauncherTypography.rowSubtitleSize
+        precondition(LauncherTypography.rowTagSize == 12.5 && LauncherTypography.rowTitleSize > LauncherTypography.rowSubtitleSize
                      && LauncherTypography.rowSubtitleSize > LauncherTypography.rowTagSize,
                      "Expected balanced Launcher typography hierarchy")
 
         // Filled command tags must paint their interior surface without a bordered keycap outline.
         let tagBitmap = NSBitmapImageRep(data: pixels(LauncherCommandTag(text: "go", emphasized: false), scheme, 2))!
+        precondition(tagBitmap.pixelsHigh == 40, "Expected a 20 pt command tag at 2x")
         let interiorAlpha = tagBitmap.colorAt(x: 4, y: tagBitmap.pixelsHigh / 2)?.alphaComponent ?? 0
         precondition(interiorAlpha > 0.05, "Expected filled background inside LauncherCommandTag")
         let selectedTagPixels = pixels(LauncherCommandTag(text: "go", emphasized: true), scheme, 2)
