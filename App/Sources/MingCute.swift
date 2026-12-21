@@ -17,6 +17,8 @@ enum MingCute {
         "chevron.left": "MingCute-left",
         "chevron.right": "MingCute-right",
         "chevron.down": "MingCute-down",
+        "arrowtriangle.right.fill": "MingCute-filled-right_small",
+        "arrowtriangle.down.fill": "MingCute-filled-down_small",
         "ellipsis.vertical": "MingCute-more_2",
         "plus": "MingCute-add",
         "add-square": "MingCute-add_square",

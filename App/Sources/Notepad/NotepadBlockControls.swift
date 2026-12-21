@@ -51,7 +51,7 @@ final class NotepadBlockControls {
             let toggle = button(.heading(index), frame: frame,
                                 label: section.collapsed ? L10n.text("展开标题", table: .notepad) : L10n.text("折叠标题", table: .notepad),
                                 symbol: section.collapsed ? "arrowtriangle.right.fill" : "arrowtriangle.down.fill",
-                                size: 8, tint: .kTextSubtlest)
+                                size: 24, tint: .kTextSubtlest)
             toggle.invoke = { [weak editor] _ in
                 guard let editor else { return }
                 editor.markdown.toggleSection(at: index, in: editor)
@@ -111,6 +111,12 @@ final class NotepadBlockControls {
         func setSymbol(_ name: String, size: CGFloat) {
             guard symbol != name, !(name == "clipboard" && symbol == "checkmark") else { return }
             symbol = name
+            if name == "arrowtriangle.right.fill" || name == "arrowtriangle.down.fill" {
+                // Only the center 8 pt of MingCute's 24 pt canvas contains the triangle.
+                imageScaling = .scaleNone
+                image = MingCute.image(name, size: size)
+                return
+            }
             image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
                 .withSymbolConfiguration(.init(pointSize: size, weight: .semibold))
         }

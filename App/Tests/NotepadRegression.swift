@@ -1398,6 +1398,8 @@ enum NotepadRegression {
         let assetNames = [
             "MingCute-hashtag",
             "MingCute-list_ordered",
+            "MingCute-filled-down_small",
+            "MingCute-filled-right_small",
             "SettingsSidebar-notepad",
             "SettingsHeader-notepad",
             "Launcher-notepad",
