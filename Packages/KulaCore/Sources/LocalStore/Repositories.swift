@@ -862,6 +862,36 @@ public struct ClipboardStore: Sendable {
         retentionInterval = retention.interval
     }
 
+    private func bump(_ existing: String, with item: ClipboardItem) throws {
+        if !item.filePaths.isEmpty {
+            try db.run("UPDATE clipboard SET created_at = ?, source_app = ?, source_bundle_id = ?, file_paths_json = ? WHERE id = ?",
+                       [item.createdAt, item.sourceApp, item.sourceBundleID, JSONText.encode(item.filePaths), existing])
+        } else {
+            try db.run("UPDATE clipboard SET created_at = ?, source_app = ?, source_bundle_id = ? WHERE id = ?",
+                       [item.createdAt, item.sourceApp, item.sourceBundleID, existing])
+        }
+    }
+
+    /// A hit owns both the original and any recorded thumbnail. A miss must still go
+    /// through insert/adoption to repair missing assets or handle a racing writer.
+    public func touchImageIfAvailable(_ item: ClipboardItem) throws -> Bool {
+        guard item.kind == .image else { return false }
+        return try db.transaction {
+            guard let row = try db.query("""
+                SELECT id, kind, file_path, thumb_path FROM clipboard
+                WHERE content_hash = ? ORDER BY created_at DESC, id DESC LIMIT 1
+                """, [item.contentHash]).first,
+                row.string("kind") == ClipboardKind.image.rawValue,
+                let id = row.string("id"), let path = row.string("file_path"),
+                FileManager.default.isReadableFile(atPath: path) else { return false }
+            if let thumb = row.string("thumb_path"), !FileManager.default.isReadableFile(atPath: thumb) {
+                return false
+            }
+            try bump(id, with: item)
+            return true
+        }
+    }
+
     /// Inserts, or bumps the existing row with the same content hash to the top.
     /// Reports which row survived so callers can release owned files the database did not adopt.
     @discardableResult
@@ -870,13 +900,7 @@ public struct ClipboardStore: Sendable {
             // Newest row wins deterministically, so a re-copy never bumps a stale duplicate that lost its assets.
             if let existingRow = try db.query("SELECT id, text, ocr_text FROM clipboard WHERE content_hash = ? ORDER BY created_at DESC, id DESC LIMIT 1", [item.contentHash]).first,
                let existing = existingRow.string("id") {
-                if !item.filePaths.isEmpty {
-                    try db.run("UPDATE clipboard SET created_at = ?, source_app = ?, source_bundle_id = ?, file_paths_json = ? WHERE id = ?",
-                               [item.createdAt, item.sourceApp, item.sourceBundleID, JSONText.encode(item.filePaths), existing])
-                } else {
-                    try db.run("UPDATE clipboard SET created_at = ?, source_app = ?, source_bundle_id = ? WHERE id = ?",
-                               [item.createdAt, item.sourceApp, item.sourceBundleID, existing])
-                }
+                try bump(existing, with: item)
                 if existingRow.string("ocr_text") == nil, let ocrText = item.ocrText {
                     try db.run("UPDATE clipboard SET ocr_text = ? WHERE id = ?", [ocrText, existing])
                     try rebuildFTS(id: existing, text: existingRow.string("text"), ocrText: ocrText)
@@ -994,8 +1018,11 @@ public struct ClipboardStore: Sendable {
     }
 
     public func search(_ text: String, limit: Int = 20) -> [ClipboardItem] {
+        guard limit > 0 else { return [] }
+        let limit = min(limit, 1000)
+        let cutoff = Date().addingTimeInterval(-retentionInterval)
         let tokens = FTSQuery.tokens(text)
-        guard !tokens.isEmpty else { return recent(limit: limit) }
+        guard !tokens.isEmpty else { return page(limit: limit) }
         // Match image names before limiting results, including records without stored text.
         // Keep the existing localized type keywords searchable as well.
         let matchesImageTitle = ["图片", "Image"].contains { title in
@@ -1011,13 +1038,13 @@ public struct ClipboardStore: Sendable {
                 SELECT * FROM (
                     SELECT c.* FROM clipboard c
                     INNER JOIN clipboard_fts f ON f.rowid = c.rowid
-                    WHERE clipboard_fts MATCH ?
+                    WHERE clipboard_fts MATCH ? AND c.created_at > ?
                     UNION
                     SELECT c.* FROM clipboard c
-                    WHERE c.kind = 'image' AND (? OR (\(imageNameClause)))
+                    WHERE c.created_at > ? AND c.kind = 'image' AND (? OR (\(imageNameClause)))
                 )
                 ORDER BY created_at DESC LIMIT ?
-                """, [FTSQuery.match(tokens), matchesImageTitle] + imageNameArguments + [limit])) ?? []
+                """, [FTSQuery.match(tokens), cutoff, cutoff, matchesImageTitle] + imageNameArguments + [limit])) ?? []
         } else {
             let clause = tokens.map { _ in "(text LIKE ? ESCAPE '\\' OR ocr_text LIKE ? ESCAPE '\\')" }.joined(separator: " AND ")
             let likeArgs = tokens.flatMap { token -> [String] in
@@ -1025,10 +1052,10 @@ public struct ClipboardStore: Sendable {
                 return [pattern, pattern]
             }
             rows = (try? db.query("""
-                SELECT c.* FROM clipboard c WHERE (\(clause))
+                SELECT c.* FROM clipboard c WHERE c.created_at > ? AND ((\(clause))
                     OR (c.kind = 'image' AND (? OR (\(imageNameClause))))
-                ORDER BY created_at DESC LIMIT ?
-                """, likeArgs + [matchesImageTitle] + imageNameArguments + [limit])) ?? []
+                ) ORDER BY created_at DESC, id DESC LIMIT ?
+                """, [cutoff] + likeArgs + [matchesImageTitle] + imageNameArguments + [limit])) ?? []
         }
         return rows.map(Self.decode)
     }

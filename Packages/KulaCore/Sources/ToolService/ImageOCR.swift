@@ -42,9 +42,11 @@ public enum OCRHelperClient {
         do { try process.run() } catch { return nil }
 
         // A no-op once the helper has exited; otherwise stops a hung recognition batch.
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeoutSeconds(for: paths.count)) {
-            terminateWithEscalation(process)
+        let deadline = DispatchWorkItem { [weak process] in
+            if let process { terminateWithEscalation(process) }
         }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeoutSeconds(for: paths.count), execute: deadline)
+        defer { deadline.cancel() }
         let results = await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<[OCRHelperProtocol.Result], Never>) in
                 DispatchQueue.global(qos: .utility).async {
@@ -94,7 +96,7 @@ public enum OCRHelperClient {
 
         return await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<OCRHelperProtocol.LocateResult?, Never>) in
-                DispatchQueue.global(qos: .userInitiated).async {
+                DispatchQueue.global(qos: .utility).async {
                     try? stdinPipe.fileHandleForWriting.write(contentsOf: payload)
                     try? stdinPipe.fileHandleForWriting.close()
                     let data = (try? stdoutPipe.fileHandleForReading.readToEnd()) ?? Data()
@@ -125,8 +127,8 @@ public enum OCRHelperClient {
         do { try process.run() } catch { return false }
         let deadline = DispatchWorkItem { terminateWithEscalation(process) }
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 10, execute: deadline)
+        defer { deadline.cancel() }
         process.waitUntilExit()
-        deadline.cancel()
         return process.terminationStatus == 0 && FileManager.default.fileExists(atPath: dest.path)
     }
 

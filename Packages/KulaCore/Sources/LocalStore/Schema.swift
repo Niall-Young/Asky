@@ -151,6 +151,8 @@ public enum Schema {
         );
         CREATE INDEX IF NOT EXISTS launcher_query_affinity_query ON launcher_query_affinity(query_norm, last_used_at DESC);
         """,
+        // v14: check shared thumbnail ownership during clipboard deletion.
+        "CREATE INDEX IF NOT EXISTS clipboard_thumb_path ON clipboard(thumb_path);",
     ]
 
     public static func migrate(_ db: Database) throws {

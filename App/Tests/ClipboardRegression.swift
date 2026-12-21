@@ -13,7 +13,8 @@ enum ClipboardRegression {
 
     static func main() {
         let application = NSApplication.shared
-        let offscreen = ["--toast-surfaces", "--read-gate", "--lifecycle-offscreen"].contains(where: CommandLine.arguments.contains)
+        let defaultRun = CommandLine.arguments.count == 1
+        let offscreen = defaultRun || ["--toast-surfaces", "--read-gate", "--lifecycle-offscreen"].contains(where: CommandLine.arguments.contains)
         application.setActivationPolicy(offscreen ? .prohibited : .accessory)
         if let index = CommandLine.arguments.firstIndex(of: "--paste-receiver") {
             startPasteReceiver(at: URL(filePath: CommandLine.arguments[index + 1]))
@@ -22,6 +23,9 @@ enum ClipboardRegression {
         }
         Task { @MainActor in
             do {
+                if defaultRun || CommandLine.arguments.contains("--lifecycle-offscreen") {
+                    try await verifyPreviewAndPolling()
+                }
                 if CommandLine.arguments.contains("--lifecycle-offscreen") {
                     try await verifyClipboardReadGate()
                     try await verifyLifecycle()
@@ -218,11 +222,12 @@ enum ClipboardRegression {
                 let dragPreview = CommandLine.arguments.contains("--drag-preview")
                 let dragTest = CommandLine.arguments.contains("--drag") || fileTest
                 if CommandLine.arguments.contains("--preview") || CommandLine.arguments.contains("--layouts") || dragPreview || dragTest { controller.suppressAutoDismiss = true }
-                controller.show()
+                let hiddenPanel = defaultRun ? controller.preparePanel() : nil
+                if !defaultRun { controller.show() }
                 try await waitForSearch(controller)
                 if !CommandLine.arguments.contains("--preview"), !dragPreview { controller.suppressAutoDismiss = true }
                 try await Task.sleep(for: .milliseconds(400))
-                @MainActor func panel() -> NSWindow { application.windows.first { $0.title == "剪贴板历史" }! }
+                @MainActor func panel() -> NSWindow { hiddenPanel ?? application.windows.first { $0.title == "剪贴板历史" }! }
                 @MainActor func shellFrame() -> NSRect { panel().frame }
                 if let screen = panel().screen {
                     precondition(shellFrame().width == min(750, screen.visibleFrame.width - 32),
@@ -798,7 +803,7 @@ enum ClipboardRegression {
                 precondition(controller.selection == 1)
                 controller.moveSelection(-5)
                 precondition(controller.selection == 0)
-                let notes = ClipboardAccess.sourceIcon(bundleID: "com.apple.Notes", name: "备忘录")
+                let notes = await ClipboardAccess.sourceIcon(bundleID: "com.apple.Notes", name: "备忘录")
                 precondition(notes != nil, "bundle ID resolves icons for apps that are not running")
                 panel().makeFirstResponder(nil)
                 for appearance in ["light", "dark"] {
@@ -814,6 +819,7 @@ enum ClipboardRegression {
                 controller.query = ""
                 try await waitForSearch(controller)
                 controller.hide()
+                if let hiddenPanel { precondition(!hiddenPanel.isVisible && !NSApp.isActive) }
                 print("Clipboard list selection, search and appearance passed")
                 application.terminate(nil)
             } catch { fputs("Clipboard regression failed: \(error)\n", stderr); exit(1) }
@@ -825,6 +831,88 @@ enum ClipboardRegression {
         let deadline = Date().addingTimeInterval(10)
         while controller.isLoading, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
         precondition(!controller.isLoading, "Background clipboard search timed out")
+    }
+
+    private static func verifyPreviewAndPolling() async throws {
+        let limit = ClipboardTextPreview.byteLimit
+        let large = String(repeating: "x", count: ClipboardMonitor.maxTextBytes)
+        let preview = ClipboardTextPreview.bounded(large)
+        precondition(preview.utf8.count == limit && preview.hasSuffix("…"))
+        let boundary = String(repeating: "x", count: limit)
+        precondition(ClipboardTextPreview.bounded(boundary) == boundary)
+        let unicode = String(repeating: "📝", count: limit)
+        let clipped = ClipboardTextPreview.bounded(unicode)
+        precondition(clipped.utf8.count <= limit && !clipped.contains("�") && clipped.hasSuffix("…"))
+        let combining = "a" + String(repeating: "\u{301}", count: limit)
+        precondition(ClipboardTextPreview.bounded(combining).utf8.count <= limit)
+
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-poll-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let item = ClipboardItem(kind: .text, text: large, byteSize: large.utf8.count, contentHash: "large")
+        precondition(ClipboardAccess.copy(item, to: board) && board.string(forType: .string) == large)
+        let monitor = ClipboardMonitor(app: app, pasteboard: board)
+        func expectInterval(_ expected: TimeInterval?) async throws {
+            for _ in 0..<100 where monitor.pollingInterval != expected {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            precondition(monitor.pollingInterval == expected)
+        }
+        app.settings.clipboardEnabled = false
+        monitor.start()
+        precondition(monitor.pollingInterval == nil)
+        board.clearContents()
+        board.setString("disabled", forType: .string)
+        app.settings.clipboardEnabled = true
+        try await expectInterval(0.75)
+        monitor.poll(pasteboard: board, now: Date().addingTimeInterval(31))
+        precondition(monitor.pollingInterval == 2)
+        monitor.resume()
+        precondition(monitor.pollingInterval == 0.75)
+        monitor.poll(pasteboard: board, now: Date().addingTimeInterval(31))
+        board.clearContents()
+        board.setString("active", forType: .string)
+        monitor.poll(pasteboard: board)
+        precondition(monitor.pollingInterval == 0.75)
+        monitor.pause(.lock)
+        monitor.pause(.display)
+        monitor.pause(.system)
+        board.clearContents()
+        board.setString("awake", forType: .string)
+        monitor.resume(.system)
+        monitor.resume(.display)
+        monitor.resume()
+        precondition(monitor.pollingInterval == nil, "activation cannot bypass the lock")
+        monitor.resume(.lock)
+        precondition(monitor.pollingInterval == 0.75)
+        await ClipboardWrites.finishPending()
+        precondition(app.clipboardStore.recent(limit: 5).compactMap(\.text) == ["awake", "active"])
+        app.settings.clipboardEnabled = false
+        try await expectInterval(nil)
+        monitor.resume()
+        precondition(monitor.pollingInterval == nil)
+        app.settings.clipboardEnabled = true
+        try await expectInterval(0.75)
+        monitor.stop()
+        precondition(monitor.pollingInterval == nil)
+
+        // Deliberately hold the writer until search returns. The old search barrier
+        // would time out, and a stale page must not resurrect a pending deletion.
+        let (stream, release) = AsyncStream<Void>.makeStream()
+        ClipboardWrites.enqueue { for await _ in stream {} }
+        let controller = ClipboardController(app: app, pasteTargetProvider: { .unavailable })
+        controller.query = "active"
+        try await waitForSearch(controller)
+        precondition(controller.items.count == 1)
+        controller.delete(controller.items[0])
+        controller.query = ""
+        try await waitForSearch(controller)
+        precondition(controller.items.compactMap(\.text) == ["awake"])
+        release.finish()
+        await ClipboardWrites.finishPending()
+        print("PASS: bounded 4 MiB preview, full copy, adaptive polling, sleep/lock/disable and search during pending writes")
     }
 
     private static func verifyPagination() async throws {
@@ -1832,9 +1920,16 @@ enum ClipboardRegression {
         guard let image = store.recent(limit: 1).first, let original = image.filePath else {
             preconditionFailure("a subsequent image must still record")
         }
-        capture()
+        let localImage = root.appending(path: "copied.png")
+        try png.write(to: localImage)
+        board.clearContents()
+        precondition(board.writeObjects([localImage as NSURL]))
+        monitor.poll(pasteboard: board)
         await ClipboardWrites.finishPending()
-        precondition(store.recent(limit: 10).count == 1 && FileManager.default.fileExists(atPath: original))
+        let copies = store.recent(limit: 10)
+        precondition(copies.count == 1 && FileManager.default.fileExists(atPath: original))
+        precondition(copies[0].id == image.id && copies[0].filePath == original && copies[0].thumbPath == image.thumbPath)
+        precondition(copies[0].filePaths == [localImage.path], "deferred file read must promote the original and bump the bitmap")
         let controller = ClipboardController(app: app, pasteTargetProvider: { .unavailable })
         controller.startHostedSession(pasteTarget: .unavailable, openedDirectly: true)
         try await waitForSearch(controller)
