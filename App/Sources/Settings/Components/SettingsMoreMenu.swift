@@ -266,7 +266,7 @@ struct SettingsMoreMenu: View {
             Button(action: openMenu) {
                 triggerIcon
                     .renderingMode(.template)
-                    .foregroundStyle(hovered && enabled ? ThemeColor.kIcon : ThemeColor("iconSubtlest"))
+                    .foregroundStyle(enabled ? ThemeColor.kIcon : ThemeColor("iconSubtlest"))
                     .padding(.horizontal, 6)
                     .settingsRowHoverFill(hovered && enabled)
                     .modifier(GlassToolbarCapsule(inset: 3))
@@ -516,7 +516,7 @@ private struct SettingsMoreMenuOverlayView: View {
     private var collapsedTrigger: some View {
         triggerIcon
             .renderingMode(.template)
-            .foregroundStyle(model.aboveTriggerGap == nil ? ThemeColor.kIconSubtle : ThemeColor("iconSubtlest"))
+            .foregroundStyle(model.aboveTriggerGap == nil ? ThemeColor.kIconSubtle : ThemeColor.kIcon)
             .frame(width: model.triggerRect.width, height: model.triggerRect.height)
     }
 

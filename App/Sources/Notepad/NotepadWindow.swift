@@ -351,6 +351,11 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
             return false
         }
 
+        if flags == .command, keyCode == UInt16(kVK_Return) || keyCode == UInt16(kVK_ANSI_KeypadEnter),
+           model.editor?.exitCurrentCodeBlock() == true {
+            return true
+        }
+
         if let action = formattingAction(keyCode: keyCode, flags: flags) {
             model.requestFormat(action)
             return true

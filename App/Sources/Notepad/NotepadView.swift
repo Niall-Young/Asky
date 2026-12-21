@@ -16,8 +16,7 @@ struct NotepadView: View {
 
     var body: some View {
         let surface = RoundedRectangle(cornerRadius: NotepadWindowController.cornerRadius, style: .circular)
-        VStack(spacing: 0) {
-            header
+        ZStack {
             if model.showingPostDeleteEmptyState {
                 postDeleteEmptyState
             } else {
@@ -28,15 +27,38 @@ struct NotepadView: View {
                     allowsAutoFocus: model.picker == nil,
                     formatRequest: model.pendingFormatAction,
                     images: model.images,
+                    topInset: Self.headerInset,
+                    bottomInset: Self.footerInset,
                     onReady: { model.editor = $0 },
                     placeholder: L10n.text("开始书写", table: .notepad),
                     onTextChange: model.userDidEditText
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .mask {
+                    GeometryReader { geometry in
+                        let height = max(1, geometry.size.height)
+                        let topClear = min(1, 16 / height)
+                        let topSolid = min(1, (Self.headerInset + 10) / height)
+                        let bottomSolid = max(topSolid, min(1, (height - Self.footerInset - 12) / height))
+                        let bottomClear = max(bottomSolid, min(1, (height - 16) / height))
+                        LinearGradient(stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .clear, location: topClear),
+                            .init(color: .black, location: topSolid),
+                            .init(color: .black, location: bottomSolid),
+                            .init(color: .clear, location: bottomClear),
+                            .init(color: .clear, location: 1),
+                        ], startPoint: .top, endPoint: .bottom)
+                    }
+                }
+            }
+        }
+        .overlay(alignment: .top) { header }
+        .overlay(alignment: .bottom) {
+            if !model.showingPostDeleteEmptyState {
                 formattingBar
                     .padding(.horizontal, 12)
-                    .padding(.top, 4)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, 16)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -90,6 +112,9 @@ struct NotepadView: View {
         .clipShape(surface)
         .windowSurfaceBackground(in: surface)
     }
+
+    private static let headerInset: CGFloat = 44
+    private static let footerInset: CGFloat = 62
 
     private var header: some View {
         HStack(spacing: 0) {
@@ -257,10 +282,7 @@ private struct NotepadButton: View {
 
     private var iconSize: CGFloat { role == .standard ? 18 : 16 }
 
-    private var tint: ThemeColor {
-        if !hovered && role == .format { return ThemeColor("iconSubtlest") }
-        return .kIcon
-    }
+    private var tint: ThemeColor { .kIcon }
 
     var body: some View {
         Button(action: action) {

@@ -772,7 +772,6 @@ private struct SettingsChoiceRowView: View {
 private struct SettingsChoiceOverlayView: View {
     @Bindable var model: SettingsChoiceOverlayModel
     let triggerLabel: AnyView?
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let placement = model.placement
@@ -787,20 +786,6 @@ private struct SettingsChoiceOverlayView: View {
                 collapsedTrigger(width: placement.collapsedTriggerWidth)
             } menu: {
                 SettingsChoiceMenuContent(model: model)
-            }
-            .background(alignment: placement.alignment) {
-                if model.triggerSize == .compact {
-                    let rect = model.isExpanded ? placement.menuRect : model.triggerRect
-                    let shape = RoundedRectangle(
-                        cornerRadius: model.isExpanded ? SettingsChoiceLayout.menuCornerRadius : model.triggerSize.cornerRadius,
-                        style: .continuous
-                    )
-                    shape.fill(SolidWindowPalette.windowBackground(scheme))
-                        .overlay(shape.strokeBorder(ThemeColor.kBorderIntense, lineWidth: 0.5))
-                        .frame(width: rect.width, height: rect.height)
-                        .shadow(color: .black.opacity(0.16), radius: model.isExpanded ? 12 : 4, y: model.isExpanded ? 4 : 1)
-                        .opacity(model.isExpanded ? 1 : 0)
-                }
             }
             .position(x: placement.menuRect.midX, y: placement.menuRect.midY)
         }

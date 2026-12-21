@@ -155,7 +155,8 @@ final class NotepadTextView: NSTextView {
         setSelectedRange(startRange)
         applyTypographyToStorage()
         scrollRangeToVisible(startRange)
-        enclosingScrollView?.contentView.scroll(to: .zero)
+        let topOffset = -(enclosingScrollView?.contentInsets.top ?? 0)
+        enclosingScrollView?.contentView.scroll(to: NSPoint(x: 0, y: topOffset))
         enclosingScrollView?.reflectScrolledClipView(enclosingScrollView!.contentView)
         needsDisplay = true
     }
@@ -164,7 +165,28 @@ final class NotepadTextView: NSTextView {
         let point = convert(event.locationInWindow, from: nil)
         if toggleTask(at: point, modifiers: event.modifierFlags) { return }
         if redirectCodeBlockHeaderClick(at: point, modifiers: event.modifierFlags) { return }
+        if appendLineAfterTrailingCodeBlockIfClickedBelow(at: point, modifiers: event.modifierFlags) { return }
         super.mouseDown(with: event)
+    }
+
+    private func appendLineAfterTrailingCodeBlockIfClickedBelow(at point: NSPoint, modifiers: NSEvent.ModifierFlags) -> Bool {
+        guard modifiers.intersection([.command, .shift, .option, .control]).isEmpty,
+              isEditable, !hasMarkedText(),
+              let last = markdown.blocks.last, let closing = last.closing,
+              let storage = textStorage, let layout = layoutManager,
+              NSMaxRange(closing) == storage.length,
+              storage.length > 0,
+              (string as NSString).character(at: storage.length - 1) != 10 else { return false }
+        let glyph = layout.glyphIndexForCharacter(at: max(0, storage.length - 1))
+        let lastRect = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            .offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
+        guard point.y > lastRect.maxY + 4 else { return false }
+        window?.makeFirstResponder(self)
+        breakUndoCoalescing()
+        insertText("\n", replacementRange: NSRange(location: storage.length, length: 0))
+        breakUndoCoalescing()
+        setSelectedRange(NSRange(location: (string as NSString).length, length: 0))
+        return true
     }
 
     private func redirectCodeBlockHeaderClick(at point: NSPoint, modifiers: NSEvent.ModifierFlags) -> Bool {
@@ -313,12 +335,114 @@ final class NotepadTextView: NSTextView {
         super.insertText(insertString, replacementRange: replacementRange)
     }
 
+    /// Exit the active fenced code block onto a normal body line below it (closing an open fence if needed).
+    @discardableResult
+    func exitCurrentCodeBlock() -> Bool {
+        guard isEditable, !hasMarkedText() else { return false }
+        let selection = selectedRange()
+        guard let block = markdown.blocks.first(where: {
+            selection.location >= $0.body.location && NSMaxRange(selection) <= NSMaxRange($0.body)
+        }) else { return false }
+        exitCodeBlock(block, trimTrailingBlankLines: false)
+        return true
+    }
+
+    private func exitCodeBlockIfTrailingBlankNewline() -> Bool {
+        guard isEditable, !hasMarkedText() else { return false }
+        let selection = selectedRange()
+        guard selection.length == 0,
+              let block = markdown.blocks.first(where: { selection.location == NSMaxRange($0.body) }) else {
+            return false
+        }
+        let bodyText = (string as NSString).substring(with: block.body)
+        let hasDoubleTrailingBlank = bodyText.hasSuffix("\n\n") || bodyText.hasSuffix("\r\n\r\n")
+        let emptyWithBlankLine = bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && bodyText.contains("\n")
+        guard hasDoubleTrailingBlank || emptyWithBlankLine else { return false }
+        exitCodeBlock(block, trimTrailingBlankLines: true)
+        return true
+    }
+
+    private func exitCodeBlock(_ block: NotepadCodeBlock, trimTrailingBlankLines: Bool) {
+        let nsText = string as NSString
+        let openingText = nsText.substring(with: block.opening)
+        let trimmedOpening = openingText.drop(while: { $0 == " " || $0 == "\t" })
+        let fenceChar = trimmedOpening.first ?? "`"
+        let fenceCount = max(3, trimmedOpening.prefix { $0 == fenceChar }.count)
+        let fence = String(repeating: String(fenceChar), count: fenceCount)
+
+        var contentEnd = NSMaxRange(block.body)
+        if trimTrailingBlankLines {
+            var trimmed = 0
+            while trimmed < 2, contentEnd > block.body.location {
+                if nsText.character(at: contentEnd - 1) == 10 {
+                    contentEnd -= 1
+                    if contentEnd > block.body.location, nsText.character(at: contentEnd - 1) == 13 {
+                        contentEnd -= 1
+                    }
+                    trimmed += 1
+                } else {
+                    break
+                }
+            }
+        }
+
+        breakUndoCoalescing()
+        if let closing = block.closing {
+            let trimRange = NSRange(location: contentEnd, length: max(0, NSMaxRange(block.body) - contentEnd))
+            if trimRange.length > 0 {
+                insertText("", replacementRange: trimRange)
+            }
+            let updatedNS = string as NSString
+            let shiftedClosingEnd = max(0, min(NSMaxRange(closing) - trimRange.length, updatedNS.length))
+            let hasNewlineAfterClosing = shiftedClosingEnd > 0 && updatedNS.character(at: shiftedClosingEnd - 1) == 10
+            if !hasNewlineAfterClosing {
+                insertText("\n", replacementRange: NSRange(location: shiftedClosingEnd, length: 0))
+                setSelectedRange(NSRange(location: shiftedClosingEnd + 1, length: 0))
+            } else {
+                setSelectedRange(NSRange(location: shiftedClosingEnd, length: 0))
+            }
+        } else {
+            let replaceRange = NSRange(location: contentEnd, length: max(0, NSMaxRange(block.body) - contentEnd))
+            let prefix = contentEnd > block.body.location ? "\n" : ""
+            let insertion = prefix + fence + "\n"
+            insertText(insertion, replacementRange: replaceRange)
+            setSelectedRange(NSRange(location: contentEnd + (insertion as NSString).length, length: 0))
+        }
+        breakUndoCoalescing()
+        markdown.updateTypingAttributes(in: self)
+        scrollRangeToVisible(selectedRange())
+    }
+
+    override func moveDown(_ sender: Any?) {
+        let selection = selectedRange()
+        if isEditable, !hasMarkedText(), selection.length == 0,
+           let last = markdown.blocks.last, let closing = last.closing,
+           selection.location >= last.body.location && selection.location <= NSMaxRange(last.body),
+           NSMaxRange(closing) == (string as NSString).length,
+           (string as NSString).length > 0,
+           (string as NSString).character(at: (string as NSString).length - 1) != 10 {
+            let nsText = string as NSString
+            let currentLine = nsText.lineRange(for: NSRange(location: selection.location, length: 0))
+            if NSMaxRange(currentLine) >= NSMaxRange(last.body) {
+                breakUndoCoalescing()
+                insertText("\n", replacementRange: NSRange(location: nsText.length, length: 0))
+                breakUndoCoalescing()
+                setSelectedRange(NSRange(location: (string as NSString).length, length: 0))
+                scrollRangeToVisible(selectedRange())
+                return
+            }
+        }
+        super.moveDown(sender)
+    }
+
     override func insertNewline(_ sender: Any?) {
+        if exitCodeBlockIfTrailingBlankNewline() { return }
         if applyListNewlineIfNeeded() { return }
         super.insertNewline(sender)
     }
 
     override func insertNewlineIgnoringFieldEditor(_ sender: Any?) {
+        if exitCodeBlockIfTrailingBlankNewline() { return }
         if applyListNewlineIfNeeded() { return }
         super.insertNewlineIgnoringFieldEditor(sender)
     }
@@ -506,6 +630,8 @@ struct NotepadEditorView: NSViewRepresentable {
     let allowsAutoFocus: Bool
     let formatRequest: (nonce: UInt64, action: NotepadMarkdownAction)?
     let images: NotepadImages
+    var topInset: CGFloat = 0
+    var bottomInset: CGFloat = 0
     let onReady: (NotepadTextView) -> Void
     let placeholder: String
     let onTextChange: (String) -> Void
@@ -525,6 +651,9 @@ struct NotepadEditorView: NSViewRepresentable {
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = false
         scrollView.scrollerStyle = .overlay
+        scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.contentInsets = NSEdgeInsets(top: topInset, left: 0, bottom: bottomInset, right: 0)
+        scrollView.scrollerInsets = NSEdgeInsets(top: topInset, left: 0, bottom: bottomInset, right: 0)
 
         let textStorage = NSTextStorage()
         let layoutManager = NotepadLayoutManager()
@@ -546,7 +675,7 @@ struct NotepadEditorView: NSViewRepresentable {
         textView.minSize = NSSize(width: 0, height: 0)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.drawsBackground = false
-        textView.textContainerInset = NSSize(width: 19, height: 20)
+        textView.textContainerInset = NSSize(width: 28, height: 14)
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
@@ -554,6 +683,11 @@ struct NotepadEditorView: NSViewRepresentable {
         textView.isContinuousSpellCheckingEnabled = false
         textView.isGrammarCheckingEnabled = false
         textView.smartInsertDeleteEnabled = false
+        let insets = NSEdgeInsets(top: topInset, left: 0, bottom: bottomInset, right: 0)
+        if scrollView.contentInsets.top != insets.top || scrollView.contentInsets.bottom != insets.bottom {
+            scrollView.contentInsets = insets
+            scrollView.scrollerInsets = insets
+        }
         textView.placeholderText = placeholder
         textView.editorScheme = colorScheme
         textView.editorContrast = contrast
@@ -581,6 +715,11 @@ struct NotepadEditorView: NSViewRepresentable {
         context.coordinator.allowsAutoFocus = allowsAutoFocus
         guard let textView = context.coordinator.textView else { return }
 
+        let insets = NSEdgeInsets(top: topInset, left: 0, bottom: bottomInset, right: 0)
+        if scrollView.contentInsets.top != insets.top || scrollView.contentInsets.bottom != insets.bottom {
+            scrollView.contentInsets = insets
+            scrollView.scrollerInsets = insets
+        }
         textView.placeholderText = placeholder
         textView.editorScheme = colorScheme
         textView.editorContrast = contrast

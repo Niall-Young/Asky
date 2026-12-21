@@ -788,8 +788,29 @@ enum NotepadRegression {
                     view.layoutSubtreeIfNeeded()
                     try require(editor.string == original, "Auto must restore the original fence")
                     let first = buttons.filter { $0.toolTip == collapse }.min { $0.frame.minY < $1.frame.minY }
+                    if let toggle = first as? NotepadBlockControls.Button {
+                        try require(toggle.frame.minX >= 10 && toggle.symbol == "arrowtriangle.right.fill" &&
+                                    abs(toggle.rotationAngle - .pi / 2) < 0.01,
+                                    "Expanded heading disclosure must sit comfortably inset and rotate 90°: \(toggle.frame), \(toggle.rotationAngle)")
+                    }
+                    if let copyButton = buttons.first(where: { $0.toolTip == copy }) as? NotepadBlockControls.Button {
+                        let pt = copyButton.convert(NSPoint(x: copyButton.bounds.midX, y: copyButton.bounds.midY), to: nil)
+                        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                            let ev = NSEvent.mouseEvent(with: type, location: pt, modifierFlags: [],
+                                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: renderWindow.windowNumber,
+                                context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)!
+                            if type == .leftMouseDown { copyButton.mouseDown(with: ev) } else { copyButton.mouseUp(with: ev) }
+                        }
+                        view.layoutSubtreeIfNeeded()
+                        try require(copyButton.isShowingCopied && copyButton.symbol == "checkmark",
+                                    "Clicking copy must immediately switch to checkmark feedback and survive relayout")
+                    }
                     first?.performClick(nil)
                     view.layoutSubtreeIfNeeded()
+                    if let toggle = first as? NotepadBlockControls.Button {
+                        try require(abs(toggle.rotationAngle) < 0.01,
+                                    "Collapsed heading disclosure must rotate back to 0°: \(toggle.rotationAngle)")
+                    }
                     try require(editor.string == original && editor.markdown.sections.first?.collapsed == true &&
                                 !editor.subviews.contains { $0.toolTip == copy } &&
                                 descendant(SettingsChoiceAnchorView.self, in: editor) == nil,
@@ -1129,6 +1150,27 @@ enum NotepadRegression {
         try require(storage.attribute(.notepadOpenFence, at: storage.length - 1, effectiveRange: nil) != nil &&
                     storage.attribute(.notepadCodeBlock, at: storage.length - 1, effectiveRange: nil) != nil,
                     "Unclosed code block with trailing blank lines must stay styled to EOF")
+
+        // Pressing Return on trailing blank lines exits an open code block onto a normal line.
+        editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
+        editor.insertNewline(nil)
+        try require(editor.string == "```\nhello\n```\n" && !editor.markdown.isCode(at: (editor.string as NSString).length),
+                    "Pressing Return after trailing blank lines must close and exit the code block: \(editor.string.debugDescription)")
+
+        // ⌘Return (exitCurrentCodeBlock) exits a closed code block at EOF onto a fresh body line.
+        editor.replaceEntireDocument("```\nlet a = 1\n```")
+        editor.setSelectedRange(NSRange(location: 8, length: 0))
+        try require(editor.exitCurrentCodeBlock() && editor.string == "```\nlet a = 1\n```\n" &&
+                    editor.selectedRange().location == (editor.string as NSString).length,
+                    "exitCurrentCodeBlock must move caret onto a normal line below the closing fence")
+
+        // Down arrow on the last line of a trailing closed code block exits below it.
+        editor.replaceEntireDocument("```\nlet a = 1\n```")
+        editor.setSelectedRange(NSRange(location: 13, length: 0))
+        editor.moveDown(nil)
+        try require(editor.string == "```\nlet a = 1\n```\n" &&
+                    editor.selectedRange().location == (editor.string as NSString).length,
+                    "Down arrow on the last line of a trailing code block must create and enter a body line below")
 
         // Horizontal rule must collapse its raw markers.
         editor.replaceEntireDocument("above\n\n---\n\nbelow")
