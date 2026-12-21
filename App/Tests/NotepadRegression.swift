@@ -51,6 +51,7 @@ enum NotepadRegression {
 
         try await checkPersistenceAndEmptyGuard(root: tempRoot.appendingPathComponent("persist", isDirectory: true))
         try await checkMultiNoteCRUDSearchAndEmptyStates(root: tempRoot.appendingPathComponent("crud", isDirectory: true))
+        try checkImages(root: tempRoot.appendingPathComponent("images"))
         try checkActions(root: tempRoot.appendingPathComponent("actions", isDirectory: true))
         try await checkWindowSurfaceMultiScreenAndVisualRender(root: tempRoot.appendingPathComponent("window", isDirectory: true))
         try checkMarkdownEditorListsAndIMEGuard()
@@ -226,6 +227,63 @@ enum NotepadRegression {
         print("2. Multi-note CRUD, search, sorting and empty states passed")
     }
 
+    private static func checkImages(root: URL) throws {
+        let model = NotepadModel(store: try LocalStore(root: root))
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let editor = NotepadTextView(frame: NSRect(x: 0, y: 0, width: 360, height: 600))
+        let window = NSWindow(contentRect: editor.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = editor
+        editor.isRichText = false
+        editor.allowsUndo = true
+        editor.images = model.images
+        editor.replaceEntireDocument("📷杭州")
+        editor.setSelectedRange(NSRange(location: 2, length: 2))
+        board.setString("plain", forType: .string)
+        try require(!editor.pasteImage(from: board), "Text paste must fall through")
+        board.clearContents()
+        guard let data = NSImage(named: "ShareCardBackdropLight")?.tiffRepresentation else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        board.setData(data, forType: .tiff)
+        try require(editor.pasteImage(from: board), "Image paste must be recognized")
+        let source = editor.string
+        try require(source.hasPrefix("📷\n![") && source.hasSuffix(")\n") &&
+                    NotepadImages.characterCount(source) == 3, "Replace selection without counting image paths")
+        editor.undoManager?.undo()
+        try require(editor.string == "📷杭州", "Image insertion must undo as one edit")
+        editor.undoManager?.redo()
+        try require(editor.string == source, "Image insertion redo lost the reference")
+        editor.setSelectedRange(NSRange(location: (source as NSString).length, length: 0))
+        editor.deleteBackward(nil)
+        try require(editor.string == "📷\n", "Backspace must remove the entire image")
+        let file = root.appendingPathComponent("sample.tiff")
+        try data.write(to: file)
+        board.clearContents()
+        board.writeObjects([file as NSURL])
+        try require(editor.acceptableDragTypes.contains(.fileURL) && editor.readSelection(from: board, type: .fileURL)
+                    && editor.string.contains("NotepadImages/"), "A dragged image must be copied into the note library")
+        let imported = editor.string
+        try FileManager.default.removeItem(at: file)
+        model.userDidEditText(imported)
+        let original = model.selectedNoteID!
+        model.perform(.duplicate)
+        model.performDelete(id: original)
+        let restored = NotepadModel(store: try LocalStore(root: root))
+        editor.images = restored.images
+        editor.replaceEntireDocument(restored.draftText)
+        let style = editor.textStorage?.attribute(.paragraphStyle, at: 3, effectiveRange: nil) as? NSParagraphStyle
+        try require(restored.draftText == imported && (style?.minimumLineHeight ?? 0) > 40,
+                    "The duplicate must reload the preview after deleting the original")
+        try require(restored.images.preview(for: "../private.png") == nil &&
+                    restored.images.preview(for: "https://example.com/image.jpg") == nil,
+                    "Pasted Markdown cannot read arbitrary files or fetch remote images")
+        restored.clearAllNotes()
+        let files = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("NotepadImages").path)
+        try require(files.isEmpty, "Clearing all notes must remove their images")
+        print("Image paste, undo, reload and cleanup passed")
+    }
+
     private static func checkActions(root: URL) throws {
         let model = NotepadModel(store: try LocalStore(root: root))
         model.openActions()
@@ -281,6 +339,11 @@ enum NotepadRegression {
         let panel = controller.preparePanelForTesting()
 
         try require(panel.canBecomeKey && panel.canBecomeMain, "NotepadPanel must become key and main")
+        for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            let button = panel.standardWindowButton(type)
+            try require(button?.isHidden == false && button?.isEnabled == true, "Missing native window control")
+        }
+        try require(controller.windowShouldClose(panel) == false, "Red button must reuse the floating panel")
         try require(panel.level == .floating, "NotepadPanel must float at .floating level")
         try require(panel.collectionBehavior.contains(.canJoinAllSpaces)
                     && panel.collectionBehavior.contains(.fullScreenAuxiliary),
@@ -367,8 +430,14 @@ enum NotepadRegression {
             try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
         }
 
+        let imageData = NSImage(named: "ShareCardBackdropLight")!.tiffRepresentation!
         let projectID = model.selectedNoteID!
+        model.prepareForNewNote()
+        let imageReference = try model.images.save(imageData)
+        model.userDidEditText("# 杭州的周末\n\n" + imageReference + "\n\n- [x] 订好往返车票\n- [ ] 带上相机和备用电池")
+        let imageID = model.selectedNoteID!
         let modes: [(name: String, configure: () -> Void)] = [
+            ("image", { model.selectNote(id: imageID) }),
             ("edit", { model.selectNote(id: projectID) }),
             ("commands", { model.openActions() }),
             ("filtered-actions", { model.openActions(); model.searchQuery = "复制" }),
@@ -412,18 +481,21 @@ enum NotepadRegression {
             for mode in modes {
                 mode.configure()
                 let renderSize = ["compact", "long-title"].contains(mode.name) ? panel.minSize : NotepadWindowController.defaultSize
-                let renderWindow = NSWindow(
+                let renderWindow = NotepadPanel(
                     contentRect: NSRect(origin: .zero, size: renderSize),
-                    styleMask: .borderless,
+                    styleMask: panel.styleMask,
                     backing: .buffered,
                     defer: false
                 )
+                renderWindow.titleVisibility = .hidden
+                renderWindow.titlebarAppearsTransparent = true
                 renderWindow.isOpaque = false
                 renderWindow.backgroundColor = .clear
                 renderWindow.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
                 let host = NSHostingView(
-                    rootView: NotepadView(model: mode.name == "list" ? sample : model, close: {}, deleteNote: { _ in })
+                    rootView: NotepadView(model: mode.name == "list" ? sample : model, deleteNote: { _ in })
                         .frame(width: renderSize.width, height: renderSize.height)
+                        .ignoresSafeArea()
                         .environment(\.colorScheme, scheme)
                 )
                 host.sizingOptions = []
@@ -434,7 +506,7 @@ enum NotepadRegression {
                 }
                 try await Task.sleep(for: .milliseconds(160))
                 renderWindow.contentView?.layoutSubtreeIfNeeded()
-                guard let view = renderWindow.contentView,
+                guard let view = renderWindow.contentView?.superview,
                       let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
                     throw NSError(domain: "NotepadRegression", code: 3, userInfo: [NSLocalizedDescriptionKey: "Failed to create offscreen bitmap"])
                 }
@@ -449,9 +521,15 @@ enum NotepadRegression {
                         }
                         return nil
                     }
+                    for offset in [20, 48, 76] {
+                        let point = NSPoint(x: view.bounds.width - CGFloat(offset), y: view.bounds.height - 16)
+                        let hit = view.hitTest(point)
+                        try require(hit === host || hit?.isDescendant(of: host) == true,
+                                    "Native title bar intercepted a note action: \(String(describing: hit))")
+                    }
                     let dragFrame = dragArea(in: host).map { $0.convert($0.bounds, to: host) } ?? .zero
-                    try require(dragFrame.width > 0 && dragFrame.maxX <= host.bounds.width - 4 * 28,
-                                "Dragging the title must not intercept search, new note or close")
+                    try require(dragFrame.width > 0 && dragFrame.maxX <= host.bounds.width - 3 * 28,
+                                "Dragging the title must not intercept actions, search or new note")
                 }
                 view.cacheDisplay(in: view.bounds, to: bitmap)
                 guard let png = bitmap.representation(using: .png, properties: [:]), !png.isEmpty else {

@@ -5,7 +5,6 @@ import Theme
 
 struct NotepadView: View {
     @Bindable var model: NotepadModel
-    let close: () -> Void
     let deleteNote: (String) -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -22,15 +21,13 @@ struct NotepadView: View {
                     focusNonce: model.editorFocusNonce,
                     allowsAutoFocus: model.picker == nil,
                     formatRequest: model.pendingFormatAction,
+                    images: model.images,
                     onReady: { model.editor = $0 },
                     placeholder: L10n.text("开始书写", table: .notepad),
                     onTextChange: model.userDidEditText
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 formattingBar
-                    .padding(.horizontal, 12)
-                    .padding(.top, 4)
-                    .padding(.bottom, 8)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -63,28 +60,21 @@ struct NotepadView: View {
 
     private var header: some View {
         HStack(spacing: 0) {
-            LauncherFunctionIcon(kind: .notepad)
-                .environment(\.launcherCommandIconScale, 0.9)
-                .frame(width: 18, height: 18)
-                .padding(.leading, 20)
-                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-                .allowsHitTesting(false)
+            Color.clear
                 .background(WindowSnapDragArea(placement: nil))
                 .help(L10n.format("%d 字", table: .notepad, model.characterCount))
-
             headerActions
-                .padding(.trailing, 8)
+                .padding(.trailing, 6)
         }
+        .frame(height: 32)
         .overlay {
             Text(model.activeNoteTitle)
-                .font(.system(size: 13))
+                .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(ThemeColor.kTextSubtle)
                 .lineLimit(1)
-                // Mirror the action capsule and its margins to keep the title centered.
-                .padding(.horizontal, 136)
+                .padding(.horizontal, 98)
                 .allowsHitTesting(false)
         }
-        .padding(.top, 8)
     }
 
     private var headerActions: some View {
@@ -96,14 +86,17 @@ struct NotepadView: View {
                           identifier: "notepad-note-list-button", action: model.toggleNoteList)
             NotepadButton(symbol: "plus", tooltip: L10n.text("新建笔记") + "  ⌘N",
                           identifier: "notepad-new-note-button", action: model.prepareForNewNote)
-            NotepadButton(symbol: "xmark", tooltip: L10n.text("关闭", table: .notepad) + "  ⌘W",
-                          identifier: "notepad-close-button", action: close)
         }
-        .modifier(NotepadCapsule(inset: 4))
+        .actionArrowCursor()
     }
 
     private var formattingBar: some View {
         HStack(spacing: 0) {
+            NotepadButton(symbol: "photo", tooltip: L10n.text("插入图片", table: .notepad),
+                          identifier: "notepad-insert-image", role: .format) {
+                model.editor?.chooseImage()
+            }
+            separator
             formatButton("hashtag", .heading, L10n.text("标题", table: .notepad) + "  ⌘⇧H / ⌘1–3")
             formatButton("bold", .bold, L10n.text("加粗", table: .notepad) + "  ⌘B")
             formatButton("italic", .italic, L10n.text("斜体", table: .notepad) + "  ⌘I")
@@ -117,12 +110,19 @@ struct NotepadView: View {
             formatButton("list-ordered", .orderedList, L10n.text("有序列表", table: .notepad) + "  ⌘⇧O")
             formatButton("list-check-3", .taskList, L10n.text("任务列表", table: .notepad) + "  ⌘⇧L")
         }
-        .modifier(NotepadCapsule(inset: 3))
+        .frame(maxWidth: 400)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .overlay(alignment: .top) {
+            Rectangle().fill(ThemeColor.kBorder).frame(height: 0.5).padding(.horizontal, 16)
+        }
+        .actionArrowCursor()
     }
 
     private var separator: some View {
-        Rectangle().fill(ThemeColor.kBorder).frame(width: 1, height: 16)
-            .padding(.horizontal, 2)
+        Rectangle().fill(ThemeColor.kBorderIntense).frame(width: 0.5, height: 14)
+            .frame(width: 7)
     }
 
     private func formatButton(_ symbol: String, _ action: NotepadMarkdownAction, _ tooltip: String) -> some View {
@@ -153,28 +153,6 @@ struct NotepadView: View {
     }
 }
 
-private struct NotepadCapsule: ViewModifier {
-    let inset: CGFloat
-    @Environment(\.colorScheme) private var scheme
-
-    func body(content: Content) -> some View {
-        let shape = Capsule(style: .circular)
-        let dark = scheme == .dark
-        content
-            .padding(inset)
-            .nativeGlassBackground(in: shape)
-            .background {
-                shape.fill(.white.opacity(dark ? 0.10 : 0.52))
-                    .shadow(color: .black.opacity(dark ? 0.18 : 0.06), radius: 4, y: 1)
-            }
-            .overlay {
-                shape.strokeBorder(ThemeColor.kBorderIntense, lineWidth: 0.5)
-                    .allowsHitTesting(false)
-            }
-            .actionArrowCursor()
-    }
-}
-
 private struct NoteTip {
     let anchor: Anchor<CGRect>
     let text: String
@@ -199,11 +177,11 @@ private struct NotepadButton: View {
     @State private var hovered = false
     @State private var showTip = false
 
-    private var iconSize: CGFloat { role == .standard ? 18 : 16 }
+    private var iconSize: CGFloat { 16 }
 
     private var tint: ThemeColor {
         if hovered && role == .delete { return .kTextNegative }
-        if !hovered && role == .format { return ThemeColor("iconSubtlest") }
+        if !hovered && role == .format { return .kTextSubtle }
         if role == .pin || role == .delete { return .kText }
         return .kIcon
     }
@@ -212,12 +190,14 @@ private struct NotepadButton: View {
         Button(action: action) {
             Image(mingCute: symbol, size: iconSize)
                 .foregroundStyle(tint)
-                .frame(width: 28, height: 28)
+                .frame(width: role == .format ? 27 : 28, height: 28)
                 .background {
                     if hovered {
-                        Circle().fill(ThemeColor.kInteractionHover)
+                        RoundedRectangle(cornerRadius: role == .format || role == .standard ? 7 : 14)
+                            .fill(ThemeColor.kInteractionHover)
                     }
                 }
+                .frame(maxWidth: role == .format ? .infinity : nil)
                 .contentShape(.rect)
         }
         .buttonStyle(.pressless)
@@ -443,7 +423,7 @@ private struct NotepadListRow: View {
     }
 
     private var count: String {
-        let length = note.content.count
+        let length = NotepadImages.characterCount(note.content)
         if length == 1 { return L10n.text("1 字", table: .notepad) }
         return L10n.format("%d 字", table: .notepad, length)
     }

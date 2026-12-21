@@ -2,6 +2,8 @@ import AppKit
 import Contracts
 import SwiftUI
 import Theme
+import ToolService
+import UniformTypeIdentifiers
 
 /// Scroll view with Asky's indicator flashing and IME coordinate invalidation on resize.
 private final class NotepadScrollView: NSScrollView {
@@ -60,6 +62,14 @@ final class NotepadTextView: NSTextView {
     }
 
     private let markdown = NotepadMarkdown()
+    var images: NotepadImages?
+    private var documentID = UUID()
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = frame.width != newSize.width
+        super.setFrameSize(newSize)
+        if changed, markdown.hasImages { applyTypographyToStorage() }
+    }
 
     func applyTypographyToStorage() {
         insertionPointColor = editorTextColor
@@ -81,6 +91,7 @@ final class NotepadTextView: NSTextView {
             inputContext?.discardMarkedText()
             unmarkText()
         }
+        documentID = UUID()
         undoManager?.removeAllActions()
         let attrs = baseAttributes()
         if let storage = textStorage {
@@ -211,6 +222,11 @@ final class NotepadTextView: NSTextView {
     }
 
     override func deleteBackward(_ sender: Any?) {
+        if !hasMarkedText(), selectedRange().length == 0,
+           let range = markdown.imageBeforeCaret(selectedRange().location) {
+            insertText("", replacementRange: range)
+            return
+        }
         if applyListBackspaceIfNeeded() { return }
         super.deleteBackward(sender)
     }
@@ -273,8 +289,73 @@ final class NotepadTextView: NSTextView {
         return (replaceRange, replacement)
     }
 
+    // MARK: - Images
+
+    func chooseImage() {
+        guard let window, !hasMarkedText(), window.attachedSheet == nil else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.canChooseDirectories = false
+        let original = documentID
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard let self, self.documentID == original else { return }
+            window.makeFirstResponder(self)
+            guard response == .OK, let url = panel.url else { return }
+            self.insertImage(try? Data(contentsOf: url, options: .mappedIfSafe))
+        }
+    }
+
+    private static let imageTypes: [NSPasteboard.PasteboardType] = [.fileURL, .png, .tiff]
+
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
+        Self.imageTypes + super.acceptableDragTypes
+    }
+
+    override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
+        Self.imageTypes + super.readablePasteboardTypes
+    }
+
+    override func readSelection(from board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        if Self.imageTypes.contains(type), pasteImage(from: board) { return true }
+        return super.readSelection(from: board, type: type)
+    }
+
     override func paste(_ sender: Any?) {
-        pasteAsPlainText(sender)
+        if !pasteImage(from: .general) { pasteAsPlainText(sender) }
+    }
+
+    func pasteImage(from board: NSPasteboard) -> Bool {
+        guard !hasMarkedText(), images != nil else { return false }
+        if let type = board.availableType(from: [.png, .tiff]) {
+            insertImage(board.data(forType: type))
+            return true
+        }
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [
+            .urlReadingFileURLsOnly: true, .urlReadingContentsConformToTypes: [UTType.image.identifier]
+        ]
+        guard let files = board.readObjects(forClasses: [NSURL.self], options: options) as? [URL],
+              files.count == 1, let url = files.first else { return false }
+        insertImage(try? Data(contentsOf: url, options: .mappedIfSafe))
+        return true
+    }
+
+    func insertImage(_ data: Data?) {
+        guard !hasMarkedText(), let images else { return }
+        guard let data, let reference = try? images.save(data) else {
+            guard let window else { return }
+            let alert = AppDialog.make()
+            alert.messageText = L10n.text("无法插入图片", table: .notepad)
+            alert.addButton(withTitle: L10n.text("确定"))
+            Task { @MainActor in _ = await AppDialog.present(alert, for: window) }
+            return
+        }
+        let selection = selectedRange()
+        let text = string as NSString
+        let prefix = selection.location > 0 && text.character(at: selection.location - 1) != 10 ? "\n" : ""
+        breakUndoCoalescing()
+        insertText(prefix + reference + "\n", replacementRange: selection)
+        breakUndoCoalescing()
+        scrollRangeToVisible(selectedRange())
     }
 }
 
@@ -285,6 +366,7 @@ struct NotepadEditorView: NSViewRepresentable {
     let focusNonce: UInt64
     let allowsAutoFocus: Bool
     let formatRequest: (nonce: UInt64, action: NotepadMarkdownAction)?
+    let images: NotepadImages
     let onReady: (NotepadTextView) -> Void
     let placeholder: String
     let onTextChange: (String) -> Void
@@ -313,6 +395,7 @@ struct NotepadEditorView: NSViewRepresentable {
         layoutManager.addTextContainer(textContainer)
 
         let textView = NotepadTextView(frame: .zero, textContainer: textContainer)
+        textView.images = images
         textView.delegate = context.coordinator
         textView.isRichText = false
         textView.importsGraphics = false

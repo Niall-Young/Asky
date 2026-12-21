@@ -17,6 +17,20 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
     private var source = ""
     private var codeContent: [NSRange] = []
 
+    private var imageRanges: [NSRange] = []
+    var hasImages: Bool { !imageRanges.isEmpty }
+
+    func imageBeforeCaret(_ offset: Int) -> NSRange? {
+        let text = source as NSString
+        for range in imageRanges {
+            let end = NSMaxRange(range)
+            if offset == end || (offset == end + 1 && end < text.length && text.character(at: end) == 10) {
+                return NSRange(location: range.location, length: offset - range.location)
+            }
+        }
+        return nil
+    }
+
     func isCode(at offset: Int) -> Bool {
         codeContent.contains { $0.location <= offset && offset <= NSMaxRange($0) }
     }
@@ -41,16 +55,23 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
         guard !editor.hasMarkedText(), let storage = editor.textStorage else { return }
         source = editor.string
         markers.removeAll(keepingCapacity: true)
+        imageRanges.removeAll(keepingCapacity: true)
         codeContent.removeAll(keepingCapacity: true)
         blockPrefixes.removeAll(keepingCapacity: true)
         let styled = NSMutableAttributedString(string: source, attributes: editor.baseAttributes())
         if styled.length > 0 {
-            parse(styled, scheme: editor.editorScheme)
+            parse(styled, editor: editor)
             revealed = visibleMarkers(at: editor.selectedRange())
             for marker in markers {
                 if revealed.contains(marker) {
-                    styled.setAttributes(editor.baseAttributes(), range: marker)
+                    // Revealing the fence must not tear off the top or bottom of the block.
+                    if styled.attribute(.notepadCodeBlock, at: marker.location, effectiveRange: nil) == nil {
+                        styled.setAttributes(editor.baseAttributes(), range: marker)
+                    }
                     styled.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: marker)
+                } else if styled.attribute(.notepadImage, at: marker.location, effectiveRange: nil) != nil {
+                    styled.addAttributes([Self.replacement: Self.zeroWidthSpace,
+                                          .foregroundColor: NSColor.clear], range: marker)
                 } else if styled.attribute(.chatInlineCode, at: marker.location, effectiveRange: nil) != nil {
                     // Let the two delimiters provide the preview's nonbreaking-space padding.
                     styled.addAttribute(Self.replacement, value: unichar(0xA0), range: marker)
@@ -123,7 +144,8 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
         return cmark_parser_finish(parser)
     }
 
-    private func parse(_ styled: NSMutableAttributedString, scheme: ColorScheme) {
+    private func parse(_ styled: NSMutableAttributedString, editor: NotepadTextView) {
+        let scheme = editor.editorScheme
         let typography = NotepadTextView.typography
         guard let document = Self.document(for: source) else { return }
         defer { cmark_node_free(document) }
@@ -189,6 +211,20 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                     styled.addAttribute(.obliqueness, value: 0.2, range: range)
                 }
                 hidePair(in: range, width: bold ? 2 : 1)
+            case CMARK_NODE_IMAGE:
+                // Keep the original UTF-16 range editable, including for undo and copy.
+                // Only standalone image paragraphs reserve a full line for a preview.
+                guard (start == 0 || text.character(at: start - 1) == 10),
+                      (end == text.length || text.character(at: end) == 10 || text.character(at: end) == 13),
+                      let destination = cmark_node_get_url(node),
+                      let image = editor.images?.preview(for: String(cString: destination)),
+                      let container = editor.textContainer else { continue }
+                let size = NotepadLayoutManager.previewSize(image, in: container)
+                let paragraph = NSMutableParagraphStyle()
+                paragraph.minimumLineHeight = ceil(size.height) + 12
+                styled.addAttributes([.notepadImage: image, .paragraphStyle: paragraph], range: range)
+                imageRanges.append(range)
+                markers.append(range)
             case CMARK_NODE_LINK:
                 styled.addAttributes([.underlineStyle: NSUnderlineStyle.single.rawValue,
                                       .foregroundColor: ThemeColor.kTextLink.nsColor(for: scheme)], range: range)
@@ -405,6 +441,7 @@ extension NSAttributedString.Key {
 }
 
 private extension NSAttributedString.Key {
+    static let notepadImage = Self("NotepadImage")
     static let notepadOpenFence = Self("NotepadOpenFence")
     static let notepadCodeBorder = Self("NotepadCodeBorder")
     static let notepadCodeBlock = Self("NotepadCodeBlock")
@@ -415,6 +452,12 @@ private extension NSAttributedString.Key {
 final class NotepadLayoutManager: MarkdownLayoutManager {
     static let inlineGap: CGFloat = 4
     override var inlineCodeOuterGap: CGFloat { Self.inlineGap }
+
+    static func previewSize(_ image: NSImage, in container: NSTextContainer) -> NSSize {
+        let width = max(1, container.containerSize.width - 2 * container.lineFragmentPadding)
+        let scale = min(1, width / image.size.width, 360 / image.size.height)
+        return NSSize(width: image.size.width * scale, height: image.size.height * scale)
+    }
 
     func blockBounds(for glyphs: NSRange, open: Bool) -> (top: CGFloat, bottom: CGFloat) {
         var top = lineFragmentUsedRect(forGlyphAt: glyphs.location, effectiveRange: nil).minY
@@ -433,6 +476,18 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
         guard let storage = textStorage, let container = textContainers.first else { return }
         let visible = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
+        storage.enumerateAttribute(.notepadImage, in: visible) { value, range, _ in
+            guard let image = value as? NSImage else { return }
+            let glyph = self.glyphIndexForCharacter(at: range.location)
+            let line = self.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            let size = Self.previewSize(image, in: container)
+            let rect = NSRect(x: origin.x + container.lineFragmentPadding, y: origin.y + line.minY + 6,
+                              width: size.width, height: size.height)
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8).addClip()
+            image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
         for key in [NSAttributedString.Key.notepadCodeBlock, .notepadQuote] {
             storage.enumerateAttribute(key, in: visible) { value, range, _ in
                 guard let color = value as? NSColor else { return }

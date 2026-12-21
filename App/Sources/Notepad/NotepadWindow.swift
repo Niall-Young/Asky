@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 import Contracts
 import SwiftUI
 
-/// Borderless, resizable floating panel hosting the built-in Notepad.
+/// Titled, resizable floating panel hosting the built-in Notepad.
 /// Does not auto-hide on deactivation and protects IME marked text from shortcut interception.
 final class NotepadPanel: NSPanel {
     var handleKey: (NSEvent) -> Bool = { _ in false }
@@ -64,7 +64,7 @@ final class NotepadPanel: NSPanel {
 /// for the floating Notepad window.
 @MainActor
 final class NotepadWindowController: NSObject, NSWindowDelegate {
-    static let cornerRadius: CGFloat = LauncherLayout.shellCornerRadius
+    static let cornerRadius: CGFloat = 14
     private static let minimumSize = NSSize(width: 340, height: 320)
 
     private let app: AppModel
@@ -72,7 +72,7 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
     private var isApplyingFrame = false
 
     var model: NotepadModel { app.notepadModel }
-    var isVisible: Bool { panel?.isVisible == true }
+    var isVisible: Bool { panel?.isVisible == true && panel?.isMiniaturized == false }
 
     #if DEBUG
     func preparePanelForTesting() -> NotepadPanel {
@@ -125,13 +125,14 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
     }
 
     func hide(force: Bool = false) {
-        guard let panel, panel.isVisible else { return }
-        let hasActiveDialog = model.isConfirmingDelete
+        guard let panel, panel.isVisible || panel.isMiniaturized else { return }
+        let hasActiveDialog = panel.attachedSheet != nil || model.isConfirmingDelete
             || AppDialogPresenter.shared.activeOverlay(in: panel) != nil
             || AppDialogPresenter.shared.isPresenting(in: panel)
         if hasActiveDialog {
             guard force else { return }
             model.cancelPendingDeleteConfirmation()
+            if let sheet = panel.attachedSheet { panel.endSheet(sheet, returnCode: .cancel) }
         }
         model.saveWindowFrameNow(panel.frame)
         model.handleWindowWillHide()
@@ -146,7 +147,7 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
         let initialRect = resolvedFrame()
         let panel = NotepadPanel(
             contentRect: initialRect,
-            styleMask: [.borderless, .resizable, .fullSizeContentView],
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
@@ -181,7 +182,6 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
 
         let rootView = NotepadView(
             model: model,
-            close: { [weak self] in self?.hide() },
             deleteNote: { [weak self] id in self?.confirmDelete(id: id) }
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -200,7 +200,9 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
 
     private func presentPanel() {
         let panel = ensurePanel()
-        if !panel.isVisible {
+        if panel.isMiniaturized {
+            panel.deminiaturize(nil)
+        } else if !panel.isVisible {
             isApplyingFrame = true
             panel.setFrame(resolvedFrame(), display: false)
             isApplyingFrame = false
@@ -248,6 +250,12 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
     }
 
     // MARK: - NSWindowDelegate
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        // The native red button shares ⌘W's save-and-hide lifecycle.
+        hide()
+        return false
+    }
 
     func windowDidMove(_ notification: Notification) {
         guard !isApplyingFrame, let panel, panel.isVisible else { return }

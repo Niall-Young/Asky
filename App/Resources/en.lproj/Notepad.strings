@@ -42,3 +42,5 @@
 "复制 Markdown" = "Copy Markdown";
 "复制纯文本" = "Copy Plain Text";
 "复制笔记链接" = "Copy Note Link";
+"插入图片" = "Insert Image";
+"无法插入图片" = "Couldn’t insert image";

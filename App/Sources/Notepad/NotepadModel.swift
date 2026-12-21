@@ -10,6 +10,7 @@ import ToolService
 @MainActor @Observable
 final class NotepadModel {
     let store: NotepadStore
+    let images: NotepadImages
 
     private(set) var notes: [NoteItem] = []
     private(set) var selectedNoteID: String?
@@ -33,7 +34,9 @@ final class NotepadModel {
 
     /// Incremented whenever the active document changes programmatically so the editor
     /// replaces its text, resets selection to the start, and resets scroll position.
-    private(set) var editorDocumentNonce: UInt64 = 0
+    private(set) var editorDocumentNonce: UInt64 = 0 {
+        didSet { images.removeUnused(in: notes) }
+    }
     private(set) var editorFocusNonce: UInt64 = 0
     private(set) var searchFocusNonce: UInt64 = 0
     private(set) var pendingFormatAction: (nonce: UInt64, action: NotepadMarkdownAction)?
@@ -51,6 +54,7 @@ final class NotepadModel {
 
     init(store: LocalStore) {
         self.store = NotepadStore(store: store)
+        self.images = NotepadImages(root: store.root)
         let state = self.store.loadState()
         self.notes = state.notes
         self.selectedNoteID = state.lastSelectedNoteID.flatMap { id in
@@ -101,7 +105,7 @@ final class NotepadModel {
     }
 
     var characterCount: Int {
-        draftText.count
+        NotepadImages.characterCount(draftText)
     }
 
     // MARK: - Window Session Transitions
@@ -169,6 +173,7 @@ final class NotepadModel {
 
     func userDidEditText(_ newText: String) {
         guard newText != draftText else { return }
+        images.trackReferences(in: draftText)
         draftText = newText
         showingPostDeleteEmptyState = false
 
@@ -356,7 +361,7 @@ final class NotepadModel {
             isConfirmingDelete = false
         }
 
-        let displayTitle = note.derivedTitle ?? L10n.text("空白笔记", table: .notepad)
+        let displayTitle = NotepadMarkdown.title(of: note)
         let alert = AppDialog.make()
         alert.messageText = L10n.text("删除笔记", table: .notepad)
         alert.informativeText = L10n.format("确定要删除「%@」吗？此操作无法撤销", table: .notepad, displayTitle)
@@ -380,6 +385,7 @@ final class NotepadModel {
         do {
             let wasSelected = (selectedNoteID == id || selectedNoteID == nil)
             let outcome = try store.deleteNote(id: id)
+            if let deleted = notes.first(where: { $0.id == id }) { images.trackReferences(in: deleted.content) }
             notes = outcome.remaining
             backStack.removeAll { $0 == id }
             forwardStack.removeAll { $0 == id }
@@ -424,8 +430,10 @@ final class NotepadModel {
         dirtyContent = nil
         do {
             try store.clearAllNotes()
+            images.clear()
         } catch {
             NSLog("Notepad clearAllNotes failed: %@", error.localizedDescription)
+            return
         }
         notes = []
         backStack.removeAll()
