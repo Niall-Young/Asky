@@ -348,6 +348,71 @@ enum NotepadRegression {
 
     // MARK: - 4. Markdown Editing, List Editing & IME Marked-Text Guard
 
+    private static func checkBlockTriggers(_ editor: NotepadTextView, storage: NSTextStorage,
+                                           layout: NSLayoutManager, container: NSTextContainer) throws {
+        func type(_ text: String) {
+            editor.insertText(text, replacementRange: editor.selectedRange())
+        }
+        func font(at offset: Int) -> NSFont? {
+            storage.attribute(.font, at: offset, effectiveRange: nil) as? NSFont
+        }
+        func isPlain(at offset: Int) -> Bool {
+            font(at: offset) == NotepadTextView.editorFont &&
+            storage.attribute(.foregroundColor, at: offset, effectiveRange: nil) as? NSColor == editor.editorTextColor
+        }
+
+        for level in 1...6 {
+            editor.replaceEntireDocument("")
+            let hashes = String(repeating: "#", count: level)
+            for _ in 0..<level {
+                type("#")
+                try require(isPlain(at: 0), "Bare hashes must stay visible at body size until Space")
+            }
+            type(" ")
+            layout.ensureLayout(for: container)
+            let line = layout.lineFragmentUsedRect(forGlyphAt: 0, effectiveRange: nil)
+            try require(editor.string == hashes + " " && editor.selectedRange().location == level + 1 &&
+                        line.width <= 2 * container.lineFragmentPadding + 0.01 && line.height >= 17 &&
+                        (editor.typingAttributes[.font] as? NSFont)?.pointSize == font(at: 0)?.pointSize,
+                        "A space must collapse the prefix and leave a full-height caret for H\(level): \(line)")
+            type("标题")
+            try require(font(at: level + 1)?.fontDescriptor.symbolicTraits.contains(.bold) == true,
+                        "Text entered after the space must immediately be a heading")
+            editor.setSelectedRange(NSRange(location: level + 1, length: 0))
+            editor.deleteBackward(nil)
+            try require(editor.string == hashes + "标题" && isPlain(at: 0), "Deleting the space must undo heading styling")
+        }
+
+        for token in ["-", "*", "+", ">"] {
+            editor.replaceEntireDocument("")
+            type(token)
+            layout.ensureLayout(for: container)
+            let original = layout.glyph(at: 0)
+            type(" ")
+            layout.ensureLayout(for: container)
+            try require(layout.glyph(at: 0) != original, "Only Space should convert \(token) into a block marker")
+        }
+
+        editor.replaceEntireDocument("前一行\n")
+        editor.setSelectedRange(NSRange(location: storage.length, length: 0))
+        type("-")
+        try require(font(at: 0)?.pointSize == NotepadTextView.editorFont.pointSize, "Typing a dash must not turn the previous line into a heading")
+        type(" ")
+        try require(font(at: 0)?.pointSize == NotepadTextView.editorFont.pointSize,
+                    "Starting a list must preserve the previous paragraph")
+        editor.replaceEntireDocument("")
+        type("```")
+        try require(isPlain(at: 0), "An unfinished code fence must stay visible")
+        editor.insertNewline(nil)
+        type("# literal")
+        try require(font(at: 4)?.isFixedPitch == true, "Heading triggers must stay literal in fenced code")
+        editor.replaceEntireDocument("")
+        editor.applyMarkdownAction(.heading)
+        try require(editor.string == "# " && editor.selectedRange().location == 2 &&
+                    storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .clear,
+                    "The toolbar must create an empty heading ready for input")
+    }
+
     private static func checkMarkdownEditorListsAndIMEGuard() throws {
         let storage = NSTextStorage()
         let layoutManager = NSLayoutManager()
@@ -355,6 +420,7 @@ enum NotepadRegression {
         let container = NSTextContainer(size: NSSize(width: 400, height: 1000))
         layoutManager.addTextContainer(container)
         let textView = NotepadTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 400), textContainer: container)
+        textView.isRichText = false
         textView.allowsUndo = true
 
         let hostPanel = NotepadPanel(
@@ -365,6 +431,14 @@ enum NotepadRegression {
         )
         hostPanel.contentView = textView
         hostPanel.makeFirstResponder(textView)
+
+        let coordinator = NotepadEditorView.Coordinator(allowsAutoFocus: false, onTextChange: { _ in })
+        coordinator.textView = textView
+        textView.delegate = coordinator
+        try withExtendedLifetime(coordinator) {
+            try checkBlockTriggers(textView, storage: storage, layout: layoutManager, container: container)
+        }
+        textView.delegate = nil
 
         // Formatting actions via NotepadTextView.applyMarkdownAction + native Undo.
         func checkAction(_ initial: String, range: NSRange, action: NotepadMarkdownAction, expected: String) throws {
@@ -511,7 +585,7 @@ enum NotepadRegression {
         func font(_ word: String) -> NSFont? { attribute(.font, word) as? NSFont }
         try require(textView.string == markdown && (font("标题")?.pointSize ?? 0) > 20,
                     "Heading must render without changing source or UTF-16 positions")
-        try require((font("#")?.pointSize ?? 10) < 1 && (font("**加粗")?.pointSize ?? 10) < 1,
+        try require(attribute(.foregroundColor, "#") as? NSColor == .clear && (font("**加粗")?.pointSize ?? 10) < 1,
                     "Markdown punctuation should collapse in the live editor")
         try require(font("加粗")?.fontDescriptor.symbolicTraits.contains(.bold) == true,
                     "Bold text must render after multibyte input")

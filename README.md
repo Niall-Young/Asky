@@ -45,7 +45,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 #### 内置工具
 
 - **[文本片段](docs/snippets.md)**：居中等宽的双栏编辑器，左侧编辑富文本，右侧填写属性并勾选是否启用。支持分类搜索、标签多选筛选、动态占位符和全局关键词展开
-- **[记事本](docs/notepad.md)** 用 `⌥N` 呼出浮窗，边写边看 Markdown 排版，列表自动续行和缩进。按 `⌘P` 搜索、切换或置顶笔记，内容自动保存在本机
+- **[记事本](docs/notepad.md)** 用 `⌥N` 呼出浮窗，边写边看 Markdown 排版。行首输入 `#` 后按空格创建标题，列表自动续行和缩进。按 `⌘P` 搜索、切换或置顶笔记，内容自动保存在本机
 - **日历** 仅显示和搜索今天及以后的日程。今天已结束的日程显示为灰色，下一项会显示开始时间和倒计时。滚动或使用方向键可加载更多日程。可按关键词搜索，也可同时筛选多个日历。在「设置 › 功能 › 日历」授予完全访问权限，启用开关与「数据来源」同步
 - **窗口管理**：分屏、快捷键预设与多窗口场景
 - **系统动作**：控制音量、外观与媒体播放，可单独配置快捷键与确认选项
@@ -237,7 +237,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search, clipboard
 #### Built-in tools
 
 - **[Snippets](docs/snippets.md)**: edit rich text on the left and set properties or enable the snippet on the right in a centered layout with equal columns. Includes category search, multi-select tag filtering, dynamic placeholders, and global keyword expansion
-- **[Notepad](docs/notepad.md)** opens with `⌥N` and renders Markdown as you type in a floating window. Lists continue and indent automatically. Use `⌘P` to search, switch, or pin notes. Notes autosave locally.
+- **[Notepad](docs/notepad.md)** opens with `⌥N` and renders Markdown as you type in a floating window. Start a line with `#` and a space to create a heading. Lists continue and indent automatically. Use `⌘P` to search, switch, or pin notes. Notes autosave locally.
 - **Calendar** shows and searches events from today onward. Events that ended today appear dimmed. The next event shows its start time and a countdown. Scroll or use the arrow keys to load more events. Search by keyword and filter by one or more calendars. Grant full access in **Settings › Features › Calendar**. Its switch is shared with **Data Sources**
 - **Window Management**: tiling, shortcut presets, and multi-window scenes
 - **System Actions**: control volume, appearance, and media playback, each with its own shortcut and confirmation options

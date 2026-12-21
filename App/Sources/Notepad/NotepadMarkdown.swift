@@ -6,7 +6,9 @@ import cmark_gfm_extensions
 /// copy, list edits and persistence therefore all use the same UTF-16 source offsets.
 @MainActor
 final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
-    private static let replacement = NSAttributedString.Key("NotepadListGlyph")
+    private static let replacement = NSAttributedString.Key("NotepadDisplayGlyph")
+    private static let zeroWidthSpace: unichar = 0x200B
+    private var headingPrefixes: Set<NSRange> = []
     private var markers: [NSRange] = []
     private var revealed: Set<NSRange> = []
     private var source = ""
@@ -28,6 +30,7 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
         guard !editor.hasMarkedText(), let storage = editor.textStorage else { return }
         source = editor.string
         markers.removeAll(keepingCapacity: true)
+        headingPrefixes.removeAll(keepingCapacity: true)
         let styled = NSMutableAttributedString(string: source, attributes: editor.baseAttributes())
         if styled.length > 0 {
             parse(styled)
@@ -36,6 +39,10 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                 if revealed.contains(marker) {
                     styled.setAttributes(editor.baseAttributes(), range: marker)
                     styled.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: marker)
+                } else if headingPrefixes.contains(marker) {
+                    // Keep the heading's line height and caret even before its first letter.
+                    styled.addAttributes([Self.replacement: Self.zeroWidthSpace,
+                                          .foregroundColor: NSColor.clear], range: marker)
                 } else {
                     // Almost zero advance, but still an insertion position for editing the delimiter.
                     styled.addAttributes([.font: NSFont.systemFont(ofSize: 0.01),
@@ -55,7 +62,18 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
             }
             storage.endEditing()
         }
-        editor.typingAttributes = editor.baseAttributes()
+        updateTypingAttributes(in: editor)
+    }
+
+    func updateTypingAttributes(in editor: NotepadTextView) {
+        var attributes = editor.baseAttributes()
+        let selection = editor.selectedRange()
+        if selection.length == 0, selection.location > 0, let storage = editor.textStorage,
+           selection.location <= storage.length,
+           storage.attribute(Self.replacement, at: selection.location - 1, effectiveRange: nil) as? unichar == Self.zeroWidthSpace {
+            attributes[.font] = storage.attribute(.font, at: selection.location - 1, effectiveRange: nil)
+        }
+        editor.typingAttributes = attributes
     }
 
     private func parse(_ styled: NSMutableAttributedString) {
@@ -84,16 +102,32 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
             switch cmark_node_get_type(node) {
             case CMARK_NODE_HEADING:
                 let level = Int(cmark_node_get_heading_level(node))
-                let size: CGFloat = switch level { case 1: 24; case 2: 20; case 3: 17; default: 15 }
+                // CommonMark accepts a bare run of hashes as an empty heading.
+                // In an editor the user is still typing the prefix until the space.
+                if text.character(at: start) == 35 {
+                    guard hasSeparator(at: start + level, in: text) else { continue }
+                    let prefix = NSRange(location: start, length: level + 1)
+                    headingPrefixes.insert(prefix)
+                    markers.append(prefix)
+                } else {
+                    // cmark treats a single dash after a paragraph as a Setext underline.
+                    // Keep the previous line intact while starting a list.
+                    let lastLine = text.lineRange(for: NSRange(location: end - 1, length: 0))
+                    let underline = text.substring(with: lastLine).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if underline == "-" || underline == "=" {
+                        let dash = text.range(of: "-", range: lastLine)
+                        if dash.location != NSNotFound, hasSeparator(at: NSMaxRange(dash), in: text) {
+                            styled.addAttribute(Self.replacement, value: unichar(0x2022), range: dash)
+                        }
+                        continue
+                    }
+                }
+                let size: CGFloat = switch level { case 1: 26; case 2: 22; case 3: 19; default: 17 }
                 let paragraph = NSMutableParagraphStyle()
                 paragraph.paragraphSpacing = 6
                 paragraph.lineSpacing = 3
                 styled.addAttributes([.font: NSFont.systemFont(ofSize: size, weight: .bold),
                                       .paragraphStyle: paragraph], range: range)
-                if let child = cmark_node_first_child(node), let content = positions.range(of: child),
-                   content.location > start, text.character(at: start) == 35 {
-                    markers.append(NSRange(location: start, length: content.location - start))
-                }
             case CMARK_NODE_STRONG, CMARK_NODE_EMPH:
                 let bold = cmark_node_get_type(node) == CMARK_NODE_STRONG
                 let font = styled.attribute(.font, at: start, effectiveRange: nil) as? NSFont ?? NotepadTextView.editorFont
@@ -122,10 +156,12 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                 }
                 if width > 0 { hidePair(in: NSRange(location: start - width, length: range.length + 2 * width), width: width) }
             case CMARK_NODE_CODE_BLOCK:
-                styleCode(range, in: styled)
                 let firstLine = text.lineRange(for: NSRange(location: start, length: 0))
                 let opening = text.substring(with: firstLine).trimmingCharacters(in: .whitespacesAndNewlines)
                 if opening.hasPrefix("```") || opening.hasPrefix("~~~") {
+                    // Leave an unfinished opening fence visible until Space or Return.
+                    let first = text.substring(with: firstLine).drop(while: { $0 == " " || $0 == "\t" })
+                    guard first.contains(where: { $0.isWhitespace }) else { continue }
                     markers.append(firstLine)
                     let lastLine = text.lineRange(for: NSRange(location: end - 1, length: 0))
                     let closing = text.substring(with: lastLine).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -133,20 +169,22 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                         markers.append(lastLine)
                     }
                 }
+                styleCode(range, in: styled)
             case CMARK_NODE_ITEM:
-                guard [42, 43, 45].contains(text.character(at: start)) else { continue }
+                guard [42, 43, 45].contains(text.character(at: start)), hasSeparator(at: start + 1, in: text) else { continue }
                 let task = String(cString: cmark_node_get_type_string(node)) == "tasklist"
                 let checked = task && cmark_gfm_extensions_get_tasklist_item_checked(node)
                 let glyph: unichar = task ? (checked ? 0x2611 : 0x2610) : 0x2022
                 let symbol = NSRange(location: start, length: 1)
                 styled.addAttribute(Self.replacement, value: glyph, range: symbol)
-                if task, let font = NSFont(name: "Apple Symbols", size: 18) {
+                if task, let font = NSFont(name: "Apple Symbols", size: 21) {
                     styled.addAttribute(.font, value: font, range: symbol)
                 }
                 if task, range.length >= 5, text.character(at: start + 2) == 91, text.character(at: start + 4) == 93 {
                     markers.append(NSRange(location: start + 1, length: 4))
                 }
             case CMARK_NODE_BLOCK_QUOTE:
+                guard hasSeparator(at: start + 1, in: text) else { continue }
                 styled.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: range)
                 styled.addAttribute(Self.replacement, value: unichar(0x2502), range: NSRange(location: start, length: 1))
             case CMARK_NODE_TEXT, CMARK_NODE_PARAGRAPH, CMARK_NODE_LIST:
@@ -160,6 +198,12 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
         }
     }
 
+    private func hasSeparator(at index: Int, in text: NSString) -> Bool {
+        guard index < text.length else { return false }
+        let character = text.character(at: index)
+        return character == 32 || character == 9
+    }
+
     private func hidePair(in range: NSRange, width: Int) {
         guard range.length > 2 * width else { return }
         markers.append(NSRange(location: range.location, length: width))
@@ -167,11 +211,11 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
     }
 
     private func styleCode(_ range: NSRange, in styled: NSMutableAttributedString) {
-        styled.addAttributes([.font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular),
+        styled.addAttributes([.font: NSFont.monospacedSystemFont(ofSize: 15, weight: .regular),
                               .backgroundColor: NSColor.labelColor.withAlphaComponent(0.07)], range: range)
     }
 
-    // Substitute list glyphs at layout time only. The backing characters stay editable.
+    // Substitute marker glyphs at layout time only. The backing characters stay editable.
     func layoutManager(_ layoutManager: NSLayoutManager, shouldGenerateGlyphs glyphs: UnsafePointer<CGGlyph>,
                        properties props: UnsafePointer<NSLayoutManager.GlyphProperty>,
                        characterIndexes charIndexes: UnsafePointer<Int>, font: NSFont,

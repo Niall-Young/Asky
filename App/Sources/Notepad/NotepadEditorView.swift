@@ -49,11 +49,11 @@ final class NotepadTextView: NSTextView {
         }
     }
 
-    static let editorFont = NSFont.systemFont(ofSize: 14, weight: .regular)
+    static let editorFont = NSFont.systemFont(ofSize: 16, weight: .regular)
 
     private var baseParagraphStyle: NSParagraphStyle {
         let style = NSMutableParagraphStyle()
-        style.lineSpacing = 4
+        style.lineSpacing = 5
         return style
     }
 
@@ -228,7 +228,7 @@ final class NotepadTextView: NSTextView {
         let clampedLen = max(0, min(edit.selectedRange.length, maxLength - clampedLoc))
         let targetRange = NSRange(location: clampedLoc, length: clampedLen)
         setSelectedRange(targetRange)
-        typingAttributes = baseAttributes()
+        markdown.updateTypingAttributes(in: self)
         scrollRangeToVisible(targetRange)
         if window?.firstResponder !== self {
             window?.makeFirstResponder(self)

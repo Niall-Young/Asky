@@ -26,6 +26,7 @@ struct NotepadView: View {
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 formattingBar
+                    .padding(.horizontal, 12)
                     .padding(.top, 4)
                     .padding(.bottom, 12)
             }
@@ -46,14 +47,15 @@ struct NotepadView: View {
         HStack(spacing: 8) {
             HStack(spacing: 8) {
                 LauncherFunctionIcon(kind: .notepad)
-                    .frame(width: 20, height: 20)
+                    .environment(\.launcherCommandIconScale, 1.2)
+                    .frame(width: 24, height: 24)
                 Text(model.activeNoteTitle)
-                    .font(.system(size: 13.5, weight: .medium))
+                    .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(ThemeColor.kText)
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .allowsHitTesting(false)
             .background(WindowSnapDragArea(placement: nil))
             .help(L10n.format("%d 字", table: .notepad, model.characterCount))
@@ -72,6 +74,7 @@ struct NotepadView: View {
                               identifier: "notepad-close-button", action: close)
             }
             .modifier(NotepadCapsule())
+            .fixedSize(horizontal: true, vertical: false)
         }
         .padding(.leading, 20)
         .padding(.trailing, 12)
@@ -97,7 +100,7 @@ struct NotepadView: View {
     }
 
     private var separator: some View {
-        Rectangle().fill(ThemeColor.kBorder).frame(width: 1, height: 16)
+        Rectangle().fill(ThemeColor.kBorder).frame(width: 1, height: 20)
             .padding(.horizontal, 4)
     }
 
@@ -113,7 +116,7 @@ struct NotepadView: View {
                 .scaleEffect(1.35)
                 .frame(width: 32, height: 32)
             Text(L10n.text("暂无笔记", table: .notepad))
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(ThemeColor.kText)
             NotepadPrimaryPillButton(
                 title: L10n.text("新建笔记"),
@@ -179,7 +182,7 @@ private struct NotepadNoteListOverlay: View {
                             Text(model.notes.isEmpty
                                  ? L10n.text("暂无笔记", table: .notepad)
                                  : L10n.text("没有匹配的笔记", table: .notepad))
-                                .font(.system(size: 13))
+                                .font(.system(size: 14))
                                 .foregroundStyle(ThemeColor.kTextSubtle)
                             if model.notes.isEmpty {
                                 NotepadPrimaryPillButton(title: L10n.text("新建笔记"),
@@ -256,7 +259,7 @@ private struct NotepadNoteListRow: View {
             Button(action: onSelect) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(note.derivedTitle ?? L10n.text("空白笔记", table: .notepad))
-                        .font(.system(size: 13.5, weight: .medium))
+                        .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(ThemeColor.kText)
                     HStack(spacing: 5) {
                         if isActive {
@@ -270,7 +273,7 @@ private struct NotepadNoteListRow: View {
                         Text("·")
                         Text(L10n.format("%d 字", table: .notepad, note.content.count))
                     }
-                    .font(.system(size: 12))
+                    .font(.system(size: 13))
                     .foregroundStyle(ThemeColor.kTextSubtle)
                 }
                 .lineLimit(1)
@@ -310,9 +313,9 @@ private struct NotepadButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(mingCute: symbol, size: 16)
+            Image(mingCute: symbol, size: 22)
                 .foregroundStyle(hovered && destructive ? ThemeColor.kTextNegative : ThemeColor.kIcon)
-                .frame(width: 28, height: 28)
+                .frame(minWidth: 28, idealWidth: 36, maxWidth: 36, minHeight: 36)
                 .background {
                     if hovered {
                         Circle().fill(destructive ? ThemeColor.kBackgroundNegative : ThemeColor.kInteractionHover)
@@ -338,7 +341,7 @@ private struct NotepadPrimaryPillButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(ThemeColor.kText)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
