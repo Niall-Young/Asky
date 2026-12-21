@@ -15,6 +15,8 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
     private var markers: [NSRange] = []
     private var revealed: Set<NSRange> = []
     private var source = ""
+    var sections: [NotepadSection] = []
+    private(set) var blocks: [NotepadCodeBlock] = []
     private var codeContent: [NSRange] = []
 
     // TextKit keeps the Markdown characters for copying, undo and cursor offsets.
@@ -71,7 +73,8 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
 
     func selectionChanged(in editor: NotepadTextView) {
         guard !editor.hasMarkedText(), editor.string == source else { return }
-        if visibleMarkers(at: editor.selectedRange()) != revealed {
+        if sections.contains(where: { $0.collapsed && $0.contains(editor.selectedRange()) }) ||
+            visibleMarkers(at: editor.selectedRange()) != revealed {
             render(in: editor)
         } else {
             updateTypingAttributes(in: editor)
@@ -88,6 +91,10 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
     func render(in editor: NotepadTextView) {
         guard !editor.hasMarkedText(), let storage = editor.textStorage else { return }
         source = editor.string
+        sections.removeAll(keepingCapacity: true)
+        blocks.removeAll(keepingCapacity: true)
+        editor.needsLayout = true
+        editor.needsDisplay = true
         markers.removeAll(keepingCapacity: true)
         imageRanges.removeAll(keepingCapacity: true)
         codeContent.removeAll(keepingCapacity: true)
@@ -122,6 +129,7 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                                           .foregroundColor: NSColor.clear], range: marker)
                 }
             }
+            applySections(to: styled, selection: editor.selectedRange())
             // Only invalidate changed runs. Replacing the document here would reset the
             // caret, interrupt undo coalescing and force TextKit to lay out the whole note.
             storage.beginEditing()
@@ -160,22 +168,20 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
             // Markdown rendering pauses during IME composition. Keep marked text in
             // the same background run, even on an empty line at the end of the note.
             let anchor = min(content.location, storage.length - 1)
-            for key in [NSAttributedString.Key.notepadCodeBlock, .notepadCodeBorder, .notepadOpenFence] {
+            for key in [NSAttributedString.Key.notepadCodeBlock, .notepadOpenFence] {
                 attributes[key] = storage.attribute(key, at: anchor, effectiveRange: nil)
             }
         }
         editor.typingAttributes = attributes
     }
 
-    private static var codeFont: NSFont {
-        .monospacedSystemFont(ofSize: NotepadTextView.typography.codeSize, weight: .regular)
-    }
+    static let codeFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
 
     private static func codeParagraph() -> NSMutableParagraphStyle {
         let paragraph = NotepadTextView.typography.paragraph(monospaced: true)
-        paragraph.firstLineHeadIndent = MarkdownTextStyle.blockInset
-        paragraph.headIndent = MarkdownTextStyle.blockInset
-        paragraph.tailIndent = -MarkdownTextStyle.blockInset
+        paragraph.firstLineHeadIndent = NotepadCodeBlock.inset
+        paragraph.headIndent = NotepadCodeBlock.inset
+        paragraph.tailIndent = -NotepadCodeBlock.inset
         paragraph.minimumLineHeight = MarkdownTextStyle.blockVerticalInset
         return paragraph
     }
@@ -249,14 +255,11 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                     paragraph.paragraphSpacingBefore = MarkdownTextStyle.headingTop
                 }
                 paragraph.paragraphSpacing = MarkdownTextStyle.headingBottom
-                let size: CGFloat = switch level {
-                case 1: 26
-                case 2: 22
-                case 3: 20
-                case 4: 19
-                case 5: 18
-                default: 17
+                if cmark_node_parent(node) == document {
+                    let collapsed = editor.textStorage?.attribute(.notepadCollapsed, at: start, effectiveRange: nil) as? Bool
+                    sections.append(NotepadSection(heading: range, level: level, collapsed: collapsed == true))
                 }
+                let size: CGFloat = [22, 19, 17, 16, 15, 14.5][level - 1]
                 let font = MarkdownTextStyle(fontSize: size).headingFont
                 styled.addAttributes([.font: font, .notepadHeadingFont: font, .paragraphStyle: paragraph], range: range)
             case CMARK_NODE_STRONG, CMARK_NODE_EMPH:
@@ -343,11 +346,15 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                 }
                 codeContent.append(content)
                 styled.addAttributes([.font: Self.codeFont, .paragraphStyle: Self.codeParagraph(),
-                                      .notepadCodeBorder: ThemeColor.kBorder.nsColor(for: scheme),
                                       .notepadCodeBlock: ThemeColor.kBackgroundNeutral.nsColor(for: scheme)], range: block)
+                var language: SyntaxLanguage?
                 if content.location > start {
+                    let code = NotepadCodeBlock(text: text, opening: firstLine, content: content, closed: closingLine != nil)
+                    if !pendingFence { blocks.append(code) }
+                    language = code.language
                     // Hidden fence lines supply the insets. Keep paragraph gaps outside the fill.
                     let header = Self.codeParagraph()
+                    if !pendingFence { header.minimumLineHeight = NotepadCodeBlock.headerHeight }
                     if firstLine.location > 0 && !followsBlankLine {
                         header.paragraphSpacingBefore = MarkdownTextStyle.paragraphGap
                     }
@@ -364,8 +371,7 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                         footer.lineSpacing = 0
                         if content.length == 0 {
                             // Adjacent fences have no body line of their own.
-                            header.minimumLineHeight += typography.codeSize / 2
-                            footer.minimumLineHeight = header.minimumLineHeight
+                            footer.minimumLineHeight += Self.codeFont.pointSize
                         }
                         let next = NSMaxRange(closingLine)
                         if next < text.length, text.character(at: next) != 10, text.character(at: next) != 13 {
@@ -375,10 +381,10 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                     }
                     styled.addAttribute(.paragraphStyle, value: header, range: firstLine)
                 }
-                if content.length > 0, let info = cmark_node_get_fence_info(node),
-                   let language = SyntaxLanguage(fenceLanguage: String(cString: info)) {
-                    MarkdownTextStyle.highlight(text.substring(with: content), as: language, in: styled,
-                                                offset: content.location, scheme: scheme)
+                if content.length > 0, content.length <= SyntaxHighlighter.maxLength {
+                    let code = text.substring(with: content)
+                    MarkdownTextStyle.highlight(code, as: language ?? NotepadCodeBlock.automaticLanguage(for: code),
+                                                in: styled, offset: content.location, scheme: scheme)
                 }
             case CMARK_NODE_ITEM:
                 let bullet = [42, 43, 45].contains(text.character(at: start))
@@ -457,15 +463,28 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                        forGlyphRange glyphRange: NSRange) -> Int {
         guard let storage = layoutManager.textStorage else { return 0 }
         var updated: [CGGlyph]?
+        let hasFolds = sections.contains(where: \.collapsed)
+        var properties: [NSLayoutManager.GlyphProperty]?
         for i in 0..<glyphRange.length {
+            if hasFolds, storage.attribute(.notepadHidden, at: charIndexes[i], effectiveRange: nil) != nil {
+                if properties == nil { properties = Array(UnsafeBufferPointer(start: props, count: glyphRange.length)) }
+                properties?[i] = .null
+                continue
+            }
             guard var character = storage.attribute(Self.replacement, at: charIndexes[i], effectiveRange: nil) as? unichar else { continue }
             var glyph: CGGlyph = 0
             guard CTFontGetGlyphsForCharacters(font, &character, &glyph, 1) else { continue }
             if updated == nil { updated = Array(UnsafeBufferPointer(start: glyphs, count: glyphRange.length)) }
             updated?[i] = glyph
         }
-        guard let updated else { return 0 }
-        layoutManager.setGlyphs(updated, properties: props, characterIndexes: charIndexes, font: font, forGlyphRange: glyphRange)
+        if let properties {
+            let result = updated ?? Array(UnsafeBufferPointer(start: glyphs, count: glyphRange.length))
+            layoutManager.setGlyphs(result, properties: properties, characterIndexes: charIndexes, font: font, forGlyphRange: glyphRange)
+        } else if let updated {
+            layoutManager.setGlyphs(updated, properties: props, characterIndexes: charIndexes, font: font, forGlyphRange: glyphRange)
+        } else {
+            return 0
+        }
         return glyphRange.length
     }
 }
@@ -504,7 +523,6 @@ private struct SourcePositions {
 extension NSAttributedString.Key {
     static let notepadPendingFence = Self("NotepadPendingFence")
     static let notepadOpenFence = Self("NotepadOpenFence")
-    static let notepadCodeBorder = Self("NotepadCodeBorder")
     static let notepadCodeBlock = Self("NotepadCodeBlock")
 }
 
@@ -606,14 +624,8 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
                                   width: quote ? MarkdownTextStyle.quoteWidth : container.containerSize.width - 2 * padding,
                                   height: bottom - top)
                 let radius = quote ? rect.width / 2 : MarkdownTextStyle.blockRadius
-                let bounds = quote ? rect : rect.insetBy(dx: 0.5, dy: 0.5)
-                let path = NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius)
                 color.setFill()
-                path.fill()
-                if !quote, let border = storage.attribute(.notepadCodeBorder, at: range.location, effectiveRange: nil) as? NSColor {
-                    border.setStroke()
-                    path.stroke()
-                }
+                NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
             }
         }
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)

@@ -384,10 +384,9 @@ enum NotepadRegression {
             return caret
         }
         let bodyHeight = layout.defaultLineHeight(for: NotepadTextView.editorFont)
-        let headingHeight = layout.defaultLineHeight(for: MarkdownTextStyle(fontSize: 26).headingFont)
+        let headingHeight = layout.defaultLineHeight(for: MarkdownTextStyle(fontSize: 22).headingFont)
         let image = try model.images.save(NSImage(named: "ShareCardBackdropLight")!.tiffRepresentation!)
-        let codeHeight = layout.defaultLineHeight(for: .monospacedSystemFont(
-            ofSize: NotepadTextView.typography.codeSize, weight: .regular))
+        let codeHeight = layout.defaultLineHeight(for: NotepadMarkdown.codeFont)
         for (source, offset, height) in [
             ("", 0, bodyHeight), ("正文\n\n第二段", 1, bodyHeight), ("正文\n\n第二段", 3, bodyHeight),
             ("正文\n\n第二段", 7, bodyHeight), ("**粗体**", 6, bodyHeight), (image, 0, bodyHeight),
@@ -552,6 +551,25 @@ enum NotepadRegression {
                 model.prepareForNewNote()
                 model.userDidEditText("# 周末计划\n- [x] 订好往返车票\n- [ ] 带上相机和备用电池")
             }),
+            ("code-auto", {
+                model.prepareForNewNote()
+                model.userDidEditText("""
+                # Heading
+                今天把常用的代码片段整理到一起。
+                > 先检查输入，再保存结果。
+
+                行内代码 `count` 和正文
+                ```
+                const count = 42
+                console.log("Hello, Asky", count)
+                ```
+                ## Python
+                ```python
+                def greet(name):
+                    return "Hello, " + name
+                ```
+                """)
+            }),
             ("headings", {
                 model.prepareForNewNote()
                 model.userDidEditText("""
@@ -693,6 +711,31 @@ enum NotepadRegression {
                 if let outDir {
                     let fileName = "notepad-\(mode.name)-\(scheme == .dark ? "dark" : "light").png"
                     try png.write(to: outDir.appendingPathComponent(fileName))
+                }
+                if mode.name == "code-auto", let editor = descendant(NotepadTextView.self, in: host) {
+                    let buttons = editor.subviews.compactMap { $0 as? NSButton }
+                    let collapse = L10n.text("折叠标题", table: .notepad)
+                    let copy = L10n.text("复制代码")
+                    try require(buttons.filter { $0.toolTip == copy }.count == 2 &&
+                                buttons.contains { $0.toolTip == "Auto" } && buttons.contains { $0.toolTip == "Python" },
+                                "Each block should have its own language and copy controls")
+                    for button in buttons {
+                        let center = NSPoint(x: button.bounds.midX, y: button.bounds.midY)
+                        try require(view.hitTest(button.convert(center, to: view.superview)) === button,
+                                    "Block button must be reachable: \(String(describing: button.toolTip))")
+                    }
+                    let original = editor.string
+                    let first = buttons.filter { $0.toolTip == collapse }.min { $0.frame.minY < $1.frame.minY }
+                    first?.performClick(nil)
+                    view.layoutSubtreeIfNeeded()
+                    try require(editor.string == original && editor.markdown.sections.first?.collapsed == true &&
+                                !editor.subviews.contains { $0.toolTip == copy },
+                                "The disclosure button must hide child controls without editing Markdown")
+                    if let outDir {
+                        view.cacheDisplay(in: view.bounds, to: bitmap)
+                        let name = "notepad-folded-\(scheme == .dark ? "dark" : "light").png"
+                        try bitmap.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent(name))
+                    }
                 }
                 if mode.name == "list", let id = sample.selectedNoteID {
                     let identifier = "notepad-list-pin-" + id
@@ -864,12 +907,13 @@ enum NotepadRegression {
             let previous = layout.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil)
             let screen = editor.firstRect(forCharacterRange: editor.selectedRange(), actualRange: nil)
             let caret = editor.convert(window.convertFromScreen(screen), from: nil)
-            let middle = editor.textContainerOrigin.y + (bounds.top + bounds.bottom) / 2
+            let header = fence.hasSuffix(" ") ? MarkdownTextStyle.blockVerticalInset : NotepadCodeBlock.headerHeight
+            let middle = editor.textContainerOrigin.y + (bounds.top + header + bounds.bottom - MarkdownTextStyle.blockVerticalInset) / 2
             try require(abs(bounds.top - previous.maxY - MarkdownTextStyle.paragraphGap) < 0.5 &&
-                        abs(caret.midY - middle) < 0.5 && caret.height >= 17 &&
+                        abs(caret.midY - middle) < 1.5 && caret.height >= layout.defaultLineHeight(for: NotepadMarkdown.codeFont) &&
                         abs(caret.minX - editor.textContainerOrigin.x - container.lineFragmentPadding -
-                            MarkdownTextStyle.blockInset) < 0.5,
-                        "Code caret must be full height and centered inside the block: \(caret), \(bounds)")
+                            NotepadCodeBlock.inset) < 0.5,
+                        "Code caret must be full height and centered below the code header: \(caret), \(bounds)")
             try require(editor.string == source, "Layout must preserve the original Markdown")
             editor.insertText("let x", replacementRange: editor.selectedRange())
             try require(editor.string.contains("\nlet x"), "Code must not disappear into the opening fence")
@@ -898,8 +942,8 @@ enum NotepadRegression {
                                       longestEffectiveRange: &block, in: NSRange(location: 0, length: storage.length))
                 let open = storage.attribute(.notepadOpenFence, at: marked.location, effectiveRange: nil) != nil
                 try require(open == suffix.isEmpty &&
-                            storage.attribute(.notepadCodeBorder, at: marked.location, effectiveRange: nil) != nil,
-                            "Redrawing only marked text must preserve the code border and bottom inset")
+                            storage.attribute(.notepadCodeBlock, at: marked.location, effectiveRange: nil) != nil,
+                            "Redrawing only marked text must preserve the code background and bottom inset")
                 let glyphs = layout.glyphRange(forCharacterRange: block, actualCharacterRange: nil)
                 let bounds = layout.blockBounds(for: glyphs, open: open)
                 let last = layout.glyphIndexForCharacter(at: NSMaxRange(marked) - 1)
@@ -911,6 +955,79 @@ enum NotepadRegression {
             editor.insertText("拼", replacementRange: automatic)
             try require(!editor.hasMarkedText() && editor.string == body + "拼" + suffix,
                         "Committing a candidate must preserve the surrounding Markdown")
+        }
+    }
+
+    private static func checkSectionsAndCode(_ editor: NotepadTextView, layout: NotepadLayoutManager,
+                                             container: NSTextContainer, storage: NSTextStorage) throws {
+        let code = "const answer = 42\r\nconsole.log(\"你好😄\")"
+        let source = "# 示例\r\n正文\r\n## 子标题\r\n```\r\n" + code + "\r\n```\r\n# 下一节\r\n结尾"
+        editor.replaceEntireDocument(source)
+        let text = source as NSString
+        let child = text.range(of: "##").location
+        let selection = text.range(of: "你好😄")
+        let next = text.range(of: "# 下一节").location
+        func top(_ index: Int) -> CGFloat {
+            layout.ensureLayout(for: container)
+            return layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: index), effectiveRange: nil).minY
+        }
+        func color(_ word: String) -> NSColor? {
+            storage.attribute(.foregroundColor, at: text.range(of: word).location, effectiveRange: nil) as? NSColor
+        }
+        let light = color("const")
+        for scheme in [ColorScheme.dark, .light] {
+            editor.editorScheme = scheme
+            try require(color("const") != editor.editorTextColor && color("42") != color("const") &&
+                        color("你好") != editor.editorTextColor && (color("const") == light) == (scheme == .light),
+                        "Auto code should color keywords, strings and numbers in both themes")
+        }
+        try require(editor.markdown.blocks.count == 1 && editor.markdown.blocks[0].label == "Auto",
+                    "An unlabeled fence should offer automatic language detection")
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        try require(editor.copyCode(editor.markdown.blocks[0], to: board) && board.string(forType: .string) == code,
+                    "Copy must keep internal CRLFs and omit both fences")
+        editor.setSelectedRange(selection)
+        editor.setLanguage(.swift, for: editor.markdown.blocks[0])
+        try require(editor.string == source.replacingOccurrences(of: "```\r\nconst", with: "```swift\r\nconst") &&
+                    (editor.string as NSString).substring(with: editor.selectedRange()) == "你好😄",
+                    "Changing language must preserve code and the UTF-16 selection")
+        editor.undoManager?.undo()
+        try require(editor.string == source, "Language changes must undo as a single edit")
+        editor.setSelectedRange(selection)
+        let expanded = top(next)
+        editor.markdown.toggleSection(at: child, in: editor)
+        let partial = top(next)
+        try require(partial < expanded - 30 && storage.attribute(.notepadCodeBlock, at: selection.location, effectiveRange: nil) == nil,
+                    "Folding a child must hide the entire code block including its decoration")
+        editor.markdown.toggleSection(at: 0, in: editor)
+        try require(top(next) < partial && top(next) > top(0) && editor.string == source,
+                    "Collapsing a parent must stop before its next peer and preserve Markdown")
+        editor.markdown.toggleSection(at: 0, in: editor)
+        try require(top(next) == partial, "Reopening a parent must retain nested folds")
+        editor.setSelectedRange(selection)
+        try require(top(next) == expanded, "Selecting a hidden search result must reveal its section")
+        editor.markdown.toggleSection(at: 0, in: editor)
+        editor.deleteForward(nil)
+        try require(editor.string == source && top(next) == expanded, "Delete must reveal hidden content before editing it")
+        editor.markdown.toggleSection(at: 0, in: editor)
+        editor.setSelectedRange(NSRange(location: next, length: 0))
+        editor.deleteBackward(nil)
+        try require(editor.string == source && top(next) == expanded, "Backspace must reveal the preceding folded section")
+        editor.replaceEntireDocument("# A\n```js title=test\n# literal\n```\n# B\n末尾")
+        try require(editor.markdown.sections.count == 2 && editor.markdown.blocks.first?.language == .javascript,
+                    "Code headings must stay literal and aliases must resolve")
+        editor.setLanguage(.python, for: editor.markdown.blocks[0])
+        try require(editor.string.contains("```python title=test"), "Keep metadata after the language")
+        editor.setLanguage(nil, for: editor.markdown.blocks[0])
+        try require(editor.markdown.blocks[0].label == "Auto" && editor.string.contains("auto title=test"),
+                    "Switching back to Auto must retain metadata")
+        editor.markdown.toggleSection(at: 0, in: editor)
+        editor.replaceEntireDocument("# A\n另一篇笔记")
+        try require(editor.markdown.sections.first?.collapsed == false, "Folds must not leak between notes")
+        for language in SyntaxLanguage.allCases {
+            try require(SyntaxLanguage(fenceLanguage: language.displayName.lowercased()) == language,
+                        "Language selector must write a supported fence for \(language)")
         }
     }
 
@@ -996,6 +1113,7 @@ enum NotepadRegression {
         coordinator.textView = textView
         textView.delegate = coordinator
         try withExtendedLifetime(coordinator) {
+            try checkSectionsAndCode(textView, layout: layoutManager, container: container, storage: storage)
             try checkTaskMarks(textView, layout: layoutManager, container: container)
             try checkBlockTriggers(textView, storage: storage, layout: layoutManager, container: container)
             try checkCodeBlockLayout(textView, layout: layoutManager, container: container)

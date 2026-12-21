@@ -7,6 +7,11 @@ import UniformTypeIdentifiers
 
 /// Scroll view with Asky's indicator flashing and IME coordinate invalidation on resize.
 private final class NotepadScrollView: NSScrollView {
+    override func reflectScrolledClipView(_ clipView: NSClipView) {
+        super.reflectScrolledClipView(clipView)
+        documentView?.needsLayout = true
+    }
+
     override func flashScrollers() {
         super.flashScrollers()
         flashAskyScrollIndicator()
@@ -45,7 +50,7 @@ final class NotepadTextView: NSTextView {
     }
     var editorTextColor: NSColor { ThemeColor.kText.nsColor(for: editorScheme) }
 
-    static let typography = MarkdownTextStyle(fontSize: 16)
+    static let typography = MarkdownTextStyle(fontSize: 14)
     static let editorFont = NSFont.systemFont(ofSize: typography.fontSize, weight: .regular)
     var editorContrast: ColorSchemeContrast = .standard {
         didSet {
@@ -66,7 +71,8 @@ final class NotepadTextView: NSTextView {
         ]
     }
 
-    private let markdown = NotepadMarkdown()
+    let markdown = NotepadMarkdown()
+    private let blockControls = NotepadBlockControls()
     var images: NotepadImages?
     private var documentID = UUID()
 
@@ -126,6 +132,7 @@ final class NotepadTextView: NSTextView {
     override func layout() {
         super.layout()
         alignInsertionIndicator()
+        blockControls.layout(in: self)
     }
 
     func replaceEntireDocument(_ newText: String) {
@@ -297,7 +304,26 @@ final class NotepadTextView: NSTextView {
         super.insertNewlineIgnoringFieldEditor(sender)
     }
 
+    // Reveal the section before a deletion can join the visible title to hidden text.
+    private func revealFoldBeforeDeleting(backward: Bool) -> Bool {
+        let selection = selectedRange()
+        guard !hasMarkedText(), selection.length == 0, let section = markdown.sections.first(where: {
+            guard $0.collapsed else { return false }
+            if !backward { return selection.location == $0.body.location }
+            let end = NSMaxRange($0.body)
+            return selection.location > end && selection.location <= end + 2 &&
+                (string as NSString).substring(with: NSRange(location: end, length: selection.location - end)).allSatisfy(\.isNewline)
+        }) else { return false }
+        markdown.toggleSection(at: section.heading.location, in: self)
+        return true
+    }
+
+    override func deleteForward(_ sender: Any?) {
+        if !revealFoldBeforeDeleting(backward: false) { super.deleteForward(sender) }
+    }
+
     override func deleteBackward(_ sender: Any?) {
+        if revealFoldBeforeDeleting(backward: true) { return }
         if !hasMarkedText(), selectedRange().length == 0,
            let range = markdown.imageBeforeCaret(selectedRange().location) {
             insertText("", replacementRange: range)
