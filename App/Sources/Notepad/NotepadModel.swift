@@ -40,9 +40,12 @@ final class NotepadModel {
     private(set) var editorFocusNonce: UInt64 = 0
     private(set) var searchFocusNonce: UInt64 = 0
     private(set) var pendingFormatAction: (nonce: UInt64, action: NotepadMarkdownAction)?
-    var isConfirmingDelete: Bool = false
 
-    @ObservationIgnored private var activeDeleteAlert: NSAlert?
+    static let toastDuration: Duration = .seconds(2.4)
+    static let errorToastDuration: Duration = .seconds(3.6)
+    private(set) var toast: StatusToast?
+
+    @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var frameSaveTask: Task<Void, Never>?
     @ObservationIgnored private var pendingPins: [String: Bool] = [:]
@@ -76,6 +79,7 @@ final class NotepadModel {
     }
 
     isolated deinit {
+        toastTask?.cancel()
         saveTask?.cancel()
         frameSaveTask?.cancel()
         if let terminateObserver {
@@ -109,6 +113,7 @@ final class NotepadModel {
 
     func prepareForShow() {
         flushPendingSave()
+        clearToast()
         let state = store.loadState()
         notes = state.notes
         picker = nil
@@ -160,6 +165,7 @@ final class NotepadModel {
 
     func handleWindowWillHide() {
         flushPendingSave()
+        clearToast()
         frameSaveTask?.cancel()
         frameSaveTask = nil
         picker = nil
@@ -359,38 +365,38 @@ final class NotepadModel {
         pendingFormatAction = (nonce: nextNonce, action: action)
     }
 
+    // MARK: - Toast Feedback
+
+    func showToast(_ message: String, kind: StatusToastKind, duration: Duration? = nil) {
+        toastTask?.cancel()
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            toast = nil
+            toastTask = nil
+            return
+        }
+        toast = StatusToast(message: trimmed, kind: kind)
+        let resolved = duration ?? (kind == .error || kind == .warning ? Self.errorToastDuration : Self.toastDuration)
+        toastTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: resolved)
+            guard !Task.isCancelled else { return }
+            self?.toast = nil
+            self?.toastTask = nil
+        }
+    }
+
+    func clearToast() {
+        toastTask?.cancel()
+        toastTask = nil
+        toast = nil
+    }
+
     // MARK: - Deletion & Clear All
 
-    func confirmAndDeleteNote(id: String, in window: NSWindow?) async {
+    @discardableResult
+    func performDelete(id: String, showFeedback: Bool = true) -> Bool {
         flushPendingSave()
-        guard !isConfirmingDelete, let note = notes.first(where: { $0.id == id }) else { return }
-        isConfirmingDelete = true
-        defer {
-            activeDeleteAlert = nil
-            isConfirmingDelete = false
-        }
-
-        let displayTitle = NotepadMarkdown.title(of: note)
-        let alert = AppDialog.make()
-        alert.messageText = L10n.text("删除笔记", table: .notepad)
-        alert.informativeText = L10n.format("确定要删除「%@」吗？此操作无法撤销", table: .notepad, displayTitle)
-        alert.addButton(withTitle: L10n.text("删除")).hasDestructiveAction = true
-        alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
-        activeDeleteAlert = alert
-
-        let response = await AppDialog.present(alert, for: window)
-        guard response == .alertFirstButtonReturn else { return }
-        performDelete(id: id)
-    }
-
-    func cancelPendingDeleteConfirmation() {
-        if let alert = activeDeleteAlert {
-            AppDialogPresenter.shared.dismiss(alert)
-        }
-    }
-
-    func performDelete(id: String) {
-        flushPendingSave()
+        guard notes.contains(where: { $0.id == id }) else { return false }
         do {
             let wasSelected = (selectedNoteID == id || selectedNoteID == nil)
             let outcome = try store.deleteNote(id: id)
@@ -427,12 +433,21 @@ final class NotepadModel {
             } else {
                 listSelectionIndex = min(listSelectionIndex, remainingFiltered.count - 1)
             }
+            if showFeedback {
+                showToast(L10n.text("已删除笔记", table: .notepad), kind: .success)
+            }
+            return true
         } catch {
             NSLog("Notepad deleteNote failed: %@", error.localizedDescription)
+            if showFeedback {
+                showToast(L10n.text("无法删除笔记", table: .notepad), kind: .error)
+            }
+            return false
         }
     }
 
     func clearAllNotes() {
+        clearToast()
         pendingPins.removeAll()
         saveTask?.cancel()
         saveTask = nil

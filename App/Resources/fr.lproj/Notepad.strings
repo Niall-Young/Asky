@@ -10,7 +10,8 @@
 "没有匹配的笔记" = "Aucune note correspondante";
 "搜索与切换笔记" = "Rechercher et changer de note";
 "删除笔记" = "Supprimer la note";
-"确定要删除「%@」吗？此操作无法撤销" = "Voulez-vous vraiment supprimer « %@ » ? Cette action est irréversible";
+"已删除笔记" = "Note supprimée";
+"无法删除笔记" = "Impossible de supprimer la note";
 "笔记数据" = "Données des notes";
 "已保存笔记" = "Notes enregistrées";
 "%d 篇笔记" = "%d notes";

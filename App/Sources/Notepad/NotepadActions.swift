@@ -87,7 +87,7 @@ extension NotepadModel {
     }
 
     func perform(_ action: NotepadAction, pasteboard: NSPasteboard? = nil) {
-        guard canPerform(action), !isConfirmingDelete else { return }
+        guard canPerform(action) else { return }
         if picker != nil { closePicker(restoreFocus: action != .find && action != .chat) }
         switch action {
         case .new: prepareForNewNote()

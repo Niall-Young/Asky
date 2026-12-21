@@ -121,6 +121,29 @@ struct NotepadView: View {
                 .allowsHitTesting(false)
             }
         }
+        .overlay(alignment: .top) {
+            ZStack(alignment: .top) {
+                if let toast = model.toast {
+                    ClipboardStatusToast(message: toast.message, kind: toast.kind, lineLimit: 2)
+                        .shadow(color: .black.opacity(scheme == .dark ? 0.36 : 0.12), radius: 12, x: 0, y: 4)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("notepad-status-toast")
+                        .padding(.top, Self.headerInset + 10)
+                        .padding(.horizontal, 24)
+                        .transition(
+                            reduceMotion
+                                ? .opacity
+                                : .opacity.combined(with: .offset(y: -6)).combined(with: .scale(scale: 0.96, anchor: .top))
+                        )
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .top)
+            .allowsHitTesting(false)
+            .animation(
+                reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.24, dampingFraction: 0.86),
+                value: model.toast
+            )
+        }
         .clipShape(surface)
         .frostedWindowBackground(in: surface)
     }

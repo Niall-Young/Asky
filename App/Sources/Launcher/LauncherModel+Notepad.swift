@@ -230,17 +230,12 @@ extension LauncherModel {
                 onAskAI(note.content)
             }
         case .delete:
-            let noteID = note.id
-            let window = NSApp.keyWindow as? LauncherPanel
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.isConfirmingAction = true
-                defer { self.isConfirmingAction = false }
-                let previousSelection = self.selection
-                await self.app.notepadModel.confirmAndDeleteNote(id: noteID, in: window)
-                if !self.app.notepadModel.notes.contains(where: { $0.id == noteID }) {
-                    self.refreshNotepadSearch(select: nil, fallbackSelection: previousSelection)
-                }
+            let previousSelection = selection
+            if app.notepadModel.performDelete(id: note.id, showFeedback: false) {
+                refreshNotepadSearch(select: nil, fallbackSelection: previousSelection)
+                showToast(L10n.text("已删除笔记", table: .notepad), kind: .success)
+            } else {
+                showToast(L10n.text("无法删除笔记", table: .notepad), kind: .error)
             }
         }
     }

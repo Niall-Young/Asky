@@ -199,7 +199,9 @@ enum NotepadRegression {
         let orderBeforeDelete = model.notes.map(\.id)
         try require(orderBeforeDelete.count == 3, "Expected 3 notes before deletion")
         model.selectNote(id: orderBeforeDelete[0])
-        model.performDelete(id: orderBeforeDelete[2])
+        try require(model.performDelete(id: orderBeforeDelete[2]), "Deleting an existing note must succeed")
+        try require(model.toast == StatusToast(message: L10n.text("已删除笔记", table: .notepad), kind: .success),
+                    "Deleting a note must show a success toast")
         try require(model.selectedNoteID == orderBeforeDelete[0]
                     && NotepadStore(store: store).loadState().lastSelectedNoteID == orderBeforeDelete[0],
                     "Deleting a non-selected note must preserve active and persisted selection")
@@ -223,6 +225,10 @@ enum NotepadRegression {
         model.performDelete(id: remainingTwo[0])
         try require(model.notes.isEmpty && model.selectedNoteID == nil && model.showingPostDeleteEmptyState,
                     "Deleting final note must enter post-delete empty state")
+        try require(model.toast == StatusToast(message: L10n.text("已删除笔记", table: .notepad), kind: .success),
+                    "Deleting final note must keep the delete toast visible")
+        model.handleWindowWillHide()
+        try require(model.toast == nil, "Hiding the Notepad window must clear any active toast")
 
         // ⌘N from post-delete empty state still creates a fresh note.
         model.prepareForNewNote()
@@ -1821,6 +1827,14 @@ enum NotepadRegression {
         launcher.performNotepadSearchOperation(.copyLink)
         try require(copiedTexts.last == AskyURLRoute.noteURL(id: todayNote.id)?.absoluteString,
                     "copyLink must copy note deep link URL")
+
+        launcher.performNotepadSearchOperation(.delete)
+        try require(!app.notepadModel.notes.contains(where: { $0.id == todayNote.id })
+                    && launcher.notepadSearchRows.isEmpty
+                    && launcher.toast == StatusToast(message: L10n.text("已删除笔记", table: .notepad), kind: .success)
+                    && app.notepadModel.toast == nil,
+                    "Deleting a note from Launcher must delete immediately without confirmation and show Launcher toast")
+        WindowRoomHUD.shared.dismiss()
 
         launcher.inputText = "no-such-note-xyz"
         try require(launcher.notepadSearchRows.isEmpty && launcher.primaryLauncherAction?.title == "新建笔记",

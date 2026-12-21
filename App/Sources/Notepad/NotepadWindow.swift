@@ -108,7 +108,7 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
     }
 
     func showNote(id: String) {
-        guard app.preferences.notepadEnabled, !model.isConfirmingDelete,
+        guard app.preferences.notepadEnabled,
               model.notes.contains(where: { $0.id == id }) else { return }
         model.selectNote(id: id)
         presentPanel()
@@ -128,12 +128,11 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
 
     func hide(force: Bool = false) {
         guard let panel, panel.isVisible || panel.isMiniaturized else { return }
-        let hasActiveDialog = panel.attachedSheet != nil || model.isConfirmingDelete
+        let hasActiveDialog = panel.attachedSheet != nil
             || AppDialogPresenter.shared.activeOverlay(in: panel) != nil
             || AppDialogPresenter.shared.isPresenting(in: panel)
         if hasActiveDialog {
             guard force else { return }
-            model.cancelPendingDeleteConfirmation()
             if let sheet = panel.attachedSheet { panel.endSheet(sheet, returnCode: .cancel) }
         }
         model.saveWindowFrameNow(panel.frame)
@@ -176,13 +175,10 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
         panel.onCloseShortcut = { [weak self] in
             self?.hide()
         }
-        panel.isBlockedByDialog = { [weak self] in
-            self?.model.isConfirmingDelete ?? false
-        }
 
         let rootView = NotepadView(
             model: model,
-            deleteNote: { [weak self] id in self?.confirmDelete(id: id) },
+            deleteNote: { [weak self] id in self?.model.performDelete(id: id) },
             close: { [weak self] in self?.hide() }
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -352,16 +348,6 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
         case ([.command, .shift], UInt16(kVK_ANSI_L)): .taskList
         case ([.command, .option], UInt16(kVK_ANSI_C)): .codeBlock
         default: nil
-        }
-    }
-
-    // MARK: - Delete Confirmation
-
-    private func confirmDelete(id: String) {
-        guard let panel else { return }
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            await self.model.confirmAndDeleteNote(id: id, in: panel)
         }
     }
 }
