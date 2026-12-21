@@ -92,22 +92,26 @@ struct GlassRowButtonStyle: ButtonStyle {
 /// glass surface. Separate clipped halves create an artificial seam at the center.
 struct GlassCapsuleIllumination: View {
     var hoveredIndex: Int?
+    var itemCount: Int = 2
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         GeometryReader { geometry in
+            let count = max(1, itemCount)
+            let slotWidth = geometry.size.width / CGFloat(count)
+            let radius = count == 2 ? geometry.size.width * 0.70 : slotWidth * 1.4
             let tint = InteractionHighlight.tintColor(for: scheme)
             ZStack {
-                ForEach(0..<2) { index in
+                ForEach(0..<count, id: \.self) { index in
                     Capsule()
                         .fill(RadialGradient(stops: [
                             .init(color: tint, location: 0),
                             .init(color: tint.opacity(0.85), location: 0.28),
                             .init(color: tint.opacity(0.30), location: 0.65),
                             .init(color: tint.opacity(0), location: 1)
-                        ], center: UnitPoint(x: index == 0 ? 0.25 : 0.75, y: 0.5),
-                           startRadius: 0, endRadius: geometry.size.width * 0.70))
+                        ], center: UnitPoint(x: (CGFloat(index) + 0.5) / CGFloat(count), y: 0.5),
+                           startRadius: 0, endRadius: radius))
                         .opacity(hoveredIndex == index ? (scheme == .light ? 0.06 : 0.08) : 0)
                 }
             }

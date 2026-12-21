@@ -6,6 +6,9 @@ import Theme
 struct NotepadView: View {
     @Bindable var model: NotepadModel
     let deleteNote: (String) -> Void
+    @State private var headerHovered: Int?
+    @State private var styleHovered: Int?
+    @State private var insertHovered: Int?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -57,8 +60,15 @@ struct NotepadView: View {
         .overlay(alignment: .bottom) {
             if !model.showingPostDeleteEmptyState {
                 formattingBar
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 16)
+                    .padding(.horizontal, AgentLayout.headerControlInset)
+                    .padding(.bottom, AgentLayout.headerControlInset)
+            }
+        }
+        .onChange(of: model.picker != nil) { _, presented in
+            if presented {
+                headerHovered = nil
+                styleHovered = nil
+                insertHovered = nil
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -80,8 +90,8 @@ struct NotepadView: View {
                             .actionArrowCursor()
                             .id(picker)
                             .transition(NotepadPickerMorph(
-                                picker: picker, trigger: anchors[picker].map { geometry[$0] } ?? rect,
-                                menu: rect, scheme: scheme
+                                trigger: anchors[picker].map { geometry[$0] } ?? rect,
+                                menu: rect
                             ))
                     }
                 }
@@ -113,65 +123,79 @@ struct NotepadView: View {
         .frostedWindowBackground(in: surface)
     }
 
-    private static let headerInset: CGFloat = 44
-    private static let footerInset: CGFloat = 62
+    private static let headerInset: CGFloat = AgentLayout.headerControlInset + AgentLayout.headerControlSize
+    private static let footerInset: CGFloat = AgentLayout.headerControlInset + AgentLayout.headerControlSize + 12
 
     private var header: some View {
         HStack(spacing: 0) {
             NotepadWindowControls()
                 .fixedSize()
-                .padding(.leading, 16)
+                .padding(.leading, AgentLayout.headerControlInset)
             Color.clear
                 .background(WindowSnapDragArea(placement: nil))
             headerActions
-                .padding(.trailing, 8)
+                .padding(.trailing, AgentLayout.headerControlInset)
         }
-        .frame(height: 36)
+        .frame(height: AgentLayout.headerControlSize)
         .overlay {
             Text(model.activeNoteTitle)
                 .font(.system(size: 13))
                 .foregroundStyle(ThemeColor.kTextSubtle)
                 .lineLimit(1)
-                .padding(.horizontal, 108)
+                .padding(.horizontal, 132)
                 .allowsHitTesting(false)
         }
-        .padding(.top, 8)
+        .padding(.top, AgentLayout.headerControlInset)
     }
 
     private var headerActions: some View {
         HStack(spacing: 0) {
             NotepadButton(symbol: "command", tooltip: L10n.text("笔记操作", table: .notepad) + "  ⇧⌘K",
-                          identifier: "notepad-actions", action: model.openActions)
+                          identifier: "notepad-actions",
+                          onHoverChanged: { updateHover(&headerHovered, index: 0, hovered: $0) },
+                          action: model.openActions)
                 .anchorPreference(key: NotepadPickerAnchors.self, value: .bounds) { [.actions: $0] }
             NotepadButton(symbol: "album-2",
                           tooltip: L10n.text("搜索与切换笔记", table: .notepad) + "  ⌘P",
-                          identifier: "notepad-note-list-button", action: model.toggleNoteList)
+                          identifier: "notepad-note-list-button",
+                          onHoverChanged: { updateHover(&headerHovered, index: 1, hovered: $0) },
+                          action: model.toggleNoteList)
                 .anchorPreference(key: NotepadPickerAnchors.self, value: .bounds) { [.notes: $0] }
             NotepadButton(symbol: "plus", tooltip: L10n.text("新建笔记") + "  ⌘N",
-                          identifier: "notepad-new-note-button", action: model.prepareForNewNote)
+                          identifier: "notepad-new-note-button",
+                          onHoverChanged: { updateHover(&headerHovered, index: 2, hovered: $0) },
+                          action: model.prepareForNewNote)
         }
-        .modifier(GlassToolbarCapsule(inset: 4))
+        .modifier(GlassToolbarCapsule(hoveredIndex: headerHovered, itemCount: 3))
     }
 
     private var formattingBar: some View {
         HStack(spacing: 8) {
             HStack(spacing: 0) {
-                formatButton("hashtag", .heading, L10n.text("标题", table: .notepad) + "  ⇧⌘H / ⌘1–3")
-                formatButton("bold", .bold, L10n.text("加粗", table: .notepad) + "  ⌘B")
-                formatButton("italic", .italic, L10n.text("斜体", table: .notepad) + "  ⌘I")
-                formatButton("strikethrough", .strikethrough, L10n.text("删除线", table: .notepad) + "  ⇧⌘X")
+                formatButton("hashtag", .heading, L10n.text("标题", table: .notepad) + "  ⇧⌘H / ⌘1–3",
+                             index: 0, hovered: $styleHovered)
+                formatButton("bold", .bold, L10n.text("加粗", table: .notepad) + "  ⌘B",
+                             index: 1, hovered: $styleHovered)
+                formatButton("italic", .italic, L10n.text("斜体", table: .notepad) + "  ⌘I",
+                             index: 2, hovered: $styleHovered)
+                formatButton("strikethrough", .strikethrough, L10n.text("删除线", table: .notepad) + "  ⇧⌘X",
+                             index: 3, hovered: $styleHovered)
             }
-            .modifier(GlassToolbarCapsule(inset: 3))
+            .modifier(GlassToolbarCapsule(horizontalPadding: 4, hoveredIndex: styleHovered, itemCount: 4))
             HStack(spacing: 0) {
                 NotepadButton(symbol: "photo", tooltip: L10n.text("插入图片", table: .notepad),
-                              identifier: "notepad-insert-image", role: .format) {
+                              identifier: "notepad-insert-image", role: .format,
+                              onHoverChanged: { updateHover(&insertHovered, index: 0, hovered: $0) }) {
                     model.editor?.chooseImage()
                 }
-                formatButton("link", .link, L10n.text("链接", table: .notepad) + "  ⌘K")
-                formatButton("chevron.left.forwardslash.chevron.right", .inlineCode, L10n.text("行内代码", table: .notepad) + "  ⌘E")
-                formatButton("text.token", .codeBlock, L10n.text("代码块", table: .notepad) + "  ⌥⌘C")
+                formatButton("link", .link, L10n.text("链接", table: .notepad) + "  ⌘K",
+                             index: 1, hovered: $insertHovered)
+                formatButton("chevron.left.forwardslash.chevron.right", .inlineCode, L10n.text("行内代码", table: .notepad) + "  ⌘E",
+                             index: 2, hovered: $insertHovered)
+                formatButton("text.token", .codeBlock, L10n.text("代码块", table: .notepad) + "  ⌥⌘C",
+                             index: 3, hovered: $insertHovered)
             }
-            .modifier(GlassToolbarCapsule(inset: 3))
+            .modifier(GlassToolbarCapsule(horizontalPadding: 4, hoveredIndex: insertHovered, itemCount: 4))
             NotepadListMenuButton(
                 title: L10n.text("列表", table: .notepad),
                 icon: Self.listIcon,
@@ -185,6 +209,14 @@ struct NotepadView: View {
         .fixedSize()
     }
 
+    private func updateHover(_ target: inout Int?, index: Int, hovered: Bool) {
+        if hovered {
+            target = index
+        } else if target == index {
+            target = nil
+        }
+    }
+
     private static let listIcon: Image = {
         let list = MingCute.image("checklist", size: 16)
         let arrow = MingCute.image("control", size: 10)
@@ -196,9 +228,16 @@ struct NotepadView: View {
         return Image(nsImage: image)
     }()
 
-    private func formatButton(_ symbol: String, _ action: NotepadMarkdownAction, _ tooltip: String) -> some View {
+    private func formatButton(_ symbol: String, _ action: NotepadMarkdownAction, _ tooltip: String,
+                              index: Int, hovered: Binding<Int?>) -> some View {
         NotepadButton(symbol: symbol, tooltip: tooltip, identifier: "notepad-format-\(action.rawValue)",
-                      role: .format) {
+                      role: .format, onHoverChanged: { inside in
+            if inside {
+                hovered.wrappedValue = index
+            } else if hovered.wrappedValue == index {
+                hovered.wrappedValue = nil
+            }
+        }) {
             model.requestFormat(action)
         }
     }
@@ -276,11 +315,13 @@ private struct NotepadButton: View {
     let tooltip: String
     let identifier: String
     var role: Role = .standard
+    var onHoverChanged: (Bool) -> Void = { _ in }
     let action: () -> Void
     @State private var hovered = false
     @State private var showTip = false
 
-    private var iconSize: CGFloat { role == .standard ? 18 : 16 }
+    private var iconSize: CGFloat { role == .standard ? 20 : 16 }
+    private var buttonWidth: CGFloat { role == .standard ? AgentLayout.headerControlSize : 28 }
 
     private var tint: ThemeColor { .kIcon }
 
@@ -288,17 +329,13 @@ private struct NotepadButton: View {
         Button(action: action) {
             Image(mingCute: symbol, size: iconSize)
                 .foregroundStyle(tint)
-                .frame(width: 28, height: 28)
-                .background {
-                    if hovered {
-                        Circle().fill(ThemeColor.kInteractionHover)
-                    }
-                }
+                .frame(width: buttonWidth, height: AgentLayout.headerControlSize)
                 .contentShape(.rect)
         }
         .buttonStyle(.pressless)
         .onHover { inside in
             hovered = inside
+            onHoverChanged(inside)
             if !inside { showTip = false }
         }
         .task(id: hovered) {
@@ -357,28 +394,19 @@ private struct NotepadPickerAnchors: PreferenceKey {
 
 /// Resize the glass itself while keeping search and list content at its final layout.
 private struct NotepadPickerMorph: Transition {
-    let picker: NotepadModel.Picker
     let trigger: CGRect
     let menu: CGRect
-    let scheme: ColorScheme
 
     func body(content: Content, phase: TransitionPhase) -> some View {
         let rect = phase.isIdentity ? menu : trigger
-        let surface = RoundedRectangle(cornerRadius: phase.isIdentity ? 19 : trigger.height / 2, style: .continuous)
+        let surface = RoundedRectangle(cornerRadius: phase.isIdentity ? AgentMenuLayout.cornerRadius : trigger.height / 2, style: .continuous)
         // AppKit pixel-aligns the field editor when it gains focus. Scaling it during
         // that first layout can leave the caret clipped even after the menu settles.
         content
             .frame(width: rect.width, height: rect.height)
             .clipShape(surface)
             .nativeGlassBackground(in: surface)
-            .background {
-                surface.fill(SolidWindowPalette.windowBackground(scheme))
-                    .shadow(color: .black.opacity(picker == .notes ? 0.23 : 0.16), radius: 16, y: 6)
-            }
-            .overlay {
-                surface.strokeBorder(picker == .notes ? ThemeColor.kBorderIntense : ThemeColor.kBorder, lineWidth: 0.5)
-                    .allowsHitTesting(false)
-            }
+            .legacyFloatingShadow(radius: 16, y: 6)
             .opacity(phase.isIdentity ? 1 : 0)
             .position(x: rect.midX, y: rect.midY)
     }

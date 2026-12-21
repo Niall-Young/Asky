@@ -510,24 +510,38 @@ extension View {
 }
 
 struct GlassToolbarCapsule: ViewModifier {
-    let inset: CGFloat
-    @Environment(\.colorScheme) private var scheme
+    var horizontalPadding: CGFloat = 0
+    var verticalPadding: CGFloat = 0
+    var hoveredIndex: Int? = nil
+    var itemCount: Int = 0
+
+    init(inset: CGFloat = 0, hoveredIndex: Int? = nil, itemCount: Int = 0) {
+        self.horizontalPadding = inset
+        self.verticalPadding = inset
+        self.hoveredIndex = hoveredIndex
+        self.itemCount = itemCount
+    }
+
+    init(horizontalPadding: CGFloat = 0, verticalPadding: CGFloat = 0,
+         hoveredIndex: Int? = nil, itemCount: Int = 0) {
+        self.horizontalPadding = horizontalPadding
+        self.verticalPadding = verticalPadding
+        self.hoveredIndex = hoveredIndex
+        self.itemCount = itemCount
+    }
 
     func body(content: Content) -> some View {
         let shape = Capsule(style: .circular)
-        let dark = scheme == .dark
         content
-            .padding(inset)
+            .padding(.horizontal, horizontalPadding)
+            .padding(.vertical, verticalPadding)
             .nativeGlassBackground(in: shape)
-            .background {
-                shape.fill(.white.opacity(dark ? 0.10 : 0.52))
-                    .shadow(color: .black.opacity(dark ? 0.18 : 0.06), radius: 4, y: 1)
-            }
             .overlay {
-                shape.strokeBorder(ThemeColor.kBorderIntense, lineWidth: 0.5)
-                    .allowsHitTesting(false)
+                if itemCount > 0 {
+                    GlassCapsuleIllumination(hoveredIndex: hoveredIndex, itemCount: itemCount)
+                }
             }
-            .actionArrowCursor()
+            .glassHoverFeedback(in: shape, illumination: itemCount == 0)
     }
 }
 

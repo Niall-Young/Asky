@@ -426,9 +426,9 @@ enum NotepadRegression {
         try require(panel.canBecomeKey && panel.canBecomeMain, "NotepadPanel must become key and main")
         try require(!panel.styleMask.contains(.titled) && !panel.isOpaque && panel.backgroundColor == .clear,
                     "A system title bar or opaque window would cover the frosted surface")
-        try require(panel.contentView?.layer?.cornerRadius == LauncherLayout.shellCornerRadius &&
+        try require(panel.contentView?.layer?.cornerRadius == AgentLayout.radius &&
                     panel.contentView?.layer?.cornerCurve == .circular,
-                    "Notepad must track the Launcher shell radius and curve")
+                    "Notepad must share the AI window shell radius and curve")
         guard let frosted = panel.contentView as? FrostedSurfaceContainerView else {
             throw NSError(domain: "NotepadRegression", code: 12,
                           userInfo: [NSLocalizedDescriptionKey: "Notepad must share the AI window's FrostedSurfaceContainerView"])
@@ -670,7 +670,7 @@ enum NotepadRegression {
                         L10n.text("有序列表", table: .notepad),
                         L10n.text("任务列表", table: .notepad),
                     ], "List menu titles must stay clean without inline shortcut text: \(anchor.itemTitles)")
-                    try require(initial.size == CGSize(width: 46, height: 34),
+                    try require(initial.size == CGSize(width: 46, height: AgentLayout.headerControlSize),
                                 "The list and chevron must share the entire glass capsule: \(initial)")
                     anchor.hoverAction?(true)
                     try await Task.sleep(for: .milliseconds(50))
@@ -712,14 +712,14 @@ enum NotepadRegression {
                                     view.hitTest(NSPoint(x: rect.midX, y: rect.midY)) === button,
                                     "Native window button must be reachable and target its own panel")
                     }
-                    for offset in [26, 54, 82] {
-                        let point = NSPoint(x: view.bounds.width - CGFloat(offset), y: view.bounds.height - 26)
+                    for offset in [36, 72, 108] {
+                        let point = NSPoint(x: view.bounds.width - CGFloat(offset), y: view.bounds.height - 36)
                         let hit = view.hitTest(point)
                         try require(hit === host || hit?.isDescendant(of: host) == true,
                                     "Native title bar intercepted a note action: \(String(describing: hit))")
                     }
                     let dragFrame = descendant(WindowSnapDragArea.DragView.self, in: host).map { $0.convert($0.bounds, to: host) } ?? .zero
-                    try require(dragFrame.width > 0 && dragFrame.maxX <= host.bounds.width - 3 * 28,
+                    try require(dragFrame.width > 0 && dragFrame.maxX <= host.bounds.width - 3 * AgentLayout.headerControlSize,
                                 "Dragging the title must not intercept actions, search or new note")
                 }
                 view.cacheDisplay(in: view.bounds, to: bitmap)

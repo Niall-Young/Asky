@@ -267,9 +267,9 @@ struct SettingsMoreMenu: View {
                 triggerIcon
                     .renderingMode(.template)
                     .foregroundStyle(enabled ? ThemeColor.kIcon : ThemeColor("iconSubtlest"))
-                    .padding(.horizontal, 6)
-                    .settingsRowHoverFill(hovered && enabled)
-                    .modifier(GlassToolbarCapsule(inset: 3))
+                    .padding(.horizontal, 9)
+                    .frame(height: AgentLayout.headerControlSize)
+                    .modifier(GlassToolbarCapsule())
                     .contentShape(Capsule())
             }
             .buttonStyle(.pressless)
@@ -475,7 +475,6 @@ private struct SettingsMoreMenuRowView: View {
 private struct SettingsMoreMenuOverlayView: View {
     @Bindable var model: SettingsMoreMenuOverlayModel
     let triggerIcon: Image
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let placement = model.placement
@@ -486,23 +485,12 @@ private struct SettingsMoreMenuOverlayView: View {
                 triggerSize: model.triggerRect.size,
                 menuSize: placement.menuRect.size,
                 alignment: placement.alignment,
+                collapsedCornerRadius: model.aboveTriggerGap != nil ? model.triggerRect.height / 2 : nil,
                 motion: model.motion
             ) {
                 collapsedTrigger
             } menu: {
                 menuContainer(placement: placement)
-            }
-            .background(alignment: placement.alignment) {
-                if model.aboveTriggerGap != nil {
-                    let rect = model.isExpanded ? placement.menuRect : model.triggerRect
-                    let shape = RoundedRectangle(cornerRadius: model.isExpanded
-                        ? SettingsChoiceLayout.menuCornerRadius : rect.height / 2, style: .circular)
-                    shape.fill(model.isExpanded ? SolidWindowPalette.windowBackground(scheme)
-                               : .white.opacity(scheme == .dark ? 0.10 : 0.52))
-                        .overlay(shape.strokeBorder(ThemeColor.kBorderIntense, lineWidth: 0.5))
-                        .frame(width: rect.width, height: rect.height)
-                        .shadow(color: .black.opacity(0.16), radius: model.isExpanded ? 12 : 4, y: model.isExpanded ? 4 : 1)
-                }
             }
             .position(x: placement.menuRect.midX, y: placement.menuRect.midY)
             .offset(y: model.aboveTriggerGap != nil && !model.isExpanded

@@ -79,6 +79,7 @@ struct SettingsChoiceSurface<Trigger: View, Menu: View>: View {
     let menuSize: CGSize
     let alignment: Alignment
     var showsCollapsedSurface = true
+    var collapsedCornerRadius: CGFloat? = nil
     var motion: SettingsMenuMotion = .standard
     @ViewBuilder let trigger: () -> Trigger
     @ViewBuilder let menu: () -> Menu
@@ -100,7 +101,9 @@ struct SettingsChoiceSurface<Trigger: View, Menu: View>: View {
 
     var body: some View {
         let size = isExpanded ? menuSize : triggerSize
-        let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius, style: .continuous)
+        let cornerRadius = isExpanded ? SettingsChoiceLayout.menuCornerRadius : (collapsedCornerRadius ?? SettingsChoiceLayout.menuCornerRadius)
+        let cornerStyle: RoundedCornerStyle = (!isExpanded && collapsedCornerRadius != nil) ? .circular : .continuous
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: cornerStyle)
         Group {
             if #available(macOS 26, *), useNativeLiquidGlass {
                 GlassEffectContainer {
