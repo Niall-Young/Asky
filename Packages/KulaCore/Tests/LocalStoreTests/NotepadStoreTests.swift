@@ -16,6 +16,59 @@ struct NotepadStoreTests {
         Date(timeIntervalSince1970: 1_700_000_000 + offsetSeconds)
     }
 
+    @Test
+    func importsLegacyLibraryOnceAndRollsBackOnFailure() throws {
+        let (root, store, notepad) = try Self.makeTempStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+        var first = NoteItem(id: "a", content: "你好\0🙂")
+        first.lastOpenedAt = Date()
+        first.isPinned = true
+        let second = NoteItem(id: "b", content: "")
+        let legacy = NotepadState(notes: [first, second], lastSelectedNoteID: second.id,
+                                   windowFrame: NotepadWindowRect(x: -24, y: 18, width: 380, height: 460))
+        store.setCodableSetting(NotepadStore.storageKey, legacy)
+        try store.db.execute("""
+            CREATE TEMP TRIGGER interrupt_import BEFORE INSERT ON notepad_notes WHEN NEW.id = 'b'
+            BEGIN SELECT RAISE(ABORT, 'interrupted'); END;
+            """)
+        #expect(throws: SQLiteError.self) { try notepad.setPinned(false, id: first.id) }
+        #expect(try store.db.scalarInt("SELECT COUNT(*) FROM notepad_notes") == 0)
+        #expect(store.codableSetting(NotepadStore.storageKey, as: NotepadState.self) == legacy)
+        try store.db.execute("DROP TRIGGER interrupt_import")
+        #expect(notepad.loadState() == legacy)
+        #expect(store.setting(NotepadStore.storageKey) == nil)
+        #expect(store.setting("notepad.lastSelectedNoteID.v1") == second.id)
+        #expect(store.codableSetting("notepad.windowFrame.v1", as: NotepadWindowRect.self) == legacy.windowFrame)
+        try notepad.clearAllNotes()
+        #expect(NotepadStore(try LocalStore(root: root)).notes().isEmpty)
+    }
+
+    @Test
+    func isolatesNoteWritesAndSkipsUnchangedFrame() throws {
+        let (root, store, notepad) = try Self.makeTempStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let untouched = try notepad.createNote(content: "untouched")
+        try store.db.execute("""
+            CREATE TEMP TABLE writes (id TEXT);
+            CREATE TEMP TRIGGER record_insert AFTER INSERT ON notepad_notes BEGIN INSERT INTO writes VALUES(NEW.id); END;
+            CREATE TEMP TRIGGER record_update AFTER UPDATE ON notepad_notes BEGIN INSERT INTO writes VALUES(NEW.id); END;
+            CREATE TEMP TRIGGER record_delete AFTER DELETE ON notepad_notes BEGIN INSERT INTO writes VALUES(OLD.id); END;
+            """)
+        let other = try notepad.createNote(content: "edit")
+        _ = try notepad.updateNote(id: other.id, content: "edited")
+        try notepad.setPinned(true, id: other.id)
+        try notepad.setLastSelectedNoteID(untouched.id)
+        let frame = NotepadWindowRect(x: 10, y: 20, width: 380, height: 500)
+        try notepad.setWindowFrame(frame)
+        let changes = try store.db.scalarInt("SELECT total_changes()")
+        try notepad.setWindowFrame(frame)
+        #expect(try store.db.scalarInt("SELECT total_changes()") == changes)
+        _ = try notepad.deleteNote(id: other.id)
+        #expect(try store.db.query("SELECT id FROM writes").compactMap { $0.string("id") } == Array(repeating: other.id, count: 4))
+        #expect(notepad.notes() == [untouched])
+        #expect(store.setting(NotepadStore.storageKey) == nil)
+    }
+
     // MARK: - Persistence, CRUD, Sorting
 
     @Test

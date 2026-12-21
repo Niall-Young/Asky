@@ -1,6 +1,12 @@
 import AppKit
 import ToolService
 
+extension NSRange {
+    func fitsNotepadLength(_ count: Int) -> Bool {
+        location >= 0 && location <= count && length >= 0 && length <= count - location
+    }
+}
+
 /// Ranges refer to the original Markdown, including any fence metadata after the language.
 struct NotepadCodeBlock: Equatable {
     static let headerHeight: CGFloat = 34
@@ -33,6 +39,12 @@ struct NotepadCodeBlock: Equatable {
             if end > content.location, text.character(at: end - 1) == 13 { end -= 1 }
         }
         body = NSRange(location: content.location, length: end - content.location)
+    }
+
+    func fits(in text: NSString) -> Bool {
+        opening.fitsNotepadLength(text.length) && body.fitsNotepadLength(text.length)
+            && token.fitsNotepadLength(text.length)
+            && (closing.map { $0.length > 0 && $0.fitsNotepadLength(text.length) } ?? true)
     }
 
     /// Full UTF-16 range covering opening fence, body, and closing fence (preserving any line break after a non-empty closing fence).
@@ -106,6 +118,8 @@ extension NotepadTextView {
         let name = language?.displayName.lowercased() ?? (current.hasMetadata ? "auto" : "")
         let range = current.token
         let selection = selectedRange()
+        let text = string as NSString
+        guard current.fits(in: text), selection.fitsNotepadLength(text.length) else { return }
         func shifted(_ index: Int) -> Int {
             if index < range.location { return index }
             return max(index, NSMaxRange(range)) + name.utf16.count - range.length
@@ -114,7 +128,7 @@ extension NotepadTextView {
         insertText(name, replacementRange: range)
         breakUndoCoalescing()
         let start = shifted(selection.location)
-        setSelectedRange(NSRange(location: start, length: shifted(NSMaxRange(selection)) - start))
+        setClampedSelection(NSRange(location: start, length: shifted(NSMaxRange(selection)) - start))
     }
 
     func copyCode(_ block: NotepadCodeBlock, to board: NSPasteboard) -> Bool {

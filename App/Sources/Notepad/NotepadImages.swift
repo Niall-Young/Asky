@@ -9,12 +9,20 @@ import UniformTypeIdentifiers
 final class NotepadImages {
     private let directory: URL
     private let previews = NSCache<NSString, NSImage>()
+    // Text storage can still hold a preview after NSCache evicts it. Reuse that
+    // image so a large note cannot trigger an endless decode / eviction cycle.
+    private let displayed = NSMapTable<NSString, NSImage>.strongToWeakObjects()
+    private let decoder = DispatchQueue(label: "app.asky.notepad.thumbnails", qos: .userInitiated)
+    private var loading: [String: NSHashTable<NotepadTextView>] = [:]
+    private let placeholder = NSImage(size: NSSize(width: 128, height: 80))
+    private let unavailable = NSImage(size: .zero)
     private var pendingRemoval = Set<String>()
     private static let prefix = "NotepadImages/"
     private static let reference = /!\[[^\]\n]*\]\((NotepadImages\/[0-9A-F-]{36}\.[a-z0-9]+)\)/
 
     init(root: URL) {
         directory = root.appendingPathComponent(Self.prefix, isDirectory: true)
+        previews.countLimit = 256
         previews.totalCostLimit = 32 * 1024 * 1024
     }
 
@@ -32,7 +40,7 @@ final class NotepadImages {
               let identifier = CGImageSourceGetType(source) as String?,
               let type = UTType(identifier), type.conforms(to: .image),
               let ext = type.preferredFilenameExtension,
-              let preview = thumbnail(source) else { throw CocoaError(.fileReadCorruptFile) }
+              let preview = Self.thumbnail(source) else { throw CocoaError(.fileReadCorruptFile) }
         let path = Self.prefix + UUID().uuidString + "." + ext
         guard let url = file(for: path) else { throw CocoaError(.fileWriteInvalidFileName) }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -42,23 +50,46 @@ final class NotepadImages {
         return "![\(L10n.text("图片"))](\(path))"
     }
 
-    func preview(for path: String) -> NSImage? {
-        if let image = previews.object(forKey: path as NSString) { return image }
-        guard let url = file(for: path),
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = thumbnail(source) else { return nil }
-        return cache(image, path: path)
+    func preview(for path: String, in editor: NotepadTextView? = nil) -> NSImage? {
+        if let image = displayed.object(forKey: path as NSString) ?? previews.object(forKey: path as NSString) {
+            return image === unavailable ? nil : image
+        }
+        guard let editor, let url = file(for: path) else { return nil }
+        if let waiting = loading[path] {
+            waiting.add(editor)
+            return placeholder
+        }
+        let waiting = NSHashTable<NotepadTextView>.weakObjects()
+        waiting.add(editor)
+        loading[path] = waiting
+        decoder.async { [weak self] in
+            let image = CGImageSourceCreateWithURL(url as CFURL, nil).flatMap(Self.thumbnail)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let waiting = self.loading.removeValue(forKey: path) else { return }
+                if let image {
+                    self.cache(image, path: path)
+                } else {
+                    self.previews.setObject(self.unavailable, forKey: path as NSString)
+                }
+                for view in waiting.allObjects where view.images === self && view.string.contains(path) {
+                    view.applyTypographyToStorage()
+                }
+            }
+        }
+        return placeholder
     }
 
     @discardableResult private func cache(_ image: CGImage, path: String) -> NSImage {
         let preview = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+        displayed.setObject(preview, forKey: path as NSString)
         previews.setObject(preview, forKey: path as NSString, cost: image.bytesPerRow * image.height)
         return preview
     }
 
-    private func thumbnail(_ source: CGImageSource) -> CGImage? {
+    nonisolated private static func thumbnail(_ source: CGImageSource) -> CGImage? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceThumbnailMaxPixelSize: 1280
         ]
@@ -78,6 +109,8 @@ final class NotepadImages {
         guard !pendingRemoval.isEmpty else { return }
         for path in pendingRemoval where !notes.contains(where: { $0.content.contains(path) }) {
             guard let url = file(for: path) else { continue }
+            loading.removeValue(forKey: path)
+            displayed.removeObject(forKey: path as NSString)
             previews.removeObject(forKey: path as NSString)
             try? FileManager.default.removeItem(at: url)
         }

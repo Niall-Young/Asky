@@ -151,6 +151,14 @@ public enum Schema {
         );
         CREATE INDEX IF NOT EXISTS launcher_query_affinity_query ON launcher_query_affinity(query_norm, last_used_at DESC);
         """,
+        // v14: NotepadStore imports the legacy settings payload on first access.
+        """
+        CREATE TABLE notepad_notes (
+            id TEXT PRIMARY KEY NOT NULL, content BLOB NOT NULL,
+            created_at REAL NOT NULL, updated_at REAL NOT NULL, last_opened_at REAL,
+            pinned INTEGER NOT NULL DEFAULT 0
+        );
+        """,
     ]
 
     public static func migrate(_ db: Database) throws {

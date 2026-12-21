@@ -151,7 +151,6 @@ extension LauncherModel {
         isSearching = false
         remainingSearchProviders = 0
         guard app.preferences.notepadEnabled else { setFilter(.all, query: ""); return }
-        app.notepadModel.flushPendingSave()
         let matches = NotepadStore.search(inputText, in: app.notepadModel.notes)
         notepadSearchRows = matches
         direct = matches.map(Self.notepadSearchResult)

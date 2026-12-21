@@ -22,7 +22,7 @@ enum NotepadRegression {
 
     static func main() {
         let application = NSApplication.shared
-        application.setActivationPolicy(.accessory)
+        application.setActivationPolicy(.prohibited) // Suppress Launcher HUD windows during offscreen checks.
         Task { @MainActor in
             do {
                 try await run()
@@ -52,7 +52,7 @@ enum NotepadRegression {
 
         try await checkPersistenceAndEmptyGuard(root: tempRoot.appendingPathComponent("persist", isDirectory: true))
         try await checkMultiNoteCRUDSearchAndEmptyStates(root: tempRoot.appendingPathComponent("crud", isDirectory: true))
-        try checkImages(root: tempRoot.appendingPathComponent("images"))
+        try await checkImages(root: tempRoot.appendingPathComponent("images"))
         try checkActions(root: tempRoot.appendingPathComponent("actions", isDirectory: true))
         try await checkInsertionIndicators(root: tempRoot.appendingPathComponent("carets"))
         try await checkWindowSurfaceMultiScreenAndVisualRender(root: tempRoot.appendingPathComponent("window", isDirectory: true))
@@ -99,6 +99,24 @@ enum NotepadRegression {
         let restoredFrame = reopenedModel.savedWindowFrame()
         try require(restoredFrame == NotepadWindowRect(x: 140, y: 180, width: 510, height: 560),
                     "Reloaded model must restore exact saved window frame")
+        let changes = try reopenedStore.db.scalarInt("SELECT total_changes()")
+        reopenedModel.scheduleSaveWindowFrame(savedRect.offsetBy(dx: 1, dy: 0))
+        reopenedModel.scheduleSaveWindowFrame(savedRect)
+        reopenedModel.userDidEditText("autosave")
+        try await Task.sleep(for: .milliseconds(400))
+        try require(try reopenedStore.db.scalarInt("SELECT total_changes()") == changes,
+                    "Returning to the saved frame and typing for less than one second must not write")
+        reopenedModel.saveWindowFrameNow(savedRect)
+        try require(try reopenedStore.db.scalarInt("SELECT total_changes()") == changes,
+                    "Hiding at the saved frame must skip a redundant write")
+        for _ in 0..<50 {
+            if reopenedModel.store.notes().first?.content == "autosave" { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try require(reopenedModel.store.notes() == reopenedModel.notes, "Debounced save must persist the live edit timestamp")
+        reopenedModel.userDidEditText("flush on hide")
+        reopenedModel.handleWindowWillHide()
+        try require(reopenedModel.store.notes().first?.content == "flush on hide", "Hide must synchronously flush the last edit")
         print("1. Persistence and empty-note guard passed")
     }
 
@@ -247,7 +265,7 @@ enum NotepadRegression {
         print("2. Multi-note CRUD, search, sorting and empty states passed")
     }
 
-    private static func checkImages(root: URL) throws {
+    private static func checkImages(root: URL) async throws {
         let model = NotepadModel(store: try LocalStore(root: root))
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
@@ -298,6 +316,16 @@ enum NotepadRegression {
         try require(restored.images.preview(for: "../private.png") == nil &&
                     restored.images.preview(for: "https://example.com/image.jpg") == nil,
                     "Pasted Markdown cannot read arbitrary files or fetch remote images")
+        let path = String(imported.split(separator: "(").last!.prefix(while: { $0 != ")" }))
+        for _ in 0..<100 {
+            if restored.images.preview(for: path) != nil { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        guard let preview = restored.images.preview(for: path) else {
+            throw NSError(domain: "NotepadRegression", code: 11)
+        }
+        try require(editor.textStorage?.attribute(.init("NotepadImage"), at: 3, effectiveRange: nil) as? NSImage === preview,
+                    "Cold decode must replace the placeholder in the live editor")
         restored.clearAllNotes()
         let files = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("NotepadImages").path)
         try require(files.isEmpty, "Clearing all notes must remove their images")
@@ -805,6 +833,9 @@ enum NotepadRegression {
                     try png.write(to: outDir.appendingPathComponent(fileName))
                 }
                 if mode.name == "code-auto", let editor = descendant(NotepadTextView.self, in: host) {
+                    let codeBoard = NSPasteboard.withUniqueName()
+                    editor.blockControls.copyPasteboard = codeBoard
+                    defer { codeBoard.releaseGlobally() }
                     let buttons = editor.subviews.compactMap { $0 as? NSButton }
                     let collapse = L10n.text("折叠标题", table: .notepad)
                     let copy = L10n.text("复制代码")
@@ -846,6 +877,29 @@ enum NotepadRegression {
                         try require(NSCursor.current == .arrow, "Block control hover must set arrow cursor on cursorUpdate")
                     }
                     let original = editor.string
+                    let before = editor.subviews.filter { $0 is NotepadBlockControls.Button || descendant(SettingsChoiceAnchorView.self, in: $0) != nil }
+                    let offset = (original as NSString).range(of: "今天").location
+                    let decoration = editor.textStorage?.attribute(.notepadCodeBlock, at: editor.markdown.blocks[0].start,
+                                                                   effectiveRange: nil) as? NSObject
+                    editor.insertText("🙂", replacementRange: NSRange(location: offset, length: 0))
+                    view.layoutSubtreeIfNeeded()
+                    let shifted = editor.textStorage?.attribute(.notepadCodeBlock, at: editor.markdown.blocks[0].start,
+                                                                effectiveRange: nil) as? NSObject
+                    try require(decoration != nil && decoration == shifted,
+                                "Downstream block attributes must remain equal when only the UTF-16 offset changes")
+                    try require(before.count >= 5 && before.allSatisfy { $0.superview === editor } &&
+                                choices.allSatisfy { $0.isDescendant(of: editor) },
+                                "Typing above code must retain both hosting views, their choices and native buttons")
+                    choices[0].selectItem(at: titles.firstIndex(of: "Swift")!)
+                    try await Task.sleep(for: .milliseconds(50))
+                    view.layoutSubtreeIfNeeded()
+                    try require(editor.string.contains("```swift") && editor.markdown.blocks.last?.label == "Python",
+                                "A reused picker must edit the shifted fence")
+                    choices[0].selectItem(at: 0)
+                    try await Task.sleep(for: .milliseconds(50))
+                    editor.insertText("", replacementRange: NSRange(location: offset, length: 2))
+                    view.layoutSubtreeIfNeeded()
+                    try require(editor.string == original, "Reused controls must preserve the source above both blocks")
                     choices[0].openMenu()
                     try await Task.sleep(for: .milliseconds(360))
                     guard let menu = SettingsChoicePresenter.shared.activeOverlay, menu.window === renderWindow,
@@ -1175,6 +1229,12 @@ enum NotepadRegression {
         editor.markdown.toggleSection(at: 0, in: editor)
         try require(top(next) < partial && top(next) > top(0) && editor.string == source,
                     "Collapsing a parent must stop before its next peer and preserve Markdown")
+        try require(layout.notepadGlyph(at: selection.location) == nil &&
+                    layout.notepadGlyph(at: text.length) == nil && layout.notepadGlyph(at: NSNotFound) == nil,
+                    "Folded characters and invalid offsets must never yield a drawable glyph")
+        editor.layoutSubtreeIfNeeded()
+        editor.scrollRangeToVisible(NSRange(location: next, length: 0))
+        _ = layout.taskIndex(at: NSPoint(x: 12, y: top(next)))
         editor.markdown.toggleSection(at: 0, in: editor)
         try require(top(next) == partial, "Reopening a parent must retain nested folds")
         editor.setSelectedRange(selection)
@@ -1201,6 +1261,24 @@ enum NotepadRegression {
             try require(SyntaxLanguage(fenceLanguage: language.displayName.lowercased()) == language,
                         "Language selector must write a supported fence for \(language)")
         }
+
+        let folded = "# Fold\n- [ ] hidden\n```swift\nlet hidden = 1\n```\n# Visible\n```swift\nlet x = 2\n```\nend"
+        editor.replaceEntireDocument(folded)
+        editor.markdown.toggleSection(at: 0, in: editor)
+        layout.ensureLayout(for: container)
+        editor.layoutSubtreeIfNeeded()
+        let visibleBody = (folded as NSString).range(of: "let x").location
+        editor.setSelectedRange(NSRange(location: visibleBody + 2, length: 0))
+        editor.moveDown(nil)
+        try require(editor.selectedRange().location == (folded as NSString).range(of: "end").location,
+                    "Down must cross only the visible closing fence after a fold")
+        editor.moveUp(nil)
+        editor.moveUp(nil)
+        editor.layoutSubtreeIfNeeded()
+        try require(editor.markdown.sections.first?.collapsed == true && editor.string == folded &&
+                    editor.selectedRange().fitsNotepadLength(storage.length), "Folded navigation must keep a valid selection")
+        editor.setClampedSelection(NSRange(location: NSNotFound, length: 10))
+        try require(editor.selectedRange() == NSRange(location: storage.length, length: 0), "Clamp a stale selection to EOF")
 
         // Plain prose inside an auto code block must not falsely highlight English words as TypeScript.
         let prose = "```\ncoding is beautiful\n那是健康法\n```"
@@ -1814,6 +1892,11 @@ enum NotepadRegression {
         try require(launcher.primaryLauncherAction?.title == "打开笔记",
                     "Primary action in Search Notes must be 打开笔记")
 
+        app.notepadModel.userDidEditText("unsaved live draft")
+        launcher.inputText = "live draft"
+        try require(launcher.notepadSearchRows.map(\.id) == [earlierNote.id] &&
+                    app.notepadModel.store.notes().first(where: { $0.id == earlierNote.id })?.content == earlierNote.content,
+                    "Launcher must find unsaved edits without flushing them")
         launcher.inputText = "Today"
         try require(launcher.notepadSearchRows.map(\.id) == [todayNote.id],
                     "Query in Search Notes must filter notes live")
