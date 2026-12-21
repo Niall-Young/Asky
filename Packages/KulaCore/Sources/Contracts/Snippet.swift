@@ -637,6 +637,38 @@ public struct SnippetKeywordBuffer: Sendable {
         lastInputAt = text.isEmpty ? nil : now
     }
 
+    /// Only a suffix that can still form a keyword merits a focus check.
+    /// Never store unrelated input. A gap after a validated prefix lets Backspace
+    /// correct a typo without retaining the mistyped character.
+    package mutating func handleCandidate(
+        _ input: String, at now: Date = Date(), prefixes: Set<String>,
+        candidates: [SnippetKeywordCandidate], validateFocus: () -> Bool
+    ) -> SnippetKeywordMatch? {
+        if let lastInputAt, now.timeIntervalSince(lastInputAt) > idleTimeout { clear() }
+        var suffix = (text + input).suffix(Self.maxAllowedLength)
+        while !suffix.isEmpty && !prefixes.contains(String(suffix)) {
+            suffix.removeFirst()
+        }
+        guard !suffix.isEmpty else {
+            if !text.isEmpty {
+                text = String((text + String(repeating: "\0", count: input.count)).suffix(Self.maxAllowedLength))
+                if text.allSatisfy({ $0 == "\0" }) { clear() } else { lastInputAt = now }
+            }
+            return nil
+        }
+        guard validateFocus() else {
+            clear()
+            return nil
+        }
+        // Multi-character events can include unrelated text before the suffix.
+        if suffix.count < input.count {
+            let candidate = String(suffix)
+            clear()
+            return handleText(candidate, at: now, candidates: candidates)
+        }
+        return handleText(input, at: now, candidates: candidates)
+    }
+
     public mutating func handleText(
         _ input: String,
         at now: Date = Date(),

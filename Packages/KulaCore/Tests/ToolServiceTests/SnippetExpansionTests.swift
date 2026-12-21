@@ -6,6 +6,43 @@ import Testing
 @Suite
 @MainActor
 struct SnippetExpansionTests {
+    @Test func unrelatedKeysSkipFocusIPCAndUnsafePrefixesNeverSurvive() {
+        let candidates = [SnippetKeywordCandidate(id: "s", keyword: ";hi")]
+        let prefixes: Set<String> = [";", ";h", ";hi"]
+        typealias Focus = SnippetExpansionService.FocusedElementState
+        let safe = Focus(role: "AXTextArea", subrole: nil, hasMarkedText: false)
+        var buffer = SnippetKeywordBuffer()
+        var probes = 0
+        @discardableResult func type(_ text: String, _ focus: Focus) -> SnippetKeywordMatch? {
+            buffer.handleCandidate(text, prefixes: prefixes, candidates: candidates) {
+                probes += 1
+                return focus.allowsInput
+            }
+        }
+        for char in "ordinary unrelated text 中文" { type(String(char), safe) }
+        #expect(probes == 0 && buffer.isEmpty)
+        for unsafe in [Focus(role: "AXTextField", subrole: "AXSecureTextField", hasMarkedText: false),
+                       Focus(role: "AXSecureTextField", subrole: nil, hasMarkedText: false),
+                       Focus(role: "AXTextArea", subrole: nil, hasMarkedText: true),
+                       Focus(role: nil, subrole: nil, hasMarkedText: false)] {
+            type(";", safe)
+            type("h", unsafe)
+            #expect(buffer.isEmpty)
+            #expect(type("i", safe) == nil)
+            type(";h", safe)
+            #expect(type("i", unsafe) == nil)
+            #expect(buffer.isEmpty)
+        }
+        type(";", safe)
+        let before = probes
+        type("x", safe)
+        #expect(probes == before)
+        buffer.handleBackspace()
+        type("h", safe)
+        #expect(type("i", safe)?.snippetID == "s")
+        #expect(buffer.isEmpty)
+    }
+
     @Test
     func disabledExpanderNeverInstallsEventTap() {
         let service = SnippetExpansionService()

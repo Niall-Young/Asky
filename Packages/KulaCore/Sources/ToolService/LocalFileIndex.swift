@@ -54,6 +54,10 @@ public final class LocalFileIndex: @unchecked Sendable {
             while let current = stack.popLast() {
                 markDeadSingle(current, rootCount: snapshot.rootCount)
                 if snapshot.isTraverseableDirectory(at: current) {
+                    // Overlay branches can start below any snapshot-only directory.
+                    if !overlayChildren.isEmpty {
+                        removeOverlaySubtree(path: snapshot.fullPath(at: current))
+                    }
                     let children = snapshot.childrenRange(of: current)
                     for child in children where !isDead(child) {
                         stack.append(child)
@@ -86,14 +90,14 @@ public final class LocalFileIndex: @unchecked Sendable {
                     overlayChildren.removeValue(forKey: parent)
                 }
             }
-            let prefix = path == "/" ? "/" : path + "/"
-            let descendantKeys = overlayEntries.keys.filter { $0.hasPrefix(prefix) }
-            for key in descendantKeys {
-                overlayEntries.removeValue(forKey: key)
-            }
-            let childMapKeys = overlayChildren.keys.filter { $0 == path || $0.hasPrefix(prefix) }
-            for key in childMapKeys {
-                overlayChildren.removeValue(forKey: key)
+            var pending = [path]
+            while let parent = pending.popLast() {
+                guard let names = overlayChildren.removeValue(forKey: parent) else { continue }
+                for name in names {
+                    let child = LocalFileCrawler.joinPath(parent, name)
+                    overlayEntries.removeValue(forKey: child)
+                    if overlayChildren[child] != nil { pending.append(child) }
+                }
             }
         }
 
@@ -122,6 +126,8 @@ public final class LocalFileIndex: @unchecked Sendable {
 
     private let cacheDirectory: URL?
     private let state = OSAllocatedUnfairLock(initialState: State())
+    // Only writers wait for other scans. Launcher readers never acquire this lock.
+    private let scanLock = NSLock()
     private let watcherLock = NSLock()
     private var watcher: LocalDirectoryWatcher?
     private var buildTask: Task<Void, Never>?
@@ -234,12 +240,16 @@ public final class LocalFileIndex: @unchecked Sendable {
 
     private func scheduleBuild(policy: LocalFileCrawlPolicy, generation: UInt64, delay: Duration) {
         watcherLock.lock()
-        buildTask?.cancel()
-        state.withLock { s in
-            if s.generation == generation, s.snapshot == nil {
-                s.status = .indexing
-            }
+        let current = state.withLock { s -> Bool in
+            guard s.generation == generation else { return false }
+            if s.snapshot == nil { s.status = .indexing }
+            return true
         }
+        guard current else {
+            watcherLock.unlock()
+            return
+        }
+        buildTask?.cancel()
         let targetURL = snapshotURL ?? FileManager.default.temporaryDirectory
             .appendingPathComponent("asky-ephemeral-\(UUID().uuidString).bin")
         let isEphemeral = snapshotURL == nil
@@ -265,24 +275,29 @@ public final class LocalFileIndex: @unchecked Sendable {
         watcherLock.unlock()
     }
 
-    private func installSnapshot(_ snapshot: LocalFileSnapshot, policy: LocalFileCrawlPolicy, generation: UInt64) {
-        let installed = state.withLock { s -> Bool in
-            guard s.generation == generation else { return false }
-            let words = (snapshot.entryCount + 63) / 64
-            s.snapshot = snapshot
-            s.policy = policy
-            s.deadBits = [UInt64](repeating: 0, count: words)
-            s.deadCount = 0
-            s.overlayEntries = [:]
-            s.overlayChildren = [:]
-            s.status = .ready(
-                itemCount: max(0, snapshot.entryCount - snapshot.rootCount),
-                includesProtectedFolders: snapshot.includesProtectedFolders,
-                builtAt: snapshot.builtAt
-            )
-            return true
+    /// Return the old tables through the critical section so even a large overlay
+    /// is released after unlocking. Snapshot identity also guards same-generation rebuilds.
+    private func publish(_ next: State, replacing expected: LocalFileSnapshot? = nil) -> Bool {
+        let previous = state.withLock { current -> State? in
+            guard current.generation == next.generation,
+                  expected == nil || current.snapshot === expected else { return nil }
+            let old = current
+            current = next
+            return old
         }
-        guard installed else { return }
+        return previous != nil
+    }
+
+    private func installSnapshot(_ snapshot: LocalFileSnapshot, policy: LocalFileCrawlPolicy, generation: UInt64) {
+        let next = State(
+            snapshot: snapshot, policy: policy,
+            deadBits: [UInt64](repeating: 0, count: (snapshot.entryCount + 63) / 64),
+            status: .ready(itemCount: max(0, snapshot.entryCount - snapshot.rootCount),
+                           includesProtectedFolders: snapshot.includesProtectedFolders,
+                           builtAt: snapshot.builtAt),
+            generation: generation
+        )
+        guard publish(next) else { return }
 
         watcherLock.lock()
         guard state.withLock({ $0.generation == generation }) else {
@@ -316,12 +331,6 @@ public final class LocalFileIndex: @unchecked Sendable {
     }
 
     private func handleFSEvents(_ events: [LocalDirectoryWatcher.Event]) {
-        let context: (snapshot: LocalFileSnapshot, policy: LocalFileCrawlPolicy, generation: UInt64)? = state.withLock { s in
-            guard let snap = s.snapshot, let pol = s.policy else { return nil }
-            return (snap, pol, s.generation)
-        }
-        guard let context else { return }
-
         var foldersToSync: [String: Bool] = [:]
         for ev in events where !ev.has(kFSEventStreamEventFlagHistoryDone) {
             if ev.has(kFSEventStreamEventFlagRootChanged) || ev.has(kFSEventStreamEventFlagEventIdsWrapped) {
@@ -348,233 +357,129 @@ public final class LocalFileIndex: @unchecked Sendable {
             return lhs.key < rhs.key
         }
 
-        var didMutate = false
-        var shouldCompact = false
-
-        for (folderPath, isRecursive) in sortedFolders {
-            if syncSingleFolder(folderPath, recursive: isRecursive, policy: context.policy) {
-                didMutate = true
-            }
-        }
-
-        if didMutate {
-            shouldCompact = state.withLock { s -> Bool in
-                if let snap = s.snapshot {
-                    s.status = .ready(
-                        itemCount: s.liveItemCount,
-                        includesProtectedFolders: snap.includesProtectedFolders,
-                        builtAt: snap.builtAt
-                    )
+        // FSEvents and explicit syncDirectories calls may race. Reconcile one private
+        // copy per batch, including dictionary growth and bitmap copy-on-write.
+        let update = scanLock.withLock { () -> (policy: LocalFileCrawlPolicy, generation: UInt64, compact: Bool)? in
+            var working = state.withLock { $0 }
+            guard let snapshot = working.snapshot, let policy = working.policy else { return nil }
+            var changed = false
+            for (path, recursive) in sortedFolders {
+                if syncSingleFolder(path, recursive: recursive, policy: policy, snapshot: snapshot, state: &working) {
+                    changed = true
                 }
-                return s.deltaCount >= Self.compactionThreshold
             }
-            onChanged?()
+            guard changed else { return nil }
+            working.status = .ready(itemCount: working.liveItemCount,
+                                    includesProtectedFolders: snapshot.includesProtectedFolders,
+                                    builtAt: snapshot.builtAt)
+            guard publish(working, replacing: snapshot) else { return nil }
+            return (policy, working.generation, working.deltaCount >= Self.compactionThreshold)
         }
+        guard let update else { return }
+        onChanged?()
 
-        if shouldCompact {
+        if update.compact {
             watcherLock.lock()
             let alreadyScheduled = compactionScheduled
             if !alreadyScheduled { compactionScheduled = true }
             watcherLock.unlock()
             if !alreadyScheduled {
-                scheduleBuild(policy: context.policy, generation: context.generation, delay: .seconds(2))
+                scheduleBuild(policy: update.policy, generation: update.generation, delay: .seconds(2))
             }
         }
     }
 
-    private func syncSingleFolder(_ rawPath: String, recursive: Bool, policy: LocalFileCrawlPolicy) -> Bool {
-        guard policy.containsInScope(rawPath) else { return false }
-
-        // If this path itself is excluded (e.g. a newly created `node_modules` or `.git`), purge any live entries under it.
-        if !policy.isPathAllowed(rawPath) {
-            return state.withLock { s in
-                guard let snapshot = s.snapshot else { return false }
-                var changed = false
-                if let idx = snapshot.findDirectoryIndex(forPath: rawPath), !s.isDead(idx) {
-                    s.killSnapshotSubtree(idx, in: snapshot)
-                    changed = true
-                }
-                if s.overlayEntries[rawPath] != nil || s.overlayChildren[rawPath] != nil {
-                    s.removeOverlaySubtree(path: rawPath)
-                    changed = true
-                }
+    private func syncSingleFolder(_ rawPath: String, recursive: Bool, policy: LocalFileCrawlPolicy,
+                                  snapshot: LocalFileSnapshot, state s: inout State) -> Bool {
+        var path = rawPath
+        var forceWalk = recursive
+        var rootRow: Int?
+        while true {
+            if let row = snapshot.findEntryIndex(forPath: path), !s.isDead(row) {
+                rootRow = row
+            }
+            if !policy.isPathAllowed(path) {
+                let changed = rootRow != nil || s.overlayEntries[path] != nil || s.overlayChildren[path] != nil
+                if let rootRow { s.killSnapshotSubtree(rootRow, in: snapshot) }
+                s.removeOverlaySubtree(path: path)
                 return changed
             }
-        }
-
-        // Walk up to the nearest already-known ancestor if an intermediate folder was just created in the same burst.
-        var candidatePath = rawPath
-        var needsRecursiveWalk = recursive
-        while true {
-            let probePath = candidatePath
-            // A package is searchable as a directory but its contents must never enter
-            // the overlay, even when FSEvents reports an internal folder directly.
-            let traversable = state.withLock { s -> Bool? in
-                guard let snapshot = s.snapshot else { return false }
-                if policy.roots.contains(probePath) { return true }
-                if let over = s.overlayEntries[probePath] { return over.isTraverseableDirectory }
-                if let idx = snapshot.findDirectoryIndex(forPath: probePath), !s.isDead(idx) {
-                    return snapshot.isTraverseableDirectory(at: idx)
-                }
-                return nil
-            }
-            if let traversable {
-                guard traversable else { return false }
+            if policy.roots.contains(path) { break }
+            // A package is searchable, but even an event inside it must not index its contents.
+            if let entry = s.overlayEntries[path] {
+                guard entry.isTraverseableDirectory else { return false }
                 break
             }
-            let parent = State.parentPath(of: probePath)
-            if parent == probePath || !policy.containsInScope(parent) { break }
-            candidatePath = parent
-            needsRecursiveWalk = true
-        }
-        let targetPath = candidatePath
-        let forceSubtreeWalk = needsRecursiveWalk
-
-        let diskChildren = LocalFileCrawler.listImmediateChildren(of: targetPath, policy: policy)
-        let targetDepth = Self.depthFromRoot(of: targetPath, roots: policy.roots)
-
-        // Folder vanished or became unreadable: kill it and its entire subtree.
-        guard let diskChildren else {
-            return state.withLock { s in
-                guard let snapshot = s.snapshot else { return false }
-                var changed = false
-                if let idx = snapshot.findDirectoryIndex(forPath: targetPath), !s.isDead(idx) {
-                    s.killSnapshotSubtree(idx, in: snapshot)
-                    changed = true
-                }
-                if s.overlayEntries[targetPath] != nil || s.overlayChildren[targetPath] != nil {
-                    s.removeOverlaySubtree(path: targetPath)
-                    changed = true
-                }
-                return changed
+            if let rootRow {
+                guard snapshot.isTraverseableDirectory(at: rootRow) else { return false }
+                break
             }
+            let parent = State.parentPath(of: path)
+            guard parent != path, policy.containsInScope(parent) else { return false }
+            path = parent
+            forceWalk = true
         }
 
-        // Compute new subfolders to walk outside the lock so disk I/O never holds `state` lock.
-        let diskByName = Dictionary(uniqueKeysWithValues: diskChildren.map { ($0.name, $0) })
+        // Visit each folder once, passing the snapshot row and ignore rules down
+        // the tree. Never diff a partially collected list of descendants.
+        typealias Folder = (path: String, row: Int?, depth: Int, ignore: GitignoreStack?)
+        var pending: [Folder] = [(path, rootRow, Self.depthFromRoot(of: path, roots: policy.roots), nil)]
+        let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 64 * 1024, alignment: 8)
+        defer { buffer.deallocate() }
+        var changed = false
+        while let folder = pending.popLast() {
+            guard let listed = LocalFileCrawler.listImmediateChildrenWithIgnoreStack(
+                of: folder.path, policy: policy, parentIgnoreStack: folder.ignore, scratchBuffer: buffer
+            ) else {
+                if let row = folder.row {
+                    s.killSnapshotSubtree(row, in: snapshot)
+                    changed = true
+                }
+                if s.overlayEntries[folder.path] != nil || s.overlayChildren[folder.path] != nil {
+                    s.removeOverlaySubtree(path: folder.path)
+                    changed = true
+                }
+                continue
+            }
 
-        let (changedImmediate, foldersToWalk) = state.withLock { s -> (Bool, [String]) in
-            guard let snapshot = s.snapshot else { return (false, []) }
-            var mutated = false
-            var pendingFolders: [String] = []
-
-            let baseDirIdx: Int? = {
-                guard s.overlayEntries[targetPath] == nil,
-                      let idx = snapshot.findDirectoryIndex(forPath: targetPath),
-                      !s.isDead(idx) else { return nil }
-                return idx
-            }()
-
-            var aliveSnapshotNames = Set<String>()
-            if let baseDirIdx {
-                for row in snapshot.childrenRange(of: baseDirIdx) where !s.isDead(row) {
-                    let rowName = snapshot.nameString(at: row)
-                    if let onDisk = diskByName[rowName],
-                       onDisk.isDirectory == snapshot.isDirectory(at: row),
-                       onDisk.isTraverseableDirectory == snapshot.isTraverseableDirectory(at: row) {
-                        aliveSnapshotNames.insert(rowName)
-                        if forceSubtreeWalk && onDisk.isTraverseableDirectory {
-                            pendingFolders.append(LocalFileCrawler.joinPath(targetPath, rowName))
+            var disk = Dictionary(listed.children.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+            let depth = folder.depth + 1
+            if let row = folder.row {
+                for child in snapshot.childrenRange(of: row) where !s.isDead(child) {
+                    let name = snapshot.nameString(at: child)
+                    if let item = disk[name], item.isDirectory == snapshot.isDirectory(at: child),
+                       item.isTraverseableDirectory == snapshot.isTraverseableDirectory(at: child) {
+                        disk.removeValue(forKey: name)
+                        if forceWalk && item.isTraverseableDirectory {
+                            pending.append((LocalFileCrawler.joinPath(folder.path, name), child, depth, listed.ignoreStack))
                         }
                     } else {
-                        // Deleted or replaced with a different file/folder kind.
-                        s.killSnapshotSubtree(row, in: snapshot)
-                        s.removeOverlaySubtree(path: LocalFileCrawler.joinPath(targetPath, rowName))
-                        mutated = true
+                        s.killSnapshotSubtree(child, in: snapshot)
+                        changed = true
                     }
                 }
             }
-
-            let existingOverlayNames = s.overlayChildren[targetPath] ?? []
-            for oldName in existingOverlayNames where diskByName[oldName] == nil {
-                s.removeOverlaySubtree(path: LocalFileCrawler.joinPath(targetPath, oldName))
-                mutated = true
+            for name in s.overlayChildren[folder.path] ?? [] where disk[name] == nil {
+                s.removeOverlaySubtree(path: LocalFileCrawler.joinPath(folder.path, name))
+                changed = true
             }
-
-            for child in diskChildren where !aliveSnapshotNames.contains(child.name) {
-                let childPath = LocalFileCrawler.joinPath(targetPath, child.name)
-                let previous = s.overlayEntries[childPath]
-                if let previous {
-                    if previous.isDirectory != child.isDirectory
-                        || previous.isTraverseableDirectory != child.isTraverseableDirectory
-                        || previous.mtime != child.mtime {
-                        if previous.isDirectory && !child.isDirectory {
-                            s.removeOverlaySubtree(path: childPath)
-                        }
-                        s.upsertOverlay(path: childPath, child: child, depth: targetDepth + 1, policy: policy)
-                        mutated = true
+            for (name, item) in disk {
+                let childPath = LocalFileCrawler.joinPath(folder.path, name)
+                let old = s.overlayEntries[childPath]
+                if old?.isDirectory != item.isDirectory || old?.isTraverseableDirectory != item.isTraverseableDirectory
+                    || old?.mtime != item.mtime {
+                    if old?.isTraverseableDirectory == true && !item.isTraverseableDirectory {
+                        s.removeOverlaySubtree(path: childPath)
                     }
-                    if forceSubtreeWalk && child.isTraverseableDirectory {
-                        pendingFolders.append(childPath)
-                    }
-                } else {
-                    s.upsertOverlay(path: childPath, child: child, depth: targetDepth + 1, policy: policy)
-                    mutated = true
-                    if child.isTraverseableDirectory {
-                        pendingFolders.append(childPath)
-                    }
+                    s.upsertOverlay(path: childPath, child: item, depth: depth, policy: policy)
+                    changed = true
                 }
-            }
-            return (mutated, pendingFolders)
-        }
-
-        var walkedChanged = false
-        for subfolder in foldersToWalk {
-            let subDepth = Self.depthFromRoot(of: subfolder, roots: policy.roots)
-            let descendants = LocalFileCrawler.walkSubtree(under: subfolder, startingDepth: subDepth, policy: policy)
-            if forceSubtreeWalk {
-                // On a forced recursive rescan, reconcile overlay entries beneath `subfolder`.
-                let foundPaths = Set(descendants.map(\.path))
-                let prefix = subfolder == "/" ? "/" : subfolder + "/"
-                let purged = state.withLock { s -> Bool in
-                    var localChanged = false
-                    if let snapshot = s.snapshot,
-                       let subIdx = snapshot.findDirectoryIndex(forPath: subfolder),
-                       !s.isDead(subIdx) {
-                        for row in snapshot.childrenRange(of: subIdx) where !s.isDead(row) {
-                            let rowPath = snapshot.fullPath(at: row)
-                            if !foundPaths.contains(rowPath) {
-                                s.killSnapshotSubtree(row, in: snapshot)
-                                localChanged = true
-                            }
-                        }
-                    }
-                    let staleKeys = s.overlayEntries.keys.filter { $0.hasPrefix(prefix) && !foundPaths.contains($0) }
-                    for k in staleKeys {
-                        s.removeOverlaySubtree(path: k)
-                        localChanged = true
-                    }
-                    return localChanged
+                if item.isTraverseableDirectory && (forceWalk || old?.isTraverseableDirectory != true) {
+                    pending.append((childPath, nil, depth, listed.ignoreStack))
                 }
-                if purged { walkedChanged = true }
-            }
-            if !descendants.isEmpty {
-                let inserted = state.withLock { s -> Bool in
-                    var localChanged = false
-                    for item in descendants {
-                        if let snapshot = s.snapshot,
-                           let parentIdx = snapshot.findDirectoryIndex(forPath: State.parentPath(of: item.path)),
-                           !s.isDead(parentIdx) {
-                            let alreadyInSnapshot = snapshot.childrenRange(of: parentIdx).contains { row in
-                                !s.isDead(row)
-                                    && snapshot.nameString(at: row) == item.child.name
-                                    && snapshot.isDirectory(at: row) == item.child.isDirectory
-                            }
-                            if alreadyInSnapshot { continue }
-                        }
-                        if s.overlayEntries[item.path]?.mtime != item.child.mtime
-                            || s.overlayEntries[item.path]?.isDirectory != item.child.isDirectory {
-                            s.upsertOverlay(path: item.path, child: item.child, depth: item.depth, policy: policy)
-                            localChanged = true
-                        }
-                    }
-                    return localChanged
-                }
-                if inserted { walkedChanged = true }
             }
         }
-
-        return changedImmediate || walkedChanged
+        return changed
     }
 
     private static func depthFromRoot(of path: String, roots: [String]) -> Int {
@@ -589,7 +494,7 @@ public final class LocalFileIndex: @unchecked Sendable {
     public static func satisfiesRootSearchThreshold(_ rawQuery: String) -> Bool {
         let trimmed = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
-        if trimmed.hasPrefix("/") || trimmed == "~" || trimmed.hasPrefix("~/") {
+        if isDirectPath(trimmed) {
             return true
         }
         // Any non-ASCII character (e.g. Chinese / Japanese / Korean) is specific enough at 1+ character;
@@ -622,14 +527,14 @@ public final class LocalFileIndex: @unchecked Sendable {
             guard !Task.isCancelled else { return [] }
             guard policy.isPathAllowed(path), seen.insert(path).inserted,
                   FileManager.default.fileExists(atPath: path) else { continue }
-            recent.append(Self.recentResult(path))
+            recent.append(Self.fileResult(path))
             if recent.count == limit { break }
         }
         guard recent.isEmpty, !Task.isCancelled else { return recent }
         return recentlyModified(policy: policy, limit: limit, type: type)
     }
 
-    private static func recentResult(_ path: String) -> SearchResult {
+    private static func fileResult(_ path: String) -> SearchResult {
         SearchResult(source: .file, target: TargetRef(kind: "file", identifier: path),
                      title: (path as NSString).lastPathComponent,
                      subtitle: (State.parentPath(of: path) as NSString).abbreviatingWithTildeInPath,
@@ -662,11 +567,11 @@ public final class LocalFileIndex: @unchecked Sendable {
         return hits.compactMap { hit in
             guard let path = hit.path ?? hit.index.map({ snapshot.fullPath(at: $0) }),
                   policy.isPathAllowed(path), FileManager.default.fileExists(atPath: path) else { return nil }
-            return Self.recentResult(path)
+            return Self.fileResult(path)
         }
     }
 
-    /// Pure in-memory / `mmap` lookup (~0.5–2ms). Returns `nil` only before the first snapshot is ready.
+    /// Pure in-memory / `mmap` lookup (~0.5–2ms). A cold cache or unindexed direct path needs asynchronous lookup.
     public func searchCached(
         _ rawQuery: String,
         limit: Int,
@@ -680,33 +585,34 @@ public final class LocalFileIndex: @unchecked Sendable {
             return []
         }
 
-        // Direct path navigation (`~/orca` or `/Users/...`).
-        if let directHit = Self.resolveDirectPathQuery(trimmed, type: type) {
-            let snapshotReady = state.withLock { $0.snapshot != nil }
-            if !snapshotReady { return [directHit] }
+        let captured = state.withLock { $0 }
+        guard let snapshot = captured.snapshot, let policy = captured.policy else { return nil }
+
+        if Self.isDirectPath(trimmed) {
+            let home = policy.homePath
+            var path = trimmed.hasPrefix("~") ? home + trimmed.dropFirst() : trimmed
+            while path.hasSuffix("/") && path != "/" { path.removeLast() }
+            let directory: Bool
+            if let entry = captured.overlayEntries[path] {
+                directory = entry.isDirectory
+            } else if let row = snapshot.findEntryIndex(forPath: path), !captured.isDead(row) {
+                directory = snapshot.isDirectory(at: row)
+            } else {
+                // Even an authoritative snapshot skips mounts, symlinks and out-of-scope paths.
+                // nil keeps the asynchronous provider enabled in LauncherModel.
+                return nil
+            }
+            return Self.directResult(path, isDirectory: directory, type: type).map { [$0] } ?? []
         }
 
-        let captured = state.withLock { s -> (
-            snapshot: LocalFileSnapshot,
-            policy: LocalFileCrawlPolicy,
-            deadBits: [UInt64],
-            overlayEntries: [String: OverlayEntry]
-        )? in
-            guard let snap = s.snapshot, let pol = s.policy else { return nil }
-            return (snap, pol, s.deadBits, s.overlayEntries)
-        }
-        guard let captured else { return nil }
-
-        let directHit = Self.resolveDirectPathQuery(trimmed, type: type)
         let normalizedQuery = State.normalize(trimmed)
         let terms = normalizedQuery.split(whereSeparator: \.isWhitespace).map(String.init)
         guard !terms.isEmpty else {
-            return directHit.map { [$0] } ?? []
+            return []
         }
 
         // Require min 2 chars in dedicated file filter for pure ASCII unless direct path, matching LauncherFileSearch.
         if !requireRootThreshold
-            && directHit == nil
             && !trimmed.utf8.contains(where: { $0 >= 0x80 })
             && normalizedQuery.count < 2 {
             return []
@@ -714,18 +620,8 @@ public final class LocalFileIndex: @unchecked Sendable {
 
         let queryMask = LocalFileNameMask.compute(terms.joined())
         let pinyinQuery = PinyinMatcher.normalizeQuery(trimmed)
-        let snapshot = captured.snapshot
-        let policyMatchesSnapshot = snapshot.configFingerprint == captured.policy.configFingerprint
-        let deadBits = captured.deadBits
-
-        @inline(__always)
-        func isDead(_ index: Int) -> Bool {
-            let word = index >> 6
-            guard word < deadBits.count else { return true }
-            return (deadBits[word] & (1 << UInt64(index & 63))) != 0
-        }
-
-        // Step 1: Score unique filenames once (~20k-40k deduplicated names, bitmask skips >98% in 1 cycle).
+        let policyMatchesSnapshot = snapshot.configFingerprint == policy.configFingerprint
+        // Step 1: Score unique filenames once.
         var matchedNameScores: [Int: Double] = [:]
         matchedNameScores.reserveCapacity(128)
         var extensionMatchCache: [String: Bool] = [:]
@@ -797,7 +693,7 @@ public final class LocalFileIndex: @unchecked Sendable {
         if !matchedNameScores.isEmpty {
             for idx in snapshot.rootCount..<snapshot.entryCount {
                 let nid = snapshot.nameID(at: idx)
-                guard let score = matchedNameScores[nid], !isDead(idx) else { continue }
+                guard let score = matchedNameScores[nid], !captured.isDead(idx) else { continue }
                 let isDir = snapshot.isDirectory(at: idx)
                 let isFolder = snapshot.isTraverseableDirectory(at: idx)
                 if type != .all {
@@ -811,7 +707,7 @@ public final class LocalFileIndex: @unchecked Sendable {
                 }
                 if !policyMatchesSnapshot {
                     let path = snapshot.fullPath(at: idx)
-                    guard captured.policy.isPathAllowed(path) else { continue }
+                    guard policy.isPathAllowed(path) else { continue }
                 }
                 consider(CandidateHit(
                     score: score,
@@ -847,7 +743,7 @@ public final class LocalFileIndex: @unchecked Sendable {
                 pinyinQuery: pinyinPossible ? pinyinQuery : nil
             ) else { continue }
             if !policyMatchesSnapshot {
-                guard captured.policy.isPathAllowed(path) else { continue }
+                guard policy.isPathAllowed(path) else { continue }
             }
             consider(CandidateHit(
                 score: score,
@@ -864,11 +760,6 @@ public final class LocalFileIndex: @unchecked Sendable {
         var results: [SearchResult] = []
         results.reserveCapacity(topHits.count + 1)
         var seenPaths = Set<String>()
-
-        if let directHit {
-            seenPaths.insert(directHit.target.identifier)
-            results.append(directHit)
-        }
 
         for hit in topHits {
             if results.count >= limit { break }
@@ -966,26 +857,39 @@ public final class LocalFileIndex: @unchecked Sendable {
         }
     }
 
-    private static func resolveDirectPathQuery(_ trimmed: String, type: LauncherFileType) -> SearchResult? {
-        guard trimmed.hasPrefix("/") || trimmed == "~" || trimmed.hasPrefix("~/") else { return nil }
-        let expanded = (trimmed as NSString).expandingTildeInPath
-        var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: expanded, isDirectory: &isDir) else { return nil }
-        let url = URL(fileURLWithPath: expanded).standardizedFileURL
-        var cache: [String: Bool] = [:]
-        let isFolder = isDir.boolValue && !LocalFileCrawlPolicy.isPackageName(url.lastPathComponent)
-        guard matchesFileType(type, name: url.lastPathComponent, isFolder: isFolder, extensionCache: &cache) else {
-            return nil
+    package static func isDirectPath(_ trimmed: String) -> Bool {
+        trimmed.hasPrefix("/") || trimmed == "~" || trimmed.hasPrefix("~/")
+    }
+
+    // Keep potentially blocking stat calls off Swift's cooperative executor, too.
+    private static let pathQueue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 3
+        queue.qualityOfService = .userInitiated
+        return queue
+    }()
+
+    package static func resolveDirectPathQuery(_ trimmed: String, type: LauncherFileType) async -> SearchResult? {
+        guard isDirectPath(trimmed), !Task.isCancelled else { return nil }
+        return await withCheckedContinuation { continuation in
+            pathQueue.addOperation {
+                let expanded = (trimmed as NSString).expandingTildeInPath
+                var isDir: ObjCBool = false
+                guard FileManager.default.fileExists(atPath: expanded, isDirectory: &isDir) else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let path = URL(fileURLWithPath: expanded, isDirectory: isDir.boolValue).standardizedFileURL.path
+                continuation.resume(returning: directResult(path, isDirectory: isDir.boolValue, type: type))
+            }
         }
-        let title = url.path == "/" ? "/" : url.lastPathComponent
-        let subtitle = (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
-        return SearchResult(
-            source: .file,
-            target: TargetRef(kind: "file", identifier: url.path),
-            title: title,
-            subtitle: subtitle,
-            actions: [.open, .revealInFinder],
-            score: 1.0
-        )
+    }
+
+    private static func directResult(_ path: String, isDirectory: Bool, type: LauncherFileType) -> SearchResult? {
+        let title = (path as NSString).lastPathComponent
+        var cache: [String: Bool] = [:]
+        let isFolder = isDirectory && !LocalFileCrawlPolicy.isPackageName(title)
+        guard matchesFileType(type, name: title, isFolder: isFolder, extensionCache: &cache) else { return nil }
+        return fileResult(path)
     }
 }

@@ -2567,12 +2567,12 @@ enum SettingsRegression {
             (.general, []), (.clipboard, ["cb"]), (.windows, ["wm", "sw"]), (.systemActions, ["sa"]),
             (.commands, ["prev", "next", "link", "ai", "menu", "cal", "caln", "cals"]),
             (.calendar, ["cal", "caln", "cals"]),
-            (.colorPicker, ["co", "coh"]), (.chrome, ["bm", "st"]),
+            (.colorPicker, ["co", "coh"]), (.chrome, ["bm", "st", LauncherInputState.browserHistoryKeyword]),
             (.builtIn, KeywordCommand.builtIn.map(\.keyword)), (.snippets, ["sn", "snc", "snm"]),
             (.notepad, ["note", "nc", "ns"]), (.quicklinks, ["ql", "qlc", "gm", "ex"]),
             (.contacts, ["contact", "newcontact", "contacts"]),
             (.calculator, ["math", "unit", "fx", "calc"]),
-            (.shortcuts, ["sw", "cb", "newchat", "menu", "math", "unit", "fx", "calc", "co", "coh", "bm", "st"]
+            (.shortcuts, ["sw", "cb", "newchat", "menu", "math", "unit", "fx", "calc", "co", "coh", "bm", "st", LauncherInputState.browserHistoryKeyword]
                 + ([PanelCommand.systemSettings] + PanelCommand.featurePanels + PanelCommand.calendarCommands).map { app.commandKeyword($0.id) })
         ]
         for scheme in [ColorScheme.light, .dark] {

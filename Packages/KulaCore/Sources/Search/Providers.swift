@@ -524,7 +524,15 @@ public final class SpotlightProvider: SearchProvider {
                 limit: limit, timeout: timeout, type: type
             )
         }
-        let cached = localIndex.searchCached(query, limit: limit, type: type, requireRootThreshold: false)
+        guard limit > 0, !Task.isCancelled else { return [] }
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cached = localIndex.searchCached(trimmed, limit: limit, type: type, requireRootThreshold: false)
+        if LocalFileIndex.isDirectPath(trimmed) {
+            if let cached { return cached }
+            guard let hit = await LocalFileIndex.resolveDirectPathQuery(trimmed, type: type),
+                  !Task.isCancelled else { return [] }
+            return [hit]
+        }
         if let cached, (isAuthoritativeCache || cached.count >= limit) {
             return cached
         }

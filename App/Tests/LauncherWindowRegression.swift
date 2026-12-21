@@ -73,7 +73,7 @@ enum LauncherWindowRegression {
                     } else if actionsLayoutOnly {
                         try await checkActionsLayout()
                     } else if secondaryActionsOnly {
-                        try checkSecondaryActions()
+                        try await checkSecondaryActions()
                         try await checkContactForm()
                     } else if searchEdgeOnly {
                         try await checkSearchEdge(appearance)
@@ -1377,7 +1377,7 @@ enum LauncherWindowRegression {
         try require(app.settingsRouter.selectedTab == .contacts && hides == 2, "Manage Contacts must open Settings")
     }
 
-    private static func checkSecondaryActions() throws {
+    private static func checkSecondaryActions() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-secondary-actions-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
@@ -1423,10 +1423,29 @@ enum LauncherWindowRegression {
                                           title: "Notes", actions: [.open, .revealInFinder], score: 1))
         model.selection = 3
         try require(model.finderLauncherAction != nil && model.toggleActionsMenu(), "Keep Reveal in Finder in the footer")
-        try require(model.primaryLauncherAction?.actionIcon.resolvedImage().size.width ?? 0 > 0,
-                    "App primary action must resolve the selected application's logo")
-        try require(model.finderLauncherAction?.actionIcon.resolvedImage().size.width ?? 0 > 0,
-                    "Reveal in Finder action must resolve Finder's application logo")
+        for action in [model.primaryLauncherAction, model.finderLauncherAction] {
+            guard let request = action?.actionIcon.artworkRequest else { throw CocoaError(.coderValueNotFound) }
+            let artwork = await ToolService.loadLauncherPresentation(for: request)
+            try require(artwork?.icon?.size.width ?? 0 > 0, "Application actions must load their logo")
+        }
+        // Rendering can start .task immediately. Check cache-only body evaluation
+        // before mounting, then verify that the worker publishes a reusable bitmap.
+        let cold = LauncherActionIcon.defaultAppForFile(path: "/tmp/\(UUID()).txt")
+        let request = cold.artworkRequest!
+        let coldView = LauncherActionIconView(icon: cold)
+        _ = coldView.body
+        try require(ToolService.cachedLauncherPresentation(for: request) == nil,
+                    "Cold action body evaluation must be cache-only")
+        let renderer = ImageRenderer(content: coldView)
+        try require(renderer.cgImage != nil, "Cold action must render a placeholder")
+        let loaded = await ToolService.loadLauncherPresentation(for: request)
+        try require(loaded?.icon != nil && ToolService.cachedLauncherPresentation(for: request)?.icon === loaded?.icon,
+                    "File handler must load asynchronously and reuse its bitmap")
+        for artwork in [LauncherArtworkRequest.file(path: "/System/Library/CoreServices/Finder.app"),
+                        .application(bundleID: "com.google.Chrome"), .defaultAppForURL(URL(string: "https://github.com")!),
+                        .defaultAppForFile(path: "/tmp/asky.txt")] {
+            _ = await ToolService.loadLauncherPresentation(for: artwork)
+        }
         let initial = model.secondaryActions
         try require(initial.first { $0.title == "拷贝" }?.actionIcon == .glyph("copy"),
                     "Copying the app itself must keep the double-page icon")
@@ -1526,7 +1545,7 @@ enum LauncherWindowRegression {
     }
 
     private static func checkActionBar() async throws {
-        try checkSecondaryActions()
+        try await checkSecondaryActions()
         try checkShortcutKeyCaps()
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-actions-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -2991,11 +3010,23 @@ enum LauncherWindowRegression {
         }
         func checkPage(_ name: String, count: Int, search: Bool = true) async throws {
             try await capture(name + "-top")
-            let lists = panes(view)
-            try require(lists.count == count, "\(name) expected \(count) scrolling panes, got \(lists.count)")
+            // PreviewDetailPane adds a separate metadata scroller below its fixed
+            // preview. Only the result list extends behind the search field.
+            let all = panes(view)
+            let metadataCount = ["files", "clipboard", "snippets"].contains(name) ? 1 : 0
+            try require(all.count == count + metadataCount, "\(name) unexpected pane count: \(all.count)")
+            let lists = all.sorted {
+                $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY
+            }.prefix(count)
+            if !search {
+                // Let the form finish scrolling to its initial field before moving it.
+                try await Task.sleep(for: .milliseconds(450))
+            }
             for (index, list) in lists.enumerated() {
                 let rect = list.convert(list.bounds, to: nil)
-                try require(abs(rect.maxY - panel.contentLayoutRect.maxY) < 1, "\(name) must extend behind its header: \(rect)")
+                if index == 0 {
+                    try require(abs(rect.maxY - panel.contentLayoutRect.maxY) < 1, "\(name) must extend behind its header: \(rect)")
+                }
                 let offset = LauncherLayout.rowHeight + CGFloat(index) * 18
                 list.contentView.scroll(to: NSPoint(x: 0, y: offset))
                 list.reflectScrolledClipView(list.contentView)
@@ -3003,7 +3034,7 @@ enum LauncherWindowRegression {
             try await capture(name + "-scrolled")
             for (index, list) in lists.enumerated() {
                 let expected = LauncherLayout.rowHeight + CGFloat(index) * 18
-                try require(abs(list.contentView.bounds.minY - expected) < 1, "\(name) panes should scroll independently")
+                try require(abs(list.contentView.bounds.minY - expected) < 1, "\(name) pane \(index) expected \(expected), got \(list.contentView.bounds.minY)")
             }
             if search {
                 guard let input = searchField(in: view) else { throw CocoaError(.coderValueNotFound) }
@@ -3628,7 +3659,8 @@ enum LauncherWindowRegression {
                 }
                 try require(!model.results.isEmpty && panel.frame.height > LauncherLayout.inputHeight,
                             "fresh result content must mount and expand: iteration=\(iteration) results=\(model.results.count) height=\(panel.frame.height) query=\(model.inputText)")
-                weak var scroll = descendants(surface).first { $0 is NSScrollView }
+                weak var scroll: NSView?
+                scroll = descendants(surface).first { $0 is NSScrollView }
                 try require(scroll != nil, "expanded results must own a scroll view")
                 controller.hide()
                 try await Task.sleep(for: .milliseconds(50))

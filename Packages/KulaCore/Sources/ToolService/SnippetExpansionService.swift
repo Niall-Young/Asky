@@ -87,6 +87,7 @@ public final class SnippetExpansionService {
     private var formats: [String: String] = [:]
     private var snippets: [Snippet] = []
     private var candidates: [SnippetKeywordCandidate] = []
+    private var prefixes = Set<String>()
     private var exclusionPolicy = SnippetExclusionPolicy()
     private var buffer = SnippetKeywordBuffer()
 
@@ -117,10 +118,18 @@ public final class SnippetExpansionService {
             guard snippet.enabled, snippet.hasKeyword else { return nil }
             return SnippetKeywordCandidate(id: snippet.id, keyword: snippet.normalizedKeyword)
         }
-        self.exclusionPolicy = SnippetExclusionPolicy(excludedBundleIDs: excludedBundleIDs)
-        if !enabled {
-            buffer.clear()
+        prefixes.removeAll(keepingCapacity: true)
+        for candidate in candidates where candidate.keyword.count <= SnippetKeywordBuffer.maxAllowedLength {
+            var prefix = ""
+            for character in candidate.keyword {
+                prefix.append(character)
+                prefixes.insert(prefix)
+            }
         }
+        exclusionPolicy = SnippetExclusionPolicy(
+            excludedBundleIDs: SnippetExclusionPolicy.defaultExcludedBundleIDs.union(excludedBundleIDs)
+        )
+        buffer.clear()
         reconcileTap()
     }
 
@@ -250,52 +259,37 @@ public final class SnippetExpansionService {
         }
 
         let keyCode = Int(event.getIntegerValueField(.keyboardEventKeycode))
-        if keyCode == kVK_Delete {
-            buffer.handleBackspace()
-            return
-        }
         if Self.bufferClearingKeyCodes.contains(keyCode) {
             buffer.clear()
             return
         }
 
-        let frontmost = NSWorkspace.shared.frontmostApplication
-        let secureInput = IsSecureEventInputEnabled()
-        if exclusionPolicy.isExcluded(
-            bundleID: frontmost?.bundleIdentifier,
-            isSecureInputEnabled: secureInput
-        ) {
+        guard let frontmost = NSWorkspace.shared.frontmostApplication,
+              !exclusionPolicy.isExcluded(bundleID: frontmost.bundleIdentifier,
+                                          isSecureInputEnabled: IsSecureEventInputEnabled()) else {
             buffer.clear()
             return
         }
-        let axState = Self.inspectFocusedElement(pid: frontmost?.processIdentifier)
-        if exclusionPolicy.isExcluded(
-            bundleID: frontmost?.bundleIdentifier,
-            isSecureInputEnabled: secureInput,
-            focusedElementRole: axState.role,
-            focusedElementSubrole: axState.subrole
-        ) {
-            buffer.clear()
+        if keyCode == kVK_Delete {
+            buffer.handleBackspace()
             return
         }
-        // CJK IME composing guard: never trigger expansion while marked text is active.
-        if axState.hasMarkedText {
-            buffer.clear()
-            return
-        }
-
         guard let unicode = Self.unicodeString(from: event), !unicode.isEmpty,
               !unicode.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
             buffer.clear()
             return
         }
 
-        guard let match = buffer.handleText(unicode, candidates: candidates),
-              let snippet = snippets.first(where: { $0.id == match.snippetID && $0.enabled }) else {
-            return
+        let pid = frontmost.processIdentifier
+        var validated: FocusedElementState?
+        let match = buffer.handleCandidate(unicode, prefixes: prefixes, candidates: candidates) {
+            let focus = Self.inspectFocusedElement(pid: pid)
+            guard focus.allowsInput else { return false }
+            validated = focus
+            return true
         }
-
-        guard let pid = frontmost?.processIdentifier else { return }
+        guard let match, let axState = validated,
+              let snippet = snippets.first(where: { $0.id == match.snippetID && $0.enabled }) else { return }
         let revision = generation
         let snapshot = snippets
         expansionTask?.cancel()
@@ -339,9 +333,11 @@ public final class SnippetExpansionService {
         } else if let element {
             guard let current = focus.element, CFEqual(current, element) else { return false }
         }
-        return !focus.hasMarkedText && !exclusionPolicy.isExcluded(
-            bundleID: app.bundleIdentifier, isSecureInputEnabled: secureInput,
-            focusedElementRole: focus.role, focusedElementSubrole: focus.subrole)
+        guard focus.allowsInput else {
+            buffer.clear()
+            return false
+        }
+        return true
     }
 
     private func performExpansion(_ rendered: SnippetRenderResult, count: Int, pid: pid_t, revision: Int, element: AXUIElement?, localResponder: NSResponder?) async {
@@ -392,12 +388,18 @@ public final class SnippetExpansionService {
         return String(utf16CodeUnits: buffer, count: length)
     }
 
-    private struct FocusedElementState {
+    struct FocusedElementState {
         let role: String?
         let subrole: String?
         let hasMarkedText: Bool
         var element: AXUIElement?
         weak var localResponder: NSResponder?
+
+        var allowsInput: Bool {
+            // Missing AX focus/role (including IPC timeout) cannot establish a safe target.
+            guard localResponder != nil || role != nil else { return false }
+            return !hasMarkedText && role != "AXSecureTextField" && subrole != "AXSecureTextField"
+        }
     }
 
     private static func inspectFocusedElement(pid: pid_t?) -> FocusedElementState {

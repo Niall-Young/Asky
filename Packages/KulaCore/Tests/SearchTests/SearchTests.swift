@@ -21,6 +21,28 @@ final class BatchSink {
 }
 
 @Suite struct SearchTests {
+    @Test @MainActor func directPathMissDefersToProviderEvenWithAuthoritativeIndex() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let scope = root.appending(path: "Scope")
+        try FileManager.default.createDirectory(at: scope, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let outside = root.appending(path: "Outside.pdf")
+        try Data().write(to: outside)
+        let provider = SpotlightProvider(hasFullDiskAccess: { true }, settings: { ([scope], []) })
+        #expect(provider.searchCached(outside.path, limit: 1) == nil)
+        #expect(await provider.search(outside.path, limit: 1).first?.title == "Outside.pdf")
+        provider.refreshIndex()
+        for _ in 0..<100 where !provider.isAuthoritativeCache { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(provider.isAuthoritativeCache)
+        #expect(provider.searchCached(outside.path, limit: 1) == nil)
+        #expect(provider.searchCached("~/", limit: 1) == nil)
+        #expect(await provider.search("~/", limit: 1).first?.target.identifier == NSHomeDirectory())
+        #expect(await provider.search("/", limit: 1).first?.title == "/")
+        #expect(await provider.filtered(by: .folder).search(outside.path, limit: 1).isEmpty)
+        #expect(await provider.filtered(by: .pdf).search(outside.path, limit: 1).first?.score == 1)
+        #expect(await provider.search(outside.path, limit: 0).isEmpty)
+    }
+
     @Test @MainActor func lateBatchesFromSupersededQueriesAreDropped() async throws {
         let coord = SearchCoordinator(providers: [StubProvider(source: .file, delay: .milliseconds(150), title: "slow"),
                                                   StubProvider(source: .app, delay: .milliseconds(1), title: "fast")])

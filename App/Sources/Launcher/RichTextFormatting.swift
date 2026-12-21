@@ -186,7 +186,21 @@ enum RichTextFormatting {
         }
     }
 
+    /// Only the IME underline is transient. Preserve all other attributes and
+    /// restore an intentional underline for the next keystroke as well.
+    static func restoreUnderline(_ enabled: Bool, in editor: NSTextView, storage: NSTextStorage, range: NSRange) {
+        guard range.location <= storage.length, range.length <= storage.length - range.location else { return }
+        if enabled {
+            storage.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
+            editor.typingAttributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
+        } else {
+            storage.removeAttribute(.underlineStyle, range: range)
+            editor.typingAttributes.removeValue(forKey: .underlineStyle)
+        }
+    }
+
     static func perform(_ action: SnippetFormatAction, in editor: NSTextView, scheme: ColorScheme) {
+        if editor.hasMarkedText() { editor.unmarkText() }
         switch action {
         case .bold, .italic, .underline, .strikethrough:
             toggle(action, in: editor, scheme: scheme)

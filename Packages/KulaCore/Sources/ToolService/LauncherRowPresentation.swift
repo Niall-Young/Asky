@@ -6,12 +6,16 @@ public enum LauncherArtworkRequest: Hashable, Sendable {
     case file(path: String, includeType: Bool = false)
     case application(bundleID: String)
     case browser(URL)
+    case defaultAppForFile(path: String)
+    case defaultAppForURL(URL)
     case systemSetting(SystemSettingID)
 
     fileprivate var cacheKey: NSString {
         switch self {
         case .file(let path, let includeType): "file:\(includeType):\(path)" as NSString
         case .application(let bundleID): "app:\(bundleID)" as NSString
+        case .defaultAppForFile(let path): "handler:file:\(path)" as NSString
+        case .defaultAppForURL(let url): "handler:url:\(url.scheme?.lowercased() ?? url.absoluteString)" as NSString
         case .browser(let url): "browser:\(url.scheme ?? "")" as NSString
         case .systemSetting(let id): "system-setting:\(id.rawValue)" as NSString
         }
@@ -49,11 +53,11 @@ private final class PresentationCache: @unchecked Sendable {
         guard let entry = entries.object(forKey: request.cacheKey) else { return nil }
         let ttl: Duration
         switch request {
-        case .application, .browser, .systemSetting:
+        case .application, .browser, .defaultAppForURL, .systemSetting:
             ttl = .seconds(300)
         case .file(let path, _) where path.hasSuffix(".app"):
             ttl = .seconds(300)
-        case .file:
+        case .file, .defaultAppForFile:
             ttl = .seconds(5)
         }
         guard entry.created.duration(to: .now) < ttl else { return nil }
@@ -83,6 +87,17 @@ private actor LauncherArtworkWorker {
                 }
             case .application(let bundleID):
                 path = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)?.path
+            case .defaultAppForFile(let filePath):
+                // A per-file Open With override takes precedence over the extension.
+                let file = URL(fileURLWithPath: filePath)
+                path = NSWorkspace.shared.urlForApplication(toOpen: file)?.path ?? filePath
+            case .defaultAppForURL(let url):
+                guard let handler = NSWorkspace.shared.urlForApplication(toOpen: url) else {
+                    let icon = ToolService.rasterizedIconIfPossible(NSWorkspace.shared.icon(for: .applicationBundle),
+                                                                    pixelSize: ToolService.launcherArtworkPixels)
+                    return LauncherRowPresentation(icon: icon, fileType: nil)
+                }
+                path = handler.path
             case .browser(let url):
                 path = NSWorkspace.shared.urlForApplication(toOpen: url)?.path
             case .systemSetting(let id):

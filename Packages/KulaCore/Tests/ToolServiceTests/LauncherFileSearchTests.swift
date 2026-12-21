@@ -3,6 +3,48 @@ import Testing
 @testable import ToolService
 
 @Suite struct LauncherFileSearchTests {
+    @Test func recursiveRescanKeepsReadersResponsiveAndPurgesSparseBranches() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let wide = root.appending(path: "Tree/Nested")
+        try FileManager.default.createDirectory(at: wide, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for i in 0..<2_000 { try Data().write(to: wide.appending(path: "snapshot-\(i).txt")) }
+        let index = LocalFileIndex(cacheDirectory: nil)
+        index.configure(scopes: [root], excluded: [], allowProtectedFolders: true)
+        for _ in 0..<200 where !index.hasReadySnapshot { try await Task.sleep(for: .milliseconds(25)) }
+        // The index stores realpath roots. Foundation shortens /private/var to /var.
+        let anchor = try #require(LocalFileCrawlPolicy.canonicalPath(wide.appending(path: "snapshot-999.txt").path))
+        #expect(index.searchCached(anchor, limit: 1)?.first?.target.identifier == anchor)
+        #expect(index.searchCached(anchor, limit: 1, type: .folder) == [])
+
+        let additions = wide.appending(path: "Delta/Branch")
+        try FileManager.default.createDirectory(at: additions, withIntermediateDirectories: true)
+        for i in 0..<300 { try Data().write(to: additions.appending(path: "增量-\(i).pdf")) }
+        let overlay = try #require(LocalFileCrawlPolicy.canonicalPath(additions.appending(path: "增量-22.pdf").path))
+        let writer = Task.detached {
+            for _ in 0..<3 { index.syncDirectories([root.path], recursive: true) }
+        }
+        var longest = Duration.zero
+        for _ in 0..<100 {
+            let start = ContinuousClock.now
+            let ready = index.hasReadySnapshot
+            let hit = index.searchCached(anchor, limit: 1)
+            longest = max(longest, start.duration(to: .now))
+            #expect(ready && hit?.first?.target.identifier == anchor)
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        await writer.value
+        #expect(longest < .milliseconds(250))
+        #expect(index.searchCached(overlay, limit: 1, type: .pdf)?.first?.target.identifier == overlay)
+        #expect(index.searchCached("增量", limit: 400)?.count == 300)
+        try FileManager.default.removeItem(at: root.appending(path: "Tree"))
+        try Data().write(to: root.appending(path: "Tree"))
+        index.syncDirectories([root.path], recursive: true)
+        #expect(index.searchCached("增量", limit: 1) == [])
+        #expect(index.searchCached("snapshot", limit: 1) == [])
+        #expect(index.searchCached("Tree", limit: 1, type: .file)?.first?.title == "Tree")
+    }
+
     @Test func indexChangeHandlerCanBeReplacedDuringNotification() {
         let index = LocalFileIndex(cacheDirectory: nil)
         index.onChanged = { [weak index] in index?.onChanged = nil }

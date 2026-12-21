@@ -6,24 +6,38 @@ import Search
 private enum LauncherFileSearchRegression {
     static func main() {
         let application = NSApplication.shared
-        application.setActivationPolicy(.accessory)
+        let offscreen = CommandLine.arguments.contains("--offscreen")
+        application.setActivationPolicy(offscreen ? .prohibited : .accessory)
         Task { @MainActor in
             do {
-                let expected = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).deletingLastPathComponent()
-                let root = FileManager.default.temporaryDirectory.appending(path: "Asky-file-search-\(UUID())")
+                let checkout = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).deletingLastPathComponent()
+                let root = (offscreen ? URL(filePath: "/private/tmp") : FileManager.default.temporaryDirectory).appending(path: "Asky-file-search-\(UUID())")
                 defer { try? FileManager.default.removeItem(at: root) }
+                let expected = offscreen ? root.appending(path: "Scope/AskyFixtureFolder") : checkout
+                let outside = root.appending(path: "OutsideIndex.pdf")
+                if offscreen {
+                    try FileManager.default.createDirectory(at: expected, withIntermediateDirectories: true)
+                    try Data().write(to: outside)
+                }
                 for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                     application.appearance = NSAppearance(named: appearance)
                     let app = try AppModel(root: root.appending(path: appearance.rawValue))
-                    let model = LauncherModel(app: app, chromeBookmarkAccessAllowed: false)
-                    let controller = LauncherController(model: model)
-                    controller.show()
-                    // Leave typing focus with the user's app during this read-only check.
-                    if let panel = NSApp.windows.first(where: { $0 is LauncherPanel && $0.isVisible }) as? LauncherPanel {
-                        panel.onBlur = {}
-                        panel.resignKey()
+                    if offscreen {
+                        app.settings.fileScopes = [expected.deletingLastPathComponent().path]
+                        // The default **/tmp/** rule would exclude the isolated fixture itself.
+                        app.settings.excludedDirectories = []
                     }
-                    application.deactivate()
+                    let model = LauncherModel(app: app, chromeBookmarkAccessAllowed: false)
+                    let controller = offscreen ? nil : LauncherController(model: model)
+                    if offscreen { model.prepareForPresentation() }
+                    controller?.show()
+                    if !offscreen {
+                        if let panel = NSApp.windows.first(where: { $0 is LauncherPanel && $0.isVisible }) as? LauncherPanel {
+                            panel.onBlur = {}
+                            panel.resignKey()
+                        }
+                        application.deactivate()
+                    }
                     // Default: showFilesInRootSearch is ON and backed by LocalFileIndex.
                     // Wait for the initial mmap index + app index warm-up on this temporary store.
                     for _ in 0..<80 {
@@ -52,7 +66,7 @@ private enum LauncherFileSearchRegression {
                     model.selection = index
                     guard model.canEnterSelectedFolder else { throw NSError(domain: "LiveFileSearch", code: 2) }
                     try await Task.sleep(for: .milliseconds(350))
-                    if let panel = NSApp.windows.first(where: { $0 is LauncherPanel && $0.isVisible }) {
+                    if !offscreen, let panel = NSApp.windows.first(where: { $0 is LauncherPanel && $0.isVisible }) {
                         let capture = Process()
                         capture.executableURL = URL(filePath: "/usr/sbin/screencapture")
                         capture.arguments = ["-x", "-l", String(panel.windowNumber), "build/file-search-\(appearance.rawValue).png"]
@@ -65,6 +79,10 @@ private enum LauncherFileSearchRegression {
                     // Also verify turning showFilesInRootSearch OFF switches to the secondary file-search entry row.
                     app.preferences.showFilesInRootSearch = false
                     model.setFilter(.all, query: expected.lastPathComponent)
+                    // Generic search entries stay hidden until the other providers finish.
+                    for _ in 0..<100 where model.isSearching {
+                        try await Task.sleep(for: .milliseconds(20))
+                    }
                     guard let entryIndex = model.results.firstIndex(where: { $0.target.kind == LauncherModel.fileSearchKind }) else {
                         throw NSError(domain: "LiveFileSearch", code: 10,
                                       userInfo: [NSLocalizedDescriptionKey: "Missing file-search entry when showFilesInRootSearch is off: \(model.results.map(\.title))"])
@@ -80,7 +98,20 @@ private enum LauncherFileSearchRegression {
                         throw NSError(domain: "LiveFileSearch", code: 12,
                                       userInfo: [NSLocalizedDescriptionKey: "Scoped file search must resolve \(expected.path) synchronously from warm index"])
                     }
-                    controller.hide()
+                    if offscreen {
+                        model.query = expected.path
+                        precondition(model.results.contains { $0.source == .file && $0.target.identifier == expected.path })
+                        let directPath = outside.standardizedFileURL.path
+                        model.query = directPath
+                        for _ in 0..<100 where !model.results.contains(where: {
+                            $0.source == .file && $0.target.identifier == directPath
+                        }) {
+                            try await Task.sleep(for: .milliseconds(20))
+                        }
+                        precondition(model.results.contains { $0.source == .file && $0.target.identifier == directPath })
+                        precondition(!NSApp.isActive)
+                    }
+                    controller?.hide()
                 }
                 print("Live file search regression passed")
                 exit(0)

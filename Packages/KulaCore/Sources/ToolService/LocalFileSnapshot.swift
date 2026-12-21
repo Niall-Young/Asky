@@ -388,40 +388,6 @@ enum LocalFileCrawler {
         }
     }
 
-    /// Recursively walks a newly added folder and returns `(fullPath, DiskChild, depth)` for all descendants.
-    static func walkSubtree(
-        under folderPath: String,
-        startingDepth: Int,
-        policy: LocalFileCrawlPolicy,
-        maxEntries: Int = 50_000
-    ) -> [(path: String, child: DiskChild, depth: Int)] {
-        let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 64 * 1024, alignment: 8)
-        defer { buffer.deallocate() }
-        var results: [(path: String, child: DiskChild, depth: Int)] = []
-        let initialParentStack = policy.respectGitignore ? GitignoreStack.ancestorStack(above: folderPath) : .empty
-        var stack: [(path: String, depth: Int, ignoreStack: GitignoreStack)] = [(folderPath, startingDepth, initialParentStack)]
-        while let current = stack.popLast(), results.count < maxEntries {
-            guard let listed = listImmediateChildrenWithIgnoreStack(
-                of: current.path,
-                policy: policy,
-                parentIgnoreStack: current.ignoreStack,
-                scratchBuffer: buffer
-            ) else {
-                continue
-            }
-            let nextDepth = current.depth + 1
-            for child in listed.children {
-                let childPath = joinPath(current.path, child.name)
-                results.append((childPath, child, nextDepth))
-                if child.isTraverseableDirectory {
-                    stack.append((childPath, nextDepth, listed.ignoreStack))
-                }
-                if results.count >= maxEntries { break }
-            }
-        }
-        return results
-    }
-
     /// Crawls `policy.roots` in breadth-first order and writes an atomic `LocalFileSnapshot` binary file.
     static func buildSnapshotFile(policy: LocalFileCrawlPolicy, outputURL: URL) -> Bool {
         guard !Task.isCancelled else { return false }
@@ -730,8 +696,8 @@ final class LocalFileSnapshot: @unchecked Sendable {
         return rootPrefix + "/" + joined
     }
 
-    /// Binary-searches the sorted BFS children table to locate a directory path in O(depth * log(degree)).
-    func findDirectoryIndex(forPath path: String) -> Int? {
+    /// Binary-searches the sorted BFS children table to locate a file or directory in O(depth * log(degree)).
+    func findEntryIndex(forPath path: String) -> Int? {
         guard let rootIdx = roots.firstIndex(where: { LocalFileCrawlPolicy.isAncestor($0, of: path) }) else {
             return nil
         }
@@ -755,7 +721,7 @@ final class LocalFileSnapshot: @unchecked Sendable {
                 }
                 return nil
             }
-            guard let next = found, isDirectory(at: next) else { return nil }
+            guard let next = found else { return nil }
             current = next
         }
         return current

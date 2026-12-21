@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Carbon.HIToolbox
 import Contracts
 import LocalStore
@@ -221,6 +222,51 @@ private enum SnippetLauncherRegression {
         model.closeForm()
     }
 
+    private static func checkRichTextComposition() async throws {
+        let automatic = NSRange(location: NSNotFound, length: 0)
+        for underline in [false, true] {
+            var text = ""
+            var runs: [SnippetTextStyleRun]?
+            var writes = 0
+            var attached: NSTextView?
+            let field = SettingsMultilineTextEditor(
+                text: Binding(get: { text }, set: { text = $0; writes += 1 }),
+                isFocused: .constant(false), accessibilityLabel: "Snippet",
+                scrollsContent: true, richText: true,
+                styleRuns: Binding(get: { runs }, set: { runs = $0; writes += 1 }),
+                onAttach: { attached = $0 }
+            )
+            let host = NSHostingView(rootView: field.frame(width: 300, height: 100))
+            host.frame = NSRect(x: 0, y: 0, width: 300, height: 100)
+            host.layoutSubtreeIfNeeded()
+            defer { withExtendedLifetime(host) {} }
+            for _ in 0..<50 where attached == nil { try await Task.sleep(for: .milliseconds(10)) }
+            guard let editor = attached else { throw CocoaError(.coderValueNotFound) }
+            if underline { RichTextFormatting.perform(.underline, in: editor, scheme: .light) }
+            func mark(_ spelling: String) {
+                let marked = NSAttributedString(string: spelling, attributes: [.underlineStyle: NSUnderlineStyle.double.rawValue])
+                editor.setMarkedText(marked, selectedRange: NSRange(location: marked.length, length: 0),
+                                     replacementRange: automatic)
+                precondition(editor.hasMarkedText())
+                editor.didChangeText()
+            }
+            let before = writes
+            mark("ni")
+            mark("nihao")
+            precondition(writes == before && text.isEmpty && runs == nil)
+            editor.insertText("你好", replacementRange: editor.markedRange())
+            precondition(!editor.hasMarkedText() && text == "你好")
+            precondition((runs?.first?.style.underline ?? false) == underline)
+            precondition((RichTextFormatting.runs(in: editor.textStorage!).first?.style.underline ?? false) == underline)
+            let committed = writes
+            mark("ma")
+            precondition(writes == committed && text == "你好")
+            editor.unmarkText()
+            precondition(text == "你好ma" && !editor.hasMarkedText())
+            precondition(underline ? runs?.first?.length == 4 : runs == nil)
+        }
+    }
+
     static func check() async throws {
         let monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { _ in nil }
         defer { if let monitor { NSEvent.removeMonitor(monitor) } }
@@ -229,6 +275,7 @@ private enum SnippetLauncherRegression {
         let app = try AppModel(root: root)
         let model = LauncherModel(app: app, searchProviders: [])
         if commandsOnly {
+            try await checkRichTextComposition()
             precondition(app.preferences.snippetsEnabled && model.snippetOperations.count == 4)
             try await checkCommands(app, model)
             return

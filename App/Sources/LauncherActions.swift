@@ -24,40 +24,19 @@ enum LauncherActionIcon: Equatable {
     case defaultAppForFile(path: String)
     case defaultAppForURL(URL)
 
-    /// The artwork for the image-backed cases. Total by construction: AppKit always
-    /// answers with a real icon, even when the specific application is unavailable.
-    @MainActor
-    func resolvedImage() -> NSImage {
+    var artworkRequest: LauncherArtworkRequest? {
         switch self {
-        case .glyph, .command, .asky:
-            preconditionFailure("\(self) is not image-backed")
-        case .asset(let name):
-            guard let image = NSImage(named: name) else {
-                preconditionFailure("Missing action asset: \(name)")
-            }
-            return image
-        case .appImage(let image):
-            return LauncherActionAppIconCache.rasterized(image)
-        case .application(let bundleID):
-            return LauncherActionAppIconCache.icon(forBundleIdentifier: bundleID)
-        case .applicationBundle(let path):
-            return LauncherActionAppIconCache.icon(forApplicationPath: path)
-        case .defaultAppForFile(let path):
-            return LauncherActionAppIconCache.defaultAppIcon(forFilePath: path)
-        case .defaultAppForURL(let url):
-            return LauncherActionAppIconCache.defaultAppIcon(for: url)
+        case .application(let bundleID): .application(bundleID: bundleID)
+        case .applicationBundle(let path): .file(path: path)
+        case .defaultAppForFile(let path): .defaultAppForFile(path: path)
+        case .defaultAppForURL(let url): .defaultAppForURL(url)
+        default: nil
         }
     }
 }
 
 @MainActor
 enum LauncherActionAppIconCache {
-    private static let cache: NSCache<NSString, NSImage> = {
-        let cache = NSCache<NSString, NSImage>()
-        cache.countLimit = 96
-        return cache
-    }()
-
     private static let images = NSMapTable<NSImage, NSImage>(
         keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory
     )
@@ -66,7 +45,6 @@ enum LauncherActionAppIconCache {
     )
 
     static func purge() {
-        cache.removeAllObjects()
         images.removeAllObjects()
         bounds.removeAllObjects()
     }
@@ -110,49 +88,6 @@ enum LauncherActionAppIconCache {
         images.setObject(bitmap, forKey: image)
         return bitmap
     }
-
-    /// AppKit answers with a real icon even for a path that no longer exists, so this never fails.
-    static func icon(forApplicationPath path: String) -> NSImage {
-        let key = "path:\(path)" as NSString
-        if let cached = cache.object(forKey: key) { return cached }
-        let bitmap = rasterize(NSWorkspace.shared.icon(forFile: path))
-        cache.setObject(bitmap, forKey: key)
-        return bitmap
-    }
-
-    static func icon(forBundleIdentifier bundleID: String) -> NSImage {
-        let key = "bundle:\(bundleID)" as NSString
-        if let cached = cache.object(forKey: key) { return cached }
-        let resolvedPath = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)?.path
-            ?? (bundleID == "com.apple.finder" ? "/System/Library/CoreServices/Finder.app" : nil)
-        let bitmap = resolvedPath.map { rasterize(NSWorkspace.shared.icon(forFile: $0)) }
-            ?? rasterize(NSWorkspace.shared.icon(for: .applicationBundle))
-        cache.setObject(bitmap, forKey: key)
-        return bitmap
-    }
-
-    /// The handler application's logo, or the file's own artwork when nothing handles it.
-    static func defaultAppIcon(forFilePath filePath: String) -> NSImage {
-        let cacheKey = "default:file:\(filePath)" as NSString
-        if let cached = cache.object(forKey: cacheKey) { return cached }
-        let url = URL(fileURLWithPath: filePath)
-        let bitmap = NSWorkspace.shared.urlForApplication(toOpen: url)
-            .map { rasterize(NSWorkspace.shared.icon(forFile: $0.path)) }
-            ?? rasterize(NSWorkspace.shared.icon(forFile: filePath))
-        cache.setObject(bitmap, forKey: cacheKey)
-        return bitmap
-    }
-
-    static func defaultAppIcon(for url: URL) -> NSImage {
-        let scheme = (url.scheme ?? "").lowercased()
-        let cacheKey = (!scheme.isEmpty ? "url:\(scheme)" : "url:\(url.absoluteString)") as NSString
-        if let cached = cache.object(forKey: cacheKey) { return cached }
-        let bitmap = NSWorkspace.shared.urlForApplication(toOpen: url)
-            .map { rasterize(NSWorkspace.shared.icon(forFile: $0.path)) }
-            ?? rasterize(NSWorkspace.shared.icon(for: .applicationBundle))
-        cache.setObject(bitmap, forKey: cacheKey)
-        return bitmap
-    }
 }
 
 struct LauncherActionIconView: View {
@@ -175,13 +110,18 @@ struct LauncherActionIconView: View {
             LauncherFunctionIcon(kind: kind)
         case .asky:
             logo(Image("AskyLogo"))
-        case .asset:
-            logo(Image(nsImage: icon.resolvedImage()))
-        case .appImage, .application, .applicationBundle, .defaultAppForFile, .defaultAppForURL:
+        case .asset(let name):
+            logo(Image(name))
+        case .appImage(let image):
+            let bitmap = LauncherActionAppIconCache.rasterized(image)
             if normalizeAppMargins {
-                LauncherApplicationIcon(image: icon.resolvedImage())
+                LauncherApplicationIcon(image: bitmap)
             } else {
-                logo(Image(nsImage: icon.resolvedImage()))
+                logo(Image(nsImage: bitmap))
+            }
+        case .application, .applicationBundle, .defaultAppForFile, .defaultAppForURL:
+            if let request = icon.artworkRequest {
+                LauncherSystemArtwork(request: request, fallback: .applications, isApplicationRow: normalizeAppMargins)
             }
         }
     }
