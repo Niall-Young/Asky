@@ -55,12 +55,11 @@ struct UsageSettingsView: View {
 
     private func summary(_ snapshot: UsageSnapshot) -> some View {
         VStack(spacing: SettingsMetrics.sectionHeaderSpacing) {
-            HStack {
+            HStack(spacing: 10) {
                 heading(L10n.text("使用统计"))
                 Spacer()
-                SettingsSegmentedControl(selection: $period, options: UsagePeriod.allCases.map { ($0, $0.segmentTitle) },
-                                         equalWidths: true,
-                                         identifier: "usage-period", accessibilityLabel: L10n.text("使用统计"))
+                SettingsChoice(selection: $period, options: UsagePeriod.allCases.map { ($0, $0.title) })
+                    .fixedSize()
             }
             UsageNumbers(snapshot: snapshot)
                 .padding(.vertical, 18)
