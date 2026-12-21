@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 
 /// Compiled file & directory exclusion matcher supporting literal segment names, absolute/`~` prefixes,
 /// single-segment wildcards (`*.tmp`, `[Cc]ache`), and multi-segment globs (`**/conductor/workspaces/**`).
@@ -478,12 +479,12 @@ struct GitignoreRuleSet: Sendable {
 
     var isEmpty: Bool { rules.isEmpty }
 
-    init?(basePath: String, filePath: String, maxBytes: Int = 256 * 1024) {
+    init?(basePath: String, filePath: String, maxBytes: Int = 256 * 1024, keepEmpty: Bool = false) {
         guard let content = Self.readTextWithoutMaterializing(at: filePath, maxBytes: maxBytes) else {
             return nil
         }
         self.init(basePath: basePath, content: content)
-        if rules.isEmpty { return nil }
+        if !keepEmpty && rules.isEmpty { return nil }
     }
 
     init(basePath: String, content: String) {
@@ -694,6 +695,58 @@ struct GitignoreRuleSet: Sendable {
     }
 }
 
+/// A path may be replaced atomically or edited in place. Cache only successful
+/// reads and keep all filesystem work outside the lock.
+final class GitignoreRuleCache: Sendable {
+    static let shared = GitignoreRuleCache()
+
+    private struct Stamp: Equatable, Sendable {
+        let inode: ino_t
+        let size: off_t
+        let seconds: Int
+        let nanoseconds: Int
+    }
+
+    private struct Storage: Sendable {
+        var entries: [String: (Stamp, GitignoreRuleSet)] = [:]
+        var keys: [String] = []
+        var next = 0
+    }
+
+    private let storage = OSAllocatedUnfairLock(initialState: Storage())
+    private let capacity: Int
+
+    init(capacity: Int = 512) {
+        self.capacity = max(1, capacity)
+    }
+
+    func rules(basePath: String, filePath: String) -> GitignoreRuleSet? {
+        var st = stat()
+        guard lstat(filePath, &st) == 0, st.st_mode & S_IFMT == S_IFREG else { return nil }
+        let stamp = Stamp(inode: st.st_ino, size: st.st_size,
+                          seconds: st.st_mtimespec.tv_sec, nanoseconds: st.st_mtimespec.tv_nsec)
+        if let (old, rules) = storage.withLock({ $0.entries[filePath] }), old == stamp {
+            return rules.isEmpty ? nil : rules
+        }
+        guard let rules = GitignoreRuleSet(basePath: basePath, filePath: filePath, keepEmpty: true) else {
+            return nil
+        }
+        storage.withLock { cache in
+            if cache.entries[filePath] == nil {
+                if cache.keys.count == capacity {
+                    cache.entries.removeValue(forKey: cache.keys[cache.next])
+                    cache.keys[cache.next] = filePath
+                    cache.next = (cache.next + 1) % capacity
+                } else {
+                    cache.keys.append(filePath)
+                }
+            }
+            cache.entries[filePath] = (stamp, rules)
+        }
+        return rules.isEmpty ? nil : rules
+    }
+}
+
 /// Immutable parent-to-child stack of `.git/info/exclude`, `.gitignore`, and `.ignore` rule sets.
 struct GitignoreStack: Sendable {
     static let empty = GitignoreStack(inGitRepository: false, layers: [])
@@ -715,15 +768,15 @@ struct GitignoreStack: Sendable {
             directoryPath == "/" ? "/\(sub)" : "\(directoryPath)/\(sub)"
         }
         if hasGitDirectory,
-           let infoExclude = GitignoreRuleSet(basePath: directoryPath, filePath: join(".git/info/exclude")) {
+           let infoExclude = GitignoreRuleCache.shared.rules(basePath: directoryPath, filePath: join(".git/info/exclude")) {
             updated.append(infoExclude)
         }
         if nowInGit && hasGitignore,
-           let gitignore = GitignoreRuleSet(basePath: directoryPath, filePath: join(".gitignore")) {
+           let gitignore = GitignoreRuleCache.shared.rules(basePath: directoryPath, filePath: join(".gitignore")) {
             updated.append(gitignore)
         }
         if hasIgnore,
-           let dotIgnore = GitignoreRuleSet(basePath: directoryPath, filePath: join(".ignore")) {
+           let dotIgnore = GitignoreRuleCache.shared.rules(basePath: directoryPath, filePath: join(".ignore")) {
             updated.append(dotIgnore)
         }
         if nowInGit == inGitRepository && updated.count == layers.count {
@@ -773,16 +826,30 @@ struct GitignoreStack: Sendable {
 
     /// Checks an arbitrary path (including all ancestor directories under `boundaryRoot`) against `.gitignore` / `.ignore`.
     static func isPathIgnored(_ fullPath: String, boundaryRoot: String? = nil, isDirectory: Bool? = nil) -> Bool {
+        allowedParentStack(for: fullPath, boundaryRoot: boundaryRoot, isDirectory: isDirectory) == nil
+    }
+
+    /// Owned by one serial event batch. Reuse directory probes (including
+    /// missing markers) only within that batch so the next one observes edits.
+    final class Batch {
+        var stacks: [String: GitignoreStack] = [:]
+    }
+
+    /// A nil stack means an ancestor or the target was excluded. A successful
+    /// lookup already contains everything needed to enumerate the target.
+    static func allowedParentStack(for fullPath: String, boundaryRoot: String?, isDirectory: Bool?,
+                                   batch: Batch? = nil) -> GitignoreStack? {
         let trimmed = fullPath.count > 1 && fullPath.hasSuffix("/") ? String(fullPath.dropLast()) : fullPath
         let segments = trimmed.split(separator: "/", omittingEmptySubsequences: true)
-        guard !segments.isEmpty else { return false }
+        guard !segments.isEmpty else { return .empty }
 
         let startDepth: Int
         var stack: GitignoreStack
         if let boundaryRoot, boundaryRoot != "/", trimmed.hasPrefix(boundaryRoot + "/") {
             let rootSegCount = boundaryRoot.split(separator: "/", omittingEmptySubsequences: true).count
             startDepth = rootSegCount
-            stack = stackForDirectory(boundaryRoot)
+            stack = batch?.stacks[boundaryRoot] ?? stackForDirectory(boundaryRoot)
+            batch?.stacks[boundaryRoot] = stack
         } else {
             startDepth = 0
             stack = probeSingleDirectory("/", onto: .empty)
@@ -803,13 +870,14 @@ struct GitignoreStack: Sendable {
                 itemIsDir = lstat(currentPath, &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR
             }
             if stack.isExcluded(name: seg, fullPath: currentPath, isDirectory: itemIsDir) {
-                return true
+                return nil
             }
             if !isTarget {
-                stack = probeSingleDirectory(currentPath, onto: stack)
+                stack = batch?.stacks[currentPath] ?? probeSingleDirectory(currentPath, onto: stack)
+                batch?.stacks[currentPath] = stack
             }
         }
-        return false
+        return stack
     }
 
     private static func probeSingleDirectory(_ dirPath: String, onto stack: GitignoreStack) -> GitignoreStack {
@@ -824,15 +892,13 @@ struct GitignoreStack: Sendable {
             hasGitDir = fmt == S_IFDIR
             hasGitFile = fmt == S_IFREG
         }
-        let nowInGit = stack.inGitRepository || hasGitDir || hasGitFile
-        let hasGitignore = nowInGit && lstat(join(".gitignore"), &st) == 0 && (st.st_mode & S_IFMT) == S_IFREG
-        let hasIgnore = lstat(join(".ignore"), &st) == 0 && (st.st_mode & S_IFMT) == S_IFREG
+        // The cache probes each marker once for both existence and freshness.
         return stack.appendingDirectory(
             dirPath,
             hasGitDirectory: hasGitDir,
             hasGitFile: hasGitFile,
-            hasGitignore: hasGitignore,
-            hasIgnore: hasIgnore
+            hasGitignore: true,
+            hasIgnore: true
         )
     }
 }

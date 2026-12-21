@@ -1,9 +1,11 @@
+import Contracts
 import CoreServices
 import Darwin
 import Foundation
 
 /// 64-bit character signature bitmask for fast O(1) filename pre-filtering before string comparison.
 enum LocalFileNameMask {
+    static let digits: UInt64 = 0x3ff << 26
     static let nonASCIIBit: UInt64 = 1 << 62
 
     @inline(__always)
@@ -34,6 +36,81 @@ enum LocalFileNameMask {
     static func compute(_ string: String) -> UInt64 {
         var str = string
         return str.withUTF8 { compute($0) }
+    }
+}
+
+/// Prepared on the utility queue. Ask the shared matcher which ASCII letters
+/// can start a segment, including alternate readings and embedded ASCII runs.
+/// Keeping this in memory leaves the mmap format independent of OS ICU data.
+struct FilePinyin: Sendable {
+    let candidate: PinyinCandidate
+    let initials: UInt64
+
+    init?(_ name: String) {
+        guard let candidate = PinyinCandidate(name) else { return nil }
+        self.candidate = candidate
+        var mask: UInt64 = 0
+        for byte in UInt8(ascii: "a")...UInt8(ascii: "z") {
+            if PinyinMatcher.matches(queryBytes: [byte], in: candidate) {
+                mask |= LocalFileNameMask.bit(for: byte)
+            }
+        }
+        initials = mask
+    }
+
+    func score(_ query: [UInt8], variant: PinyinCandidate? = nil) -> Double? {
+        guard let first = query.first,
+              first < UInt8(ascii: "a") || initials & LocalFileNameMask.bit(for: first) != 0,
+              let score = PinyinMatcher.score(queryBytes: query, in: variant ?? candidate) else { return nil }
+        return min(0.88, score * 0.9)
+    }
+}
+
+/// Numeric variants (for example numbered scans) have identical Pinyin
+/// matches for letter-only queries. Score them once without losing any rows.
+/// Queries containing digits use the original, unmodified candidate.
+struct SnapshotPinyin: Sendable {
+    struct Family: Sendable {
+        let representative: Int
+        let pinyin: FilePinyin
+    }
+
+    private(set) var families: [Family] = []
+    private(set) var familyIDs: [Int32] = []
+    private(set) var numbered: [Int: PinyinCandidate] = [:]
+
+    init(_ snapshot: LocalFileSnapshot) {
+        var ids: [String: Int32] = [:]
+        for id in 0..<snapshot.uniqueNameCount where snapshot.nameMasks[id] & LocalFileNameMask.nonASCIIBit != 0 {
+            if Task.isCancelled { return }
+            let utf8 = snapshot.nameUTF8(forNameID: id)
+            let name = String(decoding: utf8, as: UTF8.self)
+            guard PinyinMatcher.containsHan(name) else { continue }
+            if familyIDs.isEmpty { familyIDs = Array(repeating: -1, count: snapshot.uniqueNameCount) }
+            let hasDigits = snapshot.nameMasks[id] & LocalFileNameMask.digits != 0
+            var key = name
+            if hasDigits {
+                var bytes: [UInt8] = []
+                bytes.reserveCapacity(utf8.count)
+                for byte in utf8 {
+                    if (48...57).contains(byte) {
+                        if bytes.last != 48 { bytes.append(48) }
+                    } else {
+                        bytes.append(byte)
+                    }
+                }
+                key = String(decoding: bytes, as: UTF8.self)
+            }
+            if let existing = ids[key] {
+                familyIDs[id] = existing
+                numbered[id] = PinyinCandidate(name)
+            } else if let prepared = FilePinyin(name) {
+                let family = Int32(families.count)
+                if hasDigits { ids[key] = family }
+                familyIDs[id] = family
+                families.append(Family(representative: id, pinyin: prepared))
+            }
+        }
     }
 }
 
@@ -139,15 +216,43 @@ struct LocalFileCrawlPolicy: Sendable, Equatable {
         return exclusions.shouldExcludeChild(name: name, fullPath: fullPath, isDirectory: isDirectory)
     }
 
+    /// FSEvents only accepts literal paths. Give the two busiest home subtrees
+    /// priority, followed by explicit paths, protected folders and root-level names.
+    var watcherExclusions: [String] {
+        var result: [String] = []
+        func add(_ path: String) {
+            guard result.count < LocalDirectoryWatcher.exclusionLimit,
+                  containsInScope(path), !roots.contains(path),
+                  !result.contains(where: { Self.isAncestor($0, of: path) }) else { return }
+            result.append(path)
+        }
+        for name in ["Library", ".Trash"] { add(LocalFileCrawler.joinPath(homePath, name)) }
+        for entry in exclusions.absolutePrefixes { add(entry.prefix) }
+        for path in protectedPaths.sorted() { add(path) }
+        for name in exclusions.excludedNames.union(exclusions.excludedDirectoryNames).sorted() {
+            for root in roots { add(LocalFileCrawler.joinPath(root, name)) }
+        }
+        return result
+    }
+
+    /// Purely lexical. Do not stat or resolve a noisy event before rejecting it.
+    func excludesEventPath(_ path: String) -> Bool {
+        path.contains("/.") || path.contains("/Library/") || path.hasSuffix("/Library")
+            || protectedPaths.contains(where: { Self.isAncestor($0, of: path) })
+            || exclusions.contains(path, isDirectory: true)
+    }
+
     func isPathAllowed(_ fullPath: String) -> Bool {
-        guard let root = roots.first(where: { Self.isAncestor($0, of: fullPath) }) else { return false }
-        if Self.isPathExcluded(fullPath, exclusions: exclusions, protectedPaths: protectedPaths) {
-            return false
-        }
-        if respectGitignore && GitignoreStack.isPathIgnored(fullPath, boundaryRoot: root) {
-            return false
-        }
-        return true
+        allowedParentStack(for: fullPath) != nil
+    }
+
+    func allowedParentStack(for fullPath: String, isDirectory: Bool? = nil,
+                            batch: GitignoreStack.Batch? = nil) -> GitignoreStack? {
+        guard let root = roots.first(where: { Self.isAncestor($0, of: fullPath) }),
+              !Self.isPathExcluded(fullPath, exclusions: exclusions, protectedPaths: protectedPaths,
+                                   isDirectory: isDirectory) else { return nil }
+        guard respectGitignore else { return .empty }
+        return GitignoreStack.allowedParentStack(for: fullPath, boundaryRoot: root, isDirectory: isDirectory, batch: batch)
     }
 
     static func isPackageName(_ name: String) -> Bool {
@@ -610,9 +715,26 @@ final class LocalFileSnapshot: @unchecked Sendable {
         let rootsText = String(decoding: rootsRaw, as: UTF8.self)
         let parsedRoots = rootBytesLen == 0 ? [] : rootsText.components(separatedBy: "\0")
         guard parsedRoots.count == rootCount,
-              offsets.last.map({ Int($0) == nameBytesLen }) == true else {
+              offsets.first == 0, offsets.last == UInt32(nameBytesLen) else {
             munmap(ptr, fileSize)
             return nil
+        }
+
+        // The last offset bounds the entire monotone table. BFS parents must
+        // precede their children, so corrupt cycles cannot reach path traversal.
+        for id in 0..<uniqueNameCount where offsets[id] > offsets[id + 1] {
+            munmap(ptr, fileSize)
+            return nil
+        }
+        for row in 0..<entryCount {
+            let parent = parents[row]
+            guard Int(flagsBuf[row] & 0x3FFF_FFFF) < uniqueNameCount,
+                  row < rootCount ? parent == UInt32.max : parent < UInt32(row),
+                  counts[row] == 0 || (starts[row] > UInt32(row) && Int(starts[row]) + Int(counts[row]) <= entryCount)
+            else {
+                munmap(ptr, fileSize)
+                return nil
+            }
         }
 
         self.mappedPtr = ptr
@@ -642,7 +764,8 @@ final class LocalFileSnapshot: @unchecked Sendable {
 
     @inline(__always)
     func nameID(at index: Int) -> Int {
-        Int(nameAndFlags[index] & 0x3FFF_FFFF)
+        guard nameAndFlags.indices.contains(index) else { return -1 }
+        return Int(nameAndFlags[index] & 0x3FFF_FFFF)
     }
 
     @inline(__always)
@@ -657,8 +780,10 @@ final class LocalFileSnapshot: @unchecked Sendable {
 
     @inline(__always)
     func nameUTF8(forNameID id: Int) -> UnsafeBufferPointer<UInt8> {
+        guard id >= 0, id < uniqueNameCount else { return .init(start: nil, count: 0) }
         let start = Int(nameOffsets[id])
         let end = Int(nameOffsets[id + 1])
+        guard start <= end, end <= nameBytes.count else { return .init(start: nil, count: 0) }
         return UnsafeBufferPointer(rebasing: nameBytes[start..<end])
     }
 
@@ -671,6 +796,7 @@ final class LocalFileSnapshot: @unchecked Sendable {
     }
 
     func childrenRange(of index: Int) -> Range<Int> {
+        guard childStart.indices.contains(index) else { return 0..<0 }
         let start = Int(childStart[index])
         let count = Int(childCount[index])
         guard count > 0, start >= rootCount, start + count <= entryCount else { return 0..<0 }
@@ -679,6 +805,7 @@ final class LocalFileSnapshot: @unchecked Sendable {
 
     /// Reconstructs the full path of a single winning search entry by walking `parentIndex` to its root.
     func fullPath(at index: Int) -> String {
+        guard parentIndex.indices.contains(index) else { return "" }
         if index < rootCount { return roots[index] }
         var segments: [String] = []
         var cur = index
@@ -686,7 +813,7 @@ final class LocalFileSnapshot: @unchecked Sendable {
         while cur >= rootCount && safety < 256 {
             segments.append(nameString(at: cur))
             let parent = Int(parentIndex[cur])
-            if parent == Int(UInt32.max) { break }
+            guard parent < cur else { return "" }
             cur = parent
             safety += 1
         }
