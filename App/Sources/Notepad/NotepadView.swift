@@ -199,6 +199,8 @@ private struct NotepadButton: View {
     @State private var hovered = false
     @State private var showTip = false
 
+    private var iconSize: CGFloat { role == .standard ? 18 : 16 }
+
     private var tint: ThemeColor {
         if hovered && role == .delete { return .kTextNegative }
         if !hovered && role == .format { return ThemeColor("iconSubtlest") }
@@ -210,12 +212,12 @@ private struct NotepadButton: View {
         Button(action: action) {
             Group {
                 if role == .pin {
-                    Image(mingCute: symbol, size: 36)
+                    Image(mingCute: symbol, size: iconSize * 2)
                         .resizable().interpolation(.high)
-                        .frame(width: 18, height: 18)
+                        .frame(width: iconSize, height: iconSize)
                         .rotationEffect(.degrees(-45))
                 } else {
-                    Image(mingCute: symbol, size: role == .format ? 16 : 18)
+                    Image(mingCute: symbol, size: iconSize)
                 }
             }
             .foregroundStyle(tint)
