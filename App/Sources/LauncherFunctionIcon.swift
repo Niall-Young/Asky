@@ -155,7 +155,7 @@ struct LauncherFunctionIcon: View {
 
         static func searchCommand(_ id: String) -> Self {
             switch id {
-            case "newChat": Kind(nil, "message", ToolIconPalette.purple)
+            case "newChat", "ai": .ai
             case "clipboard": .clipboard
             case "colorPicker": .colorPicker
             case "colorHistory": .colorHistory
@@ -192,7 +192,6 @@ struct LauncherFunctionIcon: View {
             case "files": .files
             case "applications": .applications
             case "shortcuts": .shortcuts
-            case "ai": .ai
             default: .plugin
             }
         }

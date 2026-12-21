@@ -17,11 +17,7 @@ enum LauncherCommandArtworkRegression {
         precondition(mark.isTemplate && mark.size == NSSize(width: size, height: size))
         verifySettingsSidebar()
         try verifySettingsPageArtwork()
-        let commands = AppModel.searchCommands.map { Kind.searchCommand($0.0) }
-        let fallbacks = commands.filter { $0.assetName == nil }
-        precondition(fallbacks.map(\.symbol) == ["message"])
-        precondition(fallbacks.allSatisfy { MingCute.hasSymbol($0.symbol) })
-        var kinds = commands.filter { $0.assetName != nil }
+        var kinds = AppModel.searchCommands.map { Kind.searchCommand($0.0) }
         kinds += QuickAction.Preset.allCases.map { Kind.quickAction($0) }
         kinds += [.quickAction(nil), .quit, .timeZone, .windowRoom(), .windowRoomCapture, .snippetAsk, .nowPlaying]
         kinds += SystemActionCatalog.all.map(Kind.systemAction)
@@ -36,8 +32,10 @@ enum LauncherCommandArtworkRegression {
             precondition(MingCute.hasSymbol(kind.symbol), "Missing fallback for \(name)")
             names.insert(name)
         }
-        // Only the two display-move commands reuse window tiling artwork.
-        precondition(names.count == kinds.count - 2)
+        // The two display-move commands reuse tiling artwork, and both AI commands share one icon.
+        precondition(names.count == kinds.count - 3)
+        precondition(Kind.searchCommand("newChat").assetName == "Launcher-ai")
+        precondition(Kind.searchCommand("ai").assetName == "Launcher-ai")
         precondition(Kind.searchCommand("windowPreviousDisplay").assetName == "Launcher-previous-display")
         precondition(Kind.searchCommand("windowNextDisplay").assetName == "Launcher-next-display")
         precondition(Kind.searchCommand("clipboard").assetName == "Launcher-clipboard")
@@ -65,7 +63,6 @@ enum LauncherCommandArtworkRegression {
         let custom = Kind.windowRoom("square.grid.2x2")
         precondition(custom.assetName == nil && custom.symbol == "square.grid.2x2")
         kinds.append(custom)
-        kinds += fallbacks
         kinds += SystemSettingCatalog.all.map(Kind.systemSetting)
         try verifyPluginIcons()
         verifyPrivateTabSiteIcons()
