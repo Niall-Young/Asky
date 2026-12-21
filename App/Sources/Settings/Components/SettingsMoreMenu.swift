@@ -223,6 +223,7 @@ struct SettingsMoreMenu: View {
                                                       canvas: SettingsMoreMenuLayout.triggerSize))
     var triggerIdentifier = "settings-more-menu-trigger"
     var menuRows: MenuRowMetrics = .settings
+    var aboveTriggerGap: CGFloat? = nil
     @State private var hovered = false
     @Environment(\.settingsMoreMenuMotion) private var motion
     @State private var anchorBox = SettingsMoreMenuAnchorBox()
@@ -248,7 +249,7 @@ struct SettingsMoreMenu: View {
         .contentShape(Capsule())
         .settingsRowHoverFill(hovered && enabled)
         .onHover { hovered = $0 }
-        .opacity(isPresenting ? 0 : 1)
+        .opacity(isPresenting && aboveTriggerGap == nil ? 0 : 1)
         .allowsHitTesting(!isPresenting)
         .background(
             SettingsMoreMenuAnchorReader(
@@ -279,6 +280,7 @@ struct SettingsMoreMenu: View {
             items: items,
             menuRows: menuRows,
             motion: motion,
+            aboveTriggerGap: aboveTriggerGap,
             onOpenChanged: { open in
                 isPresenting = open
                 if !open { activeSessionID = nil }
@@ -298,6 +300,7 @@ final class SettingsMoreMenuOverlayModel {
     let id: UUID
     let entries: [SettingsMoreMenuEntry]
     let motion: SettingsMenuMotion
+    let aboveTriggerGap: CGFloat?
     let menuRows: MenuRowMetrics
     let triggerRect: CGRect
     let placement: SettingsMoreMenuPlacement
@@ -317,16 +320,20 @@ final class SettingsMoreMenuOverlayModel {
         topInset: CGFloat,
         menuRows: MenuRowMetrics = .settings,
         motion: SettingsMenuMotion = .standard,
+        aboveTriggerGap: CGFloat? = nil,
         onInvoke: @escaping (Int) -> Void,
         onRequestClose: @escaping () -> Void
     ) {
         self.id = id
         self.entries = entries
         self.motion = motion
+        self.aboveTriggerGap = aboveTriggerGap
         self.menuRows = menuRows
         self.triggerRect = triggerRect
+        // A bottom toolbar stays visible while its choices unfold above it.
+        let anchor = aboveTriggerGap.map { triggerRect.offsetBy(dx: 0, dy: -triggerRect.height - $0) } ?? triggerRect
         self.placement = SettingsMoreMenuPlacement.compute(
-            triggerRect: triggerRect,
+            triggerRect: anchor,
             containerSize: containerSize,
             topInset: topInset,
             entries: entries,
@@ -419,6 +426,7 @@ private struct SettingsMoreMenuRowView: View {
 private struct SettingsMoreMenuOverlayView: View {
     @Bindable var model: SettingsMoreMenuOverlayModel
     let triggerIcon: Image
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let placement = model.placement
@@ -429,11 +437,20 @@ private struct SettingsMoreMenuOverlayView: View {
                 triggerSize: model.triggerRect.size,
                 menuSize: placement.menuRect.size,
                 alignment: placement.alignment,
+                showsCollapsedSurface: model.aboveTriggerGap == nil,
                 motion: model.motion
             ) {
                 collapsedTrigger
             } menu: {
                 menuContainer(placement: placement)
+            }
+            .background {
+                if model.aboveTriggerGap != nil && model.isExpanded {
+                    let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.menuCornerRadius, style: .continuous)
+                    shape.fill(SolidWindowPalette.windowBackground(scheme))
+                        .overlay(shape.strokeBorder(ThemeColor.kBorderIntense, lineWidth: 0.5))
+                        .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
+                }
             }
             .position(x: placement.menuRect.midX, y: placement.menuRect.midY)
         }
@@ -537,6 +554,7 @@ final class SettingsMoreMenuPresenter {
         items: [SettingsMoreMenuItem],
         menuRows: MenuRowMetrics = .settings,
         motion: SettingsMenuMotion = .standard,
+        aboveTriggerGap: CGFloat? = nil,
         onOpenChanged: @escaping (Bool) -> Void
     ) -> UUID? {
         let entries: [SettingsMoreMenuEntry] = items.enumerated().map { index, item in
@@ -567,6 +585,7 @@ final class SettingsMoreMenuPresenter {
             topInset: resolved.topInset,
             menuRows: menuRows,
             motion: motion,
+            aboveTriggerGap: aboveTriggerGap,
             onInvoke: { [weak self] entryID in
                 self?.invoke(entryID: entryID, sessionID: sessionID)
             },
@@ -598,7 +617,14 @@ final class SettingsMoreMenuPresenter {
             },
             onDismissed: { onOpenChanged(false) }
         )
-        sessions.mount(session: session, in: resolved.contentView, onOpenChanged: onOpenChanged)
+        // NSGlassEffectView composites only children of its content holder.
+        let container: NSView
+        if #available(macOS 26, *), let glass = resolved.contentView as? GlassSurfaceView {
+            container = glass.overlayContainerView
+        } else {
+            container = resolved.contentView
+        }
+        sessions.mount(session: session, in: container, onOpenChanged: onOpenChanged)
         return sessionID
     }
 

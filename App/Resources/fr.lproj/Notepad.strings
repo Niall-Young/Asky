@@ -24,6 +24,7 @@
 "加粗" = "Gras";
 "斜体" = "Italique";
 "删除线" = "Barré";
+"列表" = "Listes";
 "无序列表" = "Liste à puces";
 "有序列表" = "Liste numérotée";
 "任务列表" = "Liste de tâches";

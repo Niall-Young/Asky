@@ -312,9 +312,26 @@ extension SettingsFilePicker where Leading == EmptyView {
     }
 }
 
+struct SettingsCheckboxMark: View {
+    nonisolated static let size: CGFloat = 16
+    let isOn: Bool
+    let contrast: ColorSchemeContrast
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 5, style: .continuous)
+            .strokeBorder(SolidWindowPalette.inputBorder(scheme, contrast: contrast), lineWidth: 1)
+            .frame(width: Self.size, height: Self.size)
+            .overlay {
+                if isOn {
+                    Image(mingCute: "checkmark", size: 12).foregroundStyle(ThemeColor.kText)
+                }
+            }
+    }
+}
+
 struct SettingsCheckboxStyle: ToggleStyle {
     var showsLabel = false
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.isEnabled) private var enabled
 
@@ -324,14 +341,7 @@ struct SettingsCheckboxStyle: ToggleStyle {
         } label: {
             HStack(spacing: 4) {
                 if showsLabel { configuration.label }
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .strokeBorder(SolidWindowPalette.inputBorder(scheme, contrast: contrast), lineWidth: 1)
-                    .frame(width: 16, height: 16)
-                    .overlay {
-                        if configuration.isOn {
-                            Image(mingCute: "checkmark", size: 12).foregroundStyle(ThemeColor.kText)
-                        }
-                    }
+                SettingsCheckboxMark(isOn: configuration.isOn, contrast: contrast)
                     .frame(width: SettingsMetrics.rowActionSize, height: SettingsMetrics.controlHeight)
             }
             .contentShape(Rectangle())

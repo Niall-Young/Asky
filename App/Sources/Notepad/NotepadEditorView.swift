@@ -47,6 +47,11 @@ final class NotepadTextView: NSTextView {
 
     static let typography = MarkdownTextStyle(fontSize: 16)
     static let editorFont = NSFont.systemFont(ofSize: typography.fontSize, weight: .regular)
+    var editorContrast: ColorSchemeContrast = .standard {
+        didSet {
+            if oldValue != editorContrast { applyTypographyToStorage() }
+        }
+    }
     var editorScheme: ColorScheme = .light {
         didSet {
             if oldValue != editorScheme { applyTypographyToStorage() }
@@ -109,6 +114,26 @@ final class NotepadTextView: NSTextView {
         enclosingScrollView?.contentView.scroll(to: .zero)
         enclosingScrollView?.reflectScrolledClipView(enclosingScrollView!.contentView)
         needsDisplay = true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty, toggleTask(at: point) { return }
+        super.mouseDown(with: event)
+    }
+
+    func toggleTask(at point: NSPoint) -> Bool {
+        let local = NSPoint(x: point.x - textContainerOrigin.x, y: point.y - textContainerOrigin.y)
+        guard isEditable, !hasMarkedText(), let layout = layoutManager as? NotepadLayoutManager,
+              let index = layout.taskIndex(at: local), let storage = textStorage else { return false }
+        let range = NSRange(location: index, length: 1)
+        let replacement = (storage.string as NSString).character(at: index) == 32 ? "x" : " "
+        guard shouldChangeText(in: range, replacementString: replacement) else { return false }
+        let selection = selectedRange()
+        storage.replaceCharacters(in: range, with: replacement)
+        didChangeText()
+        setSelectedRange(selection)
+        return true
     }
 
     // MARK: - Rule E13 Cursor Guard
@@ -372,6 +397,7 @@ struct NotepadEditorView: NSViewRepresentable {
     let onTextChange: (String) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     func makeCoordinator() -> Coordinator {
         Coordinator(allowsAutoFocus: allowsAutoFocus, onTextChange: onTextChange)
@@ -416,6 +442,7 @@ struct NotepadEditorView: NSViewRepresentable {
         textView.smartInsertDeleteEnabled = false
         textView.placeholderText = placeholder
         textView.editorScheme = colorScheme
+        textView.editorContrast = contrast
         textView.placeholderColor = ThemeColor.kTextSubtlest.nsColor(for: colorScheme)
         textView.replaceEntireDocument(text)
 
@@ -442,6 +469,7 @@ struct NotepadEditorView: NSViewRepresentable {
 
         textView.placeholderText = placeholder
         textView.editorScheme = colorScheme
+        textView.editorContrast = contrast
         textView.placeholderColor = ThemeColor.kTextSubtlest.nsColor(for: colorScheme)
 
         if context.coordinator.lastDocumentNonce != documentNonce {

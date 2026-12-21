@@ -461,6 +461,10 @@ enum NotepadRegression {
                 model.prepareForNewNote()
                 model.userDidEditText("`ytag`打撒的\n``` ")
             }),
+            ("list-menu", {
+                model.prepareForNewNote()
+                model.userDidEditText("# 周末计划\n- [x] 订好往返车票\n- [ ] 带上相机和备用电池")
+            }),
             ("headings", {
                 model.prepareForNewNote()
                 model.userDidEditText("""
@@ -530,17 +534,35 @@ enum NotepadRegression {
                       let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
                     throw NSError(domain: "NotepadRegression", code: 3, userInfo: [NSLocalizedDescriptionKey: "Failed to create offscreen bitmap"])
                 }
+                func descendant<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+                    if let match = view as? T { return match }
+                    for child in view.subviews {
+                        if let match = descendant(type, in: child) { return match }
+                    }
+                    return nil
+                }
+                if mode.name == "list-menu" {
+                    let anchor = descendant(SettingsMoreMenuAnchorView.self, in: host)
+                    try require(anchor?.itemTitles.count == 3, "One trigger must hold all three list actions")
+                    anchor?.openMenu()
+                    try await Task.sleep(for: .milliseconds(250))
+                    let menu = SettingsMoreMenuPresenter.shared.activeOverlay
+                    try require(menu?.window === renderWindow && menu?.model.placement.expandsUpward == true,
+                                "List choices must open upward inside the note")
+                    menu?.model.moveHighlight(delta: 1)
+                    try require(menu?.model.highlightedID == 0, "Keyboard navigation must start with the first list")
+                    menu?.layoutSubtreeIfNeeded()
+                    if let menu {
+                        let menuRect = menu.model.placement.menuRect
+                        try require(menuRect.maxY < menu.model.triggerRect.minY, "List choices must not cover the toolbar")
+                        let hit = view.hitTest(NSPoint(x: menuRect.midX, y: view.bounds.height - menuRect.midY))
+                        try require(hit?.isDescendant(of: menu) == true, "List choices must receive clicks over the editor")
+                    }
+                }
                 if mode.name == "edit", let editor = model.editor {
                     try require(editor.usesFindBar, "Find must stay inside the note")
                 }
                 if mode.name == "long-title" {
-                    func descendant<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
-                        if let match = view as? T { return match }
-                        for child in view.subviews {
-                            if let match = descendant(type, in: child) { return match }
-                        }
-                        return nil
-                    }
                     let controls = descendant(NotepadWindowControls.Controls.self, in: host)
                     let buttons = controls?.arrangedSubviews.compactMap { $0 as? NSButton } ?? []
                     let types: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
@@ -570,6 +592,13 @@ enum NotepadRegression {
                 if let outDir {
                     let fileName = "notepad-\(mode.name)-\(scheme == .dark ? "dark" : "light").png"
                     try png.write(to: outDir.appendingPathComponent(fileName))
+                }
+                if mode.name == "list-menu" {
+                    let menu = SettingsMoreMenuPresenter.shared.activeOverlay
+                    menu?.model.onInvoke(2)
+                    try require(model.pendingFormatAction?.action == .taskList && menu?.model.isExpanded == false,
+                                "Choosing a task list must format the selection and close the menu")
+                    try await Task.sleep(for: .milliseconds(150))
                 }
             }
         }
@@ -703,6 +732,37 @@ enum NotepadRegression {
         try require(editor.string == prefix + "```\n", "An attributed Space must also start the body")
     }
 
+    private static func checkTaskMarks(_ editor: NotepadTextView, layout: NotepadLayoutManager,
+                                       container: NSTextContainer) throws {
+        let source = "- [ ] 计划拍照\n- [x] 订好车票\n- 普通项目"
+        editor.replaceEntireDocument(source)
+        let selection = (source as NSString).range(of: "车票")
+        func point(_ text: String) -> NSPoint {
+            layout.ensureLayout(for: container)
+            let index = (editor.string as NSString).range(of: text).location
+            let glyph = layout.glyphIndexForCharacter(at: index)
+            let line = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            return NSPoint(x: editor.textContainerOrigin.x + container.lineFragmentPadding + 8,
+                           y: editor.textContainerOrigin.y + line.midY)
+        }
+        for scheme in [ColorScheme.light, .dark] {
+            editor.editorScheme = scheme
+            editor.setSelectedRange(selection)
+            let first = point("计划")
+            try require(!editor.toggleTask(at: point("普通")) &&
+                        !editor.toggleTask(at: NSPoint(x: first.x + 25, y: first.y)),
+                        "Ordinary bullets and task text must remain editable")
+            try require(editor.toggleTask(at: first) && editor.string == source.replacingOccurrences(of: "[ ]", with: "[x]") &&
+                        editor.selectedRange() == selection, "Checking a task must preserve the text selection")
+            editor.undoManager?.undo()
+            try require(editor.string == source, "Undo must restore the unchecked Markdown source")
+            try require(editor.toggleTask(at: point("订好")) && editor.string == source.replacingOccurrences(of: "[x]", with: "[ ]"),
+                        "Clicking a checked task must clear only that item")
+            editor.undoManager?.undo()
+        }
+        editor.editorScheme = .light
+    }
+
     private static func checkMarkdownEditorListsAndIMEGuard() throws {
         let storage = NSTextStorage()
         let layoutManager = NotepadLayoutManager()
@@ -726,6 +786,7 @@ enum NotepadRegression {
         coordinator.textView = textView
         textView.delegate = coordinator
         try withExtendedLifetime(coordinator) {
+            try checkTaskMarks(textView, layout: layoutManager, container: container)
             try checkBlockTriggers(textView, storage: storage, layout: layoutManager, container: container)
             try checkCodeBlockLayout(textView, layout: layoutManager, container: container)
         }

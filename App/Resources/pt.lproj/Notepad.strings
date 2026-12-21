@@ -24,6 +24,7 @@
 "加粗" = "Negrito";
 "斜体" = "Itálico";
 "删除线" = "Tachado";
+"列表" = "Listas";
 "无序列表" = "Lista com marcadores";
 "有序列表" = "Lista numerada";
 "任务列表" = "Lista de tarefas";

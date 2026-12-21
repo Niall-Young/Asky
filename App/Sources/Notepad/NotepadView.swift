@@ -128,28 +128,48 @@ struct NotepadView: View {
 
     private var formattingBar: some View {
         HStack(spacing: 0) {
-            NotepadButton(symbol: "photo", tooltip: L10n.text("插入图片", table: .notepad),
-                          identifier: "notepad-insert-image", role: .format) {
-                model.editor?.chooseImage()
-            }
-            separator
             formatButton("hashtag", .heading, L10n.text("标题", table: .notepad) + "  ⌘⇧H / ⌘1–3")
             formatButton("bold", .bold, L10n.text("加粗", table: .notepad) + "  ⌘B")
             formatButton("italic", .italic, L10n.text("斜体", table: .notepad) + "  ⌘I")
             formatButton("strikethrough", .strikethrough, L10n.text("删除线", table: .notepad) + "  ⌘⇧X")
             separator
+            NotepadButton(symbol: "photo", tooltip: L10n.text("插入图片", table: .notepad),
+                          identifier: "notepad-insert-image", role: .format) {
+                model.editor?.chooseImage()
+            }
             formatButton("link", .link, L10n.text("链接", table: .notepad) + "  ⌘K")
             formatButton("chevron.left.forwardslash.chevron.right", .inlineCode, L10n.text("行内代码", table: .notepad) + "  ⌘E")
             formatButton("text.token", .codeBlock, L10n.text("代码块", table: .notepad) + "  ⌘⌥C")
             separator
-            formatButton("checklist", .unorderedList, L10n.text("无序列表", table: .notepad) + "  ⌘⇧U")
-            formatButton("list-ordered", .orderedList, L10n.text("有序列表", table: .notepad) + "  ⌘⇧O")
-            formatButton("list-check-3", .taskList, L10n.text("任务列表", table: .notepad) + "  ⌘⇧L")
+            listMenu
+                .padding(.horizontal, 3)
         }
-        // Eleven 28 pt controls and three separators compress evenly at minimum width.
-        .frame(maxWidth: 11 * 28 + 3 * 7)
+        .fixedSize()
         .modifier(NotepadCapsule(inset: 3))
     }
+
+    private var listMenu: some View {
+        let title = L10n.text("列表", table: .notepad)
+        return SettingsMoreMenu(items: [
+            .action(L10n.text("无序列表", table: .notepad) + "  ⌘⇧U", icon: "checklist") { model.requestFormat(.unorderedList) },
+            .action(L10n.text("有序列表", table: .notepad) + "  ⌘⇧O", icon: "list-ordered") { model.requestFormat(.orderedList) },
+            .action(L10n.text("任务列表", table: .notepad) + "  ⌘⇧L", icon: "list-check-3") { model.requestFormat(.taskList) }
+        ], triggerIcon: Self.listIcon, triggerIdentifier: "notepad-format-list-menu", aboveTriggerGap: 10)
+        .environment(\.settingsMoreMenuMotion, .quick)
+        .accessibilityLabel(title)
+        .help(title)
+    }
+
+    private static let listIcon: Image = {
+        let list = MingCute.image("checklist", size: 16)
+        let arrow = MingCute.image("control", size: 10)
+        let image = NSImage(size: NSSize(width: 28, height: 28), flipped: false) { _ in
+            list.draw(in: NSRect(x: 1, y: 6, width: 16, height: 16))
+            arrow.draw(in: NSRect(x: 18, y: 9, width: 10, height: 10))
+            return true
+        }
+        return Image(nsImage: image)
+    }()
 
     private var separator: some View {
         Rectangle().fill(ThemeColor.kBorderIntense).frame(width: 0.5, height: 14)
@@ -243,8 +263,7 @@ private struct NotepadButton: View {
         Button(action: action) {
             Image(mingCute: symbol, size: iconSize)
                 .foregroundStyle(tint)
-                .frame(width: role == .format ? nil : 28, height: 28)
-                .frame(maxWidth: role == .format ? .infinity : nil)
+                .frame(width: 28, height: 28)
                 .background {
                     if hovered {
                         Circle().fill(ThemeColor.kInteractionHover)

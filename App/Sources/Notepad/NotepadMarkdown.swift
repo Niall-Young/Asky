@@ -17,6 +17,27 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
     private var source = ""
     private var codeContent: [NSRange] = []
 
+    // TextKit keeps the Markdown characters for copying, undo and cursor offsets.
+    // Rasterize the same mark as Settings only once per state and appearance.
+    private var taskMarks: [Bool: NSImage] = [:]
+    private var taskScheme: ColorScheme = .light
+    private var taskContrast: ColorSchemeContrast = .standard
+
+    private func taskMark(checked: Bool, editor: NotepadTextView) -> NSImage? {
+        if editor.editorScheme != taskScheme || editor.editorContrast != taskContrast {
+            taskMarks.removeAll()
+            taskScheme = editor.editorScheme
+            taskContrast = editor.editorContrast
+        }
+        if let image = taskMarks[checked] { return image }
+        let renderer = ImageRenderer(content: SettingsCheckboxMark(isOn: checked, contrast: taskContrast)
+            .environment(\.colorScheme, taskScheme))
+        renderer.scale = 2
+        let image = renderer.nsImage
+        taskMarks[checked] = image
+        return image
+    }
+
     private var imageRanges: [NSRange] = []
     var hasImages: Bool { !imageRanges.isEmpty }
 
@@ -340,26 +361,33 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
             case CMARK_NODE_ITEM:
                 let bullet = [42, 43, 45].contains(text.character(at: start))
                 guard !bullet || hasSeparator(at: start + 1, in: text) else { continue }
-                let task = String(cString: cmark_node_get_type_string(node)) == "tasklist"
                 let paragraph = typography.paragraph()
                 if cmark_node_next(node) != nil { paragraph.paragraphSpacing = MarkdownTextStyle.listGap }
-                if bullet && !task {
-                    let width = ("• " as NSString).size(withAttributes: [.font: NotepadTextView.editorFont]).width
-                    paragraph.headIndent = MarkdownTextStyle.bulletWidth + MarkdownTextStyle.markerGap
-                    paragraph.firstLineHeadIndent = max(0, paragraph.headIndent - width)
+                if bullet {
+                    var bracket = start + 1
+                    while bracket < end && hasSeparator(at: bracket, in: text) { bracket += 1 }
+                    if bracket + 2 < end, text.character(at: bracket) == 91, text.character(at: bracket + 2) == 93,
+                       String(cString: cmark_node_get_type_string(node)) == "tasklist",
+                       let image = taskMark(checked: cmark_gfm_extensions_get_tasklist_item_checked(node), editor: editor) {
+                        let content = bracket + 3
+                        let prefix = NSRange(location: start, length: content - start + (hasSeparator(at: content, in: text) ? 1 : 0))
+                        blockPrefixes.insert(prefix)
+                        markers.append(prefix)
+                        // Brackets can retain an advance in fallback fonts even with zero-width glyphs.
+                        styled.addAttribute(.font, value: NSFont.systemFont(ofSize: 0.01),
+                                            range: NSRange(location: bracket, length: 3))
+                        paragraph.firstLineHeadIndent = NotepadLayoutManager.taskIndent
+                        paragraph.headIndent = NotepadLayoutManager.taskIndent
+                        // The attribute sits exactly on the one character changed by a click.
+                        styled.addAttribute(.notepadTask, value: image, range: NSRange(location: bracket + 1, length: 1))
+                    } else {
+                        let width = ("• " as NSString).size(withAttributes: [.font: NotepadTextView.editorFont]).width
+                        paragraph.headIndent = MarkdownTextStyle.bulletWidth + MarkdownTextStyle.markerGap
+                        paragraph.firstLineHeadIndent = max(0, paragraph.headIndent - width)
+                        styled.addAttribute(Self.replacement, value: unichar(0x2022), range: NSRange(location: start, length: 1))
+                    }
                 }
                 styled.addAttribute(.paragraphStyle, value: paragraph, range: range)
-                guard bullet else { continue }
-                let checked = task && cmark_gfm_extensions_get_tasklist_item_checked(node)
-                let glyph: unichar = task ? (checked ? 0x2611 : 0x2610) : 0x2022
-                let symbol = NSRange(location: start, length: 1)
-                styled.addAttribute(Self.replacement, value: glyph, range: symbol)
-                if task, let font = NSFont(name: "Apple Symbols", size: 21) {
-                    styled.addAttribute(.font, value: font, range: symbol)
-                }
-                if task, range.length >= 5, text.character(at: start + 2) == 91, text.character(at: start + 4) == 93 {
-                    markers.append(NSRange(location: start + 1, length: 4))
-                }
             case CMARK_NODE_BLOCK_QUOTE:
                 guard hasSeparator(at: start + 1, in: text) else { continue }
                 let paragraph = typography.paragraph()
@@ -456,6 +484,7 @@ extension NSAttributedString.Key {
 }
 
 private extension NSAttributedString.Key {
+    static let notepadTask = Self("NotepadTask")
     static let notepadHeadingFont = Self("NotepadHeadingFont")
     static let notepadImage = Self("NotepadImage")
     static let notepadOpenFence = Self("NotepadOpenFence")
@@ -468,6 +497,35 @@ private extension NSAttributedString.Key {
 final class NotepadLayoutManager: MarkdownLayoutManager {
     static let inlineGap: CGFloat = 4
     override var inlineCodeOuterGap: CGFloat { Self.inlineGap }
+
+    static let taskIndent = SettingsCheckboxMark.size + 8
+
+    private func taskRect(at index: Int, image: NSImage) -> NSRect {
+        let glyph = glyphIndexForCharacter(at: index)
+        let line = lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        let baseline = location(forGlyphAt: glyph)
+        let capHeight = NSFont.systemFont(ofSize: image.size.height).capHeight
+        return NSRect(x: round(line.minX + baseline.x - Self.taskIndent),
+                      y: round(line.minY + baseline.y - (capHeight + image.size.height) / 2),
+                      width: image.size.width, height: image.size.height)
+    }
+
+    // Look only at the clicked visual line, including when a long item wraps.
+    func taskIndex(at point: NSPoint) -> Int? {
+        guard let storage = textStorage, storage.length > 0, let container = textContainers.first else { return nil }
+        let glyph = glyphIndex(for: point, in: container)
+        guard glyph < numberOfGlyphs else { return nil }
+        var line = NSRange()
+        _ = lineFragmentRect(forGlyphAt: glyph, effectiveRange: &line)
+        let characters = characterRange(forGlyphRange: line, actualGlyphRange: nil)
+        var index: Int?
+        storage.enumerateAttribute(.notepadTask, in: characters) { value, range, stop in
+            guard let image = value as? NSImage, self.taskRect(at: range.location, image: image).contains(point) else { return }
+            index = range.location
+            stop.pointee = true
+        }
+        return index
+    }
 
     static func previewSize(_ image: NSImage, in container: NSTextContainer) -> NSSize {
         let width = max(1, container.containerSize.width - 2 * container.lineFragmentPadding)
@@ -492,6 +550,11 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
         guard let storage = textStorage, let container = textContainers.first else { return }
         let visible = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
+        storage.enumerateAttribute(.notepadTask, in: visible) { value, range, _ in
+            guard let image = value as? NSImage else { return }
+            let rect = self.taskRect(at: range.location, image: image).offsetBy(dx: origin.x, dy: origin.y)
+            image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
         storage.enumerateAttribute(.notepadImage, in: visible) { value, range, _ in
             guard let image = value as? NSImage else { return }
             let glyph = self.glyphIndexForCharacter(at: range.location)

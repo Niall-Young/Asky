@@ -24,6 +24,7 @@
 "加粗" = "Bold";
 "斜体" = "Italic";
 "删除线" = "Strikethrough";
+"列表" = "Lists";
 "无序列表" = "Bulleted List";
 "有序列表" = "Numbered List";
 "任务列表" = "Task List";
