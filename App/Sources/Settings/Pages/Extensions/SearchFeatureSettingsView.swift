@@ -110,11 +110,8 @@ private struct BrowserSearchRow: View {
     let browser: SearchBrowser
     @Binding var expandedBrowser: SearchBrowser?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var tabPermission: PermissionState?
-    @State private var requestingBookmarks = false
-    @State private var requestingTabs = false
+    @State private var requesting: BrowserSearchOption?
     @Environment(\.colorScheme) private var scheme
-    @State private var safariNeedsDiskAccess = false
 
     private var disclosureAnimation: Animation? {
         reduceMotion ? nil : .easeInOut(duration: 0.16)
@@ -164,137 +161,53 @@ private struct BrowserSearchRow: View {
             }
             if expanded {
                 VStack(spacing: SettingsMetrics.sectionSpacing) {
-                    BookmarkPermissionRow(app: app, browser: browser,
-                                          title: L10n.text("书签搜索", table: .plugins),
-                                          requesting: $requestingBookmarks, inline: true)
-                    tabAccess
-                    historyAccess
+                    ForEach(BrowserSearchOption.allCases, id: \.self) { option in
+                        Toggle(option.title, isOn: selection(for: option))
+                            .toggleStyle(.settingsSwitch)
+                            .frame(minHeight: SettingsMetrics.rowMinHeight)
+                            .accessibilityIdentifier("browser-" + option.rawValue + "-" + browser.rawValue)
+                    }
                 }
+                .disabled(requesting != nil)
                 .padding(.leading, SettingsMetrics.listTextInset)
+                .onPermissionRefresh(poll: false) { await refreshAccess() }
+                .task(id: requesting) {
+                    guard let option = requesting else { return }
+                    defer { requesting = nil }
+                    await BrowserSearchAuthorization(app: app, browser: browser, scheme: scheme).enable(option)
+                }
                 .transition(.opacity)
             }
         }
         .clipped()
     }
 
-    private var historyAccess: some View {
-        let title = L10n.text("历史记录搜索", table: .plugins)
-        let enabled = app.browserSearch.historyEnabled.contains(browser)
-        let state = app.browserHistoryStates[browser]
-        let access = enabled ? state : nil
-        let status: String? = switch access {
-        case .missing: L10n.text("未找到历史记录文件", table: .plugins)
-        case .unreadable: L10n.text("无法读取历史记录", table: .plugins)
-        case .authorized: L10n.text("已授权")
-        case .denied: L10n.text("未授权")
-        case nil: nil
-        }
-        return HStack(spacing: SettingsMetrics.rowSpacing) {
-            BrowserPermissionLabel(title: title, status: status) {
-                if let access, access != .authorized { historyAccessActions }
+    private func selection(for option: BrowserSearchOption) -> Binding<Bool> {
+        Binding(get: {
+            guard app.browserSearch[keyPath: option.selection].contains(browser) else { return false }
+            switch option {
+            case .bookmarks: return app.browserBookmarkStates[browser] == .authorized
+            case .history: return app.browserHistoryStates[browser] == .authorized
+            case .tabs: return true
             }
-            Toggle(title, isOn: Binding(get: { enabled }, set: { value in
-                if value {
-                    app.browserSearch.historyEnabled.insert(browser)
-                    Task {
-                        await app.refreshBrowserHistoryAccess()
-                        guard selected, app.chromeEnabled, app.browserSearch.historySources.contains(browser),
-                              app.browserHistoryStates[browser] != .authorized else { return }
-                        await app.authorizeBrowserHistoryFolder(browser)
-                    }
-                } else {
-                    app.browserSearch.historyEnabled.remove(browser)
-                }
-            }))
-            .toggleStyle(.settingsSwitch(showsLabel: false))
-            .accessibilityIdentifier("browser-history-" + browser.rawValue)
-        }
-        .task(id: state) {
-            guard browser == .safari, enabled, state == .denied else { return }
-            safariNeedsDiskAccess = await SystemPermissions.state(.fullDiskAccess) != .authorized
-        }
+        }, set: { enabled in
+            guard requesting == nil else { return }
+            if enabled {
+                requesting = option
+            } else {
+                app.browserSearch[keyPath: option.selection].remove(browser)
+            }
+        })
     }
 
-    @ViewBuilder private var historyAccessActions: some View {
-        BrowserPermissionLink(title: L10n.text("去授权")) {
-            Task { await app.authorizeBrowserHistoryFolder(browser) }
-        }
-        if browser == .safari && safariNeedsDiskAccess && app.browserHistoryStates[browser] == .denied {
-            BrowserPermissionLink(title: L10n.text("完全磁盘访问")) {
-                PermissionAuthorizationWindow.shared.show(.fullDiskAccess, colorScheme: scheme)
-            }
-        }
-    }
-
-    private var tabSwitch: WritableKeyPath<BrowserSearchSettings, Bool> {
-        browser == .dia ? \.diaTabsEnabled : \.safariTabsEnabled
-    }
-
-    @ViewBuilder private var tabAccess: some View {
-        let title = L10n.text("标签页搜索", table: .plugins)
-        switch browser {
-        case .chrome, .ego:
-            BrowserPermissionLabel(title: title, status: PermissionSettingsLabel.tagTitle(.perTarget),
-                                   detail: L10n.text(PermissionState.perTarget.rawValue)) {
-                EmptyView()
-            }
-            .help(L10n.text("首次搜索时授权", table: .plugins))
-        case .safari, .dia:
-            let permission = app.browserSearch[keyPath: tabSwitch] ? tabPermission : nil
-            HStack(spacing: SettingsMetrics.rowSpacing) {
-                BrowserPermissionLabel(title: title, status: permission.map(PermissionSettingsLabel.tagTitle),
-                                       detail: permission.map { L10n.text($0.rawValue) }) {
-                    if let permission, permission != .authorized {
-                        BrowserPermissionLink(title: L10n.text(permission == .denied ? "重新授权" : "去授权")) {
-                            Task { await authorizeTabs() }
-                        }
-                    }
-                }
-                Toggle(title, isOn: Binding(
-                    get: { app.browserSearch[keyPath: tabSwitch] },
-                    set: { enabled in
-                        if enabled { Task { await confirmTabs() } }
-                        else { app.browserSearch[keyPath: tabSwitch] = false }
-                    }
-                ))
-                .toggleStyle(.settingsSwitch(showsLabel: false))
-                .accessibilityIdentifier("browser-tabs-" + browser.rawValue)
-            }
-            .disabled(requestingTabs)
-            .task {
-                tabPermission = await browser.automationPermission()
-                for await _ in NotificationCenter.default.notifications(named: NSApplication.didBecomeActiveNotification) {
-                    tabPermission = await browser.automationPermission()
-                }
-            }
-        }
-    }
-
-    private func confirmTabs() async {
-        guard !requestingTabs else { return }
-        requestingTabs = true
-        defer { requestingTabs = false }
-        let alert = AppDialog.make()
-        alert.messageText = L10n.format("开启 %@ 标签页搜索？", table: .plugins, browser.name)
-        alert.informativeText = L10n.format("%@ 可能会将无痕浏览中的标签页一并提供给 Asky。标签页信息仅用于本机搜索，不会保存到历史记录或提供给 AI", table: .plugins, browser.name)
-        alert.addButton(withTitle: L10n.text("开启", table: .launcher))
-        alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
-        guard await AppDialog.present(alert) == .alertFirstButtonReturn, selected, app.chromeEnabled else { return }
-        app.browserSearch[keyPath: tabSwitch] = true
-        if tabPermission != .denied { await authorizeTabs() }
-    }
-
-    private func authorizeTabs() async {
-        guard browser.isRunning else {
-            tabPermission = .notDetermined
-            app.settingsToast.showError(L10n.format("请先打开 %@，再授权", table: .plugins, browser.name))
-            return
-        }
-        if tabPermission == .denied {
-            do { try SystemPermissions.openSettings(.automation) }
-            catch { app.settingsToast.showError(L10n.text("操作未完成", table: .plugins)) }
-            return
-        }
-        tabPermission = await browser.automationPermission(request: true)
+    private func refreshAccess() async {
+        guard requesting == nil, expanded else { return }
+        if app.browserSearch.bookmarkSources.contains(browser) { await app.refreshChromeBookmarkAccess() }
+        if app.browserSearch.historySources.contains(browser) { await app.refreshBrowserHistoryAccess() }
+        guard requesting == nil, expanded, app.browserSearch.tabSources.contains(browser), browser.isRunning else { return }
+        let revision = app.chromeRevision
+        let permission = await browser.automationPermission()
+        guard !Task.isCancelled, revision == app.chromeRevision, requesting == nil, browser.isRunning else { return }
+        if permission != .authorized { app.browserSearch.tabsEnabled.remove(browser) }
     }
 }

@@ -48,7 +48,7 @@ public final class ChromeTabsProvider: SearchProvider, @unchecked Sendable {
         var tabs = snapshot
         if stale {
             if snapshot.isEmpty {
-                tabs = (try? await bridge.tabs()) ?? []
+                tabs = (try? await bridge.tabs(authorizedOnly: true)) ?? []
                 guard !Task.isCancelled, cache.lock.withLock({
                     guard generation == cache.generation else { return false }
                     cache.tabs = tabs
@@ -108,7 +108,7 @@ public final class ChromeTabsProvider: SearchProvider, @unchecked Sendable {
             let generation = cache.generation
             cache.refresh = Task { [bridge, cache] in
                 guard !Task.isCancelled else { return }
-                let tabs = try? await bridge.tabs()
+                let tabs = try? await bridge.tabs(authorizedOnly: true)
                 cache.lock.withLock {
                     guard generation == cache.generation else { return }
                     if let tabs { cache.tabs = tabs; cache.at = Date() }

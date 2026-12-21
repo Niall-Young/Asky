@@ -579,7 +579,7 @@ final class AppModel {
         didSet {
             guard oldValue != browserSearch else { return }
             store.setCodableSetting(BrowserSearchSettings.key, browserSearch)
-            chromeConfigurationChanged()
+            chromeConfigurationChanged(previous: oldValue)
             syncHotKeys()
         }
     }
@@ -597,9 +597,7 @@ final class AppModel {
         let states = await Task.detached(priority: .userInitiated) {
             var result: [SearchBrowser: BrowserHistoryService.AccessState] = [:]
             for browser in sources.historySources {
-                let grant = sources.historyGrant(for: browser, chromeAccess: chromeAccess)
-                result[browser] = browser != .safari && grant == nil ? .denied
-                    : BrowserHistoryService.accessState(root: browser.bookmarkRoot, accessBookmark: grant, browser: browser)
+                result[browser] = sources.historyAccess(for: browser, chromeAccess: chromeAccess)
             }
             return result
         }.value
@@ -610,25 +608,30 @@ final class AppModel {
         onChromeConfigurationChange?()
     }
 
-    func authorizeBrowserHistoryFolder(_ browser: SearchBrowser) async {
-        guard chromeEnabled, browserSearch.historySources.contains(browser),
-              let grant = await ToolService.chooseChromeBookmarkFolder(browser, forHistory: true),
-              chromeEnabled, browserSearch.historySources.contains(browser) else { return }
-        // A history-only folder grant must not enable bookmark tools.
-        browserSearch.historyFolders[browser] = grant
-        await refreshBrowserHistoryAccess()
+    var hasBrowserBookmarks: Bool {
+        chromeEnabled && browserSearch.bookmarkSources.contains { browserBookmarkStates[$0] == .authorized }
     }
-
-    var hasBrowserBookmarks: Bool { browserBookmarkStates.values.contains(.authorized) }
 
     var chromeEnabled: Bool { preferences.browserSearchEnabled && settings.enabledSources.contains(.chrome) }
     @ObservationIgnored var onChromeConfigurationChange: (() -> Void)?
-    @ObservationIgnored private var chromeRevision = 0
+    @ObservationIgnored private(set) var chromeRevision = 0
 
-    private func chromeConfigurationChanged() {
+    private func chromeConfigurationChanged(previous: BrowserSearchSettings? = nil) {
         chromeRevision += 1
-        browserBookmarkStates = [:]
-        browserHistoryStates = [:]
+        // A switch change must not clear other rows' verified access while providers rebuild.
+        if let previous {
+            browserBookmarkStates = browserBookmarkStates.filter { browser, _ in
+                browserSearch.bookmarkSources.contains(browser) && previous.folders[browser] == browserSearch.folders[browser]
+            }
+            browserHistoryStates = browserHistoryStates.filter { browser, _ in
+                browserSearch.historySources.contains(browser) &&
+                    previous.historyGrant(for: browser, chromeAccess: settings.chromeBookmarkFolderAccess) ==
+                    browserSearch.historyGrant(for: browser, chromeAccess: settings.chromeBookmarkFolderAccess)
+            }
+        } else {
+            browserBookmarkStates = [:]
+            browserHistoryStates = [:]
+        }
         BrowserHistoryService.clearCache()
         if !chromeEnabled { Task { [tools] in await tools.cancelRequests(for: .chrome) } }
         registerLocalFaviconProvider()
@@ -667,17 +670,17 @@ final class AppModel {
     var chromeBookmarkAccessState: ChromeBookmarkService.AccessState? { browserBookmarkStates[.chrome] }
 
     @discardableResult
-    func refreshChromeBookmarkAccess() async -> ChromeBookmarkService.AccessState {
+    func refreshChromeBookmarkAccess(includingChrome: Bool = false) async -> ChromeBookmarkService.AccessState {
         guard chromeEnabled else { return .denied }
         let revision = chromeRevision
         let access = settings.chromeBookmarkFolderAccess
         let sources = browserSearch
         let states = await Task.detached(priority: .userInitiated) {
             var result: [SearchBrowser: ChromeBookmarkService.AccessState] = [:]
-            for browser in sources.enabled {
-                let grant = browser == .chrome ? access : sources.folders[browser]
-                result[browser] = browser != .chrome && grant == nil ? .denied
-                    : ChromeBookmarkService.accessState(root: browser.bookmarkRoot, accessBookmark: grant, browser: browser)
+            var browsers = sources.bookmarkSources
+            if includingChrome && sources.enabled.contains(.chrome) { browsers.insert(.chrome) }
+            for browser in browsers {
+                result[browser] = sources.bookmarkAccess(for: browser, chromeAccess: access)
             }
             return result
         }.value
@@ -697,7 +700,7 @@ final class AppModel {
               browserSearch.enabled.contains(browser) else { return }
         if browser == .chrome { settings.chromeBookmarkFolderAccess = access }
         else { browserSearch.folders[browser] = access }
-        await refreshChromeBookmarkAccess()
+        await refreshChromeBookmarkAccess(includingChrome: true)
     }
 
     var settings: AppSettings {
@@ -994,7 +997,7 @@ final class AppModel {
         guard !preferences.disabledSearchCommands.contains(id) else { return false }
         if id == "browserHistory" { return chromeEnabled && !browserSearch.historySources.isEmpty }
         if id == "tabs" { return chromeEnabled && !browserSearch.tabSources.isEmpty }
-        if BuiltInSearchFeature.owner(of: id) == .browserSearch { return chromeEnabled && !browserSearch.enabled.isEmpty }
+        if id == "bookmark" { return chromeEnabled && !browserSearch.bookmarkSources.isEmpty }
         return isCommandAvailable(id)
     }
 
@@ -1041,7 +1044,18 @@ final class AppModel {
         let store = try LocalStore(root: root)
         try SettingsPreferences.migrateBuiltInFeatures(in: store)
         self.store = store
-        self.browserSearch = store.codableSetting(BrowserSearchSettings.key, as: BrowserSearchSettings.self) ?? .init()
+        if let saved = store.codableSetting(BrowserSearchSettings.key, as: BrowserSearchSettings.self) {
+            self.browserSearch = saved
+        } else {
+            var initial = BrowserSearchSettings()
+            // Older installations using only the default Chrome source never saved a browser record.
+            if store.setting(AppSettings.key) != nil {
+                initial.bookmarkEnabled = [.chrome]
+                initial.tabsEnabled = [.chrome]
+            }
+            store.setCodableSetting(BrowserSearchSettings.key, initial)
+            self.browserSearch = initial
+        }
         colorHistory = ColorHistory(store: store)
         notepadModel = NotepadModel(store: store)
         avatarLibrary = AgentAvatarLibrary(store: store)

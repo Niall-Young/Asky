@@ -88,23 +88,19 @@ public struct BrowserSearchSettings: Codable, Equatable, Sendable {
     public static let key = "launcher.browserSearch"
     public var enabled: Set<SearchBrowser> = [.chrome]
     public var folders: [SearchBrowser: Data] = [:]
-    public var safariTabsEnabled = false
-    public var diaTabsEnabled = false
-
+    public var bookmarkEnabled: Set<SearchBrowser> = []
+    public var tabsEnabled: Set<SearchBrowser> = []
     public var historyFolders: [SearchBrowser: Data] = [:]
     public var historyEnabled: Set<SearchBrowser> = []
-    public var historySources: Set<SearchBrowser> { enabled.intersection(historyEnabled) }
 
-    public var tabSources: Set<SearchBrowser> {
-        var sources = enabled
-        if !safariTabsEnabled { sources.remove(.safari) }
-        if !diaTabsEnabled { sources.remove(.dia) }
-        return sources
-    }
+    public var bookmarkSources: Set<SearchBrowser> { enabled.intersection(bookmarkEnabled) }
+    public var tabSources: Set<SearchBrowser> { enabled.intersection(tabsEnabled) }
+    public var historySources: Set<SearchBrowser> { enabled.intersection(historyEnabled) }
 
     public init() {}
 
-    private enum CodingKeys: CodingKey { case enabled, folders, safariTabsEnabled, diaTabsEnabled, historyEnabled, historyFolders }
+    private enum CodingKeys: CodingKey { case enabled, folders, bookmarkEnabled, tabsEnabled, historyEnabled, historyFolders }
+    private enum LegacyKeys: CodingKey { case safariTabsEnabled, diaTabsEnabled }
 
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -112,9 +108,29 @@ public struct BrowserSearchSettings: Codable, Equatable, Sendable {
         folders = try values.decode([SearchBrowser: Data].self, forKey: .folders)
         historyFolders = try values.decodeIfPresent([SearchBrowser: Data].self, forKey: .historyFolders) ?? [:]
         historyEnabled = try values.decodeIfPresent(Set<SearchBrowser>.self, forKey: .historyEnabled) ?? []
-        // Previous browser selections did not include consent for potentially private tabs.
-        diaTabsEnabled = try values.decodeIfPresent(Bool.self, forKey: .diaTabsEnabled) ?? false
-        safariTabsEnabled = try values.decodeIfPresent(Bool.self, forKey: .safariTabsEnabled) ?? false
+        // Older installs searched Chrome and explicitly granted bookmark folders.
+        bookmarkEnabled = try values.decodeIfPresent(Set<SearchBrowser>.self, forKey: .bookmarkEnabled)
+            ?? Set(folders.keys).union(enabled.intersection([.chrome]))
+        if let tabs = try values.decodeIfPresent(Set<SearchBrowser>.self, forKey: .tabsEnabled) {
+            tabsEnabled = tabs
+        } else {
+            let legacy = try decoder.container(keyedBy: LegacyKeys.self)
+            tabsEnabled = enabled.intersection([.chrome, .ego])
+            if try legacy.decodeIfPresent(Bool.self, forKey: .safariTabsEnabled) == true { tabsEnabled.insert(.safari) }
+            if try legacy.decodeIfPresent(Bool.self, forKey: .diaTabsEnabled) == true { tabsEnabled.insert(.dia) }
+        }
+    }
+
+    public func bookmarkAccess(for browser: SearchBrowser, chromeAccess: Data?) -> ChromeBookmarkService.AccessState {
+        let grant = browser == .chrome ? chromeAccess : folders[browser]
+        guard browser == .chrome || grant != nil else { return .denied }
+        return ChromeBookmarkService.accessState(root: browser.bookmarkRoot, accessBookmark: grant, browser: browser)
+    }
+
+    public func historyAccess(for browser: SearchBrowser, chromeAccess: Data?) -> BrowserHistoryService.AccessState {
+        let grant = historyGrant(for: browser, chromeAccess: chromeAccess)
+        guard browser == .safari || grant != nil else { return .denied }
+        return BrowserHistoryService.accessState(root: browser.bookmarkRoot, accessBookmark: grant, browser: browser)
     }
 
     public func historyGrant(for browser: SearchBrowser, chromeAccess: Data?) -> Data? {
@@ -141,7 +157,7 @@ public struct BrowserSearchSettings: Codable, Equatable, Sendable {
     public func bookmarks(chromeAccess: Data?) throws -> [ChromeBookmark] {
         var results = [ChromeBookmark]()
         var readable = false
-        for browser in SearchBrowser.allCases where enabled.contains(browser) {
+        for browser in SearchBrowser.allCases where bookmarkSources.contains(browser) {
             try Task.checkCancellation()
             let grant = browser == .chrome ? chromeAccess : folders[browser]
             guard browser == .chrome || grant != nil else { continue }

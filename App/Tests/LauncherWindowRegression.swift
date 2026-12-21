@@ -2000,8 +2000,10 @@ enum LauncherWindowRegression {
         model.execute(row, action: row.primaryAction)
         model.execute(row, action: .copy(row.subtitle))
         try require(!model.isBrowserHistoryScope, "Stale command must be rejected")
-        app.browserSearch.historyEnabled.insert(.safari)
-        await app.refreshBrowserHistoryAccess()
+        var retry = BrowserSearchAuthorization(app: app, browser: .safari, scheme: .light)
+        retry.chooseFolder = { _, _ in preconditionFailure("A valid history grant must be reused") }
+        await retry.enable(.history)
+        try require(app.hasBrowserHistory && !app.hasBrowserBookmarks, "History grant must only enable history")
         model.query = "hy "
         try await Task.sleep(for: .milliseconds(150))
         guard let current = model.selectedActionResult, current.source == .browserHistory else {
@@ -2064,6 +2066,8 @@ enum LauncherWindowRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-bookmarks-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        app.browserSearch.bookmarkEnabled = [.chrome]
+        app.browserSearch.tabsEnabled = [.chrome]
         let fixture = Data(#"{"roots":{"bookmark_bar":{"type":"folder","children":[{"type":"url","name":"DeepSeek 开放平台","url":"https://platform.deepseek.com/usage"}]}}}"#.utf8)
         let provider = ChromeBookmarksProvider(load: { ChromeBookmarkService.decode(fixture) })
         let denied = LauncherModel(app: app, searchProviders: [provider,
@@ -2184,6 +2188,8 @@ enum LauncherWindowRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-stale-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        app.browserSearch.bookmarkEnabled = [.chrome]
+        app.browserSearch.tabsEnabled = [.chrome]
         func settle(_ model: LauncherModel) async throws {
             for _ in 0..<80 {
                 if !model.isSearching, !model.results.isEmpty { return }
@@ -2821,6 +2827,8 @@ enum LauncherWindowRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-routing-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        app.browserSearch.bookmarkEnabled = [.chrome]
+        app.browserSearch.tabsEnabled = [.chrome]
         let model = LauncherModel(app: app, searchProviders: [
             WindowSearchProvider(source: .app, delay: .milliseconds(300), count: 8,
                                  matchingQueries: ["Safari", "kimi"]),

@@ -31,12 +31,14 @@ public struct LauncherChromeBridge: Sendable {
     /// Never launches Chrome just to list tabs.
     public var isRunning: Bool { browsers.contains(where: \.isRunning) }
 
-    public func tabs() async throws -> [Tab] {
+    public func tabs(authorizedOnly: Bool = false) async throws -> [Tab] {
         try Task.checkCancellation()
-        if browsers == [.chrome] { return try await chromiumTabs(.chrome) }
+        if browsers == [.chrome], !authorizedOnly { return try await chromiumTabs(.chrome) }
         return await withTaskGroup(of: [Tab].self) { group in
             for browser in browsers where browser.isRunning {
                 group.addTask {
+                    // Launcher searches must never bring up a consent prompt for a legacy source.
+                    if authorizedOnly, await browser.automationPermission() != .authorized { return [] }
                     switch browser {
                     case .chrome, .ego: return (try? await chromiumTabs(browser)) ?? []
                     case .dia: return (try? await DiaTabs.shared.list()) ?? []

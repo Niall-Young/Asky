@@ -59,13 +59,15 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 
 #### 浏览器搜索设置
 
-在「设置 › 数据来源」开启「Chrome 标签与书签」，再到「设置 › 功能 › 浏览器搜索」选择浏览器（默认只选中 Chrome）。点已启用浏览器的图标可展开书签文件夹、标签页和历史记录设置。
+在「设置 › 数据来源」开启「Chrome 标签与书签」，再到「设置 › 功能 › 浏览器搜索」选择浏览器（默认只选中 Chrome）。点浏览器名称，分别开启书签、标签页或历史记录搜索。
 
-「历史记录搜索」默认关闭，需为每个浏览器单独开启。输入 `hy` 后按空格，在本机只读搜索最近 90 天的网页。Asky 不保存浏览记录，也不将其用于主搜索、链接补全或提供给 AI、MCP 和插件。
+全新安装时，三项搜索默认关闭。打开开关时，Asky 会检查已有权限，缺少权限时自动弹出授权窗口。授权成功后开关才会打开，取消或拒绝则保持关闭。
+
+开启「历史记录搜索」后，输入 `hy` 并按空格，在本机只读搜索最近 90 天的网页。Asky 不保存浏览记录，也不将其用于主搜索、链接补全或提供给 AI、MCP 和插件。
 
 浏览器搜索结果显示网页标题，无标题时显示域名。将鼠标悬停在标题或快速链接名称上即可查看完整地址。
 
-四款浏览器均通过 macOS 自动化读取标签页，无需安装扩展。Safari 和 Dia 的标签页搜索默认关闭，需分别开启并授权。详见[浏览器搜索设置](docs/plugins.md#浏览器搜索)。
+四款浏览器均通过 macOS 自动化读取标签页，无需安装扩展。开启标签页搜索前，请先打开对应浏览器。Safari 和 Dia 还需分别确认无痕浏览提示。详见[浏览器搜索设置](docs/plugins.md#浏览器搜索)。
 
 AI 和 MCP 的浏览器工具仅访问 Chrome；停用浏览器搜索后，普通链接与 Quicklinks 仍可打开。
 
@@ -256,13 +258,15 @@ These features are on for new installations. Upgrades preserve previous switches
 
 #### Browser Search setup
 
-Enable **Settings › Data Sources › Chrome tabs and bookmarks**, then choose browsers in **Settings › Features › Browser Search** (only Chrome is selected by default). Click an enabled browser’s icon to configure its bookmark folder, tabs, and history.
+Enable **Settings › Data Sources › Chrome tabs and bookmarks**, then choose browsers in **Settings › Features › Browser Search** (only Chrome is selected by default). Click a browser’s name to turn on bookmark, tab, or history search independently.
 
-**History search** is off by default for each browser. Once enabled, type `hy` and press Space to search the last 90 days locally with read-only access. Asky never saves visits, includes them in root search or link suggestions, or shares them with AI, MCP, or plugins.
+All three switches start off on a fresh install. When you turn one on, Asky checks for existing access and prompts for any missing permission. The switch turns on only after access is granted. Cancelling or denying access leaves it off.
+
+With **History search** enabled, type `hy` and press Space to search the last 90 days locally with read-only access. Asky never saves visits, includes them in root search or link suggestions, or shares them with AI, MCP, or plugins.
 
 Browser results show the page title or, for untitled pages, the domain. Hover over a title or Quicklink name to see the full address.
 
-All four browsers use macOS Automation for tab search. No browser extension is required. Tab search is off by default for Safari and Dia. Enable and authorize each separately. See [Browser Search settings](docs/plugins.md#浏览器搜索).
+All four browsers use macOS Automation for tab search. No browser extension is required. Open the browser before turning on tab search. Safari and Dia each require a separate confirmation about private tabs. See [Browser Search settings](docs/plugins.md#浏览器搜索).
 
 AI and MCP browser tools still access Chrome only. Regular links and Quicklinks keep working when Browser Search is off.
 

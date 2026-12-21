@@ -111,10 +111,70 @@ private enum PluginSettingsRegression {
         }
     }
 
+    static func checkBrowserSwitches(_ app: AppModel, root: URL) async throws {
+        app.settings.enabledSources.insert(.chrome)
+        app.browserSearch.enabled = [.dia]
+        try require(app.browserSearch.tabSources.isEmpty && app.browserSearch.bookmarkSources.isEmpty &&
+                    app.browserSearch.historySources.isEmpty, "Selecting a browser cannot grant any search permission")
+        var request = BrowserSearchAuthorization(app: app, browser: .dia, scheme: .light)
+        request.chooseFolder = { _, _ in nil }
+        app.browserSearch.bookmarkEnabled = [.dia]
+        app.browserSearch.historyEnabled = [.dia]
+        await request.enable(.bookmarks)
+        await request.enable(.history)
+        try require(app.browserSearch.bookmarkSources.isEmpty && app.browserSearch.historySources.isEmpty,
+                    "Cancelled folder picker enabled a source")
+        request.running = { _ in true }
+        request.confirmPrivateTabs = { _ in false }
+        request.automation = { _, _ in preconditionFailure("Private tab consent must come first") }
+        await request.enable(.tabs)
+        request.confirmPrivateTabs = { _ in true }
+        request.automation = { _, prompt in prompt ? .denied : .notDetermined }
+        await request.enable(.tabs)
+        try require(app.browserSearch.tabSources.isEmpty, "Denied automation enabled tabs")
+        request.automation = { _, prompt in
+            precondition(app.browserSearch.tabSources.isEmpty)
+            return prompt ? .authorized : .notDetermined
+        }
+        await request.enable(.tabs)
+        try require(app.browserSearch.tabSources == [.dia], "Successful automation did not enable tabs")
+
+        let folder = root.appending(path: "Default", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let sample = #"{"roots":{"bookmark_bar":{"children":[{"type":"url","name":"Example","url":"https://example.org"}]}}}"#
+        try Data(sample.utf8).write(to: folder.appending(path: "Bookmarks"))
+        let grant = try folder.bookmarkData(options: [.withSecurityScope, .securityScopeAllowOnlyReadAccess],
+                                            includingResourceValuesForKeys: nil, relativeTo: nil)
+        request.chooseFolder = { _, history in
+            precondition(!history && app.browserSearch.bookmarkSources.isEmpty)
+            return grant
+        }
+        await request.enable(.bookmarks)
+        try require(app.hasBrowserBookmarks && app.browserSearch.historySources.isEmpty, "Bookmark grant leaked into history")
+        app.browserSearch.bookmarkEnabled.remove(.dia)
+        try require(!app.hasBrowserBookmarks && app.browserSearch.tabSources == [.dia], "Bookmark switch did not isolate access")
+        request.chooseFolder = { _, _ in preconditionFailure("Valid bookmark grant must be reused") }
+        await request.enable(.bookmarks)
+        try require(app.hasBrowserBookmarks, "Saved bookmark grant was lost")
+        app.browserSearch.historyFolders[.dia] = nil
+        request.chooseFolder = { _, _ in
+            app.browserSearch.enabled.remove(.dia)
+            app.browserSearch.enabled.insert(.dia)
+            return grant
+        }
+        await request.enable(.history)
+        try require(app.browserSearch.historyEnabled.isEmpty && app.browserSearch.historyFolders.isEmpty,
+                    "Stale authorization updated a reselected browser")
+    }
+
     static func checkSearchFeatures() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        try await checkBrowserSwitches(app, root: root)
+        app.browserSearch = BrowserSearchSettings()
+        app.browserSearch.bookmarkEnabled = Set(SearchBrowser.allCases)
+        app.browserSearch.tabsEnabled = [.chrome, .ego]
         let features = BuiltInSearchFeature.allCases
         try require(await app.tools.plugins.installed().isEmpty, "Fresh installations have no plugins")
         try require(features.allSatisfy { app.preferences[keyPath: $0.enabledKey] }, "Fresh install defaults")
@@ -225,22 +285,31 @@ private enum PluginSettingsRegression {
         let reopened = try AppModel(root: root)
         try require(reopened.browserSearch.enabled == Set(SearchBrowser.allCases), "Persistence")
         for browser in [SearchBrowser.safari, .dia] {
-            let toggle: WritableKeyPath<BrowserSearchSettings, Bool> = browser == .dia ? \.diaTabsEnabled : \.safariTabsEnabled
             app.browserSearch.enabled = [browser]
             try require(launcher.canSearchBookmarks && !launcher.canSearchTabs, "\(browser) needs separate tab consent")
             let tabResult = SearchResult(source: .chromeTab, target: TargetRef(kind: "chromeTab", identifier: "\(browser.rawValue):4:2"),
                                       title: "Private", subtitle: "https://private.example", actions: [.switchTo])
             try require(!launcher.isPermitted(tabResult), "\(browser) results visible before consent")
-            app.browserSearch[keyPath: toggle] = true
+            app.browserSearch.tabsEnabled.insert(browser)
             try require(launcher.isPermitted(tabResult), "Opted-in \(browser) search unavailable")
             launcher.results = [tabResult]
             launcher.selection = 0
             launcher.publishedRevision = launcher.inputRevision
             try require(launcher.selectedActionResult == tabResult, "\(browser) fixture selection")
             try require(launcher.currentAICapabilityTag(includingSelection: true) == nil, "\(browser) leaked into AI")
-            app.browserSearch[keyPath: toggle] = false
+            app.browserSearch.tabsEnabled.remove(browser)
             try require(launcher.results.isEmpty && !launcher.isPermitted(tabResult), "Revoked \(browser) selection retained")
         }
+        app.browserSearch.enabled = [.safari, .ego]
+        let stale = SearchResult(source: .bookmark, target: TargetRef(kind: "bookmark.safari", identifier: "https://example.org"),
+                                 title: "Sample", actions: [.copy("Sample")])
+        launcher.results = [stale]
+        app.browserSearch.bookmarkEnabled.remove(.safari)
+        try require(launcher.canSearchBookmarks && !launcher.isPermitted(stale) && launcher.results.isEmpty,
+                    "Disabling one browser must remove its stale results without disabling the others")
+        app.browserSearch.bookmarkEnabled.remove(.ego)
+        try require(!launcher.canSearchBookmarks && launcher.canSearchTabs, "Bookmark switch affected tabs")
+        app.browserSearch.bookmarkEnabled.insert(.ego)
         app.browserSearch.enabled = []
         try require(!launcher.canSearchBookmarks && !launcher.canSearchTabs, "No browser selected")
         app.browserSearch.enabled = [.ego]

@@ -9,33 +9,32 @@ struct BrowserSearchTests {
         let legacy = Data(#"{"enabled":["chrome","safari"],"folders":["safari","AQ=="],"safariTabsEnabled":true}"#.utf8)
         var settings = try JSONDecoder().decode(BrowserSearchSettings.self, from: legacy)
         #expect(settings.historyEnabled.isEmpty && settings.historySources.isEmpty)
+        #expect(settings.tabSources == [.chrome, .safari])
         settings.historyEnabled = [.chrome, .dia]
         #expect(settings.historySources == [.chrome])
         #expect(try JSONDecoder().decode(BrowserSearchSettings.self, from: JSONEncoder().encode(settings)) == settings)
     }
 
-    @Test func privateTabSourcesRequireIndependentConsentAfterUpgrade() throws {
-        var settings = BrowserSearchSettings()
-        #expect(!settings.safariTabsEnabled && !settings.diaTabsEnabled)
-        settings.enabled = [.safari, .dia]
-        settings.folders[.safari] = Data("bookmark".utf8)
-        let data = try JSONEncoder().encode(settings)
-        var legacy = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        legacy.removeValue(forKey: "diaTabsEnabled")
-        legacy["safariTabsEnabled"] = true
-        let previous = try JSONDecoder().decode(BrowserSearchSettings.self, from: JSONSerialization.data(withJSONObject: legacy))
-        #expect(previous.tabSources == [.safari])
-        legacy.removeValue(forKey: "safariTabsEnabled")
-        var migrated = try JSONDecoder().decode(BrowserSearchSettings.self, from: JSONSerialization.data(withJSONObject: legacy))
-        #expect(migrated == settings)
-        #expect(migrated.tabSources.isEmpty)
-        migrated.diaTabsEnabled = true
-        #expect(migrated.tabSources == [.dia])
-        migrated.safariTabsEnabled = true
-        #expect(migrated.tabSources == [.safari, .dia])
-        #expect(try JSONDecoder().decode(BrowserSearchSettings.self, from: JSONEncoder().encode(migrated)) == migrated)
-        migrated.enabled.remove(.safari)
-        #expect(migrated.tabSources == [.dia])
+    @Test func browserSearchSwitchesMigrateAndRemainIndependent() throws {
+        let legacy = Data(#"{"enabled":["chrome","safari","dia","ego"],"folders":["safari","AQ=="],"diaTabsEnabled":true}"#.utf8)
+        var settings = try JSONDecoder().decode(BrowserSearchSettings.self, from: legacy)
+        #expect(settings.bookmarkSources == [.chrome, .safari])
+        #expect(settings.tabSources == [.chrome, .ego, .dia])
+        #expect(settings.historySources.isEmpty)
+        settings.bookmarkEnabled.remove(.safari)
+        settings.tabsEnabled.remove(.chrome)
+        settings.historyEnabled.insert(.safari)
+        #expect(settings.folders[.safari] != nil)
+        #expect(settings.bookmarkSources == [.chrome])
+        #expect(settings.tabSources == [.ego, .dia])
+        #expect(settings.historySources == [.safari])
+        settings.enabled.remove(.dia)
+        #expect(settings.tabSources == [.ego])
+        settings.enabled.insert(.dia)
+        #expect(settings.tabSources == [.ego, .dia])
+        settings.tabsEnabled = []
+        settings.bookmarkEnabled = []
+        #expect(try JSONDecoder().decode(BrowserSearchSettings.self, from: JSONEncoder().encode(settings)) == settings)
     }
 
     @Test func diaTextIDsRoundTripAndSwitchOnlyToTheOriginalWebTab() throws {
@@ -100,6 +99,7 @@ struct BrowserSearchTests {
         var settings = BrowserSearchSettings()
         #expect(settings.enabled == [.chrome])
         settings.enabled = [.safari, .dia, .ego]
+        settings.bookmarkEnabled = settings.enabled
         #expect(throws: ChromeBookmarkService.ReadFailure.self) { try settings.bookmarks(chromeAccess: nil) }
         for browser in settings.enabled {
             let folder = root.appending(path: browser.rawValue)
@@ -131,7 +131,9 @@ struct BrowserSearchTests {
         #expect(Set(results.compactMap(SearchBrowser.source(for:))) == settings.enabled)
         #expect(results.allSatisfy { $0.title == "Sample" && $0.subtitle == "https://example.org" })
         #expect(await provider.search("sample", limit: 10).count == 3)
-        settings.enabled.remove(.dia)
+        settings.bookmarkEnabled.remove(.dia)
+        #expect(settings.enabled.contains(.dia) && settings.folders[.dia] != nil)
+        #expect(Set(try settings.bookmarks(chromeAccess: nil).map(\.browser)) == [.safari, .ego])
         settings.folders[.ego] = Data("stale".utf8)
         #expect(try settings.bookmarks(chromeAccess: nil).map(\.browser) == [.safari])
         #expect(try JSONDecoder().decode(BrowserSearchSettings.self, from: JSONEncoder().encode(settings)) == settings)

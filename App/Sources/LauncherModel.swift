@@ -431,16 +431,17 @@ final class LauncherModel {
         chrome.invalidate()
         rebuildChromeProviders()
         BrowserHistoryService.clearCache()
-        if actionMenuTarget?.mayBePrivateTab == true || actionMenuTarget?.source == .browserHistory { closeActionsMenu() }
+        if let target = actionMenuTarget, [.chromeTab, .bookmark, .browserHistory, .link].contains(target.source) { closeActionsMenu() }
         if isBrowserHistoryScope {
             searchTask?.cancel()
             inputRevision += 1
             inputState.replaceRawQuery("", keywords: app.keywords)
             isSearching = false
         }
+        let keepTypedLinks = isLinkScope
         results.removeAll {
-            $0.mayBePrivateTab || $0.source == .browserHistory ||
-                ($0.target.kind == "search-command" && $0.target.identifier == "browserHistory")
+            [.chromeTab, .bookmark, .browserHistory].contains($0.source) || ($0.source == .link && !keepTypedLinks) ||
+                ($0.target.kind == "search-command" && BuiltInSearchFeature.browserSearch.commandIDs.contains($0.target.identifier))
         }
         batches.removeAll { [.chromeTab, .bookmark, .browserHistory, .link].contains($0.provider) }
         if (isTabScope && !canSearchTabs) || (isBookmarkScope && !canSearchBookmarks) {
@@ -767,7 +768,9 @@ final class LauncherModel {
         case .browserHistory:
             guard isBrowserHistoryScope, canSearchBrowserHistory, let browser = SearchBrowser.source(for: result) else { return false }
             return app.browserSearch.historySources.contains(browser) && app.browserHistoryStates[browser] == .authorized
-        case .bookmark: return canSearchBookmarks
+        case .bookmark:
+            guard let browser = SearchBrowser.source(for: result) else { return canSearchBookmarks }
+            return canSearchBookmarks && app.browserSearch.bookmarkSources.contains(browser)
         case .link: return canSearchBookmarks || inputState.links
         default: return true
         }
@@ -1495,7 +1498,7 @@ final class LauncherModel {
             copyLauncherResult(s, for: r)
         case .openURL(let url):
             if r.source == .bookmark, let browser = SearchBrowser.source(for: r) {
-                guard app.browserSearch.enabled.contains(browser), canSearchBookmarks else { return }
+                guard app.browserSearch.bookmarkSources.contains(browser), canSearchBookmarks else { return }
                 Task {
                     guard let application = NSWorkspace.shared.urlForApplication(withBundleIdentifier: browser.bundleID) else {
                         status = L10n.text("无法打开链接，请检查网址或默认浏览器。")

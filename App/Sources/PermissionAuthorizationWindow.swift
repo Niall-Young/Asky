@@ -33,6 +33,7 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
     private var model: PermissionAuthorizationModel?
     private var settingsSession: PermissionAuthorizationSettingsHandle?
     private var observation: Task<Void, Never>?
+    private var diskAccessRequest: CheckedContinuation<Bool, Never>?
     private var generation = UUID()
     private let readState: (SystemPermission) async -> PermissionState
     private let openPermissionSettings: (SystemPermission) throws -> PermissionAuthorizationSettingsHandle
@@ -50,6 +51,13 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
         self.openPermissionSettings = openSettings
         self.resetAuthorization = resetAuthorization
         super.init()
+    }
+
+    func requestFullDiskAccess(colorScheme: ColorScheme) async -> Bool {
+        await withCheckedContinuation { continuation in
+            show(.fullDiskAccess, colorScheme: colorScheme)
+            diskAccessRequest = continuation
+        }
     }
 
     func show(_ permission: SystemPermission, colorScheme: ColorScheme) {
@@ -104,6 +112,10 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
             guard let self else { return }
             let initial = await self.readState(permission)
             guard self.generation == generation, !Task.isCancelled else { return }
+            if initial == .authorized, self.diskAccessRequest != nil {
+                self.finishAuthorization()
+                return
+            }
             model.regrant = initial == .authorized
             // A switched-on entry that does not apply belongs to another build's signature and makes
             // System Settings reject the drop. Remove it so dragging the card adds and enables this build.
@@ -129,7 +141,7 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
                         self.undock()
                         self.showUnattachedPanel()
                     } else {
-                        self.cancel()
+                        self.finishAuthorization()
                     }
                     return
                 }
@@ -174,7 +186,15 @@ final class PermissionAuthorizationWindow: NSObject, NSWindowDelegate {
         }
     }
 
+    private func finishAuthorization() {
+        diskAccessRequest?.resume(returning: true)
+        diskAccessRequest = nil
+        cancel()
+    }
+
     func cancel() {
+        diskAccessRequest?.resume(returning: false)
+        diskAccessRequest = nil
         generation = UUID()
         observation?.cancel()
         observation = nil
