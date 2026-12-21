@@ -119,10 +119,12 @@ struct PermissionSettingsLabel: View {
     let title: String
     let state: PermissionState?
     var detail: String? = nil
+    var trailingBadge = false
 
     var body: some View {
         HStack(spacing: SettingsMetrics.rowSpacing) {
             Text(title)
+                .frame(maxWidth: trailingBadge ? .infinity : nil, alignment: .leading)
             if let state {
                 SettingsStatusBadge(title: tagTitle(state), tone: tagTone(state))
                     .accessibilityLabel(detail ?? L10n.text(state.rawValue))
@@ -153,10 +155,12 @@ struct PermissionSettingsRow: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
+        let state = model.states[permission]
+        let trailingBadge = state == .authorized || state == .perTarget
         HStack(spacing: 0) {
-            PermissionSettingsLabel(title: permission.title, state: model.states[permission])
-            Spacer(minLength: 8)
-            if let state = model.states[permission], state != .authorized, state != .perTarget {
+            PermissionSettingsLabel(title: permission.title, state: state, trailingBadge: trailingBadge)
+            if let state, !trailingBadge {
+                Spacer(minLength: 8)
                 SettingsButton(L10n.text("去授权"),
                                isLoading: model.requesting == permission ? true : nil) {
                     grant(from: state)

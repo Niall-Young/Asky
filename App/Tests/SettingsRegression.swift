@@ -1657,18 +1657,27 @@ enum SettingsRegression {
                 try bitmap.representation(using: .png, properties: [:])!.write(
                     to: URL(filePath: "build/\(permission.rawValue)-permission-\(scheme)-\(name).png"))
 
-                // Count high-contrast text in the action area, excluding the badge and card corners.
+                // The trailing edge shows either a green status badge or a neutral grant button.
                 let midY = bitmap.pixelsHigh / 2
-                func brightness(_ x: Int, _ y: Int) -> CGFloat {
-                    bitmap.colorAt(x: x, y: y)!.usingColorSpace(.deviceRGB)!.brightnessComponent
+                func color(_ x: Int, _ y: Int) -> NSColor {
+                    bitmap.colorAt(x: x, y: y)!.usingColorSpace(.deviceRGB)!
                 }
-                let background = brightness(bitmap.pixelsWide - 12, midY)
+                let background = color(bitmap.pixelsWide - 12, midY).brightnessComponent
+                let trailing = bitmap.pixelsWide - Int(SettingsMetrics.rowHorizontalPadding * renderer.scale)
+                var hasPositiveBadge = false
                 var ink = 0
-                for x in stride(from: bitmap.pixelsWide * 2 / 3, to: bitmap.pixelsWide - 20, by: 2) {
+                for x in stride(from: trailing - 100, to: trailing, by: 2) {
                     for y in stride(from: midY - 14, through: midY + 14, by: 2) {
-                        if abs(brightness(x, y) - background) > 0.3 { ink += 1 }
+                        let pixel = color(x, y)
+                        if pixel.greenComponent - pixel.redComponent > 0.2 { hasPositiveBadge = true }
+                        if pixel.saturationComponent < 0.15 && abs(pixel.brightnessComponent - background) > 0.3 {
+                            ink += 1
+                        }
                     }
                 }
+                let current = model.states[permission]
+                precondition(hasPositiveBadge == (current == .authorized || current == .perTarget),
+                             "Positive permission badges must align with the trailing edge")
                 return ink
             }
 
