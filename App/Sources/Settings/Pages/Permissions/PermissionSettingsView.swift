@@ -131,16 +131,27 @@ struct FeaturePermissionRow: View {
 }
 
 struct PermissionSettingsLabel: View {
+    enum Style { case badge, subtitle }
+
     let title: String
     let state: PermissionState?
     var detail: String? = nil
+    var style: Style = .badge
 
     var body: some View {
-        HStack(spacing: SettingsMetrics.rowSpacing) {
-            Text(title)
-            if let state {
-                SettingsStatusBadge(title: tagTitle(state), tone: tagTone(state))
-                    .accessibilityLabel(detail ?? L10n.text(state.rawValue))
+        switch style {
+        case .subtitle:
+            SettingsRowLabel(title: title, subtitle: state.map(tagTitle))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(title)
+                .accessibilityValue(detail ?? state.map { L10n.text($0.rawValue) } ?? "")
+        case .badge:
+            HStack(spacing: SettingsMetrics.rowSpacing) {
+                Text(title)
+                if let state {
+                    SettingsStatusBadge(title: tagTitle(state), tone: tagTone(state))
+                        .accessibilityLabel(detail ?? L10n.text(state.rawValue))
+                }
             }
         }
     }
@@ -166,13 +177,15 @@ struct BookmarkPermissionRow: View {
     let browser: SearchBrowser
     let title: String
     @Binding var requesting: Bool
+    var labelStyle: PermissionSettingsLabel.Style = .badge
 
     var body: some View {
         let access = app.browserBookmarkStates[browser]
         HStack(spacing: 0) {
             PermissionSettingsLabel(title: title, state: access.map { $0 == .authorized ? .authorized : .denied },
                                     detail: access.map { browser == .chrome ? L10n.text($0.rawValue) :
-                                        ($0 == .authorized ? L10n.text("书签已授权", table: .plugins) : L10n.text("未授权")) })
+                                        ($0 == .authorized ? L10n.text("书签已授权", table: .plugins) : L10n.text("未授权")) },
+                                    style: labelStyle)
             Spacer(minLength: 8)
             SettingsButton(L10n.text(access == .authorized ? "重新授权" : "去授权"),
                            isLoading: requesting, loadingTitle: L10n.text("正在请求…")) {

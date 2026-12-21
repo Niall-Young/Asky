@@ -124,7 +124,7 @@ private struct BrowserSearchRow: View {
     private var expanded: Bool { selected && app.chromeEnabled && expandedBrowser == browser }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
             HStack(spacing: SettingsMetrics.rowSpacing) {
                 Button {
                     withAnimation(disclosureAnimation) {
@@ -163,10 +163,11 @@ private struct BrowserSearchRow: View {
                 .toggleStyle(.settingsSwitch(showsLabel: false))
             }
             if expanded {
-                VStack(spacing: 6) {
+                VStack(spacing: SettingsMetrics.sectionSpacing) {
                     BookmarkPermissionRow(app: app, browser: browser,
                                           title: L10n.text("书签搜索", table: .plugins),
-                                          requesting: $requestingBookmarks)
+                                          requesting: $requestingBookmarks, labelStyle: .subtitle)
+                        .frame(minHeight: SettingsMetrics.rowMinHeight)
                     tabAccess
                     historyAccess
                 }
@@ -190,7 +191,8 @@ private struct BrowserSearchRow: View {
                 SettingsRowLabel(title: title, subtitle: L10n.text("无法读取历史记录", table: .plugins))
             default:
                 PermissionSettingsLabel(title: title, state: access.map { $0 == .authorized ? .authorized : .denied },
-                                        detail: access == .denied ? L10n.text("未授权") : nil)
+                                        detail: access == .denied ? L10n.text("未授权") : nil, style: .subtitle)
+                    .layoutPriority(1)
             }
             Spacer(minLength: 0)
             if let access, access != .authorized {
@@ -215,7 +217,7 @@ private struct BrowserSearchRow: View {
             .toggleStyle(.settingsSwitch(showsLabel: false))
             .accessibilityIdentifier("browser-history-" + browser.rawValue)
         }
-        .frame(minHeight: 32)
+        .frame(minHeight: SettingsMetrics.rowMinHeight)
         .task(id: state) {
             guard browser == .safari, enabled, state == .denied else { return }
             safariNeedsDiskAccess = await SystemPermissions.state(.fullDiskAccess) != .authorized
@@ -241,12 +243,13 @@ private struct BrowserSearchRow: View {
         let title = L10n.text("标签页搜索", table: .plugins)
         switch browser {
         case .chrome, .ego:
-            PermissionSettingsLabel(title: title, state: .perTarget)
+            PermissionSettingsLabel(title: title, state: .perTarget, style: .subtitle)
                 .help(L10n.text("首次搜索时授权", table: .plugins))
-                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: SettingsMetrics.rowMinHeight, alignment: .leading)
         case .safari, .dia:
             HStack(spacing: SettingsMetrics.rowSpacing) {
-                PermissionSettingsLabel(title: title, state: app.browserSearch[keyPath: tabSwitch] ? tabPermission : nil)
+                PermissionSettingsLabel(title: title, state: app.browserSearch[keyPath: tabSwitch] ? tabPermission : nil,
+                                        style: .subtitle)
                 Spacer(minLength: 0)
                 if app.browserSearch[keyPath: tabSwitch], let permission = tabPermission, permission != .authorized {
                     SettingsButton(L10n.text(permission == .denied ? "重新授权" : "去授权")) {
@@ -263,7 +266,7 @@ private struct BrowserSearchRow: View {
                 .toggleStyle(.settingsSwitch(showsLabel: false))
                 .accessibilityIdentifier("browser-tabs-" + browser.rawValue)
             }
-            .frame(minHeight: 32)
+            .frame(minHeight: SettingsMetrics.rowMinHeight)
             .disabled(requestingTabs)
             .task {
                 tabPermission = await browser.automationPermission()
