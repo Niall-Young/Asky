@@ -253,8 +253,6 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
     private func handleEscape() {
         if model.isNoteListOpen {
             model.closeNoteList()
-        } else if model.isPreviewMode {
-            model.togglePreviewMode()
         } else {
             hide()
         }
@@ -264,16 +262,9 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         let keyCode = event.keyCode
 
-        // ⌘P: toggle note list/search; ⌘⇧P: toggle preview; ⌘N: new note.
+        // ⌘P: toggle note list/search; ⌘N: new note.
         if flags == .command && keyCode == UInt16(kVK_ANSI_P) {
             model.toggleNoteList()
-            return true
-        }
-        if flags == [.command, .shift] && keyCode == UInt16(kVK_ANSI_P) {
-            if model.isNoteListOpen {
-                model.closeNoteList()
-            }
-            model.togglePreviewMode()
             return true
         }
         if flags == .command && keyCode == UInt16(kVK_ANSI_N) {
@@ -302,7 +293,7 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
         }
 
         // Markdown formatting shortcuts in Edit mode.
-        guard !model.isPreviewMode, !model.showingPostDeleteEmptyState else {
+        guard !model.showingPostDeleteEmptyState else {
             return false
         }
 

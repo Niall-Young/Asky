@@ -14,7 +14,6 @@ final class NotepadModel {
     private(set) var notes: [NoteItem] = []
     private(set) var selectedNoteID: String?
     var draftText: String = ""
-    var isPreviewMode: Bool = false
     var isNoteListOpen: Bool = false
     var searchQuery: String = "" {
         didSet {
@@ -109,7 +108,6 @@ final class NotepadModel {
         notes = state.notes
         isNoteListOpen = false
         searchQuery = ""
-        isPreviewMode = false
         showingPostDeleteEmptyState = false
 
         if notes.isEmpty {
@@ -130,7 +128,6 @@ final class NotepadModel {
         flushPendingSave()
         selectedNoteID = nil
         draftText = ""
-        isPreviewMode = false
         isNoteListOpen = false
         searchQuery = ""
         showingPostDeleteEmptyState = false
@@ -223,7 +220,7 @@ final class NotepadModel {
         }
     }
 
-    // MARK: - Navigation, Search, Preview & Formatting
+    // MARK: - Navigation, Search & Formatting
 
     func selectNote(id: String) {
         flushPendingSave()
@@ -258,7 +255,7 @@ final class NotepadModel {
     func closeNoteList() {
         isNoteListOpen = false
         searchQuery = ""
-        if !isPreviewMode && !showingPostDeleteEmptyState {
+        if !showingPostDeleteEmptyState {
             editorFocusNonce &+= 1
         }
     }
@@ -286,17 +283,19 @@ final class NotepadModel {
         selectNote(id: list[listSelectionIndex].id)
     }
 
-    func togglePreviewMode() {
-        guard !showingPostDeleteEmptyState else { return }
+    func togglePin(_ note: NoteItem) {
         flushPendingSave()
-        isPreviewMode.toggle()
-        if !isPreviewMode {
-            editorFocusNonce &+= 1
+        do {
+            try store.setPinned(!note.isPinned, id: note.id)
+            notes = store.notes()
+            listSelectionIndex = filteredNotes.firstIndex { $0.id == note.id } ?? 0
+        } catch {
+            NSLog("Notepad setPinned failed: %@", error.localizedDescription)
         }
     }
 
     func requestFormat(_ action: NotepadMarkdownAction) {
-        guard !isPreviewMode, !showingPostDeleteEmptyState, !isNoteListOpen else { return }
+        guard !showingPostDeleteEmptyState, !isNoteListOpen else { return }
         let nextNonce = (pendingFormatAction?.nonce ?? 0) &+ 1
         pendingFormatAction = (nonce: nextNonce, action: action)
     }
@@ -349,7 +348,6 @@ final class NotepadModel {
                     }
                 } else {
                     draftText = ""
-                    isPreviewMode = false
                     isNoteListOpen = false
                     searchQuery = ""
                     showingPostDeleteEmptyState = true
@@ -382,7 +380,6 @@ final class NotepadModel {
         notes = []
         selectedNoteID = nil
         draftText = ""
-        isPreviewMode = false
         isNoteListOpen = false
         searchQuery = ""
         listSelectionIndex = 0

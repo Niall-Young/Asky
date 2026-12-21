@@ -70,6 +70,23 @@ struct NotepadStoreTests {
     }
 
     @Test
+    func pinningSurvivesReloadAndSearchWithoutChangingSelectionOrEditTime() throws {
+        let (root, _, notepad) = try Self.makeTempStore()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = try notepad.createNote(content: "Note A", now: Self.date(offsetSeconds: 10))
+        let second = try notepad.createNote(content: "Note B", now: Self.date(offsetSeconds: 20))
+        try notepad.setPinned(true, id: first.id)
+        let reopened = NotepadStore(store: try LocalStore(root: root))
+        let state = reopened.loadState()
+        #expect(state.notes.first?.isPinned == true)
+        #expect(state.notes.first?.updatedAt == first.updatedAt)
+        #expect(state.lastSelectedNoteID == second.id)
+        #expect(NotepadStore.search("note", in: state.notes).map(\.id) == [first.id, second.id])
+        try reopened.setPinned(false, id: first.id)
+        #expect(reopened.notes() == [second, first])
+    }
+
+    @Test
     func sortsNotesByUpdatedAtDescThenCreatedAtDesc() throws {
         let (root, _, notepad) = try Self.makeTempStore()
         defer { try? FileManager.default.removeItem(at: root) }

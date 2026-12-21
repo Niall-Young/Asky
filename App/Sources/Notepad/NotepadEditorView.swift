@@ -65,19 +65,21 @@ final class NotepadTextView: NSTextView {
         ]
     }
 
+    private let markdown = NotepadMarkdown()
+
     func applyTypographyToStorage() {
-        let attrs = baseAttributes()
-        typingAttributes = attrs
-        textColor = editorTextColor
         insertionPointColor = editorTextColor
-        guard !hasMarkedText(), let storage = textStorage, storage.length > 0 else { return }
-        let saved = selectedRange()
-        storage.beginEditing()
-        storage.addAttributes(attrs, range: NSRange(location: 0, length: storage.length))
-        storage.endEditing()
-        if saved.location != NSNotFound, NSMaxRange(saved) <= storage.length {
-            setSelectedRange(saved)
-        }
+        layoutManager?.delegate = markdown
+        markdown.render(in: self)
+    }
+
+    override func didChangeText() {
+        super.didChangeText()
+        applyTypographyToStorage()
+    }
+
+    func updateMarkdownSelection() {
+        markdown.selectionChanged(in: self)
     }
 
     func replaceEntireDocument(_ newText: String) {
@@ -97,6 +99,7 @@ final class NotepadTextView: NSTextView {
         typingAttributes = attrs
         let startRange = NSRange(location: 0, length: 0)
         setSelectedRange(startRange)
+        applyTypographyToStorage()
         scrollRangeToVisible(startRange)
         enclosingScrollView?.contentView.scroll(to: .zero)
         enclosingScrollView?.reflectScrolledClipView(enclosingScrollView!.contentView)
@@ -302,7 +305,7 @@ struct NotepadEditorView: NSViewRepresentable {
         textView.minSize = NSSize(width: 0, height: 0)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.drawsBackground = false
-        textView.textContainerInset = NSSize(width: 14, height: 12)
+        textView.textContainerInset = NSSize(width: 17, height: 14)
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false
@@ -370,6 +373,11 @@ struct NotepadEditorView: NSViewRepresentable {
         init(allowsAutoFocus: Bool, onTextChange: @escaping (String) -> Void) {
             self.allowsAutoFocus = allowsAutoFocus
             self.onTextChange = onTextChange
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard !isApplyingProgrammaticUpdate else { return }
+            textView?.updateMarkdownSelection()
         }
 
         func textDidChange(_ notification: Notification) {

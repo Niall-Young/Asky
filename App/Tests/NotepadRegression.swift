@@ -157,6 +157,13 @@ enum NotepadRegression {
         model.searchQuery = ""
         try require(model.filteredNotes.count == 3, "Clearing query must restore all 3 notes")
 
+        let pinned = model.filteredNotes.last!
+        model.togglePin(pinned)
+        try require(model.filteredNotes.first?.id == pinned.id && model.listSelectionIndex == 0,
+                    "Pinning should move both note and highlight to the top")
+        model.togglePin(model.filteredNotes[0])
+        try require(model.listSelectionIndex == 2 && model.filteredNotes.last?.id == pinned.id,
+                    "Unpinning should restore chronological order and retain highlight")
         model.listSelectionIndex = 0
         model.moveListSelection(delta: 1)
         try require(model.listSelectionIndex == 1, "Down navigation failed")
@@ -259,49 +266,46 @@ enum NotepadRegression {
                     && clamped.minY >= primary.minY && clamped.maxY <= primary.maxY,
                     "Oversized frame must shrink and clamp inside visible screen bounds")
 
-        // Offscreen render Light & Dark modes across Edit, Preview, and ⌘P search overlay.
+        // Offscreen render Light & Dark modes across live editing, search and a minimum-size new note.
         let model = app.notepadModel
         model.userDidEditText("""
-        # Project Roadmap
+        # 周末去杭州
 
-        - [x] Floating glass window
-        - [ ] **Markdown** *formatting* and `inline code`
+        周六 **上午九点** 出发，在 *龙井村* 碰面
 
-        1. First step
-        2. Second step
+        ## 出发前
+        - [x] 订好往返车票
+        - [ ] 带上相机和备用电池
 
-        ```swift
-        let title = "Asky Notepad"
-        ```
+        ## 散步路线
+        1. 龙井村 → 九溪烟树
+        2. 九溪烟树 → 钱塘江边
+
+        在 [地图](https://maps.apple.com) 里收藏路线，车次是 `G7351`
+
         """)
         model.prepareForNewNote()
         model.userDidEditText("# 设计评审\n整理本周会议结论与待办清单")
+        model.prepareForNewNote()
+        model.userDidEditText("# 下个月的读书清单\n- 设计心理学\n- 看不见的城市")
         model.selectNote(id: model.notes.last!.id)
 
-        let renderSize = NSSize(width: 460, height: 520)
         let outDir = renderOutputDirectory
         if let outDir {
             try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
         }
 
+        let projectID = model.selectedNoteID!
         let modes: [(name: String, configure: () -> Void)] = [
-            ("edit", {
-                model.isNoteListOpen = false
-                model.isPreviewMode = false
-            }),
-            ("preview", {
-                model.isNoteListOpen = false
-                model.isPreviewMode = true
-            }),
-            ("search", {
-                model.isPreviewMode = false
-                model.openNoteList()
-            }),
+            ("edit", { model.selectNote(id: projectID) }),
+            ("search", { model.openNoteList() }),
+            ("compact", { model.prepareForNewNote() }),
         ]
 
         for scheme in [ColorScheme.light, .dark] {
             for mode in modes {
                 mode.configure()
+                let renderSize = mode.name == "compact" ? panel.minSize : NSSize(width: 460, height: 520)
                 let renderWindow = NSWindow(
                     contentRect: NSRect(origin: .zero, size: renderSize),
                     styleMask: .borderless,
@@ -499,23 +503,35 @@ enum NotepadRegression {
         try require(hostPanel.firstResponder !== textView,
                     "NotepadEditorView must not steal focus when allowsAutoFocus is false (showSearch)")
 
-        // Edit <-> Preview toggle preserves exact raw Markdown text and flushes unsaved edits.
-        let previewRoot = FileManager.default.temporaryDirectory
-            .appendingPathComponent("Asky-notepad-preview-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: previewRoot) }
-        let previewStore = try LocalStore(root: previewRoot)
-        let previewModel = NotepadModel(store: previewStore)
-        let rawMarkdown = "# Title\n\n- [ ] Check **bold** & ~~strike~~"
-        previewModel.userDidEditText(rawMarkdown)
-        previewModel.togglePreviewMode()
-        try require(previewModel.isPreviewMode && previewModel.draftText == rawMarkdown,
-                    "Switching to preview must preserve exact raw Markdown")
-        previewModel.togglePreviewMode()
-        try require(!previewModel.isPreviewMode && previewModel.draftText == rawMarkdown,
-                    "Returning to edit must preserve exact raw Markdown")
-        try require(NotepadStore(store: previewStore).notes().first?.content == rawMarkdown,
-                    "Preview toggle must flush unsaved edits to store")
-        print("4. Markdown formatting, ComposerListEditing, IME guard and preview toggle passed")
+        let markdown = "# 标题😀\r\n\r\n- [ ] **加粗**、*斜体*、~~删除~~、`code`、[链接](url)\n\n```swift\n**literal**\n```"
+        textView.replaceEntireDocument(markdown)
+        func attribute(_ key: NSAttributedString.Key, _ word: String) -> Any? {
+            storage.attribute(key, at: (markdown as NSString).range(of: word).location, effectiveRange: nil)
+        }
+        func font(_ word: String) -> NSFont? { attribute(.font, word) as? NSFont }
+        try require(textView.string == markdown && (font("标题")?.pointSize ?? 0) > 20,
+                    "Heading must render without changing source or UTF-16 positions")
+        try require((font("#")?.pointSize ?? 10) < 1 && (font("**加粗")?.pointSize ?? 10) < 1,
+                    "Markdown punctuation should collapse in the live editor")
+        try require(font("加粗")?.fontDescriptor.symbolicTraits.contains(.bold) == true,
+                    "Bold text must render after multibyte input")
+        try require(attribute(.obliqueness, "斜体") != nil,
+                    "Italic text must render inline")
+        try require(attribute(.strikethroughStyle, "删除") != nil && attribute(.underlineStyle, "链接") != nil,
+                    "Strikethrough and links should render inline")
+        try require(font("code")?.isFixedPitch == true && font("**literal")?.isFixedPitch == true,
+                    "Inline and fenced code must use monospace and preserve literal markers")
+        textView.setSelectedRange((markdown as NSString).range(of: "url"))
+        textView.updateMarkdownSelection()
+        try require((font("url")?.pointSize ?? 0) >= 12 && textView.string == markdown,
+                    "Selecting link destination should reveal it without changing source")
+        textView.replaceEntireDocument("**Asky*")
+        textView.setSelectedRange(NSRange(location: 7, length: 0))
+        textView.insertText("*", replacementRange: textView.selectedRange())
+        try require(textView.string == "**Asky**" && (storage.attribute(.font, at: 2, effectiveRange: nil) as? NSFont)?
+                        .fontDescriptor.symbolicTraits.contains(.bold) == true,
+                    "Typing a closing marker must update formatting immediately")
+        print("4. Live Markdown, list editing, undo and IME guard passed")
     }
 
     // MARK: - 5. Settings, HotKey, Launcher & Asset Catalog Integration
@@ -617,6 +633,8 @@ enum NotepadRegression {
 
         // Asset Catalog icons load cleanly.
         let assetNames = [
+            "MingCute-hashtag",
+            "MingCute-list_ordered",
             "SettingsSidebar-notepad",
             "SettingsHeader-notepad",
             "Launcher-notepad",

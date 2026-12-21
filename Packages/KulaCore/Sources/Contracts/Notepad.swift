@@ -6,6 +6,12 @@ public struct NoteItem: Codable, Identifiable, Hashable, Sendable {
     public var content: String
     public let createdAt: Date
     public var updatedAt: Date
+    // Older notes have no pin field.
+    private var pinned: Bool?
+    public var isPinned: Bool {
+        get { pinned == true }
+        set { pinned = newValue ? true : nil }
+    }
 
     public init(
         id: String = UUID().uuidString,

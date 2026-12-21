@@ -45,7 +45,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 #### 内置工具
 
 - **[文本片段](docs/snippets.md)**：居中等宽的双栏编辑器，左侧编辑富文本，右侧填写属性并勾选是否启用。支持分类搜索、标签多选筛选、动态占位符和全局关键词展开
-- **[记事本](docs/notepad.md)**：`⌥N` 随时呼出的原生毛玻璃浮窗，支持多篇 Markdown 笔记、自动列表续行与缩进、实时渲染预览、`⌘P` 极速搜索与本地自动保存
+- **[记事本](docs/notepad.md)** 用 `⌥N` 呼出浮窗，边写边看 Markdown 排版，列表自动续行和缩进。按 `⌘P` 搜索、切换或置顶笔记，内容自动保存在本机
 - **日历** 仅显示和搜索今天及以后的日程。今天已结束的日程显示为灰色，下一项会显示开始时间和倒计时。滚动或使用方向键可加载更多日程。可按关键词搜索，也可同时筛选多个日历。在「设置 › 功能 › 日历」授予完全访问权限，启用开关与「数据来源」同步
 - **窗口管理**：分屏、快捷键预设与多窗口场景
 - **系统动作**：控制音量、外观与媒体播放，可单独配置快捷键与确认选项
@@ -131,7 +131,7 @@ brew install --cask niall-young/asky/asky
 | 快速链接 | 在「设置 → 快速链接」中分别设置搜索和创建快速链接的触发词与快捷键。输入 `ql` 后按空格搜索已保存的链接，可按标签筛选、在右侧预览或按 `⌘K` 选择编辑。在 Launcher 输入 `@quicklinks` 加上问题，按回车将问题和快速链接标签带入 AI 对话 |
 | 创建与管理快速链接 | 输入 `qlc` 后按回车新建，填写链接或路径和名称，可选图标和一个分类标签。在「打开方式」中搜索并指定应用，或选「默认」跟随系统设置。所选图标以白色显示在紫色渐变背景上。点击链接框右下角的按钮或按 `⌘P` 插入占位符。按 `⌘↵` 保存或 `Esc` 取消。在设置中悬停于链接行，打开右侧「更多操作」可编辑、创建副本、复制原始链接、复制深层链接或删除 |
 | 文本片段 | `sn` 后按空格搜索，`snc` 新建，`snm` 管理；列表中 `⌘N` 新建、`⌘E` 编辑、`⌘↵` 保存、`⌘K` 更多操作、`⌘P` 按标签筛选 |
-| 记事本 | `⌥N` 或 `note` 打开，`nc` 新建，`ns` 搜索；窗内 `⌘N` 新建、`⌘P` 搜索切换、`⌘⇧P` 切换预览、`⌘W` 隐藏 |
+| 记事本 | `⌥N` 或 `note` 打开，`nc` 新建，`ns` 搜索。窗内 `⌘N` 新建、`⌘P` 搜索切换、`⌘W` 隐藏 |
 | 日历 | 用 `cal` 查看日程，`cals` 搜索，`caln` 新建。按 `⌘P` 筛选日历，按 `Return` 打开系统日历。按 `⌘K` 可新建日程、复制详情，或编辑和删除可写日历中的日程。删除前需确认，重复日程只改动选中的这一次。表单中按 `⌘Return` 保存或 `Esc` 取消 |
 | 窗口管理 | `wm` 后按空格（或全局快捷键）浏览分屏与多窗口场景 |
 | 系统动作 | `sa` 后按空格（或全局快捷键）浏览开关与正在播放；支持内联音量，如 `设置音量 50` |
@@ -237,7 +237,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search, clipboard
 #### Built-in tools
 
 - **[Snippets](docs/snippets.md)**: edit rich text on the left and set properties or enable the snippet on the right in a centered layout with equal columns. Includes category search, multi-select tag filtering, dynamic placeholders, and global keyword expansion
-- **[Notepad](docs/notepad.md)**: summon a native floating glass window with `⌥N` for multiple Markdown notes with automatic list continuation and indentation, live rendered preview, instant `⌘P` search, and local persistence
+- **[Notepad](docs/notepad.md)** opens with `⌥N` and renders Markdown as you type in a floating window. Lists continue and indent automatically. Use `⌘P` to search, switch, or pin notes. Notes autosave locally.
 - **Calendar** shows and searches events from today onward. Events that ended today appear dimmed. The next event shows its start time and a countdown. Scroll or use the arrow keys to load more events. Search by keyword and filter by one or more calendars. Grant full access in **Settings › Features › Calendar**. Its switch is shared with **Data Sources**
 - **Window Management**: tiling, shortcut presets, and multi-window scenes
 - **System Actions**: control volume, appearance, and media playback, each with its own shortcut and confirmation options
@@ -323,7 +323,7 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Quicklinks | Set separate keywords and shortcuts for Search and Create in Settings → Quicklinks. Type `ql` then Space to search saved links, filter by tag and preview the selection on the right. Choose Edit from `⌘K`. In the Launcher, type `@quicklinks` followed by a question and press Return to open a chat with the question and the Quicklinks tag |
 | Create and manage Quicklinks | Type `qlc` then Return to name a link or path. Optionally choose an icon and one tag. In Open With, search for a specific app or choose Default to follow the system setting. Your icon appears in white on a purple gradient. In the link field, click the placeholder button at the bottom right or press `⌘P` to insert a placeholder. Press `⌘↵` to save or `Esc` to cancel. In Settings, hover over a link and open More Actions on the right to edit, duplicate, copy the original link, copy its deep link or delete it |
 | Snippets | `sn` then Space to search, `snc` to create, `snm` to manage; in the list `⌘N` create, `⌘E` edit, `⌘↵` save, `⌘K` more actions, `⌘P` filter by tag |
-| Notepad | `⌥N` or `note` to open, `nc` to create, `ns` to search; inside the panel `⌘N` new note, `⌘P` search/switch, `⌘⇧P` toggle preview, `⌘W` hide |
+| Notepad | `⌥N` or `note` to open, `nc` to create, `ns` to search. Inside the panel `⌘N` new note, `⌘P` search/switch, `⌘W` hide |
 | Calendar | Use `cal` to browse, `cals` to search and `caln` to create. Press `⌘P` to filter calendars or `Return` to open Calendar. Press `⌘K` to create an event or copy its details. For writable calendars, the menu also offers Edit and Delete. Deletion requires confirmation. Edits and deletions affect only the selected occurrence. In the form, press `⌘Return` to save or `Esc` to cancel |
 | Window Management | Type `wm` then Space (or use its global shortcut) for tiling and Window Rooms |
 | System Actions | Type `sa` then Space (or use its global shortcut) for enabled actions and Now Playing; inline volume works, e.g. `Set Volume 50` |

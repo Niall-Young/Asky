@@ -1,13 +1,11 @@
 "空白笔记" = "Untitled Note";
-"开始记录 Markdown 笔记" = "Start writing a Markdown note";
+"开始书写" = "Start writing";
+"当前笔记" = "Current note";
+"置顶笔记" = "Pin Note";
 "暂无笔记" = "No Notes";
-"点击下方按钮或按 ⌘N 创建一篇新笔记" = "Click below or press ⌘N to create a new note";
-"暂无可预览的内容" = "Nothing to preview yet";
 "搜索笔记标题或内容" = "Search note titles or content";
 "没有匹配的笔记" = "No matching notes";
 "搜索与切换笔记" = "Search and Switch Notes";
-"预览 Markdown" = "Preview Markdown";
-"返回编辑" = "Back to Edit";
 "删除笔记" = "Delete Note";
 "确定要删除「%@」吗？此操作无法撤销" = "Are you sure you want to delete \"%@\"? This action cannot be undone";
 "笔记数据" = "Note Data";
@@ -28,6 +26,4 @@
 "行内代码" = "Inline Code";
 "代码块" = "Code Block";
 "链接" = "Link";
-"选择" = "Select";
-"打开" = "Open";
 "关闭" = "Close";

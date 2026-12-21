@@ -1,13 +1,11 @@
 "空白笔记" = "Nota sin título";
-"开始记录 Markdown 笔记" = "Empieza a escribir una nota en Markdown";
+"开始书写" = "Empieza a escribir";
+"当前笔记" = "Nota actual";
+"置顶笔记" = "Fijar nota";
 "暂无笔记" = "No hay notas";
-"点击下方按钮或按 ⌘N 创建一篇新笔记" = "Haz clic abajo o pulsa ⌘N para crear una nueva nota";
-"暂无可预览的内容" = "Nada para previsualizar todavía";
 "搜索笔记标题或内容" = "Buscar títulos o contenido de notas";
 "没有匹配的笔记" = "No hay notas que coincidan";
 "搜索与切换笔记" = "Buscar y cambiar de nota";
-"预览 Markdown" = "Previsualizar Markdown";
-"返回编辑" = "Volver a editar";
 "删除笔记" = "Eliminar nota";
 "确定要删除「%@」吗？此操作无法撤销" = "¿Seguro que quieres eliminar \"%@\"? Esta acción no se puede deshacer";
 "笔记数据" = "Datos de notas";
@@ -28,6 +26,4 @@
 "行内代码" = "Código en línea";
 "代码块" = "Bloque de código";
 "链接" = "Enlace";
-"选择" = "Seleccionar";
-"打开" = "Abrir";
 "关闭" = "Cerrar";

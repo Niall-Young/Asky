@@ -3,34 +3,38 @@ import Contracts
 import SwiftUI
 import Theme
 
-/// Floating built-in Notepad UI: draggable header, Markdown editor / rendered preview,
-/// bottom formatting toolbar, and `⌘P` multi-note search overlay.
 struct NotepadView: View {
     @Bindable var model: NotepadModel
     let close: () -> Void
     let deleteCurrent: () -> Void
     let deleteNote: (String) -> Void
 
-    @Environment(\.colorScheme) private var scheme
-
     var body: some View {
         VStack(spacing: 0) {
-            headerBar
-            Divider().overlay(ThemeColor.kBorder)
-            mainContent
+            header
+            if model.showingPostDeleteEmptyState {
+                postDeleteEmptyState
+            } else {
+                NotepadEditorView(
+                    text: model.draftText,
+                    documentNonce: model.editorDocumentNonce,
+                    focusNonce: model.editorFocusNonce,
+                    allowsAutoFocus: !model.isNoteListOpen,
+                    formatRequest: model.pendingFormatAction,
+                    placeholder: L10n.text("开始书写", table: .notepad),
+                    onTextChange: model.userDidEditText
+                )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if !model.showingPostDeleteEmptyState {
-                Divider().overlay(ThemeColor.kBorder)
-                bottomBar
+                formattingBar
+                    .padding(.top, 4)
+                    .padding(.bottom, 12)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(!model.isNoteListOpen)
         .overlay {
             if model.isNoteListOpen {
-                NotepadNoteListOverlay(
-                    model: model,
-                    deleteNote: deleteNote
-                )
+                NotepadNoteListOverlay(model: model, deleteNote: deleteNote)
             }
         }
         .windowSurfaceBackground(
@@ -38,102 +42,68 @@ struct NotepadView: View {
         )
     }
 
-    // MARK: - Header
-
-    private var headerBar: some View {
-        HStack(spacing: 6) {
+    private var header: some View {
+        HStack(spacing: 8) {
             HStack(spacing: 8) {
                 LauncherFunctionIcon(kind: .notepad)
                     .frame(width: 20, height: 20)
                 Text(model.activeNoteTitle)
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.system(size: 13.5, weight: .medium))
                     .foregroundStyle(ThemeColor.kText)
                     .lineLimit(1)
-                if model.noteCount > 1 {
-                    Text("\(model.noteCount)")
-                        .font(.system(size: 11, weight: .medium).monospacedDigit())
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(ThemeColor.kBackgroundNeutral, in: Capsule())
-                }
                 Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
             .allowsHitTesting(false)
             .background(WindowSnapDragArea(placement: nil))
-            .contentShape(.rect)
+            .help(L10n.format("%d 字", table: .notepad, model.characterCount))
 
-            NotepadHeaderIconButton(
-                symbol: "magnifyingglass",
-                tooltip: L10n.text("搜索与切换笔记", table: .notepad) + "  ⌘P",
-                active: model.isNoteListOpen,
-                identifier: "notepad-note-list-button"
-            ) {
-                model.toggleNoteList()
-            }
-
-            NotepadHeaderIconButton(
-                symbol: "plus",
-                tooltip: L10n.text("新建笔记") + "  ⌘N",
-                identifier: "notepad-new-note-button"
-            ) {
-                model.prepareForNewNote()
-            }
-
-            if !model.showingPostDeleteEmptyState {
-                NotepadHeaderIconButton(
-                    symbol: model.isPreviewMode ? "pencil" : "eye",
-                    tooltip: (model.isPreviewMode
-                              ? L10n.text("返回编辑", table: .notepad)
-                              : L10n.text("预览 Markdown", table: .notepad)) + "  ⌘⇧P",
-                    active: model.isPreviewMode,
-                    identifier: "notepad-preview-toggle-button"
-                ) {
-                    model.togglePreviewMode()
+            HStack(spacing: 0) {
+                NotepadButton(symbol: "magnifyingglass",
+                              tooltip: L10n.text("搜索与切换笔记", table: .notepad) + "  ⌘P",
+                              identifier: "notepad-note-list-button", action: model.toggleNoteList)
+                NotepadButton(symbol: "plus", tooltip: L10n.text("新建笔记") + "  ⌘N",
+                              identifier: "notepad-new-note-button", action: model.prepareForNewNote)
+                if model.selectedNoteID != nil {
+                    NotepadButton(symbol: "trash", tooltip: L10n.text("删除笔记", table: .notepad),
+                                  identifier: "notepad-delete-note-button", destructive: true, action: deleteCurrent)
                 }
+                NotepadButton(symbol: "xmark", tooltip: L10n.text("关闭", table: .notepad) + "  ⌘W",
+                              identifier: "notepad-close-button", action: close)
             }
-
-            if model.selectedNote != nil {
-                NotepadHeaderIconButton(
-                    symbol: "trash",
-                    tooltip: L10n.text("删除笔记", table: .notepad),
-                    destructive: true,
-                    identifier: "notepad-delete-note-button",
-                    action: deleteCurrent
-                )
-            }
-
-            NotepadHeaderIconButton(
-                symbol: "xmark",
-                tooltip: L10n.text("关闭", table: .notepad) + "  ⌘W",
-                identifier: "notepad-close-button",
-                action: close
-            )
+            .modifier(NotepadCapsule())
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 12)
-        .padding(.bottom, 10)
+        .padding(.leading, 20)
+        .padding(.trailing, 12)
+        .padding(.top, 10)
     }
 
-    // MARK: - Main Content
+    private var formattingBar: some View {
+        HStack(spacing: 0) {
+            formatButton("hashtag", .heading, L10n.text("标题", table: .notepad) + "  ⌘⇧H / ⌘1–3")
+            formatButton("bold", .bold, L10n.text("加粗", table: .notepad) + "  ⌘B")
+            formatButton("italic", .italic, L10n.text("斜体", table: .notepad) + "  ⌘I")
+            formatButton("strikethrough", .strikethrough, L10n.text("删除线", table: .notepad) + "  ⌘⇧X")
+            separator
+            formatButton("link", .link, L10n.text("链接", table: .notepad) + "  ⌘K")
+            formatButton("chevron.left.forwardslash.chevron.right", .inlineCode, L10n.text("行内代码", table: .notepad) + "  ⌘E")
+            formatButton("text.token", .codeBlock, L10n.text("代码块", table: .notepad) + "  ⌘⌥C")
+            separator
+            formatButton("checklist", .unorderedList, L10n.text("无序列表", table: .notepad) + "  ⌘⇧U")
+            formatButton("list-ordered", .orderedList, L10n.text("有序列表", table: .notepad) + "  ⌘⇧O")
+            formatButton("list-check-3", .taskList, L10n.text("任务列表", table: .notepad) + "  ⌘⇧L")
+        }
+        .modifier(NotepadCapsule())
+    }
 
-    @ViewBuilder
-    private var mainContent: some View {
-        if model.showingPostDeleteEmptyState {
-            postDeleteEmptyState
-        } else if model.isPreviewMode {
-            previewContent
-        } else {
-            NotepadEditorView(
-                text: model.draftText,
-                documentNonce: model.editorDocumentNonce,
-                focusNonce: model.editorFocusNonce,
-                allowsAutoFocus: !model.isNoteListOpen && !model.isPreviewMode && !model.showingPostDeleteEmptyState,
-                formatRequest: model.pendingFormatAction,
-                placeholder: L10n.text("开始记录 Markdown 笔记", table: .notepad),
-                onTextChange: { model.userDidEditText($0) }
-            )
+    private var separator: some View {
+        Rectangle().fill(ThemeColor.kBorder).frame(width: 1, height: 16)
+            .padding(.horizontal, 4)
+    }
+
+    private func formatButton(_ symbol: String, _ action: NotepadMarkdownAction, _ tooltip: String) -> some View {
+        NotepadButton(symbol: symbol, tooltip: tooltip, identifier: "notepad-format-\(action.rawValue)") {
+            model.requestFormat(action)
         }
     }
 
@@ -145,10 +115,6 @@ struct NotepadView: View {
             Text(L10n.text("暂无笔记", table: .notepad))
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(ThemeColor.kText)
-            Text(L10n.text("点击下方按钮或按 ⌘N 创建一篇新笔记", table: .notepad))
-                .font(.system(size: 12.5))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-                .multilineTextAlignment(.center)
             NotepadPrimaryPillButton(
                 title: L10n.text("新建笔记"),
                 identifier: "notepad-empty-create-button"
@@ -160,253 +126,117 @@ struct NotepadView: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-
-    private var previewContent: some View {
-        ScrollView {
-            if model.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text(L10n.text("暂无可预览的内容", table: .notepad))
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(ThemeColor.kTextSubtlest)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 16)
-            } else {
-                ChatMarkdownView(text: model.draftText)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 14)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    // MARK: - Bottom Bar & Formatting Toolbar
-
-    private var bottomBar: some View {
-        HStack(spacing: 4) {
-            if !model.isPreviewMode {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 2) {
-                        formatTextButton("H", action: .heading, tooltip: L10n.text("标题", table: .notepad) + "  ⌘⇧H / ⌘1-3")
-                        formatTextButton("B", weight: .bold, action: .bold, tooltip: L10n.text("加粗", table: .notepad) + "  ⌘B")
-                        formatTextButton("I", italic: true, action: .italic, tooltip: L10n.text("斜体", table: .notepad) + "  ⌘I")
-                        formatTextButton("S", strikethrough: true, action: .strikethrough, tooltip: L10n.text("删除线", table: .notepad) + "  ⌘⇧X")
-
-                        toolbarSeparator
-
-                        formatIconButton("line.2.horizontal", action: .unorderedList, tooltip: L10n.text("无序列表", table: .notepad) + "  ⌘⇧U")
-                        formatTextButton("1.", size: 11.5, action: .orderedList, tooltip: L10n.text("有序列表", table: .notepad) + "  ⌘⇧O")
-                        formatIconButton("checklist", action: .taskList, tooltip: L10n.text("任务列表", table: .notepad) + "  ⌘⇧L")
-
-                        toolbarSeparator
-
-                        formatIconButton("chevron.left.forwardslash.chevron.right", action: .inlineCode, tooltip: L10n.text("行内代码", table: .notepad) + "  ⌘E")
-                        formatTextButton("{}", size: 11.5, monospaced: true, action: .codeBlock, tooltip: L10n.text("代码块", table: .notepad) + "  ⌘⌥C")
-                        formatIconButton("link", action: .link, tooltip: L10n.text("链接", table: .notepad) + "  ⌘K")
-                    }
-                }
-            } else {
-                Text(L10n.text("预览 Markdown", table: .notepad))
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-            }
-
-            Spacer(minLength: 8)
-
-            Text(L10n.format("%d 字", table: .notepad, model.characterCount))
-                .font(.system(size: 11.5).monospacedDigit())
-                .foregroundStyle(ThemeColor.kTextSubtlest)
-                .fixedSize()
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-    }
-
-    private var toolbarSeparator: some View {
-        Rectangle()
-            .fill(ThemeColor.kBorder)
-            .frame(width: 1, height: 14)
-            .padding(.horizontal, 3)
-    }
-
-    private func formatTextButton(
-        _ label: String,
-        size: CGFloat = 12.5,
-        weight: Font.Weight = .semibold,
-        italic: Bool = false,
-        strikethrough: Bool = false,
-        monospaced: Bool = false,
-        action: NotepadMarkdownAction,
-        tooltip: String
-    ) -> some View {
-        NotepadToolbarButton(tooltip: tooltip, identifier: "notepad-format-\(action.rawValue)") {
-            model.requestFormat(action)
-        } content: {
-            Text(label)
-                .font(monospaced
-                      ? .system(size: size, weight: weight, design: .monospaced)
-                      : .system(size: size, weight: weight))
-                .italic(italic)
-                .strikethrough(strikethrough)
-                .foregroundStyle(ThemeColor.kTextSubtle)
-        }
-    }
-
-    private func formatIconButton(
-        _ symbol: String,
-        action: NotepadMarkdownAction,
-        tooltip: String
-    ) -> some View {
-        NotepadToolbarButton(tooltip: tooltip, identifier: "notepad-format-\(action.rawValue)") {
-            model.requestFormat(action)
-        } content: {
-            Image(mingCute: symbol, size: 13.5)
-                .foregroundStyle(ThemeColor.kIconSubtle)
-        }
-    }
 }
 
-// MARK: - ⌘P Multi-Note Search & Switcher Overlay
+private struct NotepadCapsule: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let shape = Capsule(style: .circular)
+        let dark = scheme == .dark
+        content
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .nativeGlassBackground(in: shape)
+            .background {
+                shape.fill(.white.opacity(dark ? 0.10 : 0.52))
+                    .shadow(color: .black.opacity(dark ? 0.22 : 0.09), radius: 5, y: 2)
+            }
+            .overlay {
+                shape.strokeBorder(ThemeColor.kBorderIntense, lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            }
+            .actionArrowCursor()
+    }
+}
 
 private struct NotepadNoteListOverlay: View {
     @Bindable var model: NotepadModel
     let deleteNote: (String) -> Void
 
-    @FocusState private var searchFocused: Bool
     @Environment(\.colorScheme) private var scheme
 
-    private var notes: [NoteItem] {
-        model.filteredNotes
-    }
-
     var body: some View {
-        ZStack {
-            Rectangle()
-                .fill(ThemeColor.kOverlay)
-                .contentShape(.rect)
-                .onTapGesture {
-                    model.closeNoteList()
-                }
-
-            VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Image(mingCute: "magnifyingglass", size: 14)
-                        .foregroundStyle(ThemeColor.kIconSubtle)
-                    TextField(
-                        L10n.text("搜索笔记标题或内容", table: .notepad),
-                        text: $model.searchQuery
-                    )
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(ThemeColor.kText)
-                    .focused($searchFocused)
+        let surface = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let notes = model.filteredNotes
+        GeometryReader { geometry in
+            let available = max(0, geometry.size.height - 36)
+            ZStack {
+                ThemeColor.kBackground.color(for: scheme, opaque: true)
+                    .opacity(0.46)
+                    .contentShape(.rect)
+                    .onTapGesture { model.closeNoteList() }
+                VStack(spacing: 0) {
+                    SettingsChoiceSearchHeader(query: $model.searchQuery,
+                                               placeholder: L10n.text("搜索笔记标题或内容", table: .notepad)) {
+                        model.isNoteListOpen
+                    }
+                    .id(model.searchFocusNonce)
                     .accessibilityIdentifier("notepad-search-field")
 
-                    if !model.searchQuery.isEmpty {
-                        NotepadToolbarButton(
-                            tooltip: L10n.text("清空", table: .notepad),
-                            identifier: "notepad-search-clear"
-                        ) {
-                            model.searchQuery = ""
-                        } content: {
-                            Image(mingCute: "xmark", size: 11.5)
-                                .foregroundStyle(ThemeColor.kIconSubtle)
-                        }
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-
-                Divider().overlay(ThemeColor.kBorder)
-
-                if notes.isEmpty {
-                    VStack(spacing: 8) {
-                        Text(model.notes.isEmpty
-                             ? L10n.text("暂无笔记", table: .notepad)
-                             : L10n.text("没有匹配的笔记", table: .notepad))
-                            .font(.system(size: 13))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                        if model.notes.isEmpty {
-                            NotepadPrimaryPillButton(
-                                title: L10n.text("新建笔记"),
-                                identifier: "notepad-list-create-button"
-                            ) {
-                                model.prepareForNewNote()
+                    if notes.isEmpty {
+                        VStack(spacing: 10) {
+                            Text(model.notes.isEmpty
+                                 ? L10n.text("暂无笔记", table: .notepad)
+                                 : L10n.text("没有匹配的笔记", table: .notepad))
+                                .font(.system(size: 13))
+                                .foregroundStyle(ThemeColor.kTextSubtle)
+                            if model.notes.isEmpty {
+                                NotepadPrimaryPillButton(title: L10n.text("新建笔记"),
+                                                        identifier: "notepad-list-create-button",
+                                                        action: model.prepareForNewNote)
                             }
                         }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(20)
-                } else {
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            LazyVStack(spacing: 2) {
-                                ForEach(Array(notes.enumerated()), id: \.element.id) { index, note in
-                                    NotepadNoteListRow(
-                                        note: note,
-                                        isActive: note.id == model.selectedNoteID,
-                                        isKeyboardSelected: index == model.listSelectionIndex,
-                                        onSelect: { model.selectNote(id: note.id) },
-                                        onDelete: { deleteNote(note.id) }
-                                    )
-                                    .id(note.id)
-                                }
-                            }
-                            .padding(6)
-                        }
-                        .onChange(of: model.listSelectionIndex) { _, newIndex in
-                            if notes.indices.contains(newIndex) {
-                                proxy.scrollTo(notes[newIndex].id, anchor: .center)
-                            }
-                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        results(notes)
                     }
                 }
-
-                Divider().overlay(ThemeColor.kBorder)
-
-                HStack(spacing: 12) {
-                    hintBadge("↑↓", L10n.text("选择", table: .notepad))
-                    hintBadge("↵", L10n.text("打开", table: .notepad))
-                    hintBadge("Esc", L10n.text("关闭", table: .notepad))
-                    Spacer(minLength: 0)
-                    Text(L10n.format("%d 篇笔记", table: .notepad, notes.count))
-                        .font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
+                .frame(width: max(0, min(340, geometry.size.width - 32)),
+                       height: min(available, height(for: notes.count)))
+                .contentShape(.rect)
+                .nativeGlassBackground(in: surface)
+                .background {
+                    surface.fill(SolidWindowPalette.settingsWindowBackground(scheme))
+                        .shadow(color: .black.opacity(0.19), radius: 14, y: 5)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
+                .overlay {
+                    surface.strokeBorder(ThemeColor.kBorder, lineWidth: 0.5)
+                        .allowsHitTesting(false)
+                }
+                .actionArrowCursor()
+                .frame(height: min(available, max(height(for: 0), height(for: model.noteCount))), alignment: .top)
             }
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(SolidWindowPalette.settingsWindowBackground(scheme))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(ThemeColor.kBorderIntense, lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .padding(14)
-        }
-        .background(ActionArrowCursor())
-        .onAppear {
-            searchFocused = true
-        }
-        .onChange(of: model.searchFocusNonce) { _, _ in
-            searchFocused = true
         }
     }
 
-    private func hintBadge(_ key: String, _ label: String) -> some View {
-        HStack(spacing: 4) {
-            Text(key)
-                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-                .padding(.horizontal, 4)
-                .padding(.vertical, 1)
-                .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-            Text(label)
-                .font(.system(size: 11))
-                .foregroundStyle(ThemeColor.kTextSubtlest)
+    private func height(for count: Int) -> CGFloat {
+        SettingsChoiceLayout.searchHeaderTotalHeight + (count == 0 ? 96 : CGFloat(min(count, 5)) * 56 + 14)
+    }
+
+    private func results(_ notes: [NoteItem]) -> some View {
+        ScrollViewReader { proxy in
+            SearchResultsScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(notes.enumerated()), id: \.element.id) { index, note in
+                        NotepadNoteListRow(
+                            note: note,
+                            isActive: note.id == model.selectedNoteID,
+                            highlighted: index == model.listSelectionIndex,
+                            onSelect: { model.selectNote(id: note.id) },
+                            onPin: { model.togglePin(note) },
+                            onDelete: { deleteNote(note.id) }
+                        )
+                        .id(note.id)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 7)
+            }
+            .onChange(of: model.listSelectionIndex, initial: true) { _, index in
+                if notes.indices.contains(index) { proxy.scrollTo(notes[index].id) }
+            }
+            .id(model.searchQuery)
         }
     }
 }
@@ -414,132 +244,78 @@ private struct NotepadNoteListOverlay: View {
 private struct NotepadNoteListRow: View {
     let note: NoteItem
     let isActive: Bool
-    let isKeyboardSelected: Bool
+    let highlighted: Bool
     let onSelect: () -> Void
+    let onPin: () -> Void
     let onDelete: () -> Void
 
     @State private var hovered = false
 
-    private static let dateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .short
-        formatter.timeStyle = .short
-        return formatter
-    }()
-
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 0) {
             Button(action: onSelect) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(note.derivedTitle ?? L10n.text("空白笔记", table: .notepad))
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(ThemeColor.kText)
+                    HStack(spacing: 5) {
                         if isActive {
-                            Circle()
-                                .fill(ThemeColor.kText)
-                                .frame(width: 6, height: 6)
+                            Circle().fill(ThemeColor.kIcon).frame(width: 5, height: 5)
+                            Text(L10n.text("当前笔记", table: .notepad))
+                        } else if abs(note.updatedAt.timeIntervalSinceNow) < 60 {
+                            Text(L10n.text("刚刚"))
+                        } else {
+                            Text(note.updatedAt.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)))
                         }
-                        Text(note.derivedTitle ?? L10n.text("空白笔记", table: .notepad))
-                            .font(.system(size: 13, weight: isActive ? .semibold : .medium))
-                            .foregroundStyle(ThemeColor.kText)
-                            .lineLimit(1)
-                        Spacer(minLength: 4)
-                        Text(Self.dateFormatter.string(from: note.updatedAt))
-                            .font(.system(size: 11).monospacedDigit())
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
-                            .fixedSize()
+                        Text("·")
+                        Text(L10n.format("%d 字", table: .notepad, note.content.count))
                     }
-                    if !note.derivedExcerpt.isEmpty {
-                        Text(note.derivedExcerpt)
-                            .font(.system(size: 12))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .lineLimit(1)
-                    }
+                    .font(.system(size: 12))
+                    .foregroundStyle(ThemeColor.kTextSubtle)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                 .contentShape(.rect)
             }
             .buttonStyle(.pressless)
 
-            if hovered || isKeyboardSelected {
-                NotepadToolbarButton(
-                    tooltip: L10n.text("删除笔记", table: .notepad),
-                    destructive: true,
-                    identifier: "notepad-list-delete-\(note.id)",
-                    action: onDelete
-                ) {
-                    Image(mingCute: "trash", size: 12.5)
-                        .foregroundStyle(ThemeColor.kIconSubtle)
-                }
-            }
+            NotepadButton(symbol: note.isPinned ? "pin.fill" : "pin",
+                          tooltip: note.isPinned ? L10n.text("取消置顶") : L10n.text("置顶笔记", table: .notepad),
+                          identifier: "notepad-list-pin-\(note.id)", action: onPin)
+                .opacity(hovered || highlighted || note.isPinned ? 1 : 0)
+            NotepadButton(symbol: "trash", tooltip: L10n.text("删除笔记", table: .notepad),
+                          identifier: "notepad-list-delete-\(note.id)", destructive: true, action: onDelete)
+                .opacity(hovered || highlighted ? 1 : 0)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.leading, 10)
+        .padding(.trailing, 6)
         .background {
-            if isKeyboardSelected {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(ThemeColor.kBackgroundSelected)
-            } else if hovered {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(ThemeColor.kInteractionHover)
+            if highlighted || hovered {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(highlighted ? ThemeColor.kBackgroundSelected : ThemeColor.kInteractionHover)
             }
         }
+        .contentShape(.rect)
         .onHover { hovered = $0 }
     }
 }
 
-// MARK: - Pressless Hover-Only Controls (Rule E9)
-
-private struct NotepadHeaderIconButton: View {
+private struct NotepadButton: View {
     let symbol: String
     let tooltip: String
-    var active: Bool = false
-    var destructive: Bool = false
     let identifier: String
+    var destructive = false
     let action: () -> Void
-
     @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
-            Image(mingCute: symbol, size: 13.5)
-                .foregroundStyle(destructive && hovered ? ThemeColor.kTextNegative : (active ? ThemeColor.kText : ThemeColor.kIcon))
-                .frame(width: 26, height: 26)
-                .background {
-                    if active {
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(ThemeColor.kBackgroundSelected)
-                    } else if hovered {
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(ThemeColor.kInteractionHover)
-                    }
-                }
-                .contentShape(.rect)
-        }
-        .buttonStyle(.pressless)
-        .onHover { hovered = $0 }
-        .help(tooltip)
-        .accessibilityLabel(tooltip)
-        .accessibilityIdentifier(identifier)
-    }
-}
-
-private struct NotepadToolbarButton<Content: View>: View {
-    let tooltip: String
-    var destructive: Bool = false
-    let identifier: String
-    let action: () -> Void
-    @ViewBuilder let content: Content
-
-    @State private var hovered = false
-
-    var body: some View {
-        Button(action: action) {
-            content
-                .frame(minWidth: 24, minHeight: 24)
-                .padding(.horizontal, 3)
+            Image(mingCute: symbol, size: 16)
+                .foregroundStyle(hovered && destructive ? ThemeColor.kTextNegative : ThemeColor.kIcon)
+                .frame(width: 28, height: 28)
                 .background {
                     if hovered {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(destructive ? ThemeColor.kBackgroundNegative : ThemeColor.kInteractionHover)
+                        Circle().fill(destructive ? ThemeColor.kBackgroundNegative : ThemeColor.kInteractionHover)
                     }
                 }
                 .contentShape(.rect)

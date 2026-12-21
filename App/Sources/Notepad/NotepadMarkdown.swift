@@ -1,0 +1,223 @@
+import AppKit
+import cmark_gfm
+import cmark_gfm_extensions
+
+/// Keep Markdown in TextKit's storage, including invisible punctuation. Selection, undo,
+/// copy, list edits and persistence therefore all use the same UTF-16 source offsets.
+@MainActor
+final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
+    private static let replacement = NSAttributedString.Key("NotepadListGlyph")
+    private var markers: [NSRange] = []
+    private var revealed: Set<NSRange> = []
+    private var source = ""
+
+    func selectionChanged(in editor: NotepadTextView) {
+        guard !editor.hasMarkedText(), editor.string == source,
+              visibleMarkers(at: editor.selectedRange()) != revealed else { return }
+        render(in: editor)
+    }
+
+    private func visibleMarkers(at selection: NSRange) -> Set<NSRange> {
+        Set(markers.filter { marker in
+            if selection.length > 0 { return NSIntersectionRange(selection, marker).length > 0 }
+            return selection.location > marker.location && selection.location < NSMaxRange(marker)
+        })
+    }
+
+    func render(in editor: NotepadTextView) {
+        guard !editor.hasMarkedText(), let storage = editor.textStorage else { return }
+        source = editor.string
+        markers.removeAll(keepingCapacity: true)
+        let styled = NSMutableAttributedString(string: source, attributes: editor.baseAttributes())
+        if styled.length > 0 {
+            parse(styled)
+            revealed = visibleMarkers(at: editor.selectedRange())
+            for marker in markers {
+                if revealed.contains(marker) {
+                    styled.setAttributes(editor.baseAttributes(), range: marker)
+                    styled.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: marker)
+                } else {
+                    // Almost zero advance, but still an insertion position for editing the delimiter.
+                    styled.addAttributes([.font: NSFont.systemFont(ofSize: 0.01),
+                                          .foregroundColor: NSColor.clear], range: marker)
+                    styled.removeAttribute(.backgroundColor, range: marker)
+                }
+            }
+            // Only invalidate changed runs. Replacing the document here would reset the
+            // caret, interrupt undo coalescing and force TextKit to lay out the whole note.
+            storage.beginEditing()
+            styled.enumerateAttributes(in: NSRange(location: 0, length: styled.length)) { attrs, range, _ in
+                var existing = NSRange()
+                let current = storage.attributes(at: range.location, effectiveRange: &existing)
+                if NSMaxRange(existing) < NSMaxRange(range) || !NSDictionary(dictionary: current).isEqual(to: attrs) {
+                    storage.setAttributes(attrs, range: range)
+                }
+            }
+            storage.endEditing()
+        }
+        editor.typingAttributes = editor.baseAttributes()
+    }
+
+    private func parse(_ styled: NSMutableAttributedString) {
+        cmark_gfm_core_extensions_ensure_registered()
+        guard let parser = cmark_parser_new(CMARK_OPT_DEFAULT) else { return }
+        defer { cmark_parser_free(parser) }
+        for name in ["strikethrough", "tasklist"] {
+            if let syntax = cmark_find_syntax_extension(name) {
+                cmark_parser_attach_syntax_extension(parser, syntax)
+            }
+        }
+        cmark_parser_feed(parser, source, source.utf8.count)
+        guard let document = cmark_parser_finish(parser) else { return }
+        defer { cmark_node_free(document) }
+        guard let iterator = cmark_iter_new(document) else { return }
+        defer { cmark_iter_free(iterator) }
+        let positions = SourcePositions(source)
+        let text = source as NSString
+        while true {
+            let event = cmark_iter_next(iterator)
+            if event == CMARK_EVENT_DONE { break }
+            guard event == CMARK_EVENT_ENTER, let node = cmark_iter_get_node(iterator),
+                  let range = positions.range(of: node) else { continue }
+            let start = range.location
+            let end = NSMaxRange(range)
+            switch cmark_node_get_type(node) {
+            case CMARK_NODE_HEADING:
+                let level = Int(cmark_node_get_heading_level(node))
+                let size: CGFloat = switch level { case 1: 24; case 2: 20; case 3: 17; default: 15 }
+                let paragraph = NSMutableParagraphStyle()
+                paragraph.paragraphSpacing = 6
+                paragraph.lineSpacing = 3
+                styled.addAttributes([.font: NSFont.systemFont(ofSize: size, weight: .bold),
+                                      .paragraphStyle: paragraph], range: range)
+                if let child = cmark_node_first_child(node), let content = positions.range(of: child),
+                   content.location > start, text.character(at: start) == 35 {
+                    markers.append(NSRange(location: start, length: content.location - start))
+                }
+            case CMARK_NODE_STRONG, CMARK_NODE_EMPH:
+                let bold = cmark_node_get_type(node) == CMARK_NODE_STRONG
+                let font = styled.attribute(.font, at: start, effectiveRange: nil) as? NSFont ?? NotepadTextView.editorFont
+                if bold {
+                    styled.addAttribute(.font, value: NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask), range: range)
+                } else {
+                    // CJK fallback faces often have no italic variant.
+                    styled.addAttribute(.obliqueness, value: 0.2, range: range)
+                }
+                hidePair(in: range, width: bold ? 2 : 1)
+            case CMARK_NODE_LINK:
+                styled.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
+                if text.character(at: start) == 91,
+                   let last = cmark_node_last_child(node), let label = positions.range(of: last),
+                   NSMaxRange(label) < end, text.character(at: NSMaxRange(label)) == 93 {
+                    markers.append(NSRange(location: start, length: 1))
+                    markers.append(NSRange(location: NSMaxRange(label), length: end - NSMaxRange(label)))
+                }
+            case CMARK_NODE_CODE:
+                styleCode(range, in: styled)
+                // cmark omits the backticks from inline code source positions.
+                var width = 0
+                while start > width, end + width < text.length,
+                      text.character(at: start - width - 1) == 96, text.character(at: end + width) == 96 {
+                    width += 1
+                }
+                if width > 0 { hidePair(in: NSRange(location: start - width, length: range.length + 2 * width), width: width) }
+            case CMARK_NODE_CODE_BLOCK:
+                styleCode(range, in: styled)
+                let firstLine = text.lineRange(for: NSRange(location: start, length: 0))
+                let opening = text.substring(with: firstLine).trimmingCharacters(in: .whitespacesAndNewlines)
+                if opening.hasPrefix("```") || opening.hasPrefix("~~~") {
+                    markers.append(firstLine)
+                    let lastLine = text.lineRange(for: NSRange(location: end - 1, length: 0))
+                    let closing = text.substring(with: lastLine).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if lastLine != firstLine, closing.count >= 3, closing.allSatisfy({ $0 == opening.first }) {
+                        markers.append(lastLine)
+                    }
+                }
+            case CMARK_NODE_ITEM:
+                guard [42, 43, 45].contains(text.character(at: start)) else { continue }
+                let task = String(cString: cmark_node_get_type_string(node)) == "tasklist"
+                let checked = task && cmark_gfm_extensions_get_tasklist_item_checked(node)
+                let glyph: unichar = task ? (checked ? 0x2611 : 0x2610) : 0x2022
+                let symbol = NSRange(location: start, length: 1)
+                styled.addAttribute(Self.replacement, value: glyph, range: symbol)
+                if task, let font = NSFont(name: "Apple Symbols", size: 18) {
+                    styled.addAttribute(.font, value: font, range: symbol)
+                }
+                if task, range.length >= 5, text.character(at: start + 2) == 91, text.character(at: start + 4) == 93 {
+                    markers.append(NSRange(location: start + 1, length: 4))
+                }
+            case CMARK_NODE_BLOCK_QUOTE:
+                styled.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: range)
+                styled.addAttribute(Self.replacement, value: unichar(0x2502), range: NSRange(location: start, length: 1))
+            case CMARK_NODE_TEXT, CMARK_NODE_PARAGRAPH, CMARK_NODE_LIST:
+                continue
+            default:
+                if String(cString: cmark_node_get_type_string(node)) == "strikethrough" {
+                    styled.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: range)
+                    hidePair(in: range, width: text.substring(with: range).hasPrefix("~~") ? 2 : 1)
+                }
+            }
+        }
+    }
+
+    private func hidePair(in range: NSRange, width: Int) {
+        guard range.length > 2 * width else { return }
+        markers.append(NSRange(location: range.location, length: width))
+        markers.append(NSRange(location: NSMaxRange(range) - width, length: width))
+    }
+
+    private func styleCode(_ range: NSRange, in styled: NSMutableAttributedString) {
+        styled.addAttributes([.font: NSFont.monospacedSystemFont(ofSize: 13, weight: .regular),
+                              .backgroundColor: NSColor.labelColor.withAlphaComponent(0.07)], range: range)
+    }
+
+    // Substitute list glyphs at layout time only. The backing characters stay editable.
+    func layoutManager(_ layoutManager: NSLayoutManager, shouldGenerateGlyphs glyphs: UnsafePointer<CGGlyph>,
+                       properties props: UnsafePointer<NSLayoutManager.GlyphProperty>,
+                       characterIndexes charIndexes: UnsafePointer<Int>, font: NSFont,
+                       forGlyphRange glyphRange: NSRange) -> Int {
+        guard let storage = layoutManager.textStorage else { return 0 }
+        var updated: [CGGlyph]?
+        for i in 0..<glyphRange.length {
+            guard var character = storage.attribute(Self.replacement, at: charIndexes[i], effectiveRange: nil) as? unichar else { continue }
+            var glyph: CGGlyph = 0
+            guard CTFontGetGlyphsForCharacters(font, &character, &glyph, 1) else { continue }
+            if updated == nil { updated = Array(UnsafeBufferPointer(start: glyphs, count: glyphRange.length)) }
+            updated?[i] = glyph
+        }
+        guard let updated else { return 0 }
+        layoutManager.setGlyphs(updated, properties: props, characterIndexes: charIndexes, font: font, forGlyphRange: glyphRange)
+        return glyphRange.length
+    }
+}
+
+/// cmark columns are one-based UTF-8 bytes (inclusive end). TextKit uses UTF-16.
+private struct SourcePositions {
+    private var lines = [0]
+    private var offsets: [Int] = []
+
+    init(_ text: String) {
+        offsets.reserveCapacity(text.utf8.count + 1)
+        var utf16 = 0
+        var previousCR = false
+        for scalar in text.unicodeScalars {
+            let width = scalar.utf8.count
+            if scalar == "\n", previousCR { lines.removeLast() }
+            if scalar == "\r" || scalar == "\n" { lines.append(offsets.count + width) }
+            previousCR = scalar == "\r"
+            for _ in 0..<width { offsets.append(utf16) }
+            utf16 += scalar.utf16.count
+        }
+        offsets.append(utf16)
+    }
+
+    func range(of node: UnsafeMutablePointer<cmark_node>) -> NSRange? {
+        let first = Int(cmark_node_get_start_line(node)) - 1
+        let last = Int(cmark_node_get_end_line(node)) - 1
+        guard lines.indices.contains(first), lines.indices.contains(last) else { return nil }
+        let start = lines[first] + Int(cmark_node_get_start_column(node)) - 1
+        let end = lines[last] + Int(cmark_node_get_end_column(node))
+        guard offsets.indices.contains(start), offsets.indices.contains(end), offsets[end] > offsets[start] else { return nil }
+        return NSRange(location: offsets[start], length: offsets[end] - offsets[start])
+    }
+}

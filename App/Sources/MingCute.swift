@@ -59,6 +59,8 @@ enum MingCute {
         "package": "MingCute-package_2",
         "text.cursor": "MingCute-cursor_text",
         "text.token": "MingCute-braces",
+        "hashtag": "MingCute-hashtag",
+        "list-ordered": "MingCute-list_ordered",
         "bold": "MingCute-bold",
         "italic": "MingCute-italic",
         "underline": "MingCute-underline",

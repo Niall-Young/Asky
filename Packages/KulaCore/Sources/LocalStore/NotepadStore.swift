@@ -62,6 +62,15 @@ public final class NotepadStore: @unchecked Sendable {
         }
     }
 
+    public func setPinned(_ pinned: Bool, id: String) throws {
+        try lock.withLock {
+            var state = loadStateUnlocked()
+            guard let index = state.notes.firstIndex(where: { $0.id == id }) else { return }
+            state.notes[index].isPinned = pinned
+            try saveStateUnlocked(state)
+        }
+    }
+
     public func deleteNote(id: String) throws -> (remaining: [NoteItem], nextSelectedID: String?) {
         try lock.withLock {
             var state = loadStateUnlocked()
@@ -148,6 +157,7 @@ public final class NotepadStore: @unchecked Sendable {
 
     private static func sortedNotes(_ notes: [NoteItem]) -> [NoteItem] {
         notes.sorted { lhs, rhs in
+            if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
             if lhs.updatedAt != rhs.updatedAt {
                 return lhs.updatedAt > rhs.updatedAt
             }
