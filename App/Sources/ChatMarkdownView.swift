@@ -1223,6 +1223,9 @@ private final class ChatInlineLayoutManager: MarkdownLayoutManager {
 
 /// Draw the same baseline-aligned inline code background in read-only and editable text.
 class MarkdownLayoutManager: NSLayoutManager {
+    /// Editable runs reserve part of each delimiter's advance outside the background.
+    var inlineCodeOuterGap: CGFloat { 0 }
+
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
         guard let storage = textStorage, !textContainers.isEmpty else { return }
         let characters = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
@@ -1242,7 +1245,12 @@ class MarkdownLayoutManager: NSLayoutManager {
                     y: baseline - font.ascender - 1 + origin.y,
                     width: horizontalBounds.width, height: ceil(font.ascender - font.descender) + 2)
                 color.setFill()
-                NSBezierPath(roundedRect: pill, xRadius: 8, yRadius: 8).fill()
+                let gap = self.inlineCodeOuterGap
+                let left = segment.location == glyphs.location ? gap : 0
+                let right = NSMaxRange(segment) == NSMaxRange(glyphs) ? gap : 0
+                let bounds = NSRect(x: pill.minX + left, y: pill.minY,
+                                    width: max(0, pill.width - left - right), height: pill.height)
+                NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).fill()
             }
         }
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)

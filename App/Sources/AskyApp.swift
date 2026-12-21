@@ -148,6 +148,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         EditMenu.install()
         launcherModel = LauncherModel(app: model)
         notepadWindow = NotepadWindowController(app: model)
+        model.notepadModel.onAddToChat = { [weak self] text in
+            guard let self else { return }
+            let draft = agentWindow.model.draft
+            notepadWindow.hide()
+            agentWindow.showPrefilling(prompt: draft.isEmpty ? text : draft + "\n\n" + text)
+        }
         launcherModel.onOpenNotepad = { [weak self] command in self?.openNotepad(command) }
         launcher = LauncherController(model: launcherModel)
         launcher.onOpenSettings = { [weak self] in self?.openSettings() }
@@ -846,6 +852,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func performExternalURLRoute(_ route: AskyURLRoute) {
         guard !handlingCommandLink else { return }
         switch route {
+        case .note(let id):
+            notepadWindow.showNote(id: id)
+
         case .command(let link):
             handlingCommandLink = true
             Task { @MainActor in

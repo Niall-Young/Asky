@@ -27,3 +27,14 @@
 "代码块" = "Bloc de code";
 "链接" = "Lien";
 "关闭" = "Fermer";
+"笔记操作" = "Actions de la note";
+"搜索操作" = "Rechercher une action";
+"没有匹配的操作" = "Aucune action trouvée";
+"创建副本" = "Dupliquer la note";
+"添加到 AI 对话" = "Ajouter au chat IA";
+"后退" = "Retour";
+"前进" = "Avancer";
+"在笔记中查找" = "Rechercher dans la note";
+"复制 Markdown" = "Copier le Markdown";
+"复制纯文本" = "Copier le texte brut";
+"复制笔记链接" = "Copier le lien de la note";

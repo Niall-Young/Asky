@@ -51,6 +51,7 @@ enum NotepadRegression {
 
         try await checkPersistenceAndEmptyGuard(root: tempRoot.appendingPathComponent("persist", isDirectory: true))
         try await checkMultiNoteCRUDSearchAndEmptyStates(root: tempRoot.appendingPathComponent("crud", isDirectory: true))
+        try checkActions(root: tempRoot.appendingPathComponent("actions", isDirectory: true))
         try await checkWindowSurfaceMultiScreenAndVisualRender(root: tempRoot.appendingPathComponent("window", isDirectory: true))
         try checkMarkdownEditorListsAndIMEGuard()
         try await checkSettingsHotKeyLauncherAndAssets(root: tempRoot.appendingPathComponent("integration", isDirectory: true))
@@ -176,8 +177,8 @@ enum NotepadRegression {
                     "Enter on highlighted row must open note and close list")
 
         model.openNoteList()
-        model.closeNoteList()
-        try require(!model.isNoteListOpen, "Esc/closeNoteList must close list")
+        model.closePicker()
+        try require(!model.isNoteListOpen, "Esc/closePicker must close list")
 
         // Deleting a non-selected note preserves selectedNoteID and persisted lastSelectedNoteID.
         let orderBeforeDelete = model.notes.map(\.id)
@@ -223,6 +224,53 @@ enum NotepadRegression {
                     "clearAllNotes must preserve saved window frame")
         _ = blankID
         print("2. Multi-note CRUD, search, sorting and empty states passed")
+    }
+
+    private static func checkActions(root: URL) throws {
+        let model = NotepadModel(store: try LocalStore(root: root))
+        model.openActions()
+        try require(model.picker == .actions && !model.canPerform(.duplicate) && !model.canPerform(.back),
+                    "A blank note cannot be duplicated or navigated back")
+        model.searchQuery = L10n.text("复制笔记链接", table: .notepad)
+        try require(model.filteredActions == [.copyLink], "Commands must filter using the localized label")
+        model.perform(.new)
+        let source = "`ytag`打撒的\n**Hello** [Asky](https://example.com)"
+        model.userDidEditText(source)
+        let original = model.selectedNoteID
+        try require(model.activeNoteTitle == "ytag打撒的" && NotepadMarkdown.plainText(source).contains("Hello Asky"),
+                    "The header, card and plain-text copy must not expose Markdown delimiters")
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        model.perform(.copyMarkdown, pasteboard: board)
+        try require(board.string(forType: .string) == source, "Markdown copy changed the source")
+        model.perform(.copyText, pasteboard: board)
+        try require(board.string(forType: .string)?.contains("Hello Asky") == true, "Plain copy kept the link markup")
+        model.perform(.copyLink, pasteboard: board)
+        try require(board.string(forType: .string) == "asky://note/" + (original ?? ""), "Link must point at the active note")
+        model.perform(.duplicate)
+        let copy = model.selectedNoteID
+        try require(copy != original && model.noteCount == 2 && model.draftText == source,
+                    "Duplicating must create a separate note with intact Markdown")
+        model.perform(.pin)
+        try require(model.selectedNote?.isPinned == true, "Pin command must keep the current note")
+        model.perform(.back)
+        try require(model.selectedNoteID == original && model.canPerform(.forward), "Back navigation lost selection")
+        model.perform(.forward)
+        try require(model.selectedNoteID == copy && !model.canPerform(.forward), "Forward navigation lost selection")
+        var prompt = ""
+        model.onAddToChat = { prompt = $0 }
+        model.perform(.chat)
+        try require(prompt == source, "AI draft handoff must preserve the original note")
+        model.perform(.back)
+        if let copy { model.performDelete(id: copy) }
+        try require(!model.canPerform(.forward), "Deleted notes must be removed from navigation history")
+        model.perform(.browse)
+        try require(model.isNoteListOpen, "Browse should open the note cards")
+        let old = NotepadWindowRect(x: 5, y: 5, width: 460, height: 520)
+        let custom = NotepadWindowRect(x: 5, y: 5, width: 490, height: 580)
+        try require(NotepadWindowController.adjustedFrame(old)?.height == 620 &&
+                    NotepadWindowController.adjustedFrame(custom) == custom, "Preserve user-resized windows")
+        print("Note commands, history, draft handoff and window migration passed")
     }
 
     // MARK: - 3. Window Surface, Multi-Screen Clamping & Offscreen Visual Render
@@ -298,11 +346,22 @@ enum NotepadRegression {
         let projectID = model.selectedNoteID!
         let modes: [(name: String, configure: () -> Void)] = [
             ("edit", { model.selectNote(id: projectID) }),
+            ("commands", { model.openActions() }),
+            ("filtered-actions", { model.openActions(); model.searchQuery = "复制" }),
             ("search", { model.openNoteList() }),
+            ("single", { model.openNoteList(); model.searchQuery = "心理学" }),
             ("compact", { model.prepareForNewNote() }),
             ("long-title", {
                 model.prepareForNewNote()
                 model.userDidEditText("# 设计评审与开发排期会议纪要及下周跟进事项")
+            }),
+            ("empty-code", {
+                model.prepareForNewNote()
+                model.userDidEditText("`ytag`打撒的\n```\n\n```")
+            }),
+            ("open-code", {
+                model.prepareForNewNote()
+                model.userDidEditText("对照`inline`文字\n```\n")
             }),
             ("markdown", {
                 model.prepareForNewNote()
@@ -327,7 +386,7 @@ enum NotepadRegression {
         for scheme in [ColorScheme.light, .dark] {
             for mode in modes {
                 mode.configure()
-                let renderSize = ["compact", "long-title"].contains(mode.name) ? panel.minSize : NSSize(width: 460, height: 520)
+                let renderSize = ["compact", "long-title"].contains(mode.name) ? panel.minSize : NotepadWindowController.defaultSize
                 let renderWindow = NSWindow(
                     contentRect: NSRect(origin: .zero, size: renderSize),
                     styleMask: .borderless,
@@ -354,6 +413,9 @@ enum NotepadRegression {
                       let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
                     throw NSError(domain: "NotepadRegression", code: 3, userInfo: [NSLocalizedDescriptionKey: "Failed to create offscreen bitmap"])
                 }
+                if mode.name == "edit", let editor = model.editor {
+                    try require(editor.usesFindBar, "Find must stay inside the note")
+                }
                 if mode.name == "long-title" {
                     func dragArea(in view: NSView) -> NSView? {
                         if view is WindowSnapDragArea.DragView { return view }
@@ -363,7 +425,7 @@ enum NotepadRegression {
                         return nil
                     }
                     let dragFrame = dragArea(in: host).map { $0.convert($0.bounds, to: host) } ?? .zero
-                    try require(dragFrame.width > 0 && dragFrame.maxX <= host.bounds.width - 3 * 28,
+                    try require(dragFrame.width > 0 && dragFrame.maxX <= host.bounds.width - 4 * 28,
                                 "Dragging the title must not intercept search, new note or close")
                 }
                 view.cacheDisplay(in: view.bounds, to: bitmap)
@@ -439,8 +501,26 @@ enum NotepadRegression {
         type("```")
         try require(isPlain(at: 0), "An unfinished code fence must stay visible")
         editor.insertNewline(nil)
+        layout.ensureLayout(for: container)
+        if let layout = layout as? NotepadLayoutManager {
+            let bounds = layout.blockBounds(for: NSRange(location: 0, length: layout.numberOfGlyphs), open: true)
+            try require(bounds.bottom - bounds.top >= 44 && bounds.bottom >= layout.extraLineFragmentRect.maxY,
+                        "An unfinished code block must include the empty input line")
+            try require((editor.typingAttributes[.font] as? NSFont)?.isFixedPitch == true,
+                        "Empty code blocks need a full-height monospace insertion point")
+        }
         type("# literal")
         try require(font(at: 4)?.isFixedPitch == true, "Heading triggers must stay literal in fenced code")
+        editor.replaceEntireDocument("")
+        type("```")
+        type(" ")
+        type("print(1)")
+        try require(editor.string == "```\nprint(1)" && font(at: 4)?.isFixedPitch == true,
+                    "Space after a fence must start a visible code line")
+        editor.replaceEntireDocument("```\nprint(1)\n```")
+        editor.setSelectedRange(NSRange(location: storage.length, length: 0))
+        type(" ")
+        try require(editor.string.hasSuffix("``` "), "A closing fence must not start another code block")
         editor.replaceEntireDocument("")
         editor.applyMarkdownAction(.heading)
         try require(editor.string == "# " && editor.selectedRange().location == 2 &&

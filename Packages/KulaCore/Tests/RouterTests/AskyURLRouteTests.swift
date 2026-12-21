@@ -10,6 +10,16 @@ import Testing
 
     // MARK: - Valid routes
 
+    @Test func noteLinksAcceptOnlyLocalIdentifiers() throws {
+        let id = UUID().uuidString
+        let url = try #require(AskyURLRoute.noteURL(id: id))
+        #expect(AskyURLRoute.parse(url) == .success(.note(id: id)))
+        #expect(AskyURLRoute.noteURL(id: "not-a-note") == nil)
+        for invalid in ["note/", "note/bad", "note/\(id)/other", "note/\(id)?delete=1", "note/\(id)#fragment"] {
+            #expect(try parse("asky://" + invalid) == .failure(.malformedURL))
+        }
+    }
+
     @Test func validSearchRoutes() throws {
         #expect(try parse("asky://search") == .success(.search(query: nil)))
         #expect(try parse("asky://search/") == .success(.search(query: nil)))

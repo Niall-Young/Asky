@@ -177,6 +177,23 @@ final class NotepadTextView: NSTextView {
         return applyListEdit(edit)
     }
 
+    override func insertText(_ insertString: Any, replacementRange: NSRange) {
+        // A space after a fresh fence starts the body. Otherwise the first text typed
+        // after that space would disappear into the hidden language marker.
+        if !hasMarkedText(), insertString as? String == " ", selectedRange().length == 0,
+           replacementRange.location == NSNotFound || replacementRange == selectedRange(),
+           let storage = textStorage, selectedRange().location == storage.length, storage.length >= 3 {
+            let start = storage.length - 3
+            let text = string as NSString
+            if (start == 0 || text.character(at: start - 1) == 10),
+               ["```", "~~~"].contains(text.substring(from: start)), !markdown.isCode(at: start) {
+                super.insertText("\n", replacementRange: replacementRange)
+                return
+            }
+        }
+        super.insertText(insertString, replacementRange: replacementRange)
+    }
+
     override func insertNewline(_ sender: Any?) {
         if applyListNewlineIfNeeded() { return }
         super.insertNewline(sender)
@@ -262,6 +279,7 @@ struct NotepadEditorView: NSViewRepresentable {
     let focusNonce: UInt64
     let allowsAutoFocus: Bool
     let formatRequest: (nonce: UInt64, action: NotepadMarkdownAction)?
+    let onReady: (NotepadTextView) -> Void
     let placeholder: String
     let onTextChange: (String) -> Void
 
@@ -313,6 +331,9 @@ struct NotepadEditorView: NSViewRepresentable {
         textView.replaceEntireDocument(text)
 
         scrollView.documentView = textView
+        textView.usesFindBar = true
+        textView.isIncrementalSearchingEnabled = true
+        onReady(textView)
         context.coordinator.textView = textView
         context.coordinator.allowsAutoFocus = allowsAutoFocus
         context.coordinator.lastDocumentNonce = documentNonce

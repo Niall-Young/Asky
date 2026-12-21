@@ -14,11 +14,17 @@ final class NotepadModel {
     private(set) var notes: [NoteItem] = []
     private(set) var selectedNoteID: String?
     var draftText: String = ""
-    var isNoteListOpen: Bool = false
+    enum Picker { case notes, actions }
+    var picker: Picker?
+    var isNoteListOpen: Bool { picker == .notes }
+    @ObservationIgnored weak var editor: NotepadTextView?
+    @ObservationIgnored var onAddToChat: ((String) -> Void)?
+    private(set) var backStack: [String] = []
+    private(set) var forwardStack: [String] = []
     var searchQuery: String = "" {
         didSet {
             if searchQuery != oldValue {
-                listSelectionIndex = 0
+                listSelectionIndex = picker == .actions ? (filteredActions.firstIndex(where: { canPerform($0) }) ?? 0) : 0
             }
         }
     }
@@ -87,9 +93,7 @@ final class NotepadModel {
         if showingPostDeleteEmptyState {
             return L10n.text("记事本")
         }
-        if let selectedNote {
-            return selectedNote.derivedTitle ?? L10n.text("空白笔记", table: .notepad)
-        }
+        if let selectedNote { return NotepadMarkdown.title(of: selectedNote) }
         if !draftText.isEmpty {
             return NoteItem(content: draftText).derivedTitle ?? L10n.text("空白笔记", table: .notepad)
         }
@@ -106,7 +110,7 @@ final class NotepadModel {
         flushPendingSave()
         let state = store.loadState()
         notes = state.notes
-        isNoteListOpen = false
+        picker = nil
         searchQuery = ""
         showingPostDeleteEmptyState = false
 
@@ -126,9 +130,10 @@ final class NotepadModel {
 
     func prepareForNewNote() {
         flushPendingSave()
+        recordDeparture()
         selectedNoteID = nil
         draftText = ""
-        isNoteListOpen = false
+        picker = nil
         searchQuery = ""
         showingPostDeleteEmptyState = false
         editorDocumentNonce &+= 1
@@ -155,7 +160,7 @@ final class NotepadModel {
         flushPendingSave()
         frameSaveTask?.cancel()
         frameSaveTask = nil
-        isNoteListOpen = false
+        picker = nil
         searchQuery = ""
     }
 
@@ -171,6 +176,7 @@ final class NotepadModel {
             guard !newText.isEmpty else { return }
             do {
                 let created = try store.createNote(content: newText)
+                forwardStack.removeAll()
                 selectedNoteID = created.id
                 notes = store.notes()
                 dirtyNoteID = nil
@@ -222,9 +228,24 @@ final class NotepadModel {
 
     // MARK: - Navigation, Search & Formatting
 
-    func selectNote(id: String) {
+    private func recordDeparture() {
+        if let selectedNoteID { backStack.append(selectedNoteID) }
+        forwardStack.removeAll()
+    }
+
+    func navigate(back: Bool) {
+        let target = back ? backStack.popLast() : forwardStack.popLast()
+        guard let target else { return }
+        if let current = selectedNoteID {
+            if back { forwardStack.append(current) } else { backStack.append(current) }
+        }
+        selectNote(id: target, recordHistory: false)
+    }
+
+    func selectNote(id: String, recordHistory: Bool = true) {
         flushPendingSave()
         guard let note = notes.first(where: { $0.id == id }) else { return }
+        if recordHistory && selectedNoteID != note.id { recordDeparture() }
         selectedNoteID = note.id
         do {
             try store.setLastSelectedNoteID(note.id)
@@ -233,16 +254,24 @@ final class NotepadModel {
         }
         draftText = note.content
         showingPostDeleteEmptyState = false
-        isNoteListOpen = false
+        picker = nil
         searchQuery = ""
         editorDocumentNonce &+= 1
         editorFocusNonce &+= 1
     }
 
+    func openActions() {
+        flushPendingSave()
+        searchQuery = ""
+        picker = .actions
+        listSelectionIndex = 0
+        searchFocusNonce &+= 1
+    }
+
     func openNoteList() {
         flushPendingSave()
         searchQuery = ""
-        isNoteListOpen = true
+        picker = .notes
         let list = filteredNotes
         if let selectedNoteID, let index = list.firstIndex(where: { $0.id == selectedNoteID }) {
             listSelectionIndex = index
@@ -252,29 +281,37 @@ final class NotepadModel {
         searchFocusNonce &+= 1
     }
 
-    func closeNoteList() {
-        isNoteListOpen = false
+    func closePicker(restoreFocus: Bool = true) {
+        picker = nil
         searchQuery = ""
-        if !showingPostDeleteEmptyState {
+        if restoreFocus && !showingPostDeleteEmptyState {
             editorFocusNonce &+= 1
         }
     }
 
     func toggleNoteList() {
         if isNoteListOpen {
-            closeNoteList()
+            closePicker()
         } else {
             openNoteList()
         }
     }
 
     func moveListSelection(delta: Int) {
-        let count = filteredNotes.count
+        let count = picker == .actions ? filteredActions.count : filteredNotes.count
         guard count > 0 else {
             listSelectionIndex = 0
             return
         }
-        listSelectionIndex = min(max(0, listSelectionIndex + delta), count - 1)
+        var target = min(max(0, listSelectionIndex + delta), count - 1)
+        if picker == .actions {
+            let actions = filteredActions
+            while actions.indices.contains(target), !canPerform(actions[target]) {
+                target += delta > 0 ? 1 : -1
+            }
+            guard actions.indices.contains(target) else { return }
+        }
+        listSelectionIndex = target
     }
 
     func openHighlightedListNote() {
@@ -295,7 +332,7 @@ final class NotepadModel {
     }
 
     func requestFormat(_ action: NotepadMarkdownAction) {
-        guard !showingPostDeleteEmptyState, !isNoteListOpen else { return }
+        guard !showingPostDeleteEmptyState, picker == nil else { return }
         let nextNonce = (pendingFormatAction?.nonce ?? 0) &+ 1
         pendingFormatAction = (nonce: nextNonce, action: action)
     }
@@ -336,10 +373,14 @@ final class NotepadModel {
             let wasSelected = (selectedNoteID == id || selectedNoteID == nil)
             let outcome = try store.deleteNote(id: id)
             notes = outcome.remaining
+            backStack.removeAll { $0 == id }
+            forwardStack.removeAll { $0 == id }
             if wasSelected {
                 selectedNoteID = outcome.nextSelectedID
                 if let nextID = outcome.nextSelectedID,
                    let nextNote = notes.first(where: { $0.id == nextID }) {
+                    if backStack.last == nextID { backStack.removeLast() }
+                    if forwardStack.last == nextID { forwardStack.removeLast() }
                     draftText = nextNote.content
                     showingPostDeleteEmptyState = false
                     editorDocumentNonce &+= 1
@@ -348,7 +389,7 @@ final class NotepadModel {
                     }
                 } else {
                     draftText = ""
-                    isNoteListOpen = false
+                    picker = nil
                     searchQuery = ""
                     showingPostDeleteEmptyState = true
                     editorDocumentNonce &+= 1
@@ -378,9 +419,11 @@ final class NotepadModel {
             NSLog("Notepad clearAllNotes failed: %@", error.localizedDescription)
         }
         notes = []
+        backStack.removeAll()
+        forwardStack.removeAll()
         selectedNoteID = nil
         draftText = ""
-        isNoteListOpen = false
+        picker = nil
         searchQuery = ""
         listSelectionIndex = 0
         showingPostDeleteEmptyState = false

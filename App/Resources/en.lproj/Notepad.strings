@@ -27,3 +27,14 @@
 "代码块" = "Code Block";
 "链接" = "Link";
 "关闭" = "Close";
+"笔记操作" = "Note Actions";
+"搜索操作" = "Search actions";
+"没有匹配的操作" = "No matching actions";
+"创建副本" = "Duplicate Note";
+"添加到 AI 对话" = "Add to AI Chat";
+"后退" = "Go Back";
+"前进" = "Go Forward";
+"在笔记中查找" = "Find in Note";
+"复制 Markdown" = "Copy Markdown";
+"复制纯文本" = "Copy Plain Text";
+"复制笔记链接" = "Copy Note Link";

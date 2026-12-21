@@ -105,6 +105,13 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
         presentPanel()
     }
 
+    func showNote(id: String) {
+        guard app.preferences.notepadEnabled, !model.isConfirmingDelete,
+              model.notes.contains(where: { $0.id == id }) else { return }
+        model.selectNote(id: id)
+        presentPanel()
+    }
+
     func showNewNote() {
         guard app.preferences.notepadEnabled else { return }
         model.prepareForNewNote()
@@ -207,15 +214,25 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
         panel.makeKeyAndOrderFront(nil)
     }
 
+    static let defaultSize = NSSize(width: 396, height: 620)
+
+    // Keep custom sizes. The old default follows the new proportions around its center.
+    static func adjustedFrame(_ saved: NotepadWindowRect?) -> NotepadWindowRect? {
+        guard let saved, saved.width == 460, saved.height == 520 else { return saved }
+        return NotepadWindowRect(x: saved.x + (saved.width - defaultSize.width) / 2,
+                                 y: saved.y + (saved.height - defaultSize.height) / 2,
+                                 width: defaultSize.width, height: defaultSize.height)
+    }
+
     private func resolvedFrame() -> NSRect {
         let visibleScreens = NSScreen.screens.map { Self.windowRect(from: $0.visibleFrame) }
         let pointerScreen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         let activeScreen = pointerScreen.map { Self.windowRect(from: $0.visibleFrame) }
         let resolved = NotepadWindowPlacement.resolvedFrame(
-            saved: model.savedWindowFrame(),
+            saved: Self.adjustedFrame(model.savedWindowFrame()),
             visibleScreens: visibleScreens,
             activeScreen: activeScreen,
-            defaultSize: (460, 520),
+            defaultSize: (Self.defaultSize.width, Self.defaultSize.height),
             minimumSize: (Double(Self.minimumSize.width), Double(Self.minimumSize.height))
         )
         return NSRect(x: resolved.x, y: resolved.y, width: resolved.width, height: resolved.height)
@@ -250,8 +267,11 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
     // MARK: - Keyboard Handling
 
     private func handleEscape() {
-        if model.isNoteListOpen {
-            model.closeNoteList()
+        if model.picker != nil {
+            model.closePicker()
+        } else if let editor = model.editor, let scroll = editor.enclosingScrollView, scroll.isFindBarVisible {
+            scroll.isFindBarVisible = false
+            panel?.makeFirstResponder(editor)
         } else {
             hide()
         }
@@ -261,34 +281,36 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         let keyCode = event.keyCode
 
-        // ⌘P: toggle note list/search; ⌘N: new note.
-        if flags == .command && keyCode == UInt16(kVK_ANSI_P) {
-            model.toggleNoteList()
+        if flags == [.command, .shift], keyCode == UInt16(kVK_ANSI_K) {
+            if model.picker == .actions { model.closePicker() } else { model.openActions() }
             return true
         }
-        if flags == .command && keyCode == UInt16(kVK_ANSI_N) {
-            model.prepareForNewNote()
+        if let action = NotepadAction.matching(event) {
+            if action == .browse { model.toggleNoteList() } else { model.perform(action) }
             return true
         }
-
-        // Note list navigation when open.
-        if model.isNoteListOpen {
-            if flags.isEmpty {
-                switch keyCode {
-                case UInt16(kVK_UpArrow):
-                    model.moveListSelection(delta: -1)
-                    return true
-                case UInt16(kVK_DownArrow):
-                    model.moveListSelection(delta: 1)
-                    return true
-                case UInt16(kVK_Return), UInt16(kVK_ANSI_KeypadEnter):
+        if let picker = model.picker {
+            guard flags.isEmpty else { return false }
+            switch Int(keyCode) {
+            case kVK_UpArrow, kVK_DownArrow:
+                let step = picker == .notes && model.searchQuery.isEmpty ? 2 : 1
+                model.moveListSelection(delta: Int(keyCode) == kVK_UpArrow ? -step : step)
+            case kVK_LeftArrow, kVK_RightArrow:
+                guard picker == .notes && model.searchQuery.isEmpty else { return false }
+                model.moveListSelection(delta: Int(keyCode) == kVK_LeftArrow ? -1 : 1)
+            case kVK_Tab:
+                guard picker == .notes else { return false }
+                model.moveListSelection(delta: 1)
+            case kVK_Return, kVK_ANSI_KeypadEnter:
+                if picker == .actions {
+                    let actions = model.filteredActions
+                    if actions.indices.contains(model.listSelectionIndex) { model.perform(actions[model.listSelectionIndex]) }
+                } else {
                     model.openHighlightedListNote()
-                    return true
-                default:
-                    return false
                 }
+            default: return false
             }
-            return false
+            return true
         }
 
         // Markdown formatting shortcuts in Edit mode.

@@ -84,6 +84,12 @@ public enum AskyURLRoute: Sendable, Equatable {
     case settings(tab: AskyURLSettingsTab?)
     case colorPicker
     case command(AskyCommandLink)
+    case note(id: String)
+
+    public static func noteURL(id: String) -> URL? {
+        guard let uuid = UUID(uuidString: id) else { return nil }
+        return URL(string: "\(scheme)://note/\(uuid.uuidString)")
+    }
 
     public static let scheme = "asky"
     public static let maxURLLength = 8192
@@ -179,6 +185,12 @@ public enum AskyURLRoute: Sendable, Equatable {
         }
 
         switch host {
+        case "note":
+            guard components.fragment == nil, components.query == nil, pathSegments.count == 1,
+                  let uuid = UUID(uuidString: pathSegments[0]),
+                  components.percentEncodedPath == "/" + pathSegments[0] else { return .failure(.malformedURL) }
+            return .success(.note(id: uuid.uuidString))
+
         case "search":
             guard pathSegments.isEmpty else {
                 return .failure(.unexpectedPath(components.path))
