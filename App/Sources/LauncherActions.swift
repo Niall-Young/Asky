@@ -475,8 +475,7 @@ struct LauncherKeyCapTag: View {
 
 /// Filled background pill used for command keywords and aliases in Launcher rows (distinct from bordered shortcut keycaps).
 struct LauncherCommandTag: View {
-    static let height: CGFloat = 20
-    static let minWidth: CGFloat = 22
+    static let height: CGFloat = 18
     static let cornerRadius: CGFloat = 6
 
     let text: String
@@ -488,8 +487,8 @@ struct LauncherCommandTag: View {
             .foregroundStyle(ThemeColor.kTextSubtle)
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, text.count == 1 ? 6 : 7)
-            .frame(minWidth: Self.minWidth, minHeight: Self.height)
+            .padding(.horizontal, 6)
+            .frame(minWidth: Self.height)
             .frame(height: Self.height)
             .background(
                 emphasized ? ThemeColor.kBackgroundTagSelected : ThemeColor.kBackgroundTag,

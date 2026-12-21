@@ -203,10 +203,10 @@ enum LauncherLayout {
 /// Shared typography scale across Launcher results, command tags, section headers and action chrome.
 enum LauncherTypography {
     static let rowTitleSize: CGFloat = 14.5
-    static let rowSubtitleSize: CGFloat = 13.5
-    static let rowTagSize: CGFloat = 12.5
-    static let rowAccessorySize: CGFloat = 13
-    static let sectionHeaderSize: CGFloat = 12.5
+    static let rowSubtitleSize: CGFloat = 13
+    static let rowTagSize = rowSubtitleSize
+    static let rowAccessorySize = rowSubtitleSize
+    static let sectionHeaderSize: CGFloat = 11
     static let actionBarSize: CGFloat = 13
     static let menuRowSize: CGFloat = 13.5
 

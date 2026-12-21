@@ -538,17 +538,24 @@ enum LauncherCommandArtworkRegression {
     private static func verifyCommandTagsAndMetadata(_ scheme: ColorScheme) {
         precondition(LauncherLayout.rowHeight == 40 && LauncherLayout.sectionHeaderHeight == 32,
                      "Expected upgraded Launcher row and section header geometry")
-        precondition(LauncherTypography.rowTagSize == 12.5 && LauncherTypography.rowTitleSize > LauncherTypography.rowSubtitleSize
-                     && LauncherTypography.rowSubtitleSize > LauncherTypography.rowTagSize,
-                     "Expected balanced Launcher typography hierarchy")
+        precondition(LauncherTypography.rowTitleSize > LauncherTypography.rowSubtitleSize
+                     && LauncherTypography.rowSubtitleSize == 13 && LauncherTypography.rowTagSize == 13
+                     && LauncherTypography.rowAccessorySize == 13 && LauncherTypography.sectionHeaderSize == 11,
+                     "Expected consistent Launcher metadata and smaller section headings")
 
         // Filled command tags must paint their interior surface without a bordered keycap outline.
-        let tagBitmap = NSBitmapImageRep(data: pixels(LauncherCommandTag(text: "go", emphasized: false), scheme, 2))!
-        precondition(tagBitmap.pixelsHigh == 40, "Expected a 20 pt command tag at 2x")
+        for text in ["ss", "newcontact"] {
+            let tag = NSBitmapImageRep(data: pixels(LauncherCommandTag(text: text), scheme, 2))!
+            let label = Text(verbatim: text).font(LauncherTypography.rowTag).fixedSize()
+            let labelWidth = NSBitmapImageRep(data: pixels(label, scheme, 2))!.pixelsWide
+            precondition(tag.pixelsHigh == 36 && tag.pixelsWide == labelWidth + 24,
+                         "Expected an 18 pt tag with 6 pt padding on each side")
+        }
+        let normalTagPixels = pixels(LauncherCommandTag(text: "go", emphasized: false), scheme, 2)
+        let tagBitmap = NSBitmapImageRep(data: normalTagPixels)!
         let interiorAlpha = tagBitmap.colorAt(x: 4, y: tagBitmap.pixelsHigh / 2)?.alphaComponent ?? 0
         precondition(interiorAlpha > 0.05, "Expected filled background inside LauncherCommandTag")
         let selectedTagPixels = pixels(LauncherCommandTag(text: "go", emphasized: true), scheme, 2)
-        let normalTagPixels = pixels(LauncherCommandTag(text: "go", emphasized: false), scheme, 2)
         precondition(selectedTagPixels != normalTagPixels, "Selected LauncherCommandTag should lift its fill")
 
         // Website search rows show clean host metadata and filled command tag.
