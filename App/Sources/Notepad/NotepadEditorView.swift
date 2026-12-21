@@ -164,7 +164,7 @@ final class NotepadTextView: NSTextView {
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if toggleTask(at: point, modifiers: event.modifierFlags) { return }
-        if redirectCodeBlockHeaderClick(at: point, modifiers: event.modifierFlags) { return }
+        if redirectCodeBlockFenceClick(at: point, modifiers: event.modifierFlags) { return }
         if appendLineAfterTrailingCodeBlockIfClickedBelow(at: point, modifiers: event.modifierFlags) { return }
         super.mouseDown(with: event)
     }
@@ -176,11 +176,12 @@ final class NotepadTextView: NSTextView {
               let storage = textStorage, let layout = layoutManager,
               NSMaxRange(closing) == storage.length,
               storage.length > 0,
-              (string as NSString).character(at: storage.length - 1) != 10 else { return false }
+              (string as NSString).character(at: storage.length - 1) != 10,
+              storage.attribute(.notepadHidden, at: closing.location, effectiveRange: nil) == nil else { return false }
         let glyph = layout.glyphIndexForCharacter(at: max(0, storage.length - 1))
-        let lastRect = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        let lastRect = layout.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
             .offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
-        guard point.y > lastRect.maxY + 4 else { return false }
+        guard point.y > lastRect.maxY else { return false }
         window?.makeFirstResponder(self)
         breakUndoCoalescing()
         insertText("\n", replacementRange: NSRange(location: storage.length, length: 0))
@@ -189,20 +190,50 @@ final class NotepadTextView: NSTextView {
         return true
     }
 
-    private func redirectCodeBlockHeaderClick(at point: NSPoint, modifiers: NSEvent.ModifierFlags) -> Bool {
+    private func lineEndBefore(_ offset: Int, in text: NSString) -> Int {
+        var target = max(0, offset)
+        if target > 0, text.character(at: target - 1) == 10 { target -= 1 }
+        if target > 0, text.character(at: target - 1) == 13 { target -= 1 }
+        return target
+    }
+
+    private func redirectCodeBlockFenceClick(at point: NSPoint, modifiers: NSEvent.ModifierFlags) -> Bool {
         guard modifiers.intersection([.command, .shift, .option, .control]).isEmpty,
               !hasMarkedText(), !blockControls.contains(point: point),
               let layout = layoutManager, let storage = textStorage else { return false }
         let origin = textContainerOrigin
+        let nsText = string as NSString
         for block in markdown.blocks {
-            guard block.start < storage.length,
-                  storage.attribute(.foregroundColor, at: block.start, effectiveRange: nil) as? NSColor == .clear else { continue }
-            let glyph = layout.glyphIndexForCharacter(at: block.start)
-            let header = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).offsetBy(dx: origin.x, dy: origin.y)
-            guard header.contains(point) else { continue }
-            window?.makeFirstResponder(self)
-            setSelectedRange(NSRange(location: min(block.body.location, storage.length), length: 0))
-            return true
+            if block.start < storage.length,
+               storage.attribute(.foregroundColor, at: block.start, effectiveRange: nil) as? NSColor == .clear,
+               storage.attribute(.notepadHidden, at: block.start, effectiveRange: nil) == nil {
+                let glyph = layout.glyphIndexForCharacter(at: block.start)
+                let full = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).offsetBy(dx: origin.x, dy: origin.y)
+                if point.y >= full.minY && point.y <= full.maxY {
+                    let used = layout.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil).offsetBy(dx: origin.x, dy: origin.y)
+                    window?.makeFirstResponder(self)
+                    let target = (point.y < used.minY && block.start > 0)
+                        ? lineEndBefore(block.start, in: nsText)
+                        : min(block.body.location, storage.length)
+                    setSelectedRange(NSRange(location: target, length: 0))
+                    return true
+                }
+            }
+            if let closing = block.closing, closing.location < storage.length,
+               storage.attribute(.foregroundColor, at: closing.location, effectiveRange: nil) as? NSColor == .clear,
+               storage.attribute(.notepadHidden, at: closing.location, effectiveRange: nil) == nil {
+                let glyph = layout.glyphIndexForCharacter(at: closing.location)
+                let full = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).offsetBy(dx: origin.x, dy: origin.y)
+                if point.y >= full.minY && point.y <= full.maxY {
+                    let used = layout.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil).offsetBy(dx: origin.x, dy: origin.y)
+                    window?.makeFirstResponder(self)
+                    let target = point.y > used.maxY
+                        ? min(NSMaxRange(closing), storage.length)
+                        : min(NSMaxRange(block.body), storage.length)
+                    setSelectedRange(NSRange(location: target, length: 0))
+                    return true
+                }
+            }
         }
         return false
     }
@@ -416,23 +447,104 @@ final class NotepadTextView: NSTextView {
     override func moveDown(_ sender: Any?) {
         let selection = selectedRange()
         if isEditable, !hasMarkedText(), selection.length == 0,
-           let last = markdown.blocks.last, let closing = last.closing,
-           selection.location >= last.body.location && selection.location <= NSMaxRange(last.body),
-           NSMaxRange(closing) == (string as NSString).length,
-           (string as NSString).length > 0,
-           (string as NSString).character(at: (string as NSString).length - 1) != 10 {
+           let block = markdown.blocks.first(where: {
+               $0.closing != nil &&
+               selection.location >= $0.body.location && selection.location <= NSMaxRange($0.body)
+           }),
+           let closing = block.closing {
             let nsText = string as NSString
+            let bodyEnd = NSMaxRange(block.body)
+            let bodyEndsWithNewline = block.body.length > 0 &&
+                (nsText.character(at: bodyEnd - 1) == 10 || nsText.character(at: bodyEnd - 1) == 13)
             let currentLine = nsText.lineRange(for: NSRange(location: selection.location, length: 0))
-            if NSMaxRange(currentLine) >= NSMaxRange(last.body) {
-                breakUndoCoalescing()
-                insertText("\n", replacementRange: NSRange(location: nsText.length, length: 0))
-                breakUndoCoalescing()
-                setSelectedRange(NSRange(location: (string as NSString).length, length: 0))
-                scrollRangeToVisible(selectedRange())
-                return
+            let onLastLogicalLine = bodyEndsWithNewline
+                ? selection.location == bodyEnd
+                : NSMaxRange(currentLine) >= bodyEnd
+            if onLastLogicalLine {
+                var onLastVisualLine = true
+                if !bodyEndsWithNewline, block.body.length > 0,
+                   let layout = layoutManager, let container = textContainer {
+                    layout.ensureLayout(for: container)
+                    let lastBodyIdx = max(block.body.location, bodyEnd - 1)
+                    let curIdx = min(max(selection.location, block.body.location), lastBodyIdx)
+                    let curRect = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: curIdx), effectiveRange: nil)
+                    let lastRect = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: lastBodyIdx), effectiveRange: nil)
+                    onLastVisualLine = curRect.maxY >= lastRect.maxY - 0.5
+                }
+                if onLastVisualLine {
+                    let closingEnd = NSMaxRange(closing)
+                    let hasNewlineAfterClosing = closing.length > 0 &&
+                        (nsText.character(at: closingEnd - 1) == 10 || nsText.character(at: closingEnd - 1) == 13)
+                    if !hasNewlineAfterClosing, closingEnd == nsText.length {
+                        breakUndoCoalescing()
+                        insertText("\n", replacementRange: NSRange(location: nsText.length, length: 0))
+                        breakUndoCoalescing()
+                        setSelectedRange(NSRange(location: (string as NSString).length, length: 0))
+                        scrollRangeToVisible(selectedRange())
+                        return
+                    } else if hasNewlineAfterClosing,
+                              textStorage?.attribute(.foregroundColor, at: closing.location, effectiveRange: nil) as? NSColor == .clear,
+                              textStorage?.attribute(.notepadHidden, at: closing.location, effectiveRange: nil) == nil {
+                        setSelectedRange(NSRange(location: min(closingEnd, nsText.length), length: 0))
+                        scrollRangeToVisible(selectedRange())
+                        return
+                    }
+                }
             }
         }
         super.moveDown(sender)
+    }
+
+    override func moveUp(_ sender: Any?) {
+        let selection = selectedRange()
+        if isEditable, !hasMarkedText(), selection.length == 0, let storage = textStorage {
+            let nsText = string as NSString
+            let currentLine = nsText.lineRange(for: NSRange(location: selection.location, length: 0))
+            if let block = markdown.blocks.first(where: {
+                guard let closing = $0.closing,
+                      closing.location < storage.length,
+                      storage.attribute(.foregroundColor, at: closing.location, effectiveRange: nil) as? NSColor == .clear,
+                      storage.attribute(.notepadHidden, at: closing.location, effectiveRange: nil) == nil else { return false }
+                return currentLine.location == NSMaxRange(closing)
+            }) {
+                var onFirstVisualLine = true
+                if selection.location > currentLine.location, let layout = layoutManager, let container = textContainer {
+                    layout.ensureLayout(for: container)
+                    let firstRect = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: currentLine.location), effectiveRange: nil)
+                    let curIdx = min(selection.location, max(currentLine.location, nsText.length - 1))
+                    let curRect = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: curIdx), effectiveRange: nil)
+                    onFirstVisualLine = curRect.minY <= firstRect.minY + 0.5
+                }
+                if onFirstVisualLine {
+                    setSelectedRange(NSRange(location: min(NSMaxRange(block.body), nsText.length), length: 0))
+                    scrollRangeToVisible(selectedRange())
+                    return
+                }
+            }
+            if let block = markdown.blocks.first(where: {
+                guard $0.start < storage.length,
+                      storage.attribute(.foregroundColor, at: $0.start, effectiveRange: nil) as? NSColor == .clear,
+                      storage.attribute(.notepadHidden, at: $0.start, effectiveRange: nil) == nil else { return false }
+                return selection.location >= $0.body.location && selection.location <= NSMaxRange($0.body) &&
+                    currentLine.location == $0.body.location
+            }) {
+                var onFirstVisualLine = true
+                if selection.location > block.body.location, let layout = layoutManager, let container = textContainer {
+                    layout.ensureLayout(for: container)
+                    let firstRect = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: block.body.location), effectiveRange: nil)
+                    let curIdx = min(selection.location, max(block.body.location, NSMaxRange(block.body) - 1))
+                    let curRect = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: curIdx), effectiveRange: nil)
+                    onFirstVisualLine = curRect.minY <= firstRect.minY + 0.5
+                }
+                if onFirstVisualLine {
+                    let target = block.start > 0 ? lineEndBefore(block.start, in: nsText) : block.body.location
+                    setSelectedRange(NSRange(location: min(target, nsText.length), length: 0))
+                    scrollRangeToVisible(selectedRange())
+                    return
+                }
+            }
+        }
+        super.moveUp(sender)
     }
 
     override func insertNewline(_ sender: Any?) {

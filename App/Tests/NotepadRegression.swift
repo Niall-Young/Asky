@@ -1232,6 +1232,49 @@ enum NotepadRegression {
                                                    effectiveRange: nil)
             try require(abs(bodyLine.minY - (sepBounds.bottom + MarkdownTextStyle.paragraphGap)) < 0.5,
                         "Single blank separator line after closed code block must keep single paragraphGap: \(bodyLine), \(sepBounds)")
+
+            // Clicking the bottom padding of a closed code block must focus code body end without revealing ```.
+            // Clicking the gap below the block must focus the line below without revealing ```.
+            editor.replaceEntireDocument("```\nlet a = 1\n```\nnext")
+            layout.ensureLayout(for: container)
+            if let block = editor.markdown.blocks.first, let closing = block.closing {
+                let closingGlyph = layout.glyphIndexForCharacter(at: closing.location)
+                let used = layout.lineFragmentUsedRect(forGlyphAt: closingGlyph, effectiveRange: nil)
+                    .offsetBy(dx: editor.textContainerOrigin.x, dy: editor.textContainerOrigin.y)
+                let full = layout.lineFragmentRect(forGlyphAt: closingGlyph, effectiveRange: nil)
+                    .offsetBy(dx: editor.textContainerOrigin.x, dy: editor.textContainerOrigin.y)
+                func click(_ local: NSPoint) {
+                    let pt = editor.convert(local, to: nil)
+                    if let ev = NSEvent.mouseEvent(with: .leftMouseDown, location: pt, modifierFlags: [],
+                                                   timestamp: ProcessInfo.processInfo.systemUptime,
+                                                   windowNumber: window.windowNumber, context: nil,
+                                                   eventNumber: 0, clickCount: 1, pressure: 1) {
+                        editor.mouseDown(with: ev)
+                    }
+                    editor.updateMarkdownSelection()
+                }
+                click(NSPoint(x: used.minX + 10, y: used.midY))
+                try require(editor.selectedRange().location == NSMaxRange(block.body) &&
+                            storage.attribute(.foregroundColor, at: closing.location, effectiveRange: nil) as? NSColor == .clear,
+                            "Clicking code block bottom padding must land at body end without revealing closing fence")
+                click(NSPoint(x: used.minX + 10, y: used.maxY + (full.maxY - used.maxY) / 2))
+                try require(editor.selectedRange().location == NSMaxRange(closing) &&
+                            storage.attribute(.foregroundColor, at: closing.location, effectiveRange: nil) as? NSColor == .clear,
+                            "Clicking gap below code block must land on next line without revealing closing fence")
+
+                // Up/Down arrows across hidden closing fence must skip it without revealing ```.
+                editor.setSelectedRange(NSRange(location: NSMaxRange(closing) + 2, length: 0))
+                editor.moveUp(nil)
+                editor.updateMarkdownSelection()
+                try require(editor.selectedRange().location == NSMaxRange(block.body) &&
+                            storage.attribute(.foregroundColor, at: closing.location, effectiveRange: nil) as? NSColor == .clear,
+                            "Up arrow from line below closed code block must skip closing fence without revealing it")
+                editor.moveDown(nil)
+                editor.updateMarkdownSelection()
+                try require(editor.selectedRange().location == NSMaxRange(closing) &&
+                            storage.attribute(.foregroundColor, at: closing.location, effectiveRange: nil) as? NSColor == .clear,
+                            "Down arrow from last line of closed code block must skip closing fence without revealing it")
+            }
         }
 
         // Horizontal rule must collapse its raw markers.
