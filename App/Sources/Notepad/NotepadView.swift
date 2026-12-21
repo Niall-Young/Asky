@@ -7,6 +7,12 @@ struct NotepadView: View {
     @Bindable var model: NotepadModel
     let deleteNote: (String) -> Void
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var pickerAnimation: Animation? {
+        guard !reduceMotion else { return nil }
+        return model.picker == nil ? SettingsMenuMotion.quick.close : SettingsMenuMotion.quick.open
+    }
 
     var body: some View {
         let surface = RoundedRectangle(cornerRadius: NotepadWindowController.cornerRadius, style: .circular)
@@ -32,13 +38,34 @@ struct NotepadView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .allowsHitTesting(model.picker == nil)
-        .overlay {
-            if let picker = model.picker {
-                NotepadPicker(model: model, picker: picker, deleteNote: deleteNote)
+        .overlayPreferenceValue(NotepadPickerAnchors.self) { anchors in
+            GeometryReader { geometry in
+                ZStack {
+                    if let picker = model.picker {
+                        ThemeColor.kBackground.color(for: scheme, opaque: true)
+                            .opacity(0.6)
+                            .contentShape(.rect)
+                            .onTapGesture { model.closePicker() }
+                            .transition(.opacity)
+                        let menu = NotepadPicker(model: model, picker: picker, deleteNote: deleteNote)
+                        let rect = menu.frame(in: geometry.size)
+                        menu
+                            .frame(width: rect.width, height: rect.height)
+                            .contentShape(.rect)
+                            .actionArrowCursor()
+                            .id(picker)
+                            .transition(NotepadPickerMorph(
+                                picker: picker, trigger: anchors[picker].map { geometry[$0] } ?? rect,
+                                menu: rect, scheme: scheme
+                            ))
+                    }
+                }
+                .animation(pickerAnimation, value: model.picker)
             }
+            .allowsHitTesting(model.picker != nil)
         }
         .overlayPreferenceValue(NoteTipKey.self) { tip in
-            if let tip {
+            if let tip, model.picker == nil {
                 GeometryReader { proxy in
                     let rect = proxy[tip.anchor]
                     let x = min(max(92, rect.midX), proxy.size.width - 92)
@@ -81,9 +108,11 @@ struct NotepadView: View {
         HStack(spacing: 0) {
             NotepadButton(symbol: "command", tooltip: L10n.text("笔记操作", table: .notepad) + "  ⇧⌘K",
                           identifier: "notepad-actions", action: model.openActions)
+                .anchorPreference(key: NotepadPickerAnchors.self, value: .bounds) { [.actions: $0] }
             NotepadButton(symbol: "square.stack.3d.up",
                           tooltip: L10n.text("搜索与切换笔记", table: .notepad) + "  ⌘P",
                           identifier: "notepad-note-list-button", action: model.toggleNoteList)
+                .anchorPreference(key: NotepadPickerAnchors.self, value: .bounds) { [.notes: $0] }
             NotepadButton(symbol: "plus", tooltip: L10n.text("新建笔记") + "  ⌘N",
                           identifier: "notepad-new-note-button", action: model.prepareForNewNote)
         }
@@ -250,65 +279,94 @@ private struct NotepadPrimaryPillButton: View {
     }
 }
 
+private struct NotepadPickerAnchors: PreferenceKey {
+    typealias Value = [NotepadModel.Picker: Anchor<CGRect>]
+    static let defaultValue: Value = [:]
+
+    static func reduce(value: inout Value, nextValue: () -> Value) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+/// Resize the glass itself while keeping search and list content at its final layout.
+private struct NotepadPickerMorph: Transition {
+    let picker: NotepadModel.Picker
+    let trigger: CGRect
+    let menu: CGRect
+    let scheme: ColorScheme
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        let rect = phase.isIdentity ? menu : trigger
+        let surface = RoundedRectangle(cornerRadius: phase.isIdentity ? 19 : trigger.height / 2, style: .continuous)
+        let scale = min(trigger.width / max(1, menu.width), trigger.height / max(1, menu.height))
+        content
+            .scaleEffect(phase.isIdentity ? 1 : scale)
+            .frame(width: rect.width, height: rect.height)
+            .clipShape(surface)
+            .nativeGlassBackground(in: surface)
+            .background {
+                surface.fill(SolidWindowPalette.windowBackground(scheme))
+                    .shadow(color: .black.opacity(picker == .notes ? 0.23 : 0.16), radius: 16, y: 6)
+            }
+            .overlay {
+                surface.strokeBorder(picker == .notes ? ThemeColor.kBorderIntense : ThemeColor.kBorder, lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            }
+            .opacity(phase.isIdentity ? 1 : 0)
+            .position(x: rect.midX, y: rect.midY)
+    }
+}
+
 private struct NotepadPicker: View {
     @Bindable var model: NotepadModel
     let picker: NotepadModel.Picker
     let deleteNote: (String) -> Void
-    @Environment(\.colorScheme) private var scheme
+
+    private let notes: [NoteItem]
+    private let actions: [NotepadAction]
+
+    init(model: NotepadModel, picker: NotepadModel.Picker, deleteNote: @escaping (String) -> Void) {
+        self.model = model
+        self.picker = picker
+        self.deleteNote = deleteNote
+        notes = picker == .notes ? model.filteredNotes : []
+        actions = picker == .actions ? model.filteredActions : []
+    }
+
+    func frame(in size: CGSize) -> CGRect {
+        let available = max(0, size.height - 36)
+        let width = max(0, picker == .notes ? min(320, size.width - 20) : min(328, size.width - 28))
+        let fullHeight = height(for: picker == .notes ? model.noteCount : NotepadAction.allCases.count)
+        let filteredHeight = height(for: picker == .notes ? notes.count : actions.count)
+        return CGRect(x: (size.width - width) / 2, y: (size.height - min(available, fullHeight)) / 2,
+                      width: width, height: min(available, filteredHeight))
+    }
 
     var body: some View {
-        let surface = RoundedRectangle(cornerRadius: 19, style: .continuous)
-        let notes = picker == .notes ? model.filteredNotes : []
-        let actions = picker == .actions ? model.filteredActions : []
-        GeometryReader { geometry in
-            let available = max(0, geometry.size.height - 36)
-            let width = picker == .notes ? min(320, geometry.size.width - 20) : min(328, geometry.size.width - 28)
-            let fullHeight = height(for: picker == .notes ? model.noteCount : NotepadAction.allCases.count)
-            let filteredHeight = height(for: picker == .notes ? notes.count : actions.count)
-            ZStack {
-                ThemeColor.kBackground.color(for: scheme, opaque: true)
-                    .opacity(0.6)
-                    .contentShape(.rect)
-                    .onTapGesture { model.closePicker() }
-                VStack(spacing: 0) {
-                    SettingsChoiceSearchHeader(query: $model.searchQuery,
-                        placeholder: picker == .notes ? L10n.text("搜索笔记", table: .notepad)
-                            : L10n.text("搜索操作", table: .notepad),
-                        compact: picker == .notes) { model.picker == picker }
-                        .id(model.searchFocusNonce)
-                        .accessibilityIdentifier(picker == .notes ? "notepad-search-field" : "notepad-action-search")
+        VStack(spacing: 0) {
+            SettingsChoiceSearchHeader(query: $model.searchQuery,
+                placeholder: picker == .notes ? L10n.text("搜索笔记", table: .notepad)
+                    : L10n.text("搜索操作", table: .notepad),
+                compact: picker == .notes) { model.picker == picker }
+                .id(model.searchFocusNonce)
+                .accessibilityIdentifier(picker == .notes ? "notepad-search-field" : "notepad-action-search")
 
-                    if actions.isEmpty && notes.isEmpty {
-                        emptyResults
-                    } else {
-                        ScrollViewReader { proxy in
-                            SearchResultsScrollView {
-                                if picker == .notes { noteList(notes) } else { commands(actions) }
-                            }
-                            .onChange(of: model.listSelectionIndex, initial: true) { _, index in
-                                if picker == .notes && index == 0 {
-                                    proxy.scrollTo("notepad-list-heading", anchor: .top)
-                                } else {
-                                    proxy.scrollTo(index)
-                                }
-                            }
-                            .id(model.searchQuery)
+            if actions.isEmpty && notes.isEmpty {
+                emptyResults
+            } else {
+                ScrollViewReader { proxy in
+                    SearchResultsScrollView {
+                        if picker == .notes { noteList(notes) } else { commands(actions) }
+                    }
+                    .onChange(of: model.listSelectionIndex, initial: true) { _, index in
+                        if picker == .notes && index == 0 {
+                            proxy.scrollTo("notepad-list-heading", anchor: .top)
+                        } else {
+                            proxy.scrollTo(index)
                         }
                     }
+                    .id(model.searchQuery)
                 }
-                .frame(width: max(0, width), height: min(available, filteredHeight))
-                .contentShape(.rect)
-                .nativeGlassBackground(in: surface)
-                .background {
-                    surface.fill(SolidWindowPalette.windowBackground(scheme))
-                        .shadow(color: .black.opacity(picker == .notes ? 0.23 : 0.16), radius: 16, y: 6)
-                }
-                .overlay {
-                    surface.strokeBorder(picker == .notes ? ThemeColor.kBorderIntense : ThemeColor.kBorder, lineWidth: 0.5)
-                        .allowsHitTesting(false)
-                }
-                .actionArrowCursor()
-                .frame(height: min(available, fullHeight), alignment: .top)
             }
         }
     }
