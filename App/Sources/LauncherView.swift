@@ -312,26 +312,13 @@ struct LauncherView: View {
     }
 
     private var searchIcon: some View {
-        // Calculation and conversion cards bypass the standard result row.
-        Group {
-            if model.calculation != nil {
-                LauncherFunctionIcon(kind: .calculator)
-            } else if model.unitConversion != nil {
-                LauncherFunctionIcon(kind: .conversion)
-            } else if model.currencyConversion != nil {
-                LauncherFunctionIcon(kind: .currency)
-            } else if model.timeZoneConversion != nil {
-                LauncherFunctionIcon(kind: .timeZone)
-            } else {
-                Image("AskyLauncherMark")
-                    .resizable()
-                    .frame(width: LauncherLayout.searchIconSize, height: LauncherLayout.searchIconSize)
-                    .foregroundStyle(ThemeColor.kIconSubtle.color(for: colorScheme))
-            }
-        }
-        .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        Image("AskyLauncherMark")
+            .resizable()
+            .frame(width: LauncherLayout.searchIconSize, height: LauncherLayout.searchIconSize)
+            .foregroundStyle(ThemeColor.kIconSubtle.color(for: colorScheme))
+            .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder private var commandIcon: some View {
