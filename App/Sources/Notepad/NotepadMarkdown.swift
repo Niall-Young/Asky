@@ -410,7 +410,24 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                             footer.minimumLineHeight += Self.codeFont.pointSize
                         }
                         let next = NSMaxRange(closingLine)
-                        if next < text.length, text.character(at: next) != 10, text.character(at: next) != 13 {
+                        let endsWithNewline = closingLine.length > 0 &&
+                            (text.character(at: next - 1) == 10 || text.character(at: next - 1) == 13)
+                        // Keep the paragraph gap below the closing fence on empty/trailing lines too,
+                        // unless the next line is a compressed blank separator before a sibling block.
+                        var followedByCompressedBlankLine = false
+                        if cmark_node_parent(node) == document,
+                           let sibling = cmark_node_next(node),
+                           let siblingRange = positions.range(of: sibling),
+                           next < text.length {
+                            let blankLine = text.lineRange(for: NSRange(location: next, length: 0))
+                            if blankLine.length <= 2,
+                               text.substring(with: blankLine).allSatisfy(\.isNewline),
+                               siblingRange.location > 1,
+                               text.lineRange(for: NSRange(location: siblingRange.location - 1, length: 0)) == blankLine {
+                                followedByCompressedBlankLine = true
+                            }
+                        }
+                        if endsWithNewline && !followedByCompressedBlankLine {
                             footer.paragraphSpacing = MarkdownTextStyle.paragraphGap
                         }
                         styled.addAttribute(.paragraphStyle, value: footer, range: closingLine)

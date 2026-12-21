@@ -1186,6 +1186,53 @@ enum NotepadRegression {
                     editor.selectedRange().location == (editor.string as NSString).length,
                     "Down arrow on the last line of a trailing code block must create and enter a body line below")
 
+        // Caret on an empty line immediately below a closed code block must already sit
+        // paragraphGap below the block background, without jumping when typing begins.
+        if let window = editor.window {
+            let blockLength = ("```\nlet a = 1\n```\n" as NSString).length
+            layout.ensureLayout(for: container)
+            let blockGlyphs = layout.glyphRange(forCharacterRange: NSRange(location: 0, length: blockLength),
+                                                actualCharacterRange: nil)
+            let bounds = layout.blockBounds(for: blockGlyphs, open: false)
+            let beforeScreen = editor.firstRect(forCharacterRange: editor.selectedRange(), actualRange: nil)
+            let beforeCaret = editor.convert(window.convertFromScreen(beforeScreen), from: nil)
+            let expectedY = editor.textContainerOrigin.y + bounds.bottom + MarkdownTextStyle.paragraphGap
+            let expectedX = editor.textContainerOrigin.x + container.lineFragmentPadding
+            try require(abs(beforeCaret.minY - expectedY) < 0.5 && abs(beforeCaret.minX - expectedX) < 0.5,
+                        "Empty-line caret below closed code block must preserve paragraph gap: \(beforeCaret), expectedY=\(expectedY), bounds=\(bounds)")
+
+            editor.insertText("x", replacementRange: editor.selectedRange())
+            layout.ensureLayout(for: container)
+            let afterScreen = editor.firstRect(forCharacterRange: editor.selectedRange(), actualRange: nil)
+            let afterCaret = editor.convert(window.convertFromScreen(afterScreen), from: nil)
+            try require(abs(afterCaret.minY - beforeCaret.minY) < 0.5,
+                        "Typing on the line below a closed code block must not shift the caret vertically: before=\(beforeCaret), after=\(afterCaret)")
+
+            // Multiple trailing blank lines after a closed code block must also keep the gap on the first blank line.
+            editor.replaceEntireDocument("```\nlet a = 1\n```\n\n")
+            editor.setSelectedRange(NSRange(location: blockLength, length: 0))
+            layout.ensureLayout(for: container)
+            let blankGlyphs = layout.glyphRange(forCharacterRange: NSRange(location: 0, length: blockLength),
+                                                actualCharacterRange: nil)
+            let blankBounds = layout.blockBounds(for: blankGlyphs, open: false)
+            let blankLine = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: blockLength),
+                                                    effectiveRange: nil)
+            try require(abs(blankLine.minY - (blankBounds.bottom + MarkdownTextStyle.paragraphGap)) < 0.5,
+                        "First trailing blank line below a closed code block must keep paragraphGap: \(blankLine), \(blankBounds)")
+
+            // A single compressed blank separator line before a following block must not double the gap.
+            editor.replaceEntireDocument("```\nlet a = 1\n```\n\n正文")
+            layout.ensureLayout(for: container)
+            let sepGlyphs = layout.glyphRange(forCharacterRange: NSRange(location: 0, length: blockLength),
+                                              actualCharacterRange: nil)
+            let sepBounds = layout.blockBounds(for: sepGlyphs, open: false)
+            let bodyLoc = (editor.string as NSString).range(of: "正文").location
+            let bodyLine = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: bodyLoc),
+                                                   effectiveRange: nil)
+            try require(abs(bodyLine.minY - (sepBounds.bottom + MarkdownTextStyle.paragraphGap)) < 0.5,
+                        "Single blank separator line after closed code block must keep single paragraphGap: \(bodyLine), \(sepBounds)")
+        }
+
         // Horizontal rule must collapse its raw markers.
         editor.replaceEntireDocument("above\n\n---\n\nbelow")
         let hrLoc = (editor.string as NSString).range(of: "---").location
