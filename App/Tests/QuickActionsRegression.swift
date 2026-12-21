@@ -208,6 +208,12 @@ enum QuickActionsRegression {
             let below = QuickActionBubble.frame(size: size, anchor: top, visible: visible)
             precondition(visible.contains(above) && above.minY > selection.maxY)
             precondition(visible.contains(below) && below.maxY < top.minY)
+            if name == "loading", let main = NSScreen.main {
+                let zeroWidthAnchor = NSRect(x: main.frame.midX, y: main.frame.midY, width: 0, height: 18)
+                precondition(QuickActionBubble.screen(for: zeroWidthAnchor) === main)
+                let offscreen = NSRect(x: 999_999, y: 999_999, width: 10, height: 10)
+                precondition(QuickActionBubble.screen(for: offscreen) == nil)
+            }
             let panel = QuickActionPanel()
             panel.setSurface(bubble, size: size, cornerRadius: QuickActionBubble.radius)
             precondition(panel.canBecomeKey && panel.styleMask.contains(.nonactivatingPanel))

@@ -19,10 +19,12 @@ public struct ClipboardPasteTarget {
     private weak var localWindow: NSWindow? = nil
     private var isLocal: Bool = false
     public let focusState: FocusState
+    public let capturedPointerLocation: NSPoint?
 
-    init(application: NSRunningApplication?, focusState: FocusState) {
+    init(application: NSRunningApplication?, focusState: FocusState, capturedPointerLocation: NSPoint? = nil) {
         self.application = application
         self.focusState = focusState
+        self.capturedPointerLocation = capturedPointerLocation
     }
 
     public static var unavailable: Self { Self(application: nil, focusState: .nonInput) }
@@ -52,12 +54,13 @@ public struct ClipboardPasteTarget {
     }
 
     public static func capture() -> Self {
+        let pointer = NSEvent.mouseLocation
         // Our nonactivating panels can own keyboard focus while another app is frontmost.
         // Capture the actual native editor before the history panel takes its place.
         if let window = NSApp.keyWindow, window.isVisible {
             guard let editor = window.firstResponder as? NSTextView,
                   editor.isEditable, editor.window === window else { return .unavailable }
-            var target = Self(application: nil, focusState: .input)
+            var target = Self(application: nil, focusState: .input, capturedPointerLocation: pointer)
             target.localEditor = editor
             target.localWindow = window
             target.isLocal = true
@@ -65,7 +68,8 @@ public struct ClipboardPasteTarget {
         }
         let frontmost = NSWorkspace.shared.frontmostApplication
         let target = frontmost?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : frontmost
-        return Self(application: target, focusState: target.map { focusedInput(in: $0) } ?? .nonInput)
+        return Self(application: target, focusState: target.map { focusedInput(in: $0) } ?? .nonInput,
+                    capturedPointerLocation: pointer)
     }
 
     /// Read only on an explicit snippet action. Do not issue Cmd-C or touch the pasteboard.
@@ -118,7 +122,17 @@ public struct ClipboardPasteTarget {
             let range = editor.selectedRange()
             let text = selectedText()
             guard !text.isEmpty else { throw SelectionError.unavailable }
-            let bounds = editor.firstRect(forCharacterRange: range, actualRange: nil)
+            let visibleFrame = editor.window.map { $0.convertToScreen(editor.convert(editor.visibleRect, to: nil)) }
+            let first = editor.firstRect(forCharacterRange: range, actualRange: nil)
+            let precise = Self.normalizedAppKitRect(first, screens: Self.screenFrames, windowBounds: visibleFrame)
+            let bounds = Self.resolvedAnchorBounds(
+                preciseSelection: precise,
+                caretBounds: nil,
+                elementFrame: visibleFrame,
+                elementRole: kAXTextAreaRole,
+                windowFrame: editor.window?.frame,
+                pointer: capturedPointerLocation
+            )
             return Selection(text: text, screenBounds: bounds) { [weak editor] result in
                 guard let editor, self.localInputIsAvailable, let window = self.localWindow else { return false }
                 if !window.isKeyWindow {
@@ -172,8 +186,9 @@ public struct ClipboardPasteTarget {
         let range = element.flatMap(Self.selectionRange)
         let directText = element.flatMap { Self.selectionText(in: $0, range: range) }
         let web = element.map { Self.webSelection(in: $0) }
-        let bounds = element.flatMap { Self.bounds(of: range, in: $0) }
-            ?? web?.markerOwner.flatMap { Self.markerBounds(of: $0.markers, in: $0.node) }
+        let windowElement = Self.focusedOrMainWindow(of: app)
+        let windowFrame = windowElement.flatMap(Self.elementScreenFrame)
+        var resolvedBounds = Self.selectionBounds(element: element, range: range, web: web, windowBounds: windowFrame)
         let editor = SelectionCopyTarget(application: application, focus: element, range: range, webArea: web?.webArea)
         let source: SelectionCopyTarget.Source
         let text: String
@@ -186,6 +201,20 @@ public struct ClipboardPasteTarget {
         } else if let copied = await editor?.read(inWebArea: web?.inWebArea == true) {
             text = copied
             source = .clipboard
+            // Chromium/Electron may finish populating AX selection geometry while clipboard copy runs.
+            if resolvedBounds.precise == nil {
+                let refreshedElement = focusedElement() ?? element
+                let refreshedRange = refreshedElement.flatMap(Self.selectionRange) ?? range
+                let refreshedWeb = refreshedElement.map { Self.webSelection(in: $0) } ?? web
+                let refreshedWindow = Self.focusedOrMainWindow(of: app).flatMap(Self.elementScreenFrame) ?? windowFrame
+                let refreshed = Self.selectionBounds(element: refreshedElement, range: refreshedRange,
+                                                     web: refreshedWeb, windowBounds: refreshedWindow)
+                if refreshed.precise != nil {
+                    resolvedBounds = refreshed
+                } else if resolvedBounds.caret == nil, refreshed.caret != nil {
+                    resolvedBounds = refreshed
+                }
+            }
         } else {
             let role = element.flatMap { Self.attribute($0, kAXRoleAttribute) as? String } ?? "none"
             Self.selectionLog.notice("No selection: role=\(role, privacy: .public) window=\(editor != nil) web=\(web?.inWebArea == true)")
@@ -193,9 +222,27 @@ public struct ClipboardPasteTarget {
             throw SelectionError.unavailable
         }
 
+        if resolvedBounds.precise == nil, web?.webArea == nil,
+           let searchRoot = element ?? windowElement,
+           let descendantBounds = Self.descendantWebSelectionBounds(in: searchRoot, fallbackWindow: windowElement,
+                                                                    expectedText: text, windowBounds: windowFrame) {
+            resolvedBounds.precise = descendantBounds
+        }
+
+        let role = element.flatMap { Self.attribute($0, kAXRoleAttribute) as? String }
+        let anchorElement = focusedElement() ?? element
+        let anchorRole = anchorElement.flatMap { Self.attribute($0, kAXRoleAttribute) as? String } ?? role
+        let elementFrame = anchorElement.flatMap(Self.elementScreenFrame)
+        let bounds = Self.resolvedAnchorBounds(
+            preciseSelection: resolvedBounds.precise,
+            caretBounds: resolvedBounds.caret,
+            elementFrame: elementFrame,
+            elementRole: anchorRole,
+            windowFrame: windowFrame,
+            pointer: capturedPointerLocation
+        )
         let selectedTextSettable = element.map { Self.isAttributeSettable($0, kAXSelectedTextAttribute) } ?? false
         let valueSettable = element.map { Self.isAttributeSettable($0, kAXValueAttribute) } ?? false
-        let role = element.flatMap { Self.attribute($0, kAXRoleAttribute) as? String }
         let enabled = element.flatMap { Self.attribute($0, kAXEnabledAttribute) as? Bool }
         let hasEditableAncestor = element.map(Self.hasEditableAncestor) ?? false
         let menuEditState = SelectionCopyTarget.editMenuState(in: app)
@@ -378,6 +425,7 @@ public struct ClipboardPasteTarget {
         let inWebArea: Bool
         var webArea: AXUIElement? = nil
         var markerOwner: (node: AXUIElement, markers: CFTypeRef)? = nil
+        var markerCandidates: [(node: AXUIElement, markers: CFTypeRef)] = []
     }
 
     // WebKit and Chromium may put the marker on the focused node or its
@@ -388,25 +436,32 @@ public struct ClipboardPasteTarget {
         var node = element
         var resolvedText: String?
         var resolvedMarkers: (node: AXUIElement, markers: CFTypeRef)?
+        var markerCandidates: [(node: AXUIElement, markers: CFTypeRef)] = []
         for depth in 0..<64 {
             let role = read(node, kAXRoleAttribute) as? String
-            if resolvedText == nil, (depth == 0 || role == "AXWebArea") {
-                if depth > 0, let text = read(node, kAXSelectedTextAttribute) as? String,
+            if depth == 0 || role == "AXWebArea" {
+                if let markers = read(node, kAXSelectedTextMarkerRangeAttribute),
+                   CFGetTypeID(markers) == AXTextMarkerRangeGetTypeID() {
+                    markerCandidates.append((node, markers))
+                    if resolvedMarkers == nil {
+                        resolvedMarkers = (node, markers)
+                    }
+                    if resolvedText == nil,
+                       let text = resolve(kAXStringForTextMarkerRangeParameterizedAttribute, node, markers) as? String,
+                       usableSelection(text) {
+                        resolvedText = text
+                        resolvedMarkers = (node, markers)
+                    }
+                }
+                if depth > 0, resolvedText == nil,
+                   let text = read(node, kAXSelectedTextAttribute) as? String,
                    usableSelection(text) {
                     resolvedText = text
-                } else if let markers = read(node, kAXSelectedTextMarkerRangeAttribute),
-                          CFGetTypeID(markers) == AXTextMarkerRangeGetTypeID(),
-                          let text = resolve(kAXStringForTextMarkerRangeParameterizedAttribute, node, markers) as? String,
-                          usableSelection(text) {
-                    resolvedText = text
-                    resolvedMarkers = (node, markers)
                 }
             }
             if role == "AXWebArea" {
-                return WebSelection(text: resolvedText, inWebArea: true, webArea: node, markerOwner: resolvedMarkers)
-            }
-            if resolvedText != nil, depth == 0 {
-                // Keep walking to capture the enclosing AXWebArea when present.
+                return WebSelection(text: resolvedText, inWebArea: true, webArea: node,
+                                    markerOwner: resolvedMarkers, markerCandidates: markerCandidates)
             }
             guard role != kAXWindowRole,
                   let parent = read(node, kAXParentAttribute),
@@ -416,7 +471,8 @@ public struct ClipboardPasteTarget {
             node = next
             AXUIElementSetMessagingTimeout(node, 0.05)
         }
-        return WebSelection(text: resolvedText, inWebArea: resolvedText != nil, webArea: nil, markerOwner: resolvedMarkers)
+        return WebSelection(text: resolvedText, inWebArea: resolvedText != nil, webArea: nil,
+                            markerOwner: resolvedMarkers, markerCandidates: markerCandidates)
     }
 
     static func enclosingWebArea(of element: AXUIElement) -> AXUIElement? {
@@ -439,23 +495,318 @@ public struct ClipboardPasteTarget {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    private static func bounds(of range: NSRange?, in element: AXUIElement) -> NSRect? {
-        guard let range, range.length > 0,
-              let value = parameter(kAXBoundsForRangeParameterizedAttribute, in: element, range: range) else { return nil }
-        return screenRect(from: value)
+    private static var primaryScreenTop: CGFloat? {
+        NSScreen.screens.first(where: { $0.frame.origin == .zero })?.frame.maxY
+            ?? NSScreen.screens.first?.frame.maxY
     }
 
-    private static func markerBounds(of markers: CFTypeRef, in element: AXUIElement) -> NSRect? {
-        guard let value = parameter("AXBoundsForTextMarkerRange", in: element, argument: markers) else { return nil }
-        return screenRect(from: value)
+    private static var screenFrames: [CGRect] {
+        NSScreen.screens.map(\.frame)
     }
 
-    private static func screenRect(from value: CFTypeRef) -> NSRect? {
+    private static func selectionBounds(
+        element: AXUIElement?,
+        range: NSRange?,
+        web: WebSelection?,
+        windowBounds: NSRect?
+    ) -> (precise: NSRect?, caret: NSRect?) {
+        var precise: NSRect?
+        var caret: NSRect?
+        if let element {
+            let ranges = selectionRanges(element, primary: range)
+            for candidate in ranges where candidate.length > 0 {
+                if let rect = bounds(of: candidate, in: element, windowBounds: windowBounds) {
+                    precise = rect
+                    break
+                }
+            }
+            if precise == nil, let zero = ranges.first(where: { $0.length == 0 }) {
+                caret = caretBounds(at: zero, in: element, windowBounds: windowBounds)
+            }
+        }
+        if precise == nil, let web {
+            var pairs = web.markerCandidates
+            if let owner = web.markerOwner,
+               !pairs.contains(where: { CFEqual($0.node, owner.node) && CFEqual($0.markers, owner.markers) }) {
+                pairs.insert(owner, at: 0)
+            }
+            if let webArea = web.webArea {
+                for pair in pairs where !CFEqual(pair.node, webArea) {
+                    pairs.append((webArea, pair.markers))
+                }
+            }
+            for pair in pairs {
+                if let rect = markerBounds(of: pair.markers, in: pair.node, windowBounds: windowBounds) {
+                    precise = rect
+                    break
+                }
+            }
+        }
+        if precise == nil, let element {
+            precise = ancestorTextSelectionBounds(of: element, windowBounds: windowBounds)
+        }
+        return (precise, caret)
+    }
+
+    private static func ancestorTextSelectionBounds(of element: AXUIElement, windowBounds: NSRect?) -> NSRect? {
+        var node = element
+        for _ in 0..<12 {
+            guard let parent = attribute(node, kAXParentAttribute),
+                  CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
+            let next = parent as! AXUIElement
+            if CFEqual(next, node) { break }
+            node = next
+            AXUIElementSetMessagingTimeout(node, 0.05)
+            let role = attribute(node, kAXRoleAttribute) as? String
+            if role == kAXWindowRole { break }
+            if role == kAXTextAreaRole || role == kAXTextFieldRole || role == "AXWebArea" {
+                for candidate in selectionRanges(node) where candidate.length > 0 {
+                    if let rect = bounds(of: candidate, in: node, windowBounds: windowBounds) {
+                        return rect
+                    }
+                }
+            }
+            if role == "AXWebArea" { break }
+        }
+        return nil
+    }
+
+    // When focus stays on an outer AXScrollArea/AXGroup or is nil while reading web text,
+    // search downward within strict node/time bounds for the active AXWebArea holding the selection.
+    private static func descendantWebSelectionBounds(
+        in root: AXUIElement,
+        fallbackWindow: AXUIElement?,
+        expectedText: String,
+        windowBounds: NSRect?
+    ) -> NSRect? {
+        let trimmedExpected = expectedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let deadline = ContinuousClock.now + .milliseconds(45)
+        var roots: [AXUIElement] = [root]
+        if let fallbackWindow, !CFEqual(fallbackWindow, root) {
+            roots.append(fallbackWindow)
+        }
+        var firstFallback: NSRect?
+        for start in roots {
+            var queue: [(AXUIElement, Int)] = [(start, 0)]
+            var visited = 0
+            while !queue.isEmpty, visited < 80, ContinuousClock.now < deadline {
+                let (node, depth) = queue.removeFirst()
+                visited += 1
+                AXUIElementSetMessagingTimeout(node, 0.03)
+                let role = attribute(node, kAXRoleAttribute) as? String
+                if role == "AXWebArea" {
+                    let markers = attribute(node, kAXSelectedTextMarkerRangeAttribute)
+                    let validMarkers = markers.flatMap { CFGetTypeID($0) == AXTextMarkerRangeGetTypeID() ? $0 : nil }
+                    let markerText = validMarkers.flatMap {
+                        parameter(kAXStringForTextMarkerRangeParameterizedAttribute, in: node, argument: $0) as? String
+                    }
+                    let selectedText = markerText ?? (attribute(node, kAXSelectedTextAttribute) as? String)
+                    let rect = validMarkers.flatMap { markerBounds(of: $0, in: node, windowBounds: windowBounds) }
+                        ?? selectionRanges(node).first(where: { $0.length > 0 })
+                            .flatMap { bounds(of: $0, in: node, windowBounds: windowBounds) }
+                    if let rect {
+                        let trimmedActual = selectedText?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                        if !trimmedActual.isEmpty, trimmedActual == trimmedExpected {
+                            return rect
+                        }
+                        if firstFallback == nil, !trimmedActual.isEmpty || validMarkers != nil {
+                            firstFallback = rect
+                        }
+                    }
+                    continue
+                }
+                if depth < 8, let children = attribute(node, kAXChildrenAttribute) as? [AXUIElement] {
+                    queue.append(contentsOf: children.prefix(24).map { ($0, depth + 1) })
+                }
+            }
+            if let firstFallback { return firstFallback }
+        }
+        return firstFallback
+    }
+
+    private static func selectionRanges(_ element: AXUIElement, primary: NSRange? = nil) -> [NSRange] {
+        var results: [NSRange] = []
+        if let range = primary ?? selectionRange(element) {
+            results.append(range)
+        }
+        if let values = attribute(element, kAXSelectedTextRangesAttribute) as? [AnyObject] {
+            for item in values {
+                guard CFGetTypeID(item) == AXValueGetTypeID() else { continue }
+                var cfRange = CFRange()
+                guard AXValueGetValue(item as! AXValue, .cfRange, &cfRange),
+                      cfRange.location >= 0, cfRange.length >= 0 else { continue }
+                let nsRange = NSRange(location: cfRange.location, length: cfRange.length)
+                if !results.contains(nsRange) { results.append(nsRange) }
+            }
+        }
+        return results
+    }
+
+    static func rangeBounds(for range: NSRange, query: (NSRange) -> NSRect?) -> NSRect? {
+        if range.length > 0 {
+            if let full = query(range) { return full }
+            if range.length > 1,
+               let trimmed = query(NSRange(location: range.location, length: range.length - 1)) {
+                return trimmed
+            }
+            let first = query(NSRange(location: range.location, length: 1))
+            let last = range.length > 1
+                ? query(NSRange(location: range.location + range.length - 1, length: 1))
+                : nil
+            if let first, let last { return first.union(last) }
+            return first ?? last
+        }
+        if let exact = query(range) { return exact }
+        if let next = query(NSRange(location: range.location, length: 1)) { return next }
+        if range.location > 0, let prev = query(NSRange(location: range.location - 1, length: 1)) {
+            return prev
+        }
+        return nil
+    }
+
+    private static func bounds(of range: NSRange?, in element: AXUIElement, windowBounds: NSRect? = nil) -> NSRect? {
+        guard let range, range.length > 0 else { return nil }
+        return rangeBounds(for: range) { probe in
+            guard let value = parameter(kAXBoundsForRangeParameterizedAttribute, in: element, range: probe) else {
+                return nil
+            }
+            return screenRect(from: value, windowBounds: windowBounds)
+        }
+    }
+
+    private static func caretBounds(at range: NSRange, in element: AXUIElement, windowBounds: NSRect? = nil) -> NSRect? {
+        rangeBounds(for: NSRange(location: range.location, length: 0)) { probe in
+            guard let value = parameter(kAXBoundsForRangeParameterizedAttribute, in: element, range: probe) else {
+                return nil
+            }
+            return screenRect(from: value, windowBounds: windowBounds)
+        }
+    }
+
+    private static func markerBounds(of markers: CFTypeRef, in element: AXUIElement, windowBounds: NSRect? = nil) -> NSRect? {
+        if let value = parameter("AXBoundsForTextMarkerRange", in: element, argument: markers),
+           let rect = screenRect(from: value, windowBounds: windowBounds) {
+            return rect
+        }
+        guard CFGetTypeID(markers) == AXTextMarkerRangeGetTypeID() else { return nil }
+        let markerRange = markers as! AXTextMarkerRange
+        let start = AXTextMarkerRangeCopyStartMarker(markerRange)
+        let end = AXTextMarkerRangeCopyEndMarker(markerRange)
+        let startRange = AXTextMarkerRangeCreate(nil, start, start)
+        let endRange = AXTextMarkerRangeCreate(nil, end, end)
+        let startRect = parameter("AXBoundsForTextMarkerRange", in: element, argument: startRange)
+            .flatMap { screenRect(from: $0, windowBounds: windowBounds) }
+        let endRect = parameter("AXBoundsForTextMarkerRange", in: element, argument: endRange)
+            .flatMap { screenRect(from: $0, windowBounds: windowBounds) }
+        if let startRect, let endRect { return startRect.union(endRect) }
+        return startRect ?? endRect
+    }
+
+    private static func elementScreenFrame(_ element: AXUIElement) -> NSRect? {
+        if let frameValue = attribute(element, "AXFrame"),
+           let rect = screenRect(from: frameValue) {
+            return rect
+        }
+        guard let position = attribute(element, kAXPositionAttribute), CFGetTypeID(position) == AXValueGetTypeID(),
+              let size = attribute(element, kAXSizeAttribute), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+        var origin = CGPoint.zero
+        var dimensions = CGSize.zero
+        guard AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+              AXValueGetValue(size as! AXValue, .cgSize, &dimensions),
+              let top = primaryScreenTop else { return nil }
+        return normalizedScreenRect(fromCG: CGRect(origin: origin, size: dimensions),
+                                    primaryScreenTop: top, screens: screenFrames)
+    }
+
+    private static func screenRect(from value: CFTypeRef, windowBounds: NSRect? = nil) -> NSRect? {
         var rect = CGRect.zero
         guard CFGetTypeID(value) == AXValueGetTypeID(), AXValueGetValue(value as! AXValue, .cgRect, &rect),
-              !rect.isEmpty, let top = NSScreen.screens.first?.frame.maxY else { return nil }
-        rect.origin.y = top - rect.maxY
-        return rect
+              let top = primaryScreenTop else { return nil }
+        return normalizedScreenRect(fromCG: rect, primaryScreenTop: top, screens: screenFrames,
+                                    windowBounds: windowBounds)
+    }
+
+    static func normalizedScreenRect(
+        fromCG cgRect: CGRect,
+        primaryScreenTop: CGFloat,
+        screens: [CGRect],
+        windowBounds: NSRect? = nil
+    ) -> NSRect? {
+        guard cgRect.origin.x.isFinite, cgRect.origin.y.isFinite,
+              cgRect.size.width.isFinite, cgRect.size.height.isFinite,
+              cgRect.width >= 0, cgRect.height >= 0,
+              (cgRect.width > 0 || cgRect.height > 0) else { return nil }
+        if cgRect.origin == .zero, cgRect.width <= 1, cgRect.height <= 1 { return nil }
+        let appKit = NSRect(x: cgRect.origin.x, y: primaryScreenTop - cgRect.maxY,
+                            width: cgRect.width, height: cgRect.height)
+        return normalizedAppKitRect(appKit, screens: screens, windowBounds: windowBounds)
+    }
+
+    static func normalizedAppKitRect(
+        _ rect: NSRect,
+        screens: [CGRect],
+        windowBounds: NSRect? = nil
+    ) -> NSRect? {
+        guard rect.origin.x.isFinite, rect.origin.y.isFinite,
+              rect.size.width.isFinite, rect.size.height.isFinite,
+              rect.width >= 0, rect.height >= 0,
+              (rect.width > 0 || rect.height > 0) else { return nil }
+        var normalized = NSRect(x: rect.minX, y: rect.minY,
+                                width: max(rect.width, 1), height: max(rect.height, 1))
+        if let windowBounds, !windowBounds.isEmpty {
+            guard windowBounds.insetBy(dx: -4, dy: -4).intersects(normalized) else { return nil }
+            let clipped = normalized.intersection(windowBounds)
+            if !clipped.isNull {
+                normalized = NSRect(x: clipped.minX, y: clipped.minY,
+                                    width: max(clipped.width, 1), height: max(clipped.height, 1))
+            }
+        }
+        guard screens.contains(where: { $0.intersects(normalized) }) else { return nil }
+        return normalized
+    }
+
+    private static let compactElementRoles: Set<String> = [
+        kAXTextFieldRole, kAXComboBoxRole, "AXSearchField", kAXStaticTextRole, kAXCellRole,
+    ]
+
+    static func resolvedAnchorBounds(
+        preciseSelection: NSRect?,
+        caretBounds: NSRect?,
+        elementFrame: NSRect?,
+        elementRole: String?,
+        windowFrame: NSRect?,
+        pointer: NSPoint?
+    ) -> NSRect? {
+        if let preciseSelection { return preciseSelection }
+        if let caretBounds { return caretBounds }
+
+        let clippedElement: NSRect? = {
+            guard let elementFrame, !elementFrame.isEmpty else { return nil }
+            guard let windowFrame, !windowFrame.isEmpty else { return elementFrame }
+            let overlap = elementFrame.intersection(windowFrame)
+            return (!overlap.isNull && !overlap.isEmpty) ? overlap : nil
+        }()
+
+        if let element = clippedElement {
+            let isCompactRole = elementRole.map(compactElementRoles.contains) ?? false
+            let isSmallComparedToWindow = windowFrame.map { element.height < $0.height * 0.65 } ?? true
+            let isCompact = isCompactRole || element.height <= 140 || (element.height <= 240 && isSmallComparedToWindow)
+            if isCompact {
+                if let pointer, element.contains(pointer), element.width > 360 {
+                    let clampedX = min(max(pointer.x, element.minX + 16), element.maxX - 16)
+                    return NSRect(x: clampedX - 1, y: element.minY, width: 2, height: element.height)
+                }
+                return element
+            }
+        }
+
+        if let container = clippedElement ?? windowFrame, !container.isEmpty {
+            if let pointer, container.insetBy(dx: -8, dy: -8).contains(pointer) {
+                return NSRect(origin: pointer, size: .zero)
+            }
+            return NSRect(x: container.midX, y: container.minY + container.height * 0.62, width: 0, height: 0)
+        }
+        return nil
     }
 
     static func selectionText(in element: AXUIElement, range: NSRange?) -> String? {

@@ -22,6 +22,25 @@ struct QuickActionBubble: View {
         SurfacePanel.fittingSize(of: content, maxWidth: result.isEmpty ? WindowMetrics.glassWindowWidth : previewWidth)
     }
 
+    static func screen(for anchor: NSRect, in screens: [NSScreen] = NSScreen.screens) -> NSScreen? {
+        guard anchor.origin.x.isFinite, anchor.origin.y.isFinite,
+              anchor.size.width.isFinite, anchor.size.height.isFinite,
+              anchor.width >= 0, anchor.height >= 0 else { return nil }
+        let center = NSPoint(x: anchor.midX, y: anchor.midY)
+        if let containing = screens.first(where: { $0.frame.contains(center) }) {
+            return containing
+        }
+        let probe = NSRect(x: anchor.minX, y: anchor.minY,
+                           width: max(anchor.width, 1), height: max(anchor.height, 1))
+        return screens
+            .compactMap { screen -> (NSScreen, CGFloat)? in
+                let overlap = screen.frame.intersection(probe)
+                guard !overlap.isNull, !overlap.isEmpty else { return nil }
+                return (screen, overlap.width * overlap.height)
+            }
+            .max(by: { $0.1 < $1.1 })?.0
+    }
+
     static func frame(size: NSSize, anchor: NSRect, visible: NSRect) -> NSRect {
         let limits = visible.insetBy(dx: 8, dy: 8)
         let width = min(ceil(size.width), limits.width)

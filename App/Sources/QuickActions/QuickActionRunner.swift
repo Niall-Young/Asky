@@ -64,14 +64,14 @@ final class QuickActionRunner {
         dismiss()
         self.app = app
         self.action = action
-        anchor = NSRect(origin: NSEvent.mouseLocation, size: .zero)
+        anchor = NSRect(origin: target.capturedPointerLocation ?? NSEvent.mouseLocation, size: .zero)
         task = Task {
             guard !Task.isCancelled else { return }
             do {
                 let snapshot = try await target.captureSelection()
                 guard !Task.isCancelled else { return }
-                if let bounds = snapshot.screenBounds, !bounds.isEmpty,
-                   NSScreen.screens.contains(where: { $0.frame.intersects(bounds) }) {
+                if let bounds = snapshot.screenBounds,
+                   QuickActionBubble.screen(for: bounds) != nil {
                     anchor = bounds
                 }
                 guard snapshot.text.utf8.count <= 32_768 else {
@@ -267,8 +267,7 @@ final class QuickActionRunner {
     }
 
     fileprivate func resize(to size: NSSize) {
-        let center = NSPoint(x: anchor.midX, y: anchor.midY)
-        guard let panel, let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.main,
+        guard let panel, let screen = QuickActionBubble.screen(for: anchor) ?? NSScreen.main,
               size.width > 0, size.height > 0 else { return }
         let frame = QuickActionBubble.frame(size: size, anchor: anchor, visible: screen.visibleFrame)
         if panel.frame != frame { panel.setFrame(frame, display: false) }

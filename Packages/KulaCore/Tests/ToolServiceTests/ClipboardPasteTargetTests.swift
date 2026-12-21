@@ -544,4 +544,143 @@ struct ClipboardPasteTargetTests {
         #expect(normalized == "第一行\n第二行")
         #expect(board.string(forType: .string) == "previous")
     }
+
+    @Test func webSelectionPreservesMarkerCandidatesEvenWhenSelectedTextIsPresentOrStringResolutionFails() {
+        let focus = AXUIElementCreateApplication(getpid())
+        let web = AXUIElementCreateApplication(getppid())
+        let webMarkers = AXTextMarkerRangeCreateWithBytes(nil, [3], 1, [4], 1)
+
+        // When AXWebArea exposes both AXSelectedText and AXSelectedTextMarkerRange,
+        // markerOwner must still be captured even if AXStringForTextMarkerRange fails.
+        let result = ClipboardPasteTarget.webSelection(in: focus, read: { node, name in
+            switch name {
+            case kAXRoleAttribute: return (CFEqual(node, focus) ? "AXGroup" : "AXWebArea") as CFString
+            case kAXParentAttribute: return web
+            case kAXSelectedTextAttribute: return CFEqual(node, web) ? ("网页选区" as CFString) : nil
+            case kAXSelectedTextMarkerRangeAttribute: return CFEqual(node, web) ? webMarkers : nil
+            default: return nil
+            }
+        }, resolve: { _, _, _ in nil })
+
+        #expect(result.inWebArea)
+        #expect(result.text == "网页选区")
+        #expect(result.markerOwner != nil)
+        #expect(result.markerCandidates.count == 1)
+        if let owner = result.markerOwner {
+            #expect(CFEqual(owner.node, web))
+            #expect(CFEqual(owner.markers, webMarkers))
+        }
+
+        // When both focused node and enclosing AXWebArea expose markers, collect both candidates.
+        let focusMarkers = AXTextMarkerRangeCreateWithBytes(nil, [1], 1, [2], 1)
+        let both = ClipboardPasteTarget.webSelection(in: focus, read: { node, name in
+            switch name {
+            case kAXRoleAttribute: return (CFEqual(node, focus) ? "AXStaticText" : "AXWebArea") as CFString
+            case kAXParentAttribute: return web
+            case kAXSelectedTextMarkerRangeAttribute: return CFEqual(node, focus) ? focusMarkers : webMarkers
+            default: return nil
+            }
+        }, resolve: { _, node, _ in CFEqual(node, focus) ? ("正文" as CFString) : nil })
+
+        #expect(both.text == "正文")
+        #expect(both.markerCandidates.count == 2)
+    }
+
+    @Test func rangeBoundsFallsBackFromTrailingNewlineToEndpointsAndCaret() {
+        let trimmed = ClipboardPasteTarget.rangeBounds(for: NSRange(location: 10, length: 6)) { probe in
+            probe == NSRange(location: 10, length: 5) ? NSRect(x: 100, y: 200, width: 80, height: 18) : nil
+        }
+        #expect(trimmed == NSRect(x: 100, y: 200, width: 80, height: 18))
+
+        let endpoints = ClipboardPasteTarget.rangeBounds(for: NSRange(location: 10, length: 20)) { probe in
+            if probe == NSRange(location: 10, length: 1) { return NSRect(x: 120, y: 300, width: 8, height: 18) }
+            if probe == NSRange(location: 29, length: 1) { return NSRect(x: 240, y: 260, width: 8, height: 18) }
+            return nil
+        }
+        #expect(endpoints == NSRect(x: 120, y: 260, width: 128, height: 58))
+
+        let caret = ClipboardPasteTarget.rangeBounds(for: NSRange(location: 5, length: 0)) { probe in
+            probe == NSRange(location: 4, length: 1) ? NSRect(x: 310, y: 400, width: 1, height: 18) : nil
+        }
+        #expect(caret == NSRect(x: 310, y: 400, width: 1, height: 18))
+    }
+
+    @Test func normalizedScreenRectKeepsZeroWidthCaretClipsToWindowAndRejectsBogusCoordinates() {
+        let mainScreen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let window = NSRect(x: 100, y: 120, width: 800, height: 600)
+
+        // Zero-width caret rect (CG y=300..318 -> AppKit y=582..600) must survive and expand width to 1.
+        let caret = ClipboardPasteTarget.normalizedScreenRect(
+            fromCG: CGRect(x: 420, y: 300, width: 0, height: 18),
+            primaryScreenTop: 900,
+            screens: [mainScreen],
+            windowBounds: window
+        )
+        #expect(caret == NSRect(x: 420, y: 582, width: 1, height: 18))
+
+        // Tall selection extending outside the visible window is clipped back into the window.
+        let clipped = ClipboardPasteTarget.normalizedScreenRect(
+            fromCG: CGRect(x: 150, y: 50, width: 300, height: 900),
+            primaryScreenTop: 900,
+            screens: [mainScreen],
+            windowBounds: window
+        )
+        #expect(clipped == NSRect(x: 150, y: 120, width: 300, height: 600))
+
+        // Placeholder (0,0,0,0), (0,0,1,1), and off-window rects are rejected.
+        #expect(ClipboardPasteTarget.normalizedScreenRect(
+            fromCG: .zero, primaryScreenTop: 900, screens: [mainScreen], windowBounds: window) == nil)
+        #expect(ClipboardPasteTarget.normalizedScreenRect(
+            fromCG: CGRect(x: 0, y: 0, width: 1, height: 1), primaryScreenTop: 900, screens: [mainScreen]) == nil)
+        #expect(ClipboardPasteTarget.normalizedScreenRect(
+            fromCG: CGRect(x: 1100, y: 300, width: 100, height: 20),
+            primaryScreenTop: 900, screens: [mainScreen], windowBounds: window) == nil)
+    }
+
+    @Test func resolvedAnchorBoundsPrefersSelectionAndCompactControlOverFarPointer() {
+        let window = NSRect(x: 100, y: 100, width: 900, height: 700)
+        let precise = NSRect(x: 240, y: 420, width: 160, height: 20)
+        let caret = NSRect(x: 240, y: 420, width: 1, height: 20)
+        let inputBox = NSRect(x: 140, y: 120, width: 500, height: 90)
+        let farPointer = NSPoint(x: 1300, y: 800)
+
+        // 1. Precise selection wins regardless of where the pointer moved.
+        #expect(ClipboardPasteTarget.resolvedAnchorBounds(
+            preciseSelection: precise, caretBounds: caret, elementFrame: inputBox,
+            elementRole: kAXTextAreaRole, windowFrame: window, pointer: farPointer) == precise)
+
+        // 2. Caret wins when full selection bounds are unavailable.
+        #expect(ClipboardPasteTarget.resolvedAnchorBounds(
+            preciseSelection: nil, caretBounds: caret, elementFrame: inputBox,
+            elementRole: kAXTextAreaRole, windowFrame: window, pointer: farPointer) == caret)
+
+        // 3. Compact focused control stays anchored to the control instead of following a far pointer.
+        #expect(ClipboardPasteTarget.resolvedAnchorBounds(
+            preciseSelection: nil, caretBounds: nil, elementFrame: inputBox,
+            elementRole: kAXTextAreaRole, windowFrame: window, pointer: farPointer) == inputBox)
+
+        // 4. Inside a wide compact input box, keep vertical anchoring on the box and track pointer X.
+        let insideInput = NSPoint(x: 420, y: 150)
+        let wideInputAnchor = ClipboardPasteTarget.resolvedAnchorBounds(
+            preciseSelection: nil, caretBounds: nil, elementFrame: inputBox,
+            elementRole: kAXTextAreaRole, windowFrame: window, pointer: insideInput)
+        #expect(wideInputAnchor == NSRect(x: 419, y: 120, width: 2, height: 90))
+
+        // 5. Large container uses captured pointer only when pointer is inside the container;
+        // otherwise falls back inside the container instead of chasing an off-window pointer.
+        let largeWeb = NSRect(x: 100, y: 100, width: 900, height: 680)
+        let insideWeb = NSPoint(x: 350, y: 400)
+        #expect(ClipboardPasteTarget.resolvedAnchorBounds(
+            preciseSelection: nil, caretBounds: nil, elementFrame: largeWeb,
+            elementRole: "AXWebArea", windowFrame: window, pointer: insideWeb)
+            == NSRect(origin: insideWeb, size: .zero))
+
+        let offWindowFallback = ClipboardPasteTarget.resolvedAnchorBounds(
+            preciseSelection: nil, caretBounds: nil, elementFrame: largeWeb,
+            elementRole: "AXWebArea", windowFrame: window, pointer: farPointer)
+        #expect(offWindowFallback != nil)
+        if let fallback = offWindowFallback {
+            #expect(largeWeb.contains(fallback.origin))
+        }
+    }
 }
