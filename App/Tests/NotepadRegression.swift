@@ -53,6 +53,7 @@ enum NotepadRegression {
         try await checkMultiNoteCRUDSearchAndEmptyStates(root: tempRoot.appendingPathComponent("crud", isDirectory: true))
         try checkImages(root: tempRoot.appendingPathComponent("images"))
         try checkActions(root: tempRoot.appendingPathComponent("actions", isDirectory: true))
+        try await checkInsertionIndicators(root: tempRoot.appendingPathComponent("carets"))
         try await checkWindowSurfaceMultiScreenAndVisualRender(root: tempRoot.appendingPathComponent("window", isDirectory: true))
         try checkMarkdownEditorListsAndIMEGuard()
         try await checkSettingsHotKeyLauncherAndAssets(root: tempRoot.appendingPathComponent("integration", isDirectory: true))
@@ -332,6 +333,79 @@ enum NotepadRegression {
     }
 
     // MARK: - 3. Window Surface, Multi-Screen Clamping & Offscreen Visual Render
+
+    // Let AppKit create its real insertion indicator without ordering a window onscreen.
+    private final class OffscreenEditingPanel: NSPanel {
+        override var isKeyWindow: Bool { true }
+    }
+
+    private static func checkInsertionIndicators(root: URL) async throws {
+        let model = NotepadModel(store: try LocalStore(root: root))
+        _ = try model.store.createNote(content: "笔记一")
+        _ = try model.store.createNote(content: "笔记二")
+        model.prepareForShow()
+        let size = NotepadWindowController.defaultSize
+        let panel = OffscreenEditingPanel(contentRect: NSRect(origin: .zero, size: size),
+                                          styleMask: NotepadPanel.windowStyle, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: NotepadView(model: model, deleteNote: { _ in })
+            .frame(width: size.width, height: size.height).ignoresSafeArea())
+        host.sizingOptions = []
+        host.frame = NSRect(origin: .zero, size: size)
+        panel.contentView = WindowSurface.glassContentView(host, cornerRadius: NotepadWindowController.cornerRadius)
+        try await Task.sleep(for: .milliseconds(160))
+        guard let editor = model.editor, let layout = editor.layoutManager else {
+            throw NSError(domain: "NotepadRegression", code: 7)
+        }
+        func indicator(in view: NSTextView, under root: NSView? = nil) throws -> NSTextInsertionIndicator {
+            func find(in parent: NSView) -> NSTextInsertionIndicator? {
+                if let caret = parent as? NSTextInsertionIndicator { return caret }
+                for child in parent.subviews {
+                    if let caret = find(in: child) { return caret }
+                }
+                return nil
+            }
+            view.updateInsertionPointStateAndRestartTimer(true)
+            view.layoutSubtreeIfNeeded()
+            guard let caret = find(in: root ?? view) else {
+                throw NSError(domain: "NotepadRegression", code: 8)
+            }
+            return caret
+        }
+        let bodyHeight = layout.defaultLineHeight(for: NotepadTextView.editorFont)
+        let headingHeight = layout.defaultLineHeight(for: MarkdownTextStyle(fontSize: 26).headingFont)
+        let image = try model.images.save(NSImage(named: "ShareCardBackdropLight")!.tiffRepresentation!)
+        let codeHeight = layout.defaultLineHeight(for: .monospacedSystemFont(
+            ofSize: NotepadTextView.typography.codeSize, weight: .regular))
+        for (source, offset, height) in [
+            ("", 0, bodyHeight), ("正文\n\n第二段", 1, bodyHeight), ("正文\n\n第二段", 3, bodyHeight),
+            ("正文\n\n第二段", 7, bodyHeight), ("**粗体**", 6, bodyHeight), (image, 0, bodyHeight),
+            ("# 标题", 0, headingHeight), ("# 标题", 4, headingHeight), ("# 标题\n正文", 5, bodyHeight),
+            ("```\n代码\n```", 4, codeHeight)
+        ] {
+            editor.replaceEntireDocument(source)
+            editor.setSelectedRange(NSRange(location: offset, length: 0))
+            let caret = try indicator(in: editor)
+            try require(abs(caret.frame.height - height) < 0.5,
+                        "Caret must track the text font at offset \(offset) in \(source.debugDescription): \(caret.frame)")
+        }
+        for picker in [NotepadModel.Picker.notes, .actions] {
+            if picker == .notes { model.openNoteList() } else { model.openActions() }
+            try await Task.sleep(for: .milliseconds(360))
+            host.layoutSubtreeIfNeeded()
+            guard let fieldEditor = panel.firstResponder as? NSTextView, fieldEditor.isFieldEditor,
+                  let field = fieldEditor.delegate as? NSTextField else {
+                throw NSError(domain: "NotepadRegression", code: 9)
+            }
+            for query in ["", "笔"] {
+                model.searchQuery = query
+                host.layoutSubtreeIfNeeded()
+                let caret = try indicator(in: fieldEditor, under: field)
+                let rect = caret.convert(caret.bounds, to: field)
+                try require(abs(rect.midY - field.bounds.midY) <= 0.5 && abs(rect.height - field.bounds.height) <= 1,
+                            "Opening \(picker) must keep the caret centered and unclipped: \(rect), \(field.bounds)")
+            }
+        }
+    }
 
     private static func checkWindowSurfaceMultiScreenAndVisualRender(root: URL) async throws {
         let app = try AppModel(root: root)

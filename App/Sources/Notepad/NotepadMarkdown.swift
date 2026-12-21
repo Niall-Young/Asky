@@ -56,6 +56,19 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
         codeContent.contains { $0.location <= offset && offset <= NSMaxRange($0) }
     }
 
+    func caretFont(in editor: NotepadTextView, at offset: Int) -> NSFont {
+        // At the start of a heading the typing attributes still describe the
+        // preceding paragraph. Hidden Markdown markers may also have tiny fonts.
+        if let storage = editor.textStorage {
+            for index in [offset, offset - 1] where index >= 0 && index < storage.length {
+                if let heading = storage.attribute(.notepadHeadingFont, at: index, effectiveRange: nil) as? NSFont {
+                    return heading
+                }
+            }
+        }
+        return isCode(at: offset) ? Self.codeFont : NotepadTextView.editorFont
+    }
+
     func selectionChanged(in editor: NotepadTextView) {
         guard !editor.hasMarkedText(), editor.string == source else { return }
         if visibleMarkers(at: editor.selectedRange()) != revealed {

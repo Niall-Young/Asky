@@ -315,9 +315,9 @@ private struct NotepadPickerMorph: Transition {
     func body(content: Content, phase: TransitionPhase) -> some View {
         let rect = phase.isIdentity ? menu : trigger
         let surface = RoundedRectangle(cornerRadius: phase.isIdentity ? 19 : trigger.height / 2, style: .continuous)
-        let scale = min(trigger.width / max(1, menu.width), trigger.height / max(1, menu.height))
+        // AppKit pixel-aligns the field editor when it gains focus. Scaling it during
+        // that first layout can leave the caret clipped even after the menu settles.
         content
-            .scaleEffect(phase.isIdentity ? 1 : scale)
             .frame(width: rect.width, height: rect.height)
             .clipShape(surface)
             .nativeGlassBackground(in: surface)

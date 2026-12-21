@@ -91,6 +91,43 @@ final class NotepadTextView: NSTextView {
         markdown.selectionChanged(in: self)
     }
 
+    // TextKit includes line spacing, compressed paragraph gaps and image heights
+    // in the insertion rect. Keep those layout metrics out of the blinking caret.
+    private func caretRect(_ rect: NSRect) -> NSRect {
+        guard rect.height > 0, let layoutManager, !hasMarkedText() else { return rect }
+        let selection = selectedRange()
+        guard selection.length == 0, selection.location != NSNotFound else { return rect }
+        let font = markdown.caretFont(in: self, at: selection.location)
+        let height = layoutManager.defaultLineHeight(for: font)
+        guard abs(rect.height - height) > 0.01 else { return rect }
+        var result = rect
+        result.size.height = height
+        // Ordinary line spacing is below the text. Empty separators and code
+        // blocks instead have space on both sides of the insertion point.
+        if rect.height < height || font.isFixedPitch {
+            result.origin.y = rect.midY - height / 2
+        }
+        return result
+    }
+
+    // Overriding drawInsertionPoint makes AppKit fall back to the legacy caret.
+    private func alignInsertionIndicator() {
+        for case let indicator as NSTextInsertionIndicator in subviews {
+            let rect = caretRect(indicator.frame)
+            if rect != indicator.frame { indicator.frame = rect }
+        }
+    }
+
+    override func updateInsertionPointStateAndRestartTimer(_ restartFlag: Bool) {
+        super.updateInsertionPointStateAndRestartTimer(restartFlag)
+        alignInsertionIndicator()
+    }
+
+    override func layout() {
+        super.layout()
+        alignInsertionIndicator()
+    }
+
     func replaceEntireDocument(_ newText: String) {
         if hasMarkedText() {
             inputContext?.discardMarkedText()
