@@ -716,20 +716,61 @@ enum NotepadRegression {
                     let buttons = editor.subviews.compactMap { $0 as? NSButton }
                     let collapse = L10n.text("折叠标题", table: .notepad)
                     let copy = L10n.text("复制代码")
-                    try require(buttons.filter { $0.toolTip == copy }.count == 2 &&
-                                buttons.contains { $0.toolTip == "Auto" } && buttons.contains { $0.toolTip == "Python" },
-                                "Each block should have its own language and copy controls")
+                    let choices = editor.subviews.compactMap { descendant(SettingsChoiceAnchorView.self, in: $0) }
+                        .sorted { $0.convert($0.bounds, to: editor).minY < $1.convert($1.bounds, to: editor).minY }
+                    let titles = ["Auto"] + SyntaxLanguage.allCases.map(\.displayName).sorted()
+                    try require(buttons.filter { $0.toolTip == copy }.count == 2 && choices.count == 2 &&
+                                choices.allSatisfy { $0.itemTitles == titles } && choices[0].selectedIndex == 0 &&
+                                choices[1].selectedIndex == titles.firstIndex(of: "Python"),
+                                "Each block must have a shared choice with its own selected language and copy button")
+                    for choice in choices {
+                        let rect = choice.convert(choice.bounds, to: editor)
+                        let center = NSPoint(x: rect.midX, y: rect.midY)
+                        let hit = view.hitTest(editor.convert(center, to: view.superview))
+                        try require(rect.height == SettingsChoiceLayout.triggerHeight &&
+                                    hit !== editor && hit?.isDescendant(of: editor) == true,
+                                    "Language selector must receive clicks inside the editor")
+                    }
                     for button in buttons {
                         let center = NSPoint(x: button.bounds.midX, y: button.bounds.midY)
                         try require(view.hitTest(button.convert(center, to: view.superview)) === button,
                                     "Block button must be reachable: \(String(describing: button.toolTip))")
                     }
                     let original = editor.string
+                    choices[0].openMenu()
+                    try await Task.sleep(for: .milliseconds(360))
+                    guard let menu = SettingsChoicePresenter.shared.activeOverlay, menu.window === renderWindow,
+                          menu.model.searchable, menu.model.isExpanded else {
+                        throw NSError(domain: "NotepadRegression", code: 10)
+                    }
+                    view.layoutSubtreeIfNeeded()
+                    let rect = menu.model.placement.menuRect
+                    let hit = view.hitTest(NSPoint(x: rect.midX, y: view.bounds.height - rect.midY))
+                    try require(abs(rect.maxX - menu.model.triggerRect.maxX) <= 0.5 &&
+                                hit?.isDescendant(of: menu) == true,
+                                "Language choices must align to the trigger and receive clicks above the editor")
+                    if let outDir {
+                        view.cacheDisplay(in: view.bounds, to: bitmap)
+                        let name = "notepad-language-\(scheme == .dark ? "dark" : "light").png"
+                        try bitmap.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent(name))
+                    }
+                    menu.model.searchQuery = "swi"
+                    try require(menu.model.filteredOptions.map(\.title) == ["Swift"], "Filter code languages by name")
+                    menu.model.onSelect(menu.model.filteredOptions[0].id)
+                    try await Task.sleep(for: .milliseconds(320))
+                    view.layoutSubtreeIfNeeded()
+                    try require(editor.markdown.blocks.map(\.label) == ["Swift", "Python"] &&
+                                choices[0].selectedIndex == titles.firstIndex(of: "Swift"),
+                                "Choosing a filtered language must update only the corresponding block")
+                    choices[0].selectItem(at: 0)
+                    view.layoutSubtreeIfNeeded()
+                    try require(editor.string == original, "Auto must restore the original fence")
                     let first = buttons.filter { $0.toolTip == collapse }.min { $0.frame.minY < $1.frame.minY }
                     first?.performClick(nil)
                     view.layoutSubtreeIfNeeded()
                     try require(editor.string == original && editor.markdown.sections.first?.collapsed == true &&
-                                !editor.subviews.contains { $0.toolTip == copy },
+                                !editor.subviews.contains { $0.toolTip == copy } &&
+                                descendant(SettingsChoiceAnchorView.self, in: editor) == nil,
                                 "The disclosure button must hide child controls without editing Markdown")
                     if let outDir {
                         view.cacheDisplay(in: view.bounds, to: bitmap)

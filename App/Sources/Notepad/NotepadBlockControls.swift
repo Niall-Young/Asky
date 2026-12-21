@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Theme
 import ToolService
 
@@ -9,7 +10,7 @@ final class NotepadBlockControls {
         case heading(Int), language(Int), copy(Int)
     }
 
-    private var buttons: [Key: Button] = [:]
+    private var controls: [Key: NSView] = [:]
 
     func layout(in editor: NotepadTextView) {
         guard let layout = editor.layoutManager, let container = editor.textContainer,
@@ -20,7 +21,7 @@ final class NotepadBlockControls {
         let visible = layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
         let left = origin.x + container.lineFragmentPadding
         let right = origin.x + container.containerSize.width - container.lineFragmentPadding
-        var unused = Set(buttons.keys)
+        var unused = Set(controls.keys)
 
         func line(at index: Int) -> NSRect? {
             guard NSLocationInRange(index, visible), index < storage.length,
@@ -29,13 +30,17 @@ final class NotepadBlockControls {
             return layout.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil).offsetBy(dx: origin.x, dy: origin.y)
         }
 
-        func button(_ key: Key, frame: NSRect, label: String, symbol: String, size: CGFloat, tint: ThemeColor) -> Button {
+        func reuse<Control: NSView>(_ key: Key, make: () -> Control) -> Control {
             unused.remove(key)
-            let control = buttons[key] ?? Button()
-            if control.superview == nil {
-                editor.addSubview(control)
-                buttons[key] = control
-            }
+            if let existing = controls[key] as? Control { return existing }
+            let control = make()
+            editor.addSubview(control)
+            controls[key] = control
+            return control
+        }
+
+        func button(_ key: Key, frame: NSRect, label: String, symbol: String, size: CGFloat, tint: ThemeColor) -> Button {
+            let control = reuse(key) { Button() }
             if control.frame != frame { control.frame = frame }
             control.setAccessibilityLabel(label)
             control.toolTip = label
@@ -66,25 +71,56 @@ final class NotepadBlockControls {
             copy.invoke = { [weak editor] sender in
                 if editor?.copyCode(block, to: .general) == true { sender.showCopied() }
             }
-            let font = NSFont.systemFont(ofSize: 13, weight: .medium)
-            let text = NSAttributedString(string: block.label, attributes: [.font: font, .foregroundColor: editor.editorTextColor])
-            let width = min(150, ceil(text.size().width) + 30)
-            let frame = NSRect(x: copyFrame.minX - 5 - width, y: copyFrame.minY, width: width, height: 24)
-            let language = button(.language(block.start), frame: frame, label: block.label,
-                                  symbol: "chevron.down", size: 9, tint: .kTextSubtle)
-            if language.imagePosition != .imageTrailing { language.imagePosition = .imageTrailing }
-            if language.attributedTitle != text { language.attributedTitle = text }
-            language.invoke = { [weak editor] sender in
-                guard let editor, !editor.hasMarkedText() else { return }
-                sender.chooseLanguage(for: block, in: editor)
+            let language: LanguageHost = reuse(.language(block.start)) {
+                let host = LanguageHost(rootView: LanguageChoice(editor: editor, block: block))
+                host.sizingOptions = [.intrinsicContentSize]
+                return host
             }
+            if language.rootView.block != block {
+                language.rootView = LanguageChoice(editor: editor, block: block)
+            }
+            let width = min(150, ceil(language.intrinsicContentSize.width))
+            let height = SettingsChoiceLayout.triggerHeight
+            let frame = NSRect(x: copyFrame.minX - 5 - width, y: copyFrame.midY - height / 2,
+                               width: width, height: height)
+            if language.frame != frame { language.frame = frame }
         }
-        for key in unused { buttons.removeValue(forKey: key)?.removeFromSuperview() }
+        for key in unused { controls.removeValue(forKey: key)?.removeFromSuperview() }
+    }
+
+    private final class LanguageHost: NSHostingView<LanguageChoice> {
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            // Don't let the menu search field interrupt an active IME composition.
+            guard rootView.editor?.hasMarkedText() == false else { return nil }
+            return super.hitTest(point)
+        }
+    }
+
+    private struct LanguageChoice: View {
+        weak var editor: NotepadTextView?
+        let block: NotepadCodeBlock
+
+        private static let options = (["Auto"] + SyntaxLanguage.allCases.map(\.displayName).sorted()).map { ($0, $0) }
+
+        var body: some View {
+            // Keep an unrecognized Markdown fence visible until the user changes it.
+            let custom = block.language == nil && block.label != "Auto"
+            let selection = Binding(get: { block.label }, set: { label in
+                guard label != block.label else { return }
+                editor?.setLanguage(SyntaxLanguage(fenceLanguage: label), for: block)
+            })
+            SettingsChoice(selection: selection, options: custom ? [(block.label, block.label)] + Self.options : Self.options,
+                           searchable: true, onOpenChanged: { open in
+                guard !open, let editor, let window = editor.window, window.isKeyWindow,
+                      window.firstResponder == nil || window.firstResponder === window else { return }
+                window.makeFirstResponder(editor)
+            })
+            .actionArrowCursor()
+        }
     }
 
     private final class Button: NSButton {
         var invoke: ((Button) -> Void)?
-        private var choose: ((SyntaxLanguage?) -> Void)?
         private var symbol = ""
         override var acceptsFirstResponder: Bool { false }
 
@@ -127,25 +163,6 @@ final class NotepadBlockControls {
                 self?.symbol = ""
                 self?.setSymbol("clipboard", size: 14)
             }
-        }
-
-        func chooseLanguage(for block: NotepadCodeBlock, in editor: NotepadTextView) {
-            let menu = NSMenu()
-            let languages = SyntaxLanguage.allCases.sorted { $0.displayName < $1.displayName }
-            for language in [nil] + languages.map(Optional.some) {
-                let item = menu.addItem(withTitle: language?.displayName ?? "Auto", action: #selector(selectLanguage(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = language?.rawValue
-                if block.label == item.title { item.state = .on }
-                if language == nil { menu.addItem(.separator()) }
-            }
-            choose = { [weak editor] in editor?.setLanguage($0, for: block) }
-            defer { choose = nil }
-            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: isFlipped ? bounds.maxY : bounds.minY), in: self)
-        }
-
-        @objc private func selectLanguage(_ item: NSMenuItem) {
-            choose?((item.representedObject as? String).flatMap(SyntaxLanguage.init(rawValue:)))
         }
     }
 }
