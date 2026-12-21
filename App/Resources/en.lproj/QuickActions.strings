@@ -21,7 +21,7 @@
 "请检查 Apple 翻译的语言包或切换到 AI 模型" = "Check the Apple Translate languages installed on your Mac or switch to an AI model";
 "无法替换原选区，请复制结果" = "Can’t replace the original selection. Copy the result instead.";
 "只修正拼写、语法和标点错误，保留原文的语言、语气和排版" = "Correct only spelling, grammar and punctuation. Keep the original language, tone and formatting.";
-"让表达更清晰自然，保持原意、语言和语气，不添加新信息" = "Improve clarity and flow without changing the meaning, language or tone, or adding information.";
+"改写原文，让表达更清晰自然，保持原意、语言和语气，不添加新信息" = "Rewrite the text for clarity and flow without changing the meaning, language or tone, or adding information.";
 "用原文的语言简明概括核心结论和关键事实" = "Briefly summarize the main conclusions and key facts in the original language.";
 "仅在执行操作时读取选中文本" = "Read selected text only when an action runs";
 "使用 AI 模型" = "Use AI Model";

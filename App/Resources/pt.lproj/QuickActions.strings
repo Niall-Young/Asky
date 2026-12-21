@@ -21,7 +21,7 @@
 "请检查 Apple 翻译的语言包或切换到 AI 模型" = "Verifique os idiomas do Traduzir da Apple ou mude para um modelo de IA";
 "无法替换原选区，请复制结果" = "Não foi possível substituir a seleção original. Copie o resultado.";
 "只修正拼写、语法和标点错误，保留原文的语言、语气和排版" = "Corrija apenas ortografia, gramática e pontuação. Preserve o idioma, o tom e a formatação.";
-"让表达更清晰自然，保持原意、语言和语气，不添加新信息" = "Melhore a clareza e a fluidez sem alterar o sentido, o idioma ou o tom nem acrescentar informações.";
+"改写原文，让表达更清晰自然，保持原意、语言和语气，不添加新信息" = "Reescreva o texto para melhorar a clareza e a fluidez sem alterar o sentido, o idioma ou o tom nem acrescentar informações.";
 "用原文的语言简明概括核心结论和关键事实" = "Resuma as principais conclusões e os fatos essenciais no idioma original.";
 "仅在执行操作时读取选中文本" = "O texto selecionado só é lido ao executar uma ação";
 "使用 AI 模型" = "Usar modelo de IA";

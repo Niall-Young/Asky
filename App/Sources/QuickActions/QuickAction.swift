@@ -17,7 +17,7 @@ struct QuickAction: Codable, Equatable, Identifiable, Sendable {
         var prompt: String {
             switch self {
             case .grammar: L10n.text("只修正拼写、语法和标点错误，保留原文的语言、语气和排版", table: .quickActions)
-            case .rewrite: L10n.text("让表达更清晰自然，保持原意、语言和语气，不添加新信息", table: .quickActions)
+            case .rewrite: L10n.text("改写原文，让表达更清晰自然，保持原意、语言和语气，不添加新信息", table: .quickActions)
             case .summarize: L10n.text("用原文的语言简明概括核心结论和关键事实", table: .quickActions)
             case .translate: ""
             }
