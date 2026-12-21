@@ -4580,7 +4580,7 @@ enum SettingsRegression {
               !workspace.accessibilityDisplayShouldIncreaseContrast else { return }
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         let effects = descendants(root).compactMap { $0 as? NSVisualEffectView }
-        guard let sidebar = effects.first(where: { $0.material == .popover && $0.blendingMode == .behindWindow }) else {
+        guard let sidebar = effects.first(where: { $0.material == SolidWindowPalette.frostedBackdropMaterial && $0.blendingMode == .behindWindow }) else {
             preconditionFailure("Missing Settings sidebar backdrop")
         }
         let frame = sidebar.convert(sidebar.bounds, to: root)

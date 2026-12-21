@@ -724,17 +724,17 @@ enum SolidWindowPalette {
     /// (AI chat, Notepad, Settings sidebar, and every floating window when Liquid Glass is off).
     static let frostedBackdropMaterial: NSVisualEffectView.Material = .hudWindow
 
-    /// High-opacity neutral wash layered over `frostedBackdropMaterial` behind-window blur:
-    /// enough translucency to feel genuinely frosted while keeping foreground text and controls
-    /// high-contrast over bright or busy backdrops.
+    /// Balanced neutral wash layered over `frostedBackdropMaterial` behind-window blur:
+    /// lets the blurred backdrop's hue and luminance glow through cleanly (closer to Raycast's
+    /// dark frosted translucency) while keeping foreground text high-contrast over bright or dark backdrops.
     static func frostedWindowWash(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? gray(0x1C, alpha: 0.76) : gray(0xFC, alpha: 0.78)
+        scheme == .dark ? gray(0x14, alpha: 0.48) : gray(0xFC, alpha: 0.56)
     }
 
     /// AppKit counterpart for `FrostedSurfaceContainerView`'s wash layer.
     static func frostedWindowWashNSColor(isDark: Bool) -> NSColor {
-        let value: CGFloat = CGFloat(isDark ? 0x1C : 0xFC) / 255
-        let alpha: CGFloat = isDark ? 0.76 : 0.78
+        let value: CGFloat = CGFloat(isDark ? 0x14 : 0xFC) / 255
+        let alpha: CGFloat = isDark ? 0.48 : 0.56
         return NSColor(srgbRed: value, green: value, blue: value, alpha: alpha)
     }
 

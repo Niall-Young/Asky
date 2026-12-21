@@ -443,8 +443,8 @@ enum NotepadRegression {
             try require(!frosted.effectView.isHidden && frosted.effectView.material == .hudWindow
                             && frosted.effectView.blendingMode == .behindWindow && frosted.effectView.state == .active,
                         "Notepad must use an active behind-window .hudWindow blur")
-            try require(washAlpha >= 0.70 && washAlpha < 0.95,
-                        "Notepad must use the same high-contrast frosted wash as AI window, got alpha=\(washAlpha)")
+            try require(washAlpha >= 0.40 && washAlpha < 0.70,
+                        "Notepad must use the same balanced frosted wash as AI window, got alpha=\(washAlpha)")
         }
         try require(controller.windowShouldClose(panel) == false, "Red button must reuse the floating panel")
         try require(panel.level == .floating, "NotepadPanel must float at .floating level")

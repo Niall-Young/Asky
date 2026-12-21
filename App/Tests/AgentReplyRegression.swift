@@ -819,8 +819,8 @@ enum AgentReplyRegression {
                             && frostedSurface.effectView.blendingMode == .behindWindow
                             && frostedSurface.effectView.state == .active,
                          "Expected active behind-window .hudWindow blur on AI window")
-            precondition(washAlpha >= 0.70 && washAlpha < 0.95,
-                         "Expected high-contrast frosted wash on AI window (0.70..<0.95), got alpha=\(washAlpha)")
+            precondition(washAlpha >= 0.40 && washAlpha < 0.70,
+                         "Expected balanced frosted wash on AI window (0.40..<0.70), got alpha=\(washAlpha)")
         }
         let originalLevel = window.level
         let originalAlpha = window.alphaValue
