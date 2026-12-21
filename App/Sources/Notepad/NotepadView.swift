@@ -210,24 +210,15 @@ private struct NotepadButton: View {
 
     var body: some View {
         Button(action: action) {
-            Group {
-                if role == .pin {
-                    Image(mingCute: symbol, size: iconSize * 2)
-                        .resizable().interpolation(.high)
-                        .frame(width: iconSize, height: iconSize)
-                        .rotationEffect(.degrees(-45))
-                } else {
-                    Image(mingCute: symbol, size: iconSize)
+            Image(mingCute: symbol, size: iconSize)
+                .foregroundStyle(tint)
+                .frame(width: 28, height: 28)
+                .background {
+                    if hovered {
+                        Circle().fill(ThemeColor.kInteractionHover)
+                    }
                 }
-            }
-            .foregroundStyle(tint)
-            .frame(width: 28, height: 28)
-            .background {
-                if hovered {
-                    Circle().fill(ThemeColor.kInteractionHover)
-                }
-            }
-            .contentShape(.rect)
+                .contentShape(.rect)
         }
         .buttonStyle(.pressless)
         .onHover { inside in
