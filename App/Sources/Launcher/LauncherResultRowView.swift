@@ -293,7 +293,7 @@ struct ResultRow: View {
                 if result.contact?.isMyCard == true {
                     Text(typeLabel)
                         .font(LauncherTypography.rowAccessory)
-                        .foregroundStyle(ThemeColor.kTextSubtle)
+                        .foregroundStyle(ThemeColor.kTextSubtlest)
                         .lineLimit(1)
                         .fixedSize()
                 }
@@ -344,7 +344,7 @@ struct ResultRow: View {
                         CappedWidthLayout(maxWidth: 160) {
                             Text(badgeText)
                                 .font(LauncherTypography.rowAccessory)
-                                .foregroundStyle(ThemeColor.kTextSubtle)
+                                .foregroundStyle(ThemeColor.kTextSubtlest)
                                 .lineLimit(1)
                                 .truncationMode(.tail)
                         }
