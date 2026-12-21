@@ -878,6 +878,40 @@ enum NotepadRegression {
         editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
         editor.insertText(NSAttributedString(string: " "), replacementRange: editor.selectedRange())
         try require(editor.string == prefix + "```\n", "An attributed Space must also start the body")
+
+        guard let storage = editor.textStorage else { throw NSError(domain: "NotepadRegression", code: 5) }
+        let body = prefix + "```\ncoding is beautiful\n中文\nlet x = 1\n"
+        let automatic = NSRange(location: NSNotFound, length: 0)
+        for suffix in ["", "\n```\n正文"] {
+            editor.replaceEntireDocument(body + suffix)
+            editor.setSelectedRange(NSRange(location: body.utf16.count, length: 0))
+            for spelling in ["pei'n'd", String(repeating: "pin'yin", count: 9), "pin"] {
+                editor.setMarkedText(NSAttributedString(string: spelling),
+                                     selectedRange: NSRange(location: spelling.utf16.count, length: 0),
+                                     replacementRange: automatic)
+                layout.ensureLayout(for: container)
+                let marked = editor.markedRange()
+                try require(editor.hasMarkedText() && marked.length == spelling.utf16.count,
+                            "Layout must preserve the active composition")
+                var block = NSRange()
+                _ = storage.attribute(.notepadCodeBlock, at: prefix.utf16.count,
+                                      longestEffectiveRange: &block, in: NSRange(location: 0, length: storage.length))
+                let open = storage.attribute(.notepadOpenFence, at: marked.location, effectiveRange: nil) != nil
+                try require(open == suffix.isEmpty &&
+                            storage.attribute(.notepadCodeBorder, at: marked.location, effectiveRange: nil) != nil,
+                            "Redrawing only marked text must preserve the code border and bottom inset")
+                let glyphs = layout.glyphRange(forCharacterRange: block, actualCharacterRange: nil)
+                let bounds = layout.blockBounds(for: glyphs, open: open)
+                let last = layout.glyphIndexForCharacter(at: NSMaxRange(marked) - 1)
+                let line = layout.lineFragmentUsedRect(forGlyphAt: last, effectiveRange: nil)
+                try require(NSMaxRange(block) >= NSMaxRange(marked) &&
+                            bounds.bottom >= line.maxY + MarkdownTextStyle.blockVerticalInset - 0.5,
+                            "Code background must contain the composition: \(block), \(marked), \(bounds), \(line)")
+            }
+            editor.insertText("拼", replacementRange: automatic)
+            try require(!editor.hasMarkedText() && editor.string == body + "拼" + suffix,
+                        "Committing a candidate must preserve the surrounding Markdown")
+        }
     }
 
     private static func checkTaskMarks(_ editor: NotepadTextView, layout: NotepadLayoutManager,

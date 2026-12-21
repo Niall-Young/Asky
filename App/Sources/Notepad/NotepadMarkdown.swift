@@ -151,9 +151,18 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                 attributes[.font] = storage.attribute(.font, at: previous, effectiveRange: nil)
             }
         }
-        if selection.length == 0, isCode(at: selection.location) {
+        if let storage = editor.textStorage, storage.length > 0,
+           let content = codeContent.first(where: {
+               $0.location <= selection.location && NSMaxRange(selection) <= NSMaxRange($0)
+           }) {
             attributes[.font] = Self.codeFont
             attributes[.paragraphStyle] = Self.codeParagraph()
+            // Markdown rendering pauses during IME composition. Keep marked text in
+            // the same background run, even on an empty line at the end of the note.
+            let anchor = min(content.location, storage.length - 1)
+            for key in [NSAttributedString.Key.notepadCodeBlock, .notepadCodeBorder, .notepadOpenFence] {
+                attributes[key] = storage.attribute(key, at: anchor, effectiveRange: nil)
+            }
         }
         editor.typingAttributes = attributes
     }
@@ -494,15 +503,15 @@ private struct SourcePositions {
 
 extension NSAttributedString.Key {
     static let notepadPendingFence = Self("NotepadPendingFence")
+    static let notepadOpenFence = Self("NotepadOpenFence")
+    static let notepadCodeBorder = Self("NotepadCodeBorder")
+    static let notepadCodeBlock = Self("NotepadCodeBlock")
 }
 
 private extension NSAttributedString.Key {
     static let notepadTask = Self("NotepadTask")
     static let notepadHeadingFont = Self("NotepadHeadingFont")
     static let notepadImage = Self("NotepadImage")
-    static let notepadOpenFence = Self("NotepadOpenFence")
-    static let notepadCodeBorder = Self("NotepadCodeBorder")
-    static let notepadCodeBlock = Self("NotepadCodeBlock")
     static let notepadQuote = Self("NotepadQuote")
 }
 
