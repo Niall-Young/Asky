@@ -4,6 +4,81 @@ import Observation
 import SwiftUI
 import Theme
 
+enum SettingsChoiceTriggerSize: Equatable, Sendable {
+    case regular
+    case compact
+
+    var height: CGFloat {
+        switch self {
+        case .regular: SettingsChoiceLayout.triggerHeight
+        case .compact: 24
+        }
+    }
+
+    var cornerRadius: CGFloat {
+        switch self {
+        case .regular: SettingsChoiceLayout.triggerCornerRadius
+        case .compact: 6
+        }
+    }
+
+    var fontSize: CGFloat {
+        switch self {
+        case .regular: 14
+        case .compact: 12
+        }
+    }
+
+    var fontWeight: Font.Weight {
+        switch self {
+        case .regular: .regular
+        case .compact: .medium
+        }
+    }
+
+    var nsFont: NSFont {
+        switch self {
+        case .regular: .systemFont(ofSize: 14)
+        case .compact: .systemFont(ofSize: 12, weight: .medium)
+        }
+    }
+
+    var chevronSize: CGFloat {
+        switch self {
+        case .regular: 14
+        case .compact: 11
+        }
+    }
+
+    var chevronSlot: CGFloat {
+        switch self {
+        case .regular: 16
+        case .compact: 12
+        }
+    }
+
+    var spacing: CGFloat {
+        switch self {
+        case .regular: 4
+        case .compact: 3
+        }
+    }
+
+    var leadingPadding: CGFloat {
+        switch self {
+        case .regular: 8
+        case .compact: 7
+        }
+    }
+
+    var trailingPadding: CGFloat {
+        switch self {
+        case .regular: 5
+        case .compact: 5
+        }
+    }
+}
+
 /// Liquid Glass select button that morphs in place into an AI-chat-styled floating menu.
 struct SettingsChoice<Value: Hashable>: View {
     private enum Destination {
@@ -12,6 +87,7 @@ struct SettingsChoice<Value: Hashable>: View {
     }
     private let destination: Destination
     private var triggerLabel: AnyView?
+    private var triggerSize: SettingsChoiceTriggerSize = .regular
     private var preferUpward = false
     private var onOpenChanged: ((Bool) -> Void)?
     let options: [(Value, String)]
@@ -28,9 +104,11 @@ struct SettingsChoice<Value: Hashable>: View {
     init(selection: Binding<Value>, options: [(Value, String)], images: [Value: NSImage] = [:],
          searchable: Bool = false, searchPlaceholder: String = NSLocalizedString("搜索…", comment: ""),
          searchKeywords: [Value: String] = [:], triggerLabel: AnyView? = nil,
+         triggerSize: SettingsChoiceTriggerSize = .regular,
          menuRows: MenuRowMetrics = .settings, onOpenChanged: ((Bool) -> Void)? = nil) {
         destination = .selection(selection)
         self.triggerLabel = triggerLabel
+        self.triggerSize = triggerSize
         self.menuRows = menuRows
         self.onOpenChanged = onOpenChanged
         self.options = options
@@ -83,10 +161,10 @@ struct SettingsChoice<Value: Hashable>: View {
             if let triggerLabel {
                 triggerLabel
             } else {
-                SettingsChoiceTriggerLabel(title: selectedTitle, image: selectedImage, enabled: enabled)
+                SettingsChoiceTriggerLabel(title: selectedTitle, image: selectedImage, enabled: enabled, size: triggerSize)
             }
         }
-        .buttonStyle(SettingsChoiceTriggerButtonStyle())
+        .buttonStyle(SettingsChoiceTriggerButtonStyle(cornerRadius: triggerSize.cornerRadius))
         .opacity(isPresenting ? 0 : 1)
         .allowsHitTesting(!isPresenting)
         .background(
@@ -128,6 +206,7 @@ struct SettingsChoice<Value: Hashable>: View {
             selectedIndex: selectedIndex,
             actionTitle: actionTitle,
             triggerLabel: triggerLabel,
+            triggerSize: triggerSize,
             searchable: searchable,
             menuRows: menuRows,
             preferUpward: preferUpward,
@@ -199,6 +278,7 @@ struct SettingsChoiceMenuPlacement: Equatable {
         originalSelectedIndex: Int,
         searchable: Bool = false,
         menuRows: MenuRowMetrics = .settings,
+        triggerSize: SettingsChoiceTriggerSize = .regular,
         preferUpward: Bool = false
     ) -> SettingsChoiceMenuPlacement {
         let margin = SettingsChoiceLayout.edgeMargin
@@ -243,7 +323,8 @@ struct SettingsChoiceMenuPlacement: Equatable {
             originalSelectedIndex: originalSelectedIndex,
             originalTriggerWidth: originalTriggerWidth,
             triggerRectWidth: triggerRect.width,
-            menuWidth: menuWidth
+            menuWidth: menuWidth,
+            triggerSize: triggerSize
         )
 
         return SettingsChoiceMenuPlacement(
@@ -261,13 +342,17 @@ struct SettingsChoiceMenuPlacement: Equatable {
         originalSelectedIndex: Int,
         originalTriggerWidth: CGFloat,
         triggerRectWidth: CGFloat,
-        menuWidth: CGFloat
+        menuWidth: CGFloat,
+        triggerSize: SettingsChoiceTriggerSize = .regular
     ) -> CGFloat {
         if selectedIndex == originalSelectedIndex || !options.indices.contains(selectedIndex) {
             return triggerRectWidth
         }
-        let naturalOriginal = naturalTriggerWidth(for: options.indices.contains(originalSelectedIndex) ? options[originalSelectedIndex] : nil)
-        let naturalSelected = naturalTriggerWidth(for: options[selectedIndex])
+        let naturalOriginal = naturalTriggerWidth(
+            for: options.indices.contains(originalSelectedIndex) ? options[originalSelectedIndex] : nil,
+            size: triggerSize
+        )
+        let naturalSelected = naturalTriggerWidth(for: options[selectedIndex], size: triggerSize)
         if originalTriggerWidth < naturalOriginal - 1 {
             return originalTriggerWidth
         }
@@ -284,12 +369,11 @@ struct SettingsChoiceMenuPlacement: Equatable {
         )
     }
 
-    private static func naturalTriggerWidth(for option: SettingsChoiceOption?) -> CGFloat {
+    private static func naturalTriggerWidth(for option: SettingsChoiceOption?, size: SettingsChoiceTriggerSize) -> CGFloat {
         guard let option else { return 64 }
-        let titleWidth = ceil((option.title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 14)]).width)
+        let titleWidth = ceil((option.title as NSString).size(withAttributes: [.font: size.nsFont]).width)
         let iconWidth: CGFloat = option.image != nil ? (SettingsChoiceLayout.iconSize + 4) : 0
-        // leading 8 + icon + title + spacing 4 + chevron 16 + trailing 5
-        return 8 + iconWidth + titleWidth + 4 + 16 + 5
+        return size.leadingPadding + iconWidth + titleWidth + size.spacing + size.chevronSlot + size.trailingPadding
     }
 }
 
@@ -297,9 +381,20 @@ struct SettingsChoiceTriggerLabel: View {
     let title: String
     let image: NSImage?
     let enabled: Bool
+    var size: SettingsChoiceTriggerSize = .regular
+
+    private var titleColor: ThemeColor {
+        guard enabled else { return .kTextSubtlest }
+        return size == .compact ? .kTextSubtle : .kText
+    }
+
+    private var chevronColor: ThemeColor {
+        guard enabled else { return .kTextSubtlest }
+        return size == .compact ? ThemeColor("iconSubtlest") : .kIconSubtle
+    }
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: size.spacing) {
             if let image {
                 Image(nsImage: image)
                     .resizable()
@@ -308,23 +403,24 @@ struct SettingsChoiceTriggerLabel: View {
                     .frame(width: SettingsChoiceLayout.iconSize, height: SettingsChoiceLayout.iconSize)
             }
             Text(title)
-                .font(.system(size: 14))
-                .foregroundStyle(enabled ? ThemeColor.kText : ThemeColor.kTextSubtlest)
+                .font(.system(size: size.fontSize, weight: size.fontWeight))
+                .foregroundStyle(titleColor)
                 .lineLimit(1)
                 .truncationMode(.tail)
-            Image(mingCute: "chevron.down", size: 14)
-                .foregroundStyle(enabled ? ThemeColor.kIconSubtle : ThemeColor.kTextSubtlest)
-                .frame(width: 16, height: 16)
+            Image(mingCute: "chevron.down", size: size.chevronSize)
+                .foregroundStyle(chevronColor)
+                .frame(width: size.chevronSlot, height: size.chevronSlot)
                 .accessibilityHidden(true)
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 5)
-        .frame(height: SettingsChoiceLayout.triggerHeight)
-        .contentShape(RoundedRectangle(cornerRadius: SettingsChoiceLayout.triggerCornerRadius, style: .continuous))
+        .padding(.leading, size.leadingPadding)
+        .padding(.trailing, size.trailingPadding)
+        .frame(height: size.height)
+        .contentShape(RoundedRectangle(cornerRadius: size.cornerRadius, style: .continuous))
     }
 }
 
 struct SettingsChoiceTriggerButtonStyle: ButtonStyle {
+    var cornerRadius: CGFloat = SettingsChoiceLayout.triggerCornerRadius
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorScheme) private var scheme
@@ -332,7 +428,7 @@ struct SettingsChoiceTriggerButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: SettingsChoiceLayout.triggerCornerRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let showHover = hovered && enabled
 
         configuration.label
@@ -471,11 +567,13 @@ final class SettingsChoiceOverlayModel {
                     originalSelectedIndex: originalSelectedIndex,
                     originalTriggerWidth: triggerRect.width,
                     triggerRectWidth: triggerRect.width,
-                    menuWidth: basePlacement.menuRect.width
+                    menuWidth: basePlacement.menuRect.width,
+                    triggerSize: triggerSize
                 )
             }
         }
     }
+    let triggerSize: SettingsChoiceTriggerSize
     var highlightedIndex: Int
     var keyboardNavigationActive: Bool = false
     var isExpanded: Bool = false
@@ -507,6 +605,7 @@ final class SettingsChoiceOverlayModel {
         topInset: CGFloat,
         searchable: Bool = false,
         menuRows: MenuRowMetrics = .settings,
+        triggerSize: SettingsChoiceTriggerSize = .regular,
         preferUpward: Bool = false,
         searchPlaceholder: String = NSLocalizedString("搜索…", comment: ""),
         onSelect: @escaping (Int) -> Void,
@@ -525,6 +624,7 @@ final class SettingsChoiceOverlayModel {
         self.containerSize = containerSize
         self.topInset = topInset
         self.menuRows = menuRows
+        self.triggerSize = triggerSize
         self.hasAnyImage = options.contains { $0.image != nil }
         let computed = SettingsChoiceMenuPlacement.compute(
             triggerRect: triggerRect,
@@ -536,6 +636,7 @@ final class SettingsChoiceOverlayModel {
             originalSelectedIndex: selectedIndex,
             searchable: searchable,
             menuRows: menuRows,
+            triggerSize: triggerSize,
             preferUpward: preferUpward
         )
         self.basePlacement = computed
@@ -671,6 +772,7 @@ private struct SettingsChoiceRowView: View {
 private struct SettingsChoiceOverlayView: View {
     @Bindable var model: SettingsChoiceOverlayModel
     let triggerLabel: AnyView?
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let placement = model.placement
@@ -685,6 +787,20 @@ private struct SettingsChoiceOverlayView: View {
                 collapsedTrigger(width: placement.collapsedTriggerWidth)
             } menu: {
                 SettingsChoiceMenuContent(model: model)
+            }
+            .background(alignment: placement.alignment) {
+                if model.triggerSize == .compact {
+                    let rect = model.isExpanded ? placement.menuRect : model.triggerRect
+                    let shape = RoundedRectangle(
+                        cornerRadius: model.isExpanded ? SettingsChoiceLayout.menuCornerRadius : model.triggerSize.cornerRadius,
+                        style: .continuous
+                    )
+                    shape.fill(SolidWindowPalette.windowBackground(scheme))
+                        .overlay(shape.strokeBorder(ThemeColor.kBorderIntense, lineWidth: 0.5))
+                        .frame(width: rect.width, height: rect.height)
+                        .shadow(color: .black.opacity(0.16), radius: model.isExpanded ? 12 : 4, y: model.isExpanded ? 4 : 1)
+                        .opacity(model.isExpanded ? 1 : 0)
+                }
             }
             .position(x: placement.menuRect.midX, y: placement.menuRect.midY)
         }
@@ -701,7 +817,8 @@ private struct SettingsChoiceOverlayView: View {
                 SettingsChoiceTriggerLabel(
                     title: model.actionTitle ?? model.currentOption?.title ?? "",
                     image: model.currentOption?.image,
-                    enabled: true
+                    enabled: true,
+                    size: model.triggerSize
                 )
             }
         }
@@ -909,6 +1026,7 @@ final class SettingsChoicePresenter {
         selectedIndex: Int,
         actionTitle: String? = nil,
         triggerLabel: AnyView? = nil,
+        triggerSize: SettingsChoiceTriggerSize = .regular,
         searchable: Bool = false,
         menuRows: MenuRowMetrics = .settings,
         preferUpward: Bool = false,
@@ -933,6 +1051,7 @@ final class SettingsChoicePresenter {
             topInset: resolved.topInset,
             searchable: searchable,
             menuRows: menuRows,
+            triggerSize: triggerSize,
             preferUpward: preferUpward,
             searchPlaceholder: searchPlaceholder,
             onSelect: { [weak self] index in
@@ -969,7 +1088,14 @@ final class SettingsChoicePresenter {
             },
             onDismissed: { onOpenChanged(false) }
         )
-        sessions.mount(session: session, in: resolved.contentView, onOpenChanged: onOpenChanged)
+        // NSGlassEffectView composites only children of its content holder.
+        let container: NSView
+        if #available(macOS 26, *), let glass = resolved.contentView as? GlassSurfaceView {
+            container = glass.overlayContainerView
+        } else {
+            container = resolved.contentView
+        }
+        sessions.mount(session: session, in: container, onOpenChanged: onOpenChanged)
         return sessionID
     }
 

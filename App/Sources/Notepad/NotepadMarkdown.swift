@@ -158,6 +158,34 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
             } else if storage.attribute(Self.replacement, at: previous, effectiveRange: nil) as? unichar == Self.zeroWidthSpace {
                 attributes[.font] = storage.attribute(.font, at: previous, effectiveRange: nil)
             }
+            // Preserve inline formatting (bold, italic, strikethrough, inline code, links)
+            // while typing or composing IME inside a formatted span.
+            if selection.location < storage.length {
+                let prevAttrs = storage.attributes(at: previous, effectiveRange: nil)
+                let nextAttrs = storage.attributes(at: selection.location, effectiveRange: nil)
+                if let prevFont = prevAttrs[.font] as? NSFont, prevFont.pointSize >= 10,
+                   prevAttrs[.foregroundColor] as? NSColor != .clear,
+                   !markers.contains(where: { NSLocationInRange(previous, $0) }) {
+                    if prevFont.fontDescriptor.symbolicTraits.contains(.bold),
+                       let nextFont = nextAttrs[.font] as? NSFont,
+                       (nextFont.fontDescriptor.symbolicTraits.contains(.bold) || markers.contains(where: { NSLocationInRange(selection.location, $0) })) {
+                        attributes[.font] = prevFont
+                    }
+                    if let oblique = prevAttrs[.obliqueness],
+                       (nextAttrs[.obliqueness] != nil || markers.contains(where: { NSLocationInRange(selection.location, $0) })) {
+                        attributes[.obliqueness] = oblique
+                    }
+                    if let strike = prevAttrs[.strikethroughStyle],
+                       (nextAttrs[.strikethroughStyle] != nil || markers.contains(where: { NSLocationInRange(selection.location, $0) })) {
+                        attributes[.strikethroughStyle] = strike
+                    }
+                    if let inlineCode = prevAttrs[.chatInlineCode],
+                       (nextAttrs[.chatInlineCode] != nil || markers.contains(where: { NSLocationInRange(selection.location, $0) })) {
+                        attributes[.font] = prevFont
+                        attributes[.chatInlineCode] = inlineCode
+                    }
+                }
+            }
         }
         if let storage = editor.textStorage, storage.length > 0,
            let content = codeContent.first(where: {
@@ -250,7 +278,12 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                         continue
                     }
                 }
+                let headingLineStart = text.lineRange(for: NSRange(location: start, length: 0)).location
                 let paragraph = typography.paragraph()
+                if let existing = styled.attribute(.paragraphStyle, at: headingLineStart, effectiveRange: nil) as? NSParagraphStyle {
+                    paragraph.firstLineHeadIndent = existing.firstLineHeadIndent
+                    paragraph.headIndent = existing.headIndent
+                }
                 if start > 1, text.character(at: start - 2) != 10 {
                     paragraph.paragraphSpacingBefore = MarkdownTextStyle.headingTop
                 }
@@ -261,7 +294,9 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                 }
                 let size: CGFloat = [22, 19, 17, 16, 15, 14.5][level - 1]
                 let font = MarkdownTextStyle(fontSize: size).headingFont
-                styled.addAttributes([.font: font, .notepadHeadingFont: font, .paragraphStyle: paragraph], range: range)
+                styled.addAttributes([.font: font, .notepadHeadingFont: font], range: range)
+                styled.addAttribute(.paragraphStyle, value: paragraph,
+                                    range: NSRange(location: headingLineStart, length: end - headingLineStart))
             case CMARK_NODE_STRONG, CMARK_NODE_EMPH:
                 let bold = cmark_node_get_type(node) == CMARK_NODE_STRONG
                 let font = styled.attribute(.font, at: start, effectiveRange: nil) as? NSFont ?? NotepadTextView.editorFont
@@ -336,9 +371,9 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                         closingLine = lastLine
                         markers.append(lastLine)
                         content.length = lastLine.location - content.location
-                    } else if NSMaxRange(lastLine) == text.length {
-                        // cmark ends at the last source character, before the trailing line break.
-                        // TextKit draws the live caret on an extra fragment after that break.
+                    } else {
+                        // An unclosed fence extends to EOF, including any trailing blank lines
+                        // and the extra line fragment TextKit draws for the live caret.
                         block.length = text.length - start
                         content.length = text.length - content.location
                         styled.addAttribute(.notepadOpenFence, value: true, range: block)
@@ -346,10 +381,11 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                 }
                 codeContent.append(content)
                 styled.addAttributes([.font: Self.codeFont, .paragraphStyle: Self.codeParagraph(),
-                                      .notepadCodeBlock: ThemeColor.kBackgroundNeutral.nsColor(for: scheme)], range: block)
+                                      .notepadCodeBlock: NotepadBlockDecoration(id: block.location, color: ThemeColor.kBackgroundNeutral.nsColor(for: scheme))],
+                                     range: block)
                 var language: SyntaxLanguage?
                 if content.location > start {
-                    let code = NotepadCodeBlock(text: text, opening: firstLine, content: content, closed: closingLine != nil)
+                    let code = NotepadCodeBlock(text: text, opening: firstLine, content: content, closing: closingLine)
                     if !pendingFence { blocks.append(code) }
                     language = code.language
                     // Hidden fence lines supply the insets. Keep paragraph gaps outside the fill.
@@ -383,56 +419,114 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                 }
                 if content.length > 0, content.length <= SyntaxHighlighter.maxLength {
                     let code = text.substring(with: content)
-                    MarkdownTextStyle.highlight(code, as: language ?? NotepadCodeBlock.automaticLanguage(for: code),
-                                                in: styled, offset: content.location, scheme: scheme)
+                    if let resolved = language ?? NotepadCodeBlock.automaticLanguage(for: code) {
+                        MarkdownTextStyle.highlight(code, as: resolved, in: styled, offset: content.location, scheme: scheme)
+                    }
                 }
             case CMARK_NODE_ITEM:
-                let bullet = [42, 43, 45].contains(text.character(at: start))
-                guard !bullet || hasSeparator(at: start + 1, in: text) else { continue }
+                var markerStart = start
+                while markerStart < end && hasSeparator(at: markerStart, in: text) { markerStart += 1 }
+                guard markerStart < end else { continue }
+                let bullet = [42, 43, 45].contains(text.character(at: markerStart))
+                guard !bullet || hasSeparator(at: markerStart + 1, in: text) else { continue }
+                let lineStart = text.lineRange(for: NSRange(location: markerStart, length: 0)).location
+                var leadingColumns = 0
+                var indentIdx = lineStart
+                while indentIdx < markerStart {
+                    let ch = text.character(at: indentIdx)
+                    if ch == 9 { leadingColumns += 2 } else if ch == 32 { leadingColumns += 1 } else { break }
+                    indentIdx += 1
+                }
+                let visualLevel = max(listDepth(of: node) - 1, leadingColumns / 2)
+                let nestIndent = CGFloat(visualLevel) * 18
+                if visualLevel > 0, markerStart > lineStart {
+                    let leading = NSRange(location: lineStart, length: markerStart - lineStart)
+                    if text.substring(with: leading).allSatisfy({ $0 == " " || $0 == "\t" }) {
+                        blockPrefixes.insert(leading)
+                        markers.append(leading)
+                    }
+                }
                 let paragraph = typography.paragraph()
                 if cmark_node_next(node) != nil { paragraph.paragraphSpacing = MarkdownTextStyle.listGap }
                 if bullet {
-                    var bracket = start + 1
+                    var bracket = markerStart + 1
                     while bracket < end && hasSeparator(at: bracket, in: text) { bracket += 1 }
                     if bracket + 2 < end, text.character(at: bracket) == 91, text.character(at: bracket + 2) == 93,
                        String(cString: cmark_node_get_type_string(node)) == "tasklist",
                        let image = taskMark(checked: cmark_gfm_extensions_get_tasklist_item_checked(node), editor: editor) {
                         let content = bracket + 3
-                        let prefix = NSRange(location: start, length: content - start + (hasSeparator(at: content, in: text) ? 1 : 0))
+                        let prefix = NSRange(location: markerStart, length: content - markerStart + (hasSeparator(at: content, in: text) ? 1 : 0))
                         blockPrefixes.insert(prefix)
                         markers.append(prefix)
                         // Brackets can retain an advance in fallback fonts even with zero-width glyphs.
                         styled.addAttribute(.font, value: NSFont.systemFont(ofSize: 0.01),
                                             range: NSRange(location: bracket, length: 3))
-                        paragraph.firstLineHeadIndent = NotepadLayoutManager.taskIndent
-                        paragraph.headIndent = NotepadLayoutManager.taskIndent
+                        paragraph.firstLineHeadIndent = nestIndent + NotepadLayoutManager.taskIndent
+                        paragraph.headIndent = nestIndent + NotepadLayoutManager.taskIndent
                         // The attribute sits exactly on the one character changed by a click.
                         styled.addAttribute(.notepadTask, value: image, range: NSRange(location: bracket + 1, length: 1))
                     } else {
                         let width = ("• " as NSString).size(withAttributes: [.font: NotepadTextView.editorFont]).width
-                        paragraph.headIndent = MarkdownTextStyle.bulletWidth + MarkdownTextStyle.markerGap
-                        paragraph.firstLineHeadIndent = max(0, paragraph.headIndent - width)
-                        styled.addAttribute(Self.replacement, value: unichar(0x2022), range: NSRange(location: start, length: 1))
+                        paragraph.headIndent = nestIndent + MarkdownTextStyle.bulletWidth + MarkdownTextStyle.markerGap
+                        paragraph.firstLineHeadIndent = max(nestIndent, paragraph.headIndent - width)
+                        styled.addAttribute(Self.replacement, value: unichar(0x2022), range: NSRange(location: markerStart, length: 1))
+                    }
+                } else {
+                    var markerEnd = markerStart
+                    while markerEnd < end, let ch = UnicodeScalar(text.character(at: markerEnd)),
+                          ch.value >= 48 && ch.value <= 57 {
+                        markerEnd += 1
+                    }
+                    if markerEnd < end, [46, 41].contains(text.character(at: markerEnd)) {
+                        markerEnd += 1
+                        if hasSeparator(at: markerEnd, in: text) { markerEnd += 1 }
+                        let prefixText = text.substring(with: NSRange(location: markerStart, length: markerEnd - markerStart))
+                        let markerWidth = ceil((prefixText as NSString).size(withAttributes: [.font: NotepadTextView.editorFont]).width)
+                        paragraph.firstLineHeadIndent = nestIndent
+                        paragraph.headIndent = nestIndent + markerWidth
+                    } else if nestIndent > 0 {
+                        paragraph.firstLineHeadIndent = nestIndent
+                        paragraph.headIndent = nestIndent
                     }
                 }
-                styled.addAttribute(.paragraphStyle, value: paragraph, range: range)
+                styled.addAttribute(.paragraphStyle, value: paragraph,
+                                    range: NSRange(location: lineStart, length: end - lineStart))
             case CMARK_NODE_BLOCK_QUOTE:
                 guard hasSeparator(at: start + 1, in: text) else { continue }
+                let quoteLineStart = text.lineRange(for: NSRange(location: start, length: 0)).location
                 let paragraph = typography.paragraph()
                 paragraph.firstLineHeadIndent = MarkdownTextStyle.quoteWidth + MarkdownTextStyle.quoteGap
                 paragraph.headIndent = paragraph.firstLineHeadIndent
                 styled.addAttributes([.foregroundColor: ThemeColor.kTextSubtle.nsColor(for: scheme),
-                                      .notepadQuote: ThemeColor.kBorderIntense.nsColor(for: scheme),
-                                      .paragraphStyle: paragraph], range: range)
+                                      .notepadQuote: NotepadBlockDecoration(id: range.location, color: ThemeColor.kBorderIntense.nsColor(for: scheme))],
+                                     range: range)
+                styled.addAttribute(.paragraphStyle, value: paragraph,
+                                    range: NSRange(location: quoteLineStart, length: end - quoteLineStart))
                 var offset = start
                 while offset < end {
-                    if text.character(at: offset) == 62, hasSeparator(at: offset + 1, in: text) {
-                        let prefix = NSRange(location: offset, length: 2)
-                        blockPrefixes.insert(prefix)
-                        markers.append(prefix)
+                    if text.character(at: offset) == 62 {
+                        if hasSeparator(at: offset + 1, in: text) {
+                            let prefix = NSRange(location: offset, length: 2)
+                            blockPrefixes.insert(prefix)
+                            markers.append(prefix)
+                        } else if offset > start,
+                                  offset + 1 >= text.length || text.character(at: offset + 1) == 10 || text.character(at: offset + 1) == 13 {
+                            let prefix = NSRange(location: offset, length: 1)
+                            blockPrefixes.insert(prefix)
+                            markers.append(prefix)
+                        }
                     }
                     offset = NSMaxRange(text.lineRange(for: NSRange(location: offset, length: 0)))
                 }
+            case CMARK_NODE_THEMATIC_BREAK:
+                let hrLineStart = text.lineRange(for: NSRange(location: start, length: 0)).location
+                blockPrefixes.insert(range)
+                markers.append(range)
+                let paragraph = typography.paragraph()
+                paragraph.minimumLineHeight = 16
+                styled.addAttribute(.notepadDivider, value: ThemeColor.kBorder.nsColor(for: scheme), range: range)
+                styled.addAttribute(.paragraphStyle, value: paragraph,
+                                    range: NSRange(location: hrLineStart, length: end - hrLineStart))
             case CMARK_NODE_TEXT, CMARK_NODE_PARAGRAPH, CMARK_NODE_LIST:
                 continue
             default:
@@ -442,6 +536,16 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                 }
             }
         }
+    }
+
+    private func listDepth(of node: UnsafeMutablePointer<cmark_node>) -> Int {
+        var depth = 0
+        var current = cmark_node_parent(node)
+        while let parent = current {
+            if cmark_node_get_type(parent) == CMARK_NODE_LIST { depth += 1 }
+            current = cmark_node_parent(parent)
+        }
+        return max(1, depth)
     }
 
     private func hasSeparator(at index: Int, in text: NSString) -> Bool {
@@ -526,11 +630,34 @@ extension NSAttributedString.Key {
     static let notepadCodeBlock = Self("NotepadCodeBlock")
 }
 
+private final class NotepadBlockDecoration: NSObject {
+    let id: Int
+    let color: NSColor
+
+    init(id: Int, color: NSColor) {
+        self.id = id
+        self.color = color
+    }
+
+    override func isEqual(_ object: Any?) -> Bool {
+        guard let other = object as? NotepadBlockDecoration else { return false }
+        return id == other.id && color.isEqual(other.color)
+    }
+
+    override var hash: Int {
+        var hasher = Hasher()
+        hasher.combine(id)
+        hasher.combine(color)
+        return hasher.finalize()
+    }
+}
+
 private extension NSAttributedString.Key {
     static let notepadTask = Self("NotepadTask")
     static let notepadHeadingFont = Self("NotepadHeadingFont")
     static let notepadImage = Self("NotepadImage")
     static let notepadQuote = Self("NotepadQuote")
+    static let notepadDivider = Self("NotepadDivider")
 }
 
 /// Draw block decorations below the shared inline backgrounds and native selection.
@@ -607,9 +734,21 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
             NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8).addClip()
             image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         }
+        storage.enumerateAttribute(.notepadDivider, in: visible) { value, range, _ in
+            guard let color = value as? NSColor,
+                  storage.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? NSColor == .clear else { return }
+            let glyph = self.glyphIndexForCharacter(at: range.location)
+            let line = self.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            let padding = container.lineFragmentPadding
+            let rect = NSRect(x: origin.x + padding, y: round(origin.y + line.midY),
+                              width: max(0, container.containerSize.width - 2 * padding), height: 1)
+            color.setFill()
+            rect.fill()
+        }
         for key in [NSAttributedString.Key.notepadCodeBlock, .notepadQuote] {
             storage.enumerateAttribute(key, in: visible) { value, range, _ in
-                guard let color = value as? NSColor else { return }
+                guard let decoration = value as? NotepadBlockDecoration else { return }
+                let color = decoration.color
                 // A dirty rect may start in the middle of a block. Round only its actual ends.
                 var block = NSRange()
                 _ = storage.attribute(key, at: range.location, longestEffectiveRange: &block,

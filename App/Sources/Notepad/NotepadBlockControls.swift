@@ -12,6 +12,10 @@ final class NotepadBlockControls {
 
     private var controls: [Key: NSView] = [:]
 
+    func contains(point: NSPoint) -> Bool {
+        controls.values.contains { !$0.isHidden && $0.frame.contains(point) }
+    }
+
     func layout(in editor: NotepadTextView) {
         guard let layout = editor.layoutManager, let container = editor.textContainer,
               let storage = editor.textStorage, !editor.hasMarkedText() else { return }
@@ -39,12 +43,14 @@ final class NotepadBlockControls {
             return control
         }
 
-        func button(_ key: Key, frame: NSRect, label: String, symbol: String, size: CGFloat, tint: ThemeColor) -> Button {
+        func button(_ key: Key, frame: NSRect, cornerRadius: CGFloat, label: String,
+                    symbol: String, size: CGFloat, tint: ThemeColor, hoverTint: ThemeColor) -> Button {
             let control = reuse(key) { Button() }
             if control.frame != frame { control.frame = frame }
+            control.layer?.cornerRadius = cornerRadius
             control.setAccessibilityLabel(label)
             control.toolTip = label
-            control.contentTintColor = tint.nsColor(for: editor.editorScheme)
+            control.updateAppearance(scheme: editor.editorScheme, tint: tint, hoverTint: hoverTint)
             control.setSymbol(symbol, size: size)
             return control
         }
@@ -52,11 +58,11 @@ final class NotepadBlockControls {
         for section in editor.markdown.sections where section.body.length > 0 {
             let index = section.heading.location
             guard let heading = line(at: index) else { continue }
-            let frame = NSRect(x: left - 20, y: round(heading.midY) - 11, width: 16, height: 22)
-            let toggle = button(.heading(index), frame: frame,
+            let frame = NSRect(x: left - 21, y: round(heading.midY) - 9, width: 18, height: 18)
+            let toggle = button(.heading(index), frame: frame, cornerRadius: 5,
                                 label: section.collapsed ? L10n.text("展开标题", table: .notepad) : L10n.text("折叠标题", table: .notepad),
                                 symbol: section.collapsed ? "arrowtriangle.right.fill" : "arrowtriangle.down.fill",
-                                size: 24, tint: .kTextSubtlest)
+                                size: 20, tint: ThemeColor("iconSubtlest"), hoverTint: .kIcon)
             toggle.invoke = { [weak editor] _ in
                 guard let editor else { return }
                 editor.markdown.toggleSection(at: index, in: editor)
@@ -65,42 +71,79 @@ final class NotepadBlockControls {
         for block in editor.markdown.blocks {
             guard let header = line(at: block.start),
                   storage.attribute(.foregroundColor, at: block.start, effectiveRange: nil) as? NSColor == .clear else { continue }
-            let copyFrame = NSRect(x: right - 32, y: round(header.minY) + 4, width: 24, height: 24)
-            let copy = button(.copy(block.start), frame: copyFrame, label: L10n.text("复制代码"),
-                              symbol: "clipboard", size: 14, tint: .kTextSubtle)
+            let controlHeight = SettingsChoiceTriggerSize.compact.height
+            let controlY = round(header.minY + (NotepadCodeBlock.headerHeight - controlHeight) / 2)
+            let copyFrame = NSRect(x: right - controlHeight - 6, y: controlY, width: controlHeight, height: controlHeight)
+            let copy = button(.copy(block.start), frame: copyFrame, cornerRadius: 6, label: L10n.text("复制代码"),
+                              symbol: "copy", size: 14, tint: ThemeColor("iconSubtlest"), hoverTint: .kIcon)
             copy.invoke = { [weak editor] sender in
                 if editor?.copyCode(block, to: .general) == true { sender.showCopied() }
             }
             let language: LanguageHost = reuse(.language(block.start)) {
-                let host = LanguageHost(rootView: LanguageChoice(editor: editor, block: block))
+                let host = LanguageHost(rootView: LanguageChoice(editor: editor, block: block, scheme: editor.editorScheme))
                 host.sizingOptions = [.intrinsicContentSize]
                 return host
             }
-            if language.rootView.block != block {
-                language.rootView = LanguageChoice(editor: editor, block: block)
+            if !language.rootView.matchesHeader(block, scheme: editor.editorScheme) {
+                language.rootView = LanguageChoice(editor: editor, block: block, scheme: editor.editorScheme)
+                language.layoutSubtreeIfNeeded()
             }
-            let width = min(150, ceil(language.intrinsicContentSize.width))
-            let height = SettingsChoiceLayout.triggerHeight
-            let frame = NSRect(x: copyFrame.minX - 5 - width, y: copyFrame.midY - height / 2,
-                               width: width, height: height)
+            let x = left + NotepadCodeBlock.inset - SettingsChoiceTriggerSize.compact.leadingPadding
+            let maxWidth = max(48, copyFrame.minX - 8 - x)
+            let width = min(maxWidth, ceil(language.intrinsicContentSize.width))
+            let frame = NSRect(x: x, y: controlY, width: width, height: controlHeight)
             if language.frame != frame { language.frame = frame }
         }
         for key in unused { controls.removeValue(forKey: key)?.removeFromSuperview() }
     }
 
     private final class LanguageHost: NSHostingView<LanguageChoice> {
+        private var cursorTrackingArea: NSTrackingArea?
+
         override func hitTest(_ point: NSPoint) -> NSView? {
             // Don't let the menu search field interrupt an active IME composition.
             guard rootView.editor?.hasMarkedText() == false else { return nil }
             return super.hitTest(point)
         }
+
+        override func resetCursorRects() {
+            super.resetCursorRects()
+            addCursorRect(bounds, cursor: .arrow)
+        }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let cursorTrackingArea { removeTrackingArea(cursorTrackingArea) }
+            let area = NSTrackingArea(
+                rect: bounds,
+                options: [.mouseEnteredAndExited, .mouseMoved, .cursorUpdate, .activeInKeyWindow, .inVisibleRect],
+                owner: self,
+                userInfo: nil
+            )
+            addTrackingArea(area)
+            cursorTrackingArea = area
+        }
+
+        override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
+        override func mouseEntered(with event: NSEvent) { NSCursor.arrow.set() }
+        override func mouseMoved(with event: NSEvent) { NSCursor.arrow.set() }
     }
 
     private struct LanguageChoice: View {
         weak var editor: NotepadTextView?
         let block: NotepadCodeBlock
+        let scheme: ColorScheme
 
         private static let options = (["Auto"] + SyntaxLanguage.allCases.map(\.displayName).sorted()).map { ($0, $0) }
+
+        func matchesHeader(_ other: NotepadCodeBlock, scheme otherScheme: ColorScheme) -> Bool {
+            block.start == other.start
+                && block.token == other.token
+                && block.language == other.language
+                && block.label == other.label
+                && block.hasMetadata == other.hasMetadata
+                && scheme == otherScheme
+        }
 
         var body: some View {
             // Keep an unrecognized Markdown fence visible until the user changes it.
@@ -109,12 +152,18 @@ final class NotepadBlockControls {
                 guard label != block.label else { return }
                 editor?.setLanguage(SyntaxLanguage(fenceLanguage: label), for: block)
             })
-            SettingsChoice(selection: selection, options: custom ? [(block.label, block.label)] + Self.options : Self.options,
-                           searchable: true, onOpenChanged: { open in
-                guard !open, let editor, let window = editor.window, window.isKeyWindow,
-                      window.firstResponder == nil || window.firstResponder === window else { return }
-                window.makeFirstResponder(editor)
-            })
+            SettingsChoice(
+                selection: selection,
+                options: custom ? [(block.label, block.label)] + Self.options : Self.options,
+                searchable: true,
+                triggerSize: .compact,
+                onOpenChanged: { open in
+                    guard !open, let editor, let window = editor.window, window.isKeyWindow,
+                          window.firstResponder == nil || window.firstResponder === window else { return }
+                    window.makeFirstResponder(editor)
+                }
+            )
+            .environment(\.colorScheme, scheme)
             .actionArrowCursor()
         }
     }
@@ -122,47 +171,89 @@ final class NotepadBlockControls {
     private final class Button: NSButton {
         var invoke: ((Button) -> Void)?
         private var symbol = ""
+        private var hovered = false
+        private var scheme: ColorScheme = .light
+        private var restTint: ThemeColor = ThemeColor("iconSubtlest")
+        private var hoverTint: ThemeColor = .kIcon
+        private var resetCopiedWorkItem: DispatchWorkItem?
         override var acceptsFirstResponder: Bool { false }
 
         init() {
             super.init(frame: .zero)
             isBordered = false
             imagePosition = .imageOnly
+            imageScaling = .scaleNone
             title = ""
             (cell as? NSButtonCell)?.highlightsBy = []
             target = self
             action = #selector(run)
             wantsLayer = true
-            layer?.cornerRadius = 5
-            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                                           owner: self, userInfo: nil))
+            layer?.cornerRadius = 6
+            addTrackingArea(NSTrackingArea(
+                rect: .zero,
+                options: [.mouseEnteredAndExited, .mouseMoved, .cursorUpdate, .activeInKeyWindow, .inVisibleRect],
+                owner: self,
+                userInfo: nil
+            ))
         }
 
         required init?(coder: NSCoder) { nil }
         @objc private func run() { invoke?(self) }
 
-        override func mouseEntered(with event: NSEvent) { layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor }
-        override func mouseExited(with event: NSEvent) { layer?.backgroundColor = nil }
+        override func resetCursorRects() {
+            super.resetCursorRects()
+            addCursorRect(bounds, cursor: .arrow)
+        }
+
+        override func cursorUpdate(with event: NSEvent) {
+            NSCursor.arrow.set()
+        }
+
+        override func mouseEntered(with event: NSEvent) {
+            hovered = true
+            NSCursor.arrow.set()
+            applyColors()
+        }
+
+        override func mouseMoved(with event: NSEvent) {
+            NSCursor.arrow.set()
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            hovered = false
+            applyColors()
+        }
+
+        func updateAppearance(scheme: ColorScheme, tint: ThemeColor, hoverTint: ThemeColor) {
+            self.scheme = scheme
+            self.restTint = tint
+            self.hoverTint = hoverTint
+            applyColors()
+        }
+
+        private func applyColors() {
+            let activeTint = (hovered || symbol == "checkmark") ? hoverTint : restTint
+            contentTintColor = activeTint.nsColor(for: scheme)
+            layer?.backgroundColor = hovered ? ThemeColor.kInteractionHover.nsColor(for: scheme).cgColor : nil
+        }
 
         func setSymbol(_ name: String, size: CGFloat) {
-            guard symbol != name, !(name == "clipboard" && symbol == "checkmark") else { return }
+            guard symbol != name, !(name == "copy" && symbol == "checkmark") else { return }
             symbol = name
-            if name == "arrowtriangle.right.fill" || name == "arrowtriangle.down.fill" {
-                // Only the center 8 pt of MingCute's 24 pt canvas contains the triangle.
-                imageScaling = .scaleNone
-                image = MingCute.image(name, size: size)
-                return
-            }
-            image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: size, weight: .semibold))
+            image = MingCute.image(name, size: size)
+            applyColors()
         }
 
         func showCopied() {
+            resetCopiedWorkItem?.cancel()
             setSymbol("checkmark", size: 14)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-                self?.symbol = ""
-                self?.setSymbol("clipboard", size: 14)
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.symbol = ""
+                self.setSymbol("copy", size: 14)
             }
+            resetCopiedWorkItem = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
         }
     }
 }

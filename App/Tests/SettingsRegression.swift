@@ -2535,7 +2535,7 @@ enum SettingsRegression {
             precondition(ClipboardAccess.copyText($0, to: board))
         }
         func invoke(_ title: String) {
-            for case let .action(label, _, _, false, _, run) in actions where label == title {
+            for case let .action(label, _, _, _, false, _, run) in actions where label == title {
                 run()
                 return
             }

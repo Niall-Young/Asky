@@ -71,15 +71,18 @@ struct NotepadView: View {
             if let tip, model.picker == nil {
                 GeometryReader { proxy in
                     let rect = proxy[tip.anchor]
-                    let x = min(max(92, rect.midX), proxy.size.width - 92)
-                    let y = rect.midY < proxy.size.height / 2 ? rect.maxY + 24 : rect.minY - 24
-                    let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    TooltipBubble(text: tip.text, shortcut: tip.shortcut)
-                        .background(SolidWindowPalette.settingsWindowBackground(scheme), in: shape)
-                        .overlay(shape.strokeBorder(ThemeColor.kBorder, lineWidth: 0.5))
-                        .shadow(color: .black.opacity(0.12), radius: 5, y: 2)
-                        .frame(width: 172)
-                        .position(x: x, y: y)
+                    let size = proxy.size
+                    Color.clear.overlay(alignment: .topLeading) {
+                        TooltipBubble(text: tip.text, shortcut: tip.shortcut)
+                            .fixedSize()
+                            .alignmentGuide(.leading) { hint in
+                                -max(8, min(rect.midX - hint.width / 2, size.width - hint.width - 8))
+                            }
+                            .alignmentGuide(.top) { hint in
+                                let below = rect.midY < size.height / 2
+                                return -(below ? rect.maxY + 8 : rect.minY - hint.height - 8)
+                            }
+                    }
                 }
                 .allowsHitTesting(false)
             }
@@ -128,10 +131,10 @@ struct NotepadView: View {
     private var formattingBar: some View {
         HStack(spacing: 8) {
             HStack(spacing: 0) {
-                formatButton("hashtag", .heading, L10n.text("标题", table: .notepad) + "  ⌘⇧H / ⌘1–3")
+                formatButton("hashtag", .heading, L10n.text("标题", table: .notepad) + "  ⇧⌘H / ⌘1–3")
                 formatButton("bold", .bold, L10n.text("加粗", table: .notepad) + "  ⌘B")
                 formatButton("italic", .italic, L10n.text("斜体", table: .notepad) + "  ⌘I")
-                formatButton("strikethrough", .strikethrough, L10n.text("删除线", table: .notepad) + "  ⌘⇧X")
+                formatButton("strikethrough", .strikethrough, L10n.text("删除线", table: .notepad) + "  ⇧⌘X")
             }
             .modifier(GlassToolbarCapsule(inset: 3))
             HStack(spacing: 0) {
@@ -141,24 +144,20 @@ struct NotepadView: View {
                 }
                 formatButton("link", .link, L10n.text("链接", table: .notepad) + "  ⌘K")
                 formatButton("chevron.left.forwardslash.chevron.right", .inlineCode, L10n.text("行内代码", table: .notepad) + "  ⌘E")
-                formatButton("text.token", .codeBlock, L10n.text("代码块", table: .notepad) + "  ⌘⌥C")
+                formatButton("text.token", .codeBlock, L10n.text("代码块", table: .notepad) + "  ⌥⌘C")
             }
             .modifier(GlassToolbarCapsule(inset: 3))
-            listMenu
+            NotepadListMenuButton(
+                title: L10n.text("列表", table: .notepad),
+                icon: Self.listIcon,
+                items: [
+                    .action(L10n.text("无序列表", table: .notepad), icon: "checklist", shortcut: "⇧⌘U") { model.requestFormat(.unorderedList) },
+                    .action(L10n.text("有序列表", table: .notepad), icon: "list-ordered", shortcut: "⇧⌘O") { model.requestFormat(.orderedList) },
+                    .action(L10n.text("任务列表", table: .notepad), icon: "list-check-3", shortcut: "⇧⌘L") { model.requestFormat(.taskList) }
+                ]
+            )
         }
         .fixedSize()
-    }
-
-    private var listMenu: some View {
-        let title = L10n.text("列表", table: .notepad)
-        return SettingsMoreMenu(items: [
-            .action(L10n.text("无序列表", table: .notepad) + "  ⌘⇧U", icon: "checklist") { model.requestFormat(.unorderedList) },
-            .action(L10n.text("有序列表", table: .notepad) + "  ⌘⇧O", icon: "list-ordered") { model.requestFormat(.orderedList) },
-            .action(L10n.text("任务列表", table: .notepad) + "  ⌘⇧L", icon: "list-check-3") { model.requestFormat(.taskList) }
-        ], triggerIcon: Self.listIcon, triggerIdentifier: "notepad-format-list-menu", aboveTriggerGap: 8)
-        .environment(\.settingsMoreMenuMotion, .quick)
-        .accessibilityLabel(title)
-        .help(title)
     }
 
     private static let listIcon: Image = {
@@ -210,6 +209,38 @@ private struct NoteTipKey: PreferenceKey {
     static var defaultValue: NoteTip? { nil }
     static func reduce(value: inout NoteTip?, nextValue: () -> NoteTip?) {
         value = nextValue() ?? value
+    }
+}
+
+private struct NotepadListMenuButton: View {
+    let title: String
+    let icon: Image
+    let items: [SettingsMoreMenuItem]
+    @State private var hovered = false
+    @State private var showTip = false
+
+    var body: some View {
+        SettingsMoreMenu(
+            items: items,
+            triggerIcon: icon,
+            triggerIdentifier: "notepad-format-list-menu",
+            aboveTriggerGap: 8
+        )
+        .environment(\.settingsMoreMenuMotion, .quick)
+        .onHover { inside in
+            hovered = inside
+            if !inside { showTip = false }
+        }
+        .task(id: hovered) {
+            guard hovered else { return }
+            try? await Task.sleep(for: .milliseconds(280))
+            if !Task.isCancelled { showTip = true }
+        }
+        .anchorPreference(key: NoteTipKey.self, value: .bounds) { anchor in
+            guard hovered && showTip else { return nil }
+            return NoteTip(anchor: anchor, text: title, shortcut: nil)
+        }
+        .accessibilityLabel(title)
     }
 }
 

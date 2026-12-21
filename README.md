@@ -46,7 +46,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 
 - **[文本片段](docs/snippets.md)**：居中等宽的双栏编辑器，左侧编辑富文本，右侧填写属性并勾选是否启用。支持分类搜索、标签多选筛选、动态占位符和全局关键词展开
 - **[记事本](docs/notepad.md)** 用 `⌥N` 呼出浮窗，边写边看 Markdown 排版。行首输入 1 至 6 个 `#` 再按空格，标题字号随级别逐级减小。点击标题左侧的三角形可折叠或展开整节内容。
-  - 代码块自动高亮语法。点击右上角的 `Auto` 可搜索并选择语言，旁边的按钮可单独复制代码。
+  - 代码块自动高亮语法。点击左上角的 `Auto` 可搜索并选择语言，右上角按钮可单独复制代码。
   - 底部工具栏分为文字格式、插入内容和列表三组。展开右侧菜单可选择无序、有序或任务列表，点击复选框即可勾选任务。列表自动续行和缩进。可从中间一组插入图片，也可直接拖入图片或粘贴截图。
   - 按 `⌘P` 搜索标题或正文。蓝点标记当前笔记，其他笔记显示上次打开或编辑时间。用上下键选择笔记，也可置顶或删除。按 `⇧⌘K` 搜索操作，可创建副本、复制笔记链接或将内容添加到 AI 对话草稿。内容自动保存在本机
 - **日历** 仅显示和搜索今天及以后的日程。今天已结束的日程显示为灰色，下一项会显示开始时间和倒计时。滚动或使用方向键可加载更多日程。可按关键词搜索，也可同时筛选多个日历。在「设置 › 功能 › 日历」授予完全访问权限，启用开关与「数据来源」同步
@@ -243,7 +243,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search, clipboard
 
 - **[Snippets](docs/snippets.md)**: edit rich text on the left and set properties or enable the snippet on the right in a centered layout with equal columns. Includes category search, multi-select tag filtering, dynamic placeholders, and global keyword expansion
 - **[Notepad](docs/notepad.md)** opens with `⌥N` and renders Markdown as you type in a floating window. Start a line with one to six `#` characters followed by a space. Each heading level has a distinct size, with H1 the largest. Click the triangle beside a heading to collapse or expand its section.
-  - Code blocks highlight syntax automatically. Click `Auto` to search for and select a language or the adjacent button to copy just the code.
+  - Code blocks highlight syntax automatically. Click `Auto` in the top left to search for and select a language, or the copy button in the top right to copy just the code.
   - The bottom toolbar groups tools for formatting text, inserting content, and creating lists. Open the menu on the right for bulleted, numbered, or task lists. Click a checkbox to mark a task complete. Lists continue and indent automatically. Use the middle group to insert an image, drag it into a note, or paste a screenshot.
   - Press `⌘P` to search by title or content. A blue dot marks the current note. Other notes show when you last opened or edited them. Use the arrow keys to select a note, or pin or delete it from the list. Press `⇧⌘K` to search actions such as duplicating a note, copying its link, or adding its contents to an AI chat draft. Notes autosave locally.
 - **Calendar** shows and searches events from today onward. Events that ended today appear dimmed. The next event shows its start time and a countdown. Scroll or use the arrow keys to load more events. Search by keyword and filter by one or more calendars. Grant full access in **Settings › Features › Calendar**. Its switch is shared with **Data Sources**

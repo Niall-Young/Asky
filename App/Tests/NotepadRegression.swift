@@ -651,7 +651,11 @@ enum NotepadRegression {
                           let initial = anchor.resolveWindowPlacement()?.rect else {
                         throw NSError(domain: "NotepadRegression", code: 6)
                     }
-                    try require(anchor.itemTitles.count == 3, "One trigger must hold all three list actions")
+                    try require(anchor.itemTitles == [
+                        L10n.text("无序列表", table: .notepad),
+                        L10n.text("有序列表", table: .notepad),
+                        L10n.text("任务列表", table: .notepad),
+                    ], "List menu titles must stay clean without inline shortcut text: \(anchor.itemTitles)")
                     try require(initial.size == CGSize(width: 46, height: 34),
                                 "The list and chevron must share the entire glass capsule: \(initial)")
                     anchor.hoverAction?(true)
@@ -727,14 +731,31 @@ enum NotepadRegression {
                         let rect = choice.convert(choice.bounds, to: editor)
                         let center = NSPoint(x: rect.midX, y: rect.midY)
                         let hit = view.hitTest(editor.convert(center, to: view.superview))
-                        try require(rect.height == SettingsChoiceLayout.triggerHeight &&
+                        try require(rect.height == SettingsChoiceTriggerSize.compact.height &&
                                     hit !== editor && hit?.isDescendant(of: editor) == true,
-                                    "Language selector must receive clicks inside the editor")
+                                    "Language selector must use compact height and receive clicks inside the editor")
                     }
                     for button in buttons {
                         let center = NSPoint(x: button.bounds.midX, y: button.bounds.midY)
                         try require(view.hitTest(button.convert(center, to: view.superview)) === button,
                                     "Block button must be reachable: \(String(describing: button.toolTip))")
+                    }
+                    // Hovering over copy, language, and heading fold controls must never leave an I-beam cursor.
+                    let savedCursor = NSCursor.current
+                    defer { savedCursor.set() }
+                    for target in (buttons as [NSView]) + choices {
+                        let rect = target.convert(target.bounds, to: editor)
+                        let loc = editor.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil)
+                        let move = NSEvent.mouseEvent(with: .mouseMoved, location: loc, modifierFlags: [],
+                            timestamp: 0, windowNumber: renderWindow.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!
+                        let update = NSEvent.enterExitEvent(with: .cursorUpdate, location: loc, modifierFlags: [],
+                            timestamp: 0, windowNumber: renderWindow.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)!
+                        NSCursor.iBeam.set()
+                        editor.mouseMoved(with: move)
+                        try require(NSCursor.current == .arrow, "Block control hover must set arrow cursor on mouseMoved")
+                        NSCursor.iBeam.set()
+                        editor.cursorUpdate(with: update)
+                        try require(NSCursor.current == .arrow, "Block control hover must set arrow cursor on cursorUpdate")
                     }
                     let original = editor.string
                     choices[0].openMenu()
@@ -746,8 +767,9 @@ enum NotepadRegression {
                     view.layoutSubtreeIfNeeded()
                     let rect = menu.model.placement.menuRect
                     let hit = view.hitTest(NSPoint(x: rect.midX, y: view.bounds.height - rect.midY))
-                    try require(abs(rect.maxX - menu.model.triggerRect.maxX) <= 0.5 &&
-                                hit?.isDescendant(of: menu) == true,
+                    let alignedToTrigger = abs(rect.minX - menu.model.triggerRect.minX) <= 0.5
+                        || abs(rect.maxX - menu.model.triggerRect.maxX) <= 0.5
+                    try require(alignedToTrigger && hit?.isDescendant(of: menu) == true,
                                 "Language choices must align to the trigger and receive clicks above the editor")
                     if let outDir {
                         view.cacheDisplay(in: view.bounds, to: bitmap)
@@ -1070,6 +1092,62 @@ enum NotepadRegression {
             try require(SyntaxLanguage(fenceLanguage: language.displayName.lowercased()) == language,
                         "Language selector must write a supported fence for \(language)")
         }
+
+        // Plain prose inside an auto code block must not falsely highlight English words as TypeScript.
+        let prose = "```\ncoding is beautiful\n那是健康法\n```"
+        editor.replaceEntireDocument(prose)
+        let isOffset = (prose as NSString).range(of: "is").location
+        try require(storage.attribute(.foregroundColor, at: isOffset, effectiveRange: nil) as? NSColor == editor.editorTextColor,
+                    "Plain prose in an Auto code block must not receive bogus keyword colors")
+
+        // Backspace at the start of line 1 of a code block must unwrap rather than swallow line 1 into the fence.
+        let fenced = "```\ncoding is beautiful\n```\nnext"
+        editor.replaceEntireDocument(fenced)
+        editor.setSelectedRange(NSRange(location: 4, length: 0))
+        editor.deleteBackward(nil)
+        try require(editor.string == "coding is beautiful\nnext",
+                    "Backspace at start of code block must unwrap cleanly: \(editor.string.debugDescription)")
+        editor.undoManager?.undo()
+        try require(editor.string == fenced, "Code block unwrap must undo cleanly")
+
+        // Backspace in an empty code block must remove the entire block.
+        editor.replaceEntireDocument("```\n\n```\nnext")
+        editor.setSelectedRange(NSRange(location: 4, length: 0))
+        editor.deleteBackward(nil)
+        try require(editor.string == "next", "Backspace in empty code block must remove it cleanly")
+
+        // Adjacent code blocks must never merge into one background run.
+        let adjacent = "```\na\n```\n```\nb\n```"
+        editor.replaceEntireDocument(adjacent)
+        var firstRun = NSRange()
+        _ = storage.attribute(.notepadCodeBlock, at: 0, longestEffectiveRange: &firstRun, in: NSRange(location: 0, length: storage.length))
+        try require(NSMaxRange(firstRun) < storage.length, "Adjacent code blocks must keep separate background runs")
+
+        // Unclosed code block with multiple trailing blank lines must stay inside the code block.
+        let openMulti = "```\nhello\n\n"
+        editor.replaceEntireDocument(openMulti)
+        try require(storage.attribute(.notepadOpenFence, at: storage.length - 1, effectiveRange: nil) != nil &&
+                    storage.attribute(.notepadCodeBlock, at: storage.length - 1, effectiveRange: nil) != nil,
+                    "Unclosed code block with trailing blank lines must stay styled to EOF")
+
+        // Horizontal rule must collapse its raw markers.
+        editor.replaceEntireDocument("above\n\n---\n\nbelow")
+        let hrLoc = (editor.string as NSString).range(of: "---").location
+        try require(storage.attribute(.foregroundColor, at: hrLoc, effectiveRange: nil) as? NSColor == .clear,
+                    "Thematic break markers must collapse cleanly")
+
+        // Nested task list and ordered list hanging indentation.
+        editor.replaceEntireDocument("- [ ] parent\n  - [ ] child\n1. ordered item")
+        let childLoc = (editor.string as NSString).range(of: "child").location
+        let parentLoc = (editor.string as NSString).range(of: "parent").location
+        let childPara = storage.attribute(.paragraphStyle, at: childLoc, effectiveRange: nil) as? NSParagraphStyle
+        let parentPara = storage.attribute(.paragraphStyle, at: parentLoc, effectiveRange: nil) as? NSParagraphStyle
+        let orderedLoc = (editor.string as NSString).range(of: "ordered").location
+        let orderedPara = storage.attribute(.paragraphStyle, at: orderedLoc, effectiveRange: nil) as? NSParagraphStyle
+        try require((childPara?.headIndent ?? 0) > (parentPara?.headIndent ?? 0),
+                    "Nested task items must indent deeper than parent items")
+        try require((orderedPara?.headIndent ?? 0) > 0,
+                    "Ordered list items must have hanging indentation")
     }
 
     private static func checkTaskMarks(_ editor: NotepadTextView, layout: NotepadLayoutManager,

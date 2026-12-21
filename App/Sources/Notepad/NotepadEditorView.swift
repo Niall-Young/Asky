@@ -163,7 +163,26 @@ final class NotepadTextView: NSTextView {
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if toggleTask(at: point, modifiers: event.modifierFlags) { return }
+        if redirectCodeBlockHeaderClick(at: point, modifiers: event.modifierFlags) { return }
         super.mouseDown(with: event)
+    }
+
+    private func redirectCodeBlockHeaderClick(at point: NSPoint, modifiers: NSEvent.ModifierFlags) -> Bool {
+        guard modifiers.intersection([.command, .shift, .option, .control]).isEmpty,
+              !hasMarkedText(), !blockControls.contains(point: point),
+              let layout = layoutManager, let storage = textStorage else { return false }
+        let origin = textContainerOrigin
+        for block in markdown.blocks {
+            guard block.start < storage.length,
+                  storage.attribute(.foregroundColor, at: block.start, effectiveRange: nil) as? NSColor == .clear else { continue }
+            let glyph = layout.glyphIndexForCharacter(at: block.start)
+            let header = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).offsetBy(dx: origin.x, dy: origin.y)
+            guard header.contains(point) else { continue }
+            window?.makeFirstResponder(self)
+            setSelectedRange(NSRange(location: min(block.body.location, storage.length), length: 0))
+            return true
+        }
+        return false
     }
 
     private func taskIndex(at point: NSPoint, modifiers: NSEvent.ModifierFlags) -> Int? {
@@ -187,20 +206,20 @@ final class NotepadTextView: NSTextView {
 
     // MARK: - Rule E13 Cursor Guard
 
-    private func applyTaskCursor(_ event: NSEvent) -> Bool {
+    private func applyInteractiveCursor(_ event: NSEvent) -> Bool {
         let point = convert(event.locationInWindow, from: nil)
-        guard taskIndex(at: point, modifiers: event.modifierFlags) != nil else { return false }
+        guard blockControls.contains(point: point) || taskIndex(at: point, modifiers: event.modifierFlags) != nil else { return false }
         NSCursor.arrow.set()
         return true
     }
 
     override func cursorUpdate(with event: NSEvent) {
-        guard !ActionArrowCursor.applyIfCovered(event, in: window), !applyTaskCursor(event) else { return }
+        guard !ActionArrowCursor.applyIfCovered(event, in: window), !applyInteractiveCursor(event) else { return }
         super.cursorUpdate(with: event)
     }
 
     override func mouseMoved(with event: NSEvent) {
-        guard !ActionArrowCursor.applyIfCovered(event, in: window), !applyTaskCursor(event) else { return }
+        guard !ActionArrowCursor.applyIfCovered(event, in: window), !applyInteractiveCursor(event) else { return }
         // Leaving a mark within the same text view need not trigger cursorUpdate.
         if NSCursor.current == .arrow { NSCursor.iBeam.set() }
         super.mouseMoved(with: event)
@@ -322,8 +341,26 @@ final class NotepadTextView: NSTextView {
         if !revealFoldBeforeDeleting(backward: false) { super.deleteForward(sender) }
     }
 
+    private func handleCodeBlockFenceBackspace() -> Bool {
+        let selection = selectedRange()
+        guard !hasMarkedText(), selection.length == 0,
+              let block = markdown.blocks.first(where: { selection.location == NSMaxRange($0.opening) }) else {
+            return false
+        }
+        let nsText = string as NSString
+        let full = block.unwrapRange(in: nsText)
+        guard NSMaxRange(full) <= nsText.length else { return false }
+        let replacement = block.body.length > 0 ? nsText.substring(with: block.body) : ""
+        breakUndoCoalescing()
+        insertText(replacement, replacementRange: full)
+        breakUndoCoalescing()
+        setSelectedRange(NSRange(location: full.location, length: 0))
+        return true
+    }
+
     override func deleteBackward(_ sender: Any?) {
         if revealFoldBeforeDeleting(backward: true) { return }
+        if handleCodeBlockFenceBackspace() { return }
         if !hasMarkedText(), selectedRange().length == 0,
            let range = markdown.imageBeforeCaret(selectedRange().location) {
             insertText("", replacementRange: range)

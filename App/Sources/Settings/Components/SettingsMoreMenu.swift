@@ -8,11 +8,11 @@ extension EnvironmentValues {
 }
 
 enum SettingsMoreMenuItem {
-    case action(String, icon: String? = nil, actionIcon: LauncherActionIcon? = nil, disabled: Bool = false, destructive: Bool = false, () -> Void)
+    case action(String, icon: String? = nil, actionIcon: LauncherActionIcon? = nil, shortcut: String? = nil, disabled: Bool = false, destructive: Bool = false, () -> Void)
     case divider
 
     var isAvailableAction: Bool {
-        if case .action(_, _, _, false, _, _) = self { return true }
+        if case .action(_, _, _, _, false, _, _) = self { return true }
         return false
     }
 }
@@ -35,6 +35,7 @@ struct SettingsMoreMenuEntry: Identifiable {
     let kind: Kind
     var icon: String?
     var actionIcon: LauncherActionIcon?
+    var shortcut: String? = nil
 
     var resolvedActionIcon: LauncherActionIcon? {
         actionIcon ?? icon.map { .glyph($0) }
@@ -69,14 +70,29 @@ struct SettingsMoreMenuPlacement: Equatable {
     ) -> SettingsMoreMenuPlacement {
         let margin = SettingsChoiceLayout.edgeMargin
         let rowFont = menuRows.measurementFont
-        let widestTitle = entries.compactMap(\.title).map { title in
-            ceil((title as NSString).size(withAttributes: [.font: rowFont]).width)
+        let widestRow = entries.map { entry -> CGFloat in
+            guard let title = entry.title else { return 0 }
+            let titleWidth = ceil((title as NSString).size(withAttributes: [.font: rowFont]).width)
+            guard let shortcut = entry.shortcut, !shortcut.isEmpty else { return titleWidth }
+            let tokens = LauncherActionKeyCap.tokens(for: shortcut)
+            let capsWidth = tokens.reduce(CGFloat(0)) { partial, token in
+                switch token {
+                case .icon:
+                    return partial + LauncherActionKeyCap.tagMinWidth
+                case .text(let label):
+                    let textW = ceil((label as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium)]).width)
+                    let pad: CGFloat = label.count == 1 ? 8 : 12
+                    return partial + max(LauncherActionKeyCap.tagMinWidth, textW + pad)
+                }
+            }
+            let spacing = CGFloat(max(0, tokens.count - 1)) * LauncherActionKeyCap.tagSpacing
+            return titleWidth + 12 + capsWidth + spacing
         }.max() ?? 0
 
         let idealWidth = SettingsChoiceLayout.menuPadding * 2
             + SettingsChoiceLayout.rowHorizontalPadding * 2
             + (entries.contains { $0.resolvedActionIcon != nil } ? menuRows.iconSlotWidth + menuRows.iconSpacing : 0)
-            + widestTitle
+            + widestRow
             + 8
 
         let minimumWidth = max(SettingsMoreMenuLayout.minMenuWidth, menuRows.minimumWidth)
@@ -203,7 +219,7 @@ private struct SettingsRowActionButton: View {
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
-        if case .action(let title, let icon, let actionIcon, false, let destructive, let handler) = item {
+        if case .action(let title, let icon, let actionIcon, _, false, let destructive, let handler) = item {
             Button(action: handler) {
                 LauncherActionIconView(
                     icon: actionIcon ?? icon.map { .glyph($0) } ?? .glyph("ellipsis.vertical"),
@@ -240,7 +256,7 @@ struct SettingsMoreMenu: View {
 
     private var actionTitles: [String] {
         items.compactMap { item in
-            if case .action(let title, _, _, _, _, _) = item { return title }
+            if case .action(let title, _, _, _, _, _, _) = item { return title }
             return nil
         }
     }
@@ -400,6 +416,7 @@ final class SettingsMoreMenuOverlayModel {
 private struct SettingsMoreMenuRowView: View {
     let id: Int
     let title: String
+    let shortcut: String?
     let actionIcon: LauncherActionIcon?
     let menuRows: MenuRowMetrics
     let disabled: Bool
@@ -433,7 +450,12 @@ private struct SettingsMoreMenuRowView: View {
                     .opacity(destructive && disabled ? 0.45 : 1)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                Spacer(minLength: 0)
+                Spacer(minLength: shortcut == nil ? 0 : 12)
+                if let shortcut, !shortcut.isEmpty {
+                    LauncherActionKeyCap(value: shortcut)
+                        .fixedSize()
+                        .opacity(disabled ? 0.45 : 1)
+                }
             }
             .padding(.horizontal, SettingsChoiceLayout.rowHorizontalPadding)
             .frame(height: menuRows.height)
@@ -513,6 +535,7 @@ private struct SettingsMoreMenuOverlayView: View {
                     SettingsMoreMenuRowView(
                         id: entry.id,
                         title: title,
+                        shortcut: entry.shortcut,
                         actionIcon: entry.resolvedActionIcon,
                         menuRows: model.menuRows,
                         disabled: disabled,
@@ -593,12 +616,13 @@ final class SettingsMoreMenuPresenter {
             switch item {
             case .divider:
                 return SettingsMoreMenuEntry(id: index, kind: .divider)
-            case .action(let title, let icon, let actionIcon, let disabled, let destructive, let handler):
+            case .action(let title, let icon, let actionIcon, let shortcut, let disabled, let destructive, let handler):
                 return SettingsMoreMenuEntry(
                     id: index,
                     kind: .action(title: title, disabled: disabled, destructive: destructive, handler: handler),
                     icon: icon,
-                    actionIcon: actionIcon
+                    actionIcon: actionIcon,
+                    shortcut: shortcut
                 )
             }
         }
