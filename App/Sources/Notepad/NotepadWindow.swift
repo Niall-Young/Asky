@@ -218,7 +218,7 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
         let host = NSHostingView(rootView: rootView)
         host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: initialRect.size)
-        panel.contentView = WindowSurface.glassContentView(host, cornerRadius: Self.cornerRadius)
+        panel.contentView = WindowSurface.frostedContentView(host, cornerRadius: Self.cornerRadius, circular: true)
         if let surface = panel.contentView {
             WindowSurface.updateCorners(of: surface, radius: Self.cornerRadius, circular: true)
         }

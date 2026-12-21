@@ -124,7 +124,7 @@ final class AgentWindowController {
             setPinned: { [weak w] pinned in w?.level = pinned ? .floating : .normal }))
         host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: w.contentLayoutRect.size)
-        w.contentView = WindowSurface.solidContentView(host, cornerRadius: AgentLayout.radius, circular: true)
+        w.contentView = WindowSurface.frostedContentView(host, cornerRadius: AgentLayout.radius, circular: true)
         if let surface = w.contentView {
             WindowSurface.updateCorners(of: surface, radius: AgentLayout.radius, circular: true)
         }

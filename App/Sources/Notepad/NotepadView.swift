@@ -110,7 +110,7 @@ struct NotepadView: View {
             }
         }
         .clipShape(surface)
-        .windowSurfaceBackground(in: surface)
+        .frostedWindowBackground(in: surface)
     }
 
     private static let headerInset: CGFloat = 44

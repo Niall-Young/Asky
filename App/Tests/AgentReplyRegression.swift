@@ -804,9 +804,24 @@ enum AgentReplyRegression {
         let windowCornerRadius = window.contentView?.layer?.cornerRadius ?? -1
         precondition(abs(windowCornerRadius - AgentLayout.radius) < 0.5,
                      "Expected AI window cornerRadius=\(AgentLayout.radius), got \(windowCornerRadius)")
-        let backingAlpha = window.contentView?.layer?.backgroundColor?.alpha ?? 0
-        precondition(backingAlpha >= 0.99,
-                     "Expected SolidSurfaceContainerView backing layer to be opaque so header/edge clicks never pass through, got alpha=\(backingAlpha)")
+        guard let frostedSurface = window.contentView as? FrostedSurfaceContainerView else {
+            preconditionFailure("Expected AI window contentView to be FrostedSurfaceContainerView, got \(String(describing: window.contentView))")
+        }
+        let opaqueFallback = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+            || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let washAlpha = frostedSurface.washView.layer?.backgroundColor?.alpha ?? 0
+        if opaqueFallback {
+            precondition(frostedSurface.effectView.isHidden && washAlpha >= 0.99,
+                         "Expected opaque fallback when Reduce Transparency / Increase Contrast is active, got alpha=\(washAlpha)")
+        } else {
+            precondition(!frostedSurface.effectView.isHidden
+                            && frostedSurface.effectView.material == .hudWindow
+                            && frostedSurface.effectView.blendingMode == .behindWindow
+                            && frostedSurface.effectView.state == .active,
+                         "Expected active behind-window .hudWindow blur on AI window")
+            precondition(washAlpha >= 0.70 && washAlpha < 0.95,
+                         "Expected high-contrast frosted wash on AI window (0.70..<0.95), got alpha=\(washAlpha)")
+        }
         let originalLevel = window.level
         let originalAlpha = window.alphaValue
         window.alphaValue = 1

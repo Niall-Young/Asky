@@ -363,7 +363,7 @@ enum NotepadRegression {
             .frame(width: size.width, height: size.height).ignoresSafeArea())
         host.sizingOptions = []
         host.frame = NSRect(origin: .zero, size: size)
-        panel.contentView = WindowSurface.glassContentView(host, cornerRadius: NotepadWindowController.cornerRadius)
+        panel.contentView = WindowSurface.frostedContentView(host, cornerRadius: NotepadWindowController.cornerRadius, circular: true)
         try await Task.sleep(for: .milliseconds(160))
         guard let editor = model.editor, let layout = editor.layoutManager else {
             throw NSError(domain: "NotepadRegression", code: 7)
@@ -425,12 +425,26 @@ enum NotepadRegression {
 
         try require(panel.canBecomeKey && panel.canBecomeMain, "NotepadPanel must become key and main")
         try require(!panel.styleMask.contains(.titled) && !panel.isOpaque && panel.backgroundColor == .clear,
-                    "A system title bar or opaque window would cover the Launcher glass")
+                    "A system title bar or opaque window would cover the frosted surface")
         try require(panel.contentView?.layer?.cornerRadius == LauncherLayout.shellCornerRadius &&
                     panel.contentView?.layer?.cornerCurve == .circular,
                     "Notepad must track the Launcher shell radius and curve")
-        if #available(macOS 26, *), WindowSurface.usesNativeGlass {
-            try require(panel.contentView is GlassSurfaceView, "Notepad must use the Launcher's Liquid Glass surface")
+        guard let frosted = panel.contentView as? FrostedSurfaceContainerView else {
+            throw NSError(domain: "NotepadRegression", code: 12,
+                          userInfo: [NSLocalizedDescriptionKey: "Notepad must share the AI window's FrostedSurfaceContainerView"])
+        }
+        let opaqueFallback = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+            || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        let washAlpha = frosted.washView.layer?.backgroundColor?.alpha ?? 0
+        if opaqueFallback {
+            try require(frosted.effectView.isHidden && washAlpha >= 0.99,
+                        "Notepad must fall back to an opaque surface when Reduce Transparency / Increase Contrast is enabled")
+        } else {
+            try require(!frosted.effectView.isHidden && frosted.effectView.material == .hudWindow
+                            && frosted.effectView.blendingMode == .behindWindow && frosted.effectView.state == .active,
+                        "Notepad must use an active behind-window .hudWindow blur")
+            try require(washAlpha >= 0.70 && washAlpha < 0.95,
+                        "Notepad must use the same high-contrast frosted wash as AI window, got alpha=\(washAlpha)")
         }
         try require(controller.windowShouldClose(panel) == false, "Red button must reuse the floating panel")
         try require(panel.level == .floating, "NotepadPanel must float at .floating level")
@@ -441,7 +455,7 @@ enum NotepadRegression {
         try require(panel.hasShadow, "NotepadPanel must have system shadow")
         try require(panel.minSize == NSSize(width: 340, height: 320), "NotepadPanel minSize mismatch")
         try require(panel.contentView != nil && !(panel.contentView is NSHostingView<NotepadView>),
-                    "NotepadPanel contentView must be wrapped via WindowSurface.glassContentView")
+                    "NotepadPanel contentView must be wrapped via WindowSurface.frostedContentView")
 
         // Multi-screen placement recovery: off-screen (disconnected display) & oversized frames.
         let primary = NotepadWindowRect(x: 0, y: 25, width: 1440, height: 875)
@@ -629,7 +643,7 @@ enum NotepadRegression {
                 )
                 host.sizingOptions = []
                 host.frame = NSRect(origin: .zero, size: renderSize)
-                renderWindow.contentView = WindowSurface.glassContentView(host, cornerRadius: NotepadWindowController.cornerRadius)
+                renderWindow.contentView = WindowSurface.frostedContentView(host, cornerRadius: NotepadWindowController.cornerRadius, circular: true)
                 if let surface = renderWindow.contentView {
                     WindowSurface.updateCorners(of: surface, radius: NotepadWindowController.cornerRadius, circular: true)
                 }

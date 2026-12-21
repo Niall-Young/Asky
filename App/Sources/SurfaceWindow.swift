@@ -96,6 +96,10 @@ enum WindowSurface {
             solid.updateCorners(radius: radius, circular: circular)
             view.window?.invalidateShadow()
             return
+        } else if let frosted = view as? FrostedSurfaceContainerView {
+            frosted.updateCorners(radius: radius, circular: circular)
+            view.window?.invalidateShadow()
+            return
         }
         if !usesNativeGlass {
             view.window?.invalidateShadow()
@@ -160,10 +164,32 @@ enum WindowSurface {
         return container
     }
 
+    /// Wraps `content` in a high-frost, high-contrast translucent workspace container
+    /// (AI chat and Notepad) backed by an active `.hudWindow` behind-window blur and
+    /// a dense neutral wash, without ever swapping to clear Liquid Glass.
+    static func frostedContentView(
+        _ content: NSView,
+        cornerRadius: CGFloat,
+        circular: Bool = false
+    ) -> NSView {
+        let curve: CALayerCornerCurve = circular ? .circular : .continuous
+        content.wantsLayer = true
+        content.layer?.cornerRadius = cornerRadius
+        content.layer?.cornerCurve = curve
+        content.layer?.masksToBounds = true
+        let container = FrostedSurfaceContainerView(frame: content.frame)
+        container.install(content, cornerRadius: cornerRadius, circular: circular)
+        return container
+    }
+
     /// Reconciles `window`'s AppKit surface container with the current Liquid Glass /
     /// accessibility state while preserving the hosted content view, overlays, and focus.
     static func reconcile(_ window: NSWindow) {
         guard let current = window.contentView else { return }
+        if let frosted = current as? FrostedSurfaceContainerView {
+            frosted.reconcileAppearance()
+            return
+        }
         let wantsNativeGlass: Bool
         if #available(macOS 26, *) {
             wantsNativeGlass = usesNativeGlass
@@ -319,6 +345,90 @@ final class SolidSurfaceContainerView: NSView {
     private func updateBackgroundColor() {
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         layer?.backgroundColor = SolidWindowPalette.windowBackgroundNSColor(isDark: isDark).cgColor
+    }
+}
+
+/// Container for Raycast-style high-frost translucent workspaces (AI chat and Notepad).
+/// Layers an active behind-window `.hudWindow` blur underneath a high-opacity neutral
+/// wash so underlying desktop content melts into a soft frosted glow while preserving
+/// high text contrast. Falls back to an opaque solid backing when Reduce Transparency
+/// or Increase Contrast is enabled, and never swaps to clear Liquid Glass.
+final class FrostedSurfaceContainerView: NSView {
+    let effectView = NSVisualEffectView(frame: .zero)
+    let washView = NSView(frame: .zero)
+    private(set) weak var hostedContent: NSView?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window {
+            WindowSurface.register(window)
+        }
+        reconcileAppearance()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        reconcileAppearance()
+    }
+
+    func install(_ content: NSView, cornerRadius: CGFloat, circular: Bool) {
+        let curve: CALayerCornerCurve = circular ? .circular : .continuous
+        autoresizingMask = [.width, .height]
+        wantsLayer = true
+        layer?.cornerRadius = cornerRadius
+        layer?.cornerCurve = curve
+        layer?.masksToBounds = true
+
+        effectView.frame = bounds
+        effectView.autoresizingMask = [.width, .height]
+        effectView.material = .hudWindow
+        effectView.blendingMode = .behindWindow
+        effectView.state = .active
+        effectView.wantsLayer = true
+        effectView.layer?.cornerRadius = cornerRadius
+        effectView.layer?.cornerCurve = curve
+        effectView.layer?.masksToBounds = true
+        addSubview(effectView)
+
+        washView.frame = bounds
+        washView.autoresizingMask = [.width, .height]
+        washView.wantsLayer = true
+        washView.layer?.cornerRadius = cornerRadius
+        washView.layer?.cornerCurve = curve
+        washView.layer?.masksToBounds = true
+        addSubview(washView)
+
+        reconcileAppearance()
+
+        content.frame = bounds
+        content.autoresizingMask = [.width, .height]
+        addSubview(content)
+        hostedContent = content
+    }
+
+    func updateCorners(radius: CGFloat, circular: Bool) {
+        let curve: CALayerCornerCurve = circular ? .circular : .continuous
+        let roundedViews: [NSView?] = [self, effectView, washView, hostedContent]
+        for view in roundedViews.compactMap({ $0 }) {
+            view.wantsLayer = true
+            view.layer?.cornerRadius = radius
+            view.layer?.cornerCurve = curve
+            view.layer?.masksToBounds = true
+        }
+        reconcileAppearance()
+    }
+
+    func reconcileAppearance() {
+        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let workspace = NSWorkspace.shared
+        let opaque = workspace.accessibilityDisplayShouldReduceTransparency
+            || workspace.accessibilityDisplayShouldIncreaseContrast
+        effectView.isHidden = opaque
+        let washColor = opaque
+            ? SolidWindowPalette.windowBackgroundNSColor(isDark: isDark)
+            : SolidWindowPalette.frostedWindowWashNSColor(isDark: isDark)
+        washView.layer?.backgroundColor = washColor.cgColor
+        layer?.backgroundColor = opaque ? washColor.cgColor : nil
     }
 }
 
@@ -609,6 +719,28 @@ enum SolidWindowPalette {
     static func windowBackgroundNSColor(isDark: Bool) -> NSColor {
         let value: CGFloat = CGFloat(isDark ? 0x1C : 0xFC) / 255
         return NSColor(srgbRed: value, green: value, blue: value, alpha: 1)
+    }
+
+    /// High-opacity neutral wash layered over `.hudWindow` behind-window blur for AI chat
+    /// and Notepad workspaces: enough translucency to feel genuinely frosted while keeping
+    /// foreground text and controls high-contrast over bright or busy backdrops.
+    static func frostedWindowWash(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? gray(0x1C, alpha: 0.76) : gray(0xFC, alpha: 0.78)
+    }
+
+    /// AppKit counterpart for `FrostedSurfaceContainerView`'s wash layer.
+    static func frostedWindowWashNSColor(isDark: Bool) -> NSColor {
+        let value: CGFloat = CGFloat(isDark ? 0x1C : 0xFC) / 255
+        let alpha: CGFloat = isDark ? 0.76 : 0.78
+        return NSColor(srgbRed: value, green: value, blue: value, alpha: alpha)
+    }
+
+    /// Crisp hairline border for frosted translucent windows so rounded edges stay defined over any wallpaper.
+    static func frostedWindowBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast = .standard) -> Color {
+        if contrast == .increased {
+            return ThemeColor.kText.color(for: scheme).opacity(0.55)
+        }
+        return scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.09)
     }
 
     /// Unified Settings canvas: pure white in light mode, pure neutral deep gray in dark mode.
@@ -1002,6 +1134,24 @@ private struct SolidWindowBackground<S: InsettableShape>: ViewModifier {
     }
 }
 
+private struct FrostedWindowBackground<S: InsettableShape>: ViewModifier {
+    let shape: S
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                shape.strokeBorder(
+                    SolidWindowPalette.frostedWindowBorder(scheme, contrast: contrast),
+                    lineWidth: 1
+                )
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+    }
+}
+
 extension View {
     /// Background for a view that fills its own `SurfacePanel`; the panel
     /// supplies native glass, so SwiftUI only draws the fallbacks.
@@ -1012,6 +1162,11 @@ extension View {
     /// Opaque solid window background with a subtle edge stroke for persistent workspaces.
     func solidWindowBackground<S: InsettableShape>(in shape: S) -> some View {
         modifier(SolidWindowBackground(shape: shape))
+    }
+
+    /// Hairline rim paired with `WindowSurface.frostedContentView` for high-frost workspaces.
+    func frostedWindowBackground<S: InsettableShape>(in shape: S) -> some View {
+        modifier(FrostedWindowBackground(shape: shape))
     }
 }
 

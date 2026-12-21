@@ -75,15 +75,20 @@ struct AgentView: View {
                         composerCompact: composerCompact
                     )
                         .id("continuous-transcript")
+                        .mask {
+                            TranscriptEdgeFadeMask(
+                                topClear: 24,
+                                topSolid: AgentLayout.headerHeight + 12,
+                                composerHeight: composerHeight,
+                                compactState: composerCompact
+                            )
+                        }
                         .transition(conversationTransition).zIndex(1)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
             .animation(navigationAnimation, value: isEmptyConversation)
-            ComposerBottomBackdrop(expandedHeight: composerHeight, compactState: composerCompact)
-                .opacity(isEmptyConversation ? 0 : 1)
-                .animation(navigationAnimation, value: isEmptyConversation)
             Composer(model: model,
                      showingReasoningMenu: $showingReasoningMenu,
                      hideReasoningTrigger: showingReasoningMenu || reasoningOverlayMounted,
@@ -112,13 +117,6 @@ struct AgentView: View {
 
     var body: some View {
         mainStage
-        .overlay(alignment: .top) {
-            EdgeFadeBackdrop(
-                edge: .top,
-                totalHeight: AgentLayout.headerHeight + 12,
-                solidBand: 24
-            )
-        }
         .overlay(alignment: .top) { header }
         .overlay(alignment: .top) {
             AgentHeaderAvatar(
@@ -228,7 +226,7 @@ struct AgentView: View {
             selection: $model.agentAvatar, isPresented: $showingAvatarPicker, library: model.avatarLibrary
         ))
         .foregroundStyle(ThemeColor.kText.color(for: colorScheme))
-        .solidWindowBackground(in: shape)
+        .frostedWindowBackground(in: shape)
         .ignoresSafeArea()
         .background {
             Button("") {
@@ -316,18 +314,14 @@ struct AgentView: View {
     }
 }
 
-private struct EdgeFadeBackdrop: View {
-    enum Edge {
-        case top
-        case bottom
-    }
+private struct TranscriptEdgeFadeMask: View {
+    let topClear: CGFloat
+    let topSolid: CGFloat
+    let composerHeight: CGFloat
+    let compactState: ComposerCompactState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    let edge: Edge
-    let totalHeight: CGFloat
-    let solidBand: CGFloat
-    @Environment(\.colorScheme) private var colorScheme
-
-    private static let fadeCurve: [(progress: CGFloat, opacity: CGFloat)] = [
+    private static let fadeCurve: [(progress: CGFloat, occlusion: CGFloat)] = [
         (0.00, 1.00),
         (0.18, 0.90),
         (0.38, 0.68),
@@ -337,66 +331,46 @@ private struct EdgeFadeBackdrop: View {
         (1.00, 0.00),
     ]
 
-    private var stops: [Gradient.Stop] {
-        let base = SolidWindowPalette.windowBackground(colorScheme)
-        let clampedTotal = max(totalHeight, 1)
-        let solidRatio = min(max(solidBand / clampedTotal, 0), 0.92)
-        let fadeRatio = 1 - solidRatio
-        switch edge {
-        case .top:
-            var result: [Gradient.Stop] = [.init(color: base, location: 0)]
-            for sample in Self.fadeCurve {
-                let location = solidRatio + sample.progress * fadeRatio
-                result.append(.init(color: base.opacity(sample.opacity), location: location))
-            }
-            return result
-        case .bottom:
-            var result: [Gradient.Stop] = []
-            for sample in Self.fadeCurve.reversed() {
-                let location = (1 - sample.progress) * fadeRatio
-                result.append(.init(color: base.opacity(sample.opacity), location: location))
-            }
-            result.append(.init(color: base, location: 1))
-            return result
+    private var activeBottomHeight: CGFloat {
+        compactState.isCompact ? AgentLayout.compactComposerOuterHeight : composerHeight
+    }
+
+    private func stops(for height: CGFloat) -> [Gradient.Stop] {
+        let clampedHeight = max(height, 1)
+        let topClearRatio = min(1, max(0, topClear / clampedHeight))
+        let topSolidRatio = min(1, max(topClearRatio, topSolid / clampedHeight))
+
+        let bottomTotal = activeBottomHeight + 8
+        let bottomFadeBand = min(40, activeBottomHeight * 0.65)
+        let bottomClearBand = max(bottomTotal - bottomFadeBand, 0)
+        let bottomSolidRatio = max(topSolidRatio, min(1, (clampedHeight - bottomTotal) / clampedHeight))
+        let bottomClearRatio = max(bottomSolidRatio, min(1, (clampedHeight - bottomClearBand) / clampedHeight))
+
+        var result: [Gradient.Stop] = [.init(color: .clear, location: 0)]
+        for sample in Self.fadeCurve {
+            let location = topClearRatio + sample.progress * (topSolidRatio - topClearRatio)
+            result.append(.init(color: .black.opacity(1 - sample.occlusion), location: location))
         }
+        for sample in Self.fadeCurve.reversed() {
+            let location = bottomSolidRatio + (1 - sample.progress) * (bottomClearRatio - bottomSolidRatio)
+            result.append(.init(color: .black.opacity(1 - sample.occlusion), location: location))
+        }
+        result.append(.init(color: .clear, location: 1))
+        return result
     }
 
     var body: some View {
-        LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
-            .frame(height: totalHeight)
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-}
-
-private struct ComposerBottomBackdrop: View {
-    let expandedHeight: CGFloat
-    let compactState: ComposerCompactState
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var activeHeight: CGFloat {
-        compactState.isCompact ? AgentLayout.compactComposerOuterHeight : expandedHeight
-    }
-
-    private var totalHeight: CGFloat {
-        activeHeight + 8
-    }
-
-    private var solidBand: CGFloat {
-        let fadeBand = min(40, activeHeight * 0.65)
-        return max(totalHeight - fadeBand, 0)
-    }
-
-    var body: some View {
-        EdgeFadeBackdrop(edge: .bottom, totalHeight: totalHeight, solidBand: solidBand)
-            .animation(
-                ComposerMorphMotion.animation(isCompact: compactState.isCompact, reduceMotion: reduceMotion),
-                value: compactState.isCompact
-            )
-            .animation(
-                ComposerMorphMotion.heightAnimation(reduceMotion: reduceMotion),
-                value: expandedHeight
-            )
+        GeometryReader { geometry in
+            LinearGradient(stops: stops(for: geometry.size.height), startPoint: .top, endPoint: .bottom)
+        }
+        .animation(
+            ComposerMorphMotion.animation(isCompact: compactState.isCompact, reduceMotion: reduceMotion),
+            value: compactState.isCompact
+        )
+        .animation(
+            ComposerMorphMotion.heightAnimation(reduceMotion: reduceMotion),
+            value: composerHeight
+        )
     }
 }
 
