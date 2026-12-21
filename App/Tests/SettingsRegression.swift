@@ -4144,13 +4144,16 @@ enum SettingsRegression {
                 try await Task.sleep(for: .milliseconds(300))
                 precondition(!window.isVisible && !window.isKeyWindow)
                 func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
-                guard let metric = descendants(view).compactMap({ $0 as? SettingsSolidSegmentedControlView })
-                    .first(where: { $0.accessibilityIdentifier() == "usage-metric" }) else {
-                    preconditionFailure("Missing daily usage filter")
+                let filters = descendants(view).compactMap { $0 as? SettingsSolidSegmentedControlView }
+                guard let period = filters.first(where: { $0.accessibilityIdentifier() == "usage-period" }),
+                      let metric = filters.first(where: { $0.accessibilityIdentifier() == "usage-metric" }) else {
+                    preconditionFailure("Missing usage filters")
                 }
-                let widths = metric.subviews.compactMap { ($0 as? NSButton)?.frame.width }
-                precondition(widths.count == UsageMetric.allCases.count && Set(widths).count == 1 && widths[0] > 0,
-                             "Daily usage filters should have equal widths")
+                let widths = period.subviews.compactMap { ($0 as? NSButton)?.frame.width }
+                precondition(widths.count == UsagePeriod.allCases.count && Set(widths).count == 1 && widths[0] > 0,
+                             "Usage periods should have equal widths")
+                precondition(abs(period.convert(period.bounds, to: view).maxX - metric.convert(metric.bounds, to: view).maxX) <= 1,
+                             "Usage filters should share the same trailing edge")
                 guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { fatalError("capture") }
                 view.cacheDisplay(in: view.bounds, to: bitmap)
                 try bitmap.representation(using: .png, properties: [:])!.write(

@@ -8,6 +8,16 @@ extension Notification.Name {
 enum UsagePeriod: CaseIterable {
     case today, week, month, year, all
 
+    var segmentTitle: String {
+        switch self {
+        case .today: L10n.text("usage.period.today")
+        case .week: L10n.text("7 天")
+        case .month: L10n.text("30 天")
+        case .year: L10n.text("1 年")
+        case .all: L10n.text("usage.period.all")
+        }
+    }
+
     var title: String {
         switch self {
         case .today: L10n.text("今天")

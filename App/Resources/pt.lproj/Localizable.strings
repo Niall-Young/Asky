@@ -1304,6 +1304,9 @@
 "AI 提问次数" = "Perguntas à IA";
 "活跃天数" = "Dias ativos";
 "每日使用量" = "Uso diário";
+"usage.period.today" = "Hoje";
+"1 年" = "1 ano";
+"usage.period.all" = "Tudo";
 "最近一年" = "Último ano";
 "全部时间" = "Todo o período";
 "全部" = "Tudo";
