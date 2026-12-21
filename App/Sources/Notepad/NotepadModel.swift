@@ -123,6 +123,7 @@ final class NotepadModel {
             } ?? notes.first?.id
             selectedNoteID = restoredID
             draftText = selectedNote?.content ?? ""
+            if let restoredID { recordOpen(id: restoredID) }
         }
         editorDocumentNonce &+= 1
         editorFocusNonce &+= 1
@@ -247,17 +248,24 @@ final class NotepadModel {
         guard let note = notes.first(where: { $0.id == id }) else { return }
         if recordHistory && selectedNoteID != note.id { recordDeparture() }
         selectedNoteID = note.id
-        do {
-            try store.setLastSelectedNoteID(note.id)
-        } catch {
-            NSLog("Notepad setLastSelectedNoteID failed: %@", error.localizedDescription)
-        }
+        recordOpen(id: note.id)
         draftText = note.content
         showingPostDeleteEmptyState = false
         picker = nil
         searchQuery = ""
         editorDocumentNonce &+= 1
         editorFocusNonce &+= 1
+    }
+
+    private func recordOpen(id: String) {
+        guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
+        let now = Date()
+        do {
+            try store.setLastSelectedNoteID(id, openedAt: now)
+            notes[index].lastOpenedAt = now
+        } catch {
+            NSLog("Notepad recordOpen failed: %@", error.localizedDescription)
+        }
     }
 
     func openActions() {
@@ -381,6 +389,7 @@ final class NotepadModel {
                    let nextNote = notes.first(where: { $0.id == nextID }) {
                     if backStack.last == nextID { backStack.removeLast() }
                     if forwardStack.last == nextID { forwardStack.removeLast() }
+                    recordOpen(id: nextID)
                     draftText = nextNote.content
                     showingPostDeleteEmptyState = false
                     editorDocumentNonce &+= 1

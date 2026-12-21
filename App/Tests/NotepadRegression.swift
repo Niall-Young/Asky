@@ -238,7 +238,7 @@ enum NotepadRegression {
         model.userDidEditText(source)
         let original = model.selectedNoteID
         try require(model.activeNoteTitle == "ytag打撒的" && NotepadMarkdown.plainText(source).contains("Hello Asky"),
-                    "The header, card and plain-text copy must not expose Markdown delimiters")
+                    "The header, list and plain-text copy must not expose Markdown delimiters")
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         model.perform(.copyMarkdown, pasteboard: board)
@@ -265,7 +265,7 @@ enum NotepadRegression {
         if let copy { model.performDelete(id: copy) }
         try require(!model.canPerform(.forward), "Deleted notes must be removed from navigation history")
         model.perform(.browse)
-        try require(model.isNoteListOpen, "Browse should open the note cards")
+        try require(model.isNoteListOpen, "Browse should open the note list")
         let old = NotepadWindowRect(x: 5, y: 5, width: 460, height: 520)
         let custom = NotepadWindowRect(x: 5, y: 5, width: 490, height: 580)
         try require(NotepadWindowController.adjustedFrame(old)?.height == 620 &&
@@ -338,6 +338,30 @@ enum NotepadRegression {
         model.userDidEditText("# 下个月的读书清单\n- 设计心理学\n- 看不见的城市")
         model.selectNote(id: model.notes.last!.id)
 
+        model.openNoteList()
+        model.listSelectionIndex = 0
+        func sendPickerKey(_ key: Int) -> Bool {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                               timestamp: 0, windowNumber: panel.windowNumber, context: nil,
+                                               characters: "", charactersIgnoringModifiers: "",
+                                               isARepeat: false, keyCode: UInt16(key)) else { return false }
+            return panel.handleKey(event)
+        }
+        try require(sendPickerKey(kVK_DownArrow) && model.listSelectionIndex == 1,
+                    "Down must advance exactly one note with an empty search")
+        try require(!sendPickerKey(kVK_RightArrow) && !sendPickerKey(kVK_LeftArrow)
+                    && model.listSelectionIndex == 1, "Horizontal arrows belong to the search field")
+        try require(sendPickerKey(kVK_UpArrow) && model.listSelectionIndex == 0,
+                    "Up must move back exactly one note")
+        model.closePicker()
+
+        let sample = NotepadModel(store: try LocalStore(root: root.appendingPathComponent("search-list")))
+        let day: TimeInterval = 24 * 60 * 60
+        _ = try sample.store.createNote(content: "Welcome to Asky Notepad!", now: Date().addingTimeInterval(-6 * day))
+        _ = try sample.store.createNote(content: "#", now: Date().addingTimeInterval(-5 * day))
+        _ = try sample.store.createNote(content: "")
+        sample.prepareForSearch()
+
         let outDir = renderOutputDirectory
         if let outDir {
             try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
@@ -349,6 +373,7 @@ enum NotepadRegression {
             ("commands", { model.openActions() }),
             ("filtered-actions", { model.openActions(); model.searchQuery = "复制" }),
             ("search", { model.openNoteList() }),
+            ("list", { sample.openNoteList() }),
             ("single", { model.openNoteList(); model.searchQuery = "心理学" }),
             ("compact", { model.prepareForNewNote() }),
             ("long-title", {
@@ -397,7 +422,7 @@ enum NotepadRegression {
                 renderWindow.backgroundColor = .clear
                 renderWindow.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
                 let host = NSHostingView(
-                    rootView: NotepadView(model: model, close: {}, deleteNote: { _ in })
+                    rootView: NotepadView(model: mode.name == "list" ? sample : model, close: {}, deleteNote: { _ in })
                         .frame(width: renderSize.width, height: renderSize.height)
                         .environment(\.colorScheme, scheme)
                 )

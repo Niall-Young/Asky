@@ -1,9 +1,13 @@
-"空白笔记" = "Untitled Note";
+"空白笔记" = "Untitled";
 "开始书写" = "Start writing";
-"当前笔记" = "Current note";
+"当前笔记" = "Current";
 "置顶笔记" = "Pin Note";
 "暂无笔记" = "No Notes";
-"搜索笔记标题或内容" = "Search note titles or content";
+"搜索笔记" = "Search for notes";
+"笔记" = "Notes";
+"%@打开" = "Opened %@";
+"%@编辑" = "Edited %@";
+"1 字" = "1 character";
 "没有匹配的笔记" = "No matching notes";
 "搜索与切换笔记" = "Search and Switch Notes";
 "删除笔记" = "Delete Note";
@@ -15,7 +19,7 @@
 "确定要清空全部 %d 篇笔记吗？此操作无法撤销" = "Are you sure you want to clear all %d notes? This action cannot be undone";
 "清空" = "Clear";
 "已清空全部笔记" = "All notes cleared";
-"%d 字" = "%d chars";
+"%d 字" = "%d characters";
 "标题" = "Heading";
 "加粗" = "Bold";
 "斜体" = "Italic";

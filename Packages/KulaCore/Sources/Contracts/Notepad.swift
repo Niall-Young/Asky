@@ -6,6 +6,7 @@ public struct NoteItem: Codable, Identifiable, Hashable, Sendable {
     public var content: String
     public let createdAt: Date
     public var updatedAt: Date
+    public var lastOpenedAt: Date?
     // Older notes have no pin field.
     private var pinned: Bool?
     public var isPinned: Bool {

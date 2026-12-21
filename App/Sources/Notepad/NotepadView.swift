@@ -189,7 +189,7 @@ private struct NoteTipKey: PreferenceKey {
 }
 
 private struct NotepadButton: View {
-    enum Role { case standard, format, delete }
+    enum Role { case standard, format, pin, delete }
 
     let symbol: String
     let tooltip: String
@@ -202,20 +202,30 @@ private struct NotepadButton: View {
     private var tint: ThemeColor {
         if hovered && role == .delete { return .kTextNegative }
         if !hovered && role == .format { return ThemeColor("iconSubtlest") }
+        if role == .pin || role == .delete { return .kText }
         return .kIcon
     }
 
     var body: some View {
         Button(action: action) {
-            Image(mingCute: symbol, size: role == .format ? 16 : 18)
-                .foregroundStyle(tint)
-                .frame(width: 28, height: 28)
-                .background {
-                    if hovered {
-                        Circle().fill(ThemeColor.kInteractionHover)
-                    }
+            Group {
+                if role == .pin {
+                    Image(mingCute: symbol, size: 36)
+                        .resizable().interpolation(.high)
+                        .frame(width: 18, height: 18)
+                        .rotationEffect(.degrees(-45))
+                } else {
+                    Image(mingCute: symbol, size: role == .format ? 16 : 18)
                 }
-                .contentShape(.rect)
+            }
+            .foregroundStyle(tint)
+            .frame(width: 28, height: 28)
+            .background {
+                if hovered {
+                    Circle().fill(ThemeColor.kInteractionHover)
+                }
+            }
+            .contentShape(.rect)
         }
         .buttonStyle(.pressless)
         .onHover { inside in
@@ -279,6 +289,7 @@ private struct NotepadPicker: View {
         let actions = picker == .actions ? model.filteredActions : []
         GeometryReader { geometry in
             let available = max(0, geometry.size.height - 36)
+            let width = picker == .notes ? min(320, geometry.size.width - 20) : min(328, geometry.size.width - 28)
             let fullHeight = height(for: picker == .notes ? model.noteCount : NotepadAction.allCases.count)
             let filteredHeight = height(for: picker == .notes ? notes.count : actions.count)
             ZStack {
@@ -288,8 +299,9 @@ private struct NotepadPicker: View {
                     .onTapGesture { model.closePicker() }
                 VStack(spacing: 0) {
                     SettingsChoiceSearchHeader(query: $model.searchQuery,
-                        placeholder: picker == .notes ? L10n.text("搜索笔记标题或内容", table: .notepad)
-                            : L10n.text("搜索操作", table: .notepad)) { model.picker == picker }
+                        placeholder: picker == .notes ? L10n.text("搜索笔记", table: .notepad)
+                            : L10n.text("搜索操作", table: .notepad),
+                        compact: picker == .notes) { model.picker == picker }
                         .id(model.searchFocusNonce)
                         .accessibilityIdentifier(picker == .notes ? "notepad-search-field" : "notepad-action-search")
 
@@ -298,25 +310,29 @@ private struct NotepadPicker: View {
                     } else {
                         ScrollViewReader { proxy in
                             SearchResultsScrollView {
-                                if picker == .notes { cards(notes) } else { commands(actions) }
+                                if picker == .notes { noteList(notes) } else { commands(actions) }
                             }
                             .onChange(of: model.listSelectionIndex, initial: true) { _, index in
-                                proxy.scrollTo(index)
+                                if picker == .notes && index == 0 {
+                                    proxy.scrollTo("notepad-list-heading", anchor: .top)
+                                } else {
+                                    proxy.scrollTo(index)
+                                }
                             }
                             .id(model.searchQuery)
                         }
                     }
                 }
-                .frame(width: min(picker == .notes ? 380 : 328, max(0, geometry.size.width - 28)),
-                       height: min(available, filteredHeight))
+                .frame(width: max(0, width), height: min(available, filteredHeight))
                 .contentShape(.rect)
                 .nativeGlassBackground(in: surface)
                 .background {
                     surface.fill(SolidWindowPalette.windowBackground(scheme))
-                        .shadow(color: .black.opacity(0.16), radius: 16, y: 6)
+                        .shadow(color: .black.opacity(picker == .notes ? 0.23 : 0.16), radius: 16, y: 6)
                 }
                 .overlay {
-                    surface.strokeBorder(ThemeColor.kBorder, lineWidth: 0.5).allowsHitTesting(false)
+                    surface.strokeBorder(picker == .notes ? ThemeColor.kBorderIntense : ThemeColor.kBorder, lineWidth: 0.5)
+                        .allowsHitTesting(false)
                 }
                 .actionArrowCursor()
                 .frame(height: min(available, fullHeight), alignment: .top)
@@ -326,10 +342,12 @@ private struct NotepadPicker: View {
 
     // Only shrink the bottom edge while filtering, keeping the search field under the pointer.
     private func height(for count: Int) -> CGFloat {
-        let header = SettingsChoiceLayout.searchHeaderTotalHeight
-        if picker == .actions { return header + max(78, CGFloat(count) * 36 + 34) }
-        let rows = CGFloat(min(3, max(1, (count + 1) / 2)))
-        return header + rows * (NotepadCard.height + 8) + 14
+        if picker == .actions {
+            return SettingsChoiceLayout.searchHeaderTotalHeight + max(78, CGFloat(count) * 36 + 34)
+        }
+        let header = SettingsSearchField.compactMenuHeight + SettingsChoiceLayout.dividerHeight
+        let rows = CGFloat(min(6, max(1, count)))
+        return header + NotepadListRow.sectionHeight + rows * NotepadListRow.height + 8
     }
 
     private var emptyResults: some View {
@@ -350,17 +368,26 @@ private struct NotepadPicker: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func cards(_ notes: [NoteItem]) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: min(notes.count, 2)), spacing: 8) {
+    private func noteList(_ notes: [NoteItem]) -> some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            Text(L10n.text("笔记", table: .notepad))
+                .font(.system(size: 11))
+                .foregroundStyle(ThemeColor.kTextSubtle.opacity(0.90))
+                .padding(.leading, 8)
+                .padding(.top, 6)
+                .frame(height: NotepadListRow.sectionHeight)
+                .id("notepad-list-heading")
             ForEach(Array(notes.enumerated()), id: \.element.id) { index, note in
-                NotepadCard(note: note, active: note.id == model.selectedNoteID,
-                            selected: index == model.listSelectionIndex,
-                            onSelect: { model.selectNote(id: note.id) },
-                            onPin: { model.togglePin(note) }, onDelete: { deleteNote(note.id) })
+                NotepadListRow(note: note, active: note.id == model.selectedNoteID,
+                               selected: index == model.listSelectionIndex,
+                               onSelect: { model.selectNote(id: note.id) },
+                               onPin: { model.togglePin(note) }, onDelete: { deleteNote(note.id) })
+                    .onHover { if $0 { model.listSelectionIndex = index } }
+                    .padding(.bottom, index == notes.count - 1 ? 8 : 0)
                     .id(index)
             }
         }
-        .padding(11)
+        .padding(.horizontal, 8)
     }
 
     private func commands(_ actions: [NotepadAction]) -> some View {
@@ -392,83 +419,87 @@ private struct NotepadPicker: View {
     }
 }
 
-private struct NotepadCard: View {
-    static let height: CGFloat = 106
+private struct NotepadListRow: View {
+    static let sectionHeight: CGFloat = 32
+    static let height: CGFloat = 58
     let note: NoteItem
     let active: Bool
     let selected: Bool
     let onSelect: () -> Void
     let onPin: () -> Void
     let onDelete: () -> Void
-    @State private var hovered = false
     @Environment(\.colorScheme) private var scheme
 
+    private var title: String {
+        // A bare hash is still text until a space turns it into a heading.
+        let firstLine = note.content.prefix(7).prefix { !$0.isNewline }
+        if (1...6).contains(firstLine.count), firstLine.allSatisfy({ $0 == "#" }) {
+            return String(firstLine)
+        }
+        return NotepadMarkdown.title(of: note)
+    }
+
+    private var status: String {
+        if active { return L10n.text("当前笔记", table: .notepad) }
+        let date = note.lastOpenedAt ?? note.updatedAt
+        let time = abs(date.timeIntervalSinceNow) < 60
+            ? L10n.text("刚刚")
+            : date.formatted(.relative(presentation: .numeric, unitsStyle: .wide))
+        if note.lastOpenedAt == nil { return L10n.format("%@编辑", table: .notepad, time) }
+        return L10n.format("%@打开", table: .notepad, time)
+    }
+
+    private var count: String {
+        let length = note.content.count
+        if length == 1 { return L10n.text("1 字", table: .notepad) }
+        return L10n.format("%d 字", table: .notepad, length)
+    }
+
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
-        let title = NotepadMarkdown.title(of: note)
-        let excerpt = NotepadMarkdown.label(note.derivedExcerpt)
-        let actionsVisible = hovered || selected
         Button(action: onSelect) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(title).font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(ThemeColor.kText).lineLimit(1)
-                if !excerpt.isEmpty && excerpt != title {
-                    Text(excerpt).font(.system(size: 12))
-                        .foregroundStyle(ThemeColor.kTextSubtle).lineLimit(2)
-                }
-                Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title)
+                    .foregroundStyle(ThemeColor.kText)
+                    .frame(height: 20)
                 HStack(spacing: 4) {
                     if active {
-                        Circle().fill(ThemeColor.kIconSubtle).frame(width: 5, height: 5)
-                        Text(L10n.text("当前笔记", table: .notepad))
-                    } else if abs(note.updatedAt.timeIntervalSinceNow) < 60 {
-                        Text(L10n.text("刚刚"))
-                    } else {
-                        Text(note.updatedAt.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)))
+                        Circle().fill(Color(nsColor: .systemBlue)).frame(width: 5, height: 5)
                     }
-                    if !actionsVisible {
-                        Text("·")
-                        Text(L10n.format("%d 字", table: .notepad, note.content.count))
-                    }
+                    Text(status)
+                    Text("•")
+                    Text(count).layoutPriority(1)
                 }
-                .lineLimit(1)
-                .font(.system(size: 11))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-                .padding(.trailing, actionsVisible ? 50 : (note.isPinned ? 22 : 0))
+                .foregroundStyle(ThemeColor.kTextSubtle.opacity(0.90))
                 .frame(height: 20)
             }
-            .padding(11)
+            .font(.system(size: 13))
+            .lineLimit(1)
+            .padding(.leading, 8)
+            .padding(.trailing, selected ? 68 : (note.isPinned ? 36 : 8))
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: Self.height)
             .contentShape(.rect)
         }
         .buttonStyle(.pressless)
-        .background(SolidWindowPalette.settingsWindowBackground(scheme), in: shape)
-        .shadow(color: .black.opacity(0.045), radius: 3, y: 1)
-        .overlay {
-            shape.fill(selected ? ThemeColor.kBackgroundSelected : ThemeColor.kInteractionHover)
-                .opacity(selected || hovered ? 0.65 : 0)
-                .allowsHitTesting(false)
+        .background {
+            if selected {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(ThemeColor("backgroundNeutralIntense").opacity(scheme == .dark ? 0.78 : 0.57))
+            }
         }
-        .overlay {
-            shape.strokeBorder(selected ? ThemeColor.kIconSubtle : ThemeColor.kBorder, lineWidth: selected ? 1 : 0.5)
-                .opacity(selected ? 0.65 : 1)
-                .allowsHitTesting(false)
-        }
-        .overlay(alignment: .bottomTrailing) {
-            HStack(spacing: 0) {
-                if actionsVisible || note.isPinned {
+        .overlay(alignment: .trailing) {
+            HStack(spacing: 4) {
+                if selected || note.isPinned {
                     NotepadButton(symbol: note.isPinned ? "pin.fill" : "pin",
                                   tooltip: note.isPinned ? L10n.text("取消置顶") : L10n.text("置顶笔记", table: .notepad),
-                                  identifier: "notepad-list-pin-\(note.id)", action: onPin)
+                                  identifier: "notepad-list-pin-\(note.id)", role: .pin, action: onPin)
                 }
-                if actionsVisible {
+                if selected {
                     NotepadButton(symbol: "trash", tooltip: L10n.text("删除笔记", table: .notepad),
                                   identifier: "notepad-list-delete-\(note.id)", role: .delete, action: onDelete)
                 }
             }
-            .padding(7)
+            .padding(.trailing, 6)
         }
-        .onHover { hovered = $0 }
     }
 }

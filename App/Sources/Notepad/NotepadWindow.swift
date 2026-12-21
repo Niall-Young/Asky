@@ -293,11 +293,7 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
             guard flags.isEmpty else { return false }
             switch Int(keyCode) {
             case kVK_UpArrow, kVK_DownArrow:
-                let step = picker == .notes && model.searchQuery.isEmpty ? 2 : 1
-                model.moveListSelection(delta: Int(keyCode) == kVK_UpArrow ? -step : step)
-            case kVK_LeftArrow, kVK_RightArrow:
-                guard picker == .notes && model.searchQuery.isEmpty else { return false }
-                model.moveListSelection(delta: Int(keyCode) == kVK_LeftArrow ? -1 : 1)
+                model.moveListSelection(delta: Int(keyCode) == kVK_UpArrow ? -1 : 1)
             case kVK_Tab:
                 guard picker == .notes else { return false }
                 model.moveListSelection(delta: 1)

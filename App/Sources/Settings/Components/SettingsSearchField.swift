@@ -6,10 +6,11 @@ struct SettingsSearchField: View {
     enum Surface {
         case settings
         case page
-        case menu(horizontalInset: CGFloat)
+        case menu(horizontalInset: CGFloat, compact: Bool = false)
     }
 
     nonisolated static let menuHeight: CGFloat = 44
+    nonisolated static let compactMenuHeight: CGFloat = 40
     @Binding var query: String
     let focus: FocusState<Bool>.Binding
     let placeholder: String
@@ -31,10 +32,10 @@ struct SettingsSearchField: View {
                     .padding(.leading, 36)
                     .padding(.trailing, 12)
                     .frame(height: SettingsMetrics.controlHeight)
-            case .menu(let inset):
-                field(clearIconSize: 14)
+            case .menu(let inset, let compact):
+                field(clearIconSize: 14, showsMagnifier: !compact)
                     .padding(.horizontal, inset)
-                    .frame(height: Self.menuHeight)
+                    .frame(height: compact ? Self.compactMenuHeight : Self.menuHeight)
             }
         }
         .background {

@@ -35,7 +35,8 @@ public final class NotepadStore: @unchecked Sendable {
     public func createNote(content: String, now: Date = Date()) throws -> NoteItem {
         try lock.withLock {
             var state = loadStateUnlocked()
-            let note = NoteItem(content: content, createdAt: now, updatedAt: now)
+            var note = NoteItem(content: content, createdAt: now, updatedAt: now)
+            note.lastOpenedAt = now
             state.notes.insert(note, at: 0)
             state.notes = Self.sortedNotes(state.notes)
             state.lastSelectedNoteID = note.id
@@ -105,10 +106,13 @@ public final class NotepadStore: @unchecked Sendable {
         }
     }
 
-    public func setLastSelectedNoteID(_ id: String?) throws {
+    public func setLastSelectedNoteID(_ id: String?, openedAt: Date? = nil) throws {
         try lock.withLock {
             var state = loadStateUnlocked()
             state.lastSelectedNoteID = id
+            if let openedAt, let index = state.notes.firstIndex(where: { $0.id == id }) {
+                state.notes[index].lastOpenedAt = openedAt
+            }
             try saveStateUnlocked(state)
         }
     }

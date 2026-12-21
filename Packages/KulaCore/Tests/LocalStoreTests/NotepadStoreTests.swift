@@ -65,8 +65,12 @@ struct NotepadStoreTests {
         #expect(reloadedState.windowFrame == frame)
 
         // Explicit selection update persists.
-        try reopened.setLastSelectedNoteID(second.id)
-        #expect(NotepadStore(store: try LocalStore(root: root)).loadState().lastSelectedNoteID == second.id)
+        let opened = Self.date(offsetSeconds: 60)
+        try reopened.setLastSelectedNoteID(second.id, openedAt: opened)
+        let afterOpen = NotepadStore(store: try LocalStore(root: root)).loadState()
+        #expect(afterOpen.lastSelectedNoteID == second.id)
+        #expect(afterOpen.notes.last?.lastOpenedAt == opened)
+        #expect(afterOpen.notes.last?.updatedAt == second.updatedAt)
     }
 
     @Test

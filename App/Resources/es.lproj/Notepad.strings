@@ -3,7 +3,11 @@
 "当前笔记" = "Nota actual";
 "置顶笔记" = "Fijar nota";
 "暂无笔记" = "No hay notas";
-"搜索笔记标题或内容" = "Buscar títulos o contenido de notas";
+"搜索笔记" = "Buscar notas";
+"笔记" = "Notas";
+"%@打开" = "Abierta %@";
+"%@编辑" = "Editada %@";
+"1 字" = "1 carácter";
 "没有匹配的笔记" = "No hay notas que coincidan";
 "搜索与切换笔记" = "Buscar y cambiar de nota";
 "删除笔记" = "Eliminar nota";
