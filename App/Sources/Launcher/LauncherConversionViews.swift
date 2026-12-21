@@ -6,6 +6,7 @@ import Theme
 struct AnswerPairView: View {
     let model: LauncherModel
     let selected: Bool
+    var hovered = false
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -37,7 +38,7 @@ struct AnswerPairView: View {
         }
         .frame(height: LauncherLayout.answerCardHeight)
         .background {
-            shape.fill(ThemeColor.kBackgroundNeutralHover).opacity(selected ? 1 : 0.5)
+            shape.fill(ThemeColor.kBackgroundNeutralHover).opacity(selected ? 1 : hovered ? 0.72 : 0.5)
         }
         .contentShape(shape)
         .padding(.bottom, 6)

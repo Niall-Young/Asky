@@ -1326,6 +1326,7 @@ private struct ClipboardActionsMenu: View {
 
 private struct ClipboardListView: View {
     let controller: ClipboardController
+    @State private var pointerSelectedID: String?
 
     var body: some View {
         let showsDetail = controller.selectedItem != nil
@@ -1334,7 +1335,12 @@ private struct ClipboardListView: View {
                 LauncherScrollView(footerHeight: LauncherLayout.actionBarHeight, origin: "clipboard-list-origin") {
                     LazyVStack(spacing: LauncherLayout.rowSpacing) {
                         ForEach(controller.items) { item in
-                            ClipboardHistoryRow(item: item, controller: controller)
+                            ClipboardHistoryRow(item: item, controller: controller) {
+                                if controller.selectedItem?.id != item.id {
+                                    pointerSelectedID = item.id
+                                    controller.select(item)
+                                }
+                            }
                                 .id(item.id)
                                 .onAppear {
                                     if item.id == controller.items.last?.id { controller.loadMore() }
@@ -1346,8 +1352,12 @@ private struct ClipboardListView: View {
                     .padding(.bottom, LauncherLayout.listBottomPadding + LauncherLayout.actionBarHeight)
                 }
                 .onChange(of: controller.selection) { _, selection in
+                    let selectedID = controller.selectedItem?.id
+                    let fromPointer = pointerSelectedID == selectedID && selectedID != nil
+                    pointerSelectedID = nil
+                    if fromPointer { return }
                     if selection == 0 { proxy.scrollTo("clipboard-list-origin", anchor: .top) }
-                    else if let item = controller.selectedItem { proxy.scrollTo(item.id, anchor: .center) }
+                    else if let selectedID { proxy.scrollTo(selectedID, anchor: .center) }
                 }
                 .onAppear {
                     if controller.selection == 0 { proxy.scrollTo("clipboard-list-origin", anchor: .top) }
@@ -1376,6 +1386,7 @@ private struct ClipboardHistoryRow: View {
     @State private var loadedFavicon: NSImage?
     let item: ClipboardItem
     let controller: ClipboardController
+    let onPointerSelect: () -> Void
     @State private var hovering = false
     private var selected: Bool { controller.selectedItem?.id == item.id }
     private var thumbPath: String? { item.thumbPath ?? item.filePath }
@@ -1447,15 +1458,15 @@ private struct ClipboardHistoryRow: View {
         }
         .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
         .frame(height: LauncherLayout.rowHeight)
-        .background(hovering ? AnyShapeStyle(ThemeColor.kInteractionHover) :
-                        selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
+        .background(selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) :
+                        hovering ? AnyShapeStyle(ThemeColor.kBackgroundHover) : AnyShapeStyle(.clear),
                     in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
         .contentShape(RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
         .overlay(ClipboardCardMouseSurface(
             copy: { controller.copy(item) },
-            select: { controller.select(item) }, requiresDoubleClick: true,
+            select: onPointerSelect, requiresDoubleClick: true,
             hover: { _, inside in hovering = inside },
-            drag: { view, event in controller.select(item); controller.beginDrag(item, from: view, event: event) }
+            drag: { view, event in onPointerSelect(); controller.beginDrag(item, from: view, event: event) }
         ).clipShape(RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius)))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(title)

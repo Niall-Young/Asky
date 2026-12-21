@@ -6,6 +6,7 @@ struct LauncherCalendarSchedule: View {
     @Bindable var form: LauncherCalendar
     let now: Date
     @State private var hovered: String?
+    @State private var pointerSelection: String?
     @State private var leftTop = false
     @Environment(\.colorScheme) private var scheme
     private let calendar = Calendar.current
@@ -43,6 +44,9 @@ struct LauncherCalendarSchedule: View {
                 .padding(.bottom, LauncherLayout.listBottomPadding + LauncherLayout.actionBarHeight)
             }
             .onChange(of: form.selectedEvent?.id, initial: true) { _, id in
+                let fromPointer = pointerSelection == id && id != nil
+                pointerSelection = nil
+                if fromPointer { return }
                 if form.selection == 0 { proxy.scrollTo("calendar-origin", anchor: .top) }
                 else if let id { proxy.scrollTo(id, anchor: .center) }
             }
@@ -162,16 +166,24 @@ struct LauncherCalendarSchedule: View {
         .opacity(event.hasEnded(at: now) ? 0.5 : 1)
         .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
         .frame(height: LauncherLayout.rowHeight)
-        .background(hovered == event.id ? AnyShapeStyle(ThemeColor.kInteractionHover) :
-                    selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
+        .background(selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) :
+                    hovered == event.id ? AnyShapeStyle(ThemeColor.kBackgroundHover) : AnyShapeStyle(.clear),
                     in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
         .contentShape(Rectangle())
         .onHover { inside in
             if inside { hovered = event.id } else if hovered == event.id { hovered = nil }
         }
-        .onTapGesture { form.selection = index }
+        .onTapGesture {
+            if form.selection != index {
+                pointerSelection = event.id
+                form.selection = index
+            }
+        }
         .simultaneousGesture(TapGesture(count: 2).onEnded {
-            form.selection = index
+            if form.selection != index {
+                pointerSelection = event.id
+                form.selection = index
+            }
             model.performCalendarOperation(.open)
         })
         .help(event.details)

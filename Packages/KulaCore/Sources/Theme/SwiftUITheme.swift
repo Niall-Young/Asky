@@ -71,6 +71,7 @@ extension ShapeStyle where Self == ThemeColor {
     public static var kBorderPrimary: ThemeColor { ThemeColor("borderPrimary") }
     public static var kBackground: ThemeColor { ThemeColor("background") }
     public static var kBackgroundDisabled: ThemeColor { ThemeColor("backgroundDisabled") }
+    public static var kBackgroundHover: ThemeColor { ThemeColor("backgroundHover") }
     public static var kBackgroundSelected: ThemeColor { ThemeColor("backgroundSelected") }
     public static var kBackgroundNeutral: ThemeColor { ThemeColor("backgroundNeutral") }
     public static var kBackgroundNeutralHover: ThemeColor { ThemeColor("backgroundNeutralHover") }

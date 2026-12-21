@@ -8,8 +8,7 @@ struct LauncherResultListView: View {
     @Bindable var model: LauncherModel
     let maxHeight: CGFloat
     @State private var pointerSelection: Int?
-    @State private var lastSelectionPointerLocation = NSEvent.mouseLocation
-    @State private var hoveredSplitID: String?
+    @State private var hoveredID: String?
 
     private var visibleResults: [SearchResult] {
         model.results
@@ -71,10 +70,24 @@ struct LauncherResultListView: View {
     private var bottomPadding: CGFloat { LauncherLayout.listBottomPadding + footerHeight }
 
     var body: some View {
-        if model.usesSplitResultLayout, !visibleResults.isEmpty {
-            splitBody
-        } else {
-            singleColumnBody
+        Group {
+            if model.usesSplitResultLayout, !visibleResults.isEmpty {
+                splitBody
+            } else {
+                singleColumnBody
+            }
+        }
+        .onChange(of: model.isActionsMenuPresented) { _, presented in
+            if presented { hoveredID = nil }
+        }
+        .onChange(of: model.isAppMenuPresented) { _, presented in
+            if presented { hoveredID = nil }
+        }
+        .onChange(of: model.typeMenu.isPresented) { _, presented in
+            if presented { hoveredID = nil }
+        }
+        .onChange(of: model.tagMenu.isPresented) { _, presented in
+            if presented { hoveredID = nil }
         }
     }
 
@@ -121,24 +134,30 @@ struct LauncherResultListView: View {
                                 windowRoomIconSymbol: model.windowRoomIconSymbol(for: r),
                                 sample: model.colorEntry(for: r)?.color,
                                 compact: true,
-                                hovered: hoveredSplitID == r.id
+                                hovered: hoveredID == r.id
                             )
                             .contentShape(Rectangle())
                             .onHover { inside in
                                 guard !model.isActionsMenuPresented, !model.isAppMenuPresented,
                                       !model.typeMenu.isPresented, !model.tagMenu.isPresented else {
-                                    hoveredSplitID = nil
+                                    hoveredID = nil
                                     return
                                 }
-                                if inside { hoveredSplitID = r.id }
-                                else if hoveredSplitID == r.id { hoveredSplitID = nil }
+                                if inside { hoveredID = r.id }
+                                else if hoveredID == r.id { hoveredID = nil }
                             }
                             .onTapGesture {
-                                model.selection = i
+                                if model.selection != i {
+                                    pointerSelection = i
+                                    model.selection = i
+                                }
                             }
                             .simultaneousGesture(
                                 TapGesture(count: 2).onEnded {
-                                    model.selection = i
+                                    if model.selection != i {
+                                        pointerSelection = i
+                                        model.selection = i
+                                    }
                                     model.submit(.executeSelection)
                                 }
                             )
@@ -157,12 +176,18 @@ struct LauncherResultListView: View {
                     .padding(.bottom, bottomPadding)
                 }
                 .onChange(of: model.query) { _, _ in
+                    pointerSelection = nil
                     proxy.scrollTo("launcher-results-origin", anchor: .top)
                 }
                 .onChange(of: model.inputText) { _, _ in
+                    pointerSelection = nil
                     proxy.scrollTo("launcher-results-origin", anchor: .top)
                 }
                 .onChange(of: model.selection) { _, s in
+                    // Clicking a visible row selects it in place so a double-click target never shifts.
+                    let fromPointer = pointerSelection == s
+                    pointerSelection = nil
+                    if fromPointer { return }
                     guard model.results.indices.contains(s) else { return }
                     if s == 0 { proxy.scrollTo("launcher-results-origin", anchor: .top) }
                     else { proxy.scrollTo(model.results[s].id, anchor: .center) }
@@ -215,14 +240,11 @@ struct LauncherResultListView: View {
                         case .header(_, let title):
                             sectionHeader(title)
                         case .result(let i, let r):
-                            Button {
-                                model.selection = i
-                                model.submit(.executeSelection)
-                            } label: {
+                            Group {
                                 if i == 0, model.hasAnswerCard {
-                                    AnswerPairView(model: model, selected: i == model.selection)
+                                    AnswerPairView(model: model, selected: i == model.selection, hovered: hoveredID == r.id)
                                 } else if r.source == .timeZone {
-                                    TimeZoneResultRow(model: model, result: r, selected: i == model.selection)
+                                    TimeZoneResultRow(model: model, result: r, selected: i == model.selection, hovered: hoveredID == r.id)
                                 } else if r.target.kind == "application-menu-item" {
                                     MenuItemResultRow(
                                         applicationPath: model.menuSearchApplicationPath,
@@ -230,7 +252,8 @@ struct LauncherResultListView: View {
                                         menuPath: r.subtitle,
                                         showsPath: !model.isMenuSearchBrowsing,
                                         shortcutBadge: model.menuItemShortcutLabel(for: r),
-                                        selected: i == model.selection
+                                        selected: i == model.selection,
+                                        hovered: hoveredID == r.id
                                     )
                                 } else {
                                     ResultRow(result: r, selected: i == model.selection, keyword: model.keyword(for: r),
@@ -243,20 +266,41 @@ struct LauncherResultListView: View {
                                               windowRoomIconSymbol: model.windowRoomIconSymbol(for: r),
                                               category: rowCategory,
                                               historyGrant: model.historyGrant(for: r),
-                                              alias: model.configuredAlias(for: r))
+                                              alias: model.configuredAlias(for: r),
+                                              hovered: hoveredID == r.id)
                                 }
                             }
-                            .buttonStyle(.pressless)
-                            .accessibilityLabel(i == 0 && model.hasAnswerCard ? model.answerCardLabel : r.launcherRowAccessibilityLabel)
-                            .accessibilityAddTraits(i == model.selection ? .isSelected : [])
+                            .contentShape(Rectangle())
                             .onHover { inside in
-                                guard inside, !model.isActionsMenuPresented, !model.isAppMenuPresented else { return }
-                                let location = NSEvent.mouseLocation
-                                guard location != lastSelectionPointerLocation else { return }
-                                lastSelectionPointerLocation = location
-                                guard model.selection != i else { return }
-                                pointerSelection = i
+                                guard !model.isActionsMenuPresented, !model.isAppMenuPresented,
+                                      !model.typeMenu.isPresented, !model.tagMenu.isPresented else {
+                                    hoveredID = nil
+                                    return
+                                }
+                                if inside { hoveredID = r.id }
+                                else if hoveredID == r.id { hoveredID = nil }
+                            }
+                            .onTapGesture {
+                                if model.selection != i {
+                                    pointerSelection = i
+                                    model.selection = i
+                                }
+                            }
+                            .simultaneousGesture(
+                                TapGesture(count: 2).onEnded {
+                                    if model.selection != i {
+                                        pointerSelection = i
+                                        model.selection = i
+                                    }
+                                    model.submit(.executeSelection)
+                                }
+                            )
+                            .accessibilityElement(children: .combine)
+                            .accessibilityLabel(i == 0 && model.hasAnswerCard ? model.answerCardLabel : r.launcherRowAccessibilityLabel)
+                            .accessibilityAddTraits(i == model.selection ? [.isSelected, .isButton] : [.isButton])
+                            .accessibilityAction {
                                 model.selection = i
+                                model.submit(.executeSelection)
                             }
                             .padding(.bottom, r.id == lastRowID ? bottomPadding : 0)
                             .id(r.id)
@@ -280,7 +324,7 @@ struct LauncherResultListView: View {
                 proxy.scrollTo("launcher-results-origin", anchor: .top)
             }
             .onChange(of: model.selection) { _, s in
-                // Hover must select the row without moving it away from the pointer.
+                // Clicking a visible row selects it in place so a double-click target never shifts.
                 let fromPointer = pointerSelection == s
                 pointerSelection = nil
                 if fromPointer { return }
@@ -288,13 +332,6 @@ struct LauncherResultListView: View {
                 if s == 0 { proxy.scrollTo("launcher-results-origin", anchor: .top) }
                 else { proxy.scrollTo(model.results[s].id, anchor: .center) }
             }
-        }
-        .onChange(of: model.isActionsMenuPresented) { _, _ in
-            // Revealing a row under the transforming surface is not pointer movement.
-            lastSelectionPointerLocation = NSEvent.mouseLocation
-        }
-        .onChange(of: model.isAppMenuPresented) { _, _ in
-            lastSelectionPointerLocation = NSEvent.mouseLocation
         }
     }
 

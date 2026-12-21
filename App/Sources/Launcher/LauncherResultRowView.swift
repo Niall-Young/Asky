@@ -10,6 +10,7 @@ struct TimeZoneResultRow: View {
     let model: LauncherModel
     let result: SearchResult
     let selected: Bool
+    var hovered = false
 
     private struct Content {
         var title: String
@@ -65,7 +66,8 @@ struct TimeZoneResultRow: View {
         }
         .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
         .frame(height: LauncherLayout.rowHeight)
-        .background(selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
+        .background(selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) :
+                        hovered ? AnyShapeStyle(ThemeColor.kBackgroundHover) : AnyShapeStyle(.clear),
                     in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
         .contentShape(RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
     }
@@ -88,6 +90,7 @@ struct MenuItemResultRow: View {
     let showsPath: Bool
     let shortcutBadge: String?
     let selected: Bool
+    var hovered = false
 
     var body: some View {
         HStack(spacing: LauncherLayout.iconSpacing) {
@@ -125,7 +128,8 @@ struct MenuItemResultRow: View {
         }
         .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
         .frame(height: LauncherLayout.rowHeight)
-        .background(selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
+        .background(selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) :
+                        hovered ? AnyShapeStyle(ThemeColor.kBackgroundHover) : AnyShapeStyle(.clear),
                     in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
         .contentShape(RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
     }
@@ -323,7 +327,7 @@ struct ResultRow: View {
                             .layoutPriority(0)
                     }
                     if category != .command, let titleTag, !titleTag.isEmpty {
-                        LauncherCommandTag(text: titleTag, emphasized: selected || hovered)
+                        LauncherCommandTag(text: titleTag, emphasized: selected)
                             .fixedSize()
                             .layoutPriority(1)
                     }
@@ -337,7 +341,7 @@ struct ResultRow: View {
                     }
                     if category == .command {
                         if let trailingTag = resolvedTrailingAliasTag, !trailingTag.isEmpty {
-                            LauncherCommandTag(text: trailingTag, emphasized: selected || hovered)
+                            LauncherCommandTag(text: trailingTag, emphasized: selected)
                                 .fixedSize()
                         }
                     } else {
@@ -355,8 +359,8 @@ struct ResultRow: View {
         }
         .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
         .frame(height: LauncherLayout.rowHeight)
-        .background(hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) :
-                        selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
+        .background(selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) :
+                        hovered ? AnyShapeStyle(ThemeColor.kBackgroundHover) : AnyShapeStyle(.clear),
                     in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
         .contentShape(RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
         .task(id: artworkRequest) {

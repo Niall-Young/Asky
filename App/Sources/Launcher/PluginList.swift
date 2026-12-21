@@ -51,6 +51,7 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
     var iconBox: ((Row) -> String?)? = nil
     @ViewBuilder let menu: (Row) -> Menu
     @State private var hoveredID: String?
+    @State private var pointerSelection: Int?
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -76,10 +77,16 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
                 .padding(.bottom, LauncherLayout.listBottomPadding + LauncherLayout.actionBarHeight)
             }
             .onChange(of: selection, initial: true) { _, index in
+                let fromPointer = pointerSelection == index
+                pointerSelection = nil
+                if fromPointer { return }
                 if index == 0 { proxy.scrollTo("plugin-list-origin", anchor: .top) }
                 else if rows.indices.contains(index) { proxy.scrollTo(rows[index].id, anchor: .center) }
             }
-            .onChange(of: query) { _, _ in proxy.scrollTo("plugin-list-origin", anchor: .top) }
+            .onChange(of: query) { _, _ in
+                pointerSelection = nil
+                proxy.scrollTo("plugin-list-origin", anchor: .top)
+            }
         }
     }
 
@@ -118,15 +125,26 @@ struct PluginList<Row: PluginListRow, Menu: View>: View {
             .frame(maxWidth: .infinity, alignment: stacked ? .center : .leading)
             .padding(.horizontal, LauncherLayout.rowHorizontalPadding)
             .frame(height: columns > 1 ? 70 : LauncherLayout.rowHeight)
-            .background(hoveredID == item.id ? AnyShapeStyle(ThemeColor.kInteractionHover) :
-                            selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) : AnyShapeStyle(.clear),
+            .background(selected ? AnyShapeStyle(ThemeColor.kBackgroundSelected) :
+                            hoveredID == item.id ? AnyShapeStyle(ThemeColor.kBackgroundHover) : AnyShapeStyle(.clear),
                         in: RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius))
             .contentShape(Rectangle())
             .onHover { inside in
                 if inside { hoveredID = item.id } else if hoveredID == item.id { hoveredID = nil }
             }
-            .onTapGesture { selection = index }
-            .simultaneousGesture(TapGesture(count: 2).onEnded { selection = index; submit() })
+            .onTapGesture {
+                if selection != index {
+                    pointerSelection = index
+                    selection = index
+                }
+            }
+            .simultaneousGesture(TapGesture(count: 2).onEnded {
+                if selection != index {
+                    pointerSelection = index
+                    selection = index
+                }
+                submit()
+            })
             .contextMenu {
                 menu(item)
             }
