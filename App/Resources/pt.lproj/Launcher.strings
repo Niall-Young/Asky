@@ -210,3 +210,11 @@
 "无法编辑联系人" = "Não foi possível editar o contato";
 "已更新联系人" = "Contato atualizado";
 "我的名片" = "Meu Cartão";
+"置顶" = "Fixar";
+"取消置顶" = "Desafixar";
+"已置顶" = "Fixado";
+"已取消置顶" = "Desafixado";
+"常用推荐" = "Sugestões";
+"最近文件" = "Arquivos recentes";
+"重置排序权重" = "Redefinir classificação";
+"已重置排序权重" = "Classificação redefinida";

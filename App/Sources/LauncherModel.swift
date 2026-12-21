@@ -292,6 +292,7 @@ final class LauncherModel {
     var direct: [SearchResult] = []
     var builtInCommandIDs: [String: String] = [:]
     var isShowingDefaultExpandedResults = false
+    var defaultExpandedSectionOverrides: [String: String] = [:]
     var chromeSwitchTask: Task<Void, Never>?
     var chromeAccessTask: Task<Void, Never>?
     private var chromeRevision = 0
@@ -343,6 +344,7 @@ final class LauncherModel {
             cacheDirectory: searchProviders == nil
                 ? app.store.root.appendingPathComponent("Caches/FileIndex", isDirectory: true)
                 : nil,
+            usageStore: searchProviders == nil ? app.launcherUsage : nil,
             respectGitignore: {
                 reader.load().respectsGitignore
             },
@@ -353,6 +355,12 @@ final class LauncherModel {
         )
         coordinator = SearchCoordinator(providers: [])
         if searchProviders == nil {
+            app.launcherUsage.onChanged = { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self, self.isPresented, self.isShowingDefaultExpandedResults else { return }
+                    self.populateDefaultExpandedResults()
+                }
+            }
             apps.onIndexChanged = { [weak self] in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
@@ -397,6 +405,7 @@ final class LauncherModel {
     /// Pays every per-process first-use cost in the background so the first search after
     /// launch is as fast as later ones. Chrome is skipped: it may raise an automation prompt.
     private func prewarm() {
+        app.launcherUsage.prewarm()
         apps.prewarm()
         files.prewarm()
         Task.detached(priority: .userInitiated) {
@@ -696,6 +705,7 @@ final class LauncherModel {
         currencyConversion = nil
         timeZoneConversions = []
         isShowingDefaultExpandedResults = false
+        defaultExpandedSectionOverrides = [:]
         pendingApplicationLaunch = false
         activeForm = nil
         snippetRows = []
@@ -880,6 +890,7 @@ final class LauncherModel {
         defaultAppsTask?.cancel()
         defaultAppsTask = nil
         isShowingDefaultExpandedResults = false
+        defaultExpandedSectionOverrides = [:]
         coordinator.cancel()
         historyCoordinator?.cancel()
         bookmarkCoordinator?.cancel()
@@ -1248,6 +1259,13 @@ final class LauncherModel {
                 score: 1
             ))
         }
+        if isShowingDefaultExpandedResults {
+            let expanded = direct.filter { filter.includes($0.source) && isPermitted($0) }
+            if expanded.isEmpty { closeActionsMenu() }
+            if results != expanded { results = expanded }
+            selection = min(selection, max(0, results.count - 1))
+            return
+        }
         let order: [SearchSource] = [.shortcut, .app, .link, .bookmark, .browserHistory, .file, .chromeTab, .keyword, .calculator, .conversion, .currency, .timeZone, .terminal, .contact]
         let explicitAIQuery = AICapabilitiesLauncherDomain.isExplicitAIQuery(query)
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1271,6 +1289,15 @@ final class LauncherModel {
                 priority.append(result)
             } else {
                 bySource[result.source, default: []].append(result)
+            }
+        }
+        if rootSearch && !trimmed.isEmpty {
+            commands = rankWithPersistentUsage(commands, query: trimmed)
+            if let keywordRows = bySource[.keyword], keywordRows.count > 1 {
+                bySource[.keyword] = rankWithPersistentUsage(keywordRows, query: trimmed)
+            }
+            if let shortcutRows = bySource[.shortcut], shortcutRows.count > 1 {
+                bySource[.shortcut] = rankWithPersistentUsage(shortcutRows, query: trimmed)
             }
         }
         merged = triggers + commands + priority + order.flatMap { bySource[$0] ?? [] }
@@ -1364,7 +1391,10 @@ final class LauncherModel {
 
     var groupedResultSections: LauncherResultSections? {
         guard !hasScope, !hasAnswerCard, results.first?.source != .askAI else { return nil }
-        return LauncherResultSections(results)
+        return LauncherResultSections(
+            results,
+            sectionOverrides: isShowingDefaultExpandedResults ? defaultExpandedSectionOverrides : [:]
+        )
     }
 
     func move(_ delta: Int) {
@@ -1444,17 +1474,20 @@ final class LauncherModel {
         }
         if r.target.kind == Self.fileSearchKind {
             guard app.isSearchCommandEnabled("files") else { return }
+            recordSearchCommandUsage(commandID: "files", title: L10n.text("搜索文件"))
             let initial = r.target.identifier.caseInsensitiveCompare(app.commandKeyword("files")) == .orderedSame ? "" : r.target.identifier
             setFilter(.files, query: initial)
             return
         }
         if r.target.kind == "tab-search" {
             guard canSearchTabs, tabCoordinator != nil else { return }
+            recordSearchCommandUsage(commandID: "tabs", title: L10n.text("搜索开启的标签页"))
             inputState.enterTabs(r.target.identifier.caseInsensitiveCompare(app.commandKeyword("tabs")) == .orderedSame ? "" : r.target.identifier)
             update()
             return
         }
         if r.target.kind == Self.browserHistorySearchKind {
+            recordSearchCommandUsage(commandID: "browserHistory", title: L10n.text("搜索浏览器历史记录"))
             enterBrowserSearch("browserHistory", query: r.target.identifier)
             return
         }
@@ -1464,6 +1497,7 @@ final class LauncherModel {
         }
         if r.target.kind == Self.bookmarkSearchKind {
             guard canSearchBookmarks, bookmarkCoordinator != nil else { return }
+            recordSearchCommandUsage(commandID: "bookmark", title: L10n.text("搜索书签"))
             inputState.enterBookmarks(r.target.identifier)
             update()
             return
@@ -1475,6 +1509,9 @@ final class LauncherModel {
         if action == .open, r.source == .app || r.target.kind == "launcher-alias" {
             openApplication(r)
             return
+        }
+        if r.source == .file, action == .open || action == .revealInFinder {
+            recordUsage(for: r)
         }
         try? ActivityStore(app.store).append(kind: "launcher", sourceID: "launcher", text: r.title)
         switch action {

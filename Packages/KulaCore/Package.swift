@@ -52,7 +52,7 @@ let package = Package(
         .testTarget(name: "AgentHostTests", dependencies: ["AgentHost", "Adapters", "LocalStore"]),
         .testTarget(name: "MemoryTests", dependencies: ["Memory", "LocalStore"]),
         .testTarget(name: "SchedulerTests", dependencies: ["Scheduler", "LocalStore"]),
-        .testTarget(name: "SearchTests", dependencies: ["Search"]),
+        .testTarget(name: "SearchTests", dependencies: ["Search", "LocalStore"]),
         .testTarget(name: "AdaptersTests", dependencies: ["Adapters", "ToolService", "LocalStore"]),
         .testTarget(name: "MCPGatewayTests", dependencies: ["MCPGateway", "MCPLink", "ToolService", "LocalStore"]),
     ],

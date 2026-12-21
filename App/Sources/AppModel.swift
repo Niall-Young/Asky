@@ -400,7 +400,11 @@ final class AppModel {
     var settingsPageHotKeyErrors: [String: String] = [:]
     var systemSettingHotKeyErrors: [SystemSettingID: String] = [:]
     @ObservationIgnored var onSystemSettingsEnabledChange: (() -> Void)?
-    @ObservationIgnored lazy var launcherApps = AppsProvider(cacheURL: store.root.appendingPathComponent("Caches/app-index.json"))
+    @ObservationIgnored lazy var launcherUsage = LauncherUsageStore(database: store.db)
+    @ObservationIgnored lazy var launcherApps = AppsProvider(
+        cacheURL: store.root.appendingPathComponent("Caches/app-index.json"),
+        usageStore: launcherUsage
+    )
     let launcherShortcuts = ShortcutsProvider()
     var applicationIndexRevision = 0
     @ObservationIgnored var onLauncherVisibilityChange: (() -> Void)?

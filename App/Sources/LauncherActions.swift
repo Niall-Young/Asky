@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Contracts
+import LocalStore
 import Theme
 import ToolService
 import UniformTypeIdentifiers
@@ -156,6 +157,7 @@ struct LauncherAction {
         case showPackageContents, copyBundleID(String)
         case configureAppAlias(String), configureAppHotKey(String)
         case hideApplication(String), quitApplication(String), forceQuitApplication(String), restartApplication(String), hideApplicationFromSearch(String)
+        case togglePinInLauncher(LauncherUsageItemKind, String, String), resetLauncherRanking(LauncherUsageItemKind, String)
         case fillAnswer(String), copyCalculation(String)
     }
     static func isNegativeKind(_ kind: Kind) -> Bool {

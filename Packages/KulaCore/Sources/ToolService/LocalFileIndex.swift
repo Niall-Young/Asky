@@ -1,6 +1,7 @@
 import Contracts
 import CoreServices
 import Foundation
+import LocalStore
 import os
 import UniformTypeIdentifiers
 
@@ -121,11 +122,24 @@ public final class LocalFileIndex: @unchecked Sendable {
         }
     }
 
+    private struct RecentCache: Sendable {
+        let fingerprint: UInt64
+        let generation: UInt64
+        let deltaCount: Int
+        let type: LauncherFileType
+        let limit: Int
+        let createdAt: ContinuousClock.Instant
+        let results: [SearchResult]
+    }
+
     private static let compactionThreshold = 25_000
     public static let rootSearchMinimumASCIILength = 3
+    private static let recentCacheTTL: Duration = .seconds(10)
 
     private let cacheDirectory: URL?
+    private let usageStore: LauncherUsageStore?
     private let state = OSAllocatedUnfairLock(initialState: State())
+    private let recentCache = OSAllocatedUnfairLock<RecentCache?>(initialState: nil)
     // Only writers wait for other scans. Launcher readers never acquire this lock.
     private let scanLock = NSLock()
     private let watcherLock = NSLock()
@@ -139,8 +153,9 @@ public final class LocalFileIndex: @unchecked Sendable {
         set { changeHandler.withLock { $0 = newValue } }
     }
 
-    public init(cacheDirectory: URL?) {
+    public init(cacheDirectory: URL?, usageStore: LauncherUsageStore? = nil) {
         self.cacheDirectory = cacheDirectory
+        self.usageStore = usageStore
     }
 
     deinit {
@@ -449,9 +464,15 @@ public final class LocalFileIndex: @unchecked Sendable {
                     let name = snapshot.nameString(at: child)
                     if let item = disk[name], item.isDirectory == snapshot.isDirectory(at: child),
                        item.isTraverseableDirectory == snapshot.isTraverseableDirectory(at: child) {
-                        disk.removeValue(forKey: name)
-                        if forceWalk && item.isTraverseableDirectory {
-                            pending.append((LocalFileCrawler.joinPath(folder.path, name), child, depth, listed.ignoreStack))
+                        if !item.isTraverseableDirectory && item.mtime != snapshot.mtime[child] {
+                            // Existing regular file or package was modified in place: move its fresh mtime to overlay.
+                            s.markDeadSingle(child, rootCount: snapshot.rootCount)
+                            changed = true
+                        } else {
+                            disk.removeValue(forKey: name)
+                            if forceWalk && item.isTraverseableDirectory {
+                                pending.append((LocalFileCrawler.joinPath(folder.path, name), child, depth, listed.ignoreStack))
+                            }
                         }
                     } else {
                         s.killSnapshotSubtree(child, in: snapshot)
@@ -571,6 +592,84 @@ public final class LocalFileIndex: @unchecked Sendable {
         }
     }
 
+    /// Fast, TTL-cached recent regular files for the expanded launcher empty state (zero Spotlight cost).
+    /// Returns `nil` when the index snapshot is not yet ready so callers can stay non-blocking.
+    public func cachedRecentlyModified(limit: Int, type: LauncherFileType = .file) -> [SearchResult]? {
+        guard limit > 0 else { return [] }
+        let captured = state.withLock { $0 }
+        guard let snapshot = captured.snapshot, let policy = captured.policy else { return nil }
+
+        let now = ContinuousClock.now
+        if let cached = recentCache.withLock({ $0 }),
+           cached.fingerprint == snapshot.configFingerprint,
+           cached.generation == captured.generation,
+           cached.deltaCount == captured.deltaCount,
+           cached.type == type,
+           cached.limit >= limit,
+           cached.createdAt.duration(to: now) < Self.recentCacheTTL {
+            return Array(cached.results.prefix(limit))
+        }
+
+        let scanLimit = max(limit * 3, 12)
+        var hits: [(date: UInt32, index: Int?, path: String?)] = []
+        hits.reserveCapacity(scanLimit + 1)
+        var extensions: [String: Bool] = [:]
+
+        func isNoiseFileName(_ name: String) -> Bool {
+            if name.hasPrefix("~$") || name.hasPrefix(".~") { return true }
+            let lower = name.lowercased()
+            return lower.hasSuffix(".tmp") || lower.hasSuffix(".crdownload") || lower.hasSuffix(".download")
+                || lower.hasSuffix(".part") || lower.hasSuffix(".lock") || lower.hasSuffix(".swp")
+                || lower.hasSuffix(".ds_store")
+        }
+
+        func consider(_ date: UInt32, folder: Bool, index: Int?, path: String?, name: @autoclosure () -> String) {
+            if date == 0 { return }
+            if hits.count == scanLimit, let last = hits.last, date <= last.date { return }
+            if type == .file && folder { return }
+            let fileName = name()
+            if isNoiseFileName(fileName) { return }
+            if type != .all && !Self.matchesFileType(type, name: fileName, isFolder: folder, extensionCache: &extensions) { return }
+            let position = hits.firstIndex { $0.date < date } ?? hits.endIndex
+            hits.insert((date, index, path), at: position)
+            if hits.count > scanLimit { hits.removeLast() }
+        }
+
+        for i in snapshot.rootCount..<snapshot.entryCount where !captured.isDead(i) {
+            consider(snapshot.mtime[i], folder: snapshot.isTraverseableDirectory(at: i), index: i,
+                     path: nil, name: snapshot.nameString(at: i))
+        }
+        for (path, entry) in captured.overlayEntries {
+            consider(entry.mtime, folder: entry.isTraverseableDirectory, index: nil, path: path, name: entry.name)
+        }
+
+        var results: [SearchResult] = []
+        results.reserveCapacity(limit)
+        var seen = Set<String>()
+        for hit in hits {
+            if results.count >= limit { break }
+            guard let path = hit.path ?? hit.index.map({ snapshot.fullPath(at: $0) }),
+                  seen.insert(path).inserted,
+                  policy.isPathAllowed(path),
+                  FileManager.default.fileExists(atPath: path) else { continue }
+            results.append(Self.fileResult(path))
+        }
+
+        let finalResults = results
+        recentCache.withLock {
+            $0 = RecentCache(
+                fingerprint: snapshot.configFingerprint,
+                generation: captured.generation,
+                deltaCount: captured.deltaCount,
+                type: type,
+                limit: limit,
+                createdAt: now,
+                results: finalResults
+            )
+        }
+        return finalResults
+    }
+
     /// Pure in-memory / `mmap` lookup (~0.5–2ms). A cold cache or unindexed direct path needs asynchronous lookup.
     public func searchCached(
         _ rawQuery: String,
@@ -658,17 +757,18 @@ public final class LocalFileIndex: @unchecked Sendable {
 
         func ranksAhead(_ lhs: CandidateHit, _ rhs: CandidateHit) -> Bool {
             if lhs.score != rhs.score { return lhs.score > rhs.score }
+            if lhs.mtime != rhs.mtime { return lhs.mtime > rhs.mtime }
             if lhs.tier != rhs.tier { return lhs.tier > rhs.tier }
             if lhs.isDirectory != rhs.isDirectory { return lhs.isDirectory && !rhs.isDirectory }
-            if lhs.mtime != rhs.mtime { return lhs.mtime > rhs.mtime }
             return (lhs.snapshotIndex ?? Int.max) < (rhs.snapshotIndex ?? Int.max)
         }
 
+        let poolLimit = max(limit, min(max(limit * 4, 32), 64))
         var topHits: [CandidateHit] = []
-        topHits.reserveCapacity(min(limit + 1, 256))
+        topHits.reserveCapacity(min(poolLimit + 1, 256))
 
         func consider(_ hit: CandidateHit) {
-            if topHits.count == limit, let worst = topHits.last, !ranksAhead(hit, worst) {
+            if topHits.count == poolLimit, let worst = topHits.last, !ranksAhead(hit, worst) {
                 return
             }
             var lo = 0
@@ -681,9 +781,9 @@ public final class LocalFileIndex: @unchecked Sendable {
                     lo = mid + 1
                 }
             }
-            if lo < limit {
+            if lo < poolLimit {
                 topHits.insert(hit, at: lo)
-                if topHits.count > limit {
+                if topHits.count > poolLimit {
                     topHits.removeLast()
                 }
             }
@@ -756,13 +856,13 @@ public final class LocalFileIndex: @unchecked Sendable {
             ))
         }
 
-        // Step 4: Reconstruct paths only for the winning `limit` hits.
-        var results: [SearchResult] = []
-        results.reserveCapacity(topHits.count + 1)
+        // Step 4: Reconstruct paths only for the bounded top-K pool, then re-rank with
+        // recency, short-half-life frecency, and same-family version supersede rules.
+        var candidates: [FileRankingCandidate] = []
+        candidates.reserveCapacity(topHits.count)
         var seenPaths = Set<String>()
 
-        for hit in topHits {
-            if results.count >= limit { break }
+        for (order, hit) in topHits.enumerated() {
             let path: String
             let title: String
             if let idx = hit.snapshotIndex {
@@ -775,18 +875,36 @@ public final class LocalFileIndex: @unchecked Sendable {
                 continue
             }
             guard seenPaths.insert(path).inserted else { continue }
-            let parentDir = (State.parentPath(of: path) as NSString).abbreviatingWithTildeInPath
-            results.append(SearchResult(
-                source: .file,
-                target: TargetRef(kind: "file", identifier: path),
-                title: title,
-                subtitle: parentDir,
-                actions: [.open, .revealInFinder],
-                score: hit.score
+            candidates.append(FileRankingCandidate(
+                path: path,
+                fileName: title,
+                baseScore: hit.score,
+                tier: hit.tier,
+                isDirectory: hit.isDirectory,
+                mtime: TimeInterval(hit.mtime),
+                stableOrder: order
             ))
         }
 
-        return results
+        let ranked = FileResultRanker.rank(
+            candidates: candidates,
+            query: trimmed,
+            usageStore: usageStore,
+            limit: limit
+        )
+
+        return ranked.map { entry in
+            let path = entry.candidate.path
+            let parentDir = (State.parentPath(of: path) as NSString).abbreviatingWithTildeInPath
+            return SearchResult(
+                source: .file,
+                target: TargetRef(kind: "file", identifier: path),
+                title: entry.candidate.fileName,
+                subtitle: parentDir,
+                actions: [.open, .revealInFinder],
+                score: entry.finalScore
+            )
+        }
     }
 
     private static func scoreName(

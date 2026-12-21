@@ -591,6 +591,7 @@ extension LauncherModel {
     }
 
     func executeSearchCommand(_ r: SearchResult) {
+        recordSearchCommandUsage(commandID: r.target.identifier, title: r.title)
         guard AppModel.searchCommands.contains(where: { $0.0 == r.target.identifier }),
               app.isSearchCommandEnabled(r.target.identifier) else { return }
         if r.target.identifier == "newChat" {
@@ -722,13 +723,16 @@ extension LauncherModel {
         batches = []
         isSearching = false
         remainingSearchProviders = 0
-        let commands = defaultBuiltInSearchCommands()
         if searchProviders == nil {
             if let cachedApps = apps.cachedDefaultResults(limit: Self.defaultExpandedAppLimit) {
-                direct = cachedApps + commands
+                let feed = buildDefaultExpandedFeed(loadedApps: cachedApps)
+                defaultExpandedSectionOverrides = feed.sectionOverrides
+                direct = feed.results
                 publish()
             } else {
-                direct = commands
+                let initialFeed = buildDefaultExpandedFeed(loadedApps: nil)
+                defaultExpandedSectionOverrides = initialFeed.sectionOverrides
+                direct = initialFeed.results
                 publish()
                 let appsProvider = apps
                 let revision = inputRevision
@@ -740,12 +744,15 @@ extension LauncherModel {
                           self.launcherWindowMode == .expanded,
                           self.filter == .all, !self.hasScope,
                           self.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                    self.direct = loadedApps + self.defaultBuiltInSearchCommands()
+                    let feed = self.buildDefaultExpandedFeed(loadedApps: loadedApps)
+                    self.defaultExpandedSectionOverrides = feed.sectionOverrides
+                    self.direct = feed.results
                     self.publish()
                 }
             }
         } else {
-            direct = commands
+            defaultExpandedSectionOverrides = [:]
+            direct = defaultBuiltInSearchCommands()
             publish()
         }
     }
@@ -857,6 +864,7 @@ extension LauncherModel {
     func openApplication(_ result: SearchResult) {
         guard !pendingApplicationLaunch else { return }
         pendingApplicationLaunch = true
+        let launchQuery = currentUsageQuery
         searchTask?.cancel()
         coordinator.cancel()
         onWillHide()
@@ -869,7 +877,7 @@ extension LauncherModel {
         Task { [onHide, applicationOpener] in
             onHide()
             Task.detached(priority: .userInitiated) {
-                apps.recordLaunch(path: url.path)
+                apps.recordLaunch(path: url.path, title: result.title, query: launchQuery)
                 try? ActivityStore(store).append(kind: "launcher", sourceID: "launcher", text: result.title)
             }
             await Task.yield()
@@ -921,6 +929,7 @@ extension LauncherModel {
 
     func runShortcut(_ name: String) {
         guard !app.preferences.hiddenShortcutNames.contains(name) else { return }
+        recordShortcutUsage(name)
         onHide()
         Task { @MainActor in
             for await state in ToolService.runLauncherShortcut(name: name) {

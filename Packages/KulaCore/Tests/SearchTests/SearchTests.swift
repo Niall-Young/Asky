@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 import Contracts
+import LocalStore
 @testable import Search
 
 struct StubProvider: SearchProvider {
@@ -463,6 +464,78 @@ final class BatchSink {
         provider.setHiddenPaths([])
         let restoredSearch = await provider.search("Alpha", limit: 5)
         #expect(restoredSearch.map(\.title) == ["Alpha"])
+    }
+
+    @Test func appsProviderPersistsFrecencyAndQueryAffinityAndSupportsResetRanking() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("apps-persist-\(UUID().uuidString)")
+        let dbRoot = FileManager.default.temporaryDirectory.appendingPathComponent("apps-persist-db-\(UUID().uuidString)")
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(at: dbRoot)
+        }
+        let alpha = root.appendingPathComponent("DesignAlpha.app")
+        let beta = root.appendingPathComponent("DesignBeta.app")
+        for app in [alpha, beta] {
+            try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+        }
+
+        let store = try LocalStore(root: dbRoot)
+        let usage = LauncherUsageStore(database: store.db)
+        usage.loadSynchronously()
+        let now = Date()
+        usage.recordUse(kind: .app, targetID: beta.path, title: "DesignBeta", query: "design", at: now, persistSynchronously: true)
+        usage.recordUse(kind: .app, targetID: beta.path, title: "DesignBeta", query: "design", at: now.addingTimeInterval(5), persistSynchronously: true)
+
+        // Fresh AppsProvider & LauncherUsageStore simulating process restart.
+        let reloadedUsage = LauncherUsageStore(database: try LocalStore(root: dbRoot).db)
+        reloadedUsage.loadSynchronously()
+        let provider = AppsProvider(roots: [root], extraApps: [], usageStore: reloadedUsage)
+        #expect(await provider.defaultResults(limit: 2).map(\.title) == ["DesignBeta", "DesignAlpha"])
+        #expect(await provider.search("design", limit: 2).map(\.title) == ["DesignBeta", "DesignAlpha"])
+
+        // Resetting ranking restores neutral alphabetical order.
+        reloadedUsage.resetRanking(kind: .app, targetID: beta.path, persistSynchronously: true)
+        #expect(await provider.defaultResults(limit: 2).map(\.title) == ["DesignAlpha", "DesignBeta"])
+    }
+
+    @Test func spotlightMergeRanksNewerSpotlightVersionAheadOfOlderLocalCacheHit() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("spotlight-merge-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+
+        let older = root.appendingPathComponent("user-doc-v0.2.html")
+        let newer = root.appendingPathComponent("user-doc-v0.3.html")
+        try Data("v2".utf8).write(to: older)
+        try Data("v3".utf8).write(to: newer)
+        let now = Date()
+        try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-3600)], ofItemAtPath: older.path)
+        try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-10)], ofItemAtPath: newer.path)
+
+        let localHit = SearchResult(
+            source: .file,
+            target: TargetRef(kind: "file", identifier: older.path),
+            title: "user-doc-v0.2.html",
+            subtitle: root.path,
+            actions: [.open, .revealInFinder],
+            score: 0.92
+        )
+        let spotlightHit = SearchResult(
+            source: .file,
+            target: TargetRef(kind: "file", identifier: newer.path),
+            title: "user-doc-v0.3.html",
+            subtitle: root.path,
+            actions: [.open, .revealInFinder],
+            score: 0.9
+        )
+
+        let merged = SpotlightProvider.mergeResults(
+            primary: [localHit],
+            secondary: [spotlightHit],
+            query: "user-doc",
+            usageStore: nil,
+            limit: 5
+        )
+        #expect(merged.map(\.title) == ["user-doc-v0.3.html", "user-doc-v0.2.html"])
     }
 
 }

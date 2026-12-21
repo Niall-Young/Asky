@@ -1,0 +1,115 @@
+import Foundation
+import Testing
+@testable import LocalStore
+
+@Suite struct LauncherUsageStoreTests {
+    @Test func persistsFrecencyQueryAffinityAndPinsAcrossRestarts() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("asky-usage-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        do {
+            let localStore = try LocalStore(root: root)
+            let usage = LauncherUsageStore(database: localStore.db)
+            usage.loadSynchronously()
+
+            usage.recordUse(kind: .app, targetID: "/Applications/Figma.app", title: "Figma", query: "fig", at: now, persistSynchronously: true)
+            usage.recordUse(kind: .app, targetID: "/Applications/Figma.app", title: "Figma", query: "fig", at: now.addingTimeInterval(60), persistSynchronously: true)
+            usage.setPinned(true, kind: .app, targetID: "/Applications/Safari.app", title: "Safari", at: now, persistSynchronously: true)
+            usage.setPinned(true, kind: .searchCommand, targetID: "files", title: "搜索文件", at: now.addingTimeInterval(10), persistSynchronously: true)
+        }
+
+        // Re-open database in a fresh store instance to prove persistence survives restart.
+        let reopenedStore = try LocalStore(root: root)
+        let reopened = LauncherUsageStore(database: reopenedStore.db)
+        reopened.loadSynchronously()
+
+        let checkTime = now.addingTimeInterval(120)
+        #expect(reopened.effectiveScore(kind: .app, targetID: "/Applications/Figma.app", at: checkTime) > 1.9)
+        #expect(reopened.queryAffinityScore(query: "FIG", kind: .app, targetID: "/Applications/Figma.app", at: checkTime) > 1.9)
+        #expect(reopened.pinnedItems().map(\.targetID) == ["/Applications/Safari.app", "files"])
+        #expect(reopened.isPinned(kind: .app, targetID: "/Applications/Safari.app"))
+        #expect(reopened.suggestedItems(limit: 5, excludingPinned: true, at: checkTime).map(\.targetID) == ["/Applications/Figma.app"])
+    }
+
+    @Test func filesDecayMuchFasterThanApplications() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("asky-decay-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStore(inMemoryWithRoot: root)
+        let usage = LauncherUsageStore(database: store.db)
+        usage.loadSynchronously()
+
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        for i in 0..<5 {
+            let t = start.addingTimeInterval(Double(i * 60))
+            usage.recordUse(kind: .app, targetID: "/Applications/Figma.app", title: "Figma", at: t, persistSynchronously: true)
+            usage.recordUse(kind: .file, targetID: "/Users/test/poster_v2.fig", title: "poster_v2.fig", at: t, persistSynchronously: true)
+        }
+
+        // After 7 days (168h): file (36h half-life) decays by ~25x while app (14d half-life) keeps >70%.
+        let sevenDaysLater = start.addingTimeInterval(7 * 86_400)
+        let appScore = usage.effectiveScore(kind: .app, targetID: "/Applications/Figma.app", at: sevenDaysLater)
+        let fileScore = usage.effectiveScore(kind: .file, targetID: "/Users/test/poster_v2.fig", at: sevenDaysLater)
+        #expect(appScore > 3.0)
+        #expect(fileScore < 0.3)
+        #expect(appScore > fileScore * 10)
+    }
+
+    @Test func resetRankingClearsScoreAndQueryAffinityWhilePreservingPin() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("asky-reset-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStore(root: root)
+        let usage = LauncherUsageStore(database: store.db)
+        usage.loadSynchronously()
+
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        usage.recordUse(kind: .app, targetID: "/Applications/WeChat.app", title: "微信", query: "wx", at: now, persistSynchronously: true)
+        usage.setPinned(true, kind: .app, targetID: "/Applications/WeChat.app", title: "微信", at: now, persistSynchronously: true)
+        usage.recordUse(kind: .file, targetID: "/Users/test/old_v2.fig", title: "old_v2.fig", query: "old", at: now, persistSynchronously: true)
+
+        #expect(usage.hasRankingHistory(kind: .app, targetID: "/Applications/WeChat.app"))
+        #expect(usage.hasRankingHistory(kind: .file, targetID: "/Users/test/old_v2.fig"))
+
+        usage.resetRanking(kind: .app, targetID: "/Applications/WeChat.app", persistSynchronously: true)
+        usage.resetRanking(kind: .file, targetID: "/Users/test/old_v2.fig", persistSynchronously: true)
+
+        #expect(!usage.hasRankingHistory(kind: .app, targetID: "/Applications/WeChat.app"))
+        #expect(!usage.hasRankingHistory(kind: .file, targetID: "/Users/test/old_v2.fig"))
+        #expect(usage.isPinned(kind: .app, targetID: "/Applications/WeChat.app"))
+        #expect(usage.queryAffinityScore(query: "wx", kind: .app, targetID: "/Applications/WeChat.app", at: now) == 0)
+        #expect(usage.suggestedItems(limit: 5, excludingPinned: false, at: now).isEmpty)
+
+        // Verify reset persisted to SQLite.
+        let reloaded = LauncherUsageStore(database: try LocalStore(root: root).db)
+        reloaded.loadSynchronously()
+        #expect(reloaded.isPinned(kind: .app, targetID: "/Applications/WeChat.app"))
+        #expect(!reloaded.hasRankingHistory(kind: .app, targetID: "/Applications/WeChat.app"))
+        #expect(!reloaded.hasRankingHistory(kind: .file, targetID: "/Users/test/old_v2.fig"))
+    }
+
+    @Test func inMemoryBatchReadsStaySubMillisecond() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("asky-perf-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = try LocalStore(inMemoryWithRoot: root)
+        let usage = LauncherUsageStore(database: store.db)
+        usage.loadSynchronously()
+
+        let now = Date()
+        var paths: [String] = []
+        for i in 0..<500 {
+            let path = "/Users/test/Design/project-\(i)/banner_v\(i % 5).fig"
+            paths.append(path)
+            usage.recordUse(kind: .file, targetID: path, title: "banner_v\(i % 5).fig", query: "banner", at: now, persistSynchronously: true)
+        }
+
+        let probeBatch = Array(paths.prefix(48))
+        let start = ContinuousClock.now
+        for _ in 0..<200 {
+            let signals = usage.fileSignals(for: probeBatch, query: "banner", at: now)
+            #expect(signals.count == 48)
+        }
+        let elapsed = start.duration(to: .now)
+        // 200 lookups of 48 items should easily stay well under 250ms (< 1.25ms per search).
+        #expect(elapsed < .milliseconds(250))
+    }
+}

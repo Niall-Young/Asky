@@ -250,6 +250,7 @@ extension LauncherModel {
         case .failure(let error):
             status = CommandCoordinator.quicklinkErrorMessage(error)
         case .success(let resolution):
+            recordQuicklinkUsage(quicklink)
             try? ActivityStore(app.store).append(kind: "launcher", sourceID: "launcher", text: quicklink.name)
             if let appPath = quicklink.normalizedApplicationPath {
                 let appURL = URL(fileURLWithPath: appPath)

@@ -15,6 +15,7 @@ public final class AppsProvider: SearchProvider {
     private let extraApps: [URL]
     private let preferredLanguages: [String]
     private let cacheURL: URL?
+    private let usageStore: LauncherUsageStore?
     private struct IndexedApp: Codable, Equatable {
         let name: String
         let path: String
@@ -59,11 +60,13 @@ public final class AppsProvider: SearchProvider {
     public init(roots: [URL] = AppsProvider.defaultRoots,
                 extraApps: [URL] = AppsProvider.defaultExtraApps,
                 preferredLanguages: [String] = Locale.preferredLanguages,
-                cacheURL: URL? = nil) {
+                cacheURL: URL? = nil,
+                usageStore: LauncherUsageStore? = nil) {
         self.roots = roots
         self.extraApps = extraApps
         self.preferredLanguages = preferredLanguages
         self.cacheURL = cacheURL
+        self.usageStore = usageStore
     }
 
     public static var defaultRoots: [URL] {
@@ -118,12 +121,37 @@ public final class AppsProvider: SearchProvider {
         URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
     }
 
-    public func recordLaunch(path: String, at date: Date = Date()) {
+    public func recordLaunch(path: String, title: String? = nil, query: String? = nil, at date: Date = Date()) {
         let normalized = Self.normalizedLaunchPath(path)
         usage.withLock {
             $0[path] = date
             if normalized != path { $0[normalized] = date }
         }
+        if let usageStore {
+            let resolvedTitle = title ?? index.withLock { prepared in
+                prepared?.index.apps.first(where: { $0.path == path || Self.normalizedLaunchPath($0.path) == normalized })?.name
+            } ?? URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+            usageStore.recordUse(kind: .app, targetID: path, title: resolvedTitle, query: query, at: date)
+        }
+    }
+
+    /// Resolves a single indexed application from memory without touching disk.
+    public func cachedAppResult(forPath path: String) -> SearchResult? {
+        guard let apps = index.withLock({ $0?.index.apps }) else { return nil }
+        let hidden = hiddenPaths.withLock { $0 }
+        guard !Self.isHiddenPath(path, in: hidden) else { return nil }
+        let normalized = LauncherUsageStore.normalizeTargetID(path, kind: .app)
+        guard let app = apps.first(where: {
+            $0.path == path || LauncherUsageStore.normalizeTargetID($0.path, kind: .app) == normalized
+        }) else { return nil }
+        return SearchResult(
+            source: .app,
+            target: TargetRef(kind: "app", identifier: app.path),
+            title: app.name,
+            subtitle: CoreLocalization.text("应用"),
+            actions: [.open, .revealInFinder],
+            score: 1.0
+        )
     }
 
     public func setHiddenPaths(_ paths: Set<String>) {
@@ -160,16 +188,28 @@ public final class AppsProvider: SearchProvider {
         let recent = usage.withLock { $0 }
         let hidden = hiddenPaths.withLock { $0 }
         let homeApps = NSHomeDirectory() + "/Applications/"
+        let now = Date()
+        let persistentSignals = usageStore?.appSignals(for: apps.map(\.path), query: nil, at: now) ?? [:]
         func recentLaunchDate(for path: String) -> Date? {
+            if let persistent = persistentSignals[path]?.lastUsedAt {
+                if let mem = recent[path] { return max(persistent, mem) }
+                return persistent
+            }
             guard !recent.isEmpty else { return nil }
             return recent[path] ?? recent[Self.normalizedLaunchPath(path)]
         }
-        let launchDates: [Date?] = recent.isEmpty ? [] : apps.map { recentLaunchDate(for: $0.path) }
+        let hasAnyUsage = !recent.isEmpty || !persistentSignals.isEmpty
+        let launchDates: [Date?] = hasAnyUsage ? apps.map { recentLaunchDate(for: $0.path) } : []
+        let frecencies: [Double] = persistentSignals.isEmpty ? [] : apps.map { persistentSignals[$0.path]?.frecency ?? 0 }
         let visibleIndices = hidden.isEmpty
             ? Array(apps.indices)
             : apps.indices.filter { !Self.isHiddenPath(apps[$0].path, in: hidden) }
         let sortedIndices = visibleIndices.sorted { li, ri in
             let lhs = apps[li], rhs = apps[ri]
+            if !frecencies.isEmpty {
+                let lf = frecencies[li], rf = frecencies[ri]
+                if abs(lf - rf) > 0.05 { return lf > rf }
+            }
             if !launchDates.isEmpty {
                 let lDate = launchDates[li], rDate = launchDates[ri]
                 if let lDate, let rDate, lDate != rDate { return lDate > rDate }
@@ -222,6 +262,7 @@ public final class AppsProvider: SearchProvider {
         let recent = usage.withLock { $0 }
         let hidden = hiddenPaths.withLock { $0 }
         let now = Date()
+        let persistentSignals = usageStore?.appSignals(for: apps.map(\.path), query: query, at: now) ?? [:]
         var scored: [(SearchResult, Double)] = []
         for idx in apps.indices {
             if Task.isCancelled { return [] }
@@ -235,7 +276,12 @@ public final class AppsProvider: SearchProvider {
                 }
             }
             guard var s = bestScore else { continue }
-            if let last = recent[app.path] { s += max(0, 0.1 - now.timeIntervalSince(last) / (86400 * 70)) }
+            if let signal = persistentSignals[app.path], (signal.frecency > 0 || signal.queryAffinity > 0) {
+                let combined = signal.frecency + signal.queryAffinity * 2.0
+                s += min(0.095, log2(1.0 + combined) / 4.5 * 0.095)
+            } else if let last = recent[app.path] {
+                s += max(0, 0.095 - now.timeIntervalSince(last) / (86400 * 70))
+            }
             let r = SearchResult(source: .app, target: TargetRef(kind: "app", identifier: app.path), title: app.name,
                                  subtitle: CoreLocalization.text("应用"), actions: [.open, .revealInFinder], score: s)
             scored.append((r, s))
@@ -418,6 +464,7 @@ public final class SpotlightProvider: SearchProvider {
     private let hasFullDiskAccess: @Sendable () -> Bool
     public let timeout: Duration
     private let type: LauncherFileType
+    private let usageStore: LauncherUsageStore?
     public let localIndex: LocalFileIndex
 
     public init(
@@ -425,6 +472,7 @@ public final class SpotlightProvider: SearchProvider {
         type: LauncherFileType = .all,
         cacheDirectory: URL? = nil,
         localIndex: LocalFileIndex? = nil,
+        usageStore: LauncherUsageStore? = nil,
         hasFullDiskAccess: @escaping @Sendable () -> Bool = { MessagesHistoryReader().isReadable },
         respectGitignore: @escaping @Sendable () -> Bool = { true },
         settings: @escaping @Sendable () -> (scopes: [URL], excluded: [String]) = {
@@ -435,8 +483,9 @@ public final class SpotlightProvider: SearchProvider {
         self.respectGitignore = respectGitignore
         self.timeout = timeout
         self.type = type
+        self.usageStore = usageStore
         self.hasFullDiskAccess = hasFullDiskAccess
-        self.localIndex = localIndex ?? LocalFileIndex(cacheDirectory: cacheDirectory)
+        self.localIndex = localIndex ?? LocalFileIndex(cacheDirectory: cacheDirectory, usageStore: usageStore)
     }
 
     public func filtered(by type: LauncherFileType) -> SpotlightProvider {
@@ -444,6 +493,7 @@ public final class SpotlightProvider: SearchProvider {
             timeout: timeout,
             type: type,
             localIndex: localIndex,
+            usageStore: usageStore,
             hasFullDiskAccess: hasFullDiskAccess,
             respectGitignore: respectGitignore,
             settings: settings
@@ -489,6 +539,11 @@ public final class SpotlightProvider: SearchProvider {
             type: overrideType ?? type,
             requireRootThreshold: requireRootThreshold
         )
+    }
+
+    /// Fast, TTL-cached recent files for the expanded launcher empty state (zero Spotlight I/O).
+    public func cachedRecentFiles(limit: Int, type overrideType: LauncherFileType = .file) -> [SearchResult]? {
+        localIndex.cachedRecentlyModified(limit: limit, type: overrideType)
     }
 
     /// Loads or builds the local `mmap` index and warms Spotlight in the background.
@@ -548,30 +603,109 @@ public final class SpotlightProvider: SearchProvider {
             limit: limit,
             timeout: timeout,
             type: type,
-            onPreview: { preview in
+            onPreview: { [usageStore] preview in
                 if let cached, !cached.isEmpty {
-                    await onPreview(Self.mergeResults(primary: cached, secondary: preview, limit: limit))
+                    await onPreview(Self.mergeResults(primary: cached, secondary: preview, query: trimmed, usageStore: usageStore, limit: limit))
                 } else {
                     await onPreview(preview)
                 }
             }
         )
-        guard let cached, !cached.isEmpty else { return spotlightHits }
-        return Self.mergeResults(primary: cached, secondary: spotlightHits, limit: limit)
+        guard let cached, !cached.isEmpty else {
+            return Self.rerankSpotlightOnly(spotlightHits, query: trimmed, usageStore: usageStore, limit: limit)
+        }
+        return Self.mergeResults(primary: cached, secondary: spotlightHits, query: trimmed, usageStore: usageStore, limit: limit)
     }
 
-    private static func mergeResults(primary: [SearchResult], secondary: [SearchResult], limit: Int) -> [SearchResult] {
+    static func mergeResults(
+        primary: [SearchResult],
+        secondary: [SearchResult],
+        query: String,
+        usageStore: LauncherUsageStore?,
+        limit: Int
+    ) -> [SearchResult] {
+        guard limit > 0 else { return [] }
         var seen = Set<String>()
         var combined: [SearchResult] = []
-        combined.reserveCapacity(min(limit, primary.count + secondary.count))
+        combined.reserveCapacity(primary.count + secondary.count)
         for item in primary + secondary where seen.insert(item.target.identifier).inserted {
             combined.append(item)
         }
-        combined.sort { lhs, rhs in
-            if lhs.score != rhs.score { return lhs.score > rhs.score }
-            return false
+        return rerankMerged(combined, query: query, usageStore: usageStore, limit: limit)
+    }
+
+    private static func rerankSpotlightOnly(
+        _ results: [SearchResult],
+        query: String,
+        usageStore: LauncherUsageStore?,
+        limit: Int
+    ) -> [SearchResult] {
+        guard results.count > 1 || usageStore != nil else { return Array(results.prefix(limit)) }
+        return rerankMerged(results, query: query, usageStore: usageStore, limit: limit)
+    }
+
+    private static func rerankMerged(
+        _ items: [SearchResult],
+        query: String,
+        usageStore: LauncherUsageStore?,
+        limit: Int
+    ) -> [SearchResult] {
+        guard !items.isEmpty, limit > 0 else { return [] }
+        let home = NSHomeDirectory()
+        let homePrefix = home == "/" ? "/" : home + "/"
+        var candidates: [FileRankingCandidate] = []
+        candidates.reserveCapacity(items.count)
+        var byPath: [String: SearchResult] = [:]
+        byPath.reserveCapacity(items.count)
+
+        for (order, item) in items.enumerated() {
+            let path = item.target.identifier
+            byPath[path] = item
+            var st = stat()
+            let hasStat = lstat(path, &st) == 0
+            let isDir = hasStat && (st.st_mode & S_IFMT) == S_IFDIR
+            let mtime: TimeInterval = hasStat ? TimeInterval(st.st_mtimespec.tv_sec) : 0
+            let tier: UInt8
+            if path.hasPrefix(homePrefix) {
+                let rel = path.dropFirst(homePrefix.count)
+                let depth = rel.split(separator: "/").count
+                tier = depth <= 3 ? 2 : 1
+            } else {
+                tier = 0
+            }
+            // Strip any previous within-bucket tie-breaker so local and Spotlight items compete fairly.
+            let baseScore = canonicalMatchBucket(item.score)
+            candidates.append(FileRankingCandidate(
+                path: path,
+                fileName: item.title,
+                baseScore: baseScore,
+                tier: tier,
+                isDirectory: isDir,
+                mtime: mtime,
+                stableOrder: order
+            ))
         }
-        return Array(combined.prefix(limit))
+
+        let ranked = FileResultRanker.rank(
+            candidates: candidates,
+            query: query,
+            usageStore: usageStore,
+            limit: limit
+        )
+        return ranked.compactMap { entry in
+            guard var item = byPath[entry.candidate.path] else { return nil }
+            item.score = entry.finalScore
+            return item
+        }
+    }
+
+    private static func canonicalMatchBucket(_ score: Double) -> Double {
+        if score >= 0.995 { return 1.0 }
+        if score >= 0.895 { return 0.9 }
+        if score >= 0.845 { return 0.85 }
+        if score >= 0.795 { return 0.8 }
+        if score >= 0.595 { return 0.6 }
+        return floor(score * 20) / 20
     }
 }
 

@@ -326,6 +326,11 @@ extension LauncherModel {
                                       group: .configure)
             actions.insert(copy, at: actions.firstIndex(where: trailingGroupIndex) ?? actions.endIndex)
         }
+        let pinAndRanking = rankingAndPinActions(for: result)
+        if !pinAndRanking.isEmpty {
+            let insertionIndex = actions.firstIndex(where: trailingGroupIndex) ?? actions.endIndex
+            actions.insert(contentsOf: pinAndRanking, at: insertionIndex)
+        }
         return actions
     }
 
@@ -535,6 +540,10 @@ extension LauncherModel {
         case .copyCalculation(let expression):
             guard let result else { return }
             copyLauncherResult(expression, for: result)
+        case .togglePinInLauncher(let kind, let targetID, let title):
+            performTogglePin(kind: kind, targetID: targetID, title: title)
+        case .resetLauncherRanking(let kind, let targetID):
+            performResetRanking(kind: kind, targetID: targetID)
         case .result(let value):
             if let result { execute(result, action: value) }
         case .tileWindow, .moveWindowDisplay, .minimizeWindow, .hideWindowApplication, .quitWindowApplication, .closeWindow,

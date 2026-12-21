@@ -210,3 +210,11 @@
 "无法编辑联系人" = "Couldn’t edit contact";
 "已更新联系人" = "Contact updated";
 "我的名片" = "My Card";
+"置顶" = "Pin";
+"取消置顶" = "Unpin";
+"已置顶" = "Pinned";
+"已取消置顶" = "Unpinned";
+"常用推荐" = "Suggested";
+"最近文件" = "Recent Files";
+"重置排序权重" = "Reset Ranking";
+"已重置排序权重" = "Ranking reset";

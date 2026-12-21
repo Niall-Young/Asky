@@ -312,11 +312,11 @@ struct LauncherResultSections {
     private(set) var groups: [(title: String, indices: [Int])] = []
     let showsHeaders: Bool
 
-    init(_ results: [SearchResult]) {
+    init(_ results: [SearchResult], sectionOverrides: [String: String] = [:]) {
         var positions: [String: Int] = [:]
         var nonAISections = Set<String>()
         for (index, result) in results.enumerated() {
-            let title = Self.section(for: result, at: index, in: results)
+            let title = sectionOverrides[result.id] ?? Self.section(for: result, at: index, in: results)
             if result.source != .askAI { nonAISections.insert(title) }
             if let position = positions[title] {
                 groups[position].indices.append(index)

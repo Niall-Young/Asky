@@ -129,6 +129,28 @@ public enum Schema {
             ON CONFLICT(day) DO UPDATE SET questions = questions + 1;
         END;
         """,
+        // v13: persistent launcher frecency, query-to-target affinity, and pinned items.
+        """
+        CREATE TABLE launcher_item_usage (
+            item_key TEXT PRIMARY KEY NOT NULL,
+            item_kind TEXT NOT NULL,
+            target_id TEXT NOT NULL,
+            title TEXT NOT NULL DEFAULT '',
+            decayed_score REAL NOT NULL DEFAULT 0,
+            last_used_at REAL NOT NULL DEFAULT 0,
+            pinned INTEGER NOT NULL DEFAULT 0,
+            pinned_at REAL
+        );
+        CREATE INDEX IF NOT EXISTS launcher_item_usage_kind ON launcher_item_usage(item_kind, last_used_at DESC);
+        CREATE TABLE launcher_query_affinity (
+            query_norm TEXT NOT NULL,
+            item_key TEXT NOT NULL,
+            decayed_score REAL NOT NULL DEFAULT 0,
+            last_used_at REAL NOT NULL DEFAULT 0,
+            PRIMARY KEY (query_norm, item_key)
+        );
+        CREATE INDEX IF NOT EXISTS launcher_query_affinity_query ON launcher_query_affinity(query_norm, last_used_at DESC);
+        """,
     ]
 
     public static func migrate(_ db: Database) throws {
