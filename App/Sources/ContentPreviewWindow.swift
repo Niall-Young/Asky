@@ -72,6 +72,9 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
         chromeState.shortcut = { [weak app] action in
             app?.preferences.shortcut(action) ?? action.defaultShortcut
         }
+        chromeState.appMenuActions = .standard(app: app, beforeOpen: { [weak self] in
+            self?.window?.close()
+        })
     }
 
     var isVisible: Bool { isWindowLoaded && window?.isVisible == true }
@@ -275,6 +278,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
             window.setFrame(target.integral, display: false)
         }
         chromeState.isExpanded = false
+        chromeState.isAppMenuPresented = false
         chromeState.counter = nil
         chromeState.file = nil
         chromeState.canCopy = false
@@ -501,18 +505,24 @@ final class PreviewChromeState {
     var title = ""
     var counter: String?
     var file: PreviewFile? {
-        didSet { isMenuPresented = false }
+        didSet {
+            isMenuPresented = false
+            isAppMenuPresented = false
+        }
     }
     var canCopy = false
     var copiedFeedback = false
     var supportsHTMLRender = false
     var showingHTMLSource = false
     var shortcut: (LocalShortcutAction) -> LauncherActionShortcut = { $0.defaultShortcut }
+    var appMenuActions: LauncherAppMenuActions?
 
     let zoom = PreviewZoomState()
+    var isAppMenuPresented = false
     var isMenuPresented = false {
         didSet {
             if isMenuPresented != oldValue {
+                if isMenuPresented { isAppMenuPresented = false }
                 actionSearchQuery = ""
                 selection = 0
             }
@@ -750,6 +760,19 @@ private struct PreviewWindowChrome<Content: View>: View {
         .overlay(alignment: .bottom) {
             PreviewActionBar(state: chromeState, perform: perform)
         }
+        .overlayPreferenceValue(LauncherAppMenuAnchorKey.self) { anchor in
+            if let anchor, let actions = chromeState.appMenuActions {
+                LauncherAppMenuOverlay(
+                    anchor: anchor,
+                    isPresented: Binding(
+                        get: { chromeState.isAppMenuPresented },
+                        set: { chromeState.isAppMenuPresented = $0 }
+                    ),
+                    actions: actions,
+                    onWillOpen: { chromeState.isMenuPresented = false }
+                )
+            }
+        }
         .windowSurfaceBackground(
             in: RoundedRectangle(
                 cornerRadius: chromeState.isExpanded
@@ -781,64 +804,77 @@ struct PreviewActionBar: View {
     private func bar(availableWidth: CGFloat) -> some View {
         let searchable = state.origin == .launcher
         let menuWidth = searchable ? MoreActionsLayout.width(available: availableWidth) : min(280, max(0, availableWidth))
-        let spacing: CGFloat = 6
+        let spacing: CGFloat = 8
+        let showLeadingControls = !state.isMenuPresented || availableWidth >= menuWidth + LauncherAppMenuTriggerPlaceholder.size + 2 * spacing
+        let showExpandButton = !state.isMenuPresented || availableWidth >= menuWidth + 140
+        let hasLeadingContent = showLeadingControls && (state.appMenuActions != nil || state.zoom.isActive)
         return HStack(spacing: spacing) {
-            // Even a zero-width control keeps its stack spacing in a narrow window.
-            if !state.isMenuPresented || availableWidth >= menuWidth + 2 * spacing {
-                ViewThatFits(in: .horizontal) {
-                    expandButton(shortcut: state.shortcut(.previewExpand).label)
-                    expandButton(shortcut: nil)
-                    Color.clear.frame(width: 0, height: 0)
+            if hasLeadingContent {
+                if state.appMenuActions != nil {
+                    LauncherAppMenuTriggerPlaceholder()
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
 
                 if state.zoom.isActive {
+                    Spacer(minLength: 4)
                     ViewThatFits(in: .horizontal) {
                         zoomControls
                         Color.clear.frame(width: 0, height: 0)
                     }
                     .layoutPriority(1)
                 }
+
+                Spacer(minLength: 0)
             }
 
-            if !state.menuActions.isEmpty {
-                let actions = state.filteredMenuActions
-                let listHeight = MoreActionsLayout.flatListHeight(count: actions.count)
-                // Standalone chat menus use 8 pt bottom padding instead of the 6 pt above a search footer.
-                let height = searchable ? MoreActionsLayout.height(listHeight: listHeight) : listHeight + 2
-                let shortcut = state.shortcut(.previewMore).label
-                LauncherActionLabel(title: "更多", shortcut: shortcut)
-                    .fixedSize()
-                    .hidden()
-                    .accessibilityHidden(true)
-                    .frame(width: state.isMenuPresented ? menuWidth : nil, alignment: .trailing)
-                    .overlay(alignment: .bottomTrailing) {
-                        MorphingActionsContainer(
-                            isPresented: state.isMenuPresented,
-                            menuWidth: menuWidth,
-                            menuHeight: height,
-                            shortcutLabel: shortcut,
-                            accessibilityIdentifier: "content-preview-more",
-                            toggle: { perform(.previewMore) }
-                        ) {
-                            if searchable {
-                                SearchableActionsMenu(
-                                    query: $state.actionSearchQuery, isPresented: state.isMenuPresented,
-                                    height: height, listHeight: listHeight,
-                                    scrollRevision: state.menuScrollRevision, highlightedRow: { state.selection },
-                                    lastID: actions.indices.last, identifier: "content-preview-actions"
-                                ) {
-                                    menu
-                                }
-                                .frame(width: menuWidth)
-                            } else {
-                                menu.frame(width: menuWidth)
-                            }
-                        }
-                        .frame(height: state.isMenuPresented ? height : nil, alignment: .bottomTrailing)
+            HStack(spacing: spacing) {
+                if showExpandButton {
+                    ViewThatFits(in: .horizontal) {
+                        expandButton(shortcut: state.shortcut(.previewExpand).label)
+                        expandButton(shortcut: nil)
+                        Color.clear.frame(width: 0, height: 0)
                     }
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .fixedSize()
+                }
+
+                if !state.menuActions.isEmpty {
+                    let actions = state.filteredMenuActions
+                    let listHeight = MoreActionsLayout.flatListHeight(count: actions.count)
+                    // Standalone chat menus use 8 pt bottom padding instead of the 6 pt above a search footer.
+                    let height = searchable ? MoreActionsLayout.height(listHeight: listHeight) : listHeight + 2
+                    let shortcut = state.shortcut(.previewMore).label
+                    LauncherActionLabel(title: "更多", shortcut: shortcut)
+                        .fixedSize()
+                        .hidden()
+                        .accessibilityHidden(true)
+                        .frame(width: state.isMenuPresented ? menuWidth : nil, alignment: .trailing)
+                        .overlay(alignment: .bottomTrailing) {
+                            MorphingActionsContainer(
+                                isPresented: state.isMenuPresented,
+                                menuWidth: menuWidth,
+                                menuHeight: height,
+                                shortcutLabel: shortcut,
+                                accessibilityIdentifier: "content-preview-more",
+                                toggle: { perform(.previewMore) }
+                            ) {
+                                if searchable {
+                                    SearchableActionsMenu(
+                                        query: $state.actionSearchQuery, isPresented: state.isMenuPresented,
+                                        height: height, listHeight: listHeight,
+                                        scrollRevision: state.menuScrollRevision, highlightedRow: { state.selection },
+                                        lastID: actions.indices.last, identifier: "content-preview-actions"
+                                    ) {
+                                        menu
+                                    }
+                                    .frame(width: menuWidth)
+                                } else {
+                                    menu.frame(width: menuWidth)
+                                }
+                            }
+                            .frame(height: state.isMenuPresented ? height : nil, alignment: .bottomTrailing)
+                        }
+                }
             }
+            .frame(maxWidth: hasLeadingContent ? nil : .infinity, alignment: .trailing)
         }
         .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
     }
@@ -868,7 +904,7 @@ struct PreviewActionBar: View {
             zoomButton(.previewZoomIn, symbol: "plus", disabled: state.zoom.scale >= PreviewZoomState.maxScale)
         }
         .padding(.horizontal, 6)
-        .padding(.vertical, 3)
+        .padding(.vertical, 4)
         .fixedSize()
         .nativeGlassBackground(in: Capsule())
     }
@@ -883,7 +919,7 @@ struct PreviewActionBar: View {
             Image(systemName: symbol)
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(ThemeColor.kIcon)
-                .frame(width: 26, height: 26)
+                .frame(width: 28, height: 28)
                 .contentShape(.rect)
                 .glassHoverFeedback(in: Capsule())
         }

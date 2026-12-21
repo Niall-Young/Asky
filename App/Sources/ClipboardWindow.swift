@@ -44,7 +44,7 @@ private final class ClipboardPanel: NSPanel {
 }
 
 enum ClipboardHistoryAction: Equatable {
-    case preview, askAI, copy, pasteKeepingOpen, pastePlainText, delete, clearAll
+    case preview, askAI, copy, revealInFinder, pasteKeepingOpen, pastePlainText, delete, clearAll
     case pasteImage(ClipboardImageFormat), copyColor(ScreenColorFormat)
 
     var title: String {
@@ -52,6 +52,7 @@ enum ClipboardHistoryAction: Equatable {
         case .preview: "快速预览"
         case .askAI: "询问 AI"
         case .copy: "复制到剪贴板"
+        case .revealInFinder: "在访达中显示"
         case .pasteKeepingOpen: "粘贴并保持窗口开启"
         case .pastePlainText: "粘贴为纯文本"
         case .pasteImage(let format): "粘贴为 \(format.rawValue)"
@@ -77,6 +78,7 @@ enum ClipboardHistoryAction: Equatable {
         case .preview: .clipboardPreview
         case .askAI: .askAI
         case .copy: .clipboardCopy
+        case .revealInFinder: .reveal
         case .pasteKeepingOpen: .clipboardPasteKeepingOpen
         case .pastePlainText, .pasteImage, .copyColor: nil
         case .delete: .delete
@@ -93,6 +95,7 @@ enum ClipboardHistoryAction: Equatable {
         case .preview: .glyph("eye")
         case .askAI: .glyph("sparkles")
         case .copy, .copyColor: .glyph("copy")
+        case .revealInFinder: .application(bundleID: "com.apple.finder")
         case .pasteKeepingOpen, .pastePlainText, .pasteImage:
             destinationIcon.map { .appImage($0) } ?? .glyph("paste")
         case .delete: .glyph("trash")
@@ -140,6 +143,8 @@ final class ClipboardController {
     private let outsideClickDismissal = OutsideClickDismissal()
     private var toastDismissTask: Task<Void, Never>?
     var actionsMenuFrame: CGRect = .zero
+    var appMenuFrame: CGRect = .zero
+    var isAppMenuPresented = false
     var actionSelection = 0
     /// Bumped only by keyboard navigation, so a row the pointer highlights never scrolls the menu.
     var actionScrollRevision = 0
@@ -150,6 +155,7 @@ final class ClipboardController {
     var isActionsMenuPresented = false {
         didSet {
             guard oldValue != isActionsMenuPresented else { return }
+            if isActionsMenuPresented { isAppMenuPresented = false }
             actionSearchQuery = ""
             actionSelection = 0
             presentedActionKinds = isActionsMenuPresented ? availableActionKinds : nil
@@ -186,6 +192,7 @@ final class ClipboardController {
         var actions: [ClipboardHistoryAction] = []
         if selectedPreviewFile != nil { actions.append(.preview) }
         actions.append(.copy)
+        if canRevealSelectedInFinder { actions.append(.revealInFinder) }
         if let item = selectedItem {
             if item.kind == .image, hasPasteTarget {
                 actions.append(contentsOf: ClipboardImageFormat.allCases.map { .pasteImage($0) })
@@ -310,8 +317,13 @@ final class ClipboardController {
         else { hide() }
     }
 
+    var appMenuActions: LauncherAppMenuActions {
+        .standard(app: app, beforeOpen: { [weak self] in self?.hide() })
+    }
+
     func escape() {
-        if typeMenu.isPresented { typeMenu.close() }
+        if isAppMenuPresented { isAppMenuPresented = false }
+        else if typeMenu.isPresented { typeMenu.close() }
         else if isActionsMenuPresented { isActionsMenuPresented = false }
         else if scope != .all { selectType(.all) }
         else { returnToLauncher() }
@@ -432,6 +444,7 @@ final class ClipboardController {
         self.pasteTarget = pasteTarget
         self.openedDirectly = openedDirectly
         isActionsMenuPresented = false
+        isAppMenuPresented = false
         scope = initialScope
         updatingQueryInternally = true
         query = initialQuery ?? ""
@@ -453,6 +466,7 @@ final class ClipboardController {
         self.openedDirectly = openedDirectly
         typeMenu.close()
         isActionsMenuPresented = false
+        isAppMenuPresented = false
         if let overrideScope {
             enterScope(overrideScope, initialQuery: overrideQuery ?? "")
         } else if let overrideQuery {
@@ -470,6 +484,7 @@ final class ClipboardController {
     func suspendHostedSession() {
         typeMenu.close()
         isActionsMenuPresented = false
+        isAppMenuPresented = false
         status = nil
         refreshTimer?.invalidate()
         refreshTimer = nil
@@ -492,6 +507,7 @@ final class ClipboardController {
         keepingOpenForPaste = false
         openedDirectly = true
         isActionsMenuPresented = false
+        isAppMenuPresented = false
         status = nil
         refreshTimer?.invalidate()
         refreshTimer = nil
@@ -573,6 +589,7 @@ final class ClipboardController {
         keepingOpenForPaste = false
         defer { hiding = false }
         isActionsMenuPresented = false
+        isAppMenuPresented = false
         ContentPreviewWindow.quick.dismiss(from: panel)
         outsideClickDismissal.hide()
         status = nil
@@ -616,6 +633,7 @@ final class ClipboardController {
             if let file = PreviewFile(clipboardItem: item), file.isAvailable { showPreview(file, for: item) }
         case .askAI: askAIWithSelectedItem()
         case .copy: copy(item)
+        case .revealInFinder: revealSelectionInFinder(showUnavailableStatus: true)
         case .pasteImage(let format): pasteSelection(as: .image(format))
         case .copyColor(let format):
             if let color = ClipboardColor(item: item) { copy(color.formatted(format), from: item) }
@@ -1098,6 +1116,9 @@ struct ClipboardShellContentView: View {
                             : NSLocalizedString("没有匹配的内容", comment: ""),
                         detail: controller.emptyStateDescription
                     )
+                    .overlay(alignment: .bottom) {
+                        ClipboardActionBar(controller: controller)
+                    }
                 }
             } else {
                 ClipboardListView(controller: controller)
@@ -1124,6 +1145,20 @@ struct ClipboardShellContentView: View {
                         .position(x: rect.maxX - width / 2, y: rect.maxY - surfaceHeight / 2)
                         .onChange(of: hitRect, initial: true) { _, frame in controller.actionsMenuFrame = frame }
                 }
+            }
+        }
+        .overlayPreferenceValue(LauncherAppMenuAnchorKey.self) { anchor in
+            if let anchor {
+                LauncherAppMenuOverlay(
+                    anchor: anchor,
+                    isPresented: $controller.isAppMenuPresented,
+                    actions: controller.appMenuActions,
+                    onWillOpen: {
+                        controller.isActionsMenuPresented = false
+                        controller.typeMenu.close()
+                    },
+                    onMenuFrameChange: { controller.appMenuFrame = $0 }
+                )
             }
         }
         .overlayPreferenceValue(LauncherTypeAnchorKey.self) { anchor in
@@ -1179,46 +1214,39 @@ private struct ClipboardActionBar: View {
     let controller: ClipboardController
 
     var body: some View {
-        HStack {
-            Button { controller.hasPasteTarget ? controller.pasteSelection() : controller.copySelection() } label: {
-                if controller.hasPasteTarget {
-                    let destination = controller.pasteDestination
-                    LauncherActionLabel(
-                        title: destination == nil ? "粘贴到光标位置" : "粘贴到 %@",
-                        shortcut: controller.shortcutPreferences.shortcut(.paste).label,
-                        tableName: "Clipboard",
-                        titleArgument: destination?.name,
-                        style: .leading(destination?.icon.map { .appImage($0) } ?? .glyph("paste"))
-                    )
-                } else {
-                    LauncherActionLabel(
-                        title: "复制到剪贴板", shortcut: controller.shortcutPreferences.shortcut(.clipboardCopy).label,
-                        tableName: "Clipboard", style: .leading(.glyph("copy"))
-                    )
-                }
-            }
-            .buttonStyle(LauncherActionButtonStyle())
-            if controller.canRevealSelectedInFinder {
-                Button { controller.revealSelectionInFinder(showUnavailableStatus: true) } label: {
-                    LauncherActionLabel(
-                        title: "在访达中显示", shortcut: controller.shortcutPreferences.shortcut(.reveal).label,
-                        tableName: "Clipboard", style: .leading(.application(bundleID: "com.apple.finder"))
-                    )
-                }
-                .buttonStyle(LauncherActionButtonStyle())
-                .accessibilityIdentifier("clipboard-reveal-button")
-            }
+        HStack(spacing: 8) {
+            LauncherAppMenuTriggerPlaceholder()
             Spacer(minLength: 12)
             if controller.selectedItem != nil {
-                LauncherActionLabel(title: "更多", shortcut: controller.shortcutPreferences.shortcut(.clipboardMore).label,
-                                    tableName: "Clipboard")
-                    .fixedSize()
-                    .hidden()
-                    .accessibilityHidden(true)
-                    .anchorPreference(key: LauncherMoreAnchorKey.self, value: .bounds) { $0 }
+                HStack(spacing: 8) {
+                    Button { controller.hasPasteTarget ? controller.pasteSelection() : controller.copySelection() } label: {
+                        if controller.hasPasteTarget {
+                            let destination = controller.pasteDestination
+                            LauncherActionLabel(
+                                title: destination == nil ? "粘贴到光标位置" : "粘贴到 %@",
+                                shortcut: controller.shortcutPreferences.shortcut(.paste).label,
+                                tableName: "Clipboard",
+                                titleArgument: destination?.name,
+                                style: .leading(destination?.icon.map { .appImage($0) } ?? .glyph("paste"))
+                            )
+                        } else {
+                            LauncherActionLabel(
+                                title: "复制到剪贴板", shortcut: controller.shortcutPreferences.shortcut(.clipboardCopy).label,
+                                tableName: "Clipboard", style: .leading(.glyph("copy"))
+                            )
+                        }
+                    }
+                    .buttonStyle(LauncherActionButtonStyle())
+
+                    LauncherActionLabel(title: "更多", shortcut: controller.shortcutPreferences.shortcut(.clipboardMore).label,
+                                        tableName: "Clipboard")
+                        .fixedSize()
+                        .hidden()
+                        .accessibilityHidden(true)
+                        .anchorPreference(key: LauncherMoreAnchorKey.self, value: .bounds) { $0 }
+                }
             }
         }
-        .disabled(controller.selectedItem == nil)
         .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
         .frame(height: LauncherLayout.actionBarHeight, alignment: .bottom)
     }

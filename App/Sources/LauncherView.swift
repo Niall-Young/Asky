@@ -114,6 +114,25 @@ struct LauncherView: View {
                     }
                 }
             }
+            .overlayPreferenceValue(LauncherAppMenuAnchorKey.self) { anchor in
+                if presentation.isPresented, !presentation.isClipboard, let anchor {
+                    LauncherAppMenuOverlay(
+                        anchor: anchor,
+                        isPresented: $model.isAppMenuPresented,
+                        actions: .standard(app: model.app, beforeOpen: { model.onHide() }),
+                        onWillOpen: {
+                            model.closeActionsMenu()
+                            model.typeMenu.close()
+                            model.tagMenu.close()
+                            model.calendarBrowser?.filter.close()
+                        },
+                        onMenuFrameChange: { frame in
+                            guard presentation.isPresented, presentation.sessionID == sessionID else { return }
+                            model.appMenuFrame = frame
+                        }
+                    )
+                }
+            }
     }
 
     private var searchShell: some View {
@@ -287,7 +306,7 @@ struct LauncherView: View {
             } else if let title = model.emptySearchTitle {
                 SearchEmptyState(title: title)
                     .overlay(alignment: .bottom) {
-                        if model.filter == .quickLinks || model.createContactAction != nil { LauncherActionBar(model: model) }
+                        LauncherActionBar(model: model)
                     }
             } else if model.isSearching, model.results.isEmpty, model.showsBackButton,
                       model.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

@@ -109,6 +109,14 @@ struct ApplicationsLauncherDomain: LauncherDomainHandler {
 
         // Group 2: Finder & Package inspection
         if result.actions.contains(.revealInFinder) {
+            if result.primaryAction != .revealInFinder {
+                actions.append(LauncherAction(
+                    action: .revealInFinder,
+                    source: result.source,
+                    shortcut: model.actionPreferences.revealInFinderHotKey.label,
+                    group: .finder
+                ))
+            }
             actions.append(LauncherAction(
                 title: "展示文件信息",
                 icon: "info.circle",

@@ -1238,8 +1238,8 @@ enum LauncherWindowRegression {
         }
         let text = try render(LauncherActionLabel(title: "打开链接", shortcut: "↵"))
         let glyph = try footer(.glyph("link"))
-        try require(text.pixelsHigh == 32 * scale && glyph.pixelsWide - text.pixelsWide == 21 * scale,
-                    "Text-only footer buttons must omit the icon slot and keep the 12 pt leading inset")
+        try require(text.pixelsHigh == 36 * scale && glyph.pixelsWide - text.pixelsWide == 21 * scale,
+                    "Text-only footer buttons must omit the icon slot and preserve 36 pt footer height")
 
         func ink(_ pixels: NSBitmapImageRep, center: Int) -> [Range<Int>] {
             let area = (-12 * scale)..<(12 * scale)
@@ -1260,9 +1260,9 @@ enum LauncherWindowRegression {
         }
         func check(_ icon: LauncherActionIcon, _ name: String, square: Bool = true, row: SearchResult? = nil) throws {
             let logo = try footer(icon)
-            try require(logo.pixelsWide == glyph.pixelsWide && logo.pixelsHigh == 32 * scale,
+            try require(logo.pixelsWide == glyph.pixelsWide && logo.pixelsHigh == 36 * scale,
                         "Footer logos must preserve the glyph slot and button height")
-            let bounds = ink(logo, center: 18)
+            let bounds = ink(logo, center: 20)
             let slot = (-8 * scale)..<(8 * scale)
             let fits = bounds.contains(slot) && bounds.allSatisfy {
                 $0.count <= slot.count && abs($0.lowerBound + $0.upperBound) <= 1
@@ -1422,8 +1422,12 @@ enum LauncherWindowRegression {
         model.results.append(SearchResult(source: .app, target: TargetRef(kind: "app", identifier: "/System/Applications/Notes.app"),
                                           title: "Notes", actions: [.open, .revealInFinder], score: 1))
         model.selection = 3
-        try require(model.finderLauncherAction != nil && model.toggleActionsMenu(), "Keep Reveal in Finder in the footer")
-        for action in [model.primaryLauncherAction, model.finderLauncherAction] {
+        let appFinderAction = model.secondaryActions.first {
+            if case .result(.revealInFinder) = $0.kind { return true }; return false
+        }
+        try require(model.finderLauncherAction == nil && appFinderAction != nil && model.toggleActionsMenu(),
+                    "Reveal in Finder must live in More rather than the footer")
+        for action in [model.primaryLauncherAction, appFinderAction] {
             guard let request = action?.actionIcon.artworkRequest else { throw CocoaError(.coderValueNotFound) }
             let artwork = await ToolService.loadLauncherPresentation(for: request)
             try require(artwork?.icon?.size.width ?? 0 > 0, "Application actions must load their logo")
@@ -1500,16 +1504,15 @@ enum LauncherWindowRegression {
             barRenderer.scale = CGFloat(scale)
             guard let barImage = barRenderer.cgImage else { throw CocoaError(.fileReadUnknown) }
             let barPixels = NSBitmapImageRep(cgImage: barImage)
-            let maxBarY = min(barPixels.pixelsHigh, 40 * scale)
-            let maxBarX = min(barPixels.pixelsWide, 42 * scale)
-            var hasLeadingAppLogo = false
-            for y in (12 * scale)..<maxBarY where !hasLeadingAppLogo {
-                for x in (22 * scale)..<maxBarX where (barPixels.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.25 {
-                    hasLeadingAppLogo = true
+            let maxBarY = min(barPixels.pixelsHigh, 48 * scale)
+            var hasTrailingPrimaryButton = false
+            for y in (12 * scale)..<maxBarY where !hasTrailingPrimaryButton {
+                for x in (420 * scale)..<barPixels.pixelsWide where (barPixels.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.25 {
+                    hasTrailingPrimaryButton = true
                     break
                 }
             }
-            try require(hasLeadingAppLogo, "Left primary action button must render leading icon at \(scale)x")
+            try require(hasTrailingPrimaryButton, "Right primary action button must render leading icon at \(scale)x")
 
             let previewState = PreviewChromeState()
             previewState.file = .image(URL(filePath: "/System/Applications/Notes.app"))
@@ -1522,7 +1525,7 @@ enum LauncherWindowRegression {
             previewRenderer.scale = CGFloat(scale)
             try require(previewRenderer.cgImage != nil, "PreviewActionBar must render with leading icons at \(scale)x")
 
-            for kind in [ClipboardHistoryAction.preview, .copy, .pasteImage(.png), .pasteImage(.tiff),
+            for kind in [ClipboardHistoryAction.preview, .copy, .revealInFinder, .pasteImage(.png), .pasteImage(.tiff),
                          .copyColor(.hex), .copyColor(.rgba), .pasteKeepingOpen, .pastePlainText, .askAI, .delete, .clearAll] {
                 let iconRenderer = ImageRenderer(
                     content: LauncherActionIconView(icon: kind.actionIcon(destinationIcon: NSApp.applicationIconImage), size: 18)
@@ -1617,12 +1620,16 @@ enum LauncherWindowRegression {
             try require(process.terminationStatus == 0, "action screenshot must succeed")
         }
         try require(model.primaryLauncherAction?.title == "打开", "file primary action must be Open")
-        try require(model.finderLauncherAction?.title == "在访达中显示" &&
-                    model.finderLauncherAction?.shortcut == model.actionPreferences.revealInFinderHotKey.label,
-                    "file must expose Finder action with configured shortcut in the left action bar")
-        try require(model.secondaryActions.count == 5 && model.secondaryActions.first?.title == "快速预览" && !model.secondaryActions.contains {
+        try require(model.finderLauncherAction == nil, "file footer must keep only the primary action beside More")
+        let fileFinderAction = model.secondaryActions.first {
             if case .result(.revealInFinder) = $0.kind { return true }; return false
-        }, "supported file menu must put preview before the file operations")
+        }
+        try require(fileFinderAction?.title == "在访达中显示" &&
+                    fileFinderAction?.shortcut == model.actionPreferences.revealInFinderHotKey.label &&
+                    fileFinderAction?.group == .finder,
+                    "file More menu must expose Finder action with configured shortcut")
+        try require(model.secondaryActions.count == 6 && model.secondaryActions.first?.title == "快速预览",
+                    "supported file menu must put preview before the file operations")
         if CommandLine.arguments.contains("--more-inspect") {
             NSApp.activate(ignoringOtherApps: true)
             panel.makeKeyAndOrderFront(nil)
@@ -1742,8 +1749,8 @@ enum LauncherWindowRegression {
         for group in model.secondaryActions.map(\.group) where deduplicatedGroups.last != group {
             deduplicatedGroups.append(group)
         }
-        try require(model.finderLauncherAction != nil && model.secondaryActions.count >= 9 && deduplicatedGroups == expectedGroups,
-                    "app must expose Finder in action bar and grouped actions in menu: groups=\(deduplicatedGroups)")
+        try require(model.finderLauncherAction == nil && model.secondaryActions.count >= 10 && deduplicatedGroups == expectedGroups,
+                    "app must expose Finder inside More and keep grouped actions in menu: groups=\(deduplicatedGroups)")
         try capture("app")
         editor.setSelectedRange(NSRange(location: 0, length: 0))
         key(8, modifiers: .command)

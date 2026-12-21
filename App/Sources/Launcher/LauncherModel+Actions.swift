@@ -232,13 +232,8 @@ extension LauncherModel {
         )
     }
 
-    var finderLauncherAction: LauncherAction? {
-        guard let result = selectedActionResult,
-              ([.file, .app].contains(result.source) || ApplicationsLauncherDomain.isApplicationResult(result)),
-              result.primaryAction != .revealInFinder,
-              result.actions.contains(.revealInFinder) else { return nil }
-        return LauncherAction(action: .revealInFinder, source: result.source,
-                              shortcut: actionPreferences.revealInFinderHotKey.label)
+    func closeAppMenu() {
+        isAppMenuPresented = false
     }
 
     var selectedPreviewFile: PreviewFile? {
@@ -254,6 +249,8 @@ extension LauncherModel {
     }
 
     enum SecondaryActionPresentation {
+    var finderLauncherAction: LauncherAction? { nil }
+
         case none, direct(LauncherAction), menu
     }
 
@@ -361,7 +358,7 @@ extension LauncherModel {
             return [copy]
         }
         var actions = result.actions.dropFirst().filter {
-            finderLauncherAction == nil || $0 != .revealInFinder
+            !([.file, .app].contains(result.source) && $0 == .revealInFinder)
         }.map {
             LauncherAction(
                 action: $0,
@@ -401,6 +398,10 @@ extension LauncherModel {
         }
         return actions
     }
+            if result.primaryAction != .revealInFinder {
+                actions.append(LauncherAction(action: .revealInFinder, source: result.source,
+                                              shortcut: actionPreferences.revealInFinderHotKey.label, group: .finder))
+            }
 
     @discardableResult
     func toggleActionsMenu() -> Bool {
@@ -418,6 +419,7 @@ extension LauncherModel {
         actionSearchQuery = ""
         actionSelection = 0
         actionMenuTarget = selectedActionResult
+        closeAppMenu()
         isActionsMenuPresented = true
         return true
     }

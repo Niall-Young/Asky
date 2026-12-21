@@ -1711,6 +1711,7 @@ enum ClipboardRegression {
         let docItem = controller.items.first { $0.contentHash == "file-doc" }!
         controller.select(docItem)
         precondition(controller.canRevealSelectedInFinder)
+        precondition(controller.actionKinds.contains(.revealInFinder), "More must offer Reveal in Finder for local files")
         precondition(controller.handleActionKey(keyEvent(3, .command)))
         precondition(revealed == [[doc]])
         precondition(!controller.isVisible, "unpinned panel must hide after revealing in Finder")

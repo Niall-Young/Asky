@@ -271,25 +271,27 @@ struct LauncherActionBar: View {
     @Bindable var model: LauncherModel
 
     var body: some View {
-        HStack {
-            if let primary = model.primaryLauncherAction {
-                actionButton(primary, style: .leading(primary.actionIcon))
-            }
-            if let finder = model.finderLauncherAction { actionButton(finder, style: .leading(finder.actionIcon)) }
+        HStack(spacing: 8) {
+            LauncherAppMenuTriggerPlaceholder()
             Spacer(minLength: 12)
-            switch model.secondaryActionPresentation {
-            case .none:
-                EmptyView()
-            case .direct(let action):
-                actionButton(action, style: .textOnly)
-                    .fixedSize()
-                    .accessibilityIdentifier("launcher-secondary-button")
-            case .menu:
-                LauncherActionLabel(title: "更多", shortcut: model.actionPreferences.shortcut(.launcherMore).label)
-                    .fixedSize()
-                    .hidden()
-                    .accessibilityHidden(true)
-                    .anchorPreference(key: LauncherMoreAnchorKey.self, value: .bounds) { $0 }
+            HStack(spacing: 8) {
+                if let primary = model.primaryLauncherAction {
+                    actionButton(primary, style: .leading(primary.actionIcon))
+                }
+                switch model.secondaryActionPresentation {
+                case .none:
+                    EmptyView()
+                case .direct(let action):
+                    actionButton(action, style: .textOnly)
+                        .fixedSize()
+                        .accessibilityIdentifier("launcher-secondary-button")
+                case .menu:
+                    LauncherActionLabel(title: "更多", shortcut: model.actionPreferences.shortcut(.launcherMore).label)
+                        .fixedSize()
+                        .hidden()
+                        .accessibilityHidden(true)
+                        .anchorPreference(key: LauncherMoreAnchorKey.self, value: .bounds) { $0 }
+                }
             }
         }
         .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
@@ -320,8 +322,8 @@ struct LauncherActionLabel: View {
 
     private var leadingInset: CGFloat {
         switch style {
-        case .textOnly: 12
-        case .leading: 10
+        case .textOnly: 14
+        case .leading: 12
         }
     }
 
@@ -341,8 +343,8 @@ struct LauncherActionLabel: View {
         .font(LauncherTypography.actionBarTitle)
         .foregroundStyle(isNegative ? ThemeColor.kTextNegative : ThemeColor.kText)
         .padding(.leading, leadingInset)
-        .padding(.trailing, shortcut == nil ? 12 : 7)
-        .frame(height: 32)
+        .padding(.trailing, shortcut == nil ? 14 : 8)
+        .frame(height: 36)
         .contentShape(Capsule())
     }
 }

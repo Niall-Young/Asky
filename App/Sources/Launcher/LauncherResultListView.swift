@@ -66,7 +66,7 @@ struct LauncherResultListView: View {
         model.selectedSnippetPreview == nil ? 0 : 96
     }
     private var footerHeight: CGFloat {
-        (model.primaryLauncherAction == nil ? 0 : LauncherLayout.actionBarHeight) + snippetPreviewHeight
+        LauncherLayout.actionBarHeight + snippetPreviewHeight
     }
     private var bottomPadding: CGFloat { LauncherLayout.listBottomPadding + footerHeight }
 
@@ -125,8 +125,8 @@ struct LauncherResultListView: View {
                             )
                             .contentShape(Rectangle())
                             .onHover { inside in
-                                guard !model.isActionsMenuPresented, !model.typeMenu.isPresented,
-                                      !model.tagMenu.isPresented else {
+                                guard !model.isActionsMenuPresented, !model.isAppMenuPresented,
+                                      !model.typeMenu.isPresented, !model.tagMenu.isPresented else {
                                     hoveredSplitID = nil
                                     return
                                 }
@@ -182,9 +182,7 @@ struct LauncherResultListView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if model.primaryLauncherAction != nil {
-                LauncherActionBar(model: model)
-            }
+            LauncherActionBar(model: model)
         }
         .frame(height: max(0, maxHeight))
     }
@@ -252,7 +250,7 @@ struct LauncherResultListView: View {
                             .accessibilityLabel(i == 0 && model.hasAnswerCard ? model.answerCardLabel : r.launcherRowAccessibilityLabel)
                             .accessibilityAddTraits(i == model.selection ? .isSelected : [])
                             .onHover { inside in
-                                guard inside, !model.isActionsMenuPresented else { return }
+                                guard inside, !model.isActionsMenuPresented, !model.isAppMenuPresented else { return }
                                 let location = NSEvent.mouseLocation
                                 guard location != lastSelectionPointerLocation else { return }
                                 lastSelectionPointerLocation = location
@@ -273,9 +271,7 @@ struct LauncherResultListView: View {
                     if let preview = model.selectedSnippetPreview {
                         SnippetPreviewCard(text: preview)
                     }
-                    if model.primaryLauncherAction != nil {
-                        LauncherActionBar(model: model)
-                    }
+                    LauncherActionBar(model: model)
                 }
             }
             .frame(height: max(0, maxHeight))
@@ -295,6 +291,9 @@ struct LauncherResultListView: View {
         }
         .onChange(of: model.isActionsMenuPresented) { _, _ in
             // Revealing a row under the transforming surface is not pointer movement.
+            lastSelectionPointerLocation = NSEvent.mouseLocation
+        }
+        .onChange(of: model.isAppMenuPresented) { _, _ in
             lastSelectionPointerLocation = NSEvent.mouseLocation
         }
     }

@@ -136,27 +136,30 @@ struct LauncherFormLayout<Content: View>: View {
 
             content
 
-            HStack {
-                Button(action: cancel) {
-                    LauncherActionLabel(title: cancelTitle, shortcut: "Esc", tableName: "Localizable")
-                }
-                Spacer()
+            HStack(spacing: 8) {
+                LauncherAppMenuTriggerPlaceholder()
+                Spacer(minLength: 12)
                 if let error {
                     Text(error).font(.system(size: 12)).foregroundStyle(ThemeColor.kTextNegative).lineLimit(2)
                 }
-                if let askAI {
-                    Button(action: askAI) {
-                        LauncherActionLabel(title: "询问 AI", shortcut: askAIShortcut, tableName: "Launcher")
+                HStack(spacing: 8) {
+                    Button(action: cancel) {
+                        LauncherActionLabel(title: cancelTitle, shortcut: "Esc", tableName: "Localizable")
                     }
+                    if let askAI {
+                        Button(action: askAI) {
+                            LauncherActionLabel(title: "询问 AI", shortcut: askAIShortcut, tableName: "Launcher")
+                        }
+                    }
+                    Button(action: submit) {
+                        LauncherActionLabel(title: isPrompt ? "确定" : submitTitle, shortcut: isPrompt ? "↵" : "⌘ ↵",
+                                            tableName: "Localizable")
+                    }
+                    .disabled(!canSubmit)
+                    .opacity(canSubmit ? 1 : 0.5)
                 }
-                Button(action: submit) {
-                    LauncherActionLabel(title: isPrompt ? "确定" : submitTitle, shortcut: isPrompt ? "↵" : "⌘ ↵",
-                                        tableName: "Localizable")
-                }
-                .disabled(!canSubmit)
-                .opacity(canSubmit ? 1 : 0.5)
+                .buttonStyle(LauncherActionButtonStyle())
             }
-            .buttonStyle(LauncherActionButtonStyle())
             .padding([.horizontal, .bottom], GlassWindowLayout.edgeInset)
             .frame(height: LauncherLayout.actionBarHeight, alignment: .bottom)
         }

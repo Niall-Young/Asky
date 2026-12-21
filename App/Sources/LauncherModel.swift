@@ -238,6 +238,8 @@ final class LauncherModel {
     var isActionsMenuPresented = false
     var actionSelection = 0
     /// Bumped only by keyboard navigation, so a row the pointer highlights never scrolls the menu.
+    @ObservationIgnored var appMenuFrame = CGRect.zero
+    var isAppMenuPresented = false
     var actionScrollRevision = 0
     var actionSearchQuery = "" {
         didSet {

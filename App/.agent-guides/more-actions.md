@@ -8,11 +8,11 @@ Keep Settings and AI chat “更多操作” menus compact and free of search fi
 
 Use `SettingsRowActions` throughout Settings. Count only enabled actions, ignoring dividers. Show no control for zero actions, a direct icon button for one, and “更多操作” for two or more. In Configured Providers, keep “更多操作” even when Delete is the only action. In command rows, reveal either control only on row hover, while editing, or when the control has keyboard focus. Reserve its space while hidden. Rows that need no row action (快捷指令, 系统设置, Asky 设置) pass no actions at all.
 
-Use `LauncherActionLabel` with its default text and shortcut for form buttons (including Cancel), right-side direct actions and the collapsed “更多” trigger. Reserve `.leading(...)` for left-side actions such as Open, Reveal in Finder and Full Screen.
+Use `LauncherActionLabel` (36 pt height) with its default text and shortcut for form buttons (including Cancel/Exit), right-side direct actions and the collapsed “更多” trigger. Reserve `.leading(...)` for the primary action beside “更多” (such as Open, Paste/Copy and Full Screen), while the bottom-left slot holds the 36 × 36 circular `line.2.horizontal` app menu (`LauncherAppMenuTriggerPlaceholder`).
 
 Use `MoreActionRowLabel` for expanded Launcher, Clipboard and Content Preview menu rows. Keep the icon on the left and shortcuts right-aligned. Settings menu rows keep their own compact layout with leading icons.
 
-Keep command artwork on leading footer actions. Use `.command` with the result row’s `LauncherFunctionIcon.Kind` or `.asky` for Asky itself.
+Keep command artwork on the primary footer action. Use `.command` with the result row’s `LauncherFunctionIcon.Kind` or `.asky` for Asky itself.
 
 In expanded Launcher, Clipboard and Content Preview menus, show the target application’s logo for actions such as pasting into a captured app, opening a file or URL in its handler, or revealing in Finder. Use the captured `.appImage` or let AppKit resolve the application icon without a missing-image branch.
 

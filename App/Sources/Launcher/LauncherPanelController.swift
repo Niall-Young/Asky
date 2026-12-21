@@ -175,7 +175,9 @@ final class LauncherController {
         ))
         panel.onEscape = { [weak self] in
             guard let self else { return }
-            if self.model.activeForm != nil { self.model.closeForm() }
+            if self.model.isAppMenuPresented { self.model.closeAppMenu() }
+            else if self.clipboard.isAppMenuPresented { self.clipboard.isAppMenuPresented = false }
+            else if self.model.activeForm != nil { self.model.closeForm() }
             else if self.presentation.isClipboard { self.clipboard.escape() }
             else if self.model.typeMenu.isPresented { self.model.typeMenu.close() }
             else if self.model.tagMenu.isPresented { self.model.tagMenu.close() }
@@ -200,6 +202,7 @@ final class LauncherController {
                 return
             }
             self.model.closeActionsMenu()
+            self.model.closeAppMenu()
             guard !self.model.requestingContactsAccess, !self.model.isConfirmingQuit, !self.model.isConfirmingAction,
                   !self.model.isConfirmingPluginCommand,
                   !AppDialogPresenter.shared.isPresenting(in: self.panel) else { return }
@@ -247,9 +250,11 @@ final class LauncherController {
             // Form editors and picker wheels own their scroll gestures, just like native forms above.
             if self.model.pluginUI?.page?.type == "form" { return true }
             if self.presentation.isClipboard {
-                return self.clipboard.isActionsMenuPresented && self.clipboard.actionsMenuFrame.contains(point)
+                return (self.clipboard.isActionsMenuPresented && self.clipboard.actionsMenuFrame.contains(point))
+                    || (self.clipboard.isAppMenuPresented && self.clipboard.appMenuFrame.contains(point))
             }
-            return self.model.isActionsMenuPresented && self.model.actionsMenuFrame.contains(point)
+            return (self.model.isActionsMenuPresented && self.model.actionsMenuFrame.contains(point))
+                || (self.model.isAppMenuPresented && self.model.appMenuFrame.contains(point))
         }
         panel.actionPreferences = { [weak model] in model?.actionPreferences ?? SettingsPreferences() }
         model.onFormChange = { [weak self] editing in
@@ -473,6 +478,7 @@ final class LauncherController {
     private func switchToClipboard(query: String?, scope: ClipboardAccess.SearchScope?, openedDirectly: Bool) {
         ContentPreviewWindow.quick.dismiss(from: panel)
         model.closeActionsMenu()
+        model.closeAppMenu()
         model.typeMenu.close()
         model.tagMenu.close()
         if model.activeForm != nil {
@@ -511,6 +517,7 @@ final class LauncherController {
         } else {
             ContentPreviewWindow.quick.dismiss(from: panel)
             model.closeActionsMenu()
+            model.closeAppMenu()
         }
         if !searchInitializedInSession {
             model.rebuildProviders()
