@@ -56,26 +56,130 @@ struct LauncherAppMenuActions {
     }
 }
 
-private enum LauncherAppMenuIcon {
-    case mingCute(String)
-    case templateAsset(String)
+enum LauncherAppMenuGroup: Hashable {
+    case app
+    case community
+    case quit
 }
 
-private struct LauncherAppMenuItem: Identifiable {
+struct LauncherAppMenuItem: Identifiable {
     let id: String
     let title: String
-    let icon: LauncherAppMenuIcon
+    let icon: LauncherActionIcon
+    let group: LauncherAppMenuGroup
     var shortcut: String? = nil
     var destructive = false
+    var searchKeywords: [String] = []
     let action: @MainActor () -> Void
 }
 
-private enum LauncherAppMenuSection {
-    case items(header: String?, [LauncherAppMenuItem])
+@MainActor
+enum LauncherAppMenuCatalog {
+    static let latestReleaseURL = ToolService.appRepositoryURL.appendingPathComponent("releases/latest")
+    static let feedbackURL = ToolService.appRepositoryURL.appendingPathComponent("issues")
+    static let changelogURL = ToolService.appRepositoryURL.appendingPathComponent("releases")
+    static let repositoryURL = ToolService.appRepositoryURL
+    static let xProfileURL = URL(string: "https://x.com/NiallxYoung")!
+    static let contactAuthorURL = URL(string: "mailto:niallyoung2002@gmail.com")!
+
+    static func items(actions: LauncherAppMenuActions) -> [LauncherAppMenuItem] {
+        let installedVersion = ToolService.currentAppVersion
+        let communityKeyword = NSLocalizedString("社区", comment: "")
+        return [
+            LauncherAppMenuItem(
+                id: "latest-release",
+                title: NSLocalizedString("了解最新版本", comment: ""),
+                icon: .glyph("tag"),
+                group: .app,
+                searchKeywords: ["release", "latest", "version", installedVersion, "v\(installedVersion)", "asky", "版本"]
+            ) { actions.openURL(Self.latestReleaseURL) },
+            LauncherAppMenuItem(
+                id: "feedback",
+                title: NSLocalizedString("反馈问题", comment: ""),
+                icon: .glyph("bubble.left"),
+                group: .app,
+                searchKeywords: ["feedback", "issue", "bug", "report"]
+            ) { actions.openURL(Self.feedbackURL) },
+            LauncherAppMenuItem(
+                id: "changelog",
+                title: NSLocalizedString("更新日志", comment: ""),
+                icon: .glyph("doc.text"),
+                group: .app,
+                searchKeywords: ["changelog", "releases", "release notes", "更新"]
+            ) { actions.openURL(Self.changelogURL) },
+            LauncherAppMenuItem(
+                id: "about",
+                title: NSLocalizedString("关于 Asky", comment: ""),
+                icon: .glyph("info.circle"),
+                group: .app,
+                searchKeywords: ["about", "asky", "version", installedVersion]
+            ) { actions.openAbout() },
+            LauncherAppMenuItem(
+                id: "settings",
+                title: NSLocalizedString("设置", comment: ""),
+                icon: .glyph("gearshape"),
+                group: .app,
+                shortcut: actions.settingsShortcut,
+                searchKeywords: ["settings", "preferences", "偏好"]
+            ) { actions.openSettings() },
+            LauncherAppMenuItem(
+                id: "github",
+                title: NSLocalizedString("前往 GitHub 仓库", comment: ""),
+                icon: .asset("GitHubMark"),
+                group: .community,
+                searchKeywords: ["github", "repo", "repository", "open source", "community", communityKeyword]
+            ) { actions.openURL(Self.repositoryURL) },
+            LauncherAppMenuItem(
+                id: "x",
+                title: NSLocalizedString("关注 X", comment: ""),
+                icon: .glyph("globe"),
+                group: .community,
+                searchKeywords: ["x", "twitter", "follow", "community", communityKeyword]
+            ) { actions.openURL(Self.xProfileURL) },
+            LauncherAppMenuItem(
+                id: "contact",
+                title: NSLocalizedString("联系作者", comment: ""),
+                icon: .glyph("at"),
+                group: .community,
+                searchKeywords: ["contact", "author", "email", "mail", "community", communityKeyword]
+            ) { actions.openURL(Self.contactAuthorURL) },
+            LauncherAppMenuItem(
+                id: "quit",
+                title: NSLocalizedString("退出 Asky", comment: ""),
+                icon: .glyph("power"),
+                group: .quit,
+                destructive: true,
+                searchKeywords: ["quit", "exit", "asky"]
+            ) { actions.quit() },
+        ]
+    }
+
+    static func filteredItems(query: String, actions: LauncherAppMenuActions) -> [LauncherAppMenuItem] {
+        let all = items(actions: actions)
+        let search = ActionMenuSearch(query)
+        guard !search.tokens.isEmpty else { return all }
+        return all.filter { search.matches([$0.title] + $0.searchKeywords) }
+    }
+
+    static func listHeight(for items: [LauncherAppMenuItem]) -> CGFloat {
+        let verticalPadding: CGFloat = 14 // top 8 + bottom 6
+        guard !items.isEmpty else { return verticalPadding + MoreActionsLayout.emptyRowHeight }
+        var total = verticalPadding + CGFloat(items.count) * 36
+        for idx in 1..<items.count {
+            total += items[idx - 1].group != items[idx].group
+                ? (12 + SettingsChoiceLayout.dividerHeight)
+                : 4
+        }
+        return total
+    }
+
+    static func menuHeight(for items: [LauncherAppMenuItem], availableHeight: CGFloat) -> CGFloat {
+        MoreActionsLayout.height(listHeight: listHeight(for: items), available: availableHeight)
+    }
 }
 
 /// Circular bottom-left menu button (same `line.2.horizontal` icon as the AI chat header)
-/// that morphs smoothly upward into a glass app menu.
+/// that morphs smoothly upward into a searchable glass menu matching the right-side More menu.
 struct LauncherAppMenuOverlay: View {
     let anchor: Anchor<CGRect>
     @Binding var isPresented: Bool
@@ -83,40 +187,57 @@ struct LauncherAppMenuOverlay: View {
     var onWillOpen: () -> Void = {}
     var onMenuFrameChange: (CGRect) -> Void = { _ in }
 
+    @State private var searchQuery = ""
+
     var body: some View {
         GeometryReader { geometry in
             let rect = geometry[anchor]
             let availableHeight = max(LauncherAppMenuTriggerPlaceholder.size, rect.maxY - 12)
+            let availableWidth = max(LauncherAppMenuTriggerPlaceholder.size, geometry.size.width - rect.minX * 2)
+            let menuWidth = max(LauncherAppMenuTriggerPlaceholder.size, MoreActionsLayout.width(available: availableWidth))
+            let filteredItems = LauncherAppMenuCatalog.filteredItems(query: searchQuery, actions: actions)
+            let listHeight = LauncherAppMenuCatalog.listHeight(for: filteredItems)
+            let menuHeight = LauncherAppMenuCatalog.menuHeight(for: filteredItems, availableHeight: availableHeight)
+            let hitRect = CGRect(
+                x: rect.minX,
+                y: geometry.size.height - rect.maxY,
+                width: menuWidth,
+                height: menuHeight
+            )
+            let surfaceWidth = isPresented ? menuWidth : rect.width
+            let surfaceHeight = isPresented ? menuHeight : rect.height
             LauncherMorphingAppMenu(
                 isPresented: $isPresented,
-                actions: actions,
-                availableHeight: availableHeight,
+                searchQuery: $searchQuery,
+                items: filteredItems,
+                menuWidth: menuWidth,
+                menuHeight: menuHeight,
+                listHeight: listHeight,
                 onWillOpen: onWillOpen
-            ) { surfaceWidth, surfaceHeight in
-                let hitRect = CGRect(
-                    x: rect.minX,
-                    y: geometry.size.height - rect.maxY,
-                    width: surfaceWidth,
-                    height: surfaceHeight
-                )
-                onMenuFrameChange(hitRect)
-            }
-            .position(
-                x: rect.minX + (isPresented ? LauncherMorphingAppMenu.menuWidth : rect.width) / 2,
-                y: rect.maxY - (isPresented ? LauncherMorphingAppMenu.resolvedHeight(availableHeight: availableHeight) : rect.height) / 2
             )
+            .frame(width: surfaceWidth, height: surfaceHeight, alignment: .bottomLeading)
+            .position(
+                x: rect.minX + surfaceWidth / 2,
+                y: rect.maxY - surfaceHeight / 2
+            )
+            .onChange(of: hitRect, initial: true) { _, frame in
+                onMenuFrameChange(frame)
+            }
         }
     }
 }
 
 private struct LauncherMorphingAppMenu: View {
     @Binding var isPresented: Bool
-    let actions: LauncherAppMenuActions
-    let availableHeight: CGFloat
+    @Binding var searchQuery: String
+    let items: [LauncherAppMenuItem]
+    let menuWidth: CGFloat
+    let menuHeight: CGFloat
+    let listHeight: CGFloat
     let onWillOpen: () -> Void
-    let onSurfaceSizeChange: (CGFloat, CGFloat) -> Void
 
-    @State private var focusedIndex: Int?
+    @State private var selectedIndex = 0
+    @State private var scrollRevision = 0
     @State private var menuAnchor = AppMenuAnchor()
     @State private var hoverGate = PointerHoverGate()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -125,101 +246,11 @@ private struct LauncherMorphingAppMenu: View {
     @Environment(\.colorScheme) private var scheme
 
     static let triggerSize: CGFloat = LauncherAppMenuTriggerPlaceholder.size
-    static let menuWidth: CGFloat = 248
-    static let menuPadding: CGFloat = 6
-    static let headerHeight: CGFloat = 26
-    static let rowHeight: CGFloat = 34
-    static let rowSpacing: CGFloat = 2
-    static let dividerBlockHeight: CGFloat = 11
     static let cornerRadius: CGFloat = 18
-
-    private static let feedbackURL = ToolService.appRepositoryURL.appendingPathComponent("issues")
-    private static let changelogURL = ToolService.appRepositoryURL.appendingPathComponent("releases")
-    private static let repositoryURL = ToolService.appRepositoryURL
-    private static let xProfileURL = URL(string: "https://x.com/NiallxYoung")!
-    private static let contactAuthorURL = URL(string: "mailto:niallyoung2002@gmail.com")!
-
-    private var sections: [LauncherAppMenuSection] {
-        [
-            .items(header: "Asky v\(ToolService.currentAppVersion)", [
-                LauncherAppMenuItem(
-                    id: "feedback",
-                    title: NSLocalizedString("反馈问题", comment: ""),
-                    icon: .mingCute("bubble.left")
-                ) { actions.openURL(Self.feedbackURL) },
-                LauncherAppMenuItem(
-                    id: "changelog",
-                    title: NSLocalizedString("更新日志", comment: ""),
-                    icon: .mingCute("doc.text")
-                ) { actions.openURL(Self.changelogURL) },
-                LauncherAppMenuItem(
-                    id: "about",
-                    title: NSLocalizedString("关于 Asky", comment: ""),
-                    icon: .mingCute("info.circle")
-                ) { actions.openAbout() },
-                LauncherAppMenuItem(
-                    id: "settings",
-                    title: NSLocalizedString("设置", comment: ""),
-                    icon: .mingCute("gearshape"),
-                    shortcut: actions.settingsShortcut
-                ) { actions.openSettings() },
-            ]),
-            .items(header: NSLocalizedString("社区", comment: ""), [
-                LauncherAppMenuItem(
-                    id: "github",
-                    title: NSLocalizedString("前往 GitHub 仓库", comment: ""),
-                    icon: .templateAsset("GitHubMark")
-                ) { actions.openURL(Self.repositoryURL) },
-                LauncherAppMenuItem(
-                    id: "x",
-                    title: NSLocalizedString("关注 X", comment: ""),
-                    icon: .mingCute("globe")
-                ) { actions.openURL(Self.xProfileURL) },
-                LauncherAppMenuItem(
-                    id: "contact",
-                    title: NSLocalizedString("联系作者", comment: ""),
-                    icon: .mingCute("at")
-                ) { actions.openURL(Self.contactAuthorURL) },
-            ]),
-            .items(header: nil, [
-                LauncherAppMenuItem(
-                    id: "quit",
-                    title: NSLocalizedString("退出 Asky", comment: ""),
-                    icon: .mingCute("power"),
-                    destructive: true
-                ) { actions.quit() },
-            ]),
-        ]
-    }
-
-    private var flatItems: [LauncherAppMenuItem] {
-        sections.flatMap { section in
-            switch section {
-            case .items(_, let items): items
-            }
-        }
-    }
-
-    static var idealMenuHeight: CGFloat {
-        // 2 headers (version + community), 8 rows (4 + 3 + 1), 2 dividers, 5 inter-row gaps
-        menuPadding * 2
-            + headerHeight * 2
-            + rowHeight * 8
-            + rowSpacing * 5
-            + dividerBlockHeight * 2
-    }
-
-    static func resolvedHeight(availableHeight: CGFloat) -> CGFloat {
-        min(idealMenuHeight, max(triggerSize, availableHeight))
-    }
-
-    private var menuHeight: CGFloat {
-        Self.resolvedHeight(availableHeight: availableHeight)
-    }
 
     private var menuPivot: UnitPoint {
         UnitPoint(
-            x: (Self.triggerSize / 2) / Self.menuWidth,
+            x: (Self.triggerSize / 2) / max(menuWidth, Self.triggerSize),
             y: 1 - (Self.triggerSize / 2) / max(menuHeight, Self.triggerSize)
         )
     }
@@ -247,7 +278,7 @@ private struct LauncherMorphingAppMenu: View {
     var body: some View {
         let menuShape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
         let triggerShape = Circle()
-        let targetWidth = isPresented ? Self.menuWidth : Self.triggerSize
+        let targetWidth = isPresented ? menuWidth : Self.triggerSize
         let targetHeight = isPresented ? menuHeight : Self.triggerSize
         let surfaceShape = RoundedRectangle(
             cornerRadius: isPresented ? Self.cornerRadius : Self.triggerSize / 2,
@@ -303,14 +334,13 @@ private struct LauncherMorphingAppMenu: View {
         .animation(morphAnimation(isShowing: isPresented), value: isPresented)
         .frame(width: targetWidth, height: targetHeight, alignment: .bottomLeading)
         .onChange(of: isPresented, initial: true) { _, presented in
-            if presented {
-                focusedIndex = nil
-                hoverGate.reset()
-            }
-            onSurfaceSizeChange(Self.menuWidth, menuHeight)
+            searchQuery = ""
+            selectedIndex = 0
+            if presented { hoverGate.reset() }
         }
-        .onChange(of: menuHeight) { _, height in
-            onSurfaceSizeChange(Self.menuWidth, height)
+        .onChange(of: searchQuery) { _, _ in
+            selectedIndex = 0
+            hoverGate.reset()
         }
         .background {
             ChatLocalEventMonitor(
@@ -347,7 +377,7 @@ private struct LauncherMorphingAppMenu: View {
 
     private var trigger: some View {
         Button {
-            focusedIndex = nil
+            selectedIndex = 0
             setPresented(true)
         } label: {
             Image(mingCute: "line.2.horizontal", size: 20)
@@ -362,73 +392,68 @@ private struct LauncherMorphingAppMenu: View {
         .accessibilityIdentifier("launcher-app-menu-button")
     }
 
-    @ViewBuilder
     private var menuContent: some View {
-        let rows = menuBody
-        Group {
-            if Self.idealMenuHeight <= menuHeight {
-                rows
-            } else {
-                SearchResultsScrollView(bottomFade: 10) { rows }
-                    .focusable(false)
-            }
+        SearchableActionsMenu(
+            query: $searchQuery,
+            isPresented: isPresented,
+            height: menuHeight,
+            listHeight: listHeight,
+            scrollRevision: scrollRevision,
+            highlightedRow: { items.indices.contains(selectedIndex) ? selectedIndex : nil },
+            lastID: items.indices.last,
+            identifier: "launcher-app-menu"
+        ) {
+            menuRows
         }
-        .frame(width: Self.menuWidth, height: menuHeight, alignment: .top)
+        .frame(width: menuWidth, height: menuHeight, alignment: .top)
         .background(AppMenuReader(anchor: menuAnchor).allowsHitTesting(false))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("launcher-app-menu-list")
     }
 
-    private var indexedSections: [(offset: Int, header: String?, items: [(index: Int, item: LauncherAppMenuItem)])] {
-        var nextIndex = 0
-        return sections.enumerated().map { sectionOffset, section in
-            switch section {
-            case .items(let header, let items):
-                let indexed = items.map { item -> (index: Int, item: LauncherAppMenuItem) in
-                    defer { nextIndex += 1 }
-                    return (nextIndex, item)
-                }
-                return (sectionOffset, header, indexed)
-            }
-        }
-    }
-
-    private var menuBody: some View {
-        let layoutSections = indexedSections
-        return VStack(spacing: 0) {
-            ForEach(layoutSections, id: \.offset) { section in
-                if section.offset > 0 {
-                    SettingsChoiceMenuDivider()
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                }
-                if let header = section.header {
-                    Text(header)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(ThemeColor.kTextSubtlest.color(for: scheme))
-                        .frame(maxWidth: .infinity, minHeight: Self.headerHeight, maxHeight: Self.headerHeight, alignment: .leading)
-                        .padding(.horizontal, 10)
-                }
-                VStack(spacing: Self.rowSpacing) {
-                    ForEach(section.items, id: \.item.id) { entry in
-                        LauncherAppMenuRow(
-                            item: entry.item,
-                            highlighted: focusedIndex == entry.index,
-                            onHover: { inside in
-                                if inside, hoverGate.allowsHover() {
-                                    focusedIndex = entry.index
-                                } else if !inside, focusedIndex == entry.index {
-                                    focusedIndex = nil
-                                }
-                            },
-                            action: { activate(entry.item) }
-                        )
+    private var menuRows: some View {
+        VStack(spacing: 0) {
+            if items.isEmpty {
+                MoreActionsEmptyRow()
+                    .accessibilityIdentifier("launcher-app-menu-empty")
+            } else {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 {
+                        if items[index - 1].group != item.group {
+                            SettingsChoiceMenuDivider()
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 6)
+                        } else {
+                            Color.clear.frame(height: 4)
+                        }
                     }
+                    Button { activate(item) } label: {
+                        MoreActionRowLabel(
+                            icon: item.icon,
+                            title: item.title,
+                            shortcut: item.shortcut?.isEmpty == true ? nil : item.shortcut,
+                            minimumGap: 0
+                        )
+                        .foregroundStyle(item.destructive ? ThemeColor.kTextNegative : ThemeColor.kText)
+                    }
+                    .buttonStyle(.pressless)
+                    .focusable(false)
+                    .background(
+                        selectedIndex == index ? ThemeColor.kInteractionHover.color(for: scheme) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 10)
+                    )
+                    .onHover { if $0, hoverGate.allowsHover() { selectedIndex = index } }
+                    .accessibilityAddTraits(selectedIndex == index ? .isSelected : [])
+                    .id(MoreActionsRowID(index))
+                    .accessibilityIdentifier("launcher-app-menu-\(item.id)")
                 }
             }
         }
-        .padding(Self.menuPadding)
-        .frame(width: Self.menuWidth, alignment: .top)
+        .padding(.horizontal, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
+        .frame(width: menuWidth, alignment: .top)
+        .foregroundStyle(ThemeColor.kText)
     }
 
     private func activate(_ item: LauncherAppMenuItem) {
@@ -439,13 +464,18 @@ private struct LauncherMorphingAppMenu: View {
     }
 
     private func moveFocus(by step: Int) {
-        let count = flatItems.count
-        guard count > 0 else { return }
-        guard let current = focusedIndex else {
-            focusedIndex = step > 0 ? 0 : count - 1
-            return
+        guard !items.isEmpty else { return }
+        let next = max(0, min(selectedIndex + step, items.count - 1))
+        if next != selectedIndex {
+            selectedIndex = next
+            scrollRevision &+= 1
         }
-        focusedIndex = (current + step + count) % count
+    }
+
+    private func isSearchEditingShortcut(_ event: NSEvent) -> Bool {
+        let key = event.charactersIgnoringModifiers?.lowercased()
+        if let key, ["a", "c", "v", "x", "z"].contains(key) { return true }
+        return [51, 117, 123, 124].contains(event.keyCode)
     }
 
     private func handleKeyDown(_ event: NSEvent) -> Bool {
@@ -454,7 +484,11 @@ private struct LauncherMorphingAppMenu: View {
             setPresented(false)
             return false
         }
+        if (view.window?.firstResponder as? NSTextView)?.hasMarkedText() == true {
+            return false
+        }
         if event.modifierFlags.contains(.command) {
+            if isSearchEditingShortcut(event) { return false }
             setPresented(false)
             return false
         }
@@ -471,75 +505,13 @@ private struct LauncherMorphingAppMenu: View {
         case 48:
             moveFocus(by: event.modifierFlags.contains(.shift) ? -1 : 1)
             return true
-        case 36, 76, 49:
-            let items = flatItems
-            if let index = focusedIndex, items.indices.contains(index) {
-                activate(items[index])
+        case 36, 76:
+            if items.indices.contains(selectedIndex) {
+                activate(items[selectedIndex])
             }
             return true
         default:
-            return true
-        }
-    }
-}
-
-private struct LauncherAppMenuRow: View {
-    let item: LauncherAppMenuItem
-    let highlighted: Bool
-    let onHover: (Bool) -> Void
-    let action: () -> Void
-    @Environment(\.colorScheme) private var scheme
-
-    private var foreground: Color {
-        item.destructive
-            ? ThemeColor.kTextNegative.color(for: scheme)
-            : ThemeColor.kText.color(for: scheme)
-    }
-
-    private var highlightFill: Color {
-        guard highlighted else { return .clear }
-        return item.destructive
-            ? ThemeColor.kTextNegative.color(for: scheme).opacity(scheme == .dark ? 0.18 : 0.10)
-            : ThemeColor.kInteractionHover.color(for: scheme)
-    }
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                iconView
-                    .frame(width: 18, height: 18)
-                Text(item.title)
-                    .font(LauncherTypography.menuRowTitle)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                if let shortcut = item.shortcut, !shortcut.isEmpty {
-                    LauncherActionKeyCap(value: shortcut)
-                        .fixedSize()
-                }
-            }
-            .foregroundStyle(foreground)
-            .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, minHeight: LauncherMorphingAppMenu.rowHeight, maxHeight: LauncherMorphingAppMenu.rowHeight)
-            .background(highlightFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        }
-        .buttonStyle(.pressless)
-        .focusable(false)
-        .onHover(perform: onHover)
-        .accessibilityIdentifier("launcher-app-menu-\(item.id)")
-    }
-
-    @ViewBuilder
-    private var iconView: some View {
-        switch item.icon {
-        case .mingCute(let name):
-            Image(mingCute: name, size: 16)
-        case .templateAsset(let asset):
-            Image(asset)
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 15, height: 15)
+            return false
         }
     }
 }

@@ -144,7 +144,17 @@ final class ClipboardController {
     private var toastDismissTask: Task<Void, Never>?
     var actionsMenuFrame: CGRect = .zero
     var appMenuFrame: CGRect = .zero
-    var isAppMenuPresented = false
+    var isAppMenuPresented = false {
+        didSet {
+            guard oldValue != isAppMenuPresented else { return }
+            if isAppMenuPresented { isActionsMenuPresented = false }
+            if !isAppMenuPresented, !isActionsMenuPresented, !typeMenu.isPresented,
+               let field = typeMenu.mainField, let window = field.window, window.isKeyWindow {
+                window.makeFirstResponder(field)
+            }
+            updateOutsideClickDismissal()
+        }
+    }
     var actionSelection = 0
     /// Bumped only by keyboard navigation, so a row the pointer highlights never scrolls the menu.
     var actionScrollRevision = 0

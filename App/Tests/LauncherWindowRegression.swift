@@ -891,9 +891,63 @@ enum LauncherWindowRegression {
         let shortHeight = LauncherMorphingActions.menuHeight(for: filtered, availableHeight: 460)
         try require(filtered.count == 1 && shortHeight == 8 + 36 + 6 + LauncherActionsSearchFooter.totalHeight,
                     "Filtered menus must shrink to their content")
+        try await checkAppMenuLayout()
         try await checkOtherActions(app: app)
         try await checkSearchFade()
         try await checkLauncherScrollFade()
+    }
+
+    private static func checkAppMenuLayout() async throws {
+        var openedAppMenuURL: URL?
+        let appMenuActions = LauncherAppMenuActions(
+            settingsShortcut: "⌘ ,",
+            openSettings: {},
+            openAbout: {},
+            openURL: { openedAppMenuURL = $0 },
+            quit: {}
+        )
+        let appMenuItems = LauncherAppMenuCatalog.items(actions: appMenuActions)
+        try require(appMenuItems.first?.id == "latest-release" && appMenuItems.count == 9,
+                    "bottom-left app menu must start with latest release item and keep all 9 items")
+        appMenuItems.first?.action()
+        try require(openedAppMenuURL == ToolService.appRepositoryURL.appendingPathComponent("releases/latest"),
+                    "latest release item must open GitHub releases/latest")
+        let fullListHeight = LauncherAppMenuCatalog.listHeight(for: appMenuItems)
+        let fullMenuHeight = LauncherAppMenuCatalog.menuHeight(for: appMenuItems, availableHeight: 440)
+        try require(fullMenuHeight == LauncherLayout.searchableActionsMenuMaxHeight &&
+                    fullListHeight > fullMenuHeight - LauncherActionsSearchFooter.totalHeight,
+                    "bottom-left app menu must cap at 280 pt and scroll above its bottom search bar")
+        try require(LauncherAppMenuCatalog.filteredItems(query: "release", actions: appMenuActions).contains { $0.id == "latest-release" } &&
+                    LauncherAppMenuCatalog.filteredItems(query: ToolService.currentAppVersion, actions: appMenuActions).contains { $0.id == "latest-release" } &&
+                    LauncherAppMenuCatalog.filteredItems(query: "社区", actions: appMenuActions).map(\.id) == ["github", "x", "contact"] &&
+                    LauncherAppMenuCatalog.filteredItems(query: "zzzz-no-match", actions: appMenuActions).isEmpty,
+                    "bottom-left app menu search must filter by release, installed version, community keywords, and empty state")
+        let panel = LauncherPanel()
+        panel.setContentSize(NSSize(width: LauncherLayout.toolbarWidth, height: 460))
+        let host = NSHostingView(rootView: Color.clear
+            .frame(width: LauncherLayout.toolbarWidth, height: 460)
+            .overlay(alignment: .bottomLeading) {
+                LauncherAppMenuTriggerPlaceholder()
+                    .padding([.leading, .bottom], GlassWindowLayout.edgeInset)
+            }
+            .overlayPreferenceValue(LauncherAppMenuAnchorKey.self) { anchor in
+                if let anchor {
+                    LauncherAppMenuOverlay(anchor: anchor, isPresented: .constant(true), actions: appMenuActions)
+                }
+            })
+        panel.contentView = host
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+        try require(!panel.isVisible && !NSApp.isActive, "App menu layout test must stay offscreen")
+        guard let scroll = scrollView(in: host), let document = scroll.documentView else {
+            throw CocoaError(.coderValueNotFound)
+        }
+        try require(abs(scroll.contentSize.width - LauncherLayout.searchableActionsMenuWidth) < 1 &&
+                    abs(document.frame.width - LauncherLayout.searchableActionsMenuWidth) < 1,
+                    "App menu scrolling must preserve the full 350 pt row width")
+        try require(abs(scroll.contentSize.height + LauncherActionsSearchFooter.totalHeight - fullMenuHeight) < 1 &&
+                    document.bounds.height > scroll.contentSize.height,
+                    "App menu search footer must sit below the scrolling menu list within 280 pt")
     }
 
     private static func checkPointerHoverGate() throws {

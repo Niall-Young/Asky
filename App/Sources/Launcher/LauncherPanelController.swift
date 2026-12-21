@@ -215,6 +215,9 @@ final class LauncherController {
         }
         panel.onActionKey = { [weak self] event in
             guard let self else { return false }
+            if self.model.isAppMenuPresented || self.clipboard.isAppMenuPresented {
+                return false
+            }
             if let form = self.model.activeForm {
                 return form.handle(event, model: self.model)
             }

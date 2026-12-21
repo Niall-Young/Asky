@@ -239,7 +239,19 @@ final class LauncherModel {
     @ObservationIgnored var actionsMenuFrame = CGRect.zero
     var isActionsMenuPresented = false
     @ObservationIgnored var appMenuFrame = CGRect.zero
-    var isAppMenuPresented = false
+    var isAppMenuPresented = false {
+        didSet {
+            guard oldValue != isAppMenuPresented else { return }
+            if !isAppMenuPresented, activeForm == nil, !isActionsMenuPresented, !typeMenu.isPresented, !tagMenu.isPresented,
+               let mainField = calendarBrowser?.filter.mainField ?? typeMenu.mainField,
+               let window = mainField.window, window.isKeyWindow {
+                window.makeFirstResponder(mainField)
+                if let editor = mainField.currentEditor() as? NSTextView, !editor.hasMarkedText() {
+                    editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
+                }
+            }
+        }
+    }
     var actionSelection = 0
     /// Bumped only by keyboard navigation, so a row the pointer highlights never scrolls the menu.
     var actionScrollRevision = 0

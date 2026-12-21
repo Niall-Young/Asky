@@ -383,6 +383,7 @@ final class ContentPreviewWindow: NSWindowController, NSWindowDelegate {
     private func handlePreviewShortcut(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown, window?.attachedSheet == nil,
               (window?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
+        if chromeState.isAppMenuPresented { return false }
         if chromeState.handleMenuKey(event, perform: performToolbarAction) { return true }
         let flags = event.modifierFlags.intersection([.command, .control, .shift, .option])
         if let action = chromeState.action(for: event) {
