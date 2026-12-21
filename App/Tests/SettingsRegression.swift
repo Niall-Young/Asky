@@ -4206,6 +4206,119 @@ enum SettingsRegression {
                      "Registry must resolve subpage route titles from domain descriptors")
         precondition(L10n.text("深色模式", table: .systemActions) == "深色模式" || !L10n.text("深色模式", table: .systemActions).isEmpty,
                      "SystemActions.strings table must resolve")
+        // System Actions menu bar icon, defaults, customization draft, popover geometry, and search index.
+        do {
+            let savedEnabled = model.preferences.systemActionsEnabled
+            let savedShowIcon = model.preferences.showSystemActionsMenuBarIcon
+            let savedItems = model.preferences.systemActionsMenuBarItems
+            defer {
+                model.preferences.systemActionsEnabled = savedEnabled
+                model.preferences.showSystemActionsMenuBarIcon = savedShowIcon
+                model.preferences.systemActionsMenuBarItems = savedItems
+                model.onSystemActionsMenuBarIconVisibilityChange = nil
+            }
+            var visibilityEvents: [Bool] = []
+            model.onSystemActionsMenuBarIconVisibilityChange = { visibilityEvents.append($0) }
+            model.preferences.systemActionsEnabled = true
+            model.preferences.showSystemActionsMenuBarIcon = false
+            visibilityEvents.removeAll()
+
+            precondition(!model.isSystemActionsMenuBarIconVisible,
+                         "System Actions menu bar icon must default to hidden")
+            model.preferences.showSystemActionsMenuBarIcon = true
+            precondition(model.isSystemActionsMenuBarIconVisible && visibilityEvents == [true],
+                         "Enabling showSystemActionsMenuBarIcon must emit visibility=true")
+            model.preferences.systemActionsEnabled = false
+            precondition(!model.isSystemActionsMenuBarIconVisible && visibilityEvents == [true, false],
+                         "Disabling systemActionsEnabled must hide the menu bar icon")
+            model.preferences.systemActionsEnabled = true
+            precondition(model.isSystemActionsMenuBarIconVisible && visibilityEvents == [true, false, true],
+                         "Re-enabling systemActionsEnabled must restore the menu bar icon")
+
+            model.preferences.systemActionsMenuBarItems = nil
+            precondition(model.preferences.resolvedSystemActionsMenuBarIDs == SettingsPreferences.defaultSystemActionsMenuBarIDs,
+                         "Unset systemActionsMenuBarItems must resolve to default 8 controls")
+            model.preferences.systemActionsMenuBarItems = [
+                SystemActionID.darkMode.rawValue,
+                SystemActionID.darkMode.rawValue,
+                SystemActionID.setVolume.rawValue,
+                "invalid-id",
+                SystemActionID.keepAwake.rawValue
+            ]
+            precondition(model.preferences.resolvedSystemActionsMenuBarIDs == [.darkMode, .keepAwake],
+                         "resolvedSystemActionsMenuBarIDs must deduplicate and filter invalid/inline-arg actions")
+            model.preferences.systemActionsMenuBarItems = []
+            precondition(model.preferences.resolvedSystemActionsMenuBarIDs.isEmpty,
+                         "Explicit empty systemActionsMenuBarItems must stay empty")
+
+            var draft = SystemActionsMenuBarDraft(preferences: model.preferences)
+            draft.resetToDefault()
+            precondition(draft.isDefault && draft.selectedIDs == SettingsPreferences.defaultSystemActionsMenuBarIDs)
+            draft.moveDown(.hideDesktopIcons)
+            precondition(draft.selectedIDs.prefix(2) == [.darkMode, .hideDesktopIcons], "moveDown must swap with next item")
+            draft.moveUp(.hideDesktopIcons)
+            precondition(draft.selectedIDs.prefix(2) == [.hideDesktopIcons, .darkMode], "moveUp must swap with previous item")
+            draft.setSelected(.lockScreen, true)
+            precondition(draft.contains(.lockScreen) && !draft.isDefault)
+            draft.apply(to: &model.preferences)
+            precondition(model.preferences.resolvedSystemActionsMenuBarIDs.contains(.lockScreen))
+            draft.resetToDefault()
+            draft.apply(to: &model.preferences)
+            precondition(model.preferences.systemActionsMenuBarItems == nil,
+                         "Applying default selection must store nil")
+
+            let encodedSA = try JSONEncoder().encode(model.preferences)
+            let decodedSA = try JSONDecoder().decode(SettingsPreferences.self, from: encodedSA)
+            precondition(decodedSA.showSystemActionsMenuBarIcon == model.preferences.showSystemActionsMenuBarIcon
+                         && decodedSA.systemActionsMenuBarItems == model.preferences.systemActionsMenuBarItems,
+                         "System Actions menu bar preferences must survive Codable round-trip")
+
+            precondition(SystemActionsMenuBarController.desiredHeight(forItemCount: 0)
+                         == SystemActionsMenuBarController.emptyStateHeight + SystemActionsMenuBarController.dividerHeight + SystemActionsMenuBarController.footerHeight)
+            precondition(SystemActionsMenuBarController.desiredHeight(forItemCount: 12)
+                         == SystemActionsMenuBarController.desiredHeight(forItemCount: SystemActionsMenuBarController.maxVisibleRows),
+                         "Popover height must cap at maxVisibleRows and scroll for larger lists")
+            let clamped = SystemActionsMenuBarController.panelFrame(
+                forAnchor: NSRect(x: 1420, y: 876, width: 24, height: 24),
+                visibleFrame: NSRect(x: 0, y: 0, width: 1440, height: 876),
+                desiredHeight: 400
+            )
+            precondition(clamped.maxX <= 1440 - SystemActionsMenuBarController.screenMargin + 0.5
+                         && clamped.minX >= SystemActionsMenuBarController.screenMargin - 0.5
+                         && clamped.width == SystemActionsMenuBarController.panelWidth,
+                         "Popover panelFrame must stay inside visible screen bounds")
+
+            precondition(SettingsSearchIndex.search("菜单栏", app: model).contains {
+                if case .extensionModule(.systemActions, let highlightID) = $0.destination {
+                    return highlightID == "system-actions-menubar-icon"
+                }
+                return false
+            }, "SettingsSearchIndex must find System Actions menu bar icon toggle")
+            precondition(SettingsSearchIndex.search("开关项", app: model).contains {
+                if case .extensionModule(.systemActions, let highlightID) = $0.destination {
+                    return highlightID == "system-actions-menubar-items"
+                }
+                return false
+            }, "SettingsSearchIndex must find System Actions menu bar customization row")
+
+            precondition(NSImage(named: "SystemActionsStatusIcon") != nil,
+                         "SystemActionsStatusIcon asset must load from Asset Catalog")
+
+            let popoverHost = NSHostingView(rootView: SystemActionsMenuBarView(
+                app: model,
+                stateModel: SystemActionsMenuBarModel(),
+                onTriggerAction: { _ in },
+                onOpenSettings: {},
+                onOpenAllActions: {}
+            ))
+            popoverHost.layoutSubtreeIfNeeded()
+            precondition(popoverHost.fittingSize.width > 0 && popoverHost.fittingSize.height > 0,
+                         "SystemActionsMenuBarView must lay out cleanly")
+            let dialogHost = NSHostingView(rootView: SystemActionsMenuBarConfigDialog(app: model, close: {}))
+            dialogHost.layoutSubtreeIfNeeded()
+            precondition(dialogHost.fittingSize.width > 0 && dialogHost.fittingSize.height > 0,
+                         "SystemActionsMenuBarConfigDialog must lay out cleanly")
+        }
         precondition(L10n.text("新建片段", table: .snippets) == "新建片段" || !L10n.text("新建片段", table: .snippets).isEmpty,
                      "Snippets.strings table must resolve")
         precondition(L10n.text("添加快速链接", table: .commands) == "添加快速链接" || !L10n.text("添加快速链接", table: .commands).isEmpty,

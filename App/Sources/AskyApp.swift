@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var launcherModel: LauncherModel!
     private var agentWindow: AgentWindowController!
     private var notepadWindow: NotepadWindowController!
+    private var systemActionsMenuBar: SystemActionsMenuBarController!
     private var replyNotifications: AgentReplyNotifications?
     private var clipboard: ClipboardMonitor!
     private let pluginBackground = PluginBackground()
@@ -35,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var activeWindowRoomRestoreTask: Task<Void, Never>?
     private var statusItem: NSStatusItem?
     private var notepadStatusItem: NSStatusItem?
+    private var systemActionsStatusItem: NSStatusItem?
     private var settingsWindow: SettingsWindowController!
     private var pressure: MemoryPressureMonitor?
     private var appearanceObserver: AppAppearanceObserver?
@@ -219,11 +221,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         installStatusItem()
         installNotepadStatusItem()
+        installSystemActionsStatusItem()
         model.onMenuBarIconVisibilityChange = { [weak self] visible in
             self?.statusItem?.isVisible = visible
         }
         model.onNotepadMenuBarIconVisibilityChange = { [weak self] visible in
             self?.notepadStatusItem?.isVisible = visible
+        }
+        model.onSystemActionsMenuBarIconVisibilityChange = { [weak self] visible in
+            self?.systemActionsStatusItem?.isVisible = visible
+            if !visible { self?.systemActionsMenuBar?.hide() }
         }
         clipboard = ClipboardMonitor(app: model)
         clipboard.start()
@@ -240,6 +247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if !model.preferences.snippetsEnabled, launcherModel.snippetForm != nil { launcherModel.snippetForm = nil }
             if !model.preferences.notepadEnabled { notepadWindow.hide(force: true) }
             if !model.preferences.systemActionsEnabled {
+                systemActionsMenuBar?.hide()
                 launcherModel.systemActionProbeTask?.cancel()
                 launcherModel.nowPlayingTransportTask?.cancel()
                 launcherModel.nowPlayingProbeTask?.cancel()
@@ -738,6 +746,97 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         notepadStatusItem = item
     }
 
+    private func installSystemActionsStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        let icon = NSImage(named: "SystemActionsStatusIcon")
+        icon?.size = NSSize(width: 18, height: 18)
+        icon?.isTemplate = true
+        let label = L10n.text("系统动作")
+        icon?.accessibilityDescription = label
+        item.button?.image = icon
+        item.button?.toolTip = label
+        item.button?.setAccessibilityLabel(label)
+        item.button?.target = self
+        item.button?.action = #selector(handleSystemActionsStatusItemClick(_:))
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        item.isVisible = model.isSystemActionsMenuBarIconVisible
+        systemActionsStatusItem = item
+        systemActionsMenuBar = SystemActionsMenuBarController(
+            app: model,
+            statusItemProvider: { [weak self] in self?.systemActionsStatusItem },
+            onOpenLauncherSystemActions: { [weak self] in
+                guard let self, self.model.preferences.systemActionsEnabled else { return }
+                self.launcher.showLauncherFilter(.systemActions)
+            }
+        )
+    }
+
+    @objc private func handleSystemActionsStatusItemClick(_ sender: NSStatusBarButton) {
+        guard model.preferences.systemActionsEnabled else { return }
+        if let event = NSApp.currentEvent,
+           event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
+            systemActionsMenuBar.hide()
+            presentSystemActionsStatusMenu(from: sender)
+            return
+        }
+        systemActionsMenuBar.toggle()
+    }
+
+    private func presentSystemActionsStatusMenu(from button: NSStatusBarButton) {
+        guard let item = systemActionsStatusItem else { return }
+        let menu = NSMenu()
+        menu.delegate = self
+        let toggleItem = menu.addItem(
+            withTitle: L10n.text("打开开关面板", table: .systemActions),
+            action: #selector(openSystemActionsPanelFromStatusBar),
+            keyEquivalent: ""
+        )
+        toggleItem.target = self
+        hideAutomaticImage(toggleItem)
+        let searchItem = menu.addItem(
+            withTitle: L10n.text("在启动器中搜索系统动作", table: .systemActions),
+            action: #selector(openSystemActionsSearchFromStatusBar),
+            keyEquivalent: ""
+        )
+        searchItem.target = self
+        hideAutomaticImage(searchItem)
+        menu.addItem(.separator())
+        let customizeItem = menu.addItem(
+            withTitle: L10n.text("自定义开关项…", table: .systemActions),
+            action: #selector(openSystemActionsSettingsFromStatusBar),
+            keyEquivalent: ""
+        )
+        customizeItem.target = self
+        hideAutomaticImage(customizeItem)
+        let hideItem = menu.addItem(
+            withTitle: L10n.text("隐藏菜单栏图标", table: .systemActions),
+            action: #selector(hideSystemActionsStatusItem),
+            keyEquivalent: ""
+        )
+        hideItem.target = self
+        hideAutomaticImage(hideItem)
+        item.menu = menu
+        button.performClick(nil)
+        item.menu = nil
+    }
+
+    @objc private func openSystemActionsPanelFromStatusBar() {
+        systemActionsMenuBar.show()
+    }
+
+    @objc private func openSystemActionsSearchFromStatusBar() {
+        guard model.preferences.systemActionsEnabled else { return }
+        launcher.showLauncherFilter(.systemActions)
+    }
+
+    @objc private func openSystemActionsSettingsFromStatusBar() {
+        model.openSettings(.extensionModule(.systemActions, highlightID: "system-actions-menubar-items"))
+    }
+
+    @objc private func hideSystemActionsStatusItem() {
+        model.preferences.showSystemActionsMenuBarIcon = false
+    }
+
     @objc private func handleNotepadStatusItemClick(_ sender: NSStatusBarButton) {
         guard model.preferences.notepadEnabled else { return }
         if let event = NSApp.currentEvent,
@@ -796,6 +895,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuDidClose(_ menu: NSMenu) {
         if menu === notepadStatusItem?.menu {
             notepadStatusItem?.menu = nil
+        }
+        if menu === systemActionsStatusItem?.menu {
+            systemActionsStatusItem?.menu = nil
         }
     }
 

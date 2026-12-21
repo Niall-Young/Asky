@@ -155,3 +155,18 @@
 "关闭或退出应用时始终保留以下应用" = "Manter sempre estes aplicativos abertos ao encerrar";
 "未添加额外排除应用（默认保留访达与 Asky）" = "Nenhum aplicativo extra excluído (Finder e Asky são sempre mantidos)";
 "移除" = "Remover";
+
+"菜单栏开关项" = "Alternadores da barra de menus";
+"已选 %d 项" = "%d selecionados";
+"自定义…" = "Personalizar";
+"自定义菜单栏开关项" = "Personalizar alternadores da barra de menus";
+"自定义开关项" = "Personalizar alternadores";
+"自定义开关项…" = "Personalizar alternadores";
+"恢复默认" = "Restaurar padrões";
+"上移" = "Mover para cima";
+"下移" = "Mover para baixo";
+"打开开关面板" = "Abrir painel de alternadores";
+"在启动器中搜索系统动作" = "Buscar ações do sistema no lançador";
+"隐藏菜单栏图标" = "Ocultar ícone da barra de menus";
+"未选择菜单栏开关项" = "Nenhum alternador selecionado";
+"全部动作" = "Todas as ações";

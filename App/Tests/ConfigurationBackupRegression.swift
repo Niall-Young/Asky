@@ -256,6 +256,8 @@ enum ConfigurationBackupRegression {
             ),
         ]
         srcPrefs.systemActionsEnabled = false
+        srcPrefs.showSystemActionsMenuBarIcon = true
+        srcPrefs.systemActionsMenuBarItems = [SystemActionID.darkMode.rawValue, SystemActionID.keepAwake.rawValue]
         srcPrefs.disabledSystemActions = [SystemActionID.emptyTrash.rawValue]
         srcPrefs.systemActionAliases = [SystemActionID.darkMode.rawValue: "dm"]
         sourceApp.preferences = srcPrefs
@@ -385,7 +387,10 @@ enum ConfigurationBackupRegression {
         try require(targetApp.preferences.aliases == srcPrefs.aliases, "aliases mismatch")
         try require(targetApp.preferences.quicklinks == srcPrefs.quicklinks, "quicklinks mismatch")
         try require(targetApp.preferences.windowRooms == srcPrefs.windowRooms, "windowRooms mismatch")
-        try require(targetApp.preferences.systemActionsEnabled == false && targetApp.preferences.systemActionAliases == srcPrefs.systemActionAliases, "system actions mismatch")
+        try require(targetApp.preferences.systemActionsEnabled == false
+                    && targetApp.preferences.showSystemActionsMenuBarIcon == true
+                    && targetApp.preferences.systemActionsMenuBarItems == srcPrefs.systemActionsMenuBarItems
+                    && targetApp.preferences.systemActionAliases == srcPrefs.systemActionAliases, "system actions mismatch")
         try require(targetApp.snippets.count == 1 && targetApp.snippets[0].name == "Signature" && targetApp.snippets[0].keyword == ";sig", "snippets mismatch")
         try require(targetApp.modelProfileCatalog.profiles.count == 2, "model profiles count mismatch")
         try require(targetApp.modelProfileCatalog.activeID == "prof-openai", "active model profile ID mismatch")

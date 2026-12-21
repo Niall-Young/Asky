@@ -7,9 +7,14 @@ import UniformTypeIdentifiers
 
 /// Native macOS system actions and toggles.
 struct SystemActionsSettingsView: View {
+    private enum ActiveDialog: Equatable {
+        case actionConfig(SystemAction)
+        case menuBarItems
+    }
+
     @Bindable var app: AppModel
     @State private var query = ""
-    @State private var configuringAction: SystemAction?
+    @State private var activeDialog: ActiveDialog?
     @FocusState private var focusedAlias: SystemActionID?
 
     private var enabled: Bool { app.preferences.systemActionsEnabled }
@@ -50,6 +55,31 @@ struct SystemActionsSettingsView: View {
                         isOn: $app.preferences.systemActionsEnabled
                     )
                     .accessibilityIdentifier("system-actions-enabled")
+
+                    Toggle(
+                        L10n.text("显示菜单栏图标"),
+                        isOn: $app.preferences.showSystemActionsMenuBarIcon
+                    )
+                    .disabled(!enabled)
+                    .opacity(enabled ? 1 : 0.5)
+                    .accessibilityIdentifier("system-actions-menubar-icon-toggle")
+                    .settingsHighlightTarget("system-actions-menubar-icon", router: app.settingsRouter)
+
+                    LabeledContent(L10n.text("菜单栏开关项", table: .systemActions)) {
+                        HStack(spacing: 12) {
+                            Text(L10n.format("已选 %d 项", table: .systemActions,
+                                             app.preferences.resolvedSystemActionsMenuBarIDs.count))
+                                .foregroundStyle(ThemeColor.kTextSubtle)
+                                .monospacedDigit()
+                            SettingsButton(L10n.text("自定义…", table: .systemActions)) {
+                                activeDialog = .menuBarItems
+                            }
+                            .accessibilityIdentifier("system-actions-menubar-customize-button")
+                        }
+                    }
+                    .disabled(!enabled || !app.preferences.showSystemActionsMenuBarIcon)
+                    .opacity((enabled && app.preferences.showSystemActionsMenuBarIcon) ? 1 : 0.5)
+                    .settingsHighlightTarget("system-actions-menubar-items", router: app.settingsRouter)
 
                     Toggle(isOn: $app.preferences.systemActionsNowPlayingEnabled) {
                         HStack(spacing: SettingsMetrics.listIconSpacing) {
@@ -97,7 +127,7 @@ struct SystemActionsSettingsView: View {
                                     action: action,
                                     featureEnabled: enabled,
                                     aliasFocus: $focusedAlias,
-                                    onConfigure: { configuringAction = action }
+                                    onConfigure: { activeDialog = .actionConfig(action) }
                                 )
                                 .commandLinkMenu(app, .systemAction, action.id.rawValue)
                                 .settingsHighlightTarget("sys-action-\(action.id.rawValue)", router: app.settingsRouter)
@@ -111,10 +141,15 @@ struct SystemActionsSettingsView: View {
             .lazyCommandSections(router: app.settingsRouter)
         }
         .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
-        .settingsDialog(isPresented: configuringAction != nil) {
-            if let action = configuringAction {
-                SystemActionConfigDialog(app: app, action: action) { configuringAction = nil }
+        .settingsDialog(isPresented: activeDialog != nil) {
+            switch activeDialog {
+            case .actionConfig(let action):
+                SystemActionConfigDialog(app: app, action: action) { activeDialog = nil }
                     .id(action.id)
+            case .menuBarItems:
+                SystemActionsMenuBarConfigDialog(app: app) { activeDialog = nil }
+            case nil:
+                EmptyView()
             }
         }
     }
@@ -343,6 +378,210 @@ struct SystemActionConfigDialog: View {
 }
 
 
+struct SystemActionsMenuBarDraft: Equatable {
+    var selectedIDs: [SystemActionID]
+
+    init(preferences: SettingsPreferences) {
+        selectedIDs = preferences.resolvedSystemActionsMenuBarIDs
+    }
+
+    var isDefault: Bool {
+        selectedIDs == SettingsPreferences.defaultSystemActionsMenuBarIDs
+    }
+
+    func contains(_ id: SystemActionID) -> Bool {
+        selectedIDs.contains(id)
+    }
+
+    mutating func setSelected(_ id: SystemActionID, _ selected: Bool) {
+        if selected {
+            if !selectedIDs.contains(id) {
+                selectedIDs.append(id)
+            }
+        } else {
+            selectedIDs.removeAll { $0 == id }
+        }
+    }
+
+    mutating func moveUp(_ id: SystemActionID) {
+        guard let index = selectedIDs.firstIndex(of: id), index > 0 else { return }
+        selectedIDs.swapAt(index, index - 1)
+    }
+
+    mutating func moveDown(_ id: SystemActionID) {
+        guard let index = selectedIDs.firstIndex(of: id), index + 1 < selectedIDs.count else { return }
+        selectedIDs.swapAt(index, index + 1)
+    }
+
+    mutating func resetToDefault() {
+        selectedIDs = SettingsPreferences.defaultSystemActionsMenuBarIDs
+    }
+
+    func apply(to preferences: inout SettingsPreferences) {
+        preferences.systemActionsMenuBarItems = isDefault ? nil : selectedIDs.map(\.rawValue)
+    }
+}
+
+struct SystemActionsMenuBarConfigDialog: View {
+    let app: AppModel
+    let close: () -> Void
+    @State private var draft: SystemActionsMenuBarDraft
+    @State private var query = ""
+
+    init(app: AppModel, close: @escaping () -> Void) {
+        self.app = app
+        self.close = close
+        _draft = State(initialValue: SystemActionsMenuBarDraft(preferences: app.preferences))
+    }
+
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var selectedActions: [SystemAction] {
+        draft.selectedIDs.map(SystemActionCatalog.action(for:))
+    }
+
+    private var unselectedActions: [SystemAction] {
+        let selected = Set(draft.selectedIDs)
+        return SettingsPreferences.menuBarEligibleSystemActions.filter { !selected.contains($0.id) }
+    }
+
+    private var filteredActions: [SystemAction] {
+        let term = trimmedQuery
+        guard !term.isEmpty else { return [] }
+        return SettingsPreferences.menuBarEligibleSystemActions.filter { action in
+            let localized = L10n.text(action.titleKey, table: .systemActions)
+            return action.titleKey.localizedStandardContains(term)
+                || localized.localizedStandardContains(term)
+                || action.englishTitle.localizedStandardContains(term)
+                || action.defaultSearchAliases.contains(where: { $0.localizedStandardContains(term) })
+                || PinyinMatcher.matches(term, in: action.titleKey)
+                || PinyinMatcher.matches(term, in: localized)
+        }
+    }
+
+    var body: some View {
+        SettingsDialogScaffold(
+            title: L10n.text("自定义菜单栏开关项", table: .systemActions),
+            width: SettingsMetrics.dialogWidthStandard,
+            primaryTitle: L10n.text("保存"),
+            primaryAction: {
+                draft.apply(to: &app.preferences)
+                close()
+            },
+            cancelTitle: L10n.text("取消"),
+            close: close
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    SettingsInputField(
+                        L10n.text("搜索系统动作或关键词", table: .systemActions),
+                        text: $query
+                    )
+                    .accessibilityIdentifier("system-actions-menubar-dialog-search")
+
+                    SettingsButton(L10n.text("恢复默认", table: .systemActions)) {
+                        draft.resetToDefault()
+                    }
+                    .disabled(draft.isDefault)
+                    .accessibilityIdentifier("system-actions-menubar-dialog-reset")
+                }
+
+                SettingsDialogCard {
+                    if !trimmedQuery.isEmpty {
+                        filteredList
+                    } else {
+                        orderedList
+                    }
+                }
+            }
+            .font(.system(size: SettingsMetrics.rowTitleSize))
+        }
+        .accessibilityIdentifier("system-actions-menubar-config-dialog")
+    }
+
+    @ViewBuilder
+    private var orderedList: some View {
+        SettingsScrollView {
+            VStack(spacing: 0) {
+                if !selectedActions.isEmpty {
+                    ForEach(Array(selectedActions.enumerated()), id: \.element.id) { index, action in
+                        if index > 0 { SettingsCardDivider() }
+                        itemRow(action, selectedIndex: index, selectedCount: selectedActions.count)
+                    }
+                }
+                if !selectedActions.isEmpty && !unselectedActions.isEmpty {
+                    SettingsCardDivider()
+                }
+                ForEach(Array(unselectedActions.enumerated()), id: \.element.id) { index, action in
+                    if index > 0 { SettingsCardDivider() }
+                    itemRow(action, selectedIndex: nil, selectedCount: selectedActions.count)
+                }
+            }
+        }
+        .frame(height: 320)
+    }
+
+    @ViewBuilder
+    private var filteredList: some View {
+        let items = filteredActions
+        if items.isEmpty {
+            Text(L10n.text("未找到匹配的系统动作", table: .systemActions))
+                .foregroundStyle(ThemeColor.kTextSubtle)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .frame(height: 120)
+        } else {
+            SettingsScrollView {
+                VStack(spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, action in
+                        if index > 0 { SettingsCardDivider() }
+                        itemRow(action, selectedIndex: nil, selectedCount: draft.selectedIDs.count)
+                    }
+                }
+            }
+            .frame(height: min(320, CGFloat(items.count) * 44))
+        }
+    }
+
+    private func itemRow(_ action: SystemAction, selectedIndex: Int?, selectedCount: Int) -> some View {
+        let title = L10n.text(action.titleKey, table: .systemActions)
+        let selected = draft.contains(action.id)
+        return HStack(spacing: SettingsMetrics.listIconSpacing) {
+            LauncherFunctionIcon(kind: .systemAction(action))
+                .settingsListIcon()
+            Text(title)
+                .foregroundStyle(ThemeColor.kText)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            if let index = selectedIndex {
+                HStack(spacing: 2) {
+                    SettingsIconButton(systemImage: "arrow.up") {
+                        draft.moveUp(action.id)
+                    }
+                    .disabled(index == 0)
+                    .opacity(index == 0 ? 0.35 : 1)
+                    .help(L10n.text("上移", table: .systemActions))
+
+                    SettingsIconButton(systemImage: "arrow.down") {
+                        draft.moveDown(action.id)
+                    }
+                    .disabled(index + 1 >= selectedCount)
+                    .opacity(index + 1 >= selectedCount ? 0.35 : 1)
+                    .help(L10n.text("下移", table: .systemActions))
+                }
+            }
+            Toggle(title, isOn: Binding(
+                get: { selected },
+                set: { draft.setSelected(action.id, $0) }
+            ))
+            .toggleStyle(SettingsCheckboxStyle())
+            .accessibilityIdentifier("system-actions-menubar-pick-" + action.id.rawValue)
+        }
+        .settingsCardRow(compact: true)
+    }
+}
+
 struct SystemActionsExtensionDescriptor: SettingsExtensionDescriptor {
     let id = SettingsExtensionID.systemActions
     let titleKey = "系统动作"
@@ -351,7 +590,27 @@ struct SystemActionsExtensionDescriptor: SettingsExtensionDescriptor {
 
     func searchItems(app: AppModel, hubBreadcrumb: String) -> [SettingsSearchItem] {
         let crumb = moduleBreadcrumb(hubBreadcrumb: hubBreadcrumb)
-        return SystemActionCatalog.all.map { action in
+        let menuBarItems: [SettingsSearchItem] = [
+            SettingsSearchItem(
+                id: "system-actions-menubar-icon",
+                title: L10n.text("显示菜单栏图标"),
+                breadcrumb: crumb,
+                iconAsset: iconAsset,
+                keywords: ["system", "switch", "menu bar", "status bar", "icon", "one switch", "ghostcook",
+                           "系统动作", "开关", "菜单栏", "图标", "浮层"],
+                destination: .extensionModule(.systemActions, highlightID: "system-actions-menubar-icon")
+            ),
+            SettingsSearchItem(
+                id: "system-actions-menubar-items",
+                title: L10n.text("菜单栏开关项", table: .systemActions),
+                breadcrumb: crumb,
+                iconAsset: iconAsset,
+                keywords: ["system", "switch", "menu bar", "customize", "order",
+                           "系统动作", "菜单栏", "开关项", "自定义", "排序"],
+                destination: .extensionModule(.systemActions, highlightID: "system-actions-menubar-items")
+            ),
+        ]
+        return menuBarItems + SystemActionCatalog.all.map { action in
             let localized = L10n.text(action.titleKey, table: .systemActions)
             let alias = app.preferences.systemActionAlias(action.id)
             return SettingsSearchItem(

@@ -413,6 +413,7 @@ final class AppModel {
     @ObservationIgnored var onHotKeyRecordingChange: ((Bool) -> Void)?
     @ObservationIgnored var onMenuBarIconVisibilityChange: ((Bool) -> Void)?
     @ObservationIgnored var onNotepadMenuBarIconVisibilityChange: ((Bool) -> Void)?
+    @ObservationIgnored var onSystemActionsMenuBarIconVisibilityChange: ((Bool) -> Void)?
     @ObservationIgnored var onDockIconVisibilityChange: ((Bool) -> Void)?
     @ObservationIgnored var onRebuildFileIndex: (() -> Void)?
     @ObservationIgnored var onConfigurationImported: (() -> Void)?
@@ -426,6 +427,10 @@ final class AppModel {
             if preferences.showNotepadMenuBarIcon != oldValue.showNotepadMenuBarIcon
                 || preferences.notepadEnabled != oldValue.notepadEnabled {
                 onNotepadMenuBarIconVisibilityChange?(isNotepadMenuBarIconVisible)
+            }
+            if preferences.showSystemActionsMenuBarIcon != oldValue.showSystemActionsMenuBarIcon
+                || preferences.systemActionsEnabled != oldValue.systemActionsEnabled {
+                onSystemActionsMenuBarIconVisibilityChange?(isSystemActionsMenuBarIconVisible)
             }
             if preferences.showDockIcon != oldValue.showDockIcon {
                 onDockIconVisibilityChange?(preferences.showDockIcon)
@@ -949,6 +954,10 @@ final class AppModel {
 
     var isNotepadMenuBarIconVisible: Bool {
         preferences.notepadEnabled && preferences.showNotepadMenuBarIcon
+    }
+
+    var isSystemActionsMenuBarIconVisible: Bool {
+        preferences.systemActionsEnabled && preferences.showSystemActionsMenuBarIcon
     }
 
     var quicklinks: QuicklinkRegistry {

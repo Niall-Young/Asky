@@ -269,7 +269,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
         case .commands:
             ["aliases", "contactsEnabled", "pluginHotKeys", "pluginsEnabled", "pluginsHotKey", "applicationHotKeys", "hiddenApplicationPaths", "hiddenShortcutNames", "commandKeywords", "searchCommandHotKeys",
              "disabledBuiltInCommands", "disabledSearchCommands", "screenColorFormat", "colorPickerEnabled", "browserSearchEnabled",
-             "systemActionsEnabled", "disabledSystemActions", "systemActionAliases", "systemActionsHotKey", "systemActionHotKeys",
+             "systemActionsEnabled", "showSystemActionsMenuBarIcon", "systemActionsMenuBarItems", "disabledSystemActions", "systemActionAliases", "systemActionsHotKey", "systemActionHotKeys",
              "systemActionConfirmationOverrides", "systemActionVolumeStep", "systemActionExcludedApps", "systemActionEjectScope", "systemActionsNowPlayingEnabled",
              "systemSettingsEnabled", "disabledSystemSettings", "systemSettingAliases", "systemSettingHotKeys", "systemSettingsHotKey",
              "settingsPageAliases", "settingsPageHotKeys", "disabledSettingsPageCommands",
@@ -535,7 +535,8 @@ enum ConfigurationBackupCodec {
             let requiredSettings = try object(encoder.encode(BackupAppSettings(from: AppSettings()))).keys
             // Early v2 command exports omitted plugin shortcuts.
             var requiredPrefs = Set(try object(encoder.encode(SettingsPreferences())).keys)
-                .subtracting(["pluginHotKeys", "pluginsHotKey", "notepadHotKey", "showNotepadMenuBarIcon"])
+                .subtracting(["pluginHotKeys", "pluginsHotKey", "notepadHotKey", "showNotepadMenuBarIcon",
+                              "showSystemActionsMenuBarIcon", "systemActionsMenuBarItems"])
             if backup.includesSearchFeatureSwitches != true { requiredPrefs.subtract(["colorPickerEnabled", "browserSearchEnabled"]) }
             if backup.includesBuiltInSwitches != true { requiredPrefs.remove("snippetsEnabled") }
             if backup.includesContactsFeatureSwitch != true { requiredPrefs.remove("contactsEnabled") }
@@ -725,6 +726,12 @@ enum ConfigurationBackupCodec {
         }
         if let systemActionsHotKey = preferences.systemActionsHotKey {
             try validateShortString(systemActionsHotKey.label, field: "preferences.systemActionsHotKey.label", allowEmpty: false)
+        }
+        if let menuBarItems = preferences.systemActionsMenuBarItems {
+            try validateCollectionCount(menuBarItems.count, field: "preferences.systemActionsMenuBarItems")
+            for item in menuBarItems {
+                try validateShortString(item, field: "preferences.systemActionsMenuBarItems.item", allowEmpty: false)
+            }
         }
         if let systemSettingsHotKey = preferences.systemSettingsHotKey {
             try validateShortString(systemSettingsHotKey.label, field: "preferences.systemSettingsHotKey.label", allowEmpty: false)

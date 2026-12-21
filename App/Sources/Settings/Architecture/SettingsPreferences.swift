@@ -92,6 +92,10 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var snippetAutoExpandEnabled = false
     var windowRooms: [WindowRoom] = []
     var systemActionsEnabled = true
+    var showSystemActionsMenuBarIcon = false
+    /// Ordered `SystemActionID.rawValue` entries shown in the System Actions menu bar popover.
+    /// `nil` means the user has not customized the list yet and uses `defaultSystemActionsMenuBarIDs`.
+    var systemActionsMenuBarItems: [String]? = nil
     var disabledSystemActions: Set<String> = []
     var systemActionAliases: [String: String] = [:]
     var systemActionConfirmationOverrides: [String: Bool] = [:]
@@ -236,6 +240,39 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         windowRooms.removeAll { $0.id == id }
     }
 
+    static let defaultSystemActionsMenuBarIDs: [SystemActionID] = [
+        .hideDesktopIcons,
+        .darkMode,
+        .keepAwake,
+        .bluetoothHeadphones,
+        .focusMode,
+        .nightShift,
+        .screenSaver,
+        .trueTone,
+    ]
+
+    /// System actions that can be triggered directly from the menu bar popover (excludes inline-argument commands).
+    static var menuBarEligibleSystemActions: [SystemAction] {
+        SystemActionCatalog.all.filter { !$0.acceptsVolumeArgument }
+    }
+
+    var resolvedSystemActionsMenuBarIDs: [SystemActionID] {
+        guard let rawItems = systemActionsMenuBarItems else {
+            return Self.defaultSystemActionsMenuBarIDs
+        }
+        var seen: Set<SystemActionID> = []
+        return rawItems.compactMap { raw in
+            guard let id = SystemActionID(rawValue: raw),
+                  !SystemActionCatalog.action(for: id).acceptsVolumeArgument,
+                  seen.insert(id).inserted else { return nil }
+            return id
+        }
+    }
+
+    var resolvedSystemActionsMenuBarActions: [SystemAction] {
+        resolvedSystemActionsMenuBarIDs.map(SystemActionCatalog.action(for:))
+    }
+
     func isSystemActionEnabled(_ action: SystemActionID) -> Bool {
         !disabledSystemActions.contains(action.rawValue)
     }
@@ -317,7 +354,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         case windowCommandAliases, pluginsEnabled, pluginHotKeys, pluginsHotKey
         case contactsEnabled, snippetsEnabled, notepadEnabled, showNotepadMenuBarIcon, notepadHotKey
         case snippetLayoutSettings, snippetHotKeys, snippetAutoExpandEnabled, windowRooms
-        case systemActionsEnabled, disabledSystemActions, systemActionAliases
+        case systemActionsEnabled, showSystemActionsMenuBarIcon, systemActionsMenuBarItems
+        case disabledSystemActions, systemActionAliases
         case systemActionConfirmationOverrides, systemActionVolumeStep, systemActionExcludedApps
         case systemActionEjectScope, systemActionsNowPlayingEnabled
         case systemSettingsEnabled, disabledSystemSettings, systemSettingAliases
@@ -417,6 +455,12 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         snippetAutoExpandEnabled = try c.decodeIfPresent(Bool.self, forKey: .snippetAutoExpandEnabled) ?? d.snippetAutoExpandEnabled
         windowRooms = try c.decodeIfPresent([WindowRoom].self, forKey: .windowRooms) ?? []
         systemActionsEnabled = try c.decodeIfPresent(Bool.self, forKey: .systemActionsEnabled) ?? d.systemActionsEnabled
+        showSystemActionsMenuBarIcon = try c.decodeIfPresent(Bool.self, forKey: .showSystemActionsMenuBarIcon) ?? d.showSystemActionsMenuBarIcon
+        if c.contains(.systemActionsMenuBarItems) {
+            systemActionsMenuBarItems = try c.decodeIfPresent([String].self, forKey: .systemActionsMenuBarItems)
+        } else {
+            systemActionsMenuBarItems = d.systemActionsMenuBarItems
+        }
         disabledSystemActions = try c.decodeIfPresent(Set<String>.self, forKey: .disabledSystemActions) ?? []
         systemActionAliases = try c.decodeIfPresent([String: String].self, forKey: .systemActionAliases) ?? [:]
         systemActionConfirmationOverrides = try c.decodeIfPresent([String: Bool].self, forKey: .systemActionConfirmationOverrides) ?? [:]
@@ -528,6 +572,12 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         try c.encode(snippetAutoExpandEnabled, forKey: .snippetAutoExpandEnabled)
         try c.encode(windowRooms, forKey: .windowRooms)
         try c.encode(systemActionsEnabled, forKey: .systemActionsEnabled)
+        try c.encode(showSystemActionsMenuBarIcon, forKey: .showSystemActionsMenuBarIcon)
+        if let systemActionsMenuBarItems {
+            try c.encode(systemActionsMenuBarItems, forKey: .systemActionsMenuBarItems)
+        } else {
+            try c.encodeNil(forKey: .systemActionsMenuBarItems)
+        }
         try c.encode(disabledSystemActions, forKey: .disabledSystemActions)
         try c.encode(systemActionAliases, forKey: .systemActionAliases)
         try c.encode(systemActionConfirmationOverrides, forKey: .systemActionConfirmationOverrides)
