@@ -171,18 +171,6 @@ struct NotepadView: View {
         }
         .frame(height: Self.headerInset, alignment: .top)
         .background(NotepadWindowDragStrip())
-        .overlay(alignment: .top) {
-            Text(model.activeNoteTitle)
-                .font(.system(size: 13))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-                .lineLimit(1)
-                .padding(.horizontal, 132)
-                .frame(height: AgentLayout.headerControlSize)
-                .padding(.top, AgentLayout.headerControlInset)
-                .opacity(model.picker == .actions ? 0 : 1)
-                .animation(pickerAnimation, value: model.picker)
-                .allowsHitTesting(false)
-        }
     }
 
     private var headerMenuButton: some View {
