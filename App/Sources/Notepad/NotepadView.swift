@@ -455,6 +455,7 @@ private struct NotepadPickerMorph: Transition {
 
 private struct NotepadPicker: View {
     @Bindable var model: NotepadModel
+    @State private var hoverGate = PointerHoverGate()
     let picker: NotepadModel.Picker
     let deleteNote: (String) -> Void
 
@@ -504,13 +505,16 @@ private struct NotepadPicker: View {
                     SearchResultsScrollView {
                         if picker == .notes { noteList(notes) } else { commands(actions) }
                     }
-                    .onChange(of: model.listSelectionIndex, initial: true) { _, index in
-                        if picker == .notes && index == 0 {
-                            proxy.scrollTo("notepad-list-heading", anchor: .top)
-                        } else if picker == .notes, notes.indices.contains(index) {
-                            proxy.scrollTo(notes[index].id)
-                        } else if picker == .actions {
-                            proxy.scrollTo(index)
+                    .onChange(of: model.listScrollRevision, initial: true) { _, _ in
+                        hoverGate.reset()
+                        let index = model.listSelectionIndex
+                        // Centering an edge row clamps to the boundary, including the list inset.
+                        let count = picker == .notes ? notes.count : actions.count
+                        let anchor: UnitPoint? = index == 0 || index == count - 1 ? .center : nil
+                        if picker == .notes, notes.indices.contains(index) {
+                            proxy.scrollTo(notes[index].id, anchor: anchor)
+                        } else if picker == .actions, actions.indices.contains(index) {
+                            proxy.scrollTo(index, anchor: anchor)
                         }
                     }
                     .id(model.searchQuery)
@@ -526,7 +530,7 @@ private struct NotepadPicker: View {
         }
         let header = SettingsChoiceLayout.searchHeaderTotalHeight
         let rows = CGFloat(min(6, max(1, count)))
-        return header + NotepadListRow.sectionHeight + rows * NotepadListRow.height + 8
+        return header + rows * NotepadListRow.height + 2 * NotepadListRow.inset
     }
 
     private var emptyResults: some View {
@@ -547,24 +551,22 @@ private struct NotepadPicker: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private func highlight(_ index: Int, on phase: HoverPhase) {
+        guard case .active = phase, hoverGate.allowsHover(), model.listSelectionIndex != index else { return }
+        model.listSelectionIndex = index
+    }
+
     private func noteList(_ notes: [NoteItem]) -> some View {
         LazyVStack(alignment: .leading, spacing: 0) {
-            Text(L10n.text("笔记", table: .notepad))
-                .font(.system(size: 11))
-                .foregroundStyle(ThemeColor.kTextSubtlest)
-                .padding(.leading, NotepadListRow.textInset)
-                .frame(height: NotepadListRow.sectionHeight)
-                .id("notepad-list-heading")
             ForEach(Array(notes.enumerated()), id: \.element.id) { index, note in
                 NotepadListRow(note: note, active: note.id == model.selectedNoteID,
                                selected: index == model.listSelectionIndex,
                                onSelect: { model.selectNote(id: note.id) },
                                onPin: { model.togglePin(id: note.id) }, onDelete: { deleteNote(note.id) })
-                    .onHover { if $0 { model.listSelectionIndex = index } }
-                    .padding(.bottom, index == notes.count - 1 ? 8 : 0)
+                    .onContinuousHover { highlight(index, on: $0) }
             }
         }
-        .padding(.horizontal, 8)
+        .padding(NotepadListRow.inset)
     }
 
     private func commands(_ actions: [NotepadAction]) -> some View {
@@ -590,7 +592,7 @@ private struct NotepadPicker: View {
                 .buttonStyle(.pressless)
                 .disabled(!enabled)
                 .opacity(enabled ? 1 : 0.42)
-                .onHover { if $0 && enabled { model.listSelectionIndex = index } }
+                .onContinuousHover { if enabled { highlight(index, on: $0) } }
                 .id(index)
             }
         }
@@ -646,9 +648,9 @@ private struct NotepadRowButton: NSViewRepresentable {
 }
 
 private struct NotepadListRow: View {
-    static let sectionHeight: CGFloat = 36
+    static let inset: CGFloat = 8
     static let height: CGFloat = 64
-    static let textInset: CGFloat = 12
+    private static let textInset: CGFloat = 12
     private static let buttonSize: CGFloat = 28
     private static let buttonSpacing: CGFloat = 8
     let note: NoteItem

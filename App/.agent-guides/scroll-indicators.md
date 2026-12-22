@@ -7,3 +7,5 @@ Use Asky’s shared fading scroll indicator for both axes. Prefer `AskyScrollVie
 E24 checks each SwiftUI `ScrollView` and `List` independently. A custom layout must attach `ScrollIndicatorProbe` to the content and use `.settingsScrollIndicator` or `.scrollIndicators(.never)` with a `FadingScrollIndicator` overlay. Hiding the system indicator alone leaves the user without a scroll thumb.
 
 For AppKit, call `installAskyScrollIndicator(axes:)` on the scroll view. The diff check rejects new assignments that enable native vertical or horizontal scrollers.
+
+Keep hover highlights independent of scroll requests. Use `PointerHoverGate` when moving rows can change the highlight under a stationary pointer. Trigger `scrollTo` from explicit navigation and verify that hovering a partially visible first row preserves the scroll offset. E25 catches direct hover assignments that drive `scrollTo` through `onChange` in the same view.

@@ -54,6 +54,7 @@ enum NotepadRegression {
         try await checkMultiNoteCRUDSearchAndEmptyStates(root: tempRoot.appendingPathComponent("crud", isDirectory: true))
         try await checkImages(root: tempRoot.appendingPathComponent("images"))
         try checkActions(root: tempRoot.appendingPathComponent("actions", isDirectory: true))
+        try await checkPickerScrolling(root: tempRoot.appendingPathComponent("picker-scroll"))
         try await checkInsertionIndicators(root: tempRoot.appendingPathComponent("carets"))
         try await checkWindowSurfaceMultiScreenAndVisualRender(root: tempRoot.appendingPathComponent("window", isDirectory: true))
         try checkMarkdownEditorListsAndIMEGuard()
@@ -458,6 +459,67 @@ enum NotepadRegression {
     // Let AppKit create its real insertion indicator without ordering a window onscreen.
     private final class OffscreenEditingPanel: NSPanel {
         override var isKeyWindow: Bool { true }
+    }
+
+    private static func checkPickerScrolling(root: URL) async throws {
+        let model = NotepadModel(store: try LocalStore(root: root))
+        for index in 0..<24 { _ = try model.store.createNote(content: "Sample \(index)") }
+        model.prepareForShow()
+        let size = NSSize(width: 360, height: 320)
+        let panel = OffscreenEditingPanel(contentRect: NSRect(origin: .zero, size: size),
+                                          styleMask: NotepadPanel.windowStyle, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: NotepadView(model: model, deleteNote: { _ in })
+            .frame(width: size.width, height: size.height).ignoresSafeArea())
+        panel.contentView = host
+        func pickerScroll(in view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView, scroll !== model.editor?.enclosingScrollView,
+               let document = scroll.documentView, document.bounds.height > scroll.contentSize.height {
+                return scroll
+            }
+            for child in view.subviews {
+                if let scroll = pickerScroll(in: child) { return scroll }
+            }
+            return nil
+        }
+
+        for picker in [NotepadModel.Picker.notes, .actions] {
+            if picker == .notes { model.openNoteList() } else { model.openActions() }
+            try await Task.sleep(for: .milliseconds(350))
+            host.layoutSubtreeIfNeeded()
+            guard let scroll = pickerScroll(in: host), let document = scroll.documentView else {
+                throw CocoaError(.coderValueNotFound)
+            }
+            try require(!panel.isVisible && !NSApp.isActive, "Picker test must stay offscreen")
+            if picker == .notes {
+                try require(abs(document.bounds.height - CGFloat(model.noteCount * 64 + 16)) < 1,
+                            "Expected only notes and two 8 pt insets, got height \(document.bounds.height)")
+            }
+            let count = picker == .notes ? model.noteCount : model.filteredActions.count
+            model.moveListSelection(delta: count)
+            try await Task.sleep(for: .milliseconds(200))
+            let bottom = scroll.documentVisibleRect
+            try require(bottom.minY > 0 && bottom.maxY >= document.bounds.maxY - 1,
+                        "Keyboard must reveal the last \(picker) row and bottom inset: \(bottom) in \(document.bounds)")
+            // Simulate highlight changes as rows pass the pointer, including the old top snap.
+            for index in [1, 0, 2, 0] {
+                model.listSelectionIndex = index
+                try await Task.sleep(for: .milliseconds(60))
+                try require(scroll.documentVisibleRect == bottom, "Hover scrolled \(picker) away from \(bottom)")
+            }
+            model.moveListSelection(delta: -1)
+            try await Task.sleep(for: .milliseconds(200))
+            try require(scroll.documentVisibleRect.minY < 1, "Up must reveal the first row even if already highlighted")
+            // Leave the first row partially visible, as when a wheel gesture stops near the top.
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: 20))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            model.listSelectionIndex = 1
+            try await Task.sleep(for: .milliseconds(60))
+            model.listSelectionIndex = 0
+            try await Task.sleep(for: .milliseconds(160))
+            try require(abs(scroll.documentVisibleRect.minY - 20) < 1,
+                        "Highlighting a partially visible first row must not snap \(picker) to the top")
+        }
+        print("Note and action picker scrolling passed")
     }
 
     private static func checkInsertionIndicators(root: URL) async throws {

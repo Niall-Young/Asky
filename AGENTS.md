@@ -12,7 +12,7 @@ UI:
 
 Network: never change the user's system proxy or DNS to make a fetch work — the user depends on their proxy. Fix Asky instead: `PublicFetchPolicy.shared` skips address-range classification while a system proxy is enabled, because fake-IP proxies answer every name with their own reserved range. Keep that gate proxy-aware; never relax it for direct connections.
 
-Run `./scripts/check.sh` after Swift changes. It runs `scripts/check-repo-rules.py` (E1–E24), `scripts/review-diff.py` for targeted regression guidance, the `MCPBridge` build and `KulaCore` tests.
+Run `./scripts/check.sh` after Swift changes. It runs `scripts/check-repo-rules.py` (E1–E25), `scripts/review-diff.py` for targeted regression guidance, the `MCPBridge` build and `KulaCore` tests.
 E24 checks that scrollable lists and panels use `AskyScrollView` or an equivalent wrapper with Asky’s shared scroll indicator.
 Enable the local pre-commit gate with `git config core.hooksPath .githooks`.
 

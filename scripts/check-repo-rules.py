@@ -1244,18 +1244,47 @@ def _scroll_indicator_errors(rel: Path, source: str) -> list[str]:
     return errors
 
 
+def _hover_scroll_errors(rel: Path, source: str) -> list[str]:
+    """E25: Catch a direct hover -> highlight -> scrollTo loop within one SwiftUI view."""
+    if '.scrollTo' not in source or 'Hover' not in source:
+        return []
+    errors = []
+    view = re.compile(r'\bstruct\s+\w+[^{]*:\s*(?:SwiftUI\.)?View\b[^{]*\{')
+    hover = re.compile(r'\.on(?:Continuous)?Hover\s*(?:\([^{}]*\)\s*)?\{')
+    change = re.compile(r'\.onChange\s*\(\s*of:\s*(?:self\.)?(\w+(?:\.\w+)*)\s*(?:,\s*initial:\s*\w+\s*)?\)\s*\{')
+    for _, body, offset in _find_type_body(source, view):
+        hover_bodies = []
+        for match in hover.finditer(body):
+            span = _extract_brace_block(body, match.end() - 1)
+            if span:
+                hover_bodies.append(body[span[0]:span[1]])
+        for match in change.finditer(body):
+            key = match.group(1)
+            # Clearing a keyboard-only highlight on hover doesn't select a scroll target.
+            write = re.compile(r'(?<![\w.])(?:self\.)?' + re.escape(key) + r'\s*=(?!=|\s*nil\b)')
+            if not any(write.search(block) for block in hover_bodies):
+                continue
+            span = _extract_brace_block(body, match.end() - 1)
+            if span and re.search(r'\.scrollTo\s*\(', body[span[0]:span[1]]):
+                line = source.count('\n', 0, offset + match.start()) + 1
+                errors.append(f'{rel}:{line}: [E25] hover writes {key}, which triggers scrollTo. '
+                              'Scroll on a separate navigation request so hovering cannot move the list.')
+    return errors
+
+
 def check_swift_safety(root: Path) -> list[str]:
     errors = []
     for folder in ('App/Sources', 'Packages/KulaCore/Sources', 'MCPBridge/Sources'):
         for path in sorted((root / folder).rglob('*.swift')):
             source = path.read_text(encoding='utf-8')
-            scroll_ui = folder == 'App/Sources' and any(token in source for token in ('ScrollView', 'List', 'scrollIndicators'))
+            scroll_ui = folder == 'App/Sources' and any(token in source for token in ('ScrollView', 'List', 'scrollIndicators', '.scrollTo'))
             if not scroll_ui and not any(token in source for token in ('NSTextView', 'NSRange', 'waitUntilExit')):
                 continue
             code = _swift_code(source)
             rel = path.relative_to(root)
             if scroll_ui:
                 errors.extend(_scroll_indicator_errors(rel, code))
+                errors.extend(_hover_scroll_errors(rel, code))
             if folder == 'App/Sources' and 'NSTextView' in code:
                 errors.extend(_ime_errors(root, rel, code))
             if 'NSRange' in code:
@@ -1303,7 +1332,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E24)')
+    print('PASS: all repository rule checks passed (E1-E25)')
     return 0
 
 
