@@ -136,7 +136,9 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
     static let bottomListPadding: CGFloat = 6
     static let emptyStateHeight: CGFloat = 148
     static let dividerHeight: CGFloat = 1
-    static let footerHeight: CGFloat = 50
+    static let footerInset: CGFloat = 8
+    static let footerTopPadding: CGFloat = 5
+    static let footerHeight: CGFloat = 40 + footerTopPadding + footerInset
     static let anchorGap: CGFloat = 6
     static let screenMargin: CGFloat = 8
 
@@ -708,8 +710,8 @@ struct SystemActionsMenuBarView: View {
             )
             .accessibilityIdentifier("system-actions-popover-search")
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
+        .padding([.horizontal, .bottom], SystemActionsMenuBarController.footerInset)
+        .padding(.top, SystemActionsMenuBarController.footerTopPadding)
         .frame(height: SystemActionsMenuBarController.footerHeight)
     }
 }
@@ -822,6 +824,10 @@ private struct MenuBarPopoverFooterButton: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        let shape = RoundedRectangle(
+            cornerRadius: SystemActionsMenuBarController.cornerRadius - SystemActionsMenuBarController.footerInset,
+            style: .continuous
+        )
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(mingCute: icon, size: 16)
@@ -832,11 +838,8 @@ private struct MenuBarPopoverFooterButton: View {
             }
             .foregroundStyle(isHovered ? ThemeColor.kText : ThemeColor.kTextSubtle)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isHovered ? ThemeColor.kInteractionHover.color(for: scheme) : .clear)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(shape.fill(isHovered ? ThemeColor.kInteractionHover.color(for: scheme) : .clear))
+            .contentShape(shape)
         }
         .buttonStyle(.pressless)
         .onHover { isHovered = $0 }
