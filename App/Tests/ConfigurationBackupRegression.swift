@@ -159,11 +159,28 @@ enum ConfigurationBackupRegression {
                     && !flow.shouldAnimateEntrance(completed: false, reduceMotion: true),
                     "Only first launch with motion enabled plays the entrance")
         let bounds = CGRect(x: 0, y: 0, width: 720, height: 520)
-        let gathered = OnboardingLaunchFrame(time: 1.11)
+        let gathered = OnboardingLaunchFrame(time: OnboardingLaunchFrame.release)
+        let burst = OnboardingLaunchFrame(time: OnboardingLaunchFrame.release + 0.06)
         let settled = OnboardingLaunchFrame(time: OnboardingLaunchFrame.duration)
         try require(gathered.solid == 1 && gathered.background == 0 && gathered.content == 0,
                     "The mark must form on the desktop before the window opens")
-        try require(settled.opening(in: bounds) == bounds && settled.content == 1 && settled.background == 1,
+        try require(burst.markScale > gathered.markScale && burst.expansion > 0.55 && burst.background == 1,
+                    "The mark must rebound as the window expands, without waiting for the lift")
+        for hz in [60, 120] {
+            var lastExpansion = 0.0
+            for tick in 0...hz {
+                let frame = OnboardingLaunchFrame(time: Double(tick) / Double(hz))
+                try require(frame.expansion >= lastExpansion && frame.expansion <= 1,
+                            "The window must keep expanding throughout the rebound")
+                if frame.content > 0 {
+                    try require(frame.markScale == 1 && frame.lift == 1,
+                                "The two marks must be aligned before the window content appears")
+                }
+                lastExpansion = frame.expansion
+            }
+        }
+        try require(settled.opening(in: bounds) == bounds && settled.content == 1 && settled.background == 1
+                    && settled.markScale == 1 && settled.lift == 1,
                     "The entrance must hand off the full window without a crop")
         try require(flow.recordsCompletion, "Normal onboarding must still record completion")
         try require(flow.step == .welcome && flow.handle(.back) == .stay && flow.step == .welcome, "Welcome boundary")

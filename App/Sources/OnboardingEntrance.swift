@@ -46,7 +46,9 @@ final class OnboardingEntrance: NSObject {
         window.addChildWindow(panel, ordered: .above)
 
         let link = panel.displayLink(target: self, selector: #selector(step(_:)))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        let maximum = screen.maximumFramesPerSecond
+        let refresh = Float(maximum > 0 ? maximum : 60)
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, refresh), maximum: refresh, preferred: refresh)
         link.add(to: .main, forMode: .common)
         self.link = link
     }
@@ -92,19 +94,41 @@ final class OnboardingEntrance: NSObject {
 }
 
 struct OnboardingLaunchFrame {
-    static let duration = 1.86
+    static let release = 0.40
+    static let duration = 0.78
+    static let span = 240.0
     let time: Double
 
+    private func fraction(_ start: Double, _ length: Double) -> Double {
+        min(1, max(0, (time - start) / length))
+    }
+
     func ramp(_ start: Double, _ length: Double) -> Double {
-        let x = min(1, max(0, (time - start) / length))
+        let x = fraction(start, length)
         return x * x * (3 - 2 * x)
     }
 
-    var solid: Double { ramp(0.96, 0.15) }
-    var lift: Double { ramp(1.12, 0.49) }
-    var expansion: Double { 1 - pow(1 - ramp(1.14, 0.68), 2) }
-    var background: Double { ramp(1.14, 0.15) }
-    var content: Double { ramp(1.61, 0.22) }
+    // The glyphs and solid mark share the same compression through the handoff.
+    var solid: Double { ramp(0.28, 0.075) }
+    var compression: Double { 1 - 0.17 * ramp(Self.release - 0.11, 0.11) }
+    @MainActor var markScale: Double {
+        let rebound = compression + 0.24 * ramp(Self.release, 0.062)
+        let settle = ramp(Self.release + 0.062, 0.16)
+        return 1 + (Self.span * rebound / OnboardingMark.size - 1) * (1 - settle)
+    }
+
+    // A small overshoot carries the mark above its landing point before it settles.
+    var lift: Double {
+        let x = fraction(Self.release + 0.03, 0.19)
+        return 1 - (1 - x) * (1 - x) * (1 - 1.85 * x)
+    }
+
+    var expansion: Double {
+        let remaining = 1 - fraction(Self.release, 0.29)
+        return 1 - remaining * remaining * remaining * remaining
+    }
+    var background: Double { ramp(Self.release, 0.055) }
+    var content: Double { ramp(0.62, Self.duration - 0.62) }
     var radius: CGFloat { 55 + (OnboardingView.radius - 55) * expansion }
 
     func opening(in bounds: CGRect) -> CGRect {
@@ -117,7 +141,6 @@ struct OnboardingLaunchArt: View {
     var frame = OnboardingLaunchFrame(time: 0)
     private let field: [Glyph]
     private let landing: CGPoint
-    private static let span = 240.0
     private static let alphabet = ["<", ">", "/", "\\", "+", "=", ":", "*"]
 
     // Sample the bundled mark once, so the character lattice follows its actual silhouette.
@@ -134,7 +157,8 @@ struct OnboardingLaunchArt: View {
         for i in 0..<(columns * rows) where data[i] > 100 {
             let x = (Double(i % columns) + 0.5) / Double(columns) - 0.5
             let y = (Double(i / columns) + 0.5) / Double(rows) - 0.5
-            glyphs.append(Glyph(index: i, target: CGPoint(x: x * Self.span, y: y * Self.span), size: screen.size))
+            let target = CGPoint(x: x * OnboardingLaunchFrame.span, y: y * OnboardingLaunchFrame.span)
+            glyphs.append(Glyph(index: i, target: target, size: screen.size))
         }
         guard !glyphs.isEmpty else { return nil }
         field = glyphs
@@ -145,7 +169,7 @@ struct OnboardingLaunchArt: View {
         ZStack {
             RadialGradient(colors: [.black.opacity(0.36), .clear], center: .center, startRadius: 32, endRadius: 280)
                 .frame(width: 560, height: 560)
-                .opacity(frame.ramp(0.22, 0.54) * (1 - frame.background))
+                .opacity(frame.ramp(0, 0.23) * (1 - frame.background))
             Canvas { context, size in
                 let letters = Self.alphabet.map {
                     context.resolve(Text($0).font(.system(size: 10, weight: .bold, design: .monospaced)))
@@ -156,9 +180,11 @@ struct OnboardingLaunchArt: View {
                 }
             }
             OnboardingMark()
-                .scaleEffect(1 + (Self.span / OnboardingMark.size - 1) * (1 - frame.lift))
+                .scaleEffect(frame.markScale)
                 .offset(x: landing.x * frame.lift, y: landing.y * frame.lift)
-                .opacity(frame.solid * (1 - frame.content))
+                // Keep the foreground mark opaque until the panel is removed.
+                // Crossfading two identical marks produces a dip to 75% opacity.
+                .opacity(frame.solid)
         }
         .accessibilityHidden(true)
     }
@@ -169,39 +195,60 @@ struct OnboardingLaunchArt: View {
         let origin: CGPoint
         let delay: Double
         let bend: Double
+        let ink: Color
+        let trailGradient: Gradient
 
         init(index: Int, target: CGPoint, size: CGSize) {
             self.index = index
             self.target = target
+            ink = SolidWindowPalette.onboardingSpark(index)
+            trailGradient = Gradient(colors: [ink, ink.opacity(0)])
             // Distribute both halves over the display perimeter with a golden-angle sequence.
             let angle = Double(index) * 2.399963
             let dx = abs(cos(angle)) * (target.x < 0 ? -1 : 1)
             let dy = sin(angle)
             let distance = 0.52 / max(abs(dx) / size.width, abs(dy) / size.height)
             origin = CGPoint(x: dx * distance, y: dy * distance)
-            delay = Double((index * 73) % 101) * 0.002
+            delay = Double((index * 73) % 101) * 0.0006
             bend = 0.22 * sin(angle * 3)
         }
 
-        func draw(in context: inout GraphicsContext, letters: [GraphicsContext.ResolvedText], frame: OnboardingLaunchFrame) {
-            let outward = frame.time > 1.12
-            let progress = outward ? frame.ramp(1.12 + delay * 0.32, 0.54) : frame.ramp(delay, 0.72)
-            let intensity = outward ? (1 - progress) * frame.ramp(1.12, 0.1) * 0.68
-                                    : frame.ramp(delay, 0.14) * (1 - frame.solid)
-            guard intensity > 0.01 else { return }
-            let distance = outward ? progress : 1 - progress
+        // Retain speed until the last few frames of the intake. On release, start at
+        // maximum velocity and run the particles past the growing window edge.
+        private func distance(at time: Double, outward: Bool) -> Double {
+            if outward {
+                let elapsed = max(0, time - OnboardingLaunchFrame.release - delay * 0.3)
+                let remaining = max(0, 1 - elapsed / (0.245 + delay))
+                return 1 - remaining * remaining * remaining
+            }
+            let x = min(1, max(0, (time - delay) / 0.26))
+            let x2 = x * x
+            return (1 - x) * (1 + 0.3 * x - 1.3 * x2 * x2 * x)
+        }
+
+        private func position(_ distance: Double, compression: Double) -> CGPoint {
             let curl = distance * (1 - distance) * bend
-            let point = CGPoint(x: target.x + (origin.x - target.x) * distance - origin.y * curl,
-                                y: target.y + (origin.y - target.y) * distance + origin.x * curl)
-            let tail = distance * (1 - distance) * (outward ? -0.38 : 0.5)
-            let end = CGPoint(x: point.x + origin.x * tail, y: point.y + origin.y * tail)
-            let ink = SolidWindowPalette.onboardingSpark(index)
-            if abs(tail) > 0.002 {
+            let weight = (1 - distance) * compression
+            return CGPoint(x: target.x * weight + origin.x * distance - origin.y * curl,
+                           y: target.y * weight + origin.y * distance + origin.x * curl)
+        }
+
+        func draw(in context: inout GraphicsContext, letters: [GraphicsContext.ResolvedText], frame: OnboardingLaunchFrame) {
+            let outward = frame.time >= OnboardingLaunchFrame.release
+            let distance = distance(at: frame.time, outward: outward)
+            let intensity = outward ? frame.ramp(OnboardingLaunchFrame.release + delay * 0.3, 0.025) * (1 - distance * distance)
+                                    : frame.ramp(delay, 0.042) * (1 - frame.solid)
+            guard intensity > 0.01 else { return }
+            let point = position(distance, compression: frame.compression)
+            // Use a fixed shutter interval, independent of the display's refresh rate.
+            let trail = self.distance(at: frame.time - (outward ? 0.034 : 0.028), outward: outward)
+            let end = position(trail, compression: frame.compression)
+            if abs(distance - trail) > 0.002 {
                 var line = Path()
                 line.move(to: point)
                 line.addLine(to: end)
-                context.opacity = intensity * 0.55
-                context.stroke(line, with: .linearGradient(Gradient(colors: [ink, ink.opacity(0)]), startPoint: point, endPoint: end),
+                context.opacity = intensity * (outward ? 0.78 : 0.58)
+                context.stroke(line, with: .linearGradient(trailGradient, startPoint: point, endPoint: end),
                                lineWidth: index.isMultiple(of: 5) ? 1.4 : 0.6)
             }
             context.opacity = intensity
