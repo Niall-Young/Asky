@@ -36,6 +36,7 @@ enum AppInstallationPrompt {
             }
             let progress = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 100),
                                    styleMask: [.titled], backing: .buffered, defer: false)
+            progress.isReleasedWhenClosed = false
             progress.title = NSLocalizedString("安装 Asky", comment: "")
             let label = NSTextField(labelWithString: NSLocalizedString("正在安装…", comment: ""))
             label.frame = NSRect(x: 24, y: 35, width: 272, height: 24)

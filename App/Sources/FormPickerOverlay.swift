@@ -46,6 +46,7 @@ final class FormPickerOverlayController {
     private(set) var revision: Int = 0
     @ObservationIgnored private var contentBuilder: (() -> AnyView)?
     @ObservationIgnored private var onKeyDown: ((NSEvent) -> Bool)?
+    @ObservationIgnored private var monitor: Any?
     @ObservationIgnored weak var panelView: NSView?
 
     var isPresented: Bool { targetID != nil }
@@ -75,6 +76,7 @@ final class FormPickerOverlayController {
             self.onKeyDown = onKeyDown
             self.revision &+= 1
             Self.active = self
+            self.startMonitoring()
         }
 
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
@@ -88,6 +90,7 @@ final class FormPickerOverlayController {
 
     func dismiss(animated: Bool = true) {
         guard sessionID != nil else { return }
+        stopMonitoring()
         let teardown = {
             self.targetID = nil
             self.sessionID = nil
@@ -107,6 +110,23 @@ final class FormPickerOverlayController {
             }
         }
     }
+
+    private func startMonitoring() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]) { [weak self] event in
+            let consumed = MainActor.assumeIsolated {
+                self?.handleLocalEvent(event) == true
+            }
+            return consumed ? nil : event
+        }
+    }
+
+    private func stopMonitoring() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+
+    isolated deinit { stopMonitoring() }
 
     func notifyChanged() {
         revision &+= 1
@@ -175,7 +195,6 @@ struct FormPickerOverlayPresentation: ViewModifier {
     var footerHeight: CGFloat = 0
     var onWillOpen: (() -> Void)? = nil
 
-    @State private var monitor: Any?
     @State private var measuredSize: CGSize = .zero
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -241,9 +260,6 @@ struct FormPickerOverlayPresentation: ViewModifier {
                 measuredSize = .zero
                 if newSession != nil {
                     onWillOpen?()
-                    startMonitoring()
-                } else {
-                    stopMonitoring()
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in
@@ -258,7 +274,6 @@ struct FormPickerOverlayPresentation: ViewModifier {
             }
             .onDisappear {
                 controller.dismiss(animated: false)
-                stopMonitoring()
             }
     }
 
@@ -304,22 +319,6 @@ struct FormPickerOverlayPresentation: ViewModifier {
         let y = min(max(topLimit, rawY), maxY)
 
         return (CGPoint(x: round(x), y: round(y)), placedAbove)
-    }
-
-    private func startMonitoring() {
-        stopMonitoring()
-        let controller = self.controller
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .scrollWheel, .keyDown]) { event in
-            let consumed = MainActor.assumeIsolated {
-                controller.handleLocalEvent(event)
-            }
-            return consumed ? nil : event
-        }
-    }
-
-    private func stopMonitoring() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
     }
 }
 

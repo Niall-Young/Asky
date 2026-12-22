@@ -577,6 +577,17 @@ private func headerValue(_ head: String, _ name: String) -> String? {
 // MARK: - Tests
 
 @Suite struct PublicFetchTransportTests {
+    @Test func curlCallbackRejectsOverflowAndSignedSizeValues() {
+        #expect(curlCallbackByteCount(size: 4, count: 12) == 48)
+        #expect(curlCallbackByteCount(size: 0, count: .max) == 0)
+        #expect(curlCallbackByteCount(size: .max, count: 1) == .max)
+        #expect(curlCallbackByteCount(size: .max, count: 2) == nil)
+        #expect(curlCallbackByteCount(size: .max, count: .max) == nil)
+        #expect(curlCallbackByteCount(size: -1, count: -1) == nil)
+        #expect(curlCallbackByteCount(size: 1, count: .min) == nil)
+        #expect(curlCallbackByteCount(size: -1, count: 0) == nil)
+    }
+
     private static let approved = PublicFetchFixture.publicAddress
     private static let second = ResolvedAddress(literal: "1.1.1.1")!
     private static let privateAddress = PublicFetchFixture.privateAddress

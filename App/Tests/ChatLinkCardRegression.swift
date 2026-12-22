@@ -21,6 +21,18 @@ struct ChatLinkCardRegression {
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         precondition(applied == ["current"], "Delayed partial updates must not overwrite a replacement card")
 
+        // Repeated misses must occupy one cache entry and one eviction slot per key.
+        let citation = "[来源](https://example.com/cache)"
+        let code = "```\nhttps://example.com/cache\n```"
+        let before = ChatLinkCardCandidate.firstLinkCacheCounts
+        precondition(ChatLinkCardCandidate.firstLink(in: citation, skippingCitations: false) != nil)
+        for _ in 0..<512 {
+            precondition(ChatLinkCardCandidate.firstLink(in: citation, skippingCitations: true) == nil)
+            precondition(ChatLinkCardCandidate.firstLink(in: code, skippingCitations: true) == nil)
+        }
+        let after = ChatLinkCardCandidate.firstLinkCacheCounts
+        precondition(after.entries == before.entries + 3 && after.ordered == before.ordered + 3)
+
         // User messages card the first link, even when prose follows it.
         precondition(ChatLinkCardCandidate.firstLink(
             in: "https://x.com/servasyy_ai/status/2129886436451356963?s=46 这篇文章放到优秀好文知识库",

@@ -63,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSApp.setActivationPolicy(.regular)
             let previewWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 540),
                                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            previewWindow.isReleasedWhenClosed = false
             previewWindow.title = "Asky"
             previewWindow.center()
             previewWindow.makeKeyAndOrderFront(nil)
