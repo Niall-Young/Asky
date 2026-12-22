@@ -4373,7 +4373,61 @@ enum AgentReplyRegression {
         model.finishTask(conversationID: cid4)
         precondition(model.longWaitStatus == nil)
 
-        print("Long-wait narration regression passed: heartbeat liveness, honest stall warning & recovery, phase refresh, confirmation pause, and clean dismissal")
+        // 7. Single-candidate activities still rotate to a fresh sentence before extendedThreshold instead of repeating.
+        for singleActivity in [
+            AgentLongWaitNarration.Activity.compacting, .mapsAndRoute, .localData,
+            .fileGeneration, .automationAndTools, .synthesizingAfterTools
+        ] {
+            let first = AgentLongWaitNarration.message(for: singleActivity, style: .friendly, elapsed: 10, step: 0)
+            let rotated = AgentLongWaitNarration.message(
+                for: singleActivity, style: .friendly, elapsed: 35, step: 1, avoiding: first
+            )
+            precondition(rotated != first && !rotated.isEmpty && !rotated.hasSuffix("。"),
+                         "Single-candidate activity \(singleActivity) must rotate to a new line before extendedThreshold")
+        }
+
+        // 8. LongWaitStatusTransition drives deterministic right-to-left character exit -> gap -> left-to-right enter.
+        let statusA = AgentLongWaitNarration.Status(text: "这个问题有点长，我在认真整理，稍等我一下", kind: .working)
+        let statusB = AgentLongWaitNarration.Status(text: "这个要多想一会儿，稍微等我一下", kind: .working)
+        let statusC = AgentLongWaitNarration.Status(text: "任务有点大，还在继续跑，没有卡住", kind: .working)
+        let t0 = Date(timeIntervalSinceReferenceDate: 1_000)
+
+        let appear = LongWaitStatusTransition(outgoing: nil, incoming: statusA, startedAt: t0)
+        precondition(appear.exitDuration == 0 && appear.gapDuration == 0 && appear.enterDuration > 0)
+        let appearStart = appear.frame(elapsed: 0)
+        precondition(appearStart.phase == .entering && appearStart.status == statusA)
+        precondition(appearStart.glyphStyle(at: 0, total: statusA.text.count).opacity == 0)
+        let appearMid = appear.frame(elapsed: appear.enterDuration * 0.5)
+        precondition(appearMid.glyphStyle(at: 0, total: statusA.text.count).opacity > appearMid.glyphStyle(at: statusA.text.count - 1, total: statusA.text.count).opacity,
+                     "Entering phase must reveal characters left-to-right")
+        precondition(appear.frame(elapsed: appear.totalDuration).phase == .settled)
+
+        let replace = LongWaitStatusTransition(outgoing: statusA, incoming: statusB, startedAt: t0)
+        precondition(replace.exitDuration > 0 && replace.gapDuration > 0 && replace.enterDuration > 0)
+        let exitStart = replace.frame(elapsed: 0)
+        precondition(exitStart.phase == .exiting && exitStart.status == statusA)
+        precondition(exitStart.glyphStyle(at: 0, total: statusA.text.count).opacity == 1)
+        precondition(exitStart.glyphStyle(at: statusA.text.count - 1, total: statusA.text.count).opacity == 1)
+        let exitMid = replace.frame(elapsed: replace.exitDuration * 0.5)
+        precondition(exitMid.phase == .exiting && exitMid.status == statusA)
+        precondition(exitMid.glyphStyle(at: 0, total: statusA.text.count).opacity > exitMid.glyphStyle(at: statusA.text.count - 1, total: statusA.text.count).opacity,
+                     "Exiting phase must dissolve trailing characters before leading characters")
+        let gapFrame = replace.frame(elapsed: replace.exitDuration + replace.gapDuration * 0.5)
+        precondition(gapFrame.phase == .gap && gapFrame.status == statusB)
+        precondition(gapFrame.glyphStyle(at: 0, total: statusB.text.count).opacity == 0)
+        let enterMid = replace.frame(elapsed: replace.exitDuration + replace.gapDuration + replace.enterDuration * 0.5)
+        precondition(enterMid.phase == .entering && enterMid.status == statusB)
+        precondition(enterMid.glyphStyle(at: 0, total: statusB.text.count).opacity > enterMid.glyphStyle(at: statusB.text.count - 1, total: statusB.text.count).opacity,
+                     "Replacement entering phase must reveal new characters left-to-right")
+        let settled = replace.frame(elapsed: replace.totalDuration)
+        precondition(settled.phase == .settled && settled.status == statusB)
+        precondition(settled.glyphStyle(at: statusB.text.count - 1, total: statusB.text.count).opacity == 1)
+
+        // Mid-exit retargeting keeps the current outgoing dissolve intact and swaps only the incoming target.
+        let retargeted = replace.retargeting(to: statusC, at: t0.addingTimeInterval(replace.exitDuration * 0.4))
+        precondition(retargeted.outgoing == statusA && retargeted.incoming == statusC && retargeted.startedAt == t0)
+
+        print("Long-wait narration regression passed: heartbeat liveness, honest stall warning & recovery, phase refresh, confirmation pause, single-candidate rotation, character transition, and clean dismissal")
     }
 
     static func pagingRegression(app: AppModel) throws {

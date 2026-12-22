@@ -150,8 +150,21 @@ enum AgentLongWaitNarration: Sendable {
         }
         let index = abs(step) % candidates.count
         let picked = candidates[index]
-        if let previous, picked == previous, candidates.count > 1 {
-            return candidates[(index + 1) % candidates.count]
+        if let previous, picked == previous {
+            if candidates.count == 1 {
+                let extended = extendedWaitCandidates(style: style)
+                if !extended.isEmpty {
+                    let fallback = extended[abs(step) % extended.count]
+                    if fallback != previous {
+                        return fallback
+                    }
+                    if extended.count > 1 {
+                        return extended[(abs(step) + 1) % extended.count]
+                    }
+                }
+            } else {
+                return candidates[(index + 1) % candidates.count]
+            }
         }
         return picked
     }

@@ -518,44 +518,111 @@ private struct ChatTypingBubble: View {
     var animated: Bool = true
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var settledStatus: AgentLongWaitNarration.Status?
+    @State private var activeTransition: LongWaitStatusTransition?
+
+    init(
+        grouping: ChatBubbleGrouping = .solo,
+        status: AgentLongWaitNarration.Status? = nil,
+        animated: Bool = true
+    ) {
+        self.grouping = grouping
+        self.status = status
+        self.animated = animated
+        let initial = status.flatMap { $0.text.isEmpty ? nil : $0 }
+        _settledStatus = State(initialValue: initial)
+    }
 
     private var visibleStatus: AgentLongWaitNarration.Status? {
         guard let status, !status.text.isEmpty else { return nil }
         return status
     }
 
-    private var isSuspectedStall: Bool {
-        visibleStatus?.kind == .suspectedStall
+    private var shouldAnimateText: Bool {
+        animated && !reduceMotion
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: isSuspectedStall ? 8 : 10) {
-            if isSuspectedStall {
-                Image(mingCute: "warning", size: 15)
-                    .foregroundStyle(ThemeColor.kWarning)
-            } else {
-                ChatTypingDots(animated: animated)
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: activeTransition == nil || !shouldAnimateText)) { context in
+            let frame: LongWaitStatusTransition.Frame? = {
+                guard visibleStatus != nil else { return nil }
+                if shouldAnimateText {
+                    if let activeTransition {
+                        return activeTransition.frame(at: context.date)
+                    }
+                    return settledStatus.map { .settled($0) }
+                }
+                return visibleStatus.map { .settled($0) }
+            }()
+            let displayedStatus = frame?.status
+            let isSuspectedStall = displayedStatus?.kind == .suspectedStall
+
+            HStack(alignment: .center, spacing: isSuspectedStall ? 8 : 10) {
+                if isSuspectedStall {
+                    Image(mingCute: "warning", size: 15)
+                        .foregroundStyle(ThemeColor.kWarning)
+                } else {
+                    ChatTypingDots(animated: animated)
+                }
+                if let frame {
+                    LongWaitStatusText(
+                        frame: frame,
+                        color: isSuspectedStall ? ThemeColor.kWarning : ThemeColor.kTextSubtle
+                    )
+                }
             }
-            if let visibleStatus {
-                Text(verbatim: visibleStatus.text)
-                    .textStyle(AgentLayout.message)
-                    .foregroundStyle(isSuspectedStall ? ThemeColor.kWarning : ThemeColor.kTextSubtle)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .id(visibleStatus)
-                    .transition(.opacity)
+            .padding(.horizontal, AgentLayout.messageHorizontalInset)
+            .padding(.vertical, displayedStatus == nil ? 19 : AgentLayout.messageVerticalInset)
+            .background {
+                grouping.shape(for: .leading).fill(
+                    isSuspectedStall
+                        ? ThemeColor.kBackgroundWarningSubtle.color(for: scheme)
+                        : SolidWindowPalette.chatBubble(scheme)
+                )
+            }
+            .animation(shouldAnimateText ? .easeInOut(duration: 0.24) : nil, value: displayedStatus)
+        }
+        .onChange(of: visibleStatus) { _, newValue in
+            guard shouldAnimateText else {
+                activeTransition = nil
+                settledStatus = newValue
+                return
+            }
+            guard let incoming = newValue else {
+                activeTransition = nil
+                settledStatus = nil
+                return
+            }
+            let now = Date()
+            if let current = activeTransition {
+                guard current.incoming != incoming else { return }
+                activeTransition = current.retargeting(to: incoming, at: now)
+            } else if settledStatus != incoming {
+                activeTransition = LongWaitStatusTransition(
+                    outgoing: settledStatus,
+                    incoming: incoming,
+                    startedAt: now
+                )
             }
         }
-        .padding(.horizontal, AgentLayout.messageHorizontalInset)
-        .padding(.vertical, visibleStatus == nil ? 19 : AgentLayout.messageVerticalInset)
-        .background {
-            grouping.shape(for: .leading).fill(
-                isSuspectedStall
-                    ? ThemeColor.kBackgroundWarningSubtle.color(for: scheme)
-                    : SolidWindowPalette.chatBubble(scheme)
-            )
+        .onChange(of: reduceMotion) { _, reduced in
+            if reduced {
+                activeTransition = nil
+                settledStatus = visibleStatus
+            }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: visibleStatus)
+        .task(id: activeTransition?.token) {
+            guard let transition = activeTransition else { return }
+            let remaining = max(0, transition.totalDuration - Date().timeIntervalSince(transition.startedAt))
+            do {
+                try await Task.sleep(for: .seconds(remaining + 0.03))
+            } catch {
+                return
+            }
+            guard activeTransition?.token == transition.token else { return }
+            settledStatus = transition.incoming
+            activeTransition = nil
+        }
         .frame(maxWidth: AgentLayout.assistantBubbleMaxWidth, alignment: .leading)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
