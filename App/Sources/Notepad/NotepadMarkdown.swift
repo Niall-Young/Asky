@@ -14,6 +14,7 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
     private var blockPrefixes: Set<NSRange> = []
     private var markers: [NSRange] = []
     private var revealed: Set<NSRange> = []
+    private(set) var linkRanges: [(range: NSRange, url: URL)] = []
     private var source = ""
     var sections: [NotepadSection] = []
     private(set) var blocks: [NotepadCodeBlock] = []
@@ -122,12 +123,31 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
         return isCode(at: offset) ? Self.codeFont : NotepadTextView.editorFont
     }
 
+    func link(at offset: Int) -> (range: NSRange, url: URL)? {
+        linkRanges.first { NSLocationInRange(offset, $0.range) }
+    }
+
+    func isLinkRevealed(_ linkRange: NSRange) -> Bool {
+        revealed.contains { NSIntersectionRange($0, linkRange).length > 0 }
+    }
+
     func selectionChanged(in editor: NotepadTextView) {
         guard !editor.hasMarkedText(), editor.string == source else { return }
+        if let layout = editor.layoutManager as? NotepadLayoutManager {
+            layout.activeSelection = editor.selectedRange()
+            layout.activeScheme = editor.editorScheme
+        }
+        // Never reveal/collapse markers mid-drag: shifting line heights under the pointer
+        // tears selections apart. Image selection highlights still redraw immediately.
+        if editor.isDragSelecting {
+            if hasImages { editor.needsDisplay = true }
+            return
+        }
         if sections.contains(where: { $0.collapsed && $0.contains(editor.selectedRange()) }) ||
             visibleMarkers(at: editor.selectedRange()) != revealed {
             render(in: editor)
         } else {
+            if hasImages { editor.needsDisplay = true }
             updateTypingAttributes(in: editor)
         }
     }
@@ -147,6 +167,7 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
         editor.needsLayout = true
         editor.needsDisplay = true
         markers.removeAll(keepingCapacity: true)
+        linkRanges.removeAll(keepingCapacity: true)
         imageRanges.removeAll(keepingCapacity: true)
         codeContent.removeAll(keepingCapacity: true)
         blockPrefixes.removeAll(keepingCapacity: true)
@@ -156,14 +177,22 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
             revealed = visibleMarkers(at: editor.selectedRange())
             for marker in markers {
                 if revealed.contains(marker) {
-                    // Revealing the fence must not tear off the top or bottom of the block.
+                    // Revealing inline markers inside a heading or code block must preserve
+                    // heading typography and block layout instead of resetting to 14pt body.
                     if styled.attribute(.notepadCodeBlock, at: marker.location, effectiveRange: nil) == nil {
-                        styled.setAttributes(editor.baseAttributes(), range: marker)
+                        let headingFont = styled.attribute(.notepadHeadingFont, at: marker.location, effectiveRange: nil) as? NSFont
+                        let paragraphStyle = styled.attribute(.paragraphStyle, at: marker.location, effectiveRange: nil)
+                        var attrs = editor.baseAttributes()
+                        if let headingFont {
+                            attrs[.font] = headingFont
+                            attrs[.notepadHeadingFont] = headingFont
+                        }
+                        if let paragraphStyle {
+                            attrs[.paragraphStyle] = paragraphStyle
+                        }
+                        styled.setAttributes(attrs, range: marker)
                     }
                     styled.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: marker)
-                } else if styled.attribute(.notepadImage, at: marker.location, effectiveRange: nil) != nil {
-                    styled.addAttributes([Self.replacement: Self.zeroWidthSpace,
-                                          .foregroundColor: NSColor.clear], range: marker)
                 } else if styled.attribute(.chatInlineCode, at: marker.location, effectiveRange: nil) != nil {
                     // Let the two delimiters provide the preview's nonbreaking-space padding.
                     styled.addAttribute(Self.replacement, value: unichar(0xA0), range: marker)
@@ -195,6 +224,10 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
             storage.endEditing()
         }
         editor.blockControls.synchronize(in: editor)
+        if let layout = editor.layoutManager as? NotepadLayoutManager {
+            layout.activeSelection = editor.selectedRange()
+            layout.activeScheme = editor.editorScheme
+        }
         updateTypingAttributes(in: editor)
     }
 
@@ -362,22 +395,40 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                 }
                 hidePair(in: range, width: bold ? 2 : 1)
             case CMARK_NODE_IMAGE:
-                // Keep the original UTF-16 range editable, including for undo and copy.
-                // Only standalone image paragraphs reserve a full line for a preview.
-                guard (start == 0 || text.character(at: start - 1) == 10),
-                      (end == text.length || text.character(at: end) == 10 || text.character(at: end) == 13),
+                // Standalone images are atomic rendered blocks: never reveal raw
+                // `![alt](NotepadImages/UUID.ext)` text when selected or traversed.
+                let imageLine = text.lineRange(for: NSRange(location: start, length: 0))
+                let leadingSlice = text.substring(with: NSRange(location: imageLine.location, length: start - imageLine.location))
+                let lineContentEnd = {
+                    var idx = NSMaxRange(imageLine)
+                    if idx > imageLine.location, text.character(at: idx - 1) == 10 { idx -= 1 }
+                    if idx > imageLine.location, text.character(at: idx - 1) == 13 { idx -= 1 }
+                    return idx
+                }()
+                guard leadingSlice.allSatisfy({ $0 == " " || $0 == "\t" }),
+                      end <= lineContentEnd,
+                      text.substring(with: NSRange(location: end, length: lineContentEnd - end)).allSatisfy({ $0 == " " || $0 == "\t" }),
                       let destination = cmark_node_get_url(node),
                       let image = editor.images?.preview(for: String(cString: destination), in: editor),
                       let container = editor.textContainer else { continue }
+                let atomicRange = NSRange(location: imageLine.location, length: lineContentEnd - imageLine.location)
                 let size = NotepadLayoutManager.previewSize(image, in: container)
                 let paragraph = NSMutableParagraphStyle()
                 paragraph.minimumLineHeight = ceil(size.height) + 12
-                styled.addAttributes([.notepadImage: image, .paragraphStyle: paragraph], range: range)
-                imageRanges.append(range)
-                markers.append(range)
+                styled.addAttributes([.notepadImage: image,
+                                      .paragraphStyle: paragraph,
+                                      Self.replacement: Self.zeroWidthSpace,
+                                      .foregroundColor: NSColor.clear], range: atomicRange)
+                imageRanges.append(atomicRange)
             case CMARK_NODE_LINK:
                 styled.addAttributes([.underlineStyle: NSUnderlineStyle.single.rawValue,
                                       .foregroundColor: ThemeColor.kTextLink.nsColor(for: scheme)], range: range)
+                if let rawDestination = cmark_node_get_url(node),
+                   let url = URL(string: String(cString: rawDestination)),
+                   let urlScheme = url.scheme?.lowercased(),
+                   ["http", "https", "mailto", "asky"].contains(urlScheme) {
+                    linkRanges.append((range: range, url: url))
+                }
                 if text.character(at: start) == 91,
                    let last = cmark_node_last_child(node), let label = positions.range(of: last),
                    NSMaxRange(label) < end, text.character(at: NSMaxRange(label)) == 93 {
@@ -413,9 +464,7 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                         // A pasted or restored fence followed by a space has no body line yet.
                         guard opening.allSatisfy({ $0 == opening.first }) else { continue }
                         pendingFence = true
-                        blockPrefixes.insert(firstLine)
                     }
-                    markers.append(firstLine)
                     content.location = NSMaxRange(firstLine)
                     content.length = max(0, end - content.location)
                     let lastLine = text.lineRange(for: NSRange(location: end - 1, length: 0))
@@ -423,7 +472,6 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                     let fenceLength = opening.prefix { $0 == opening.first }.count
                     if lastLine != firstLine, closing.count >= fenceLength, closing.allSatisfy({ $0 == opening.first }) {
                         closingLine = lastLine
-                        markers.append(lastLine)
                         content.length = lastLine.location - content.location
                     } else {
                         // An unclosed fence extends to EOF, including any trailing blank lines
@@ -456,7 +504,13 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                     if pendingFence {
                         header.paragraphSpacingBefore += header.minimumLineHeight
                         styled.addAttributes([.font: NotepadTextView.editorFont,
+                                              Self.replacement: Self.zeroWidthSpace,
+                                              .foregroundColor: NSColor.clear,
                                               .notepadPendingFence: header.minimumLineHeight], range: firstLine)
+                    } else {
+                        // Fences stay permanently atomic; language is changed via the native picker.
+                        styled.addAttributes([.font: NSFont.systemFont(ofSize: 0.01),
+                                              .foregroundColor: NSColor.clear], range: firstLine)
                     }
                     if let closingLine {
                         let footer = Self.codeParagraph()
@@ -486,7 +540,9 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                         if endsWithNewline && !followedByCompressedBlankLine {
                             footer.paragraphSpacing = MarkdownTextStyle.paragraphGap
                         }
-                        styled.addAttribute(.paragraphStyle, value: footer, range: closingLine)
+                        styled.addAttributes([.paragraphStyle: footer,
+                                              .font: NSFont.systemFont(ofSize: 0.01),
+                                              .foregroundColor: NSColor.clear], range: closingLine)
                     }
                     styled.addAttribute(.paragraphStyle, value: header, range: firstLine)
                 }
@@ -520,6 +576,14 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                     }
                 }
                 let paragraph = typography.paragraph()
+                let quoteIndent: CGFloat
+                if styled.attribute(.notepadQuote, at: lineStart, effectiveRange: nil) != nil,
+                   let existing = styled.attribute(.paragraphStyle, at: lineStart, effectiveRange: nil) as? NSParagraphStyle {
+                    quoteIndent = existing.headIndent
+                } else {
+                    quoteIndent = 0
+                }
+                let baseIndent = quoteIndent + nestIndent
                 if cmark_node_next(node) != nil { paragraph.paragraphSpacing = MarkdownTextStyle.listGap }
                 if bullet {
                     var bracket = markerStart + 1
@@ -534,14 +598,14 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                         // Brackets can retain an advance in fallback fonts even with zero-width glyphs.
                         styled.addAttribute(.font, value: NSFont.systemFont(ofSize: 0.01),
                                             range: NSRange(location: bracket, length: 3))
-                        paragraph.firstLineHeadIndent = nestIndent + NotepadLayoutManager.taskIndent
-                        paragraph.headIndent = nestIndent + NotepadLayoutManager.taskIndent
+                        paragraph.firstLineHeadIndent = baseIndent + NotepadLayoutManager.taskIndent
+                        paragraph.headIndent = baseIndent + NotepadLayoutManager.taskIndent
                         // The attribute sits exactly on the one character changed by a click.
                         styled.addAttribute(.notepadTask, value: image, range: NSRange(location: bracket + 1, length: 1))
                     } else {
                         let width = ("• " as NSString).size(withAttributes: [.font: NotepadTextView.editorFont]).width
-                        paragraph.headIndent = nestIndent + MarkdownTextStyle.bulletWidth + MarkdownTextStyle.markerGap
-                        paragraph.firstLineHeadIndent = max(nestIndent, paragraph.headIndent - width)
+                        paragraph.headIndent = baseIndent + MarkdownTextStyle.bulletWidth + MarkdownTextStyle.markerGap
+                        paragraph.firstLineHeadIndent = max(baseIndent, paragraph.headIndent - width)
                         styled.addAttribute(Self.replacement, value: unichar(0x2022), range: NSRange(location: markerStart, length: 1))
                     }
                 } else {
@@ -555,11 +619,11 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                         if hasSeparator(at: markerEnd, in: text) { markerEnd += 1 }
                         let prefixText = text.substring(with: NSRange(location: markerStart, length: markerEnd - markerStart))
                         let markerWidth = ceil((prefixText as NSString).size(withAttributes: [.font: NotepadTextView.editorFont]).width)
-                        paragraph.firstLineHeadIndent = nestIndent
-                        paragraph.headIndent = nestIndent + markerWidth
-                    } else if nestIndent > 0 {
-                        paragraph.firstLineHeadIndent = nestIndent
-                        paragraph.headIndent = nestIndent
+                        paragraph.firstLineHeadIndent = baseIndent
+                        paragraph.headIndent = baseIndent + markerWidth
+                    } else if baseIndent > 0 {
+                        paragraph.firstLineHeadIndent = baseIndent
+                        paragraph.headIndent = baseIndent
                     }
                 }
                 styled.addAttribute(.paragraphStyle, value: paragraph,
@@ -761,6 +825,8 @@ extension NSLayoutManager {
 final class NotepadLayoutManager: MarkdownLayoutManager {
     static let inlineGap: CGFloat = 4
     override var inlineCodeOuterGap: CGFloat { Self.inlineGap }
+    var activeSelection = NSRange(location: NSNotFound, length: 0)
+    var activeScheme: ColorScheme = .light
 
     static let taskIndent = SettingsCheckboxMark.size + 8
 
@@ -815,6 +881,21 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
         return (top, bottom)
     }
 
+    override func fillBackgroundRectArray(_ rectArray: UnsafePointer<NSRect>, count rectCount: Int,
+                                          forCharacterRange charRange: NSRange, color: NSColor) {
+        if let storage = textStorage, charRange.length > 0, charRange.fitsNotepadLength(storage.length) {
+            var allImages = true
+            storage.enumerateAttribute(.notepadImage, in: charRange) { value, _, stop in
+                if value == nil {
+                    allImages = false
+                    stop.pointee = true
+                }
+            }
+            if allImages { return }
+        }
+        super.fillBackgroundRectArray(rectArray, count: rectCount, forCharacterRange: charRange, color: color)
+    }
+
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
         guard let storage = textStorage, let container = textContainers.first else { return }
         guard glyphsToShow.fitsNotepadLength(numberOfGlyphs) else { return }
@@ -823,17 +904,6 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
         storage.enumerateAttribute(.notepadTask, in: visible) { value, range, _ in
             guard let image = value as? NSImage,
                   let rect = self.taskRect(at: range.location, image: image)?.offsetBy(dx: origin.x, dy: origin.y) else { return }
-            image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-        }
-        storage.enumerateAttribute(.notepadImage, in: visible) { value, range, _ in
-            guard let image = value as? NSImage else { return }
-            guard let line = self.notepadLine(at: range.location) else { return }
-            let size = Self.previewSize(image, in: container)
-            let rect = NSRect(x: origin.x + container.lineFragmentPadding, y: origin.y + line.minY + 6,
-                              width: size.width, height: size.height)
-            NSGraphicsContext.saveGraphicsState()
-            defer { NSGraphicsContext.restoreGraphicsState() }
-            NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8).addClip()
             image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         }
         storage.enumerateAttribute(.notepadDivider, in: visible) { value, range, _ in
@@ -869,5 +939,57 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
             }
         }
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
+        // Draw images after selection backgrounds so native rounded selection tint
+        // cleanly overlays the image instead of a raw rectangular text highlight.
+        let selection = activeSelection
+        let editorScheme = activeScheme
+        let loadingPlaceholder = NotepadImages.loadingPlaceholder
+        let brokenPlaceholder = NotepadImages.brokenPlaceholder
+        storage.enumerateAttribute(.notepadImage, in: visible) { value, range, _ in
+            guard let image = value as? NSImage else { return }
+            guard let line = self.notepadLine(at: range.location) else { return }
+            let size = Self.previewSize(image, in: container)
+            let rect = NSRect(x: origin.x + container.lineFragmentPadding, y: origin.y + line.minY + 6,
+                              width: size.width, height: size.height)
+            let clip = NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8)
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            if image === loadingPlaceholder || image === brokenPlaceholder {
+                ThemeColor.kBackgroundNeutral.nsColor(for: editorScheme).setFill()
+                clip.fill()
+                let icon = MingCute.image("photo", size: 22)
+                let iconRect = NSRect(x: round(rect.midX - 11), y: round(rect.midY - 11), width: 22, height: 22)
+                let tint = (image === brokenPlaceholder ? ThemeColor.kTextSubtlest : ThemeColor.kIconSubtle)
+                    .nsColor(for: editorScheme)
+                let tinted = NSImage(size: iconRect.size, flipped: false) { drawRect in
+                    icon.draw(in: drawRect)
+                    tint.setFill()
+                    drawRect.fill(using: .sourceAtop)
+                    return true
+                }
+                tinted.draw(in: iconRect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                if image === brokenPlaceholder {
+                    let slash = NSBezierPath()
+                    slash.move(to: NSPoint(x: iconRect.minX + 2, y: iconRect.minY + 2))
+                    slash.line(to: NSPoint(x: iconRect.maxX - 2, y: iconRect.maxY - 2))
+                    slash.lineWidth = 1.6
+                    slash.lineCapStyle = .round
+                    tint.setStroke()
+                    slash.stroke()
+                }
+            } else {
+                clip.addClip()
+                image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            }
+            if selection.length > 0, NSIntersectionRange(selection, range).length > 0 {
+                let accent = NSColor.controlAccentColor
+                accent.withAlphaComponent(0.18).setFill()
+                clip.fill()
+                let border = NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 1), xRadius: 7, yRadius: 7)
+                border.lineWidth = 2
+                accent.withAlphaComponent(0.85).setStroke()
+                border.stroke()
+            }
+        }
     }
 }

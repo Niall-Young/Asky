@@ -315,6 +315,66 @@ enum NotepadRegression {
                         "Delete forward before an image must remove the entire image cleanly: \(editor.string.debugDescription)")
             editor.undoManager?.undo()
             try require(editor.string == source, "Undoing forward image deletion must restore source")
+
+            // Selecting across or moving caret inside an image must keep the image atomic
+            // (never reveal raw `![图片](NotepadImages/...)` text) and snap partial ranges.
+            let midInside = NSRange(location: imgRange.location + 3, length: 0)
+            let snappedForward = editor.adjustProposedSelection(from: NSRange(location: 0, length: 0), to: midInside)
+            try require(snappedForward == NSRange(location: NSMaxRange(imgRange), length: 0),
+                        "Forward caret entering an image must snap past the atomic image: \(snappedForward)")
+            let snappedBackward = editor.adjustProposedSelection(from: NSRange(location: NSMaxRange(imgRange), length: 0), to: midInside)
+            try require(snappedBackward == NSRange(location: imgRange.location, length: 0),
+                        "Backward caret entering an image must snap before the atomic image: \(snappedBackward)")
+            let partial = NSRange(location: imgRange.location + 2, length: 4)
+            let snappedRange = editor.adjustProposedSelection(from: NSRange(location: 0, length: 0), to: partial)
+            try require(snappedRange == imgRange,
+                        "Partial selection touching an image must snap to the full atomic image: \(snappedRange)")
+            editor.setSelectedRange(NSRange(location: 0, length: (editor.string as NSString).length))
+            editor.updateMarkdownSelection()
+            try require(editor.textStorage?.attribute(.notepadImage, at: imgRange.location, effectiveRange: nil) != nil &&
+                        editor.textStorage?.attribute(.foregroundColor, at: imgRange.location, effectiveRange: nil) as? NSColor == .clear,
+                        "Cmd+A / full selection must never explode an image back into raw Markdown")
+
+            // Up/Down navigation across an image must never expose raw Markdown.
+            editor.setSelectedRange(NSRange(location: 0, length: 0))
+            editor.moveDown(nil)
+            editor.updateMarkdownSelection()
+            try require(editor.selectedRange().location == imgRange.location &&
+                        editor.textStorage?.attribute(.notepadImage, at: imgRange.location, effectiveRange: nil) != nil,
+                        "Down arrow from line start above image must land before image without revealing Markdown")
+            editor.setSelectedRange(NSRange(location: 2, length: 0)) // after "📷" (2 UTF-16 units)
+            editor.moveDown(nil)
+            editor.updateMarkdownSelection()
+            try require(editor.selectedRange().location == NSMaxRange(imgRange) &&
+                        editor.textStorage?.attribute(.notepadImage, at: imgRange.location, effectiveRange: nil) != nil,
+                        "Down arrow from end of line above image must keep image rendered and avoid inside-range caret")
+            editor.moveUp(nil)
+            editor.updateMarkdownSelection()
+            try require(editor.selectedRange().location == 2,
+                        "Up arrow from image must return to the line above")
+
+            // Chinese IME composition right after or before an image must insert a newline first
+            // instead of concatenating pinyin/CJK onto `![图片](...)` and breaking the image.
+            editor.setSelectedRange(NSRange(location: NSMaxRange(imgRange), length: 0))
+            editor.setMarkedText("nihao", selectedRange: NSRange(location: 5, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+            editor.insertText("你好", replacementRange: NSRange(location: NSNotFound, length: 0))
+            try require(editor.markdown.hasImages && editor.string.contains(")\n你好"),
+                        "IME commit after image must land on a new line and preserve image: \(editor.string.debugDescription)")
+            editor.replaceEntireDocument(source)
+            if let freshImg = editor.markdown.imageRanges.first {
+                editor.setSelectedRange(NSRange(location: freshImg.location, length: 0))
+                editor.setMarkedText("qian", selectedRange: NSRange(location: 4, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+                editor.insertText("前", replacementRange: NSRange(location: NSNotFound, length: 0))
+                try require(editor.markdown.hasImages && editor.string.contains("前\n!["),
+                            "IME commit before image must land on its own line above image: \(editor.string.debugDescription)")
+            }
+            editor.replaceEntireDocument(source)
+
+            // Trailing/leading spaces on a standalone image line must still render as an image.
+            let paddedImage = "  " + (source as NSString).substring(with: imgRange) + "  "
+            editor.replaceEntireDocument(paddedImage)
+            try require(editor.markdown.hasImages, "Standalone image with stray spaces must still render")
+            editor.replaceEntireDocument(source)
         }
         editor.setSelectedRange(NSRange(location: (source as NSString).length, length: 0))
         editor.deleteBackward(nil)
@@ -353,6 +413,36 @@ enum NotepadRegression {
         restored.clearAllNotes()
         let files = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("NotepadImages").path)
         try require(files.isEmpty, "Clearing all notes must remove their images")
+
+        // Deleting a non-selected note must immediately clean up its unreferenced images on disk.
+        let orphanModel = NotepadModel(store: try LocalStore(root: root))
+        let orphanRef = try orphanModel.images.save(data)
+        orphanModel.userDidEditText(orphanRef)
+        let noteWithImg = orphanModel.selectedNoteID!
+        orphanModel.prepareForNewNote()
+        orphanModel.userDidEditText("Active note without images")
+        orphanModel.performDelete(id: noteWithImg, showFeedback: false)
+        let afterOrphanDelete = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("NotepadImages").path)
+        try require(afterOrphanDelete.isEmpty,
+                    "Deleting a non-selected note must remove its unreferenced images immediately: \(afterOrphanDelete)")
+
+        // Multi-image drop must insert all images on separate lines in one undoable edit.
+        let file1 = root.appendingPathComponent("drop1.tiff")
+        let file2 = root.appendingPathComponent("drop2.tiff")
+        try data.write(to: file1)
+        try data.write(to: file2)
+        board.clearContents()
+        board.writeObjects([file1 as NSURL, file2 as NSURL])
+        editor.images = orphanModel.images
+        editor.replaceEntireDocument("多图")
+        editor.setSelectedRange(NSRange(location: 2, length: 0))
+        try require(editor.pasteImage(from: board) && editor.markdown.imageRanges.count == 2,
+                    "Dropping multiple images must insert every image: \(editor.string.debugDescription)")
+        editor.undoManager?.undo()
+        try require(editor.string == "多图", "Multi-image drop must undo cleanly")
+        try? FileManager.default.removeItem(at: file1)
+        try? FileManager.default.removeItem(at: file2)
+        orphanModel.clearAllNotes()
         print("Image paste, undo, reload and cleanup passed")
     }
 
@@ -1672,6 +1762,61 @@ enum NotepadRegression {
                     "Nested task items must indent deeper than parent items")
         try require((orderedPara?.headIndent ?? 0) > 0,
                     "Ordered list items must have hanging indentation")
+
+        // Word/line deletion inside a code block must never corrupt hidden fences.
+        editor.replaceEntireDocument("上文\n```\nlet x = 1\n```\n下文")
+        if let b = editor.markdown.blocks.first {
+            editor.setSelectedRange(NSRange(location: b.body.location, length: 0))
+            editor.deleteWordBackward(nil)
+            try require(editor.string == "上文\nlet x = 1\n下文",
+                        "Option-Backspace at code block start must unwrap cleanly instead of corrupting fence: \(editor.string.debugDescription)")
+        }
+        editor.replaceEntireDocument("上文\n```\nlet x = 1\n```\n下文")
+        if let b = editor.markdown.blocks.first {
+            editor.setSelectedRange(NSRange(location: NSMaxRange(b.body), length: 0))
+            editor.deleteWordForward(nil)
+            editor.deleteToEndOfLine(nil)
+            try require(editor.string == "上文\n```\nlet x = 1\n```\n下文",
+                        "Forward word/line delete at code block end must never destroy closing fence")
+            // Formatting shortcuts inside a code block must not inject Markdown syntax into code.
+            editor.setSelectedRange(NSRange(location: b.body.location, length: 3))
+            editor.applyMarkdownAction(.bold)
+            editor.applyMarkdownAction(.codeBlock)
+            try require(editor.string == "上文\n```\nlet x = 1\n```\n下文",
+                        "Markdown formatting actions must be suppressed inside code blocks")
+        }
+
+        // Typing the 3rd backtick on a blank line in the middle of a note must auto-close
+        // instead of swallowing all trailing content into an unclosed code block.
+        editor.replaceEntireDocument("上文\n``\n下文")
+        editor.setSelectedRange(NSRange(location: 5, length: 0))
+        editor.insertText("`", replacementRange: editor.selectedRange())
+        try require(editor.string == "上文\n```\n\n```\n下文" && editor.selectedRange().location == 7,
+                    "Mid-document third backtick must auto-close without swallowing trailing content: \(editor.string.debugDescription)")
+
+        // Revealing inline markers inside a heading must preserve heading font size.
+        let headingInline = "# 标题 **加粗**"
+        editor.replaceEntireDocument(headingInline)
+        let starLoc = (headingInline as NSString).range(of: "**").location
+        editor.setSelectedRange(NSRange(location: starLoc + 1, length: 0))
+        editor.updateMarkdownSelection()
+        let revealedFont = storage.attribute(.font, at: starLoc, effectiveRange: nil) as? NSFont
+        let titleFont = storage.attribute(.font, at: 2, effectiveRange: nil) as? NSFont
+        try require(revealedFont?.pointSize == titleFont?.pointSize && (revealedFont?.pointSize ?? 0) > NotepadTextView.editorFont.pointSize,
+                    "Revealing inline delimiters inside a heading must keep heading font size: \(String(describing: revealedFont))")
+
+        // List inside a blockquote must preserve blockquote indentation.
+        editor.replaceEntireDocument("> - 引用列表项")
+        let quoteListLoc = (editor.string as NSString).range(of: "引用").location
+        let quoteListPara = storage.attribute(.paragraphStyle, at: quoteListLoc, effectiveRange: nil) as? NSParagraphStyle
+        try require((quoteListPara?.headIndent ?? 0) > MarkdownTextStyle.quoteWidth + MarkdownTextStyle.quoteGap,
+                    "List item inside a blockquote must indent past the quote bar: \(String(describing: quoteListPara?.headIndent))")
+
+        // Safe links must be registered for click-to-open while unsafe schemes are ignored.
+        editor.replaceEntireDocument("打开 [Asky](https://asky.app) 或 [危险](javascript:alert(1))")
+        try require(editor.markdown.linkRanges.count == 1 &&
+                    editor.markdown.linkRanges[0].url.absoluteString == "https://asky.app",
+                    "Only safe link schemes should be registered for click-to-open: \(editor.markdown.linkRanges)")
     }
 
     private static func checkTaskMarks(_ editor: NotepadTextView, layout: NotepadLayoutManager,

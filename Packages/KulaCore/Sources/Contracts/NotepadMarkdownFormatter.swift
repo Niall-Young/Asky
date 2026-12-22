@@ -158,6 +158,41 @@ public enum NotepadMarkdownFormatter {
             )
         }
 
+        // 2b. Unwrap when selection partially grabbed one hidden delimiter (common when dragging
+        // across collapsed `**` / `*` / `~~` / `` ` `` syntax).
+        let end = NSMaxRange(range)
+        if range.length > markerLength {
+            let selectedNS = selectedText as NSString
+            if selectedNS.hasPrefix(marker), end + markerLength <= totalLength,
+               nsText.substring(with: NSRange(location: end, length: markerLength)) == marker {
+                let innerRange = NSRange(location: range.location + markerLength, length: range.length - markerLength)
+                if isImmediatelySurrounded(marker: marker, isItalic: isItalic, nsText: nsText,
+                                           range: innerRange, totalLength: totalLength) {
+                    let outerRange = NSRange(location: range.location, length: range.length + markerLength)
+                    let innerText = nsText.substring(with: innerRange)
+                    let updated = nsText.replacingCharacters(in: outerRange, with: innerText)
+                    return NotepadMarkdownEdit(
+                        text: updated,
+                        selectedRange: NSRange(location: range.location, length: innerRange.length)
+                    )
+                }
+            }
+            if selectedNS.hasSuffix(marker), range.location >= markerLength,
+               nsText.substring(with: NSRange(location: range.location - markerLength, length: markerLength)) == marker {
+                let innerRange = NSRange(location: range.location, length: range.length - markerLength)
+                if isImmediatelySurrounded(marker: marker, isItalic: isItalic, nsText: nsText,
+                                           range: innerRange, totalLength: totalLength) {
+                    let outerRange = NSRange(location: range.location - markerLength, length: range.length + markerLength)
+                    let innerText = nsText.substring(with: innerRange)
+                    let updated = nsText.replacingCharacters(in: outerRange, with: innerText)
+                    return NotepadMarkdownEdit(
+                        text: updated,
+                        selectedRange: NSRange(location: range.location - markerLength, length: innerRange.length)
+                    )
+                }
+            }
+        }
+
         // 3. Wrap selection and keep inner text selected.
         let replacement = marker + selectedText + marker
         let updated = nsText.replacingCharacters(in: range, with: replacement)

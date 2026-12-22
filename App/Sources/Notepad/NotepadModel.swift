@@ -395,6 +395,10 @@ final class NotepadModel {
         guard !showingPostDeleteEmptyState, picker == nil else { return }
         let nextNonce = (pendingFormatAction?.nonce ?? 0) &+ 1
         pendingFormatAction = (nonce: nextNonce, action: action)
+        if let editor {
+            editor.lastAppliedFormatNonce = nextNonce
+            editor.applyMarkdownAction(action)
+        }
     }
 
     // MARK: - Toast Feedback
@@ -458,6 +462,9 @@ final class NotepadModel {
                 }
             } else if let selectedNoteID, notes.contains(where: { $0.id == selectedNoteID }) {
                 try store.setLastSelectedNoteID(selectedNoteID)
+                images.removeUnused(in: notes)
+            } else {
+                images.removeUnused(in: notes)
             }
             let remainingFiltered = filteredNotes
             if remainingFiltered.isEmpty {

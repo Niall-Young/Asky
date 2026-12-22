@@ -598,4 +598,21 @@ struct NotepadStoreTests {
             #expect(NSMaxRange(notFound.selectedRange) <= (notFound.text as NSString).length)
         }
     }
+
+    @Test
+    func unwrapsHalfSelectedHiddenInlineDelimitersInsteadOfDoubling() {
+        // Selecting "**hello" inside "**hello**" must unwrap cleanly rather than producing "****hello**".
+        let boldLeading = NotepadMarkdownFormatter.apply(.bold, to: "**hello**", selectedRange: NSRange(location: 0, length: 7))
+        #expect(boldLeading == NotepadMarkdownEdit(text: "hello", selectedRange: NSRange(location: 0, length: 5)))
+
+        // Selecting "hello**" inside "**hello**" must also unwrap cleanly.
+        let boldTrailing = NotepadMarkdownFormatter.apply(.bold, to: "**hello**", selectedRange: NSRange(location: 2, length: 7))
+        #expect(boldTrailing == NotepadMarkdownEdit(text: "hello", selectedRange: NSRange(location: 0, length: 5)))
+
+        let strikeLeading = NotepadMarkdownFormatter.apply(.strikethrough, to: "a ~~mid~~ b", selectedRange: NSRange(location: 2, length: 5))
+        #expect(strikeLeading == NotepadMarkdownEdit(text: "a mid b", selectedRange: NSRange(location: 2, length: 3)))
+
+        let codeTrailing = NotepadMarkdownFormatter.apply(.inlineCode, to: "`foo`", selectedRange: NSRange(location: 1, length: 4))
+        #expect(codeTrailing == NotepadMarkdownEdit(text: "foo", selectedRange: NSRange(location: 0, length: 3)))
+    }
 }

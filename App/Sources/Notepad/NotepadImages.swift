@@ -14,8 +14,10 @@ final class NotepadImages {
     private let displayed = NSMapTable<NSString, NSImage>.strongToWeakObjects()
     private let decoder = DispatchQueue(label: "app.asky.notepad.thumbnails", qos: .userInitiated)
     private var loading: [String: NSHashTable<NotepadTextView>] = [:]
-    private let placeholder = NSImage(size: NSSize(width: 128, height: 80))
-    private let unavailable = NSImage(size: .zero)
+    nonisolated static let loadingPlaceholder = NSImage(size: NSSize(width: 160, height: 96))
+    nonisolated static let brokenPlaceholder = NSImage(size: NSSize(width: 160, height: 96))
+    private let placeholder = NotepadImages.loadingPlaceholder
+    private let unavailable = NotepadImages.brokenPlaceholder
     private var pendingRemoval = Set<String>()
     private static let prefix = "NotepadImages/"
     private static let reference = /!\[[^\]\n]*\]\((NotepadImages\/[0-9A-F-]{36}\.[a-z0-9]+)\)/
@@ -51,10 +53,11 @@ final class NotepadImages {
     }
 
     func preview(for path: String, in editor: NotepadTextView? = nil) -> NSImage? {
+        guard let url = file(for: path) else { return nil }
         if let image = displayed.object(forKey: path as NSString) ?? previews.object(forKey: path as NSString) {
-            return image === unavailable ? nil : image
+            return image
         }
-        guard let editor, let url = file(for: path) else { return nil }
+        guard let editor else { return nil }
         if let waiting = loading[path] {
             waiting.add(editor)
             return placeholder

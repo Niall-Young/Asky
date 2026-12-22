@@ -108,7 +108,7 @@ final class NotepadBlockControls {
 
     func layout(in editor: NotepadTextView) {
         guard !controls.isEmpty, let layout = editor.layoutManager, let container = editor.textContainer,
-              let storage = editor.textStorage, !editor.hasMarkedText() else { return }
+              let storage = editor.textStorage else { return }
         let origin = editor.textContainerOrigin
         let viewport = editor.visibleRect.offsetBy(dx: -origin.x, dy: -origin.y)
         layout.ensureLayout(forBoundingRect: viewport, in: container)
@@ -126,7 +126,7 @@ final class NotepadBlockControls {
         for (ordinal, section) in editor.markdown.sections.enumerated() {
             guard let toggle = controls[.heading(ordinal)] else { continue }
             let index = section.heading.location
-            guard NSLocationInRange(index, visible), let glyph = layout.notepadGlyph(at: index) else {
+            guard index < storage.length, NSLocationInRange(index, visible), let glyph = layout.notepadGlyph(at: index) else {
                 place(toggle, nil)
                 continue
             }
@@ -138,7 +138,7 @@ final class NotepadBlockControls {
         }
         for (ordinal, block) in editor.markdown.blocks.enumerated() {
             guard let copy = controls[.copy(ordinal)], let language = controls[.language(ordinal)] else { continue }
-            guard NSLocationInRange(block.start, visible), let glyph = layout.notepadGlyph(at: block.start) else {
+            guard block.start < storage.length, NSLocationInRange(block.start, visible), let glyph = layout.notepadGlyph(at: block.start) else {
                 place(copy, nil)
                 place(language, nil)
                 continue

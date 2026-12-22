@@ -108,8 +108,9 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
     }
 
     func showNote(id: String) {
-        guard app.preferences.notepadEnabled,
-              model.notes.contains(where: { $0.id == id }) else { return }
+        guard app.preferences.notepadEnabled else { return }
+        model.clearToast()
+        guard model.notes.contains(where: { $0.id == id }) else { return }
         model.selectNote(id: id)
         presentPanel()
     }
