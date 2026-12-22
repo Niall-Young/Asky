@@ -539,10 +539,23 @@ public actor PluginManager {
     private func definition(_ t: PluginTool, plugin: String) -> ToolDefinition {
         ToolDefinition(name: "plugin_\(plugin)__\(t.name)", summary: t.description, inputSchema: t.inputSchema,
                        source: .plugins, effect: t.effect, writeKind: t.effect == .write ? .handoff : nil,
-                       confirmation: t.confirmation, externallyExposable: false, agentExposable: false)
+                       confirmation: t.confirmation, externallyExposable: true, agentExposable: false)
+    }
+    public func definitions() -> [ToolDefinition] {
+        var defs: [ToolDefinition] = []
+        for p in records where p.enabled && !p.needsConfiguration {
+            let commandTools = Set((p.manifest.commands ?? []).map(\.tool))
+            for t in p.manifest.tools where commandTools.contains(t.name) {
+                defs.append(definition(t, plugin: p.id))
+            }
+        }
+        return defs
     }
     func adapter(named name: String, origin: CallerOrigin) -> (any ToolAdapter)? {
-        guard case .launcher = origin else { return nil }
+        switch origin {
+        case .launcher, .mcp: break
+        case .agent: return nil
+        }
         for p in records where p.enabled && !p.needsConfiguration {
             if let t = p.manifest.tools.first(where: { "plugin_\(p.id)__\($0.name)" == name }),
                p.manifest.commands?.contains(where: { $0.tool == t.name }) == true {

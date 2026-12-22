@@ -17,6 +17,15 @@ public struct AskyBuiltinToolsConfig: Sendable {
     public var snippetFormats: @Sendable () -> [String: String]
     public var settingsSnapshot: @Sendable () -> JSONValue
     public var onSnippetsChanged: (@Sendable () -> Void)?
+    public var onNotepadChanged: (@Sendable () -> Void)?
+    public var saveQuicklink: (@Sendable (Quicklink) throws -> Void)?
+    public var deleteQuicklink: (@Sendable (UUID) throws -> Bool)?
+    public var saveWindowRoom: (@Sendable (WindowRoom) throws -> Void)?
+    public var searchApps: (@Sendable (String, Int) async -> [JSONValue])?
+    public var openRoute: (@Sendable (String) async throws -> JSONValue)?
+    public var openChat: (@Sendable (String?, String?, Bool) async throws -> JSONValue)?
+    public var runtimeStatus: (@Sendable () async -> JSONValue)?
+    public var pluginsCatalog: (@Sendable () async -> JSONValue)?
 
     public init(
         store: LocalStore,
@@ -29,7 +38,16 @@ public struct AskyBuiltinToolsConfig: Sendable {
             ["date": "yyyy-MM-dd", "time": "HH:mm", "datetime": "yyyy-MM-dd HH:mm"]
         },
         settingsSnapshot: @escaping @Sendable () -> JSONValue = { .object([:]) },
-        onSnippetsChanged: (@Sendable () -> Void)? = nil
+        onSnippetsChanged: (@Sendable () -> Void)? = nil,
+        onNotepadChanged: (@Sendable () -> Void)? = nil,
+        saveQuicklink: (@Sendable (Quicklink) throws -> Void)? = nil,
+        deleteQuicklink: (@Sendable (UUID) throws -> Bool)? = nil,
+        saveWindowRoom: (@Sendable (WindowRoom) throws -> Void)? = nil,
+        searchApps: (@Sendable (String, Int) async -> [JSONValue])? = nil,
+        openRoute: (@Sendable (String) async throws -> JSONValue)? = nil,
+        openChat: (@Sendable (String?, String?, Bool) async throws -> JSONValue)? = nil,
+        runtimeStatus: (@Sendable () async -> JSONValue)? = nil,
+        pluginsCatalog: (@Sendable () async -> JSONValue)? = nil
     ) {
         self.store = store
         self.exchange = exchange
@@ -40,6 +58,15 @@ public struct AskyBuiltinToolsConfig: Sendable {
         self.snippetFormats = snippetFormats
         self.settingsSnapshot = settingsSnapshot
         self.onSnippetsChanged = onSnippetsChanged
+        self.onNotepadChanged = onNotepadChanged
+        self.saveQuicklink = saveQuicklink
+        self.deleteQuicklink = deleteQuicklink
+        self.saveWindowRoom = saveWindowRoom
+        self.searchApps = searchApps
+        self.openRoute = openRoute
+        self.openChat = openChat
+        self.runtimeStatus = runtimeStatus
+        self.pluginsCatalog = pluginsCatalog
     }
 }
 
@@ -290,7 +317,7 @@ public struct SnippetsDeleteTool: ToolAdapter {
             effect: .write,
             writeKind: .delete,
             confirmation: .always,
-            externallyExposable: false
+            externallyExposable: true
         )
     }
 
@@ -344,7 +371,7 @@ public struct ClipboardSearchTool: ToolAdapter {
             source: .clipboard,
             effect: .read,
             confirmation: .never,
-            externallyExposable: false
+            externallyExposable: true
         )
     }
 
@@ -397,7 +424,7 @@ public struct ClipboardCopyTool: ToolAdapter {
             effect: .write,
             writeKind: .create,
             confirmation: .explicitDirectOtherwiseConfirm,
-            externallyExposable: false
+            externallyExposable: true
         )
     }
 
@@ -908,7 +935,7 @@ public struct SystemActionsRunTool: ToolAdapter {
                 effect: .write,
                 writeKind: .delete,
                 confirmation: .always,
-                externallyExposable: false
+                externallyExposable: true
             )
         }
         return ToolDefinition(
@@ -1002,7 +1029,7 @@ public struct AskyInspectSettingsTool: ToolAdapter {
             source: .askySettings,
             effect: .read,
             confirmation: .never,
-            externallyExposable: false
+            externallyExposable: true
         )
     }
 
@@ -1151,14 +1178,30 @@ extension AskyBuiltinToolsConfig {
             ClipboardCopyTool(self),
             QuicklinksListTool(self),
             QuicklinksOpenTool(self),
+            QuicklinksCreateTool(self),
+            QuicklinksUpdateTool(self),
+            QuicklinksDeleteTool(self),
             WindowListTool(self),
             WindowTileTool(self),
             WindowRestoreRoomTool(self),
+            WindowCaptureRoomTool(self),
             SystemActionsListTool(self),
             SystemActionsRunTool(self, requiresConfirmationActionsOnly: false),
             SystemActionsRunTool(self, requiresConfirmationActionsOnly: true),
             AskyInspectSettingsTool(self),
+            AskyStatusTool(self),
             CalculatorEvaluateTool(self),
+            NotepadListTool(self),
+            NotepadReadTool(self),
+            NotepadCreateTool(self),
+            NotepadUpdateTool(self),
+            NotepadAppendTool(self),
+            NotepadDeleteTool(self),
+            AskySearchTool(self),
+            AskyOpenTool(self),
+            HistoryListTool(self),
+            AskyOpenChatTool(self),
+            PluginsListTool(self),
         ]
     }
 }

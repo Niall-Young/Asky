@@ -29,7 +29,7 @@ public struct MessagesSearchTool: ToolAdapter {
                         "from": Args.isoDateProp, "to": Args.isoDateProp,
                         "limit": ["type": "integer", "minimum": 1, "maximum": 50]
                        ], required: ["query"]),
-                       source: .messages, effect: .read, confirmation: .never, externallyExposable: false)
+                       source: .messages, effect: .read, confirmation: .never, externallyExposable: true)
     }
 
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {

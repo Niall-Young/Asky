@@ -301,6 +301,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if self.launcher.isVisible { self.launcherModel.update() }
         }
         model.onSnippetsConfigChange = { [weak self] in self?.syncSnippetExpander() }
+        model.onOpenRouteFromTool = { [weak self] rawURL in
+            guard let self else { return false }
+            if rawURL == "asky://command/notepad" {
+                self.openNotepad(.open)
+                return true
+            }
+            guard let url = URL(string: rawURL) else { return false }
+            switch AskyURLRoute.parse(url, terminalKeyword: self.model.settings.terminalCommandKeyword) {
+            case .success(let route):
+                self.performExternalURLRoute(route)
+                return true
+            case .failure:
+                return false
+            }
+        }
+        model.onOpenChatFromTool = { [weak self] prompt, _, startNew in
+            guard let self else { return false }
+            self.launcher.hide()
+            self.agentWindow.showPrefilling(prompt: prompt, startNewConversation: startNew)
+            return true
+        }
+        model.onSearchAppsFromTool = { [weak self] query, limit in
+            guard let self else { return [] }
+            let results = await self.launcherModel.apps.search(query, limit: limit)
+            return results.map { item in
+                [
+                    "kind": "app",
+                    "id": .string(item.target.identifier),
+                    "title": .string(item.title),
+                    "subtitle": .string(item.subtitle),
+                ]
+            }
+        }
         NotificationCenter.default.addObserver(forName: .askySnippetsDidChangeFromTool, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.model.notifySnippetsChangedFromTool()

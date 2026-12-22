@@ -548,13 +548,17 @@ private func waitUntilGone(_ pid: pid_t, attempts: Int = 60) async -> Bool {
         try await service.plugins.install(repository: record.repository)
         #expect(await service.plugins.launcherCommands().count == 1)
         #expect(await service.plugins.adapter(named: "plugin_example__run", origin: .launcher) != nil)
-        for origin in [CallerOrigin.agent(sessionID: "s"), .mcp(instanceID: "m")] {
-            #expect(await service.definitions(for: origin).isEmpty)
-            for name in ["plugin_example__run", "plugin_guidance_read"] {
-                let result = await service.submit(ActionRequest(tool: name, arguments: [:], origin: origin, intent: .explicitRequest))
-                #expect(result.error?.code == .unknownTool)
-            }
+        #expect(await service.definitions(for: .agent(sessionID: "s")).isEmpty)
+        for name in ["plugin_example__run", "plugin_guidance_read"] {
+            let result = await service.submit(ActionRequest(tool: name, arguments: [:], origin: .agent(sessionID: "s"), intent: .explicitRequest))
+            #expect(result.error?.code == .unknownTool)
         }
+        // Unregistered MCP instance is rejected even though plugin tools can be opted into per MCP instance.
+        #expect(await service.definitions(for: .mcp(instanceID: "m")).isEmpty)
+        let unauthorizedMCP = await service.submit(ActionRequest(tool: "plugin_example__run", arguments: [:], origin: .mcp(instanceID: "m"), intent: .explicitRequest))
+        #expect(unauthorizedMCP.error?.code == .permissionDenied)
+        let missingGuidance = await service.submit(ActionRequest(tool: "plugin_guidance_read", arguments: [:], origin: .mcp(instanceID: "m"), intent: .explicitRequest))
+        #expect(missingGuidance.error?.code == .unknownTool)
     }
 
     @Test func pluginStateEnforcesSizeCapWithoutBumpingSettingsRevision() async throws {

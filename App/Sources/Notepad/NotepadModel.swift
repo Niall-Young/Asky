@@ -138,6 +138,27 @@ final class NotepadModel {
         editorFocusNonce &+= 1
     }
 
+    func reloadFromStore() {
+        flushPendingSave()
+        let state = store.loadState()
+        notes = state.notes
+        if let selectedNoteID, let updated = notes.first(where: { $0.id == selectedNoteID }) {
+            if draftText != updated.content {
+                draftText = updated.content
+                editorDocumentNonce &+= 1
+            }
+        } else if let fallback = state.lastSelectedNoteID.flatMap({ id in notes.first(where: { $0.id == id }) }) ?? notes.first {
+            selectedNoteID = fallback.id
+            draftText = fallback.content
+            showingPostDeleteEmptyState = false
+            editorDocumentNonce &+= 1
+        } else {
+            selectedNoteID = nil
+            draftText = ""
+            editorDocumentNonce &+= 1
+        }
+    }
+
     func prepareForNewNote() {
         flushPendingSave()
         recordDeparture()

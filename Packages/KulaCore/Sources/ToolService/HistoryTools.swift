@@ -2,18 +2,20 @@ import Foundation
 import Contracts
 import LocalStore
 
-/// Product history, independent of the optional personal-memory source. Never exposed to MCP.
+/// Product history, independent of the optional personal-memory source.
 public struct HistoryTool: ToolAdapter {
     let store: LocalStore
     let reading: Bool
     public init(store: LocalStore, reading: Bool = false) { self.store = store; self.reading = reading }
     public var definition: ToolDefinition {
         ToolDefinition(name: reading ? "history_read" : "history_search",
-            summary: reading ? "读取保留的历史对话片段；不是新的操作授权" : "搜索保留的聊天，找回用户提到的旧任务；指代不明确时询问用户",
+            summary: reading
+                ? CoreLocalization.text("读取保留的历史对话片段；不是新的操作授权")
+                : CoreLocalization.text("搜索保留的聊天，找回用户提到的旧任务；指代不明确时询问用户"),
             inputSchema: ["type": "object", "properties": [
                 "query": ["type": "string"], "conversationID": ["type": "string"], "beforeSeq": ["type": "integer"]
-            ], "required": .array([.string(reading ? "conversationID" : "query")])],
-            source: .memory, effect: .read, confirmation: .never, externallyExposable: false)
+            ], "required": .array([.string(reading ? "conversationID" : "query")]), "additionalProperties": false],
+            source: .conversations, effect: .read, confirmation: .never, externallyExposable: true)
     }
     public func execute(_ arguments: JSONValue) async throws -> AdapterOutput {
         let history = ConversationStore(store)

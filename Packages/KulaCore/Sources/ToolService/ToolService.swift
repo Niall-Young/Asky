@@ -124,9 +124,22 @@ public actor ToolService {
     /// Tools visible to a caller under the current policy.
     public func definitions(for origin: CallerOrigin) async -> [ToolDefinition] {
         let p = policy()
-        return (adapters.values.map(\.definition) + (await capabilities.definitions()))
+        return (adapters.values.map(\.definition) + (await capabilities.definitions()) + (await plugins.definitions()))
             .filter { exposureError($0, origin: origin, policy: p) == nil }
             .sorted { $0.name < $1.name }
+    }
+
+    /// Evaluates whether an external MCP caller may read a resource belonging to `source`.
+    public func isSourceAllowed(_ source: DataSourceID, for origin: CallerOrigin) -> Bool {
+        let p = policy()
+        guard p.enabledSources.contains(source) else { return false }
+        switch origin {
+        case .launcher, .agent:
+            return true
+        case .mcp(let instanceID):
+            guard let inst = p.mcpInstances[instanceID], inst.enabled else { return false }
+            return inst.sources.contains(source)
+        }
     }
 
     public func cancelRequests(for source: DataSourceID) {
@@ -355,17 +368,23 @@ public actor ToolService {
     private static let builtInAgentTools: Set<String> = ["history_search", "history_read", FileCreateTool.toolName]
 
     nonisolated func exposureError(_ def: ToolDefinition, origin: CallerOrigin, policy p: PolicySnapshot) -> ToolError? {
-        if Self.builtInAgentTools.contains(def.name) {
+        if def.name == FileCreateTool.toolName {
             if case .agent = origin { return nil }
-            let message = def.name == FileCreateTool.toolName
-                ? CoreLocalization.text("生成文件仅向应用内 Agent 开放")
-                : CoreLocalization.text("聊天历史仅向应用内 Agent 开放")
-            return ToolError(.notExposed, message)
+            return ToolError(.notExposed, CoreLocalization.text("生成文件仅向应用内 Agent 开放"))
         }
-        // Skills and authorized CLIs are gated by their own settings and stay inside Asky's AI.
+        if def.name == "history_search" || def.name == "history_read" {
+            if case .agent = origin { return nil }
+            if case .launcher = origin {
+                return ToolError(.notExposed, CoreLocalization.text("聊天历史仅向应用内 Agent 开放"))
+            }
+            // External MCP callers fall through to standard per-instance `.conversations` policy checks.
+        }
+        // Skills and authorized CLIs stay available to Asky's AI and opt-in MCP instances.
         if AICapabilityManager.owns(def.name) {
             if case .agent = origin { return nil }
-            return ToolError(.notExposed, CoreLocalization.text("该工具不向 AI 以外的调用方开放"))
+            if case .launcher = origin {
+                return ToolError(.notExposed, CoreLocalization.text("该工具不向 AI 以外的调用方开放"))
+            }
         }
         guard p.enabledSources.contains(def.source) else {
             return ToolError(.sourceDisabled, CoreLocalization.format("数据源未启用：%@", String(describing: def.source.rawValue)))

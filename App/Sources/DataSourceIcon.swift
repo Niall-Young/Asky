@@ -36,7 +36,7 @@ struct DataSourceIcon: View {
         case .messages: .application(bundleID: "com.apple.MobileSMS")
         case .maps: .application(bundleID: "com.apple.Maps")
         case .terminal: .application(bundleID: "com.apple.Terminal")
-        case .memory, .askySettings: .file(path: Bundle.main.bundlePath)
+        case .memory, .askySettings, .conversations, .launcher: .file(path: Bundle.main.bundlePath)
         default: nil
         }
     }
@@ -61,6 +61,9 @@ struct DataSourceIcon: View {
         case .windowManagement: "layout_4_line"
         case .systemActions: "bolt"
         case .askySettings: "gearshape"
+        case .notepad: "note.text"
+        case .conversations: "bubble.left"
+        case .launcher: "magnifyingglass"
         }
     }
 }

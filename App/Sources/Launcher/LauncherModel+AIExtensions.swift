@@ -89,6 +89,12 @@ struct AICapabilitiesLauncherDomain: LauncherDomainHandler {
             return nil
         case .terminal:
             return ("询问终端", "terminal", ["ask terminal", "终端"])
+        case .notepad:
+            return ("询问记事本", "notepad", ["ask notepad", "notepad", "记事本"])
+        case .conversations:
+            return ("询问对话历史", "history", ["ask history", "history", "对话历史"])
+        case .launcher:
+            return ("询问启动器", "launcher", ["ask launcher", "launcher", "启动器"])
         }
     }
 

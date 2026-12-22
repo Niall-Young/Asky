@@ -13,7 +13,7 @@ public struct WebSearchTool: ToolAdapter {
     public var definition: ToolDefinition {
         ToolDefinition(name: "web_search", summary: CoreLocalization.text("搜索公开网页，直接调用免 Key 的 Parallel / Exa / Keenable / AnySearch 工具。返回来源链接、较长正文摘录、status、missingTerms 和 attempts；关键词覆盖不是事实核实。工具已自动换源与去噪排序，失败或限流时不要反复提交同组查询。需要页面正文时调用 web_read_page，不使用浏览器"),
             inputSchema: Args.schema(["query": Args.stringProp, "count": ["type": "integer", "minimum": 1, "maximum": 10]], required: ["query"]),
-            source: .web, effect: .read, confirmation: .never, externallyExposable: false)
+            source: .web, effect: .read, confirmation: .never, externallyExposable: true)
     }
 
     public func execute(_ arguments: JSONValue) async throws -> AdapterOutput {

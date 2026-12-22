@@ -91,6 +91,9 @@ enum AgentCapabilityCatalog {
         case .memory: .ai
         case .web: .link
         case .plugins: .plugin
+        case .notepad: .notepad
+        case .conversations: .ai
+        case .launcher: .applications
         default: nil
         }
     }
@@ -233,6 +236,27 @@ enum AgentCapabilityCatalog {
                 NSLocalizedString("终端命令参考", comment: ""),
                 ["terminal", "shell", "终端"],
                 ""
+            )
+        case .notepad:
+            return (
+                NSLocalizedString("记事本", comment: ""),
+                NSLocalizedString("搜索、读取、创建或更新 Asky 记事本笔记", comment: ""),
+                ["note", "notepad", "记事本", "笔记"],
+                "notepad_list, notepad_read, notepad_create, notepad_update, notepad_append, notepad_delete"
+            )
+        case .conversations:
+            return (
+                NSLocalizedString("对话历史与 AI", comment: ""),
+                NSLocalizedString("检索 Asky 历史对话或在 Asky 中发起对话", comment: ""),
+                ["chat", "history", "conversation", "对话", "聊天", "历史"],
+                "history_list, history_search, history_read, asky_open_chat"
+            )
+        case .launcher:
+            return (
+                NSLocalizedString("启动器与界面操控", comment: ""),
+                NSLocalizedString("通过 Asky 统一搜索或打开指定功能界面", comment: ""),
+                ["launcher", "open", "search", "启动器", "界面"],
+                "asky_search, asky_open"
             )
         }
     }

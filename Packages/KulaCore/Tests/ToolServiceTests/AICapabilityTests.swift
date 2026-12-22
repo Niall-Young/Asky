@@ -137,11 +137,11 @@ import LocalStore
 
     @Test func cliDefinitionsFollowTheApprovalPolicy() {
         let confirm = AICapabilityManager.cliDefinition("cli_lark_cli", .init(command: "lark-cli", policy: .confirm))
-        #expect(confirm.effect == .write && confirm.confirmation == .always && !confirm.externallyExposable)
+        #expect(confirm.effect == .write && confirm.confirmation == .always && confirm.externallyExposable)
         let explicit = AICapabilityManager.cliDefinition("cli_x", .init(command: "x", policy: .explicitDirect))
         #expect(explicit.confirmation == .explicitDirectOtherwiseConfirm)
         let direct = AICapabilityManager.cliDefinition("cli_x", .init(command: "x", policy: .direct))
-        #expect(direct.effect == .read && direct.confirmation == .never)
+        #expect(direct.effect == .read && direct.confirmation == .never && direct.externallyExposable)
         #expect(AICapabilityManager.toolName(for: "lark-cli") == "cli_lark_cli")
         #expect(!AICapabilityManager.isValidCommandName("rm -rf"))
         #expect(!AICapabilityManager.isValidCommandName("../bin/sh"))

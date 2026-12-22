@@ -505,7 +505,7 @@ public struct ShortcutsListTool: ToolAdapter {
     public init() {}
     public var definition: ToolDefinition {
         ToolDefinition(name: "shortcuts_list", summary: CoreLocalization.text("列出可用的快捷指令"), inputSchema: Args.schema([:], required: []),
-                       source: .shortcuts, effect: .read, confirmation: .never, externallyExposable: false)
+                       source: .shortcuts, effect: .read, confirmation: .never, externallyExposable: true)
     }
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
         AdapterOutput(output: .array(await ShortcutsService.list().map { .string($0) }))
@@ -517,7 +517,7 @@ public struct ShortcutsRunTool: ToolAdapter {
     public var definition: ToolDefinition {
         ToolDefinition(name: "shortcuts_run", summary: CoreLocalization.text("运行指定快捷指令（需确认；报告开始与结束状态）"),
                        inputSchema: Args.schema(["name": Args.stringProp, "input": Args.stringProp], required: ["name"]),
-                       source: .shortcuts, effect: .write, writeKind: .handoff, confirmation: .always, externallyExposable: false)
+                       source: .shortcuts, effect: .write, writeKind: .handoff, confirmation: .always, externallyExposable: true)
     }
     public func preview(_ a: JSONValue) async throws -> ConfirmationPreview {
         let name = try Args.requiredString(a, "name")

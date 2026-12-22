@@ -18,6 +18,8 @@ public enum MCPLink {
         case hello(version: Int, credential: String)
         case listTools(id: Int)
         case call(id: Int, tool: String, arguments: JSONValue)
+        case listResources(id: Int)
+        case readResource(id: Int, uri: String)
     }
 
     public enum ServerFrame: Sendable, Codable, Equatable {
@@ -25,6 +27,8 @@ public enum MCPLink {
         case denied(message: String)
         case tools(id: Int, tools: [ToolDefinition])
         case result(id: Int, result: ExecutionResult)
+        case resources(id: Int, resources: [MCPResourceDescriptor])
+        case resourceContent(id: Int, content: MCPResourceContent)
         case failure(id: Int, message: String)
     }
 
@@ -116,6 +120,34 @@ public final class MCPLinkClient: @unchecked Sendable {
             try send(.listTools(id: id))
             switch try receive() {
             case .tools(id, let tools): return tools
+            case .failure(id, let m): throw MCPLinkError.protocolError(m)
+            case .denied(let m): throw MCPLinkError.denied(m)
+            default: throw MCPLinkError.protocolError(CoreLocalization.text("响应无效"))
+            }
+        }
+    }
+
+    public func listResources() throws -> [MCPResourceDescriptor] {
+        try lock.withLock {
+            nextID += 1
+            let id = nextID
+            try send(.listResources(id: id))
+            switch try receive() {
+            case .resources(id, let resources): return resources
+            case .failure(id, let m): throw MCPLinkError.protocolError(m)
+            case .denied(let m): throw MCPLinkError.denied(m)
+            default: throw MCPLinkError.protocolError(CoreLocalization.text("响应无效"))
+            }
+        }
+    }
+
+    public func readResource(uri: String) throws -> MCPResourceContent {
+        try lock.withLock {
+            nextID += 1
+            let id = nextID
+            try send(.readResource(id: id, uri: uri))
+            switch try receive() {
+            case .resourceContent(id, let content): return content
             case .failure(id, let m): throw MCPLinkError.protocolError(m)
             case .denied(let m): throw MCPLinkError.denied(m)
             default: throw MCPLinkError.protocolError(CoreLocalization.text("响应无效"))

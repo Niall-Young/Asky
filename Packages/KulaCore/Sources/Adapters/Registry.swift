@@ -23,7 +23,7 @@ public struct MemoryReadTool: ToolAdapter {
     public var definition: ToolDefinition {
         ToolDefinition(name: "memory_read", summary: CoreLocalization.text("读取记忆索引中列出的主题文件全文"),
                        inputSchema: Args.schema(["file": fileProp], required: ["file"]),
-                       source: .memory, effect: .read, confirmation: .never, externallyExposable: false)
+                       source: .memory, effect: .read, confirmation: .never, externallyExposable: true)
     }
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
         let name: String
@@ -46,7 +46,7 @@ public struct MemorySearchTool: ToolAdapter {
                         "query": ["type": "string", "description": .string(CoreLocalization.text("要检索的关键词或短语"))],
                         "limit": ["type": "integer", "description": .string(CoreLocalization.text("最多返回条数，默认 8"))]
                        ], required: ["query"]),
-                       source: .memory, effect: .read, confirmation: .never, externallyExposable: false)
+                       source: .memory, effect: .read, confirmation: .never, externallyExposable: true)
     }
     public func execute(_ a: JSONValue) async throws -> AdapterOutput {
         let query = try Args.requiredString(a, "query")
@@ -108,7 +108,7 @@ public struct MemorySaveTool: ToolAdapter {
             summary: CoreLocalization.text("把用户明确要求记住的信息追加到记忆索引或主题文件"),
             inputSchema: Args.schema(props, required: []),
             source: .memory, effect: .write, writeKind: .create, confirmation: .createDirectOtherwiseConfirm,
-            externallyExposable: false
+            externallyExposable: true
         )
     }
 
@@ -220,7 +220,7 @@ public struct MemoryCorrectTool: ToolAdapter {
                                                  "content": ["type": "string", "description": .string(CoreLocalization.text("替换后的完整陈述"))]],
                                                 required: ["old", "content"]),
                        source: .memory, effect: .write, writeKind: .modify, confirmation: .explicitDirectOtherwiseConfirm,
-                       externallyExposable: false)
+                       externallyExposable: true)
     }
     public func preview(_ a: JSONValue) async throws -> ConfirmationPreview {
         let old = try Args.requiredString(a, "old")
@@ -259,7 +259,7 @@ public struct MemoryForgetTool: ToolAdapter {
                                                  "old": ["type": "string", "description": .string(CoreLocalization.text("该文件中原样出现的文字"))]],
                                                 required: ["old"]),
                        source: .memory, effect: .write, writeKind: .delete, confirmation: .explicitDirectOtherwiseConfirm,
-                       externallyExposable: false)
+                       externallyExposable: true)
     }
     public func preview(_ a: JSONValue) async throws -> ConfirmationPreview {
         let old = try Args.requiredString(a, "old")

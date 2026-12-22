@@ -48,7 +48,9 @@ let appURL = Bundle.main.executableURL?.deletingLastPathComponent().deletingLast
 let version = appURL.flatMap { Bundle(url: $0)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String }
 let server = MCPStdioServer(version: version ?? "0.1.0",
                             listTools: { try link.with { try $0.listTools() } },
-                            callTool: { tool, args in try link.with { try $0.call(tool: tool, arguments: args) } })
+                            callTool: { tool, args in try link.with { try $0.call(tool: tool, arguments: args) } },
+                            listResources: { try link.with { try $0.listResources() } },
+                            readResource: { uri in try link.with { try $0.readResource(uri: uri) } })
 
 var framer = LineFramer()
 var buf = [UInt8](repeating: 0, count: 64 * 1024)

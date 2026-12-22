@@ -38,7 +38,7 @@ let package = Package(
         .target(name: "Memory", dependencies: ["Contracts", "LocalStore", "ToolService"]),
         .target(name: "Scheduler", dependencies: ["Contracts", "LocalStore", "ToolService"]),
         .target(name: "Search", dependencies: ["Contracts", "LocalStore", "ToolService"]),
-        .target(name: "Adapters", dependencies: ["Contracts", "LocalStore", "ToolService", "Search", "DirectActions", "Memory"]),
+        .target(name: "Adapters", dependencies: ["Contracts", "LocalStore", "ToolService", "Search", "DirectActions", "Memory", "Router"]),
         .target(name: "MCPLink", dependencies: ["Contracts"]),
         .target(name: "MCPGateway", dependencies: ["Contracts", "LocalStore", "ToolService", "MCPLink"]),
 

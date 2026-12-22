@@ -83,7 +83,19 @@ Asky 的官方功能随应用提供，需要更多功能时可以[开发自己�
 - **技能（Skill）**：默认扫描 `~/.agents/skills`、`~/.codex/skills` 和 `~/.claude/skills`，也可添加其他目录。对话只加载技能名称与用途，需要时再通过 `skill_read` 读取完整 `SKILL.md`
 - **命令行工具（CLI）**：从本机已安装的工具中选择或输入命令名（如 `lark-cli`、`orca`、`gh`），AI 按参数数组直接运行，不经过 shell。每个命令可设置为每次确认、明确要求时运行或始终直接运行
 
-这两类能力仅对 Asky 自己的 AI 开放。
+这两类能力默认仅对 Asky 自己的 AI 开放，也可在 **设置 › 智能 › 外部 MCP** 中按实例单独开启。
+
+#### Asky MCP
+
+在 **设置 › 智能 › 外部 MCP** 创建实例后，外部 Agent 可通过本地 `asky-mcp` 桥接服务（同用户 Unix Socket + 单实例凭据）以 MCP `tools` 与 `resources` 协议查询和操控 Asky。每个实例新建时默认关闭、只读且零授权，支持按 5 大能力分组逐项开关：
+
+- **Asky 内容与效率**：记事本（列出/读取/创建/更新/追加/删除）、文本片段、快速链接、窗口管理与多窗口场景、系统动作
+- **Asky 操控与状态**：启动器统一搜索、界面与 `asky://` 路由打开、运行状态、设置快照与计算换算
+- **个人敏感数据（默认关闭，按实例显式开启）**：个人记忆、剪贴板历史、对话历史与打开 AI 对话
+- **扩展、联网与命令行**：已安装插件工具、Skills、联网搜索、地图路线与已授权命令行工具
+- **Apple 与系统原生**：日历、提醒事项、备忘录、通讯录、信息、Chrome 与快捷指令
+
+外部 MCP 发起的所有写入操作始终走 Asky 原生确认弹窗；同时提供按能力授权过滤的只读 MCP Resources（如 `asky://status`、`asky://settings`、`asky://notepad`、`asky://snippets`、`asky://quicklinks`、`asky://conversations`、`asky://memory/index`）。
 
 #### 开发自定义插件
 
@@ -283,7 +295,19 @@ Configure **Settings › AI Capabilities** to let the AI use what’s already on
 - **Skills**: scans `~/.agents/skills`, `~/.codex/skills`, and `~/.claude/skills` by default; add other folders as needed. Chats only include each skill’s name and purpose, and the AI reads the full `SKILL.md` with `skill_read` when needed.
 - **Command-line tools**: choose an installed tool or enter a command name such as `lark-cli`, `orca`, or `gh`. The AI runs them directly with an argument list, without a shell; each command can ask every time, run when explicitly asked, or always run.
 
-Both are available only to Asky’s own AI.
+Both are available to Asky’s own AI by default and can also be explicitly enabled per instance in **Settings › Intelligence › External MCP**.
+
+#### Asky MCP
+
+Create an instance in **Settings › Intelligence › External MCP** to let external agents query and operate Asky through the local `asky-mcp` stdio bridge (same-user Unix socket + per-instance credentials) using both MCP `tools` and `resources`. New instances start disabled, read-only, and with zero capabilities enabled; each capability can be toggled individually across five groups:
+
+- **Asky Content & Productivity**: Notepad (list/read/create/update/append/delete), Snippets, Quicklinks, Window Management & Rooms, System Actions
+- **Asky Control & Status**: Unified launcher search, surface & `asky://` route navigation, runtime status, settings snapshot, calculator/conversions
+- **Sensitive Personal Data (off by default, opt-in per instance)**: Personal Memory, Clipboard History, Conversations & AI Chat
+- **Extensions, Web & CLI**: Installed plugin tools, Skills, Web Search & Page Reader, Maps & Routes, Authorized CLI tools
+- **Apple & Native Apps**: Calendar, Reminders, Apple Notes, Contacts, Messages, Chrome, Shortcuts
+
+Every external MCP write always requires Asky’s native confirmation dialog. Authorized read-only MCP Resources (`asky://status`, `asky://settings`, `asky://notepad`, `asky://snippets`, `asky://quicklinks`, `asky://conversations`, `asky://memory/index`) follow the same per-instance capability toggles.
 
 #### Building Custom Plugins
 

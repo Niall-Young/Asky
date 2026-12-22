@@ -105,7 +105,8 @@ public final class NativeRuntime: RuntimeProcess, Sendable {
             case .web, .maps, .plugins, .terminal:
                 return true
             case .calendar, .reminders, .notes, .contacts, .chrome, .shortcuts, .messages, .memory, .clipboard,
-                 .snippets, .quicklinks, .windowManagement, .systemActions, .askySettings:
+                 .snippets, .quicklinks, .windowManagement, .systemActions, .askySettings,
+                 .notepad, .conversations, .launcher:
                 return false
             }
         }

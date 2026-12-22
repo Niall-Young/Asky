@@ -45,22 +45,30 @@ struct DataAndMCPSettingsView: View {
     // MARK: - Data Sources
 
     static let sourceLabels: [(DataSourceID, String)] = [
-        (.calendar, NSLocalizedString("日历", comment: "")),
-        (.reminders, NSLocalizedString("提醒事项", comment: "")),
-        (.notes, NSLocalizedString("备忘录", comment: "")),
-        (.contacts, NSLocalizedString("通讯录", comment: "")),
-        (.chrome, NSLocalizedString("Chrome 标签与书签", comment: "")),
-        (.shortcuts, NSLocalizedString("快捷指令", comment: "")),
-        (.messages, NSLocalizedString("信息", comment: "")),
-        (.memory, NSLocalizedString("个人记忆", comment: "")),
-        (.maps, NSLocalizedString("路线时间", comment: "")),
+        (.notepad, NSLocalizedString("记事本", comment: "")),
         (.snippets, NSLocalizedString("文本片段", comment: "")),
         (.quicklinks, NSLocalizedString("快速链接", comment: "")),
         (.windowManagement, NSLocalizedString("窗口管理", comment: "")),
         (.systemActions, NSLocalizedString("系统动作", comment: "")),
+        (.launcher, NSLocalizedString("启动器与界面操控", comment: "")),
         (.askySettings, NSLocalizedString("设置与计算换算", comment: "")),
+        (.memory, NSLocalizedString("个人记忆", comment: "")),
         (.clipboard, NSLocalizedString("剪贴板历史", comment: "")),
+        (.conversations, NSLocalizedString("对话历史与 AI", comment: "")),
+        (.plugins, NSLocalizedString("插件与技能", comment: "")),
+        (.web, NSLocalizedString("联网搜索", comment: "")),
+        (.maps, NSLocalizedString("路线时间", comment: "")),
+        (.terminal, NSLocalizedString("授权命令行", comment: "")),
+        (.calendar, NSLocalizedString("日历", comment: "")),
+        (.reminders, NSLocalizedString("提醒事项", comment: "")),
+        (.notes, NSLocalizedString("备忘录", comment: "")),
+        (.contacts, NSLocalizedString("通讯录", comment: "")),
+        (.messages, NSLocalizedString("信息", comment: "")),
+        (.chrome, NSLocalizedString("Chrome 标签与书签", comment: "")),
+        (.shortcuts, NSLocalizedString("快捷指令", comment: "")),
     ]
+
+    private static let dataSourcesTabExclusions: Set<DataSourceID> = [.plugins, .web, .terminal]
 
     private var notesFoldersSummary: String {
         if app.settings.notesFolders.isEmpty {
@@ -72,7 +80,10 @@ struct DataAndMCPSettingsView: View {
     @ViewBuilder
     private var sourcesSections: some View {
         Section(NSLocalizedString("AI 与工具可使用的来源", comment: "")) {
-            ForEach(Self.sourceLabels.filter { $0.0 != .chrome || app.preferences.browserSearchEnabled }, id: \.0) { id, label in
+            ForEach(Self.sourceLabels.filter {
+                !Self.dataSourcesTabExclusions.contains($0.0)
+                    && ($0.0 != .chrome || app.preferences.browserSearchEnabled)
+            }, id: \.0) { id, label in
                 Toggle(isOn: Binding(
                     get: { app.settings.enabledSources.contains(id) },
                     set: { on in
@@ -270,14 +281,69 @@ struct DataAndMCPSettingsView: View {
 
     // MARK: - External MCP
 
-    static let exposableSources: [DataSourceID] = [
-        .calendar, .reminders, .notes, .contacts, .chrome, .shortcuts, .messages,
-        .snippets, .quicklinks, .windowManagement, .systemActions
+    struct MCPCapabilityGroup: Identifiable {
+        let id: String
+        let titleKey: String
+        let detailKey: String?
+        let isSensitive: Bool
+        let sources: [DataSourceID]
+    }
+
+    static let capabilityGroups: [MCPCapabilityGroup] = [
+        MCPCapabilityGroup(
+            id: "askyContent",
+            titleKey: "Asky 内容与效率",
+            detailKey: nil,
+            isSensitive: false,
+            sources: [.notepad, .snippets, .quicklinks, .windowManagement, .systemActions]
+        ),
+        MCPCapabilityGroup(
+            id: "askyControl",
+            titleKey: "Asky 操控与状态",
+            detailKey: nil,
+            isSensitive: false,
+            sources: [.launcher, .askySettings]
+        ),
+        MCPCapabilityGroup(
+            id: "personalSensitive",
+            titleKey: "个人敏感数据",
+            detailKey: "默认关闭，按需为该实例单独开启",
+            isSensitive: true,
+            sources: [.memory, .clipboard, .conversations]
+        ),
+        MCPCapabilityGroup(
+            id: "extensions",
+            titleKey: "扩展、联网与命令行",
+            detailKey: nil,
+            isSensitive: false,
+            sources: [.plugins, .web, .maps, .terminal]
+        ),
+        MCPCapabilityGroup(
+            id: "appleNative",
+            titleKey: "Apple 与系统原生",
+            detailKey: nil,
+            isSensitive: false,
+            sources: [.calendar, .reminders, .notes, .contacts, .messages, .chrome, .shortcuts]
+        ),
     ]
+
+    static let exposableSources: [DataSourceID] = capabilityGroups.flatMap(\.sources)
+
+    private static func label(for source: DataSourceID) -> String {
+        sourceLabels.first(where: { $0.0 == source })?.1 ?? source.rawValue
+    }
+
+    private func visibleSources(in group: MCPCapabilityGroup) -> [DataSourceID] {
+        group.sources.filter { $0 != .chrome || app.chromeEnabled }
+    }
+
+    private func allVisibleSources() -> [DataSourceID] {
+        Self.capabilityGroups.flatMap { visibleSources(in: $0) }
+    }
 
     @ViewBuilder
     private var mcpSections: some View {
-        Section(NSLocalizedString("外部 MCP", comment: "")) {
+        Section(NSLocalizedString("Asky MCP", comment: "")) {
             LabeledContent(NSLocalizedString("本地连接", comment: "")) {
                 SettingsStatusBadge(
                     title: app.isMCPListening ? NSLocalizedString("监听中", comment: "") : NSLocalizedString("未监听", comment: ""),
@@ -285,6 +351,9 @@ struct DataAndMCPSettingsView: View {
                 )
             }
             .onAppear(perform: reloadMCP)
+            Text(NSLocalizedString("允许外部 Agent 通过本地 MCP 协议查询与操作 Asky，所有能力均按实例独立开关，写入操作均需原生确认", comment: ""))
+                .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                .foregroundStyle(ThemeColor.kTextSubtle)
             if let error = app.mcpServerError {
                 Text(error)
                     .font(.system(size: SettingsMetrics.errorTextSize))
@@ -310,9 +379,15 @@ struct DataAndMCPSettingsView: View {
 
         Section(NSLocalizedString("MCP 实例", comment: "")) {
             ForEach(instances) { inst in
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
+                let available = allVisibleSources()
+                let enabledCount = available.filter { inst.sources.contains($0) }.count
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 8) {
                         Text(inst.name).textStyle(.button)
+                        SettingsStatusBadge(
+                            title: String(format: NSLocalizedString("已开启 %d/%d", comment: ""), enabledCount, available.count),
+                            tone: enabledCount > 0 && inst.enabled ? .positive : .neutral
+                        )
                         Spacer()
                         SettingsButton(NSLocalizedString("撤销 MCP 授权", comment: ""), role: .destructive) {
                             do {
@@ -326,23 +401,9 @@ struct DataAndMCPSettingsView: View {
                     }
                     Toggle(NSLocalizedString("启用", comment: ""), isOn: mcpBinding(inst, \.enabled))
                     Toggle(NSLocalizedString("只读", comment: ""), isOn: mcpBinding(inst, \.readOnly))
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), alignment: .leading)],
-                              alignment: .leading, spacing: 12) {
-                        ForEach(Self.sourceLabels.filter {
-                            Self.exposableSources.contains($0.0) && ($0.0 != .chrome || app.chromeEnabled)
-                        }, id: \.0) { source, label in
-                            SettingsCheckbox(title: label, isOn: Binding(
-                                get: { inst.sources.contains(source) },
-                                set: { on in
-                                    saveMCP(inst) { current in
-                                        current.sources.removeAll { $0 == source }
-                                        if on { current.sources.append(source) }
-                                    }
-                                }
-                            ))
-                            .fixedSize()
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
+
+                    ForEach(Self.capabilityGroups) { group in
+                        mcpCapabilityGroupView(for: inst, group: group)
                     }
                 }
             }
@@ -366,6 +427,64 @@ struct DataAndMCPSettingsView: View {
                     }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func mcpCapabilityGroupView(for inst: MCPInstance, group: MCPCapabilityGroup) -> some View {
+        let groupSources = visibleSources(in: group)
+        if !groupSources.isEmpty {
+            let activeInGroup = groupSources.filter { inst.sources.contains($0) }.count
+            let allSelected = activeInGroup == groupSources.count
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Text(NSLocalizedString(group.titleKey, comment: ""))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(group.isSensitive ? ThemeColor.kTextNegative : ThemeColor.kTextSubtle)
+                    Text("\(activeInGroup)/\(groupSources.count)")
+                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                        .foregroundStyle(ThemeColor.kTextSubtlest)
+                    if let detailKey = group.detailKey {
+                        Text(NSLocalizedString(detailKey, comment: ""))
+                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                            .foregroundStyle(ThemeColor.kTextSubtlest)
+                    }
+                    Spacer()
+                    SettingsButton(
+                        allSelected
+                            ? NSLocalizedString("全部关闭", comment: "")
+                            : NSLocalizedString("全部开启", comment: "")
+                    ) {
+                        saveMCP(inst) { current in
+                            if allSelected {
+                                current.sources.removeAll { groupSources.contains($0) }
+                            } else {
+                                for source in groupSources where !current.sources.contains(source) {
+                                    current.sources.append(source)
+                                }
+                            }
+                        }
+                    }
+                    .controlSize(.small)
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 148), alignment: .leading)],
+                          alignment: .leading, spacing: 10) {
+                    ForEach(groupSources, id: \.self) { source in
+                        SettingsCheckbox(title: Self.label(for: source), isOn: Binding(
+                            get: { inst.sources.contains(source) },
+                            set: { on in
+                                saveMCP(inst) { current in
+                                    current.sources.removeAll { $0 == source }
+                                    if on { current.sources.append(source) }
+                                }
+                            }
+                        ))
+                        .fixedSize()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            .padding(.top, 4)
         }
     }
 

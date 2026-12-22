@@ -45,7 +45,11 @@ import Contracts
             } else if t.writeKind == .modify || t.writeKind == .delete || t.writeKind == .handoff {
                 #expect(t.confirmation == .always, "\(t.name)")
             }
-            if [.shortcuts, .memory, .clipboard, .terminal].contains(t.source) { #expect(!t.externallyExposable, "\(t.name)") }
+            if t.name == "notes_list_folders" {
+                #expect(!t.externallyExposable && !t.agentExposable, "\(t.name)")
+            } else {
+                #expect(t.externallyExposable, "\(t.name)")
+            }
             #expect(t.inputSchema["additionalProperties"] == false, "\(t.name)")
         }
         #expect(!tools.contains { $0.name.contains("send") })

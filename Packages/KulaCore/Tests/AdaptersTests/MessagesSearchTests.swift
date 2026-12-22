@@ -65,7 +65,7 @@ import ToolService
         let empty = try await tool.execute(["query": "没有这个关键词"])
         #expect(empty.output["messages"]?.arrayValue?.isEmpty == true)
         let external = await svc.submit(ActionRequest(tool: "messages_search", arguments: ["query": "观鹤"], origin: .mcp(instanceID: "test"), intent: .explicitRequest))
-        #expect(external.error?.code == .notExposed)
+        #expect(external.error?.code == .permissionDenied)
     }
 
     @Test func reportsScanCapAndKeepsKeywordInLongExcerpt() throws {

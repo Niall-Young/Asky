@@ -50,9 +50,14 @@ private struct Fixture {
         await svc.register(w)
         await svc.register(r)
         await svc.register(Adapter("notes_search", effect: .read, source: .notes))
-        // Mis-declared as external on purpose: the gateway deny-list must still hide it.
+        // Opt-in sensitive source: hidden until explicitly enabled on the instance.
         await svc.register(Adapter("memory_search", effect: .read, source: .memory, external: true))
-        let gw = MCPGateway(store: store, tools: svc)
+        let gw = MCPGateway(store: store, tools: svc, resources: MCPResourceContext(
+            settingsSnapshot: { ["general": ["language": "zh-Hans"]] },
+            quicklinks: { [["name": "Docs", "template": "https://example.com"]] },
+            memoryIndex: { "# Memory\n- Prefers dark mode" },
+            runtimeStatus: { ["appVersion": "1.0.0", "mcpListening": true] }
+        ))
         let path = "/tmp/kmcp-\(UUID().uuidString.prefix(8)).sock"
         let server = MCPLinkServer(socketPath: path, gateway: gw)
         return Fixture(store: store, gateway: gw, server: server, path: path, write: w, read: r)
@@ -130,7 +135,7 @@ private struct Fixture {
         let client = try await blocking { Result { try MCPLinkClient(socketPath: path, credential: cred) } }.get()
         #expect(client.instance == "Claude Desktop")
 
-        // Scope: only calendar reads (read-only), never memory even if mis-declared.
+        // Scope: only calendar reads (read-only); memory stays blocked until explicitly enabled.
         let names = try await blocking { Result { try client.listTools().map(\.name) } }.get()
         #expect(names == ["cal_list"])
         let read = try await blocking { Result { try client.call(tool: "cal_list", arguments: [:]) } }.get()
@@ -139,6 +144,20 @@ private struct Fixture {
         #expect(mem.status == .rejected && f.read.runs.withLock { $0 } == 1)
         let ro = try await blocking { Result { try client.call(tool: "cal_create", arguments: ["title": "x"]) } }.get()
         #expect(ro.error?.code == .permissionDenied)
+
+        // Enabling a sensitive source explicitly exposes it immediately.
+        inst.sources = [.calendar, .memory]
+        try instances.update(inst)
+        let expandedNames = try await blocking { Result { try client.listTools().map(\.name) } }.get()
+        #expect(expandedNames == ["cal_list", "memory_search"])
+        let memAllowed = try await blocking { Result { try client.call(tool: "memory_search", arguments: [:]) } }.get()
+        #expect(memAllowed.status == .completed)
+
+        // Disabling it revokes access immediately.
+        inst.sources = [.calendar]
+        try instances.update(inst)
+        let memRevoked = try await blocking { Result { try client.call(tool: "memory_search", arguments: [:]) } }.get()
+        #expect(memRevoked.status == .rejected)
 
         // Writable: a forged "confirmed" flag is stripped; native confirmation (rejected here) decides.
         inst.readOnly = false
@@ -266,5 +285,63 @@ private struct Fixture {
         let big = Data(repeating: 0x61, count: MCPLink.maxFrameBytes + 10) + Data([0x0A]) + Data("ok\n".utf8)
         let out = fr.push(big) { over += 1 }
         #expect(over == 1 && out == [Data("ok".utf8)])
+    }
+
+    @Test func resourcesRespectPerInstanceCapabilityToggles() async throws {
+        let f = try await Fixture.make()
+        let createdNote = try NotepadStore(f.store).createNote(content: "# Roadmap\nShip Asky MCP")
+        try f.server.start()
+        defer { f.server.stop() }
+
+        let (registered, cred) = try f.gateway.register(name: "ResourceClient")
+        var inst = registered
+        inst.enabled = true
+        inst.sources = [.notepad, .askySettings]
+        try MCPInstanceStore(f.store).update(inst)
+
+        let client = try await blocking { Result { try MCPLinkClient(socketPath: f.path, credential: cred) } }.get()
+        let listed = try await blocking { Result { try client.listResources() } }.get()
+        let uris = Set(listed.map(\.uri))
+        #expect(uris.contains("asky://status"))
+        #expect(uris.contains("asky://settings"))
+        #expect(uris.contains("asky://notepad"))
+        #expect(uris.contains("asky://notepad/\(createdNote.id)"))
+        #expect(!uris.contains("asky://memory/index"))
+
+        let noteContent = try await blocking { Result { try client.readResource(uri: "asky://notepad/\(createdNote.id)") } }.get()
+        #expect(noteContent.mimeType == "text/markdown")
+        #expect(noteContent.text.contains("Ship Asky MCP"))
+
+        let deniedMem = await blocking { () -> MCPLinkError? in
+            do { _ = try client.readResource(uri: "asky://memory/index"); return nil }
+            catch { return error as? MCPLinkError }
+        }
+        #expect(deniedMem != nil)
+
+        // Enabling memory exposes the memory index resource immediately.
+        inst.sources.append(.memory)
+        try MCPInstanceStore(f.store).update(inst)
+        let memContent = try await blocking { Result { try client.readResource(uri: "asky://memory/index") } }.get()
+        #expect(memContent.text.contains("Prefers dark mode"))
+
+        // Verify MCPStdioServer JSON-RPC resources/list and resources/read.
+        let stdio = MCPStdioServer(
+            version: "1.0.0",
+            listTools: { [] },
+            callTool: { _, _ in ExecutionResult(requestID: "r", status: .completed) },
+            listResources: { try client.listResources() },
+            readResource: { uri in try client.readResource(uri: uri) }
+        )
+        let initResp = try #require(stdio.handle(Data(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#.utf8)))
+        let initJSON = try JSONDecoder().decode(JSONValue.self, from: initResp)
+        #expect(initJSON["result"]?["capabilities"]?["resources"] != nil)
+
+        let listResp = try #require(stdio.handle(Data(#"{"jsonrpc":"2.0","id":2,"method":"resources/list"}"#.utf8)))
+        let listJSON = try JSONDecoder().decode(JSONValue.self, from: listResp)
+        #expect(listJSON["result"]?["resources"]?.arrayValue?.contains { $0["uri"] == "asky://memory/index" } == true)
+
+        let readResp = try #require(stdio.handle(Data(#"{"jsonrpc":"2.0","id":3,"method":"resources/read","params":{"uri":"asky://memory/index"}}"#.utf8)))
+        let readJSON = try JSONDecoder().decode(JSONValue.self, from: readResp)
+        #expect(readJSON["result"]?["contents"]?.arrayValue?.first?["text"]?.stringValue?.contains("Prefers dark mode") == true)
     }
 }

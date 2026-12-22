@@ -10,14 +10,22 @@ public struct MCPStdioServer: Sendable {
     public let version: String
     private let listTools: @Sendable () throws -> [ToolDefinition]
     private let callTool: @Sendable (String, JSONValue) throws -> ExecutionResult
+    private let listResources: @Sendable () throws -> [MCPResourceDescriptor]
+    private let readResource: @Sendable (String) throws -> MCPResourceContent
 
     public init(name: String = "asky", version: String,
                 listTools: @escaping @Sendable () throws -> [ToolDefinition],
-                callTool: @escaping @Sendable (String, JSONValue) throws -> ExecutionResult) {
+                callTool: @escaping @Sendable (String, JSONValue) throws -> ExecutionResult,
+                listResources: @escaping @Sendable () throws -> [MCPResourceDescriptor] = { [] },
+                readResource: (@Sendable (String) throws -> MCPResourceContent)? = nil) {
         self.name = name
         self.version = version
         self.listTools = listTools
         self.callTool = callTool
+        self.listResources = listResources
+        self.readResource = readResource ?? { uri in
+            throw RPCError(code: -32602, message: CoreLocalization.format("未找到资源：%@", uri))
+        }
     }
 
     /// Handles one inbound line; returns the encoded response line, or nil for notifications.
@@ -48,7 +56,10 @@ public struct MCPStdioServer: Sendable {
             let asked = params["protocolVersion"]?.stringValue ?? ""
             let v = Self.supportedProtocolVersions.contains(asked) ? asked : Self.supportedProtocolVersions[0]
             return ["protocolVersion": .string(v),
-                    "capabilities": ["tools": ["listChanged": false]],
+                    "capabilities": [
+                        "tools": ["listChanged": false],
+                        "resources": ["subscribe": false, "listChanged": false],
+                    ],
                     "serverInfo": ["name": .string(name), "version": .string(version)]]
         case "ping":
             return [:]
@@ -66,6 +77,26 @@ public struct MCPStdioServer: Sendable {
             } catch {
                 return ["content": [["type": "text", "text": .string(String(describing: error))]], "isError": true]
             }
+        case "resources/list":
+            let items = try listResources().map { r -> JSONValue in
+                [
+                    "uri": .string(r.uri),
+                    "name": .string(r.name),
+                    "description": .string(r.description),
+                    "mimeType": .string(r.mimeType),
+                ]
+            }
+            return ["resources": .array(items)]
+        case "resources/read":
+            guard let uri = params["uri"]?.stringValue, !uri.isEmpty else {
+                throw RPCError(code: -32602, message: CoreLocalization.text("缺少资源标识"))
+            }
+            let content = try readResource(uri)
+            return ["contents": [[
+                "uri": .string(content.uri),
+                "mimeType": .string(content.mimeType),
+                "text": .string(content.text),
+            ]]]
         default:
             throw RPCError(code: -32601, message: CoreLocalization.format("未知方法：%@", method))
         }

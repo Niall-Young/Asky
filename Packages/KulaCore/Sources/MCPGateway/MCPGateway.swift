@@ -8,21 +8,48 @@ import LocalStore
 import ToolService
 import MCPLink
 
-/// External MCP instances: registration, credential check, and a hard deny-list that holds even if
-/// a tool were mis-declared as externally exposable.
-public struct MCPGateway: Sendable {
-    /// Never reachable from external MCP, regardless of settings (PRD: no memory, clipboard, keys, shell).
-    public static let blockedSources: Set<DataSourceID> = [.memory, .clipboard, .terminal]
+/// Host-supplied snapshots for read-only MCP resources exposed by `MCPGateway`.
+public struct MCPResourceContext: Sendable {
+    public var settingsSnapshot: @Sendable () -> JSONValue
+    public var quicklinks: @Sendable () -> JSONValue
+    public var memoryIndex: @Sendable () -> String
+    public var runtimeStatus: @Sendable () async -> JSONValue
 
+    public init(
+        settingsSnapshot: @escaping @Sendable () -> JSONValue = { .object([:]) },
+        quicklinks: @escaping @Sendable () -> JSONValue = { .array([]) },
+        memoryIndex: @escaping @Sendable () -> String = { "" },
+        runtimeStatus: @escaping @Sendable () async -> JSONValue = { .object([:]) }
+    ) {
+        self.settingsSnapshot = settingsSnapshot
+        self.quicklinks = quicklinks
+        self.memoryIndex = memoryIndex
+        self.runtimeStatus = runtimeStatus
+    }
+}
+
+/// External MCP instances: registration, credential check, per-instance capability gating,
+/// and read-only MCP resources. Every capability starts OFF for newly registered instances;
+/// writes always go through native confirmation.
+public struct MCPGateway: Sendable {
+    /// High-sensitivity personal data sources that require explicit per-instance opt-in
+    /// and are visually highlighted in MCP settings.
+    public static let sensitiveSources: Set<DataSourceID> = [.memory, .clipboard, .conversations, .terminal]
+
+    private let store: LocalStore
     private let instances: MCPInstanceStore
     private let tools: ToolService
+    private let resources: MCPResourceContext
 
-    public init(store: LocalStore, tools: ToolService) {
+    public init(store: LocalStore, tools: ToolService, resources: MCPResourceContext = .init()) {
+        self.store = store
         instances = MCPInstanceStore(store)
         self.tools = tools
+        self.resources = resources
     }
 
-    /// Creates a disabled, read-only instance. The credential is returned once and only its hash is stored.
+    /// Creates a disabled, read-only instance with no capabilities enabled.
+    /// The credential is returned once and only its hash is stored.
     public func register(name: String) throws -> (MCPInstance, credential: String) {
         var bytes = [UInt8](repeating: 0, count: 32)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
@@ -48,7 +75,6 @@ public struct MCPGateway: Sendable {
     public func listTools(credential: String) async -> [ToolDefinition]? {
         guard let inst = authenticate(credential), inst.enabled else { return nil }
         return await tools.definitions(for: .mcp(instanceID: inst.id))
-            .filter { !Self.blockedSources.contains($0.source) }
     }
 
     /// Writes from MCP always go through native confirmation (ToolService policy); client-declared
@@ -58,13 +84,197 @@ public struct MCPGateway: Sendable {
         guard let inst = authenticate(credential), inst.enabled else {
             return .failure(requestID, .permissionDenied, CoreLocalization.text("MCP 实例未启用或已撤销"), status: .rejected)
         }
-        let defs = await tools.definitions(for: .mcp(instanceID: inst.id))
-        if let def = defs.first(where: { $0.name == tool }), Self.blockedSources.contains(def.source) {
-            return .failure(requestID, .notExposed, CoreLocalization.text("该工具不向外部 MCP 开放"), status: .rejected)
-        }
         let req = ActionRequest(requestID: requestID, tool: tool, arguments: arguments,
                                 origin: .mcp(instanceID: inst.id), intent: .explicitRequest)
         return await tools.submit(req)
+    }
+
+    public func listResources(credential: String) async -> [MCPResourceDescriptor]? {
+        guard let inst = authenticate(credential), inst.enabled else { return nil }
+        let origin = CallerOrigin.mcp(instanceID: inst.id)
+        var out: [MCPResourceDescriptor] = []
+
+        if await tools.isSourceAllowed(.askySettings, for: origin) {
+            out.append(MCPResourceDescriptor(
+                uri: "asky://status",
+                name: CoreLocalization.text("Asky 运行状态"),
+                description: CoreLocalization.text("Asky 运行概况、各模块计数与近期使用统计"),
+                mimeType: "application/json",
+                source: .askySettings
+            ))
+            out.append(MCPResourceDescriptor(
+                uri: "asky://settings",
+                name: CoreLocalization.text("Asky 当前配置"),
+                description: CoreLocalization.text("Asky 快捷键、指令词、数据源与通用设置快照（不含密钥）"),
+                mimeType: "application/json",
+                source: .askySettings
+            ))
+        }
+        if await tools.isSourceAllowed(.notepad, for: origin) {
+            out.append(MCPResourceDescriptor(
+                uri: "asky://notepad",
+                name: CoreLocalization.text("Asky 记事本目录"),
+                description: CoreLocalization.text("Asky 内置记事本的所有笔记索引"),
+                mimeType: "application/json",
+                source: .notepad
+            ))
+            for note in NotepadStore(store).notes().prefix(30) {
+                let title = note.derivedTitle?.isEmpty == false ? note.derivedTitle! : note.id
+                out.append(MCPResourceDescriptor(
+                    uri: "asky://notepad/\(note.id)",
+                    name: title,
+                    description: CoreLocalization.text("Asky 记事本 Markdown 笔记"),
+                    mimeType: "text/markdown",
+                    source: .notepad
+                ))
+            }
+        }
+        if await tools.isSourceAllowed(.snippets, for: origin) {
+            out.append(MCPResourceDescriptor(
+                uri: "asky://snippets",
+                name: CoreLocalization.text("Asky 文本片段"),
+                description: CoreLocalization.text("所有已保存的文本片段模板与关键词"),
+                mimeType: "application/json",
+                source: .snippets
+            ))
+        }
+        if await tools.isSourceAllowed(.quicklinks, for: origin) {
+            out.append(MCPResourceDescriptor(
+                uri: "asky://quicklinks",
+                name: CoreLocalization.text("Asky 快速链接"),
+                description: CoreLocalization.text("所有已配置的快速链接模板"),
+                mimeType: "application/json",
+                source: .quicklinks
+            ))
+        }
+        if await tools.isSourceAllowed(.conversations, for: origin) {
+            out.append(MCPResourceDescriptor(
+                uri: "asky://conversations",
+                name: CoreLocalization.text("Asky 历史对话"),
+                description: CoreLocalization.text("近期保存的 Asky AI 对话列表"),
+                mimeType: "application/json",
+                source: .conversations
+            ))
+        }
+        if await tools.isSourceAllowed(.memory, for: origin) {
+            out.append(MCPResourceDescriptor(
+                uri: "asky://memory/index",
+                name: CoreLocalization.text("Asky 个人记忆索引"),
+                description: CoreLocalization.text("个人记忆主索引文件内容"),
+                mimeType: "text/markdown",
+                source: .memory
+            ))
+        }
+        return out
+    }
+
+    public func readResource(credential: String, uri: String) async -> Result<MCPResourceContent, ToolError> {
+        guard let inst = authenticate(credential), inst.enabled else {
+            return .failure(ToolError(.permissionDenied, CoreLocalization.text("MCP 实例未启用或已撤销")))
+        }
+        let origin = CallerOrigin.mcp(instanceID: inst.id)
+        let iso = ISO8601DateFormatter()
+
+        func encodeJSON(_ value: JSONValue) -> String {
+            String(decoding: value.canonicalData(), as: UTF8.self)
+        }
+
+        if uri == "asky://status" {
+            guard await tools.isSourceAllowed(.askySettings, for: origin) else {
+                return .failure(ToolError(.permissionDenied, CoreLocalization.text("该实例未获准访问此资源")))
+            }
+            var obj: [String: JSONValue] = [
+                "counts": [
+                    "notepadNotes": .number(Double(NotepadStore(store).notes().count)),
+                    "snippets": .number(Double(SnippetStore(store).all().count)),
+                    "conversations": .number(Double(ConversationStore(store).list(limit: 500).count)),
+                ],
+            ]
+            if case .object(let extra) = await resources.runtimeStatus() {
+                for (k, v) in extra { obj[k] = v }
+            }
+            return .success(MCPResourceContent(uri: uri, mimeType: "application/json", text: encodeJSON(.object(obj))))
+        }
+
+        if uri == "asky://settings" {
+            guard await tools.isSourceAllowed(.askySettings, for: origin) else {
+                return .failure(ToolError(.permissionDenied, CoreLocalization.text("该实例未获准访问此资源")))
+            }
+            return .success(MCPResourceContent(uri: uri, mimeType: "application/json", text: encodeJSON(resources.settingsSnapshot())))
+        }
+
+        if uri == "asky://notepad" {
+            guard await tools.isSourceAllowed(.notepad, for: origin) else {
+                return .failure(ToolError(.permissionDenied, CoreLocalization.text("该实例未获准访问此资源")))
+            }
+            let items: [JSONValue] = NotepadStore(store).notes().map { note in
+                [
+                    "id": .string(note.id),
+                    "uri": .string("asky://notepad/\(note.id)"),
+                    "title": .string(note.derivedTitle ?? ""),
+                    "pinned": .bool(note.isPinned),
+                    "updatedAt": .string(iso.string(from: note.updatedAt)),
+                ]
+            }
+            return .success(MCPResourceContent(uri: uri, mimeType: "application/json", text: encodeJSON(.array(items))))
+        }
+
+        if uri.hasPrefix("asky://notepad/") {
+            guard await tools.isSourceAllowed(.notepad, for: origin) else {
+                return .failure(ToolError(.permissionDenied, CoreLocalization.text("该实例未获准访问此资源")))
+            }
+            let id = String(uri.dropFirst("asky://notepad/".count))
+            guard let note = NotepadStore(store).notes().first(where: { $0.id.caseInsensitiveCompare(id) == .orderedSame }) else {
+                return .failure(ToolError(.targetNotFound, CoreLocalization.text("未找到指定的记事本笔记")))
+            }
+            return .success(MCPResourceContent(uri: uri, mimeType: "text/markdown", text: note.content))
+        }
+
+        if uri == "asky://snippets" {
+            guard await tools.isSourceAllowed(.snippets, for: origin) else {
+                return .failure(ToolError(.permissionDenied, CoreLocalization.text("该实例未获准访问此资源")))
+            }
+            let items: [JSONValue] = SnippetStore(store).all().map { item in
+                [
+                    "id": .string(item.id),
+                    "name": .string(item.name),
+                    "keyword": .string(item.normalizedKeyword),
+                    "enabled": .bool(item.enabled),
+                    "content": .string(item.content),
+                ]
+            }
+            return .success(MCPResourceContent(uri: uri, mimeType: "application/json", text: encodeJSON(.array(items))))
+        }
+
+        if uri == "asky://quicklinks" {
+            guard await tools.isSourceAllowed(.quicklinks, for: origin) else {
+                return .failure(ToolError(.permissionDenied, CoreLocalization.text("该实例未获准访问此资源")))
+            }
+            return .success(MCPResourceContent(uri: uri, mimeType: "application/json", text: encodeJSON(resources.quicklinks())))
+        }
+
+        if uri == "asky://conversations" {
+            guard await tools.isSourceAllowed(.conversations, for: origin) else {
+                return .failure(ToolError(.permissionDenied, CoreLocalization.text("该实例未获准访问此资源")))
+            }
+            let items: [JSONValue] = ConversationStore(store).list(limit: 50).map { conv in
+                [
+                    "id": .string(conv.id),
+                    "title": .string(conv.title),
+                    "updatedAt": .string(iso.string(from: conv.updatedAt)),
+                ]
+            }
+            return .success(MCPResourceContent(uri: uri, mimeType: "application/json", text: encodeJSON(.array(items))))
+        }
+
+        if uri == "asky://memory/index" {
+            guard await tools.isSourceAllowed(.memory, for: origin) else {
+                return .failure(ToolError(.permissionDenied, CoreLocalization.text("该实例未获准访问此资源")))
+            }
+            return .success(MCPResourceContent(uri: uri, mimeType: "text/markdown", text: resources.memoryIndex()))
+        }
+
+        return .failure(ToolError(.targetNotFound, CoreLocalization.format("未找到资源：%@", uri)))
     }
 }
 
@@ -268,6 +478,23 @@ private final class Connection: @unchecked Sendable {
         case .call(let id, let tool, let args):
             guard let cred = credential else { return false }
             return reply(.result(id: id, result: await gateway.call(credential: cred, tool: tool, arguments: args)))
+        case .listResources(let id):
+            guard let cred = credential else { return false }
+            guard let items = await gateway.listResources(credential: cred) else {
+                return reply(.denied(message: CoreLocalization.text("MCP 实例未启用或已撤销"))) && false
+            }
+            return reply(.resources(id: id, resources: items))
+        case .readResource(let id, let uri):
+            guard let cred = credential else { return false }
+            switch await gateway.readResource(credential: cred, uri: uri) {
+            case .success(let content):
+                return reply(.resourceContent(id: id, content: content))
+            case .failure(let error):
+                if error.code == .permissionDenied, gateway.authenticate(cred)?.enabled != true {
+                    return reply(.denied(message: error.message)) && false
+                }
+                return reply(.failure(id: id, message: error.message))
+            }
         }
     }
 
@@ -276,7 +503,7 @@ private final class Connection: @unchecked Sendable {
         if d.count - 1 > MCPLink.maxFrameBytes {
             let id: Int
             switch f {
-            case .result(let request, _), .tools(let request, _): id = request
+            case .result(let request, _), .tools(let request, _), .resources(let request, _), .resourceContent(let request, _): id = request
             default: return false
             }
             return reply(.failure(id: id, message: CoreLocalization.text("模型响应超过大小上限")))

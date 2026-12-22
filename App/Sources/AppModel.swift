@@ -17,11 +17,13 @@ import Router
 /// Persisted user settings (non-secret). Secrets stay in Keychain.
 struct AppSettings: Codable, Equatable, Sendable {
     static let defaultBuiltinAISources: Set<DataSourceID> = [
-        .snippets, .quicklinks, .windowManagement, .systemActions, .askySettings
+        .snippets, .quicklinks, .windowManagement, .systemActions, .askySettings,
+        .notepad, .conversations, .launcher
     ]
     var enabledSources: Set<DataSourceID> = [
         .calendar, .reminders, .notes, .contacts, .chrome, .shortcuts, .messages, .memory,
-        .snippets, .quicklinks, .windowManagement, .systemActions, .askySettings
+        .snippets, .quicklinks, .windowManagement, .systemActions, .askySettings,
+        .notepad, .conversations, .launcher
     ]
     var fileScopes: [String] = [FileManager.default.homeDirectoryForCurrentUser.path]
     static let legacyDefaultExcludedDirectories = ["Library", ".Trash", "node_modules", ".git"]
@@ -253,6 +255,16 @@ final class AppModel {
     let native: NativeTools
     let memory: MemoryFolder
     let gateway: MCPGateway
+    private let toolHostBox: BuiltinToolHostBox
+    @ObservationIgnored var onOpenRouteFromTool: (@MainActor @Sendable (String) -> Bool)? {
+        didSet { toolHostBox.setOpenRoute(onOpenRouteFromTool) }
+    }
+    @ObservationIgnored var onOpenChatFromTool: (@MainActor @Sendable (String?, String?, Bool) -> Bool)? {
+        didSet { toolHostBox.setOpenChat(onOpenChatFromTool) }
+    }
+    @ObservationIgnored var onSearchAppsFromTool: (@MainActor @Sendable (String, Int) async -> [JSONValue])? {
+        didSet { toolHostBox.setSearchApps(onSearchAppsFromTool) }
+    }
     let keychain = Keychain()
     let confirmations: ConfirmationCenter
     let exchange: ExchangeRateService
@@ -1093,6 +1105,11 @@ final class AppModel {
             store.setCodableSetting(AppSettings.key, loadedSettings)
             store.setSetting("migration.builtinAISources.v1", "1")
         }
+        if store.setting("migration.builtinAISources.v2") == nil {
+            loadedSettings.enabledSources.formUnion([.notepad, .conversations, .launcher])
+            store.setCodableSetting(AppSettings.key, loadedSettings)
+            store.setSetting("migration.builtinAISources.v2", "1")
+        }
         settings = loadedSettings
         let savedPreferences = store.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self) ?? SettingsPreferences()
         preferences = savedPreferences
@@ -1113,7 +1130,8 @@ final class AppModel {
         disabledFeatureSources = disabledSources
         tools = ToolService(store: store, policy: {
             let s = reader.load()
-            let sources = s.enabledSources.union(s.webSearchEnabled == false ? [.plugins] : [.plugins, .web])
+            var sources = s.enabledSources.union([.plugins, .terminal])
+            if s.webSearchEnabled != false { sources.insert(.web) }
             let activeSources = sources.subtracting(disabledSources.withLock { $0 })
             return PolicySnapshot(enabledSources: activeSources,
                                   mcpInstances: Dictionary(uniqueKeysWithValues: instances.all().map { ($0.id, $0) }),
@@ -1126,10 +1144,14 @@ final class AppModel {
         systemActionMatcher = Self.matcher(for: savedPreferences)
         let exchangeService = ExchangeRateService(cacheURL: store.root.appending(path: "ecb-rates.json"))
         exchange = exchangeService
+        let hostBox = BuiltinToolHostBox()
+        toolHostBox = hostBox
         let builtinConfig = Self.makeBuiltinToolsConfig(
             store: store,
             reader: reader,
-            exchange: exchangeService
+            exchange: exchangeService,
+            tools: tools,
+            host: hostBox
         )
         native = NativeTools(notesFolders: { reader.load().notesFolders },
                              messagesEnabled: {
@@ -1145,8 +1167,28 @@ final class AppModel {
                                  return try ChromeBookmarkService.read(accessBookmark: settings.chromeBookmarkFolderAccess)
                              },
                              builtin: builtinConfig)
-        gateway = MCPGateway(store: store, tools: tools)
+        let resourceContext = MCPResourceContext(
+            settingsSnapshot: builtinConfig.settingsSnapshot,
+            quicklinks: {
+                .array(builtinConfig.quicklinks().map { item in
+                    var obj: [String: JSONValue] = [
+                        "id": .string(item.id.uuidString),
+                        "name": .string(item.name),
+                        "template": .string(item.template),
+                        "supportsQuery": .bool(item.supportsQuery),
+                    ]
+                    if let kw = item.normalizedKeyword { obj["keyword"] = .string(kw) }
+                    return .object(obj)
+                })
+            },
+            memoryIndex: { [memory] in memory.read() },
+            runtimeStatus: builtinConfig.runtimeStatus ?? { .object([:]) }
+        )
+        gateway = MCPGateway(store: store, tools: tools, resources: resourceContext)
         terminal = TerminalRunner(spillDirectory: store.outputDirectory)
+        hostBox.setOnNotepadChanged { [weak self] in self?.notepadModel.reloadFromStore() }
+        hostBox.setOnPreferencesChanged { [weak self] updated in self?.preferences = updated }
+        hostBox.setIsMCPListening { [weak self] in self?.isMCPListening ?? false }
         Task { [weak self, changes = tools.plugins.uiPluginChanges] in
             await self?.reloadPluginLogos()
             for await snapshot in changes {
@@ -1462,10 +1504,21 @@ final class AppModel {
     nonisolated private static func makeBuiltinToolsConfig(
         store: LocalStore,
         reader: SettingsReader,
-        exchange: ExchangeRateService
+        exchange: ExchangeRateService,
+        tools: ToolService,
+        host: BuiltinToolHostBox
     ) -> AskyBuiltinToolsConfig {
         let loadPrefs: @Sendable () -> SettingsPreferences = {
             store.codableSetting(SettingsPreferences.key, as: SettingsPreferences.self) ?? SettingsPreferences()
+        }
+        let mutatePrefs: @Sendable ((inout SettingsPreferences) -> Void) -> SettingsPreferences = { edit in
+            var prefs = loadPrefs()
+            edit(&prefs)
+            store.setCodableSetting(SettingsPreferences.key, prefs)
+            Task { @MainActor in
+                host.onPreferencesChanged()?(prefs)
+            }
+            return prefs
         }
         return AskyBuiltinToolsConfig(
             store: store,
@@ -1544,6 +1597,7 @@ final class AppModel {
                     "quicklinksCount": .number(Double(p.quicklinks.count)),
                     "windowRoomsCount": .number(Double(p.windowRooms.count)),
                     "snippetsCount": .number(Double(SnippetStore(store).all().count)),
+                    "notepadCount": .number(Double(NotepadStore(store).notes().count)),
                 ]
                 let sources = p.activeSources(in: s.enabledSources).map(\.rawValue).sorted().map(JSONValue.string)
                 return [
@@ -1557,9 +1611,148 @@ final class AppModel {
                 Task { @MainActor in
                     NotificationCenter.default.post(name: .askySnippetsDidChangeFromTool, object: nil)
                 }
+            },
+            onNotepadChanged: {
+                Task { @MainActor in
+                    host.onNotepadChanged()?()
+                }
+            },
+            saveQuicklink: { quicklink in
+                _ = mutatePrefs { prefs in
+                    if let idx = prefs.quicklinks.firstIndex(where: { $0.id == quicklink.id }) {
+                        prefs.quicklinks[idx] = quicklink
+                    } else {
+                        prefs.quicklinks.append(quicklink)
+                    }
+                }
+            },
+            deleteQuicklink: { id in
+                var removed = false
+                _ = mutatePrefs { prefs in
+                    let before = prefs.quicklinks.count
+                    prefs.quicklinks.removeAll { $0.id == id }
+                    removed = prefs.quicklinks.count < before
+                }
+                return removed
+            },
+            saveWindowRoom: { room in
+                _ = mutatePrefs { prefs in
+                    if let idx = prefs.windowRooms.firstIndex(where: { $0.id == room.id }) {
+                        prefs.windowRooms[idx] = room
+                    } else {
+                        prefs.windowRooms.append(room)
+                    }
+                }
+            },
+            searchApps: { query, limit in
+                guard let handler = host.searchApps() else { return [] }
+                return await handler(query, limit)
+            },
+            openRoute: { rawURL in
+                guard let handler = host.openRoute() else {
+                    throw ToolError(.unavailable, CoreLocalization.text("当前上下文不支持界面导航"))
+                }
+                let ok = await handler(rawURL)
+                guard ok else {
+                    throw ToolError(.adapterFailure, CoreLocalization.text("无法打开目标界面"))
+                }
+                return ["opened": true, "url": .string(rawURL)]
+            },
+            openChat: { prompt, convID, startNew in
+                guard let handler = host.openChat() else {
+                    throw ToolError(.unavailable, CoreLocalization.text("当前上下文不支持打开 AI 对话"))
+                }
+                let ok = await handler(prompt, convID, startNew)
+                guard ok else {
+                    throw ToolError(.adapterFailure, CoreLocalization.text("无法打开 AI 对话窗口"))
+                }
+                var out: [String: JSONValue] = ["opened": true, "newConversation": .bool(startNew)]
+                if let convID { out["conversationID"] = .string(convID) }
+                if let prompt { out["prompt"] = .string(prompt) }
+                return .object(out)
+            },
+            runtimeStatus: {
+                let s = reader.load()
+                let p = loadPrefs()
+                let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+                let listening = await MainActor.run { host.isMCPListening()?() ?? false }
+                let installedPlugins = await tools.plugins.installed()
+                let skills = await tools.capabilities.skills()
+                let clis = await tools.capabilities.settings().clis
+                return [
+                    "appVersion": .string(version),
+                    "mcpListening": .bool(listening),
+                    "enabledSources": .array(p.activeSources(in: s.enabledSources).map(\.rawValue).sorted().map(JSONValue.string)),
+                    "pluginsCount": .number(Double(installedPlugins.count)),
+                    "enabledSkillsCount": .number(Double(skills.filter(\.enabled).count)),
+                    "enabledCLIsCount": .number(Double(clis.filter(\.enabled).count)),
+                ]
+            },
+            pluginsCatalog: {
+                let installedPlugins = await tools.plugins.installed()
+                let skills = await tools.capabilities.skills()
+                let clis = await tools.capabilities.settings().clis
+                let pluginRows: [JSONValue] = installedPlugins.map { plugin in
+                    let toolNames = plugin.manifest.tools.map { "plugin_\(plugin.id)__\($0.name)" }
+                    return [
+                        "id": .string(plugin.id),
+                        "name": .string(plugin.manifest.name),
+                        "version": .string(plugin.manifest.version),
+                        "enabled": .bool(plugin.enabled),
+                        "needsConfiguration": .bool(plugin.needsConfiguration),
+                        "tools": .array(toolNames.map(JSONValue.string)),
+                    ]
+                }
+                let skillRows: [JSONValue] = skills.map { skill in
+                    [
+                        "name": .string(skill.name),
+                        "summary": .string(skill.summary),
+                        "enabled": .bool(skill.enabled),
+                    ]
+                }
+                let cliRows: [JSONValue] = clis.map { cli in
+                    [
+                        "command": .string(cli.command),
+                        "enabled": .bool(cli.enabled),
+                        "policy": .string(cli.policy.rawValue),
+                    ]
+                }
+                return [
+                    "plugins": .array(pluginRows),
+                    "skills": .array(skillRows),
+                    "clis": .array(cliRows),
+                ]
             }
         )
     }
+}
+
+private final class BuiltinToolHostBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _openRoute: (@MainActor @Sendable (String) -> Bool)?
+    private var _openChat: (@MainActor @Sendable (String?, String?, Bool) -> Bool)?
+    private var _searchApps: (@MainActor @Sendable (String, Int) async -> [JSONValue])?
+    private var _onNotepadChanged: (@MainActor @Sendable () -> Void)?
+    private var _onPreferencesChanged: (@MainActor @Sendable (SettingsPreferences) -> Void)?
+    private var _isMCPListening: (@MainActor @Sendable () -> Bool)?
+
+    func setOpenRoute(_ f: (@MainActor @Sendable (String) -> Bool)?) { lock.withLock { _openRoute = f } }
+    func openRoute() -> (@MainActor @Sendable (String) -> Bool)? { lock.withLock { _openRoute } }
+
+    func setOpenChat(_ f: (@MainActor @Sendable (String?, String?, Bool) -> Bool)?) { lock.withLock { _openChat = f } }
+    func openChat() -> (@MainActor @Sendable (String?, String?, Bool) -> Bool)? { lock.withLock { _openChat } }
+
+    func setSearchApps(_ f: (@MainActor @Sendable (String, Int) async -> [JSONValue])?) { lock.withLock { _searchApps = f } }
+    func searchApps() -> (@MainActor @Sendable (String, Int) async -> [JSONValue])? { lock.withLock { _searchApps } }
+
+    func setOnNotepadChanged(_ f: (@MainActor @Sendable () -> Void)?) { lock.withLock { _onNotepadChanged = f } }
+    func onNotepadChanged() -> (@MainActor @Sendable () -> Void)? { lock.withLock { _onNotepadChanged } }
+
+    func setOnPreferencesChanged(_ f: (@MainActor @Sendable (SettingsPreferences) -> Void)?) { lock.withLock { _onPreferencesChanged = f } }
+    func onPreferencesChanged() -> (@MainActor @Sendable (SettingsPreferences) -> Void)? { lock.withLock { _onPreferencesChanged } }
+
+    func setIsMCPListening(_ f: (@MainActor @Sendable () -> Bool)?) { lock.withLock { _isMCPListening = f } }
+    func isMCPListening() -> (@MainActor @Sendable () -> Bool)? { lock.withLock { _isMCPListening } }
 }
 
 extension Notification.Name {

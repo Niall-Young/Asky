@@ -68,7 +68,7 @@ public struct WebReadPageTool: ToolAdapter {
             source: .web,
             effect: .read,
             confirmation: .never,
-            externallyExposable: false
+            externallyExposable: true
         )
     }
 

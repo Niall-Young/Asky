@@ -4,6 +4,7 @@ import CryptoKit
 public enum DataSourceID: String, Sendable, Codable, CaseIterable {
     case calendar, reminders, notes, contacts, chrome, shortcuts, messages, terminal, memory, clipboard, maps, plugins, web
     case snippets, quicklinks, windowManagement, systemActions, askySettings
+    case notepad, conversations, launcher
 }
 
 public enum ToolEffect: String, Sendable, Codable {
@@ -25,6 +26,34 @@ public enum ConfirmationRule: String, Sendable, Codable {
 
 public enum WriteKind: String, Sendable, Codable {
     case create, modify, delete, handoff
+}
+
+public struct MCPResourceDescriptor: Sendable, Hashable, Codable {
+    public var uri: String
+    public var name: String
+    public var description: String
+    public var mimeType: String
+    public var source: DataSourceID
+
+    public init(uri: String, name: String, description: String, mimeType: String = "application/json", source: DataSourceID) {
+        self.uri = uri
+        self.name = name
+        self.description = description
+        self.mimeType = mimeType
+        self.source = source
+    }
+}
+
+public struct MCPResourceContent: Sendable, Hashable, Codable {
+    public var uri: String
+    public var mimeType: String
+    public var text: String
+
+    public init(uri: String, mimeType: String = "application/json", text: String) {
+        self.uri = uri
+        self.mimeType = mimeType
+        self.text = text
+    }
 }
 
 public struct ToolDefinition: Sendable, Hashable, Codable {

@@ -97,7 +97,7 @@ public struct MapsSearchPlacesTool: ToolAdapter {
     public var definition: ToolDefinition {
         ToolDefinition(name: "maps_search_places", summary: CoreLocalization.text("使用 Apple MapKit 搜索地点，返回名称、地址和坐标候选；包含城市以消除歧义，不要猜坐标"),
             inputSchema: Args.schema(["query": Args.stringProp, "limit": ["type": "integer", "minimum": 1, "maximum": 5]], required: ["query"]),
-            source: .maps, effect: .read, confirmation: .never, externallyExposable: false)
+            source: .maps, effect: .read, confirmation: .never, externallyExposable: true)
     }
 
     public func execute(_ arguments: JSONValue) async throws -> AdapterOutput {
@@ -136,7 +136,7 @@ public struct MapsRoutesTool: ToolAdapter {
                 "departureTime": Args.isoDateProp, "arrivalTime": Args.isoDateProp,
                 "bufferMinutes": ["type": "integer", "minimum": 0, "maximum": 120]
             ], required: ["origin", "destination"]),
-            source: .maps, effect: .read, confirmation: .never, externallyExposable: false)
+            source: .maps, effect: .read, confirmation: .never, externallyExposable: true)
     }
 
     public func execute(_ arguments: JSONValue) async throws -> AdapterOutput {

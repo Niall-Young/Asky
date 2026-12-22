@@ -254,7 +254,7 @@ public actor AICapabilityManager {
                 "required": ["name"],
                 "additionalProperties": false
             ],
-            source: .plugins, effect: .read, confirmation: .never, externallyExposable: false)
+            source: .plugins, effect: .read, confirmation: .never, externallyExposable: true)
     }
 
     static func cliDefinition(_ tool: String, _ cli: AuthorizedCLI) -> ToolDefinition {
@@ -276,11 +276,14 @@ public actor AICapabilityManager {
             effect: direct ? .read : .write,
             writeKind: direct ? nil : .handoff,
             confirmation: direct ? .never : (cli.policy == .explicitDirect ? .explicitDirectOtherwiseConfirm : .always),
-            externallyExposable: false)
+            externallyExposable: true)
     }
 
     public func adapter(named name: String, origin: CallerOrigin) -> (any ToolAdapter)? {
-        guard case .agent = origin else { return nil }
+        switch origin {
+        case .agent, .mcp: break
+        case .launcher: return nil
+        }
         if name == Self.skillReadToolName {
             let names = skills().filter(\.enabled).prefix(Self.maxCatalogSkills).map(\.name)
             guard !names.isEmpty else { return nil }
