@@ -344,4 +344,66 @@ private struct Fixture {
         let readJSON = try JSONDecoder().decode(JSONValue.self, from: readResp)
         #expect(readJSON["result"]?["contents"]?.arrayValue?.first?["text"]?.stringValue?.contains("Prefers dark mode") == true)
     }
+
+    @Test func clientConnectorMergesAndRemovesJSONAndCodexTOMLSafely() throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: "asky-connector-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+
+        // Seed existing Claude Code config with another server that must be preserved.
+        let claudeURL = MCPClientPreset.claudeCode.configURL(homeDirectory: home)
+        try Data(#"{"theme":"dark","mcpServers":{"other":{"command":"/usr/bin/true"}}}"#.utf8).write(to: claudeURL)
+        try MCPClientConnector.install(preset: .claudeCode, bridgePath: "/Applications/Asky.app/Contents/MacOS/asky-mcp", credential: "kmcp_test1", homeDirectory: home)
+
+        let claudeObj = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: claudeURL)) as? [String: Any])
+        #expect(claudeObj["theme"] as? String == "dark")
+        let claudeServers = try #require(claudeObj["mcpServers"] as? [String: Any])
+        #expect(claudeServers["other"] != nil)
+        let askyClaude = try #require(claudeServers["asky"] as? [String: Any])
+        #expect(askyClaude["command"] as? String == "/Applications/Asky.app/Contents/MacOS/asky-mcp")
+        #expect((askyClaude["env"] as? [String: String])?["ASKY_MCP_CREDENTIAL"] == "kmcp_test1")
+
+        try MCPClientConnector.uninstall(preset: .claudeCode, homeDirectory: home)
+        let claudeAfter = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: claudeURL)) as? [String: Any])
+        let claudeServersAfter = try #require(claudeAfter["mcpServers"] as? [String: Any])
+        #expect(claudeServersAfter["other"] != nil)
+        #expect(claudeServersAfter["asky"] == nil)
+
+        // Seed existing Codex TOML with another server and user settings.
+        let codexURL = MCPClientPreset.codex.configURL(homeDirectory: home)
+        try FileManager.default.createDirectory(at: codexURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try """
+        model = "gpt-5"
+
+        [mcp_servers.other]
+        command = "other-mcp"
+        """.write(to: codexURL, atomically: true, encoding: .utf8)
+
+        try MCPClientConnector.install(preset: .codex, bridgePath: "/Applications/Asky.app/Contents/MacOS/asky-mcp", credential: "kmcp_codex1", homeDirectory: home)
+        let codexText = try String(contentsOf: codexURL, encoding: .utf8)
+        #expect(codexText.contains("model = \"gpt-5\""))
+        #expect(codexText.contains("[mcp_servers.other]"))
+        #expect(codexText.contains("[mcp_servers.asky]"))
+        #expect(codexText.contains("ASKY_MCP_CREDENTIAL = \"kmcp_codex1\""))
+
+        // Re-install replaces credential without duplicating sections.
+        try MCPClientConnector.install(preset: .codex, bridgePath: "/Applications/Asky.app/Contents/MacOS/asky-mcp", credential: "kmcp_codex2", homeDirectory: home)
+        let codexUpdated = try String(contentsOf: codexURL, encoding: .utf8)
+        #expect(codexUpdated.components(separatedBy: "[mcp_servers.asky]").count == 2)
+        #expect(codexUpdated.contains("kmcp_codex2") && !codexUpdated.contains("kmcp_codex1"))
+
+        try MCPClientConnector.uninstall(preset: .codex, homeDirectory: home)
+        let codexRemoved = try String(contentsOf: codexURL, encoding: .utf8)
+        #expect(codexRemoved.contains("[mcp_servers.other]"))
+        #expect(!codexRemoved.contains("[mcp_servers.asky]"))
+
+        // OpenCode uses top-level `mcp` object with `environment`.
+        let opencodeURL = try MCPClientConnector.install(preset: .opencode, bridgePath: "/Applications/Asky.app/Contents/MacOS/asky-mcp", credential: "kmcp_oc", homeDirectory: home)
+        let ocObj = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: opencodeURL)) as? [String: Any])
+        let ocMCP = try #require(ocObj["mcp"] as? [String: Any])
+        let ocAsky = try #require(ocMCP["asky"] as? [String: Any])
+        #expect((ocAsky["environment"] as? [String: String])?["ASKY_MCP_CREDENTIAL"] == "kmcp_oc")
+        #expect(MCPClientPreset.match(instanceName: "Claude Code") == .claudeCode)
+        #expect(MCPClientPreset.match(instanceName: "Custom") == nil)
+    }
 }

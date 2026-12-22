@@ -15,7 +15,7 @@ struct DataAndMCPSettingsView: View {
     @State private var folderError: String?
 
     @State private var instances: [MCPInstance] = []
-    @State private var newInstanceName = ""
+    @State private var showingConnectDialog = false
     @State private var issued: (name: String, credential: String)?
 
     var body: some View {
@@ -341,24 +341,102 @@ struct DataAndMCPSettingsView: View {
         Self.capabilityGroups.flatMap { visibleSources(in: $0) }
     }
 
+    private func mcpEnabledBinding() -> Binding<Bool> {
+        Binding(
+            get: { app.settings.mcpEnabled ?? instances.contains(where: \.enabled) },
+            set: { on in
+                app.settings.mcpEnabled = on
+                if app.settings.mcpCapabilities == nil {
+                    app.settings.mcpCapabilities = initialMCPCapabilities()
+                }
+                app.syncMCPInstancesWithSettings()
+                reloadMCP()
+            }
+        )
+    }
+
+    private func mcpCapabilityBinding(_ source: DataSourceID) -> Binding<Bool> {
+        Binding(
+            get: { activeMCPCapabilities.contains(source) },
+            set: { on in
+                var caps = activeMCPCapabilities
+                if on { caps.insert(source) } else { caps.remove(source) }
+                app.settings.mcpCapabilities = caps
+                app.syncMCPInstancesWithSettings()
+                reloadMCP()
+            }
+        )
+    }
+
+    private var activeMCPCapabilities: Set<DataSourceID> {
+        app.settings.mcpCapabilities ?? initialMCPCapabilities()
+    }
+
+    private func initialMCPCapabilities() -> Set<DataSourceID> {
+        let existing = Set(instances.flatMap(\.sources))
+        return existing.isEmpty ? AppSettings.defaultSafeMCPCapabilities : existing
+    }
+
     @ViewBuilder
     private var mcpSections: some View {
         Section(NSLocalizedString("Asky MCP", comment: "")) {
-            LabeledContent(NSLocalizedString("本地连接", comment: "")) {
-                SettingsStatusBadge(
-                    title: app.isMCPListening ? NSLocalizedString("监听中", comment: "") : NSLocalizedString("未监听", comment: ""),
-                    tone: app.isMCPListening ? .positive : .neutral
-                )
+            Toggle(isOn: mcpEnabledBinding()) {
+                HStack(spacing: SettingsMetrics.rowSpacing) {
+                    Text(NSLocalizedString("启用 Asky MCP", comment: ""))
+                    SettingsStatusBadge(
+                        title: app.isMCPListening ? NSLocalizedString("监听中", comment: "") : NSLocalizedString("未监听", comment: ""),
+                        tone: app.isMCPListening ? .positive : .neutral
+                    )
+                }
             }
             .onAppear(perform: reloadMCP)
-            Text(NSLocalizedString("允许外部 Agent 通过本地 MCP 协议查询与操作 Asky，所有能力均按实例独立开关，写入操作均需原生确认", comment: ""))
-                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                .foregroundStyle(ThemeColor.kTextSubtle)
             if let error = app.mcpServerError {
                 Text(error)
                     .font(.system(size: SettingsMetrics.errorTextSize))
                     .foregroundStyle(ThemeColor.kTextNegative)
             }
+        }
+
+        Section {
+            SettingsListAddRow(NSLocalizedString("连接应用", comment: "")) {
+                showingConnectDialog = true
+            }
+            .settingsDialog(isPresented: showingConnectDialog) {
+                MCPConnectClientDialog(
+                    connectedNames: Set(instances.map(\.name)),
+                    onConnectPreset: { preset in
+                        connectPreset(preset)
+                    },
+                    onConnectCustom: { customName in
+                        connectCustomClient(name: customName)
+                    },
+                    close: { showingConnectDialog = false }
+                )
+            }
+
+            ForEach(instances) { inst in
+                MCPConnectedAppRow(
+                    instance: inst,
+                    onToggleReadOnly: {
+                        saveMCP(inst) { $0.readOnly.toggle() }
+                    },
+                    onReconnect: MCPClientPreset.match(instanceName: inst.name).map { preset in
+                        { connectPreset(preset) }
+                    },
+                    onCopyConfig: {
+                        reissueAndCopyConfig(for: inst)
+                    },
+                    onDisconnect: {
+                        disconnect(inst)
+                    }
+                )
+            }
+        } header: {
+            Text(NSLocalizedString("已连接的应用", comment: ""))
+        } footer: {
+            Text(NSLocalizedString("每个应用拥有独立凭据，可单独切换只读或断开连接；写入操作始终需要原生确认", comment: ""))
+                .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                .foregroundStyle(ThemeColor.kTextSubtle)
         }
 
         if let issued {
@@ -377,121 +455,125 @@ struct DataAndMCPSettingsView: View {
             }
         }
 
-        Section(NSLocalizedString("MCP 实例", comment: "")) {
-            ForEach(instances) { inst in
-                let available = allVisibleSources()
-                let enabledCount = available.filter { inst.sources.contains($0) }.count
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 8) {
-                        Text(inst.name).textStyle(.button)
-                        SettingsStatusBadge(
-                            title: String(format: NSLocalizedString("已开启 %d/%d", comment: ""), enabledCount, available.count),
-                            tone: enabledCount > 0 && inst.enabled ? .positive : .neutral
-                        )
-                        Spacer()
-                        SettingsButton(NSLocalizedString("撤销 MCP 授权", comment: ""), role: .destructive) {
-                            do {
-                                try MCPInstanceStore(app.store).delete(inst.id)
-                                reloadMCP()
-                                app.settingsToast.showSuccess(NSLocalizedString("已撤销 MCP 授权", comment: ""))
-                            } catch {
-                                app.settingsToast.showError(error.localizedDescription)
+        ForEach(Self.capabilityGroups) { group in
+            let groupSources = visibleSources(in: group)
+            if !groupSources.isEmpty {
+                Section {
+                    ForEach(groupSources, id: \.self) { source in
+                        Toggle(isOn: mcpCapabilityBinding(source)) {
+                            HStack(spacing: SettingsMetrics.listIconSpacing) {
+                                Self.sourceIcon(source).settingsListIcon()
+                                Text(Self.label(for: source))
                             }
                         }
                     }
-                    Toggle(NSLocalizedString("启用", comment: ""), isOn: mcpBinding(inst, \.enabled))
-                    Toggle(NSLocalizedString("只读", comment: ""), isOn: mcpBinding(inst, \.readOnly))
-
-                    ForEach(Self.capabilityGroups) { group in
-                        mcpCapabilityGroupView(for: inst, group: group)
-                    }
-                }
-            }
-
-            HStack(alignment: .settingsInput) {
-                SettingsTextField(
-                    NSLocalizedString("实例名称", comment: ""),
-                    text: $newInstanceName,
-                    prompt: Text(String(format: NSLocalizedString("留空则命名为“%@”", comment: ""), NSLocalizedString("MCP 客户端", comment: "")))
-                )
-                SettingsButton(NSLocalizedString("创建", comment: "")) {
-                    do {
-                        let name = newInstanceName.isEmpty ? NSLocalizedString("MCP 客户端", comment: "") : newInstanceName
-                        let (inst, cred) = try app.gateway.register(name: name)
-                        issued = (inst.name, cred)
-                        newInstanceName = ""
-                        reloadMCP()
-                        app.settingsToast.showSuccess(NSLocalizedString("已创建 MCP 实例", comment: ""))
-                    } catch {
-                        app.settingsToast.showError(error.localizedDescription)
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func mcpCapabilityGroupView(for inst: MCPInstance, group: MCPCapabilityGroup) -> some View {
-        let groupSources = visibleSources(in: group)
-        if !groupSources.isEmpty {
-            let activeInGroup = groupSources.filter { inst.sources.contains($0) }.count
-            let allSelected = activeInGroup == groupSources.count
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
+                } header: {
                     Text(NSLocalizedString(group.titleKey, comment: ""))
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(group.isSensitive ? ThemeColor.kTextNegative : ThemeColor.kTextSubtle)
-                    Text("\(activeInGroup)/\(groupSources.count)")
-                        .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                        .foregroundStyle(ThemeColor.kTextSubtlest)
+                } footer: {
                     if let detailKey = group.detailKey {
                         Text(NSLocalizedString(detailKey, comment: ""))
                             .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                            .foregroundStyle(ThemeColor.kTextSubtlest)
-                    }
-                    Spacer()
-                    SettingsButton(
-                        allSelected
-                            ? NSLocalizedString("全部关闭", comment: "")
-                            : NSLocalizedString("全部开启", comment: "")
-                    ) {
-                        saveMCP(inst) { current in
-                            if allSelected {
-                                current.sources.removeAll { groupSources.contains($0) }
-                            } else {
-                                for source in groupSources where !current.sources.contains(source) {
-                                    current.sources.append(source)
-                                }
-                            }
-                        }
-                    }
-                    .controlSize(.small)
-                }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 148), alignment: .leading)],
-                          alignment: .leading, spacing: 10) {
-                    ForEach(groupSources, id: \.self) { source in
-                        SettingsCheckbox(title: Self.label(for: source), isOn: Binding(
-                            get: { inst.sources.contains(source) },
-                            set: { on in
-                                saveMCP(inst) { current in
-                                    current.sources.removeAll { $0 == source }
-                                    if on { current.sources.append(source) }
-                                }
-                            }
-                        ))
-                        .fixedSize()
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                            .foregroundStyle(ThemeColor.kTextSubtle)
                     }
                 }
             }
-            .padding(.top, 4)
         }
     }
 
-    private func mcpBinding(_ instance: MCPInstance, _ key: WritableKeyPath<MCPInstance, Bool>) -> Binding<Bool> {
-        Binding(get: { instance[keyPath: key] }, set: { value in
-            saveMCP(instance) { $0[keyPath: key] = value }
-        })
+    private func connectPreset(_ preset: MCPClientPreset) {
+        do {
+            let store = MCPInstanceStore(app.store)
+            let existing = store.all().filter {
+                $0.name.caseInsensitiveCompare(preset.displayName) == .orderedSame
+            }
+            let preserveReadOnly = existing.first?.readOnly ?? false
+            for old in existing {
+                try store.delete(old.id)
+            }
+            var (inst, cred) = try app.gateway.register(name: preset.displayName)
+            let caps = activeMCPCapabilities
+            if app.settings.mcpCapabilities == nil {
+                app.settings.mcpCapabilities = caps
+            }
+            app.settings.mcpEnabled = true
+            inst.enabled = true
+            inst.readOnly = preserveReadOnly
+            inst.sources = Array(caps)
+            try store.update(inst)
+            try MCPClientConnector.install(
+                preset: preset,
+                bridgePath: AppModel.bridgeExecutablePath,
+                credential: cred
+            )
+            showingConnectDialog = false
+            reloadMCP()
+            app.settingsToast.showSuccess(
+                String(format: NSLocalizedString("已自动连接 %@", comment: ""), preset.displayName)
+            )
+        } catch {
+            app.settingsToast.showError(error.localizedDescription)
+        }
+    }
+
+    private func connectCustomClient(name: String) {
+        do {
+            let store = MCPInstanceStore(app.store)
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let resolvedName = trimmed.isEmpty ? NSLocalizedString("自定义 MCP 客户端", comment: "") : trimmed
+            var (inst, cred) = try app.gateway.register(name: resolvedName)
+            let caps = activeMCPCapabilities
+            if app.settings.mcpCapabilities == nil {
+                app.settings.mcpCapabilities = caps
+            }
+            app.settings.mcpEnabled = true
+            inst.enabled = true
+            inst.readOnly = false
+            inst.sources = Array(caps)
+            try store.update(inst)
+            issued = (inst.name, cred)
+            showingConnectDialog = false
+            reloadMCP()
+            app.settingsToast.showSuccess(NSLocalizedString("已创建 MCP 实例", comment: ""))
+        } catch {
+            app.settingsToast.showError(error.localizedDescription)
+        }
+    }
+
+    private func reissueAndCopyConfig(for inst: MCPInstance) {
+        do {
+            let store = MCPInstanceStore(app.store)
+            try store.delete(inst.id)
+            var (replacement, cred) = try app.gateway.register(name: inst.name)
+            replacement.enabled = app.settings.mcpEnabled ?? true
+            replacement.readOnly = inst.readOnly
+            replacement.sources = Array(activeMCPCapabilities)
+            try store.update(replacement)
+            if let preset = MCPClientPreset.match(instanceName: inst.name) {
+                try? MCPClientConnector.install(
+                    preset: preset,
+                    bridgePath: AppModel.bridgeExecutablePath,
+                    credential: cred
+                )
+            }
+            ClipboardAccess.copyConcealed(Self.mcpConfigSnippet(credential: cred))
+            reloadMCP()
+            app.settingsToast.showSuccess(NSLocalizedString("已复制", comment: ""))
+        } catch {
+            app.settingsToast.showError(error.localizedDescription)
+        }
+    }
+
+    private func disconnect(_ inst: MCPInstance) {
+        do {
+            if let preset = MCPClientPreset.match(instanceName: inst.name) {
+                try? MCPClientConnector.uninstall(preset: preset)
+            }
+            try MCPInstanceStore(app.store).delete(inst.id)
+            reloadMCP()
+            app.settingsToast.showSuccess(NSLocalizedString("已断开连接", comment: ""))
+        } catch {
+            app.settingsToast.showError(error.localizedDescription)
+        }
     }
 
     private func saveMCP(_ instance: MCPInstance, edit: (inout MCPInstance) -> Void) {
@@ -524,5 +606,149 @@ struct DataAndMCPSettingsView: View {
           }
         }
         """
+    }
+}
+
+private struct MCPConnectedAppRow: View {
+    let instance: MCPInstance
+    let onToggleReadOnly: () -> Void
+    let onReconnect: (() -> Void)?
+    let onCopyConfig: () -> Void
+    let onDisconnect: () -> Void
+
+    private var preset: MCPClientPreset? {
+        MCPClientPreset.match(instanceName: instance.name)
+    }
+
+    private var menuItems: [SettingsMoreMenuItem] {
+        var items: [SettingsMoreMenuItem] = [
+            .action(
+                instance.readOnly
+                    ? NSLocalizedString("允许写入（需确认）", comment: "")
+                    : NSLocalizedString("切换为只读", comment: ""),
+                icon: "lock",
+                onToggleReadOnly
+            )
+        ]
+        if let onReconnect {
+            items.append(.action(NSLocalizedString("重新写入配置", comment: ""), icon: "arrow.clockwise", onReconnect))
+        }
+        items.append(.action(NSLocalizedString("复制配置", comment: ""), icon: "copy", onCopyConfig))
+        items.append(.divider)
+        items.append(.action(NSLocalizedString("断开连接", comment: ""), icon: "trash", destructive: true, onDisconnect))
+        return items
+    }
+
+    var body: some View {
+        HStack(spacing: SettingsMetrics.listIconSpacing) {
+            if let preset, let icon = NSImage(named: "ModelProvider-\(preset.providerAssetID)") {
+                ModelProviderIcon(image: icon, size: SettingsMetrics.listIconSize)
+                    .foregroundStyle(ThemeColor.kIconSubtle)
+            } else {
+                SettingsListGlyph(symbol: "link")
+            }
+            Text(instance.name)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if instance.readOnly {
+                SettingsStatusBadge(title: NSLocalizedString("只读", comment: ""), tone: .neutral)
+            }
+            Spacer(minLength: 0)
+            SettingsRowActions(items: menuItems, rowTitle: instance.name, alwaysUseMenu: true)
+                .settingsTrailingIcon()
+        }
+        .frame(minHeight: SettingsMetrics.controlHeight)
+    }
+}
+
+private struct MCPConnectClientDialog: View {
+    let connectedNames: Set<String>
+    let onConnectPreset: (MCPClientPreset) -> Void
+    let onConnectCustom: (String) -> Void
+    let close: () -> Void
+
+    @State private var showingCustomInput = false
+    @State private var customName = ""
+
+    private func isConnected(_ preset: MCPClientPreset) -> Bool {
+        connectedNames.contains { $0.caseInsensitiveCompare(preset.displayName) == .orderedSame }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsDialogHeader(title: NSLocalizedString("连接应用", comment: ""), close: close)
+            Text(NSLocalizedString("选择外部 Agent，Asky 将自动写入对应 MCP 配置并完成连接", comment: ""))
+                .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                .foregroundStyle(ThemeColor.kTextSubtle)
+                .padding(.top, 8)
+
+            VStack(spacing: 0) {
+                ForEach(Array(MCPClientPreset.allCases.enumerated()), id: \.element.id) { index, preset in
+                    if index > 0 {
+                        Divider().padding(.leading, SettingsMetrics.listIconSize + SettingsMetrics.listIconSpacing)
+                    }
+                    HStack(spacing: SettingsMetrics.listIconSpacing) {
+                        if let icon = NSImage(named: "ModelProvider-\(preset.providerAssetID)") {
+                            ModelProviderIcon(image: icon, size: SettingsMetrics.listIconSize)
+                                .foregroundStyle(ThemeColor.kIconSubtle)
+                        } else {
+                            SettingsListGlyph(symbol: "link")
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(preset.displayName)
+                                if isConnected(preset) {
+                                    SettingsStatusBadge(title: NSLocalizedString("已连接", comment: ""), tone: .positive)
+                                }
+                            }
+                            Text(preset.displayConfigPath)
+                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        Spacer(minLength: 8)
+                        SettingsButton(
+                            isConnected(preset)
+                                ? NSLocalizedString("重新连接", comment: "")
+                                : NSLocalizedString("连接", comment: "")
+                        ) {
+                            onConnectPreset(preset)
+                        }
+                    }
+                    .padding(.vertical, 10)
+                }
+            }
+            .padding(.top, 12)
+
+            Divider().padding(.top, 4)
+
+            if showingCustomInput {
+                HStack(alignment: .settingsInput, spacing: 8) {
+                    SettingsTextField(
+                        NSLocalizedString("自定义客户端", comment: ""),
+                        text: $customName,
+                        prompt: Text(NSLocalizedString("输入客户端名称", comment: ""))
+                    )
+                    SettingsButton(NSLocalizedString("创建", comment: "")) {
+                        onConnectCustom(customName)
+                    }
+                }
+                .padding(.top, 12)
+            } else {
+                HStack {
+                    SettingsListGlyph(symbol: "link")
+                    Text(NSLocalizedString("其他 MCP 客户端", comment: ""))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                    Spacer()
+                    SettingsButton(NSLocalizedString("手动配置", comment: "")) {
+                        showingCustomInput = true
+                    }
+                }
+                .padding(.top, 12)
+            }
+        }
+        .settingsDialogSurface(width: 460)
+        .onExitCommand(perform: close)
     }
 }

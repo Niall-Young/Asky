@@ -20,6 +20,15 @@ struct AppSettings: Codable, Equatable, Sendable {
         .snippets, .quicklinks, .windowManagement, .systemActions, .askySettings,
         .notepad, .conversations, .launcher
     ]
+    static let defaultSafeMCPCapabilities: Set<DataSourceID> = [
+        .notepad, .snippets, .quicklinks, .windowManagement, .systemActions, .launcher, .askySettings
+    ]
+    var mcpEnabled: Bool?
+    var mcpCapabilities: Set<DataSourceID>?
+
+    var isMCPEnabled: Bool { mcpEnabled ?? false }
+    var resolvedMCPCapabilities: Set<DataSourceID> { mcpCapabilities ?? Self.defaultSafeMCPCapabilities }
+
     var enabledSources: Set<DataSourceID> = [
         .calendar, .reminders, .notes, .contacts, .chrome, .shortcuts, .messages, .memory,
         .snippets, .quicklinks, .windowManagement, .systemActions, .askySettings,
@@ -1472,8 +1481,9 @@ final class AppModel {
 
     /// The link socket only listens while at least one instance is enabled.
     func refreshMCPServer() {
-        let anyEnabled = MCPInstanceStore(store).all().contains { $0.enabled }
-        if anyEnabled, mcpServer == nil {
+        let allInstances = MCPInstanceStore(store).all()
+        let shouldListen = (settings.mcpEnabled ?? true) && allInstances.contains { $0.enabled }
+        if shouldListen, mcpServer == nil {
             let server = MCPLinkServer(gateway: gateway)
             do {
                 try server.start()
@@ -1482,10 +1492,25 @@ final class AppModel {
             } catch {
                 mcpServerError = String(format: NSLocalizedString("本地连接启动失败：%@", comment: ""), String(describing: error))
             }
-        } else if !anyEnabled, let server = mcpServer {
+        } else if !shouldListen, let server = mcpServer {
             server.stop()
             mcpServer = nil
         }
+    }
+
+    func syncMCPInstancesWithSettings() {
+        let store = MCPInstanceStore(self.store)
+        let capabilities = Array(settings.resolvedMCPCapabilities)
+        let masterEnabled = settings.mcpEnabled ?? true
+        for var inst in store.all() {
+            let needsUpdate = Set(inst.sources) != settings.resolvedMCPCapabilities || inst.enabled != masterEnabled
+            if needsUpdate {
+                inst.sources = capabilities
+                inst.enabled = masterEnabled
+                try? store.update(inst)
+            }
+        }
+        refreshMCPServer()
     }
 
     var isMCPListening: Bool { mcpServer != nil }

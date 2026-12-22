@@ -679,3 +679,4 @@
 "读取指定 Asky 记事本笔记的完整 Markdown 内容" = "Read the full Markdown content of a specified Asky Notepad note";
 "近期保存的 Asky AI 对话列表" = "List of recent saved Asky AI conversations";
 "采集当前可见窗口并保存为多窗口场景" = "Capture currently visible windows and save as a Window Room";
+"配置文件不是有效的 JSON：%@" = "Configuration file is not valid JSON: %@";

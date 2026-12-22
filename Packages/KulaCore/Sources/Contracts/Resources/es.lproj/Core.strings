@@ -679,3 +679,4 @@
 "读取指定 Asky 记事本笔记的完整 Markdown 内容" = "Lee el contenido Markdown completo de una nota del Bloc de Asky";
 "近期保存的 Asky AI 对话列表" = "Lista de conversaciones recientes de Asky AI";
 "采集当前可见窗口并保存为多窗口场景" = "Capturar ventanas visibles actuales y guardar como sala de ventanas";
+"配置文件不是有效的 JSON：%@" = "El archivo de configuración no es un JSON válido: %@";
