@@ -5,6 +5,7 @@ import SwiftUI
 import AVKit
 import Carbon.HIToolbox
 import Contracts
+import Scheduler
 import Search
 import LocalStore
 import Adapters
@@ -52,12 +53,13 @@ enum LauncherWindowRegression {
         let unifiedClipboardOnly = CommandLine.arguments.contains("--unified-clipboard")
         let searchEdgeOnly = CommandLine.arguments.contains("--search-edge")
         let lifecycleOnly = CommandLine.arguments.contains("--lifecycle-offscreen")
+        let popToRootOnly = CommandLine.arguments.contains("--pop-to-root")
         let selectionOnly = CommandLine.arguments.contains("--stale-selection")
         let offscreenRouting = CommandLine.arguments.contains("--ai-routing") && CommandLine.arguments.contains("--offscreen")
         let historyOnly = CommandLine.arguments.contains("--browser-history")
         let offscreenBookmarks = CommandLine.arguments.contains("--bookmarks") && CommandLine.arguments.contains("--offscreen")
         let offscreen = actionsLayoutOnly || secondaryActionsOnly || unifiedClipboardOnly || searchEdgeOnly
-            || lifecycleOnly || selectionOnly || offscreenRouting || offscreenBookmarks || historyOnly
+            || lifecycleOnly || popToRootOnly || selectionOnly || offscreenRouting || offscreenBookmarks || historyOnly
         application.setActivationPolicy(offscreen ? .prohibited : .accessory)
         Task { @MainActor in
             do {
@@ -68,6 +70,9 @@ enum LauncherWindowRegression {
                     if lifecycleOnly {
                         try checkShortcutKeyCaps()
                         try await checkLifecycle()
+                    } else if popToRootOnly {
+                        try await checkPopToRoot()
+                        break
                     } else if menuScrollOnly {
                         try await checkActionsMenuPointerScroll()
                     } else if actionsLayoutOnly {
@@ -4276,5 +4281,91 @@ enum LauncherWindowRegression {
         panel.sendEvent(escape)
         try require(!model.hasScope, "Escape must leave Window Search")
         try require(!controller.isVisible, "Offscreen navigation must not present the panel")
+    }
+
+    private static func checkPopToRoot() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "Asky-pop-to-root-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        try require(app.preferences.launcherPopToRootBehavior == .fiveMinutes, "default pop-to-root must be 5 minutes")
+        let legacy = try JSONDecoder().decode(SettingsPreferences.self, from: Data("{}".utf8))
+        try require(legacy.launcherPopToRootBehavior == .fiveMinutes, "legacy decode must default pop-to-root to 5 minutes")
+        try require(SettingsSearchIndex.search("自动返回首页", app: app).contains { $0.id == "general-pop-to-root" },
+                    "Settings search index must expose general-pop-to-root")
+
+        var clock = Date(timeIntervalSince1970: 1_760_000_000)
+        let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
+        let controller = LauncherController(model: model)
+        controller.nowProvider = { clock }
+        defer { controller.hide() }
+
+        // 1. Passive hide retains search query within timeout and resets once timeout passes.
+        controller.show()
+        guard let panel = NSApp.windows.first(where: { $0 is LauncherPanel && $0.isVisible }) as? LauncherPanel else {
+            throw NSError(domain: "LauncherWindowRegression", code: 10)
+        }
+        panel.onBlur = {}
+        model.inputText = "calendar"
+        controller.hide(preservingState: true)
+        try require(!controller.isVisible && model.inputText == "calendar", "passive hide must preserve search query")
+
+        clock = clock.addingTimeInterval(4 * 60)
+        controller.show()
+        panel.onBlur = {}
+        try require(model.inputText == "calendar", "reopening before timeout must restore query")
+
+        controller.hide(preservingState: true)
+        clock = clock.addingTimeInterval(5 * 60 + 1)
+        controller.show()
+        panel.onBlur = {}
+        try require(model.inputText.isEmpty, "reopening after timeout must pop to root")
+
+        // 2. Passive hide retains a prefilled reminder calendar draft and its in-progress edits;
+        // explicit hide / Escape resets immediately.
+        let draft = MessageCalendarDraft(title: "评审会", start: Date().addingTimeInterval(3600))
+        let choices = [MessageCalendarChoice(id: "work", name: "工作", account: "iCloud", isDefault: true)]
+        let form = LauncherCalendar(
+            draft: draft,
+            calendars: choices,
+            source: "带上原型",
+            submission: .init(sourceID: "draft-1", submit: { _ in .init(requestID: "draft-1", status: .completed) }, onComplete: { _ in })
+        )
+        model.activeForm = .calendar(form)
+        form.title = "修改后的评审会"
+        controller.hide(preservingState: true)
+        guard case .calendar(let retained) = model.activeForm, retained === form, retained.title == "修改后的评审会" else {
+            throw NSError(domain: "LauncherWindowRegression", code: 11,
+                          userInfo: [NSLocalizedDescriptionKey: "passive hide must preserve calendar draft and edits"])
+        }
+        controller.show()
+        panel.onBlur = {}
+        guard case .calendar(let resumed) = model.activeForm, resumed === form, panel.editingForm else {
+            throw NSError(domain: "LauncherWindowRegression", code: 12,
+                          userInfo: [NSLocalizedDescriptionKey: "reopen must resume calendar draft in editing mode"])
+        }
+
+        // Explicit hide (Cancel / Escape / Submit) resets immediately.
+        controller.hide()
+        try require(model.activeForm == nil, "explicit hide must reset form immediately")
+
+        // 3. Immediately mode resets even on passive hide; Never mode retains past long elapsed time.
+        app.preferences.launcherPopToRootBehavior = .immediately
+        controller.show()
+        panel.onBlur = {}
+        model.inputText = "immediate"
+        controller.hide(preservingState: true)
+        try require(model.inputText.isEmpty, "immediately mode must reset on passive hide")
+
+        app.preferences.launcherPopToRootBehavior = .never
+        controller.show()
+        panel.onBlur = {}
+        model.inputText = "forever"
+        controller.hide(preservingState: true)
+        clock = clock.addingTimeInterval(24 * 3600)
+        controller.show()
+        panel.onBlur = {}
+        try require(model.inputText == "forever", "never mode must keep state indefinitely")
+        controller.hide()
+        print("PASS: Launcher pop-to-root retention, timeout expiry, calendar draft preservation, immediately/never modes")
     }
 }

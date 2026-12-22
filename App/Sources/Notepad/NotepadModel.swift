@@ -30,6 +30,8 @@ final class NotepadModel {
         }
     }
     var listSelectionIndex: Int = 0
+    // Hover changes the highlight only. Explicit navigation can reveal even an unchanged index.
+    private(set) var listScrollRevision: UInt64 = 0
     private(set) var showingPostDeleteEmptyState: Bool = false
 
     /// Incremented whenever the active document changes programmatically so the editor
@@ -373,6 +375,7 @@ final class NotepadModel {
             guard actions.indices.contains(target) else { return }
         }
         listSelectionIndex = target
+        listScrollRevision &+= 1
     }
 
     func openHighlightedListNote() {
@@ -388,6 +391,7 @@ final class NotepadModel {
         pendingPins[id] = notes[index].isPinned
         notes = NotepadStore.sortedNotes(notes)
         listSelectionIndex = filteredNotes.firstIndex { $0.id == id } ?? 0
+        listScrollRevision &+= 1
         scheduleDebouncedSave()
     }
 

@@ -250,39 +250,49 @@ final class ProactiveReminders: NSObject {
             return
         }
         let tools = app.tools
-        let result: ExecutionResult?
         if await calendarCreation.hasRequest(sourceID: note.id) {
-            result = await calendarCreation.submit(sourceID: note.id, draft: draft) { await tools.submit($0) }
-        } else {
-            let listed = await tools.submit(ActionRequest(tool: "calendar_list_calendars", arguments: [:],
-                                                         origin: .launcher, intent: .explicitRequest))
-            let calendars = MessageCalendarChoice.writableChoices(listed.output)
-            guard listed.status == .completed, !calendars.isEmpty else {
-                showCalendarError(listed.error?.message ?? NSLocalizedString("没有可写的日历，请先在系统日历中配置。", comment: ""))
-                return
+            let result = await calendarCreation.submit(sourceID: note.id, draft: draft) { await tools.submit($0) }
+            if result.status == .completed {
+                finishCalendarCreation(for: plan, noteID: note.id)
+            } else {
+                showCalendarError(result.status == .pendingVerification
+                    ? NSLocalizedString("创建结果待核实，请勿重复创建。", comment: "")
+                    : result.error?.message ?? NSLocalizedString("日程未创建，请重试。", comment: ""))
             }
-            result = await MessageCalendarEditor.present(draft, calendars: calendars, source: note.summary) { [weak self] edited in
+            return
+        }
+        let listed = await tools.submit(ActionRequest(tool: "calendar_list_calendars", arguments: [:],
+                                                     origin: .launcher, intent: .explicitRequest))
+        let calendars = MessageCalendarChoice.writableChoices(listed.output)
+        guard listed.status == .completed, !calendars.isEmpty else {
+            showCalendarError(listed.error?.message ?? NSLocalizedString("没有可写的日历，请先在系统日历中配置。", comment: ""))
+            return
+        }
+        let submission = CalendarDraftSubmission(
+            sourceID: note.id,
+            submit: { [weak self] edited in
                 guard let self, self.calendarNote(for: plan)?.calendarDraft == draft,
                       self.app.settings.enabledSources.contains(.calendar), edited.isValid(at: Date()) else {
                     return .failure(UUID().uuidString, .invalidArguments, NSLocalizedString("安排已变化或授权已关闭，请重新检查。", comment: ""))
                 }
                 return await self.calendarCreation.submit(sourceID: note.id, draft: edited) { await tools.submit($0) }
+            },
+            onComplete: { [weak self] _ in
+                self?.finishCalendarCreation(for: plan, noteID: note.id)
             }
+        )
+        let form = LauncherCalendar(draft: draft, calendars: calendars, source: note.summary, submission: submission)
+        app.onOpenLauncherForm?(.calendar(form))
+    }
+
+    private func finishCalendarCreation(for plan: ReminderPlan, noteID: String) {
+        try? scheduler.markHandled(plan.id)
+        if var state = app.store.codableSetting(Self.triageKey, as: MessageTriageState.self) {
+            state.notes.removeAll { $0.id == noteID }
+            app.store.setCodableSetting(Self.triageKey, state)
         }
-        guard let result else { return }
-        if result.status == .completed {
-            try? scheduler.markHandled(plan.id)
-            if var state = app.store.codableSetting(Self.triageKey, as: MessageTriageState.self) {
-                state.notes.removeAll { $0.id == note.id }
-                app.store.setCodableSetting(Self.triageKey, state)
-            }
-            withdrawCard(plan.id)
-            schedule()
-        } else {
-            showCalendarError(result.status == .pendingVerification
-                ? NSLocalizedString("创建结果待核实，请勿重复创建。", comment: "")
-                : result.error?.message ?? NSLocalizedString("日程未创建，请重试。", comment: ""))
-        }
+        withdrawCard(plan.id)
+        schedule()
     }
 
     private func showCalendarError(_ message: String) {

@@ -19,20 +19,42 @@ final class SystemActionsPopoverPanel: NSPanel {
 @MainActor
 @Observable
 final class SystemActionsMenuBarModel {
+    static let spinnerDelay: Duration = .milliseconds(450)
+    static let minimumBounceDuration: Duration = .milliseconds(220)
+    static let completionHoldAfterFinish: Duration = .milliseconds(450)
+    static let minimumCompletionDuration: Duration = .milliseconds(650)
+
     var states: [SystemActionID: SystemActionState] = [:]
     var busyIDs: Set<SystemActionID> = []
+    var spinnerIDs: Set<SystemActionID> = []
+    var pendingTargets: [SystemActionID: Bool] = [:]
     var completedIDs: Set<SystemActionID> = []
     var syncRevisions: [SystemActionID: UInt64] = [:]
     var isConfirming = false
 
     @ObservationIgnored private var generations: [SystemActionID: UInt64] = [:]
     @ObservationIgnored private var completionTasks: [SystemActionID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var spinnerTasks: [SystemActionID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var rollbackTasks: [SystemActionID: Task<Void, Never>] = [:]
     @ObservationIgnored private var followUpProbeTasks: [SystemActionID: Task<Void, Never>] = [:]
     @ObservationIgnored private var fastProbeTask: Task<Void, Never>?
     @ObservationIgnored private var slowProbeTask: Task<Void, Never>?
 
+    static var switchAnimation: Animation? {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            ? nil
+            : .easeInOut(duration: 0.2)
+    }
+
     func state(for id: SystemActionID) -> SystemActionState {
         states[id] ?? SystemActionState(enabled: false, available: true, known: false)
+    }
+
+    func isSwitchOn(for action: SystemAction) -> Bool {
+        if let pending = pendingTargets[action.id] {
+            return pending
+        }
+        return action.isToggle ? state(for: action.id).enabled : completedIDs.contains(action.id)
     }
 
     func syncRevision(for id: SystemActionID) -> UInt64 {
@@ -50,6 +72,65 @@ final class SystemActionsMenuBarModel {
         syncRevisions[id] = (syncRevisions[id] ?? 0) &+ 1
     }
 
+    func beginExecution(_ id: SystemActionID, optimisticTarget: Bool?) {
+        completionTasks[id]?.cancel()
+        completionTasks.removeValue(forKey: id)
+        rollbackTasks[id]?.cancel()
+        rollbackTasks.removeValue(forKey: id)
+        spinnerTasks[id]?.cancel()
+        spinnerTasks.removeValue(forKey: id)
+        completedIDs.remove(id)
+        spinnerIDs.remove(id)
+        busyIDs.insert(id)
+
+        if let optimisticTarget {
+            withAnimation(Self.switchAnimation) {
+                pendingTargets[id] = optimisticTarget
+            }
+        }
+
+        spinnerTasks[id] = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.spinnerDelay)
+            guard !Task.isCancelled, let self, self.busyIDs.contains(id) else { return }
+            withAnimation(Self.switchAnimation) {
+                _ = self.spinnerIDs.insert(id)
+            }
+            self.spinnerTasks.removeValue(forKey: id)
+        }
+    }
+
+    func finishBusy(_ id: SystemActionID) {
+        spinnerTasks[id]?.cancel()
+        spinnerTasks.removeValue(forKey: id)
+        spinnerIDs.remove(id)
+        busyIDs.remove(id)
+    }
+
+    func settlePendingTarget(_ id: SystemActionID, startedAt: ContinuousClock.Instant, matchesTarget: Bool) {
+        rollbackTasks[id]?.cancel()
+        rollbackTasks.removeValue(forKey: id)
+        guard pendingTargets[id] != nil else { return }
+        if matchesTarget {
+            pendingTargets.removeValue(forKey: id)
+            return
+        }
+        let earliestRollback = startedAt + Self.minimumBounceDuration
+        if ContinuousClock.now >= earliestRollback {
+            withAnimation(Self.switchAnimation) {
+                _ = pendingTargets.removeValue(forKey: id)
+            }
+        } else {
+            rollbackTasks[id] = Task { @MainActor [weak self] in
+                try? await Task.sleep(until: earliestRollback, clock: .continuous)
+                guard !Task.isCancelled, let self else { return }
+                withAnimation(Self.switchAnimation) {
+                    _ = self.pendingTargets.removeValue(forKey: id)
+                }
+                self.rollbackTasks.removeValue(forKey: id)
+            }
+        }
+    }
+
     func cancelProbes() {
         fastProbeTask?.cancel()
         fastProbeTask = nil
@@ -61,8 +142,8 @@ final class SystemActionsMenuBarModel {
 
     func probe(actions: [SystemAction]) {
         let toggleActions = actions.filter(\.isToggle)
-        let fastIDs = toggleActions.filter { !$0.isSlowProbe && !busyIDs.contains($0.id) }.map(\.id)
-        let slowIDs = toggleActions.filter { $0.isSlowProbe && !busyIDs.contains($0.id) }.map(\.id)
+        let fastIDs = toggleActions.filter { !$0.isSlowProbe && !busyIDs.contains($0.id) && pendingTargets[$0.id] == nil }.map(\.id)
+        let slowIDs = toggleActions.filter { $0.isSlowProbe && !busyIDs.contains($0.id) && pendingTargets[$0.id] == nil }.map(\.id)
 
         fastProbeTask?.cancel()
         if !fastIDs.isEmpty {
@@ -71,8 +152,16 @@ final class SystemActionsMenuBarModel {
                 let probed = await ToolService.probeSystemActionStates(for: fastIDs)
                 guard !Task.isCancelled, let self else { return }
                 for (id, state) in probed {
-                    guard !self.busyIDs.contains(id), (self.generations[id] ?? 0) == captured[id] else { continue }
-                    self.states[id] = state
+                    guard !self.busyIDs.contains(id),
+                          self.pendingTargets[id] == nil,
+                          (self.generations[id] ?? 0) == captured[id] else { continue }
+                    if self.states[id]?.enabled != state.enabled {
+                        withAnimation(Self.switchAnimation) {
+                            self.states[id] = state
+                        }
+                    } else {
+                        self.states[id] = state
+                    }
                 }
             }
         }
@@ -84,8 +173,16 @@ final class SystemActionsMenuBarModel {
                 let probed = await ToolService.probeSystemActionStates(for: slowIDs)
                 guard !Task.isCancelled, let self else { return }
                 for (id, state) in probed {
-                    guard !self.busyIDs.contains(id), (self.generations[id] ?? 0) == captured[id] else { continue }
-                    self.states[id] = state
+                    guard !self.busyIDs.contains(id),
+                          self.pendingTargets[id] == nil,
+                          (self.generations[id] ?? 0) == captured[id] else { continue }
+                    if self.states[id]?.enabled != state.enabled {
+                        withAnimation(Self.switchAnimation) {
+                            self.states[id] = state
+                        }
+                    } else {
+                        self.states[id] = state
+                    }
                 }
             }
         }
@@ -99,25 +196,45 @@ final class SystemActionsMenuBarModel {
             if let delay {
                 try? await Task.sleep(for: delay)
             }
-            guard !Task.isCancelled, let self, !self.busyIDs.contains(id) else { return }
+            guard !Task.isCancelled, let self, !self.busyIDs.contains(id), self.pendingTargets[id] == nil else { return }
             let probed = await ToolService.probeSystemActionStates(for: [id])
             guard !Task.isCancelled,
                   !self.busyIDs.contains(id),
+                  self.pendingTargets[id] == nil,
                   (self.generations[id] ?? 0) == captured,
                   let state = probed[id] else { return }
-            self.states[id] = state
-            self.resyncToggle(id)
+            if self.states[id]?.enabled != state.enabled {
+                withAnimation(Self.switchAnimation) {
+                    self.states[id] = state
+                }
+            } else {
+                self.states[id] = state
+            }
         }
     }
 
-    func markCompleted(_ id: SystemActionID) {
+    func markCompleted(
+        _ id: SystemActionID,
+        startedAt: ContinuousClock.Instant = ContinuousClock.now,
+        holdAfterFinish: Duration = completionHoldAfterFinish,
+        minimumTotal: Duration = minimumCompletionDuration
+    ) {
         completionTasks[id]?.cancel()
-        completedIDs.insert(id)
+        rollbackTasks[id]?.cancel()
+        rollbackTasks.removeValue(forKey: id)
+        withAnimation(Self.switchAnimation) {
+            completedIDs.insert(id)
+            pendingTargets.removeValue(forKey: id)
+        }
+        let finishDeadline = ContinuousClock.now + holdAfterFinish
+        let totalDeadline = startedAt + minimumTotal
+        let resetDeadline = finishDeadline > totalDeadline ? finishDeadline : totalDeadline
         completionTasks[id] = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(600))
+            try? await Task.sleep(until: resetDeadline, clock: .continuous)
             guard !Task.isCancelled, let self else { return }
-            self.completedIDs.remove(id)
-            self.resyncToggle(id)
+            withAnimation(Self.switchAnimation) {
+                _ = self.completedIDs.remove(id)
+            }
             self.completionTasks.removeValue(forKey: id)
         }
     }
@@ -495,13 +612,15 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
         let requiresConfirmation = app.preferences.systemActionRequiresConfirmation(action)
         let execOptions = app.preferences.systemActionExecutionOptions()
         let hidesBeforeRun = action.hidesLauncherBeforeExecution
+        let optimisticTarget = action.isToggle ? !(cachedState?.enabled ?? false) : true
+        let startedAt = ContinuousClock.now
 
         stateModel.bumpGeneration(action.id)
         if requiresConfirmation {
             stateModel.isConfirming = true
             hide()
         } else {
-            stateModel.busyIDs.insert(action.id)
+            stateModel.beginExecution(action.id, optimisticTarget: optimisticTarget)
         }
 
         Task { @MainActor [weak self] in
@@ -510,7 +629,7 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
             var insertedBusy = !requiresConfirmation
             defer {
                 if insertedBusy {
-                    self.stateModel.busyIDs.remove(action.id)
+                    self.stateModel.finishBusy(action.id)
                 }
             }
 
@@ -528,7 +647,7 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
                     self.stateModel.resyncToggle(action.id)
                     return
                 }
-                self.stateModel.busyIDs.insert(action.id)
+                self.stateModel.beginExecution(action.id, optimisticTarget: nil)
                 insertedBusy = true
             }
 
@@ -541,7 +660,10 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
             if action.id == .bluetoothHeadphones {
                 let authorized = await BluetoothActionAuthorization.ensureAccess()
                 guard authorized else {
-                    self.stateModel.resyncToggle(action.id)
+                    self.stateModel.settlePendingTarget(action.id, startedAt: startedAt, matchesTarget: false)
+                    if !self.isVisible {
+                        self.stateModel.resyncToggle(action.id)
+                    }
                     return
                 }
                 if self.isVisible && self.bluetoothObserver == nil {
@@ -553,7 +675,10 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
             }
 
             do {
-                guard self.app.preferences.systemActionsEnabled else { return }
+                guard self.app.preferences.systemActionsEnabled else {
+                    self.stateModel.settlePendingTarget(action.id, startedAt: startedAt, matchesTarget: false)
+                    return
+                }
                 let execution = try await ToolService.executeSystemAction(
                     action.id,
                     currentState: currentState,
@@ -563,11 +688,22 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
                 )
                 self.stateModel.bumpGeneration(action.id)
                 self.stateModel.states[action.id] = execution.state
-                self.stateModel.resyncToggle(action.id)
                 if !action.isToggle {
-                    self.stateModel.markCompleted(action.id)
-                } else if self.isVisible {
-                    self.stateModel.probeSingle(action.id, delay: .milliseconds(600))
+                    if closedPanelForExecution {
+                        self.stateModel.settlePendingTarget(action.id, startedAt: startedAt, matchesTarget: true)
+                        self.stateModel.resyncToggle(action.id)
+                    } else {
+                        self.stateModel.markCompleted(action.id, startedAt: startedAt)
+                    }
+                } else {
+                    let matchesTarget = execution.state.enabled == optimisticTarget
+                    self.stateModel.settlePendingTarget(action.id, startedAt: startedAt, matchesTarget: matchesTarget)
+                    if closedPanelForExecution && !self.isVisible {
+                        self.stateModel.resyncToggle(action.id)
+                    }
+                    if self.isVisible {
+                        self.stateModel.probeSingle(action.id, delay: .milliseconds(600))
+                    }
                 }
                 if closedPanelForExecution && !Self.suppressesCompletionHUD(for: action.id, state: execution.state) {
                     WindowRoomHUD.shared.show(execution.feedbackMessage, kind: .success)
@@ -576,12 +712,12 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
                 self.stateModel.bumpGeneration(action.id)
                 if let sysError = error as? SystemActionError, sysError.code == .unavailable {
                     self.stateModel.states[action.id] = SystemActionState(enabled: false, available: false, known: true)
+                }
+                self.stateModel.settlePendingTarget(action.id, startedAt: startedAt, matchesTarget: false)
+                if !self.isVisible {
                     self.stateModel.resyncToggle(action.id)
-                } else {
-                    self.stateModel.resyncToggle(action.id)
-                    if action.isToggle && self.isVisible {
-                        self.stateModel.probeSingle(action.id, delay: .milliseconds(150))
-                    }
+                } else if action.isToggle {
+                    self.stateModel.probeSingle(action.id, delay: .milliseconds(150))
                 }
                 if !Self.isUserCanceled(error) {
                     WindowRoomHUD.shared.show(error.localizedDescription, kind: .error)
@@ -639,9 +775,10 @@ struct SystemActionsMenuBarView: View {
                             SystemActionsMenuBarRow(
                                 action: action,
                                 state: stateModel.state(for: action.id),
+                                isOn: stateModel.isSwitchOn(for: action),
                                 syncRevision: stateModel.syncRevision(for: action.id),
                                 isBusy: stateModel.busyIDs.contains(action.id),
-                                isCompleted: stateModel.completedIDs.contains(action.id),
+                                showsSpinner: stateModel.spinnerIDs.contains(action.id),
                                 onTrigger: { onTriggerAction(action) }
                             )
                         }
@@ -719,13 +856,15 @@ struct SystemActionsMenuBarView: View {
 private struct SystemActionsMenuBarRow: View {
     let action: SystemAction
     let state: SystemActionState
+    let isOn: Bool
     let syncRevision: UInt64
     let isBusy: Bool
-    let isCompleted: Bool
+    let showsSpinner: Bool
     let onTrigger: () -> Void
 
     @State private var isHovered = false
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var title: String {
         L10n.text(action.titleKey, table: .systemActions)
@@ -793,13 +932,15 @@ private struct SystemActionsMenuBarRow: View {
 
     @ViewBuilder
     private func trailingControl(brandColor: Color) -> some View {
-        if isBusy {
-            SettingsActivityIndicator(size: 14)
-                .foregroundStyle(ThemeColor.kIconSubtle)
-                .frame(width: 36, alignment: .trailing)
-        } else {
+        HStack(spacing: 6) {
+            if showsSpinner {
+                SettingsActivityIndicator(size: 12)
+                    .foregroundStyle(ThemeColor.kIconSubtle)
+                    .transition(.opacity)
+            }
+
             Toggle(title, isOn: Binding(
-                get: { action.isToggle ? state.enabled : isCompleted },
+                get: { isOn },
                 set: { _ in onTrigger() }
             ))
             .toggleStyle(.switch)
@@ -808,6 +949,8 @@ private struct SystemActionsMenuBarRow: View {
             .tint(brandColor)
             .fixedSize()
             .disabled(isUnavailable)
+            .allowsHitTesting(!isBusy && (action.isToggle || !isOn))
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isOn)
             .id(syncRevision)
             .accessibilityLabel(title)
         }

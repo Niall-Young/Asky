@@ -1436,6 +1436,12 @@
 "断开连接" = "Desconectar";
 "选择外部 Agent，Asky 将自动写入对应 MCP 配置并完成连接" = "Elige un agente externo y Asky escribirá automáticamente su configuración MCP";
 "重新连接" = "Reconectar";
+"自动返回首页" = "Volver al inicio";
+"立即" = "Inmediatamente";
+"1 分钟后" = "Después de 1 minuto";
+"5 分钟后" = "Después de 5 minutos";
+"10 分钟后" = "Después de 10 minutos";
+"永不" = "Nunca";
 
 // Onboarding
 "预览欢迎引导" = "Vista previa de la guía de bienvenida";

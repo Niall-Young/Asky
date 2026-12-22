@@ -7,11 +7,29 @@ import ToolService
 
 enum FolderBackspaceBehavior: String, Codable, Sendable { case parent, exitNavigation }
 enum LauncherWindowMode: String, Codable, CaseIterable, Sendable { case compact, expanded }
+enum LauncherPopToRootBehavior: String, Codable, CaseIterable, Sendable {
+    case immediately
+    case oneMinute
+    case fiveMinutes
+    case tenMinutes
+    case never
+
+    var timeout: TimeInterval? {
+        switch self {
+        case .immediately: 0
+        case .oneMinute: 60
+        case .fiveMinutes: 5 * 60
+        case .tenMinutes: 10 * 60
+        case .never: nil
+        }
+    }
+}
 
 struct SettingsPreferences: Codable, Equatable, Sendable {
     var folderBackspaceBehavior: FolderBackspaceBehavior = .parent
     var showFilesInRootSearch = true
     var launcherWindowMode: LauncherWindowMode = .compact
+    var launcherPopToRootBehavior: LauncherPopToRootBehavior = .fiveMinutes
     var launcherInputSourceID: String?
     var colorPickerEnabled = true
     var browserSearchEnabled = true
@@ -337,7 +355,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case folderBackspaceBehavior, showFilesInRootSearch, launcherWindowMode, launcherInputSourceID
+        case folderBackspaceBehavior, showFilesInRootSearch, launcherWindowMode, launcherPopToRootBehavior, launcherInputSourceID
         case colorPickerEnabled, browserSearchEnabled, screenColorFormat
         case defaultCurrencyCode, defaultTimeZoneIdentifier, useNumberGroupingSeparator
         case searchCommandHotKeys, terminalHotKey, systemActionHotKeys, quicklinkHotKeys, calculationHotKeys
@@ -375,6 +393,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         folderBackspaceBehavior = try c.decodeIfPresent(FolderBackspaceBehavior.self, forKey: .folderBackspaceBehavior) ?? d.folderBackspaceBehavior
         showFilesInRootSearch = try c.decodeIfPresent(Bool.self, forKey: .showFilesInRootSearch) ?? d.showFilesInRootSearch
         launcherWindowMode = try c.decodeIfPresent(LauncherWindowMode.self, forKey: .launcherWindowMode) ?? d.launcherWindowMode
+        launcherPopToRootBehavior = try c.decodeIfPresent(LauncherPopToRootBehavior.self, forKey: .launcherPopToRootBehavior) ?? d.launcherPopToRootBehavior
         launcherInputSourceID = try c.decodeIfPresent(String.self, forKey: .launcherInputSourceID)
         colorPickerEnabled = try c.decodeIfPresent(Bool.self, forKey: .colorPickerEnabled) ?? d.colorPickerEnabled
         browserSearchEnabled = try c.decodeIfPresent(Bool.self, forKey: .browserSearchEnabled) ?? d.browserSearchEnabled
@@ -500,6 +519,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         try c.encode(folderBackspaceBehavior, forKey: .folderBackspaceBehavior)
         try c.encode(showFilesInRootSearch, forKey: .showFilesInRootSearch)
         try c.encode(launcherWindowMode, forKey: .launcherWindowMode)
+        try c.encode(launcherPopToRootBehavior, forKey: .launcherPopToRootBehavior)
         try c.encodeIfPresent(launcherInputSourceID, forKey: .launcherInputSourceID)
         try c.encode(colorPickerEnabled, forKey: .colorPickerEnabled)
         try c.encode(browserSearchEnabled, forKey: .browserSearchEnabled)

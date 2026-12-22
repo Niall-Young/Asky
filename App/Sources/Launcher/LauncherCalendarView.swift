@@ -9,7 +9,7 @@ struct LauncherCalendarView: View {
     @State private var notesFocused = false
     @State private var retry = 0
 
-    private var enabled: Bool { model.app.isSearchCommandEnabled(form.command.rawValue) }
+    private var enabled: Bool { form.isEnabled(in: model.app) }
 
     var body: some View {
         Group {
@@ -28,7 +28,8 @@ struct LauncherCalendarView: View {
                 do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
             }
             await form.load(enabled: enabled) { request in
-                await model.submitCalendar(request, for: form.command)
+                await model.submitCalendar(request, for: form.command,
+                                           bypassSearchCommandDisable: form.draftSubmission != nil)
             }
             if !Task.isCancelled, form.events.count < 10 { form.requestPage(.later) }
         }
@@ -109,7 +110,7 @@ struct LauncherCalendarBrowser<Retry: View>: View {
     @ViewBuilder let retryButton: Retry
     @Environment(\.colorScheme) private var scheme
 
-    private var enabled: Bool { model.app.isSearchCommandEnabled(form.command.rawValue) }
+    private var enabled: Bool { form.isEnabled(in: model.app) }
 
     var body: some View {
         VStack(spacing: 0) {

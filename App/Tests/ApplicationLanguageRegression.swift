@@ -85,20 +85,27 @@ enum ApplicationLanguageRegression {
         let body = ConfirmationCenter.message(for: preserved, remaining: 0)
         precondition(body.contains("中文标题") && body.contains("中文内容：A → B"))
         guard !textOnly else { return }
-        let calendarModel = MessageCalendarEditorModel(.init(title: "Review", start: Date().addingTimeInterval(86400)),
-            calendars: [.init(id: "work", name: "Work", account: "iCloud", isDefault: true)], source: "Bring prototype")
-        for saving in [false, true] {
-            calendarModel.saving = saving
-            let window = NSWindow(contentRect: NSRect(origin: .zero, size: MessageCalendarEditor.windowSize), styleMask: [.titled], backing: .buffered, defer: false)
+        let calendarDraft = MessageCalendarDraft(title: "Review", start: Date().addingTimeInterval(86400))
+        let calendarForm = LauncherCalendar(
+            draft: calendarDraft,
+            calendars: [.init(id: "work", name: "Work", account: "iCloud", isDefault: true)],
+            source: "Bring prototype",
+            submission: .init(sourceID: "lang-test", submit: { _ in .init(requestID: "lang-test", status: .completed) }, onComplete: { _ in })
+        )
+        let launcherModel = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
+        launcherModel.activeForm = .calendar(calendarForm)
+        do {
+            let size = NSSize(width: LauncherLayout.toolbarWidth, height: LauncherLayout.expandedHeight)
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
-            let host = NSHostingView(rootView: MessageCalendarEditorView(model: calendarModel, cancel: {}, create: {}))
+            let host = NSHostingView(rootView: LauncherCalendarView(model: launcherModel, form: calendarForm))
             host.sizingOptions = []
             host.frame = window.contentRect(forFrameRect: window.frame)
-            window.contentView = WindowSurface.glassContentView(host, cornerRadius: 24)
+            window.contentView = WindowSurface.glassContentView(host, cornerRadius: LauncherLayout.shellCornerRadius)
             window.center()
             window.makeKeyAndOrderFront(nil)
             try await Task.sleep(for: .milliseconds(200))
-            try snapshot(window, name: "calendar-\(saving ? "saving" : "ready")-\(language)")
+            try snapshot(window, name: "calendar-ready-\(language)")
             window.close()
         }
         AppDialogPresenter.installIfNeeded()

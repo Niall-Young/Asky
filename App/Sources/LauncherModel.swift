@@ -661,6 +661,42 @@ final class LauncherModel {
         windowActionTasks.removeAll()
     }
 
+    var hasRetainableState: Bool {
+        activeForm != nil || pluginUI != nil || hasScope
+            || !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || terminal != nil || status != nil
+    }
+
+    /// Suspends transient overlays and background tasks while keeping the current query, scope, or form intact across a passive hide.
+    func suspendForHide() {
+        suspendActions()
+        isPresented = false
+        closeActionsMenu()
+        closeAppMenu()
+        typeMenu.close()
+        tagMenu.close()
+        calendarBrowser?.filter.close()
+        if isSearching || searchTask != nil {
+            searchTask?.cancel()
+            searchTask = nil
+            coordinator.cancel()
+            historyCoordinator?.cancel()
+            bookmarkCoordinator?.cancel()
+            tabCoordinator?.cancel()
+            isSearching = false
+            remainingSearchProviders = 0
+            if activeForm == nil { needsProviderRefresh = true }
+        }
+        fileAvailabilityTask?.cancel()
+        fileAvailabilityTask = nil
+        chromeAccessTask?.cancel()
+        behindLauncherOwnWindow = nil
+        behindLauncherExternalPID = nil
+        snippetPasteTarget = .unavailable
+        toastTask?.cancel()
+        toast = nil
+    }
+
     /// Switching scopes also clears transient state, but keeps the visible panel active.
     func reset(preservingPresentation: Bool = false) {
         let wasPresented = isPresented
@@ -748,6 +784,7 @@ final class LauncherModel {
         isPresented = true
         let refresh = needsProviderRefresh
         needsProviderRefresh = false
+        guard !(resuming && activeForm != nil) else { return }
         if refresh, pluginUI == nil, pluginRunID == nil, enterRootCommand(query) { return }
         if refresh || (!resuming && launcherWindowMode == .expanded) { update() }
     }

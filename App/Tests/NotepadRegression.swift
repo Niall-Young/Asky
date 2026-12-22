@@ -54,6 +54,7 @@ enum NotepadRegression {
         try await checkMultiNoteCRUDSearchAndEmptyStates(root: tempRoot.appendingPathComponent("crud", isDirectory: true))
         try await checkImages(root: tempRoot.appendingPathComponent("images"))
         try checkActions(root: tempRoot.appendingPathComponent("actions", isDirectory: true))
+        try await checkPickerScrolling(root: tempRoot.appendingPathComponent("picker-scroll"))
         try await checkInsertionIndicators(root: tempRoot.appendingPathComponent("carets"))
         try await checkWindowSurfaceMultiScreenAndVisualRender(root: tempRoot.appendingPathComponent("window", isDirectory: true))
         try checkMarkdownEditorListsAndIMEGuard()
@@ -458,6 +459,67 @@ enum NotepadRegression {
     // Let AppKit create its real insertion indicator without ordering a window onscreen.
     private final class OffscreenEditingPanel: NSPanel {
         override var isKeyWindow: Bool { true }
+    }
+
+    private static func checkPickerScrolling(root: URL) async throws {
+        let model = NotepadModel(store: try LocalStore(root: root))
+        for index in 0..<24 { _ = try model.store.createNote(content: "Sample \(index)") }
+        model.prepareForShow()
+        let size = NSSize(width: 360, height: 320)
+        let panel = OffscreenEditingPanel(contentRect: NSRect(origin: .zero, size: size),
+                                          styleMask: NotepadPanel.windowStyle, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: NotepadView(model: model, deleteNote: { _ in })
+            .frame(width: size.width, height: size.height).ignoresSafeArea())
+        panel.contentView = host
+        func pickerScroll(in view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView, scroll !== model.editor?.enclosingScrollView,
+               let document = scroll.documentView, document.bounds.height > scroll.contentSize.height {
+                return scroll
+            }
+            for child in view.subviews {
+                if let scroll = pickerScroll(in: child) { return scroll }
+            }
+            return nil
+        }
+
+        for picker in [NotepadModel.Picker.notes, .actions] {
+            if picker == .notes { model.openNoteList() } else { model.openActions() }
+            try await Task.sleep(for: .milliseconds(350))
+            host.layoutSubtreeIfNeeded()
+            guard let scroll = pickerScroll(in: host), let document = scroll.documentView else {
+                throw CocoaError(.coderValueNotFound)
+            }
+            try require(!panel.isVisible && !NSApp.isActive, "Picker test must stay offscreen")
+            if picker == .notes {
+                try require(abs(document.bounds.height - CGFloat(model.noteCount * 64 + 16)) < 1,
+                            "Expected only notes and two 8 pt insets, got height \(document.bounds.height)")
+            }
+            let count = picker == .notes ? model.noteCount : model.filteredActions.count
+            model.moveListSelection(delta: count)
+            try await Task.sleep(for: .milliseconds(200))
+            let bottom = scroll.documentVisibleRect
+            try require(bottom.minY > 0 && bottom.maxY >= document.bounds.maxY - 1,
+                        "Keyboard must reveal the last \(picker) row and bottom inset: \(bottom) in \(document.bounds)")
+            // Simulate highlight changes as rows pass the pointer, including the old top snap.
+            for index in [1, 0, 2, 0] {
+                model.listSelectionIndex = index
+                try await Task.sleep(for: .milliseconds(60))
+                try require(scroll.documentVisibleRect == bottom, "Hover scrolled \(picker) away from \(bottom)")
+            }
+            model.moveListSelection(delta: -1)
+            try await Task.sleep(for: .milliseconds(200))
+            try require(scroll.documentVisibleRect.minY < 1, "Up must reveal the first row even if already highlighted")
+            // Leave the first row partially visible, as when a wheel gesture stops near the top.
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: 20))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            model.listSelectionIndex = 1
+            try await Task.sleep(for: .milliseconds(60))
+            model.listSelectionIndex = 0
+            try await Task.sleep(for: .milliseconds(160))
+            try require(abs(scroll.documentVisibleRect.minY - 20) < 1,
+                        "Highlighting a partially visible first row must not snap \(picker) to the top")
+        }
+        print("Note and action picker scrolling passed")
     }
 
     private static func checkInsertionIndicators(root: URL) async throws {
@@ -1711,11 +1773,236 @@ enum NotepadRegression {
         let (qTop, qBottom) = layout.quoteVisualBounds(for: quoteGlyphs, fullBlock: quoteFull, depth: 1)
         let firstUsed = layout.lineFragmentUsedRect(forGlyphAt: quoteGlyphs.location, effectiveRange: nil)
         let expectedTop = firstUsed.minY - NotepadMarkdown.quoteVerticalPadding
-        let lastUsed = layout.lineFragmentUsedRect(forGlyphAt: NSMaxRange(quoteGlyphs) - 1, effectiveRange: nil)
-        let lastBaseline = lastUsed.minY + layout.location(forGlyphAt: NSMaxRange(quoteGlyphs) - 1).y
+        let lastFrag = layout.lineFragmentRect(forGlyphAt: NSMaxRange(quoteGlyphs) - 1, effectiveRange: nil)
+        let lastBaseline = lastFrag.minY + layout.location(forGlyphAt: NSMaxRange(quoteGlyphs) - 1).y
         let expectedBottom = lastBaseline - NotepadTextView.editorFont.descender + NotepadMarkdown.quoteVerticalPadding
         try require(abs(qTop - expectedTop) < 0.5 && abs(qBottom - expectedBottom) < 0.5 && qBottom > qTop,
                     "Quote box must frame CJK top and bottom symmetrically: top=\(qTop)/\(expectedTop), bottom=\(qBottom)/\(expectedBottom)")
+
+        // 10. Single-line blockquote after a list has `paragraphSpacingBefore > 0`; its bottom must
+        // not double-count `paragraphSpacingBefore` or leak `.quote` onto a trailing empty line.
+        editor.replaceEntireDocument("- This is another one;\n> Hello, I'm Niall Young!\n")
+        editor.setSelectedRange(NSRange(location: storage.length, length: 0))
+        editor.markdown.selectionChanged(in: editor)
+        layout.ensureLayout(for: container)
+        try require((editor.typingAttributes[.notepadBlock] as? NotepadBlockStyle) == .body &&
+                    layout.trailingEmptyBlock == .body,
+                    "Navigating to trailing empty line after quote must not inherit .quote from preceding newline")
+        let afterListQuoteStart = ("This is another one;\n" as NSString).length
+        var singleQuoteFull = NSRange()
+        _ = storage.attribute(.notepadQuote, at: afterListQuoteStart, longestEffectiveRange: &singleQuoteFull,
+                              in: NSRange(location: 0, length: storage.length))
+        let singleQuoteGlyphs = layout.glyphRange(forCharacterRange: singleQuoteFull, actualCharacterRange: nil)
+        let (sqTop, sqBottom) = layout.quoteVisualBounds(for: singleQuoteGlyphs, fullBlock: singleQuoteFull, depth: 1)
+        let sqFirstUsed = layout.lineFragmentUsedRect(forGlyphAt: singleQuoteGlyphs.location, effectiveRange: nil)
+        let sqFrag = layout.lineFragmentRect(forGlyphAt: singleQuoteGlyphs.location, effectiveRange: nil)
+        let sqBaseline = sqFrag.minY + layout.location(forGlyphAt: singleQuoteGlyphs.location).y
+        let sqExpectedTop = sqFirstUsed.minY - NotepadMarkdown.quoteVerticalPadding
+        let sqExpectedBottom = sqBaseline - NotepadTextView.editorFont.descender + NotepadMarkdown.quoteVerticalPadding
+        try require(abs(sqTop - sqExpectedTop) < 0.5 && abs(sqBottom - sqExpectedBottom) < 0.5,
+                    "Single-line quote after list must not double-count paragraphSpacingBefore: top=\(sqTop)/\(sqExpectedTop), bottom=\(sqBottom)/\(sqExpectedBottom)")
+        try require(sqBottom < layout.extraLineFragmentRect.minY,
+                    "Single-line quote bottom must stay cleanly above the trailing line caret: bottom=\(sqBottom), extraMinY=\(layout.extraLineFragmentRect.minY)")
+
+        // 11. Empty bullet line after a quote has `paragraphSpacingBefore > 0`; marker baseline must
+        // include that offset so bullets/checkboxes stay aligned with the caret.
+        editor.replaceEntireDocument("> Quote\n- \nNext")
+        layout.ensureLayout(for: container)
+        let emptyAfterQuoteOffset = ("Quote\n" as NSString).length
+        let emptyAfterQuoteGlyph = layout.glyphIndexForCharacter(at: emptyAfterQuoteOffset)
+        let emptyAfterQuoteFrag = layout.lineFragmentRect(forGlyphAt: emptyAfterQuoteGlyph, effectiveRange: nil)
+        let emptyAfterQuoteUsed = layout.lineFragmentUsedRect(forGlyphAt: emptyAfterQuoteGlyph, effectiveRange: nil)
+        let emptyAfterQuoteBase = layout.markerBaselineY(at: emptyAfterQuoteOffset, glyph: emptyAfterQuoteGlyph, font: NotepadTextView.editorFont)
+        let expectedEmptyAfterQuoteBase = (emptyAfterQuoteUsed.minY - emptyAfterQuoteFrag.minY) + layout.defaultBaselineOffset(for: NotepadTextView.editorFont)
+        try require(abs(emptyAfterQuoteBase - expectedEmptyAfterQuoteBase) < 0.01,
+                    "Empty bullet after quote must preserve paragraphSpacingBefore offset: actual=\(emptyAfterQuoteBase), expected=\(expectedEmptyAfterQuoteBase)")
+
+        try checkGlobalBlockMatrixAndZeroJitter(editor, layout: layout, container: container, storage: storage)
+    }
+
+    /// Global geometric invariant suite across ALL block pairs, Return transitions, caret positions,
+    /// and first-keystroke zero-jump checks so spacing/caret regressions cannot recur.
+    private static func checkGlobalBlockMatrixAndZeroJitter(
+        _ editor: NotepadTextView,
+        layout: NotepadLayoutManager,
+        container: NSTextContainer,
+        storage: NSTextStorage
+    ) throws {
+        let baseX = editor.textContainerOrigin.x + container.lineFragmentPadding
+        let originY = editor.textContainerOrigin.y
+        let defaultProbe = NSRect(x: baseX + 24, y: 0, width: 2, height: 18)
+
+        func paragraphBounds(at offset: Int) -> (top: CGFloat, bottom: CGFloat) {
+            layout.ensureLayout(for: container)
+            let style = editor.markdown.blockStyle(at: offset, in: storage)
+            let nsText = storage.string as NSString
+            let lineRange = nsText.lineRange(for: NSRange(location: offset, length: 0))
+            if style.quoteDepth != nil {
+                var full = NSRange()
+                _ = storage.attribute(.notepadQuote, at: lineRange.location, longestEffectiveRange: &full,
+                                      in: NSRange(location: 0, length: storage.length))
+                let glyphs = layout.glyphRange(forCharacterRange: full, actualCharacterRange: nil)
+                return layout.quoteVisualBounds(for: glyphs, fullBlock: full, depth: style.quoteDepth ?? 1)
+            }
+            if style.isCodeBlock {
+                var full = NSRange()
+                _ = storage.attribute(.notepadCodeBlock, at: lineRange.location, longestEffectiveRange: &full,
+                                      in: NSRange(location: 0, length: storage.length))
+                let glyphs = layout.glyphRange(forCharacterRange: full, actualCharacterRange: nil)
+                return layout.codeBlockBounds(for: glyphs)
+            }
+            let glyph = layout.glyphIndexForCharacter(at: lineRange.location)
+            let used = layout.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+            let font = editor.markdown.caretFont(in: editor, at: lineRange.location)
+            return (used.minY, used.minY + layout.defaultLineHeight(for: font))
+        }
+
+        // 12. Full 8×8 all-pairs block clearance matrix: no decoration box (quote / code block) may
+        // EVER collide with or touch any preceding or following block (including empty blank lines).
+        let samples: [(name: String, markdown: String)] = [
+            ("body", "正文段落"),
+            ("emptyBody", ""),
+            ("heading", "# 标题"),
+            ("bullet", "- 无序项"),
+            ("ordered", "1. 有序项"),
+            ("task", "- [ ] 待办项"),
+            ("quote", "> 引用内容"),
+            ("code", "```swift\nlet x = 1\n```"),
+        ]
+        for a in samples {
+            for b in samples {
+                if a.name == "quote" && b.name == "quote" { continue }
+                if a.name == "code" && b.name == "code" { continue }
+                let doc = "\(a.markdown)\n\(b.markdown)\n尾行"
+                editor.replaceEntireDocument(doc)
+                layout.ensureLayout(for: container)
+                let nsText = storage.string as NSString
+                let line0 = nsText.lineRange(for: NSRange(location: 0, length: 0))
+                let secondStart = NSMaxRange(line0)
+                guard secondStart < storage.length else { continue }
+                let aBounds = paragraphBounds(at: 0)
+                let bBounds = paragraphBounds(at: secondStart)
+                let clearance = bBounds.top - aBounds.bottom
+                try require(clearance >= 4.0,
+                            "All-pairs clearance violation for \(a.name) -> \(b.name): aBottom=\(aBounds.bottom), bTop=\(bBounds.top), clearance=\(clearance)")
+            }
+        }
+
+        // 13. Exact user scenario: ordered list -> double Return (blank body line) -> blockquote.
+        // Caret on blank line must sit cleanly at baseX with >= 6pt clearance above quote top,
+        // and typing/deleting text on that blank line must cause strictly 0pt vertical jump.
+        editor.replaceEntireDocument("# Heading\n1. 那是开了发\n2. 那是快乐发撒离开\n3. 三没法看你看\n> 按时间开了发烧了可能哪里开始反思快乐福那斯洛伐克卡上三连\n> 奉上啊\n- 不能看拉屎")
+        let item3End = (storage.string as NSString).range(of: "三没法看你看")
+        editor.setSelectedRange(NSRange(location: NSMaxRange(item3End), length: 0))
+        editor.insertNewline(nil) // creates empty `4. `
+        editor.insertNewline(nil) // exits list -> empty `.body` line right above quote
+        layout.ensureLayout(for: container)
+        let blankLoc = editor.selectedRange().location
+        let blankCaret = editor.caretRect(defaultProbe)
+        let quoteStartBefore = (storage.string as NSString).range(of: "按时间").location
+        let quoteBoundsBefore = paragraphBounds(at: quoteStartBefore)
+        try require(abs(blankCaret.origin.x - baseX) < 0.5,
+                    "Blank body line after exiting list must reset caret X to baseX: actual=\(blankCaret.origin.x), expected=\(baseX)")
+        let blankCaretBottomContainer = blankCaret.maxY - originY
+        try require(quoteBoundsBefore.top - blankCaretBottomContainer >= 6.0,
+                    "Blank line caret above blockquote must never collide with quote top: caretMaxY=\(blankCaretBottomContainer), quoteTop=\(quoteBoundsBefore.top)")
+
+        // Type Chinese text on that blank line -> 0pt jump for both active line and quote below!
+        editor.insertText("新段落", replacementRange: NSRange(location: NSNotFound, length: 0))
+        layout.ensureLayout(for: container)
+        let typedGlyph = layout.glyphIndexForCharacter(at: blankLoc)
+        let typedUsed = layout.lineFragmentUsedRect(forGlyphAt: typedGlyph, effectiveRange: nil)
+        let quoteStartAfterType = (storage.string as NSString).range(of: "按时间").location
+        let quoteBoundsAfterType = paragraphBounds(at: quoteStartAfterType)
+        try require(abs(typedUsed.minY - (blankCaret.origin.y - originY)) < 0.5,
+                    "Typing on blank body line must not jump active line Y: before=\(blankCaret.origin.y - originY), after=\(typedUsed.minY)")
+        try require(abs(quoteBoundsAfterType.top - quoteBoundsBefore.top) < 0.5,
+                    "Typing on blank body line must not jump blockquote below: before=\(quoteBoundsBefore.top), after=\(quoteBoundsAfterType.top)")
+
+        // Delete the typed text back to empty -> still 0pt jump!
+        editor.setSelectedRange(NSRange(location: blankLoc, length: ("新段落" as NSString).length))
+        editor.deleteBackward(nil)
+        layout.ensureLayout(for: container)
+        let quoteStartAfterDelete = (storage.string as NSString).range(of: "按时间").location
+        let quoteBoundsAfterDelete = paragraphBounds(at: quoteStartAfterDelete)
+        try require(abs(quoteBoundsAfterDelete.top - quoteBoundsBefore.top) < 0.5,
+                    "Deleting back to blank line must not jump blockquote below: before=\(quoteBoundsBefore.top), after=\(quoteBoundsAfterDelete.top)")
+
+        // 14. Zero-jump middle-line & trailing-line Return + first-keystroke checks across ALL blocks.
+        let middleZeroJumpCases: [(name: String, doc: String, afterMarker: String)] = [
+            ("body->empty->heading", "正文\n\n# 标题", "标题"),
+            ("bullet->emptyBullet->body", "- 项一\n- \n正文", "正文"),
+            ("ordered->emptyOrdered->bullet", "1. 一\n2. \n- 无序", "无序"),
+            ("quote->emptyBody->body", "> 引用\n\n正文", "正文"),
+            ("quote->emptyBullet->body", "> 引用\n- \n正文", "正文"),
+            ("bullet->emptyQuote->body", "- 项\n> \n正文", "正文"),
+        ]
+        for tc in middleZeroJumpCases {
+            editor.replaceEntireDocument(tc.doc)
+            layout.ensureLayout(for: container)
+            let nsText = storage.string as NSString
+            let line0 = nsText.lineRange(for: NSRange(location: 0, length: 0))
+            let midLoc = NSMaxRange(line0)
+            editor.setSelectedRange(NSRange(location: midLoc, length: 0))
+            editor.markdown.selectionChanged(in: editor)
+            layout.ensureLayout(for: container)
+
+            let caretBefore = editor.caretRect(defaultProbe)
+            let afterLocBefore = (storage.string as NSString).range(of: tc.afterMarker).location
+            let afterTopBefore = paragraphBounds(at: afterLocBefore).top
+
+            editor.insertText("测", replacementRange: NSRange(location: NSNotFound, length: 0))
+            layout.ensureLayout(for: container)
+            let typedUsed = layout.lineFragmentUsedRect(forGlyphAt: layout.glyphIndexForCharacter(at: midLoc), effectiveRange: nil)
+            let afterLocAfter = (storage.string as NSString).range(of: tc.afterMarker).location
+            let afterTopAfter = paragraphBounds(at: afterLocAfter).top
+
+            try require(abs(typedUsed.minY - (caretBefore.origin.y - originY)) < 0.5,
+                        "Zero-jump active line failed for \(tc.name): caretY=\(caretBefore.origin.y - originY), typedY=\(typedUsed.minY)")
+            try require(abs(afterTopAfter - afterTopBefore) < 0.5,
+                        "Zero-jump following block failed for \(tc.name): before=\(afterTopBefore), after=\(afterTopAfter)")
+        }
+
+        // Trailing empty line after Return + InputRule / double-Return must also have 0pt jump on 1st char!
+        let trailingCases: [(name: String, initial: String, actions: (NotepadTextView) -> Void)] = [
+            ("quote->doubleReturn(body)", "> 引用内容", { ed in ed.insertNewline(nil); ed.insertNewline(nil) }),
+            ("bullet->doubleReturn(body)", "- 列表项", { ed in ed.insertNewline(nil); ed.insertNewline(nil) }),
+            ("ordered->Return(ordered)", "1. 有序项", { ed in ed.insertNewline(nil) }),
+            ("task->Return(task)", "- [ ] 任务项", { ed in ed.insertNewline(nil) }),
+            ("quote->Return(quote)", "> 引用行", { ed in ed.insertNewline(nil) }),
+            ("body->Return+# (heading)", "正文行", { ed in
+                ed.insertNewline(nil)
+                ed.insertText("# ", replacementRange: NSRange(location: NSNotFound, length: 0))
+            }),
+            ("bullet->doubleReturn+> (quote)", "- 列表项", { ed in
+                ed.insertNewline(nil)
+                ed.insertNewline(nil)
+                ed.insertText("> ", replacementRange: NSRange(location: NSNotFound, length: 0))
+            }),
+            ("quote->doubleReturn+- (bullet)", "> 引用行", { ed in
+                ed.insertNewline(nil)
+                ed.insertNewline(nil)
+                ed.insertText("- ", replacementRange: NSRange(location: NSNotFound, length: 0))
+            }),
+            ("body->Return+``` (code)", "正文行", { ed in
+                ed.insertNewline(nil)
+                ed.insertText("```", replacementRange: NSRange(location: NSNotFound, length: 0))
+                ed.insertNewline(nil)
+            }),
+        ]
+        for tc in trailingCases {
+            editor.replaceEntireDocument(tc.initial)
+            editor.setSelectedRange(NSRange(location: storage.length, length: 0))
+            tc.actions(editor)
+            layout.ensureLayout(for: container)
+            let caretBefore = editor.caretRect(defaultProbe)
+            let insertLoc = storage.length
+            editor.insertText("字", replacementRange: NSRange(location: NSNotFound, length: 0))
+            layout.ensureLayout(for: container)
+            let typedUsed = layout.lineFragmentUsedRect(forGlyphAt: layout.glyphIndexForCharacter(at: insertLoc), effectiveRange: nil)
+            try require(abs(typedUsed.minY - (caretBefore.origin.y - originY)) < 0.5,
+                        "Trailing zero-jump failed for \(tc.name): caretY=\(caretBefore.origin.y - originY), typedY=\(typedUsed.minY)")
+        }
     }
 
     private static func checkMarkdownEditorListsAndIMEGuard() throws {

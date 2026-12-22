@@ -275,8 +275,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 launcherModel.pluginText = ""
             }
         }
+        model.onLauncherPopToRootBehaviorChange = { [weak self] in
+            self?.launcher.refreshPopToRootSchedule()
+        }
         model.onOpenLauncherForm = { [weak self] form in
-            guard let self, self.launcherModel.activeForm == nil, !self.launcherModel.isConfirmingPluginCommand else { return }
+            guard let self else { return }
+            self.launcher.expireSuspendedSessionIfNeeded()
+            if case .calendar(let incoming) = form, let incomingID = incoming.draftSourceID,
+               case .calendar(let existing) = self.launcherModel.activeForm, existing.draftSourceID == incomingID {
+                self.launcher.showCommand()
+                return
+            }
+            guard !self.launcherModel.isConfirmingPluginCommand else { return }
+            if case .calendar(let existing) = self.launcherModel.activeForm, existing.saving { return }
+            if !self.launcher.isVisible {
+                self.launcher.discardSuspendedSession()
+            }
+            if self.launcherModel.activeForm != nil {
+                if case .calendar(let incoming) = form, incoming.draftSourceID != nil {
+                    self.launcherModel.closeActionsMenu()
+                    self.launcherModel.activeForm = nil
+                } else {
+                    return
+                }
+            }
             if case .contact = form, !self.model.preferences.contactsEnabled { return }
             if case .snippet = form, !self.model.preferences.snippetsEnabled { return }
             self.launcherModel.closeActionsMenu()

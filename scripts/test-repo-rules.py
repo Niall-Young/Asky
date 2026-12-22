@@ -584,10 +584,8 @@ class RepoRulesTests(unittest.TestCase):
             sb.write_text('let v = SettingsTile(tab: tab)\n', encoding='utf-8')
             app = root / 'App/Sources/AskyApp.swift'
             app.write_text('let item = menu.addItem(withTitle: "Settings", action: nil, keyEquivalent: ",")\n', encoding='utf-8')
-            cal = root / 'App/Sources/MessageCalendarEditor.swift'
-            cal.write_text('enum MessageCalendarEditor { static let windowSize = NSSize(width: 750, height: 580) }\n', encoding='utf-8')
             errs = rules.check_window_and_dialog_invariants(root)
-            self.assertEqual(len(errs), 5)
+            self.assertEqual(len(errs), 4)
 
     def test_e19_concurrency_and_plist_safety(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -741,6 +739,36 @@ class SwiftSafetyTests(unittest.TestCase):
             }.scrollIndicators(.never).overlay { FadingScrollIndicator(offset: x) }
         '''), [])
         self.assertEqual(self.check('ScrollView { rows }', 'Packages/KulaCore/Sources/Feature.swift'), [])
+
+    def test_e25_rejects_hover_driven_scrolling_across_row_builders(self):
+        for modifier in ['onHover', 'onContinuousHover(coordinateSpace: .local)']:
+            errors = self.check('''struct Picker: View {
+                var body: some View {
+                    results.onChange(of: model.index, initial: true) { _, index in
+                        if index == 0 { proxy.scrollTo(top) } else { proxy.scrollTo(index) }
+                    }
+                }
+                func row() -> some View {
+                    label.MODIFIER { inside in if inside { model.index = index } }
+                }
+            }'''.replace('MODIFIER', modifier))
+            self.assertEqual(len(errors), 1)
+            self.assertIn('Sample.swift:3: [E25]', errors[0])
+
+    def test_e25_allows_independent_navigation_and_hover(self):
+        self.assertEqual(self.check('''
+            struct Menu: View {
+                var body: some View {
+                    rows.onHover { if $0 { model.index = index; model.keyboard = nil } }
+                        .onChange(of: model.index) { updateHighlight() }
+                        .onChange(of: model.keyboard) { if let id = $1 { proxy.scrollTo(id) } }
+                        .onChange(of: model.revision) { proxy.scrollTo(model.index) }
+                }
+            }
+            struct Other: View {
+                var body: some View { rows.onChange(of: model.index) { proxy.scrollTo($1) } }
+            }
+        '''), [])
 
     def test_e23_checks_each_channel_before_wait(self):
         errors = self.check('''
