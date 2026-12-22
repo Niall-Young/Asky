@@ -5707,9 +5707,7 @@ enum AgentReplyRegression {
                 text.setSelectedRange(NSRange(location: 0, length: (text.string as NSString).length))
                 precondition(text.selectedContent.contains(#"\sqrt[3]{x}"#), "Formula attachments must copy their source")
                 precondition(!text.selectedContent.contains("\u{fffc}"), "Never quote attachment placeholders")
-                let actual = text.selectedTextAttributes[.backgroundColor] as! NSColor
-                let expected = ThemeColor("backgroundNeutralIntense").nsColor(for: window.appearance)
-                precondition(actual == expected, "Selection must stay neutral across brand colors")
+                checkSelectionColors(text, scheme: appearance == .aqua ? .light : .dark)
                 text.showSelectionMenu()
                 try await Task.sleep(for: .milliseconds(150))
                 let cancelledMenu = window.childWindows!.first { $0 is SurfacePanel && $0.isVisible }!
@@ -5800,6 +5798,15 @@ enum AgentReplyRegression {
                                     y: rect.midY + view.textContainerOrigin.y), to: nil)
     }
 
+    private static func checkSelectionColors(_ view: NSTextView, scheme: ColorScheme) {
+        let fill = view.selectedTextAttributes[.backgroundColor] as! NSColor
+        let ink = view.selectedTextAttributes[.foregroundColor] as! NSColor
+        precondition(fill == NSColor(SolidWindowPalette.actionFill(scheme)))
+        precondition(ink == NSColor(SolidWindowPalette.actionForeground(scheme)))
+        let difference = ink.usingColorSpace(.sRGB)!.redComponent - fill.usingColorSpace(.sRGB)!.redComponent
+        precondition(scheme == .light ? difference > 0.7 : difference < -0.7)
+    }
+
     private static func turnSelectionRegression(app: AppModel, scheme: ColorScheme) {
         let model = AgentModel(app: app)
         let replies = [
@@ -5838,10 +5845,11 @@ enum AgentReplyRegression {
         group.beginSelection(in: first, at: start)
         group.extend(to: end)
         precondition(first.selectedContent == "Alpha\nMiddle\nOmega")
-        let expected = ThemeColor("backgroundNeutralIntense").nsColor(for: scheme)
-        precondition(abs(expected.alphaComponent - 0.2) < 0.001)
         for view in group.orderedViews {
-            precondition(view.selectedTextAttributes[.backgroundColor] as? NSColor == expected)
+            checkSelectionColors(view, scheme: scheme)
+            let index = view.selectedRange().location
+            let ink = view.layoutManager?.temporaryAttribute(.foregroundColor, atCharacterIndex: index, effectiveRange: nil)
+            precondition(ink as? NSColor == NSColor(SolidWindowPalette.actionForeground(scheme)))
         }
         group.beginSelection(in: last, at: end)
         group.extend(to: start)
@@ -5854,6 +5862,7 @@ enum AgentReplyRegression {
         other.selectionGroup?.register(last)
         group.clear()
         precondition(last.localSelectedContent == "Omega Last" && first.selectedContent.isEmpty)
+        precondition(first.layoutManager?.temporaryAttribute(.foregroundColor, atCharacterIndex: 6, effectiveRange: nil) == nil)
         precondition(!window.isVisible)
         print("Turn selection passed: partial drags in both directions, select all, copy scopes and view reuse")
     }

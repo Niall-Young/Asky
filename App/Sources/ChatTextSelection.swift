@@ -12,7 +12,10 @@ struct ChatBubbleContextActions {
 
 enum ChatTextSelection {
     static func attributes(for scheme: ColorScheme) -> [NSAttributedString.Key: Any] {
-        [.backgroundColor: ThemeColor("backgroundNeutralIntense").nsColor(for: scheme)]
+        [
+            .backgroundColor: NSColor(SolidWindowPalette.actionFill(scheme)),
+            .foregroundColor: NSColor(SolidWindowPalette.actionForeground(scheme))
+        ]
     }
 }
 
@@ -52,6 +55,25 @@ class ChatSelectableTextView: NSTextView {
     private var selectionMenu: ChatSelectionMenu?
 
     var selectedContent: String { selectionGroup?.selectedText ?? localSelectedContent }
+
+    // Only the first responder gets AppKit's selected foreground. Other blocks in
+    // the same drag need the same ink without changing their cached Markdown.
+    override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting flag: Bool) {
+        let previous = selectedRange()
+        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: flag)
+        guard previous != selectedRange() else { return }
+        if previous.length > 0, let storage = textStorage, NSMaxRange(previous) <= storage.length {
+            layoutManager?.removeTemporaryAttribute(.foregroundColor, forCharacterRange: previous)
+        }
+        applySelectionForeground()
+    }
+
+    func applySelectionForeground() {
+        let range = selectedRange()
+        guard range.length > 0, let storage = textStorage, NSMaxRange(range) <= storage.length,
+              let color = selectedTextAttributes[.foregroundColor] as? NSColor else { return }
+        layoutManager?.addTemporaryAttribute(.foregroundColor, value: color, forCharacterRange: range)
+    }
 
     var localSelectedContent: String {
         guard let storage = textStorage else { return "" }

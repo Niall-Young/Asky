@@ -1204,21 +1204,58 @@ private extension EnvironmentValues {
 
 extension NSAttributedString.Key {
     static let chatInlineCode = NSAttributedString.Key("AskyInlineCode")
+    static let chatMonochromeAttachment = NSAttributedString.Key("AskyMonochromeAttachment")
 }
 
 private final class ChatInlineLayoutManager: MarkdownLayoutManager {
+    private var selection: (range: NSRange, fill: NSColor, ink: NSColor)? {
+        guard let view = textContainers.first?.textView as? ChatSelectableTextView else { return nil }
+        return MainActor.assumeIsolated {
+            let range = view.selectedRange()
+            guard range.length > 0,
+                  let fill = view.selectedTextAttributes[.backgroundColor] as? NSColor,
+                  let ink = view.selectedTextAttributes[.foregroundColor] as? NSColor else { return nil }
+            return (range, fill, ink)
+        }
+    }
+
+    override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        guard let selection, let storage = textStorage, let container = textContainers.first,
+              let context = NSGraphicsContext.current?.cgContext else {
+            super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin)
+            return
+        }
+        // Tint only the visible ink of formula images and bullets, leaving photos and badges intact.
+        let visible = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
+        let selected = NSIntersectionRange(visible, selection.range)
+        var masks: [NSRect] = []
+        if selected.length > 0 {
+            storage.enumerateAttribute(.chatMonochromeAttachment, in: selected) { value, range, _ in
+                guard value != nil else { return }
+                let glyphs = self.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                let rect = self.boundingRect(forGlyphRange: glyphs, in: container)
+                masks.append(rect.offsetBy(dx: origin.x, dy: origin.y))
+            }
+        }
+        if !masks.isEmpty { context.beginTransparencyLayer(auxiliaryInfo: nil) }
+        super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin)
+        if !masks.isEmpty {
+            context.setBlendMode(.sourceAtop)
+            context.setFillColor(selection.ink.cgColor)
+            context.fill(masks)
+            context.endTransparencyLayer()
+        }
+    }
+
     override func fillBackgroundRectArray(_ rectArray: UnsafePointer<NSRect>, count rectCount: Int,
         forCharacterRange charRange: NSRange, color: NSColor) {
-        guard let view = textContainers.first?.textView as? ChatSelectableTextView,
-              view.selectedRange().length > 0,
-              NSIntersectionRange(view.selectedRange(), charRange).length > 0,
-              let tint = view.selectedTextAttributes[.backgroundColor] as? NSColor else {
+        guard let selection, NSIntersectionRange(selection.range, charRange).length > 0 else {
             super.fillBackgroundRectArray(rectArray, count: rectCount, forCharacterRange: charRange, color: color)
             return
         }
         NSGraphicsContext.saveGraphicsState()
-        tint.setFill()
-        super.fillBackgroundRectArray(rectArray, count: rectCount, forCharacterRange: charRange, color: tint)
+        selection.fill.setFill()
+        super.fillBackgroundRectArray(rectArray, count: rectCount, forCharacterRange: charRange, color: selection.fill)
         NSGraphicsContext.restoreGraphicsState()
     }
 }
@@ -1856,6 +1893,7 @@ private final class ChatSourceTextViewPool {
                 fragment.addAttributes([
                     .font: NSFont.systemFont(ofSize: fontSize, weight: weight),
                     .paragraphStyle: paragraph,
+                    .chatMonochromeAttachment: true,
                     .chatSelectionText: bullet.selectionText
                 ], range: NSRange(location: 0, length: fragment.length))
                 result.append(fragment)
@@ -1904,7 +1942,8 @@ private final class ChatSourceTextViewPool {
                                 attachment.bounds = NSRect(x: 0, y: -rendered.descent,
                                     width: rendered.image.size.width, height: rendered.image.size.height)
                                 let fragment = NSMutableAttributedString(attachment: attachment)
-                                fragment.addAttribute(.chatSelectionText, value: formula.source, range: NSRange(location: 0, length: fragment.length))
+                                fragment.addAttributes([.chatSelectionText: formula.source, .chatMonochromeAttachment: true],
+                                                       range: NSRange(location: 0, length: fragment.length))
                                 result.append(fragment)
                             } else {
                                 result.append(NSAttributedString(string: formula.source, attributes: attributes))
@@ -1957,6 +1996,8 @@ private final class ChatSourceTextViewPool {
         if view.textStorage?.isEqual(to: entry.attributedString) != true {
             view.textStorage?.setAttributedString(entry.attributedString)
         }
+        // Replacing the attributed string on a theme change clears temporary attributes.
+        (view as? ChatSelectableTextView)?.applySelectionForeground()
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView view: NSTextView, context: Context) -> CGSize? {
