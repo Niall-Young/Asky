@@ -15,7 +15,6 @@ struct SystemActionsSettingsView: View {
     @Bindable var app: AppModel
     @State private var query = ""
     @State private var activeDialog: ActiveDialog?
-    @State private var isMenuBarExpanded = false
     @FocusState private var focusedAlias: SystemActionID?
 
     private var enabled: Bool { app.preferences.systemActionsEnabled }
@@ -60,7 +59,6 @@ struct SystemActionsSettingsView: View {
                     SystemActionsMenuBarSettingsRow(
                         app: app,
                         featureEnabled: enabled,
-                        isExpanded: $isMenuBarExpanded,
                         onCustomize: { activeDialog = .menuBarItems }
                     )
 
@@ -123,21 +121,8 @@ struct SystemActionsSettingsView: View {
             }
             .lazyCommandSections(router: app.settingsRouter)
         }
-        .onAppear {
-            if app.settingsRouter.highlightTargetID == "system-actions-menubar-items",
-               enabled, app.preferences.showSystemActionsMenuBarIcon {
-                isMenuBarExpanded = true
-            }
-        }
         .onChange(of: app.settingsRouter.highlightNonce) { _, _ in
             query = ""
-            if app.settingsRouter.highlightTargetID == "system-actions-menubar-items",
-               enabled, app.preferences.showSystemActionsMenuBarIcon {
-                isMenuBarExpanded = true
-            }
-        }
-        .onChange(of: enabled) { _, isNowEnabled in
-            if !isNowEnabled { isMenuBarExpanded = false }
         }
         .settingsDialog(isPresented: activeDialog != nil) {
             switch activeDialog {
@@ -379,70 +364,23 @@ struct SystemActionConfigDialog: View {
 private struct SystemActionsMenuBarSettingsRow: View {
     @Bindable var app: AppModel
     let featureEnabled: Bool
-    @Binding var isExpanded: Bool
     let onCustomize: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var disclosureAnimation: Animation? {
-        reduceMotion ? nil : .easeInOut(duration: 0.16)
-    }
-
-    private var menuBarEnabled: Bool {
-        app.preferences.showSystemActionsMenuBarIcon
-    }
-
-    private var canExpand: Bool {
-        featureEnabled && menuBarEnabled
-    }
-
-    private var expanded: Bool {
-        canExpand && isExpanded
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
-            HStack(spacing: SettingsMetrics.rowSpacing) {
-                Button {
-                    withAnimation(disclosureAnimation) {
-                        isExpanded.toggle()
-                    }
-                } label: {
-                    HStack(spacing: SettingsMetrics.listIconSpacing) {
-                        Text(L10n.text("显示菜单栏图标"))
-                        if canExpand {
-                            Image(mingCute: "chevron.right", size: 13)
-                                .rotationEffect(.degrees(expanded ? 90 : 0))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: SettingsMetrics.rowMinHeight, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressless)
-                .disabled(!canExpand)
-                .accessibilityIdentifier("system-actions-menubar-disclosure")
-
-                Toggle(L10n.text("显示菜单栏图标"), isOn: Binding(
-                    get: { menuBarEnabled },
-                    set: { value in
-                        if value {
-                            app.preferences.showSystemActionsMenuBarIcon = true
-                        } else {
-                            withAnimation(expanded ? disclosureAnimation : nil) {
-                                isExpanded = false
-                                app.preferences.showSystemActionsMenuBarIcon = false
-                            }
-                        }
-                    }
-                ))
-                .toggleStyle(.settingsSwitch(showsLabel: false))
-                .accessibilityIdentifier("system-actions-menubar-icon-toggle")
-            }
+            Toggle(
+                L10n.text("显示菜单栏图标"),
+                isOn: $app.preferences.showSystemActionsMenuBarIcon
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.16))
+            )
+            .toggleStyle(.settingsSwitch)
+            .frame(minHeight: SettingsMetrics.rowMinHeight)
+            .accessibilityIdentifier("system-actions-menubar-icon-toggle")
             .settingsHighlightTarget("system-actions-menubar-icon", router: app.settingsRouter)
 
-            if expanded {
+            if app.isSystemActionsMenuBarIconVisible {
                 SettingsNavigationRow(
                     L10n.text("菜单栏开关项", table: .systemActions),
                     value: L10n.format("已选 %d 项", table: .systemActions,
@@ -451,7 +389,7 @@ private struct SystemActionsMenuBarSettingsRow: View {
                 )
                 .padding(.leading, 16)
                 .accessibilityIdentifier("system-actions-menubar-customize-button")
-                .settingsHighlightTarget("system-actions-menubar-items", router: app.settingsRouter)
+                .settingsHighlightTarget("system-actions-menubar-items", router: app.settingsRouter, showsHighlight: false)
                 .transition(.opacity)
             }
         }

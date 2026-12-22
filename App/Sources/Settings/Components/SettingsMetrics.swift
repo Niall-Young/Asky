@@ -444,8 +444,8 @@ extension ContainerValues {
 }
 
 extension View {
-    func settingsHighlightTarget(_ id: String, router: SettingsRouter) -> some View {
-        modifier(SettingsHighlightTargetModifier(id: id, router: router))
+    func settingsHighlightTarget(_ id: String, router: SettingsRouter, showsHighlight: Bool = true) -> some View {
+        modifier(SettingsHighlightTargetModifier(id: id, router: router, showsHighlight: showsHighlight))
             .settingsHighlightID(id)
     }
 
@@ -466,6 +466,7 @@ private struct SettingsHighlightTargetModifier: ViewModifier {
     @Environment(\.settingsScrollProxy) private var proxy
     let id: String
     let router: SettingsRouter
+    let showsHighlight: Bool
     @Environment(\.colorScheme) private var scheme
 
     private var isActiveTarget: Bool {
@@ -473,10 +474,11 @@ private struct SettingsHighlightTargetModifier: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        content
+        let highlighted = showsHighlight && isActiveTarget
+        return content
             .id(id)
             .background {
-                if isActiveTarget {
+                if highlighted {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(SolidWindowPalette.actionFill(scheme).opacity(scheme == .dark ? 0.16 : 0.10))
                         .padding(.horizontal, -8)
@@ -484,7 +486,7 @@ private struct SettingsHighlightTargetModifier: ViewModifier {
                         .allowsHitTesting(false)
                 }
             }
-            .animation(.easeOut(duration: 0.25), value: isActiveTarget)
+            .animation(.easeOut(duration: 0.25), value: highlighted)
             .task(id: isActiveTarget ? router.highlightNonce : nil) {
                 guard isActiveTarget else { return }
                 await Task.yield()

@@ -52,7 +52,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
   - 可在「设置 › 功能 › 记事本」开启专属菜单栏图标（点击直接切换浮窗，右键可快速新建或搜索笔记）；启动器中的「搜索笔记」（`ns`）会进入双栏二级页，左侧按置顶与时间分组展示笔记，右侧实时渲染 Markdown 预览与元信息
 - **日历** 仅显示和搜索今天及以后的日程。今天已结束的日程显示为灰色，下一项会显示开始时间和倒计时。滚动或使用方向键可加载更多日程。可按关键词搜索，也可同时筛选多个日历。在「设置 › 功能 › 日历」授予完全访问权限，启用开关与「数据来源」同步
 - **窗口管理**：分屏、快捷键预设与多窗口场景
-- **系统动作**：控制音量、外观与媒体播放，可单独配置快捷键与确认选项；可在「设置 › 功能 › 系统动作」开启专属菜单栏图标，点击弹出原生液态玻璃开关浮层，并自定义展示的开关项与顺序
+- **系统动作**可控制音量、外观与媒体播放，支持单独配置快捷键与确认选项。在「设置 › 功能 › 系统动作」开启「显示菜单栏图标」后，下方会出现「菜单栏开关项」，可选择开关并调整顺序。点击菜单栏图标即可打开原生液态玻璃开关浮层。
 - **屏幕取色**：按所选格式复制色值，保留最近 200 种颜色
 - **浏览器搜索**：搜索 Chrome、Safari、Dia 与 ego(lite) 的标签页、书签和浏览历史
 
@@ -252,7 +252,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search, clipboard
   - Enable an optional dedicated Notepad menu bar icon in **Settings › Features › Notepad** (click to toggle the panel, right-click for quick actions). **Search Notes** (`ns`) opens a split Launcher view with pinned/date-grouped notes on the left and a live Markdown preview with metadata on the right.
 - **Calendar** shows and searches events from today onward. Events that ended today appear dimmed. The next event shows its start time and a countdown. Scroll or use the arrow keys to load more events. Search by keyword and filter by one or more calendars. Grant full access in **Settings › Features › Calendar**. Its switch is shared with **Data Sources**
 - **Window Management**: tiling, shortcut presets, and multi-window scenes
-- **System Actions**: control volume, appearance, and media playback, each with its own shortcut and confirmation options; enable an optional dedicated menu bar icon in **Settings › Features › System Actions** to open a native Liquid Glass switch popover with customizable switches and ordering
+- **System Actions** let you control volume, appearance, and media playback, each with its own shortcut and confirmation options. Turn on **Show menu bar icon** in **Settings › Features › System Actions**. Use **Menu Bar Switches** directly below it to choose and reorder switches. Click the menu bar icon to open the native Liquid Glass popover.
 - **Pick Screen Color**: copy colors in your preferred format and keep the last 200 distinct colors
 - **Browser Search**: find tabs, bookmarks, and browsing history in Chrome, Safari, Dia, and ego(lite)
 
