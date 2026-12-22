@@ -52,14 +52,14 @@ final class NotepadTextView: NSTextView {
 
     static let typography = MarkdownTextStyle(fontSize: 14)
     static let editorFont = NSFont.systemFont(ofSize: typography.fontSize, weight: .regular)
-    static let minHorizontalInset: CGFloat = 28
     static let verticalInset: CGFloat = 14
     static let maxContentWidth: CGFloat = 680
 
-    static func horizontalInset(for viewportWidth: CGFloat, lineFragmentPadding: CGFloat = 5) -> CGFloat {
-        let maxContainerWidth = maxContentWidth + lineFragmentPadding * 2
-        return max(minHorizontalInset, floor((viewportWidth - maxContainerWidth) / 2))
+    static func horizontalInset(for viewportWidth: CGFloat, lineFragmentPadding: CGFloat) -> CGFloat {
+        let margin = max(AgentLayout.headerControlInset, floor((viewportWidth - maxContentWidth) / 2))
+        return max(0, margin - lineFragmentPadding)
     }
+
     var editorContrast: ColorSchemeContrast = .standard {
         didSet {
             if oldValue != editorContrast { applyTypographyToStorage() }
@@ -371,8 +371,7 @@ final class NotepadTextView: NSTextView {
               let storage = textStorage, let layout = layoutManager,
               let container = textContainer, closing.length > 0, NSMaxRange(closing) == storage.length,
               storage.length > 0,
-              (string as NSString).character(at: storage.length - 1) != 10,
-              storage.attribute(.notepadHidden, at: closing.location, effectiveRange: nil) == nil else { return false }
+              (string as NSString).character(at: storage.length - 1) != 10 else { return false }
         layout.ensureLayout(for: container)
         guard let glyph = layout.notepadGlyph(at: storage.length - 1) else { return false }
         let lastRect = layout.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
@@ -473,8 +472,7 @@ final class NotepadTextView: NSTextView {
         guard let storage = textStorage, range.length > 0, range.location >= 0, range.location < storage.length else {
             return false
         }
-        return storage.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? NSColor == .clear &&
-            storage.attribute(.notepadHidden, at: range.location, effectiveRange: nil) == nil
+        return storage.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? NSColor == .clear
     }
 
     private func isHiddenImage(_ range: NSRange) -> Bool {
@@ -482,8 +480,7 @@ final class NotepadTextView: NSTextView {
             return false
         }
         return storage.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? NSColor == .clear &&
-            storage.attribute(.notepadImage, at: range.location, effectiveRange: nil) != nil &&
-            storage.attribute(.notepadHidden, at: range.location, effectiveRange: nil) == nil
+            storage.attribute(.notepadImage, at: range.location, effectiveRange: nil) != nil
     }
 
     private func skipHiddenOpeningForward(from offset: Int, in nsText: NSString) -> Int {
@@ -944,8 +941,7 @@ final class NotepadTextView: NSTextView {
                $0.closing != nil &&
                selection.location >= $0.body.location && selection.location <= NSMaxRange($0.body)
            }),
-           let closing = block.closing, block.fits(in: string as NSString),
-           textStorage?.attribute(.notepadHidden, at: closing.location, effectiveRange: nil) == nil {
+           let closing = block.closing, block.fits(in: string as NSString) {
             let nsText = string as NSString
             let bodyEnd = NSMaxRange(block.body)
             let bodyEndsWithNewline = block.body.length > 0 &&
@@ -977,8 +973,7 @@ final class NotepadTextView: NSTextView {
                         scrollRangeToVisible(selectedRange())
                         return
                     } else if hasNewlineAfterClosing,
-                              textStorage?.attribute(.foregroundColor, at: closing.location, effectiveRange: nil) as? NSColor == .clear,
-                              textStorage?.attribute(.notepadHidden, at: closing.location, effectiveRange: nil) == nil {
+                              textStorage?.attribute(.foregroundColor, at: closing.location, effectiveRange: nil) as? NSColor == .clear {
                         setClampedSelection(NSRange(location: skipHiddenOpeningForward(from: closingEnd, in: nsText), length: 0))
                         scrollRangeToVisible(selectedRange())
                         return
@@ -1036,8 +1031,7 @@ final class NotepadTextView: NSTextView {
             }
             if let block = markdown.blocks.first(where: {
                 guard $0.fits(in: nsText), $0.start < storage.length,
-                      storage.attribute(.foregroundColor, at: $0.start, effectiveRange: nil) as? NSColor == .clear,
-                      storage.attribute(.notepadHidden, at: $0.start, effectiveRange: nil) == nil else { return false }
+                      storage.attribute(.foregroundColor, at: $0.start, effectiveRange: nil) as? NSColor == .clear else { return false }
                 return selection.location >= $0.body.location && selection.location <= NSMaxRange($0.body) &&
                     currentLine.location == $0.body.location
             }) {
@@ -1074,23 +1068,7 @@ final class NotepadTextView: NSTextView {
         super.insertNewlineIgnoringFieldEditor(sender)
     }
 
-    // Reveal the section before a deletion can join the visible title to hidden text.
-    private func revealFoldBeforeDeleting(backward: Bool) -> Bool {
-        let selection = selectedRange()
-        guard !hasMarkedText(), selection.length == 0, selection.fitsNotepadLength((string as NSString).length),
-              let section = markdown.sections.first(where: {
-            guard $0.collapsed else { return false }
-            if !backward { return selection.location == $0.body.location }
-            let end = NSMaxRange($0.body)
-            return selection.location > end && selection.location <= end + 2 &&
-                (string as NSString).substring(with: NSRange(location: end, length: selection.location - end)).allSatisfy(\.isNewline)
-        }) else { return false }
-        markdown.toggleSection(at: section.heading.location, in: self)
-        return true
-    }
-
     override func deleteForward(_ sender: Any?) {
-        if revealFoldBeforeDeleting(backward: false) { return }
         let selection = selectedRange()
         if !hasMarkedText(), selection.length == 0 {
             if let range = markdown.imageAfterCaret(selection.location) {
@@ -1152,7 +1130,6 @@ final class NotepadTextView: NSTextView {
     }
 
     override func deleteBackward(_ sender: Any?) {
-        if revealFoldBeforeDeleting(backward: true) { return }
         if handleCodeBlockFenceBackspace() { return }
         if handleCodeBlockTrailingLineBackspace() { return }
         if !hasMarkedText(), selectedRange().length == 0,
@@ -1165,7 +1142,6 @@ final class NotepadTextView: NSTextView {
     }
 
     override func deleteWordBackward(_ sender: Any?) {
-        if revealFoldBeforeDeleting(backward: true) { return }
         if handleCodeBlockFenceBackspace() { return }
         if handleCodeBlockTrailingLineBackspace() { return }
         if !hasMarkedText(), selectedRange().length == 0 {
@@ -1192,7 +1168,6 @@ final class NotepadTextView: NSTextView {
     }
 
     override func deleteToBeginningOfLine(_ sender: Any?) {
-        if revealFoldBeforeDeleting(backward: true) { return }
         if handleCodeBlockFenceBackspace() { return }
         if handleCodeBlockTrailingLineBackspace() { return }
         if !hasMarkedText(), selectedRange().length == 0,
@@ -1204,7 +1179,6 @@ final class NotepadTextView: NSTextView {
     }
 
     override func deleteWordForward(_ sender: Any?) {
-        if revealFoldBeforeDeleting(backward: false) { return }
         let selection = selectedRange()
         if !hasMarkedText(), selection.length == 0 {
             if let range = markdown.imageAfterCaret(selection.location) {
@@ -1228,7 +1202,6 @@ final class NotepadTextView: NSTextView {
     }
 
     override func deleteToEndOfLine(_ sender: Any?) {
-        if revealFoldBeforeDeleting(backward: false) { return }
         let selection = selectedRange()
         if !hasMarkedText(), selection.length == 0 {
             if let range = markdown.imageAfterCaret(selection.location) {
@@ -1474,7 +1447,10 @@ struct NotepadEditorView: NSViewRepresentable {
         textView.minSize = NSSize(width: 0, height: 0)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.drawsBackground = false
-        textView.textContainerInset = NSSize(width: NotepadTextView.minHorizontalInset, height: NotepadTextView.verticalInset)
+        textView.textContainerInset = NSSize(
+            width: NotepadTextView.horizontalInset(for: textView.bounds.width, lineFragmentPadding: textContainer.lineFragmentPadding),
+            height: NotepadTextView.verticalInset
+        )
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false

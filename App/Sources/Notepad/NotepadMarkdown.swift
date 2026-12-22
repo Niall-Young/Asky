@@ -16,7 +16,6 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
     private var revealed: Set<NSRange> = []
     private(set) var linkRanges: [(range: NSRange, url: URL)] = []
     private var source = ""
-    var sections: [NotepadSection] = []
     private(set) var blocks: [NotepadCodeBlock] = []
     private var codeContent: [NSRange] = []
 
@@ -143,8 +142,7 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
             if hasImages { editor.needsDisplay = true }
             return
         }
-        if sections.contains(where: { $0.collapsed && $0.contains(editor.selectedRange()) }) ||
-            visibleMarkers(at: editor.selectedRange()) != revealed {
+        if visibleMarkers(at: editor.selectedRange()) != revealed {
             render(in: editor)
         } else {
             if hasImages { editor.needsDisplay = true }
@@ -162,7 +160,6 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
     func render(in editor: NotepadTextView) {
         guard !editor.hasMarkedText(), let storage = editor.textStorage else { return }
         source = editor.string
-        sections.removeAll(keepingCapacity: true)
         blocks.removeAll(keepingCapacity: true)
         editor.needsLayout = true
         editor.needsDisplay = true
@@ -209,7 +206,6 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                                           .foregroundColor: NSColor.clear], range: marker)
                 }
             }
-            applySections(to: styled, selection: editor.selectedRange())
             // Only invalidate changed runs. Replacing the document here would reset the
             // caret, interrupt undo coalescing and force TextKit to lay out the whole note.
             storage.beginEditing()
@@ -375,10 +371,6 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                     paragraph.paragraphSpacingBefore = MarkdownTextStyle.headingTop
                 }
                 paragraph.paragraphSpacing = MarkdownTextStyle.headingBottom
-                if cmark_node_parent(node) == document {
-                    let collapsed = editor.textStorage?.attribute(.notepadCollapsed, at: start, effectiveRange: nil) as? Bool
-                    sections.append(NotepadSection(heading: range, level: level, collapsed: collapsed == true))
-                }
                 let size: CGFloat = [22, 19, 17, 16, 15, 14.5][level - 1]
                 let font = MarkdownTextStyle(fontSize: size).headingFont
                 styled.addAttributes([.font: font, .notepadHeadingFont: font], range: range)
@@ -705,15 +697,9 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                        forGlyphRange glyphRange: NSRange) -> Int {
         guard let storage = layoutManager.textStorage else { return 0 }
         var updated: [CGGlyph]?
-        let hasFolds = sections.contains(where: \.collapsed)
         var properties: [NSLayoutManager.GlyphProperty]?
         for i in 0..<glyphRange.length {
             guard charIndexes[i] >= 0, charIndexes[i] < storage.length else { continue }
-            if hasFolds, storage.attribute(.notepadHidden, at: charIndexes[i], effectiveRange: nil) != nil {
-                if properties == nil { properties = Array(UnsafeBufferPointer(start: props, count: glyphRange.length)) }
-                properties?[i] = .null
-                continue
-            }
             guard var character = storage.attribute(Self.replacement, at: charIndexes[i], effectiveRange: nil) as? unichar else { continue }
             var glyph: CGGlyph = 0
             if CTFontGetGlyphsForCharacters(font, &character, &glyph, 1) {
@@ -805,11 +791,9 @@ private extension NSAttributedString.Key {
 }
 
 extension NSLayoutManager {
-    // Callers lay out the container or viewport first. Never ask a suppressed
-    // character or the end-of-document sentinel for line fragment geometry.
+    // Callers lay out the container or viewport first. EOF has no drawable glyph.
     func notepadGlyph(at index: Int) -> Int? {
-        guard let storage = textStorage, index >= 0, index < storage.length,
-              storage.attribute(.notepadHidden, at: index, effectiveRange: nil) == nil else { return nil }
+        guard let storage = textStorage, index >= 0, index < storage.length else { return nil }
         let glyph = glyphIndexForCharacter(at: index)
         guard glyph >= 0, glyph < numberOfGlyphs else { return nil }
         return glyph

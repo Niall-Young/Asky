@@ -602,13 +602,14 @@ enum NotepadRegression {
             scrollView.layoutSubtreeIfNeeded()
             let wideCaret = try indicator(in: editor)
             let expectedX = editor.textContainerOrigin.x + container.lineFragmentPadding
-            try require(editor.textContainerInset.width > NotepadTextView.minHorizontalInset &&
+            try require(expectedX > AgentLayout.headerControlInset &&
                         abs(wideCaret.frame.minX - expectedX) <= 2,
                         "Caret must follow the centered column on wide windows: caret=\(wideCaret.frame), expectedX=\(expectedX)")
             scrollView.setFrameSize(originalFrame.size)
             scrollView.layoutSubtreeIfNeeded()
-            try require(abs(editor.textContainerInset.width - NotepadTextView.minHorizontalInset) < 0.5,
-                        "Narrowing the window must restore minHorizontalInset: \(editor.textContainerInset.width)")
+            let margin = editor.textContainerOrigin.x + container.lineFragmentPadding
+            try require(abs(margin - AgentLayout.headerControlInset) < 0.5,
+                        "Narrowing the window must realign text with toolbar controls")
         }
         for picker in [NotepadModel.Picker.notes, .actions] {
             if picker == .notes { model.openNoteList() } else { model.openActions() }
@@ -1032,6 +1033,18 @@ enum NotepadRegression {
                     let fileName = "notepad-\(mode.name)-\(scheme == .dark ? "dark" : "light").png"
                     try png.write(to: outDir.appendingPathComponent(fileName))
                 }
+                if mode.name == "headings" || mode.name == "long-title" {
+                    guard let editor = descendant(NotepadTextView.self, in: host), let container = editor.textContainer else {
+                        throw NSError(domain: "NotepadRegression", code: 14)
+                    }
+                    let left = editor.textContainerOrigin.x + container.lineFragmentPadding
+                    let right = editor.bounds.width - editor.textContainerOrigin.x - container.containerSize.width
+                        + container.lineFragmentPadding
+                    try require(abs(left - AgentLayout.headerControlInset) <= 1 && abs(left - right) <= 1,
+                                "Heading and body margins must align with the toolbar on both sides")
+                    try require(!editor.subviews.contains { $0 is NotepadBlockControls.Button },
+                                "Headings must have no buttons in the editor margin")
+                }
                 if mode.name == "wide", let editor = descendant(NotepadTextView.self, in: host),
                    let container = editor.textContainer {
                     let padding = container.lineFragmentPadding
@@ -1040,7 +1053,7 @@ enum NotepadRegression {
                     let right = editor.textContainerOrigin.x + container.containerSize.width - padding
                     let contentWidth = right - left
                     let rightMargin = editor.bounds.width - right
-                    try require(expectedInset > NotepadTextView.minHorizontalInset &&
+                    try require(left > AgentLayout.headerControlInset &&
                                 abs(editor.textContainerInset.width - expectedInset) < 0.5,
                                 "Wide note must compute centered horizontal inset: actual=\(editor.textContainerInset.width), expected=\(expectedInset)")
                     try require(abs(contentWidth - NotepadTextView.maxContentWidth) <= 1,
@@ -1048,12 +1061,7 @@ enum NotepadRegression {
                     try require(abs(left - rightMargin) <= 1,
                                 "Wide note content column must be centered: left=\(left), rightMargin=\(rightMargin)")
                     let buttons = editor.subviews.compactMap { $0 as? NSButton }
-                    let collapse = L10n.text("折叠标题", table: .notepad)
                     let copy = L10n.text("复制代码")
-                    if let toggle = buttons.first(where: { $0.toolTip == collapse }) {
-                        try require(abs(toggle.frame.minX - (left - 22)) <= 1,
-                                    "Heading toggle must align with centered column: \(toggle.frame), left=\(left)")
-                    }
                     if let copyButton = buttons.first(where: { $0.toolTip == copy }) {
                         try require(copyButton.frame.maxX <= right && copyButton.frame.minX > left,
                                     "Code copy button must stay inside centered code block: \(copyButton.frame), column=\(left)...\(right)")
@@ -1069,7 +1077,6 @@ enum NotepadRegression {
                     editor.blockControls.copyPasteboard = codeBoard
                     defer { codeBoard.releaseGlobally() }
                     let buttons = editor.subviews.compactMap { $0 as? NSButton }
-                    let collapse = L10n.text("折叠标题", table: .notepad)
                     let copy = L10n.text("复制代码")
                     let choices = editor.subviews.compactMap { descendant(SettingsChoiceAnchorView.self, in: $0) }
                         .sorted { $0.convert($0.bounds, to: editor).minY < $1.convert($1.bounds, to: editor).minY }
@@ -1091,7 +1098,7 @@ enum NotepadRegression {
                         try require(view.hitTest(button.convert(center, to: view.superview)) === button,
                                     "Block button must be reachable: \(String(describing: button.toolTip))")
                     }
-                    // Hovering over copy, language, and heading fold controls must never leave an I-beam cursor.
+                    // Hovering over copy and language controls must never leave an I-beam cursor.
                     let savedCursor = NSCursor.current
                     defer { savedCursor.set() }
                     for target in (buttons as [NSView]) + choices {
@@ -1119,7 +1126,7 @@ enum NotepadRegression {
                                                                 effectiveRange: nil) as? NSObject
                     try require(decoration != nil && decoration == shifted,
                                 "Downstream block attributes must remain equal when only the UTF-16 offset changes")
-                    try require(before.count >= 5 && before.allSatisfy { $0.superview === editor } &&
+                    try require(before.count == 4 && before.allSatisfy { $0.superview === editor } &&
                                 choices.allSatisfy { $0.isDescendant(of: editor) },
                                 "Typing above code must retain both hosting views, their choices and native buttons")
                     choices[0].selectItem(at: titles.firstIndex(of: "Swift")!)
@@ -1161,12 +1168,6 @@ enum NotepadRegression {
                     choices[0].selectItem(at: 0)
                     view.layoutSubtreeIfNeeded()
                     try require(editor.string == original, "Auto must restore the original fence")
-                    let first = buttons.filter { $0.toolTip == collapse }.min { $0.frame.minY < $1.frame.minY }
-                    if let toggle = first as? NotepadBlockControls.Button {
-                        try require(toggle.frame.minX >= 10 && toggle.symbol == "arrowtriangle.right.fill" &&
-                                    abs(toggle.rotationAngle - .pi / 2) < 0.01,
-                                    "Expanded heading disclosure must sit comfortably inset and rotate 90°: \(toggle.frame), \(toggle.rotationAngle)")
-                    }
                     if let copyButton = buttons.first(where: { $0.toolTip == copy }) as? NotepadBlockControls.Button {
                         let pt = copyButton.convert(NSPoint(x: copyButton.bounds.midX, y: copyButton.bounds.midY), to: nil)
                         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
@@ -1178,21 +1179,6 @@ enum NotepadRegression {
                         view.layoutSubtreeIfNeeded()
                         try require(copyButton.isShowingCopied && copyButton.symbol == "checkmark",
                                     "Clicking copy must immediately switch to checkmark feedback and survive relayout")
-                    }
-                    first?.performClick(nil)
-                    view.layoutSubtreeIfNeeded()
-                    if let toggle = first as? NotepadBlockControls.Button {
-                        try require(abs(toggle.rotationAngle) < 0.01,
-                                    "Collapsed heading disclosure must rotate back to 0°: \(toggle.rotationAngle)")
-                    }
-                    try require(editor.string == original && editor.markdown.sections.first?.collapsed == true &&
-                                !editor.subviews.contains { $0.toolTip == copy } &&
-                                descendant(SettingsChoiceAnchorView.self, in: editor) == nil,
-                                "The disclosure button must hide child controls without editing Markdown")
-                    if let outDir {
-                        view.cacheDisplay(in: view.bounds, to: bitmap)
-                        let name = "notepad-folded-\(scheme == .dark ? "dark" : "light").png"
-                        try bitmap.representation(using: .png, properties: [:])?.write(to: outDir.appendingPathComponent(name))
                     }
                 }
                 if mode.name == "list", let id = sample.selectedNoteID {
@@ -1416,7 +1402,7 @@ enum NotepadRegression {
         }
     }
 
-    private static func checkSectionsAndCode(_ editor: NotepadTextView, layout: NotepadLayoutManager,
+    private static func checkHeadingsAndCode(_ editor: NotepadTextView, layout: NotepadLayoutManager,
                                              container: NSTextContainer, storage: NSTextStorage) throws {
         let code = "const answer = 42\r\nconsole.log(\"你好😄\")"
         let source = "# 示例\r\n正文\r\n## 子标题\r\n```\r\n" + code + "\r\n```\r\n# 下一节\r\n结尾"
@@ -1453,62 +1439,39 @@ enum NotepadRegression {
         editor.undoManager?.undo()
         try require(editor.string == source, "Language changes must undo as a single edit")
         editor.setSelectedRange(selection)
-        let expanded = top(next)
-        editor.markdown.toggleSection(at: child, in: editor)
-        let partial = top(next)
-        try require(partial < expanded - 30 && storage.attribute(.notepadCodeBlock, at: selection.location, effectiveRange: nil) == nil,
-                    "Folding a child must hide the entire code block including its decoration")
-        editor.markdown.toggleSection(at: 0, in: editor)
-        try require(top(next) < partial && top(next) > top(0) && editor.string == source,
-                    "Collapsing a parent must stop before its next peer and preserve Markdown")
-        try require(layout.notepadGlyph(at: selection.location) == nil &&
-                    layout.notepadGlyph(at: text.length) == nil && layout.notepadGlyph(at: NSNotFound) == nil,
-                    "Folded characters and invalid offsets must never yield a drawable glyph")
-        editor.layoutSubtreeIfNeeded()
-        editor.scrollRangeToVisible(NSRange(location: next, length: 0))
-        _ = layout.taskIndex(at: NSPoint(x: 12, y: top(next)))
-        editor.markdown.toggleSection(at: 0, in: editor)
-        try require(top(next) == partial, "Reopening a parent must retain nested folds")
-        editor.setSelectedRange(selection)
-        try require(top(next) == expanded, "Selecting a hidden search result must reveal its section")
-        editor.markdown.toggleSection(at: 0, in: editor)
-        editor.deleteForward(nil)
-        try require(editor.string == source && top(next) == expanded, "Delete must reveal hidden content before editing it")
-        editor.markdown.toggleSection(at: 0, in: editor)
-        editor.setSelectedRange(NSRange(location: next, length: 0))
-        editor.deleteBackward(nil)
-        try require(editor.string == source && top(next) == expanded, "Backspace must reveal the preceding folded section")
+        try require(top(0) < top(child) && top(child) < top(selection.location) && top(selection.location) < top(next),
+                    "Nested headings and their code must stay visible in document order")
+        try require(layout.notepadGlyph(at: text.length) == nil && layout.notepadGlyph(at: NSNotFound) == nil,
+                    "Invalid offsets must never yield a drawable glyph")
         editor.replaceEntireDocument("# A\n```js title=test\n# literal\n```\n# B\n末尾")
-        try require(editor.markdown.sections.count == 2 && editor.markdown.blocks.first?.language == .javascript,
+        let literal = (editor.string as NSString).range(of: "# literal")
+        try require((storage.attribute(.font, at: literal.location, effectiveRange: nil) as? NSFont)?.isFixedPitch == true &&
+                    editor.markdown.blocks.first?.language == .javascript,
                     "Code headings must stay literal and aliases must resolve")
         editor.setLanguage(.python, for: editor.markdown.blocks[0])
         try require(editor.string.contains("```python title=test"), "Keep metadata after the language")
         editor.setLanguage(nil, for: editor.markdown.blocks[0])
         try require(editor.markdown.blocks[0].label == "Auto" && editor.string.contains("auto title=test"),
                     "Switching back to Auto must retain metadata")
-        editor.markdown.toggleSection(at: 0, in: editor)
-        editor.replaceEntireDocument("# A\n另一篇笔记")
-        try require(editor.markdown.sections.first?.collapsed == false, "Folds must not leak between notes")
         for language in SyntaxLanguage.allCases {
             try require(SyntaxLanguage(fenceLanguage: language.displayName.lowercased()) == language,
                         "Language selector must write a supported fence for \(language)")
         }
 
-        let folded = "# Fold\n- [ ] hidden\n```swift\nlet hidden = 1\n```\n# Visible\n```swift\nlet x = 2\n```\nend"
-        editor.replaceEntireDocument(folded)
-        editor.markdown.toggleSection(at: 0, in: editor)
+        let notes = "# Tasks\n- [ ] item\n```swift\nlet a = 1\n```\n# Code\n```swift\nlet x = 2\n```\nend"
+        editor.replaceEntireDocument(notes)
         layout.ensureLayout(for: container)
         editor.layoutSubtreeIfNeeded()
-        let visibleBody = (folded as NSString).range(of: "let x").location
-        editor.setSelectedRange(NSRange(location: visibleBody + 2, length: 0))
+        let secondBody = (notes as NSString).range(of: "let x").location
+        editor.setSelectedRange(NSRange(location: secondBody + 2, length: 0))
         editor.moveDown(nil)
-        try require(editor.selectedRange().location == (folded as NSString).range(of: "end").location,
-                    "Down must cross only the visible closing fence after a fold")
+        try require(editor.selectedRange().location == (notes as NSString).range(of: "end").location,
+                    "Down must cross the closing fence of the second block")
         editor.moveUp(nil)
         editor.moveUp(nil)
         editor.layoutSubtreeIfNeeded()
-        try require(editor.markdown.sections.first?.collapsed == true && editor.string == folded &&
-                    editor.selectedRange().fitsNotepadLength(storage.length), "Folded navigation must keep a valid selection")
+        try require(editor.string == notes && editor.selectedRange().fitsNotepadLength(storage.length),
+                    "Navigating between blocks must keep a valid selection")
         editor.setClampedSelection(NSRange(location: NSNotFound, length: 10))
         try require(editor.selectedRange() == NSRange(location: storage.length, length: 0), "Clamp a stale selection to EOF")
 
@@ -1901,7 +1864,7 @@ enum NotepadRegression {
         coordinator.textView = textView
         textView.delegate = coordinator
         try withExtendedLifetime(coordinator) {
-            try checkSectionsAndCode(textView, layout: layoutManager, container: container, storage: storage)
+            try checkHeadingsAndCode(textView, layout: layoutManager, container: container, storage: storage)
             try checkTaskMarks(textView, layout: layoutManager, container: container)
             try checkBlockTriggers(textView, storage: storage, layout: layoutManager, container: container)
             try checkCodeBlockLayout(textView, layout: layoutManager, container: container)
@@ -2214,8 +2177,6 @@ enum NotepadRegression {
             "NotepadStatusIcon",
             "MingCute-hashtag",
             "MingCute-list_ordered",
-            "MingCute-filled-down_small",
-            "MingCute-filled-right_small",
             "SettingsSidebar-notepad",
             "SettingsHeader-notepad",
             "Launcher-notepad",
