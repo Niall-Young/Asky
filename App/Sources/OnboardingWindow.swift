@@ -11,10 +11,15 @@ final class OnboardingFlow {
     enum Outcome { case stay, dismiss, openLauncher }
 
     private(set) var step: Step = .welcome
+    var contentOpacity = 1.0
     let recordsCompletion: Bool
 
     init(preview: Bool = false) {
         recordsCompletion = !preview
+    }
+
+    func shouldAnimateEntrance(completed: Bool, reduceMotion: Bool) -> Bool {
+        step == .welcome && !reduceMotion && (!completed || !recordsCompletion)
     }
 
     func handle(_ action: Action) -> Outcome {
@@ -40,6 +45,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private let openLauncher: () -> Void
     private var window: SettingsEditingWindow?
     private var flow = OnboardingFlow()
+    private let entrance = OnboardingEntrance()
 
     init(app: AppModel, dock: DockVisibilityController, openLauncher: @escaping () -> Void) {
         self.app = app
@@ -51,6 +57,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
 
     func show(presentation: WindowPresentation, preview: Bool = false) {
         if let window {
+            entrance.finish()
             presentation.show(window, level: .floating)
             return
         }
@@ -82,18 +89,37 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         WindowSurface.register(window)
         window.setContentSize(frame.size)
         window.center()
+        // NSWindow.center() biases the window upward. The opening starts at the display midpoint.
+        if let screen = window.screen, screen.visibleFrame.height >= window.frame.height {
+            let centered = NSRect(x: screen.frame.midX - window.frame.width / 2,
+                                  y: screen.frame.midY - window.frame.height / 2,
+                                  width: window.frame.width, height: window.frame.height)
+            window.setFrame(window.constrainFrameRect(centered, to: screen), display: false)
+        }
         self.window = window
         dock.onboardingOpen = true
-        presentation.show(window, level: .floating)
+        presentation.show(window, level: .floating) { [weak self] window, alpha in
+            if let self, self.window === window, self.flow.shouldAnimateEntrance(
+                completed: self.app.preferences.hasCompletedOnboarding,
+                reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            ) {
+                self.entrance.start(window: window, flow: self.flow)
+            }
+            window.alphaValue = alpha
+        }
     }
 
     func close() { window?.close() }
 
     // Keep System Settings and other apps unobstructed while the user grants access.
-    func windowDidResignKey(_ notification: Notification) { window?.level = .normal }
+    func windowDidResignKey(_ notification: Notification) {
+        entrance.finish()
+        window?.level = .normal
+    }
     func windowDidBecomeKey(_ notification: Notification) { window?.level = .floating }
 
     func windowWillClose(_ notification: Notification) {
+        entrance.finish()
         window?.makeFirstResponder(nil)
         window = nil
         if flow.recordsCompletion && !app.preferences.hasCompletedOnboarding {
@@ -110,6 +136,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
 
     private func navigate(_ action: OnboardingFlow.Action) {
         guard isOpen else { return }
+        entrance.finish()
         switch flow.handle(action) {
         case .stay: break
         case .dismiss: close()
@@ -124,12 +151,15 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
 }
 
 struct OnboardingView: View {
-    static let radius: CGFloat = 24
+    nonisolated static let radius: CGFloat = 24
+    static let headerHeight: CGFloat = 48
     let app: AppModel
     let flow: OnboardingFlow
     let navigate: (OnboardingFlow.Action) -> Void
     let close: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var pageAnimation: Animation? {
         reduceMotion ? nil : .timingCurve(0.22, 0.72, 0.24, 1, duration: 0.28)
@@ -144,6 +174,8 @@ struct OnboardingView: View {
                 .overlay(alignment: .bottom) { SettingsToastOverlay(model: app.settingsToast) }
             footer
         }
+        .opacity(flow.contentOpacity)
+        .allowsHitTesting(flow.contentOpacity == 1)
         .font(.system(size: 13))
         .foregroundStyle(ThemeColor.kText)
         .environment(app.settingsToast)
@@ -211,7 +243,7 @@ struct OnboardingView: View {
             .help(L10n.text("关闭"))
             .padding(.trailing, 12)
         }
-        .frame(height: 48)
+        .frame(height: Self.headerHeight)
     }
 
     private var footer: some View {
@@ -220,11 +252,16 @@ struct OnboardingView: View {
                 BackupImportButton(app: app, title: L10n.text("从备份导入"), onboarding: true)
             } else {
                 Button { navigate(.back) } label: {
-                    Text(L10n.text("上一步"))
-                        .padding(.horizontal, 18)
-                        .frame(minWidth: 88, minHeight: 38)
+                    Image(mingCute: "arrow.left", size: 19)
+                        .frame(width: 40, height: 40)
+                        .background(ThemeColor.kBackgroundNeutral, in: Circle())
+                        .overlay {
+                            Circle().strokeBorder(SolidWindowPalette.onboardingRim(scheme, contrast: contrast), lineWidth: 1)
+                        }
                 }
-                .buttonStyle(OnboardingButtonStyle())
+                .buttonStyle(GlassCircleButtonStyle())
+                .accessibilityLabel(L10n.text("上一步"))
+                .help(L10n.text("上一步"))
             }
             Spacer()
             if flow.step != .ready {
@@ -436,7 +473,7 @@ struct OnboardingTitle: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        VStack(spacing: hero ? 12 : 9) {
+        VStack(spacing: hero ? 24 : 16) {
             Text(title)
                 .font(.system(size: hero ? 40 : 30, weight: .bold))
                 .tracking(hero ? -1 : -0.5)
@@ -446,7 +483,7 @@ struct OnboardingTitle: View {
             if let detail {
                 Text(detail)
                     .font(.system(size: hero ? 16 : 14))
-                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .foregroundStyle(SolidWindowPalette.onboardingDetail(scheme, contrast: contrast))
                     .frame(minHeight: 21)
             }
         }

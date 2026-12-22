@@ -120,11 +120,11 @@ brew install --cask niall-young/asky/asky
 
 也可从 [Releases](https://github.com/Niall-Young/Asky/releases) 下载 DMG 拖入「应用程序」。应用内置自动更新，安装前会校验 SHA-256 与开发者签名，可在「设置 › 关于 › 软件更新」中管理。
 
-首次启动时，Asky 会显示五步欢迎引导，之后常驻菜单栏。随时可用 `asky://onboarding` 重新打开引导。仅 Debug 版在菜单栏提供「预览欢迎引导」。
+首次启动时，字符从屏幕四周汇聚成 Asky 标志，随后展开五步欢迎引导。引导结束后，Asky 常驻菜单栏。用 `asky://onboarding` 重新打开引导会跳过开场动画。Debug 版可通过菜单栏的「预览欢迎引导」重播动画。
 
 在引导的快捷键页面可以切换「登录时启动」。开关会立即响应，随后显示 macOS 确认的状态。如果需要批准，可从这里打开系统登录项设置。
 
-开启 macOS 的「减弱动态效果」后，欢迎页背景保持静止，翻页、进度点和启动器预览都会跳过动画。开启「降低透明度」或「增强对比度」后，引导卡片使用不透明背景。
+开启 macOS 的「减弱动态效果」后，引导会跳过开场动画，欢迎页背景保持静止，翻页、进度点和启动器预览也会跳过动画。开启「降低透明度」或「增强对比度」后，引导卡片使用不透明背景。
 
 可按需完成以下配置。
 
@@ -341,11 +341,11 @@ brew install --cask niall-young/asky/asky
 
 Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases) and drag `Asky.app` into Applications. In-app automatic updates verify SHA-256 checksums and developer signatures, and can be managed in **Settings › About › Software Update**.
 
-Asky opens a five-step welcome tour on first launch, then stays in the menu bar. Reopen the tour anytime with `asky://onboarding`. Only Debug builds include **Preview Welcome Tour** in the menu bar.
+On first launch, characters gather from the edges of the screen to form the Asky logo, then the five-step welcome tour opens. Asky stays in the menu bar afterward. Reopening the tour with `asky://onboarding` skips the intro. In Debug builds, choose **Preview Welcome Tour** in the menu bar to replay it.
 
 You can toggle **Launch at login** on the shortcut page. The switch responds immediately, then reflects the status confirmed by macOS. If approval is required, open Login Items from the same page.
 
-With **Reduce Motion** enabled in macOS, the welcome background stays still and the pages, progress indicator, and launcher preview appear without animation. **Reduce Transparency** or **Increase Contrast** gives the tour cards an opaque background.
+With **Reduce Motion** enabled in macOS, the tour skips the intro, the welcome background stays still, and the pages, progress indicator, and launcher preview appear without animation. **Reduce Transparency** or **Increase Contrast** gives the tour cards an opaque background.
 
 Choose the settings you need below.
 

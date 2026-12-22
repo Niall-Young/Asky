@@ -145,12 +145,26 @@ enum ConfigurationBackupRegression {
         }
 
         let preview = OnboardingFlow(preview: true)
+        try require(preview.shouldAnimateEntrance(completed: true, reduceMotion: false)
+                    && !preview.shouldAnimateEntrance(completed: true, reduceMotion: true),
+                    "Debug preview can replay the entrance unless Reduce Motion is enabled")
         try require(!preview.recordsCompletion && preview.handle(.skip) == .dismiss,
                     "Dismissing a Debug preview must not complete first launch")
         for _ in OnboardingFlow.Step.allCases.dropFirst() { _ = preview.handle(.next) }
         try require(preview.handle(.next) == .openLauncher && !preview.recordsCompletion,
                     "Finishing a preview must open the launcher without recording first launch")
         let flow = OnboardingFlow()
+        try require(flow.shouldAnimateEntrance(completed: false, reduceMotion: false)
+                    && !flow.shouldAnimateEntrance(completed: true, reduceMotion: false)
+                    && !flow.shouldAnimateEntrance(completed: false, reduceMotion: true),
+                    "Only first launch with motion enabled plays the entrance")
+        let bounds = CGRect(x: 0, y: 0, width: 720, height: 520)
+        let gathered = OnboardingLaunchFrame(time: 1.11)
+        let settled = OnboardingLaunchFrame(time: OnboardingLaunchFrame.duration)
+        try require(gathered.solid == 1 && gathered.background == 0 && gathered.content == 0,
+                    "The mark must form on the desktop before the window opens")
+        try require(settled.opening(in: bounds) == bounds && settled.content == 1 && settled.background == 1,
+                    "The entrance must hand off the full window without a crop")
         try require(flow.recordsCompletion, "Normal onboarding must still record completion")
         try require(flow.step == .welcome && flow.handle(.back) == .stay && flow.step == .welcome, "Welcome boundary")
         try require(flow.handle(.skip) == .dismiss, "Skipping welcome should not open the launcher")

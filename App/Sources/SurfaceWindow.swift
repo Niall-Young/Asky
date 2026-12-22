@@ -769,6 +769,19 @@ enum SolidWindowPalette {
                               startPoint: .leading, endPoint: .trailing)
     }
 
+    static func onboardingDetail(_ scheme: ColorScheme, contrast: ColorSchemeContrast) -> Color {
+        if contrast == .increased { return ThemeColor.kText.color(for: scheme) }
+        return scheme == .dark ? srgb(0xA6A29F) : srgb(0x66615E)
+    }
+
+    static func onboardingSpark(_ index: Int) -> Color {
+        switch index % 5 {
+        case 0: srgb(0xFFCE93)
+        case 1: srgb(0xD9D5FF)
+        default: srgb(0xFFFAED)
+        }
+    }
+
     static func onboardingMark(_ scheme: ColorScheme) -> LinearGradient {
         let colors = scheme == .dark
             ? [srgb(0xB5ACA2), .white, gray(0xAA), srgb(0xFFF4DF), .white]
