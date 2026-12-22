@@ -135,7 +135,7 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
     static let bottomListPadding: CGFloat = 6
     static let emptyStateHeight: CGFloat = 148
     static let dividerHeight: CGFloat = 1
-    static let footerHeight: CGFloat = 44
+    static let footerHeight: CGFloat = 40
     static let anchorGap: CGFloat = 6
     static let screenMargin: CGFloat = 8
 
@@ -676,24 +676,28 @@ struct SystemActionsMenuBarView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 4) {
             MenuBarPopoverFooterButton(
-                label: .icon("gearshape"),
+                icon: "gearshape",
+                title: L10n.text("自定义", table: .systemActions),
                 tooltip: L10n.text("自定义开关项…", table: .systemActions),
                 action: onOpenSettings
             )
             .accessibilityIdentifier("system-actions-popover-settings")
 
-            Spacer(minLength: 0)
+            Rectangle()
+                .fill(ThemeColor.kBorder)
+                .frame(width: 1, height: 14)
 
             MenuBarPopoverFooterButton(
-                label: .text(L10n.text("全部动作", table: .systemActions)),
+                icon: "magnifyingglass",
+                title: L10n.text("全部动作", table: .systemActions),
                 tooltip: L10n.text("在启动器中搜索系统动作", table: .systemActions),
                 action: onOpenAllActions
             )
             .accessibilityIdentifier("system-actions-popover-search")
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 8)
         .frame(height: SystemActionsMenuBarController.footerHeight)
     }
 }
@@ -797,12 +801,8 @@ private struct SystemActionsMenuBarRow: View {
 }
 
 private struct MenuBarPopoverFooterButton: View {
-    enum Label {
-        case icon(String)
-        case text(String)
-    }
-
-    let label: Label
+    let icon: String
+    let title: String
     let tooltip: String
     let action: () -> Void
 
@@ -811,20 +811,15 @@ private struct MenuBarPopoverFooterButton: View {
 
     var body: some View {
         Button(action: action) {
-            Group {
-                switch label {
-                case .icon(let symbol):
-                    Image(mingCute: symbol, size: 14)
-                        .foregroundStyle(isHovered ? ThemeColor.kIcon : ThemeColor.kIconSubtle)
-                case .text(let title):
-                    Text(title)
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(isHovered ? ThemeColor.kText : ThemeColor.kTextSubtle)
-                        .lineLimit(1)
-                        .padding(.horizontal, 9)
-                }
+            HStack(spacing: 5) {
+                Image(mingCute: icon, size: 14)
+                Text(title)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.9)
             }
-            .frame(minWidth: 28, minHeight: 28)
+            .foregroundStyle(isHovered ? ThemeColor.kText : ThemeColor.kTextSubtle)
+            .frame(maxWidth: .infinity, minHeight: 30)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(isHovered ? ThemeColor.kInteractionHover.color(for: scheme) : .clear)
@@ -834,6 +829,6 @@ private struct MenuBarPopoverFooterButton: View {
         .buttonStyle(.pressless)
         .onHover { isHovered = $0 }
         .help(tooltip)
-        .accessibilityLabel(tooltip)
+        .accessibilityLabel(title)
     }
 }

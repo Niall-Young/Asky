@@ -159,6 +159,7 @@
 "菜单栏开关项" = "Menu Bar Switches";
 "已选 %d 项" = "%d selected";
 "自定义菜单栏开关项" = "Customize Menu Bar Switches";
+"自定义" = "Customize";
 "自定义开关项" = "Customize Switches";
 "自定义开关项…" = "Customize Switches";
 "恢复默认" = "Reset to Defaults";
