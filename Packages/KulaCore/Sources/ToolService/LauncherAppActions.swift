@@ -1,13 +1,25 @@
 import AppKit
 import Contracts
 import Foundation
+import os
 
 extension ToolService {
     private static func normalizedApplicationURL(_ url: URL) -> URL {
         url.resolvingSymlinksInPath().standardizedFileURL
     }
 
+    private static let bundleCache = OSAllocatedUnfairLock<(path: String, id: String?, time: ContinuousClock.Instant)?>(initialState: nil)
+
     public static func applicationBundleIdentifier(at url: URL) -> String? {
+        let path = url.path
+        if let cached = bundleCache.withLock({ $0 }), cached.path == path,
+           cached.time.duration(to: .now) < .seconds(2) { return cached.id }
+        let id = readBundleIdentifier(at: url)
+        bundleCache.withLock { $0 = (path, id, .now) }
+        return id
+    }
+
+    private static func readBundleIdentifier(at url: URL) -> String? {
         let infoURL = url.appendingPathComponent("Contents/Info.plist", isDirectory: false)
         if let data = try? Data(contentsOf: infoURL),
            let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
@@ -32,18 +44,12 @@ extension ToolService {
 
     @MainActor
     private static func matchingRunningApplications(for url: URL) -> [NSRunningApplication] {
+        if let id = applicationBundleIdentifier(at: url) {
+            return NSRunningApplication.runningApplications(withBundleIdentifier: id).filter { !$0.isTerminated }
+        }
         let targetPath = normalizedApplicationURL(url).path
-        let bundleID = applicationBundleIdentifier(at: url)
-        return NSWorkspace.shared.runningApplications.filter { running in
-            guard !running.isTerminated else { return false }
-            if let runningURL = running.bundleURL,
-               normalizedApplicationURL(runningURL).path == targetPath {
-                return true
-            }
-            if let bundleID, running.bundleIdentifier == bundleID {
-                return true
-            }
-            return false
+        return NSWorkspace.shared.runningApplications.filter {
+            !$0.isTerminated && $0.bundleURL?.path == targetPath
         }
     }
 

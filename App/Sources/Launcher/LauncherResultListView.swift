@@ -443,14 +443,6 @@ private struct NowPlayingLauncherCard: View {
     let snapshot: NowPlayingSnapshot
     @State private var hoveredButton: String?
 
-    private var appIcon: NSImage? {
-        guard let bundleID = snapshot.bundleIdentifier,
-              let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
-            return nil
-        }
-        return NSWorkspace.shared.icon(forFile: url.path)
-    }
-
     private var subtitle: String {
         let stateLabel = snapshot.isPlaying
             ? L10n.text("正在播放", table: .systemActions)
@@ -467,10 +459,8 @@ private struct NowPlayingLauncherCard: View {
                 model.activateNowPlayingApp()
             } label: {
                 HStack(spacing: 10) {
-                    if let appIcon {
-                        Image(nsImage: appIcon)
-                            .resizable()
-                            .scaledToFit()
+                    if let bundleID = snapshot.bundleIdentifier {
+                        LauncherSystemArtwork(request: .application(bundleID: bundleID), fallback: .nowPlaying)
                             .frame(width: 28, height: 28)
                     } else {
                         LauncherFunctionIcon(kind: .nowPlaying)

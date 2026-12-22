@@ -16,7 +16,11 @@ extension ToolService {
             }
             return openApplication(bundleID: "com.apple.reminders")
         case .openNotes:
-            if let noteID = action.target, !noteID.isEmpty, openAppleNote(id: noteID) {
+            if let noteID = action.target, !noteID.isEmpty {
+                Task {
+                    do { try await openAppleNote(id: noteID) }
+                    catch { _ = openApplication(bundleID: "com.apple.Notes") }
+                }
                 return true
             }
             return openApplication(bundleID: "com.apple.Notes")
@@ -67,8 +71,7 @@ extension ToolService {
         return NSWorkspace.shared.open(url)
     }
 
-    @MainActor
-    private static func openAppleNote(id: String) -> Bool {
+    private static func openAppleNote(id: String) async throws {
         let escaped = id.replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
         let source = """
@@ -79,10 +82,7 @@ extension ToolService {
             end try
         end tell
         """
-        guard let script = NSAppleScript(source: source) else { return false }
-        var error: NSDictionary?
-        _ = script.executeAndReturnError(&error)
-        return error == nil
+        try await SystemActionCommandRunner.run(SystemCommandBuilder.appleScript(source))
     }
 
     private static func messagesDraftURL(handle: String, body: String) -> URL? {

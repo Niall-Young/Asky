@@ -253,8 +253,7 @@ extension LauncherModel {
 
     var selectedPreviewFile: PreviewFile? {
         guard let result = selectedActionResult, result.source == .file, result.target.kind != Self.fileSearchKind else { return nil }
-        guard !canEnterSelectedFolder, let file = PreviewFile(url: URL(filePath: result.target.identifier)), file.isRegularFile else { return nil }
-        return file
+        return ToolService.launcherFileSelection(at: result.target.identifier).preview
     }
 
     var previewLauncherAction: LauncherAction? {
@@ -267,31 +266,66 @@ extension LauncherModel {
         case none, direct(LauncherAction), menu
     }
 
+    /// Determine the footer without resolving files, running apps, or menu icons.
+    /// A single action is shown directly, so only those rows need its full label.
     var secondaryActionPresentation: SecondaryActionPresentation {
-        let actions = secondaryActions
+        if let calendarBrowser {
+            return app.isSearchCommandEnabled(CalendarCommand.create.rawValue)
+                || (app.isSearchCommandEnabled(calendarBrowser.command.rawValue) && calendarBrowser.selectedEvent != nil)
+                ? .menu : .none
+        }
+        if let pluginUI {
+            if pluginUI.actions.count > 2 { return .menu }
+            return pluginUI.launcherAction(1).map(SecondaryActionPresentation.direct) ?? .none
+        }
+        guard let result = selectedActionResult, result.primaryAction != nil else {
+            return emptySelectionAction.map(SecondaryActionPresentation.direct) ?? .none
+        }
+        let kind = result.target.kind
+        if ApplicationsLauncherDomain.isApplicationResult(result) || result.contact != nil ||
+            Self.isQuicklinkKind(kind) || kind == "calculator-history" || kind == "snippet" ||
+            kind == NotepadLauncherDomain.targetKind || builtInCommandIDs[result.id] != nil ||
+            selectedCalculationAnswer != nil || kind == "color-history" ||
+            (result.source == .file && result.actions.contains(.revealInFinder)) {
+            return .menu
+        }
+        if result.source == .browserHistory {
+            return historyCopyAction(for: result).map(SecondaryActionPresentation.direct) ?? .none
+        }
+        if kind == "application-window" {
+            if app.preferences.windowManagementEnabled || windowActionCanMoveDisplay ||
+                windowSnapshot?.isOwnWindow(result.target.identifier) != true { return .menu }
+            if windowSnapshot?.isMinimized(result.target.identifier) != true && windowActionFullScreen != true { return .menu }
+            if hasScope && currentAICapabilityTag(includingSelection: false) != nil { return .menu }
+            return .direct(LauncherAction(title: "关闭窗口", icon: "xmark", shortcut: nil, kind: .closeWindow, group: .process))
+        }
+        if result.actions.count > 2 { return .menu }
+        // Ranked commands have both a deep link and pinning controls.
+        if searchProviders == nil, !hasAnswerCard, usageIdentity(for: result) != nil,
+           commandLink(for: result) != nil { return .menu }
+        let actions = additionalActions(for: result, startingWith: standardResultActions(for: result))
         guard let first = actions.first else { return .none }
-        return actions.count == 1 && calendarBrowser == nil ? .direct(first) : .menu
+        return actions.count == 1 ? .direct(first) : .menu
+    }
+
+    private var emptySelectionAction: LauncherAction? {
+        if let createContactAction { return createContactAction }
+        guard hasScope, !isAIScope, currentAICapabilityTag(includingSelection: false) != nil else { return nil }
+        return LauncherAction(title: "询问 AI", icon: "sparkles", actionIcon: .command(.ai),
+                              shortcut: actionPreferences.shortcut(.askAI).label, kind: .askAIScoped, table: .launcher)
     }
 
     var secondaryActions: [LauncherAction] {
         if let calendarBrowser { return calendarActions(calendarBrowser) }
         if let pluginUI { return pluginUI.actions.indices.dropFirst().compactMap { pluginUI.launcherAction($0) } }
-        let scopedAskAction = LauncherAction(
-            title: "询问 AI",
-            icon: "sparkles",
-            actionIcon: .command(.ai),
-            shortcut: actionPreferences.shortcut(.askAI).label,
-            kind: .askAIScoped,
-            table: .launcher
-        )
         guard let result = selectedActionResult, result.primaryAction != nil else {
-            if let createContactAction { return [createContactAction] }
-            if hasScope, !isAIScope, currentAICapabilityTag(includingSelection: false) != nil {
-                return [scopedAskAction]
-            }
-            return []
+            return emptySelectionAction.map { [$0] } ?? []
         }
-        var actions = secondaryActions(for: result)
+        return additionalActions(for: result, startingWith: secondaryActions(for: result))
+    }
+
+    private func additionalActions(for result: SearchResult, startingWith initial: [LauncherAction]) -> [LauncherAction] {
+        var actions = initial
         if result.contact == nil, let createContactAction { actions.append(createContactAction) }
         if result.target.kind == "search-command", result.target.identifier == ContactsCommand.manage.rawValue {
             actions.insert(LauncherAction(title: "打开「通讯录」", icon: "arrow.up.right",
@@ -307,7 +341,7 @@ extension LauncherModel {
         }
         if result.source != .askAI,
            hasScope, !isAIScope,
-           currentAICapabilityTag(includingSelection: true) != nil {
+           currentAICapabilityTag(includingSelection: false) != nil {
             let scopedGrouped = LauncherAction(
                 title: "询问 AI",
                 icon: "sparkles",
@@ -335,6 +369,7 @@ extension LauncherModel {
     }
 
     var filteredSecondaryActions: [LauncherAction] {
+        guard isActionsMenuPresented else { return [] }
         let all = secondaryActions
         let search = ActionMenuSearch(actionSearchQuery)
         guard !search.tokens.isEmpty else { return all }
@@ -375,6 +410,10 @@ extension LauncherModel {
             guard let copy = historyCopyAction(for: result) else { return [] }
             return [copy]
         }
+        return standardResultActions(for: result, includeFileActions: true)
+    }
+
+    private func standardResultActions(for result: SearchResult, includeFileActions: Bool = false) -> [LauncherAction] {
         var actions = result.actions.dropFirst().filter {
             !([.file, .app].contains(result.source) && $0 == .revealInFinder)
         }.map {
@@ -386,10 +425,10 @@ extension LauncherModel {
                 shortcut: $0 == .revealInFinder ? actionPreferences.revealInFinderHotKey.label : nil
             )
         }
-        if canEnterSelectedFolder {
+        if includeFileActions, canEnterSelectedFolder {
             actions.append(LauncherAction(title: "搜索文件夹", icon: "folder.search",
                                           shortcut: actionPreferences.shortcut(.enterFolder).label, kind: .enterFolder))
-        } else if let preview = previewLauncherAction {
+        } else if includeFileActions, let preview = previewLauncherAction {
             actions.insert(preview, at: 0)
         }
         if result.actions.contains(.revealInFinder) {
@@ -512,7 +551,7 @@ extension LauncherModel {
             update()
         case .continueCalculation:
             guard let result, result.target.kind == "calculator-history",
-                  let record = ToolService.calculatorHistory(in: app.store).first(where: { $0.id == result.target.identifier }) else { return }
+                  let record = calculatorHistoryRecord(for: result) else { return }
             setFilter(.all, query: record.expression)
         case .deleteColor:
             guard let result, isPermitted(result), let entry = colorEntry(for: result) else { return }
@@ -527,7 +566,8 @@ extension LauncherModel {
             let previousSelection = selection
             ToolService.deleteCalculatorHistory(id: result.target.identifier, in: app.store)
             update()
-            selection = min(previousSelection, max(0, results.count - 1))
+            if isSearching { historySelectionAfterDelete = previousSelection }
+            else { selection = min(previousSelection, max(0, results.count - 1)) }
         case .enterFolder: _ = enterSelectedFolder()
         case .previewFile:
             if let file = selectedPreviewFile { onPreviewFile(file) }

@@ -37,6 +37,11 @@ private enum CalculatorHistoryRegression {
             copied = text
             return true
         })
+        func waitForHistory() async throws {
+            // A settings write during the load can invalidate its revision.
+            for _ in 0..<4 where model.calculatorHistoryTask != nil { await model.calculatorHistoryTask?.value }
+            try require(model.calculatorHistoryTask == nil, "history snapshot did not settle")
+        }
         model.query = "128 * 0.85"
         try require(ToolService.calculatorHistory(in: app.store).isEmpty, "typing must not save intermediate expressions")
         model.submit(.executeSelection)
@@ -48,9 +53,15 @@ private enum CalculatorHistoryRegression {
         model.query = "calc"
         try require(model.results.first?.target.identifier == "calculatorHistory", "calc must expose entry")
         model.submit(.executeSelection)
+        try await waitForHistory()
         try require(model.filter == .calculatorHistory && model.results.count == 2, "entry must show recent history")
         try require(model.results.first?.title == "2 + 3 = 5", "history must show expression and result newest first")
-        try require(model.secondaryActions.count == 2 && model.secondaryActions.last?.isNegative == true, "delete must use negative action styling")
+        let historyActions = model.secondaryActions
+        guard historyActions.count == 3, case .continueCalculation = historyActions[0].kind,
+              case .askAIScoped = historyActions[1].kind, case .deleteCalculation = historyActions[2].kind else {
+            throw NSError(domain: "CalculatorHistory", code: 3, userInfo: [NSLocalizedDescriptionKey: "Missing history actions"])
+        }
+        try require(historyActions[2].isNegative, "delete must use negative action styling")
         model.submit(.executeSelection)
         try require(copied == "5", "primary action must copy result")
         try require(ToolService.calculatorHistory(in: app.store).count == 2, "copying history must not add records")
@@ -60,6 +71,7 @@ private enum CalculatorHistoryRegression {
         try require(model.calculation?.result == "8", "continued expression must retain its operators and arithmetic precedence")
         model.query = "calc "
         model.inputText = "108.8"
+        try require(model.calculatorHistoryTask == nil, "warm history search must stay synchronous and cache-only")
         try require(model.results.count == 1, "history must be searchable")
         model.inputText = ""
         let presentation = LauncherPresentationState()
@@ -77,9 +89,11 @@ private enum CalculatorHistoryRegression {
         view.cacheDisplay(in: view.bounds, to: bitmap)
         try bitmap.representation(using: .png, properties: [:])?.write(to: URL(filePath: "build/calculator-history-\(appearance.rawValue).png"))
         try require(!panel.isVisible && !NSApp.isActive, "regression must stay offscreen")
-        model.performLauncherAction(model.secondaryActions[1])
+        model.performLauncherAction(historyActions[2])
+        try await waitForHistory()
         try require(model.results.count == 1 && !model.isActionsMenuPresented, "delete must refresh and close menu")
-        model.performLauncherAction(model.secondaryActions[1])
+        model.performLauncherAction(historyActions[2])
+        try await waitForHistory()
         try require(model.results.isEmpty && model.emptySearchTitle != nil, "last deletion must display empty state")
         try require(model.backspaceOnEmptyInput() && !model.hasScope, "empty backspace must leave history")
         let old = Data(#"{"commandKeywords":{"calculatorHistory":"math","files":"fx","tabs":"currency"}}"#.utf8)
@@ -102,7 +116,9 @@ private enum CalculatorHistoryRegression {
             let custom = "custom" + trigger
             _ = try app.commandCoordinator.saveLauncherKeyword(custom, for: panel.id).get()
             model.query = custom + " test"
-            try require(model.filter == panel.filter && model.results.isEmpty, "scoped input must not run general search")
+            try await waitForHistory()
+            try require(model.filter == panel.filter && model.results.map(\.target.kind) == ["scoped-ask-ai"],
+                        "Only the scoped AI fallback may appear for unmatched input")
             model.reset()
             app.preferences.disabledSearchCommands.insert(panel.id)
             model.query = custom + " "
@@ -116,7 +132,8 @@ private enum CalculatorHistoryRegression {
         model.query = "math 3*4"
         try require(model.hasAnswerCard && model.results.count == 1 && model.calculation?.result == "12", "math scope")
         model.inputText = "2 km to m"
-        try require(model.results.isEmpty && !model.hasAnswerCard, "math scope must reject conversions")
+        try require(model.results.map(\.target.kind) == ["scoped-ask-ai"] && !model.hasAnswerCard,
+                    "math scope must reject conversions")
         model.reset()
         model.query = "unit 2 km to m"
         try require(model.answerCardLabel == "2 km = 2000 m" && model.results.count == 1, "unit scope")
@@ -136,6 +153,7 @@ private enum CalculatorHistoryRegression {
         model.query = "2 km to m"
         model.submit(.executeSelection)
         model.query = "calc "
+        try await waitForHistory()
         try require(model.results.map(\.title) == ["2 km = 2000 m", "10 USD = 70.00 CNY"], "deduplicate and preserve units")
         try require(model.usesSplitResultLayout, "preserve the split history preview")
         model.selection = 1
@@ -152,9 +170,10 @@ private enum CalculatorHistoryRegression {
         for (scope, title) in [("math", "2+2 = 4"), ("unit", "2 km = 2000 m"), ("fx", "10 USD = 70.00 CNY")] {
             model.reset()
             model.query = scope + " "
+            try await waitForHistory()
             try require(!model.usesSplitResultLayout && model.results.map(\.title) == [title], "filtered history for \(scope)")
             model.inputText = "partial"
-            try require(model.results.isEmpty, "no stale calculation")
+            try require(model.results.map(\.target.kind) == ["scoped-ask-ai"], "no stale calculation")
             model.inputText = ""
             try require(model.results.first?.title == title, "clearing restores history")
             model.submit(.executeSelection)
@@ -163,6 +182,7 @@ private enum CalculatorHistoryRegression {
         model.reset()
         app.preferences.commandKeywords["calculatorHistory"] = "history"
         model.query = "history "
+        try await waitForHistory()
         try require(model.filter == .calculatorHistory, "custom trigger must work")
         try await checkRetention(app, model, appearance)
         model.reset()

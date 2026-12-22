@@ -306,60 +306,114 @@ public enum SystemCommandBuilder {
     }
 }
 
-/// Runs system executables directly via `Foundation.Process` with isolated temp files and timeout enforcement.
-public enum SystemActionCommandRunner {
-    public static func execute(_ spec: SystemCommandSpec) throws -> SystemCommandOutput {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
-            "asky-sysaction-" + UUID().uuidString
-        )
-        try FileManager.default.createDirectory(
-            at: directory,
-            withIntermediateDirectories: false,
-            attributes: [.posixPermissions: 0o700]
-        )
-        defer { try? FileManager.default.removeItem(at: directory) }
+/// The child can write to either stream before it exits. Drain them on independent
+/// utility queues, without waiting for EOF from a grandchild that inherited a pipe.
+private final class CommandPipe: @unchecked Sendable {
+    let pipe = Pipe()
+    private let queue = DispatchQueue(label: "app.asky.command.pipe", qos: .utility)
+    private let reader: DispatchSourceRead
+    private var data = Data() // confined to queue
 
-        let outURL = directory.appendingPathComponent("stdout")
-        let errURL = directory.appendingPathComponent("stderr")
-        FileManager.default.createFile(atPath: outURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
-        FileManager.default.createFile(atPath: errURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
-        let outHandle = try FileHandle(forWritingTo: outURL)
-        let errHandle = try FileHandle(forWritingTo: errURL)
-        defer {
-            try? outHandle.close()
-            try? errHandle.close()
+    init() throws {
+        let fd = pipe.fileHandleForReading.fileDescriptor
+        guard fcntl(fd, F_SETFL, O_NONBLOCK) != -1 else { throw POSIXError(.EIO) }
+        reader = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
+        reader.setEventHandler { [weak self] in self?.drain() }
+        reader.resume()
+    }
+
+    private func drain() {
+        let fd = pipe.fileHandleForReading.fileDescriptor
+        var buffer = [UInt8](repeating: 0, count: 16384)
+        while true {
+            let count = read(fd, &buffer, buffer.count)
+            if count > 0 { data.append(contentsOf: buffer.prefix(count)) }
+            else if count < 0 && errno == EINTR { continue }
+            else {
+                if count == 0 { reader.cancel() }
+                return
+            }
         }
+    }
 
-        let process = Process()
+    func finish() -> String {
+        queue.sync {
+            reader.cancel()
+            drain()
+            return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+
+    deinit { reader.cancel() }
+}
+
+/// Cancellation may race both launch and normal termination.
+private final class CommandProcess: Sendable {
+    enum Stop { case cancelled, timedOut }
+    let process = Process()
+    private let state = OSAllocatedUnfairLock(initialState: (launched: false, stop: Optional<Stop>.none))
+
+    func stop(_ reason: Stop) {
+        let running = state.withLock {
+            guard $0.stop == nil else { return false }
+            $0.stop = reason
+            return $0.launched
+        }
+        if running { terminate() }
+    }
+
+    private func terminate() {
+        guard process.isRunning else { return }
+        process.terminate()
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) { [process] in
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        }
+    }
+
+    func run(_ spec: SystemCommandSpec) throws -> SystemCommandOutput {
+        let output = try CommandPipe()
+        let error = try CommandPipe()
         process.executableURL = URL(fileURLWithPath: spec.executablePath)
         process.arguments = spec.arguments
         process.standardInput = FileHandle.nullDevice
-        process.standardOutput = outHandle
-        process.standardError = errHandle
-
-        let finished = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in finished.signal() }
+        process.standardOutput = output.pipe
+        process.standardError = error.pipe
+        guard state.withLock({ $0.stop == nil }) else { throw CancellationError() }
         try process.run()
-
-        if finished.wait(timeout: .now() + spec.timeout) == .timedOut {
-            process.terminate()
-            if finished.wait(timeout: .now() + 2) == .timedOut {
-                kill(process.processIdentifier, SIGKILL)
-                process.waitUntilExit()
-            }
-            throw SystemActionError(.timedOut, CoreLocalization.text("操作超时，请重试"))
+        if state.withLock({ $0.launched = true; return $0.stop != nil }) { terminate() }
+        let timeout = DispatchWorkItem { [weak self] in self?.stop(.timedOut) }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + spec.timeout, execute: timeout)
+        process.waitUntilExit()
+        timeout.cancel()
+        switch state.withLock({ $0.stop }) {
+        case .cancelled: throw CancellationError()
+        case .timedOut: throw SystemActionError(.timedOut, CoreLocalization.text("操作超时，请重试"))
+        case nil: break
         }
+        return SystemCommandOutput(exitCode: process.terminationStatus, stdout: output.finish(), stderr: error.finish())
+    }
+}
 
-        let stdout = String(decoding: try Data(contentsOf: outURL), as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let stderr = String(decoding: try Data(contentsOf: errURL), as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return SystemCommandOutput(exitCode: process.terminationStatus, stdout: stdout, stderr: stderr)
+public enum SystemActionCommandRunner {
+    public static func execute(_ spec: SystemCommandSpec) async throws -> SystemCommandOutput {
+        try Task.checkCancellation()
+        let child = CommandProcess()
+        return try await withTaskCancellationHandler {
+            let result = try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global(qos: .utility).async {
+                    continuation.resume(with: Result { try child.run(spec) })
+                }
+            }
+            try Task.checkCancellation()
+            return result
+        } onCancel: {
+            child.stop(.cancelled)
+        }
     }
 
     @discardableResult
-    public static func run(_ spec: SystemCommandSpec, acceptedExitCodes: Set<Int32> = [0]) throws -> String {
-        let output = try execute(spec)
+    public static func run(_ spec: SystemCommandSpec, acceptedExitCodes: Set<Int32> = [0]) async throws -> String {
+        let output = try await execute(spec)
         guard acceptedExitCodes.contains(output.exitCode) else {
             let reason = output.stderr.isEmpty ? CoreLocalization.text("macOS 拒绝了此操作") : output.stderr
             throw SystemActionError(.failed, reason)
@@ -1001,6 +1055,8 @@ final class SystemCleaningController {
     var onScreenStopped: (() -> Void)?
     var onKeyboardStopped: (() -> Void)?
 
+    isolated deinit { stopAll() }
+
     var keyboardActive: Bool { keyboardTap != nil }
     var screenActive: Bool { !screenWindows.isEmpty }
 
@@ -1025,7 +1081,8 @@ final class SystemCleaningController {
             eventsOfInterest: CGEventMask(mask),
             callback: { _, type, event, context in
                 guard let context else { return Unmanaged.passUnretained(event) }
-                if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                if type == .tapDisabledByUserInput { return Unmanaged.passUnretained(event) }
+                if type == .tapDisabledByTimeout {
                     let owner = Unmanaged<SystemCleaningController>.fromOpaque(context).takeUnretainedValue()
                     MainActor.assumeIsolated {
                         if let tap = owner.keyboardTap {
@@ -1040,12 +1097,19 @@ final class SystemCleaningController {
         ) else {
             throw SystemActionError(.permissionDenied, CoreLocalization.text("无法锁定键盘，请检查辅助功能权限"))
         }
+        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+            CFMachPortInvalidate(tap)
+            throw SystemActionError(.failed, CoreLocalization.text("无法锁定键盘，请检查辅助功能权限"))
+        }
         keyboardTap = tap
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        keyboardSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        installKeyboardSource(source)
         CGEvent.tapEnable(tap: tap, enable: true)
         showKeyboardUnlockPill()
+    }
+
+    func installKeyboardSource(_ source: CFRunLoopSource) {
+        keyboardSource = source
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
     }
 
     func stopKeyboard() {
@@ -1075,6 +1139,7 @@ final class SystemCleaningController {
                 backing: .buffered,
                 defer: false
             )
+            window.isReleasedWhenClosed = false
             window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.screenSaverWindow)))
             window.backgroundColor = .black
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -1099,7 +1164,13 @@ final class SystemCleaningController {
             screenWindows.append(window)
         }
 
-        escapeTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+        startEscapeTimer()
+    }
+
+    @discardableResult
+    func startEscapeTimer() -> Timer {
+        escapeTimer?.invalidate()
+        let timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if CGEventSource.keyState(.combinedSessionState, key: 53) {
@@ -1113,6 +1184,8 @@ final class SystemCleaningController {
                 }
             }
         }
+        escapeTimer = timer
+        return timer
     }
 
     func stopScreen() {
@@ -1143,6 +1216,7 @@ final class SystemCleaningController {
             backing: .buffered,
             defer: false
         )
+        panel.isReleasedWhenClosed = false
         panel.level = .floating
         panel.isOpaque = false
         panel.backgroundColor = .clear

@@ -128,6 +128,9 @@ extension LauncherModel {
             limit: Self.defaultExpandedSuggestedLimit * 2,
             excludingPinned: true
         )
+        if app.preferences.showFilesInRootSearch {
+            checkUsageFiles(pinnedRecords + suggestedRecords)
+        }
         var suggestedCount = 0
         for record in suggestedRecords {
             if suggestedCount >= Self.defaultExpandedSuggestedLimit { break }
@@ -168,6 +171,27 @@ extension LauncherModel {
         return (feed, overrides)
     }
 
+    private func checkUsageFiles(_ records: [LauncherUsageRecord]) {
+        guard fileAvailabilityTask == nil else { return }
+        let paths = Set(records.compactMap {
+            $0.kind == .file && fileAvailability[$0.targetID] == nil ? $0.targetID : nil
+        })
+        guard !paths.isEmpty else { return }
+        fileAvailabilityTask = Task { [weak self] in
+            let availability = await withCheckedContinuation { continuation in
+                DispatchQueue.global(qos: .utility).async {
+                    continuation.resume(returning: Dictionary(uniqueKeysWithValues: paths.map {
+                        ($0, FileManager.default.fileExists(atPath: $0))
+                    }))
+                }
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.fileAvailabilityTask = nil
+            self.fileAvailability.merge(availability) { _, current in current }
+            if self.isShowingDefaultExpandedResults { self.populateDefaultExpandedResults() }
+        }
+    }
+
     private func materializeUsageRecord(
         _ record: LauncherUsageRecord,
         commandsByID: [String: SearchResult]
@@ -177,8 +201,8 @@ extension LauncherModel {
             return apps.cachedAppResult(forPath: record.targetID)
         case .file:
             guard app.preferences.showFilesInRootSearch,
-                  FileManager.default.fileExists(atPath: record.targetID) else { return nil }
-            let url = URL(filePath: record.targetID)
+                  fileAvailability[record.targetID] == true else { return nil }
+            let url = URL(filePath: record.targetID, directoryHint: .notDirectory)
             let parent = (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
             return SearchResult(
                 source: .file,

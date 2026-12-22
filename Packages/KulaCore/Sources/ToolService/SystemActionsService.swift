@@ -31,7 +31,7 @@ public struct RunningAppCandidate: Equatable, Sendable {
 
 /// Injectable environment for `SystemActionsController` enabling thorough, side-effect-free unit testing.
 public struct SystemActionsEnvironment: Sendable {
-    public var runCommand: @Sendable (SystemCommandSpec) throws -> String
+    public var runCommand: @Sendable (SystemCommandSpec) async throws -> String
     public var boolPreference: @Sendable (String, String, Bool) -> Bool
     public var globalStringPreference: @Sendable (String) -> String?
     public var isLowPowerModeEnabled: @Sendable () -> Bool
@@ -76,7 +76,7 @@ public struct SystemActionsEnvironment: Sendable {
     private static let previousInputVolumeKey = "asky.systemActions.previousInputVolume"
 
     public init(
-        runCommand: @escaping @Sendable (SystemCommandSpec) throws -> String,
+        runCommand: @escaping @Sendable (SystemCommandSpec) async throws -> String,
         boolPreference: @escaping @Sendable (String, String, Bool) -> Bool,
         globalStringPreference: @escaping @Sendable (String) -> String?,
         isLowPowerModeEnabled: @escaping @Sendable () -> Bool,
@@ -166,7 +166,7 @@ public struct SystemActionsEnvironment: Sendable {
         cleaning: SystemCleaningController
     ) -> SystemActionsEnvironment {
         SystemActionsEnvironment(
-            runCommand: { try SystemActionCommandRunner.run($0) },
+            runCommand: { try await SystemActionCommandRunner.run($0) },
             boolPreference: { SystemActionCommandRunner.boolPreference($0, $1, fallback: $2) },
             globalStringPreference: { SystemActionCommandRunner.globalStringPreference($0) },
             isLowPowerModeEnabled: { ProcessInfo.processInfo.isLowPowerModeEnabled },
@@ -305,32 +305,30 @@ public final class SystemActionsController: Sendable {
 
     /// Probes active media players (Apple Music / Spotify) on demand without launching closed apps.
     public func probeNowPlaying() async -> NowPlayingSnapshot? {
-        let env = self.env
-        return await Task.detached(priority: .userInitiated) { () -> NowPlayingSnapshot? in
-            let players: [(bundleID: String, appName: String)] = [
-                ("com.apple.Music", "Music"),
-                ("com.spotify.client", "Spotify"),
-            ]
-            var pausedFallback: NowPlayingSnapshot?
-            for player in players {
-                guard env.isAppRunning(player.bundleID),
-                      let output = try? env.runCommand(SystemCommandBuilder.mediaPlayerNowPlaying(appName: player.appName)),
-                      let snapshot = SystemCommandBuilder.parseNowPlayingOutput(
-                          output,
-                          appName: player.appName,
-                          bundleIdentifier: player.bundleID
-                      ) else {
-                    continue
-                }
-                if snapshot.isPlaying {
-                    return snapshot
-                }
-                if pausedFallback == nil {
-                    pausedFallback = snapshot
-                }
+        let players: [(bundleID: String, appName: String)] = [
+            ("com.apple.Music", "Music"),
+            ("com.spotify.client", "Spotify"),
+        ]
+        var pausedFallback: NowPlayingSnapshot?
+        for player in players {
+            guard !Task.isCancelled else { return nil }
+            guard env.isAppRunning(player.bundleID),
+                  let output = try? await env.runCommand(SystemCommandBuilder.mediaPlayerNowPlaying(appName: player.appName)),
+                  let snapshot = SystemCommandBuilder.parseNowPlayingOutput(
+                      output,
+                      appName: player.appName,
+                      bundleIdentifier: player.bundleID
+                  ) else {
+                continue
             }
-            return pausedFallback
-        }.value
+            if snapshot.isPlaying {
+                return snapshot
+            }
+            if pausedFallback == nil {
+                pausedFallback = snapshot
+            }
+        }
+        return pausedFallback
     }
 
     /// Reads current live state strictly on demand for the requested action IDs.
@@ -367,22 +365,15 @@ public final class SystemActionsController: Sendable {
         }
 
         if !backgroundIDs.isEmpty {
-            let env = self.env
-            let probed = await Task.detached(priority: .userInitiated) { () -> [SystemActionID: SystemActionState] in
-                var map: [SystemActionID: SystemActionState] = [:]
-                for id in backgroundIDs {
-                    map[id] = Self.probeSingleBackground(id, env: env)
-                }
-                return map
-            }.value
-            for (id, state) in probed {
-                results[id] = state
+            for id in backgroundIDs {
+                guard !Task.isCancelled else { return [:] }
+                results[id] = await Self.probeSingleBackground(id, env: env)
             }
         }
         return results
     }
 
-    private static func probeSingleBackground(_ id: SystemActionID, env: SystemActionsEnvironment) -> SystemActionState {
+    private static func probeSingleBackground(_ id: SystemActionID, env: SystemActionsEnvironment) async -> SystemActionState {
         switch id {
         case .darkMode:
             return SystemActionState(enabled: env.globalStringPreference("AppleInterfaceStyle") == "Dark")
@@ -403,7 +394,7 @@ public final class SystemActionsController: Sendable {
         case .lowPowerMode:
             return SystemActionState(enabled: env.isLowPowerModeEnabled())
         case .highPowerMode:
-            let output = (try? env.runCommand(SystemCommandBuilder.highPowerProbe())) ?? ""
+            let output = (try? await env.runCommand(SystemCommandBuilder.highPowerProbe())) ?? ""
             let parsed = SystemCommandBuilder.parseHighPowerModeOutput(output)
             return SystemActionState(enabled: parsed.enabled, available: parsed.supported, known: parsed.supported)
         case .muteMicrophone:
@@ -413,7 +404,7 @@ public final class SystemActionsController: Sendable {
             if let muted = env.outputMuted() {
                 return SystemActionState(enabled: muted, available: true, known: true)
             }
-            if let raw = try? env.runCommand(SystemCommandBuilder.readOutputVolumeSettings()),
+            if let raw = try? await env.runCommand(SystemCommandBuilder.readOutputVolumeSettings()),
                let parsed = SystemCommandBuilder.parseOutputVolumeSettings(raw) {
                 return SystemActionState(enabled: parsed.muted || parsed.volume == 0, available: true, known: true)
             }
@@ -423,9 +414,9 @@ public final class SystemActionsController: Sendable {
         case .bluetoothHeadphones:
             return env.probeBluetooth()
         case .musicPlayback:
-            return probeMediaPlayer(bundleID: "com.apple.Music", appName: "Music", env: env)
+            return await probeMediaPlayer(bundleID: "com.apple.Music", appName: "Music", env: env)
         case .spotifyPlayback:
-            return probeMediaPlayer(bundleID: "com.spotify.client", appName: "Spotify", env: env)
+            return await probeMediaPlayer(bundleID: "com.spotify.client", appName: "Spotify", env: env)
         case .focusMode:
             return env.probeFocusState()
         default:
@@ -433,7 +424,7 @@ public final class SystemActionsController: Sendable {
         }
     }
 
-    private static func probeMediaPlayer(bundleID: String, appName: String, env: SystemActionsEnvironment) -> SystemActionState {
+    private static func probeMediaPlayer(bundleID: String, appName: String, env: SystemActionsEnvironment) async -> SystemActionState {
         let installed = env.isAppInstalled(bundleID)
         guard installed else {
             return SystemActionState(enabled: false, available: false, known: true)
@@ -441,7 +432,7 @@ public final class SystemActionsController: Sendable {
         guard env.isAppRunning(bundleID) else {
             return SystemActionState(enabled: false, available: true, known: true)
         }
-        let state = try? env.runCommand(SystemCommandBuilder.mediaPlayerState(appName: appName))
+        let state = try? await env.runCommand(SystemCommandBuilder.mediaPlayerState(appName: appName))
         return SystemActionState(
             enabled: state?.lowercased() == "playing",
             available: true,
@@ -619,41 +610,33 @@ public final class SystemActionsController: Sendable {
                     feedbackMessage: CoreLocalization.format("已执行 %@", displayTitle)
                 )
             }
-            return try await Task.detached(priority: .userInitiated) {
-                let fallbackPlayers: [(bundleID: String, appName: String)] = [
-                    ("com.apple.Music", "Music"),
-                    ("com.spotify.client", "Spotify"),
-                ]
-                for player in fallbackPlayers where env.isAppRunning(player.bundleID) {
-                    _ = try env.runCommand(SystemCommandBuilder.mediaPlayerTransport(
-                        appName: player.appName,
-                        command: mediaCommand
-                    ))
-                    return SystemActionExecutionResult(
-                        state: SystemActionState(),
-                        feedbackMessage: CoreLocalization.format("已执行 %@", displayTitle)
-                    )
-                }
-                throw SystemActionError(.permissionDenied, CoreLocalization.text("需要辅助功能权限"))
-            }.value
+            let fallbackPlayers: [(bundleID: String, appName: String)] = [
+                ("com.apple.Music", "Music"),
+                ("com.spotify.client", "Spotify"),
+            ]
+            for player in fallbackPlayers where env.isAppRunning(player.bundleID) {
+                _ = try await env.runCommand(SystemCommandBuilder.mediaPlayerTransport(
+                    appName: player.appName,
+                    command: mediaCommand
+                ))
+                return SystemActionExecutionResult(
+                    state: SystemActionState(),
+                    feedbackMessage: CoreLocalization.format("已执行 %@", displayTitle)
+                )
+            }
+            throw SystemActionError(.permissionDenied, CoreLocalization.text("需要辅助功能权限"))
 
         default:
             break
         }
 
-        return try await Task.detached(priority: .userInitiated) {
-            try await Self.executeBackground(
-                id,
-                targetEnabled: targetEnabled,
-                displayTitle: displayTitle,
-                options: options,
-                env: env
-            )
-        }.value
+        return try await Self.executeBackground(
+            id, targetEnabled: targetEnabled, displayTitle: displayTitle, options: options, env: env
+        )
     }
 
-    private static func readCurrentOutputVolume(env: SystemActionsEnvironment) -> (volume: Int, muted: Bool) {
-        if let raw = try? env.runCommand(SystemCommandBuilder.readOutputVolumeSettings()),
+    private static func readCurrentOutputVolume(env: SystemActionsEnvironment) async -> (volume: Int, muted: Bool) {
+        if let raw = try? await env.runCommand(SystemCommandBuilder.readOutputVolumeSettings()),
            let parsed = SystemCommandBuilder.parseOutputVolumeSettings(raw) {
             return parsed
         }
@@ -685,57 +668,57 @@ public final class SystemActionsController: Sendable {
             return toggleFeedback(targetEnabled)
 
         case .darkMode:
-            _ = try env.runCommand(SystemCommandBuilder.darkMode(enabled: targetEnabled))
+            _ = try await env.runCommand(SystemCommandBuilder.darkMode(enabled: targetEnabled))
             return toggleFeedback(targetEnabled)
 
         case .hideDesktopIcons:
-            _ = try env.runCommand(SystemCommandBuilder.defaultsWriteBool(
+            _ = try await env.runCommand(SystemCommandBuilder.defaultsWriteBool(
                 domain: "com.apple.finder",
                 key: "CreateDesktop",
                 value: !targetEnabled
             ))
-            _ = try? env.runCommand(SystemCommandBuilder.killall("Finder"))
+            _ = try? await env.runCommand(SystemCommandBuilder.killall("Finder"))
             return toggleFeedback(targetEnabled)
 
         case .showHiddenFiles:
-            _ = try env.runCommand(SystemCommandBuilder.defaultsWriteBool(
+            _ = try await env.runCommand(SystemCommandBuilder.defaultsWriteBool(
                 domain: "com.apple.finder",
                 key: "AppleShowAllFiles",
                 value: targetEnabled
             ))
-            _ = try? env.runCommand(SystemCommandBuilder.killall("Finder"))
+            _ = try? await env.runCommand(SystemCommandBuilder.killall("Finder"))
             return toggleFeedback(targetEnabled)
 
         case .hideDock:
-            _ = try env.runCommand(SystemCommandBuilder.defaultsWriteBool(
+            _ = try await env.runCommand(SystemCommandBuilder.defaultsWriteBool(
                 domain: "com.apple.dock",
                 key: "autohide",
                 value: targetEnabled
             ))
-            _ = try env.runCommand(SystemCommandBuilder.killall("Dock"))
+            _ = try await env.runCommand(SystemCommandBuilder.killall("Dock"))
             return toggleFeedback(targetEnabled)
 
         case .hideDesktopWidgets:
-            _ = try env.runCommand(SystemCommandBuilder.defaultsWriteBool(
+            _ = try await env.runCommand(SystemCommandBuilder.defaultsWriteBool(
                 domain: "com.apple.WindowManager",
                 key: "StandardHideWidgets",
                 value: targetEnabled
             ))
-            _ = try env.runCommand(SystemCommandBuilder.defaultsWriteBool(
+            _ = try await env.runCommand(SystemCommandBuilder.defaultsWriteBool(
                 domain: "com.apple.WindowManager",
                 key: "StageManagerHideWidgets",
                 value: targetEnabled
             ))
-            _ = try env.runCommand(SystemCommandBuilder.killall("Dock"))
+            _ = try await env.runCommand(SystemCommandBuilder.killall("Dock"))
             return toggleFeedback(targetEnabled)
 
         case .stageManager:
-            _ = try env.runCommand(SystemCommandBuilder.defaultsWriteBool(
+            _ = try await env.runCommand(SystemCommandBuilder.defaultsWriteBool(
                 domain: "com.apple.WindowManager",
                 key: "GloballyEnabled",
                 value: targetEnabled
             ))
-            _ = try env.runCommand(SystemCommandBuilder.killall("Dock"))
+            _ = try await env.runCommand(SystemCommandBuilder.killall("Dock"))
             return toggleFeedback(targetEnabled)
 
         case .nightShift, .trueTone:
@@ -743,24 +726,24 @@ public final class SystemActionsController: Sendable {
             return toggleFeedback(targetEnabled)
 
         case .toggleMute:
-            _ = try env.runCommand(SystemCommandBuilder.setOutputMuted(targetEnabled))
+            _ = try await env.runCommand(SystemCommandBuilder.setOutputMuted(targetEnabled))
             return toggleFeedback(targetEnabled)
 
         case .volumeUp:
-            let current = readCurrentOutputVolume(env: env)
+            let current = await readCurrentOutputVolume(env: env)
             let base = current.muted ? 0 : current.volume
             let next = min(base + options.volumeStep, 100)
-            _ = try env.runCommand(SystemCommandBuilder.setOutputVolume(next))
+            _ = try await env.runCommand(SystemCommandBuilder.setOutputVolume(next))
             return SystemActionExecutionResult(
                 state: SystemActionState(),
                 feedbackMessage: CoreLocalization.format("音量已设为 %d%%", next)
             )
 
         case .volumeDown:
-            let current = readCurrentOutputVolume(env: env)
+            let current = await readCurrentOutputVolume(env: env)
             let base = current.muted ? 0 : current.volume
             let next = max(base - options.volumeStep, 0)
-            _ = try env.runCommand(SystemCommandBuilder.setOutputVolume(next))
+            _ = try await env.runCommand(SystemCommandBuilder.setOutputVolume(next))
             return SystemActionExecutionResult(
                 state: SystemActionState(),
                 feedbackMessage: CoreLocalization.format("音量已设为 %d%%", next)
@@ -779,7 +762,7 @@ public final class SystemActionsController: Sendable {
             guard let rawTarget, (0...100).contains(rawTarget) else {
                 throw SystemActionError(.unavailable, CoreLocalization.text("请输入 0～100 的音量数值"))
             }
-            _ = try env.runCommand(SystemCommandBuilder.setOutputVolume(rawTarget))
+            _ = try await env.runCommand(SystemCommandBuilder.setOutputVolume(rawTarget))
             return SystemActionExecutionResult(
                 state: SystemActionState(),
                 feedbackMessage: CoreLocalization.format("音量已设为 %d%%", rawTarget)
@@ -787,15 +770,15 @@ public final class SystemActionsController: Sendable {
 
         case .muteMicrophone:
             if targetEnabled {
-                if let raw = try? env.runCommand(SystemCommandBuilder.readInputVolume()),
+                if let raw = try? await env.runCommand(SystemCommandBuilder.readInputVolume()),
                    let current = Int(raw), current > 0 {
                     env.savePreviousInputVolume(current)
                 }
-                _ = try env.runCommand(SystemCommandBuilder.setInputVolume(0))
+                _ = try await env.runCommand(SystemCommandBuilder.setInputVolume(0))
             } else {
                 let saved = env.readPreviousInputVolume()
                 let restore = saved > 0 ? saved : 50
-                _ = try env.runCommand(SystemCommandBuilder.setInputVolume(restore))
+                _ = try await env.runCommand(SystemCommandBuilder.setInputVolume(restore))
                 env.savePreviousInputVolume(nil)
             }
             return toggleFeedback(targetEnabled)
@@ -827,7 +810,7 @@ public final class SystemActionsController: Sendable {
             return toggleFeedback(targetEnabled)
 
         case .highPowerMode:
-            let probe = probeSingleBackground(.highPowerMode, env: env)
+            let probe = await probeSingleBackground(.highPowerMode, env: env)
             guard probe.available else {
                 throw SystemActionError(.unavailable, CoreLocalization.text("系统版本不支持此操作"))
             }
@@ -843,74 +826,74 @@ public final class SystemActionsController: Sendable {
             guard env.isAppInstalled("com.apple.Music") else {
                 throw SystemActionError(.unavailable, CoreLocalization.format("未安装 %@", "Music"))
             }
-            _ = try env.runCommand(SystemCommandBuilder.mediaPlayerSetPlaying(appName: "Music", playing: targetEnabled))
+            _ = try await env.runCommand(SystemCommandBuilder.mediaPlayerSetPlaying(appName: "Music", playing: targetEnabled))
             return toggleFeedback(targetEnabled)
 
         case .spotifyPlayback:
             guard env.isAppInstalled("com.spotify.client") else {
                 throw SystemActionError(.unavailable, CoreLocalization.format("未安装 %@", "Spotify"))
             }
-            _ = try env.runCommand(SystemCommandBuilder.mediaPlayerSetPlaying(appName: "Spotify", playing: targetEnabled))
+            _ = try await env.runCommand(SystemCommandBuilder.mediaPlayerSetPlaying(appName: "Spotify", playing: targetEnabled))
             return toggleFeedback(targetEnabled)
 
         case .screenSaver:
-            _ = try env.runCommand(SystemCommandBuilder.screenSaver())
+            _ = try await env.runCommand(SystemCommandBuilder.screenSaver())
             return SystemActionExecutionResult(
                 state: SystemActionState(),
                 feedbackMessage: CoreLocalization.format("已执行 %@", displayTitle)
             )
 
         case .displaySleep:
-            _ = try env.runCommand(SystemCommandBuilder.displaySleep())
+            _ = try await env.runCommand(SystemCommandBuilder.displaySleep())
             return SystemActionExecutionResult(
                 state: SystemActionState(),
                 feedbackMessage: CoreLocalization.format("已执行 %@", displayTitle)
             )
 
         case .lockScreen:
-            _ = try env.runCommand(SystemCommandBuilder.lockScreen())
+            _ = try await env.runCommand(SystemCommandBuilder.lockScreen())
             return SystemActionExecutionResult(
                 state: SystemActionState(),
                 feedbackMessage: CoreLocalization.format("已执行 %@", displayTitle)
             )
 
         case .sleep:
-            _ = try env.runCommand(SystemCommandBuilder.systemSleep())
+            _ = try await env.runCommand(SystemCommandBuilder.systemSleep())
             return SystemActionExecutionResult(
                 state: SystemActionState(),
                 feedbackMessage: CoreLocalization.format("已执行 %@", displayTitle)
             )
 
         case .restart:
-            _ = try env.runCommand(SystemCommandBuilder.systemRestart())
+            _ = try await env.runCommand(SystemCommandBuilder.systemRestart())
             return SystemActionExecutionResult(
                 state: SystemActionState(),
                 feedbackMessage: CoreLocalization.format("已执行 %@", displayTitle)
             )
 
         case .shutDown:
-            _ = try env.runCommand(SystemCommandBuilder.systemShutDown())
+            _ = try await env.runCommand(SystemCommandBuilder.systemShutDown())
             return SystemActionExecutionResult(
                 state: SystemActionState(),
                 feedbackMessage: CoreLocalization.format("已执行 %@", displayTitle)
             )
 
         case .logOut:
-            _ = try env.runCommand(SystemCommandBuilder.systemLogOut())
+            _ = try await env.runCommand(SystemCommandBuilder.systemLogOut())
             return SystemActionExecutionResult(
                 state: SystemActionState(),
                 feedbackMessage: CoreLocalization.format("已执行 %@", displayTitle)
             )
 
         case .openTrash:
-            _ = try env.runCommand(SystemCommandBuilder.openTrash())
+            _ = try await env.runCommand(SystemCommandBuilder.openTrash())
             return SystemActionExecutionResult(
                 state: SystemActionState(),
                 feedbackMessage: CoreLocalization.format("已执行 %@", displayTitle)
             )
 
         case .dismissNotifications:
-            let outcome = try env.runCommand(SystemCommandBuilder.dismissNotifications())
+            let outcome = try await env.runCommand(SystemCommandBuilder.dismissNotifications())
             let message = outcome == "none"
                 ? CoreLocalization.text("当前没有可清除的通知")
                 : CoreLocalization.format("已执行 %@", displayTitle)
@@ -920,7 +903,7 @@ public final class SystemActionsController: Sendable {
             )
 
         case .emptyTrash:
-            let outcome = try env.runCommand(SystemCommandBuilder.emptyTrash())
+            let outcome = try await env.runCommand(SystemCommandBuilder.emptyTrash())
             let message = outcome == "empty"
                 ? CoreLocalization.text("废纸篓已为空")
                 : CoreLocalization.format("已执行 %@", displayTitle)
@@ -959,7 +942,7 @@ public final class SystemActionsController: Sendable {
                 throw SystemActionError(.unavailable, message)
             }
             for volume in volumes {
-                _ = try env.runCommand(SystemCommandBuilder.ejectDisk(path: volume.url.path))
+                _ = try await env.runCommand(SystemCommandBuilder.ejectDisk(path: volume.url.path))
             }
             let feedback = options.ejectScope == .diskImagesOnly
                 ? CoreLocalization.format("已推出 %d 个磁盘映像", volumes.count)

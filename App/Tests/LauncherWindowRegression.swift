@@ -847,6 +847,8 @@ enum LauncherWindowRegression {
         model.results = [SearchResult(source: .app,
                                       target: TargetRef(kind: "app", identifier: "/System/Applications/Notes.app"),
                                       title: "Notes", actions: [.open, .revealInFinder], score: 1)]
+        try require(model.filteredSecondaryActions.isEmpty, "Closed menus must not prepare application actions")
+        guard case .menu = model.secondaryActionPresentation else { throw CocoaError(.coderValueNotFound) }
         try require(model.toggleActionsMenu(), "Application actions must open")
         let actions = model.filteredSecondaryActions
         let height = LauncherMorphingActions.menuHeight(for: actions, availableHeight: 460)
@@ -2274,8 +2276,7 @@ enum LauncherWindowRegression {
             throw NSError(domain: "StaleSelection", code: 2,
                           userInfo: [NSLocalizedDescriptionKey: "scoped search did not settle: \(model.results.map(\.title))"])
         }
-        // Source order puts files between bookmark and tab searches, but both commands
-        // appear together above the file section.
+        // A concrete file match precedes the grouped generic browser searches.
         let folderURL = root.appending(path: "orca", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folderURL, withIntermediateDirectories: true)
         let folder = SearchResult(source: .file, target: TargetRef(kind: "file", identifier: folderURL.path),
@@ -2287,13 +2288,16 @@ enum LauncherWindowRegression {
         ])
         grouped.query = "orca"
         try await settle(grouped)
-        try require(grouped.selectedActionResult?.target.kind == "bookmark-search", "bookmark search must start the command section")
+        try require(grouped.selectedActionResult?.target == folder.target, "Local matches must precede generic searches")
         grouped.move(1)
-        try require(grouped.selectedActionResult?.target.kind == "tab-search", "Down must reach tab search before the folder")
+        try require(grouped.selectedActionResult?.target.kind == "bookmark-search", "Down must cross into browser searches")
         grouped.move(1)
-        try require(grouped.selectedActionResult?.target == folder.target, "Down must cross the header to the folder")
+        try require(grouped.selectedActionResult?.target.kind == "tab-search", "Down must reach tab search after bookmarks")
         grouped.move(-1)
-        try require(grouped.selectedActionResult?.target.kind == "tab-search", "Up from the folder must return to tab search")
+        try require(grouped.selectedActionResult?.target.kind == "bookmark-search", "Up must return to bookmarks")
+        grouped.move(-1)
+        try require(grouped.selectedActionResult?.target == folder.target, "Up must cross the header to the folder")
+        grouped.move(2)
         grouped.submit(.executeSelection)
         try require(grouped.isTabScope && grouped.inputText == "orca", "Return must search open tabs with the original query")
 

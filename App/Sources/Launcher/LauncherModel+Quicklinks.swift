@@ -173,11 +173,19 @@ extension LauncherModel {
         update()
     }
 
+    private func quicklinkClipboardText() -> String {
+        let count = ClipboardAccess.changeCount
+        if let quicklinkClipboard, quicklinkClipboard.count == count { return quicklinkClipboard.text }
+        let text = clipboardTextProvider()
+        quicklinkClipboard = (count, text)
+        return text
+    }
+
     func updateQuicklinkScope(_ quicklink: Quicklink) {
         batches = []
         remainingSearchProviders = 0
         isSearching = false
-        let context = QuicklinkContext(query: quicklinkText, clipboard: clipboardTextProvider())
+        let context = QuicklinkContext(query: quicklinkText, clipboard: quicklink.usesClipboard ? quicklinkClipboardText() : "")
         switch quicklink.resolve(with: context) {
         case .success(let resolution):
             let title = quicklinkText.isEmpty
@@ -217,7 +225,7 @@ extension LauncherModel {
         }
         guard !hits.isEmpty else { return [] }
         let clipboard = hits.contains(where: { !$0.quicklink.supportsQuery && $0.quicklink.usesClipboard })
-            ? clipboardTextProvider()
+            ? quicklinkClipboardText()
             : ""
         let context = QuicklinkContext(query: "", clipboard: clipboard)
         return hits.map { hit in

@@ -97,14 +97,13 @@ struct LauncherView: View {
                         let rect = geometry[anchor]
                         let availableHeight = max(32, rect.maxY - 12)
                         let width = LauncherLayout.searchableActionsMenuWidth
-                        let height = LauncherMorphingActions.menuHeight(
-                            for: model.filteredSecondaryActions, availableHeight: availableHeight
-                        )
+                        let actions = model.isActionsMenuPresented ? model.filteredSecondaryActions : []
+                        let height = LauncherMorphingActions.menuHeight(for: actions, availableHeight: availableHeight)
                         let hitRect = CGRect(x: rect.maxX - width, y: geometry.size.height - rect.maxY,
                                              width: width, height: height)
                         let surfaceWidth = model.isActionsMenuPresented ? width : rect.width
                         let surfaceHeight = model.isActionsMenuPresented ? height : rect.height
-                        LauncherMorphingActions(model: model, menuHeight: height)
+                        LauncherMorphingActions(model: model, menuHeight: height, menuActions: actions)
                             .frame(width: surfaceWidth, height: surfaceHeight, alignment: .bottomTrailing)
                             .position(x: rect.maxX - surfaceWidth / 2, y: rect.maxY - surfaceHeight / 2)
                             .onChange(of: hitRect, initial: true) { _, frame in
