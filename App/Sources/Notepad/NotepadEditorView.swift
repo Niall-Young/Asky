@@ -69,6 +69,7 @@ final class NotepadTextView: NSTextView {
     }
     var editorScheme: ColorScheme = .light {
         didSet {
+            selectedTextAttributes = ChatTextSelection.attributes(for: editorScheme)
             if oldValue != editorScheme { applyTypographyToStorage() }
         }
     }
@@ -2112,7 +2113,9 @@ struct NotepadEditorView: NSViewRepresentable {
             scrollView.scrollerInsets = insets
         }
         textView.placeholderText = placeholder
-        textView.editorScheme = colorScheme
+        if textView.editorScheme != colorScheme {
+            textView.editorScheme = colorScheme
+        }
         textView.editorContrast = contrast
         textView.placeholderColor = ThemeColor.kTextSubtlest.nsColor(for: colorScheme)
 

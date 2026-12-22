@@ -477,6 +477,19 @@ enum NotepadRegression {
         guard let editor = model.editor, let layout = editor.layoutManager else {
             throw NSError(domain: "NotepadRegression", code: 7)
         }
+        let originalScheme = editor.editorScheme
+        editor.replaceEntireDocument("正文\n**第二段**")
+        let selection = NSRange(location: 1, length: 4)
+        editor.setSelectedRange(selection)
+        for scheme in [originalScheme, originalScheme == .light ? .dark : .light, originalScheme] {
+            if editor.editorScheme != scheme { editor.editorScheme = scheme }
+            let colors = editor.selectedTextAttributes
+            try require(colors[.backgroundColor] as? NSColor == NSColor(SolidWindowPalette.actionFill(scheme)) &&
+                        colors[.foregroundColor] as? NSColor == NSColor(SolidWindowPalette.actionForeground(scheme)),
+                        "Notepad selection must match AI chat in \(scheme)")
+            try require(editor.selectedRange() == selection, "Changing appearance must preserve the selection")
+        }
+
         func indicator(in view: NSTextView, under root: NSView? = nil) throws -> NSTextInsertionIndicator {
             func find(in parent: NSView) -> NSTextInsertionIndicator? {
                 if let caret = parent as? NSTextInsertionIndicator { return caret }
