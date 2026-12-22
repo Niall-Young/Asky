@@ -11,6 +11,7 @@ struct ChatResponseGroup: Identifiable, Equatable {
     var startedAt: Date?
     var isRunning = false
     var state: AgentTaskState?
+    var longWaitStatusText: String?
     var suppressThinkingIndicator = false
 
     var tools: [ChatItem] { items.filter { if case .tool = $0.kind { true } else { false } } }
@@ -141,7 +142,7 @@ struct ResponseGroupView: View, Equatable {
                     .padding(.top, topSpacing)
             }
             if group.showsThinkingIndicator {
-                ChatTypingBubble(grouping: layout.typingGrouping)
+                ChatTypingBubble(grouping: layout.typingGrouping, statusText: group.longWaitStatusText)
                     .padding(.top, layout.typingTopSpacing)
             } else if replyStartIndex < content.count {
                 VStack(alignment: .leading, spacing: 0) {
@@ -263,19 +264,22 @@ final class TranscriptReplyTransition {
         let startedAt: Date
         let typingGrouping: ChatBubbleGrouping
         let typingTopSpacing: CGFloat
+        var typingStatusText: String? = nil
     }
 
     private(set) var active: ActiveTransition?
     @ObservationIgnored private var armedGroupID: String?
     @ObservationIgnored private var armedTypingGrouping: ChatBubbleGrouping = .solo
     @ObservationIgnored private var armedTypingTopSpacing: CGFloat = 0
+    @ObservationIgnored private var armedTypingStatusText: String?
     @ObservationIgnored private var pending: ActiveTransition?
     @ObservationIgnored private var settleTask: Task<Void, Never>?
 
     func syncThinkingStateInBody(
         thinkingGroupID: String?,
         typingGrouping: ChatBubbleGrouping?,
-        typingTopSpacing: CGFloat?
+        typingTopSpacing: CGFloat?,
+        typingStatusText: String? = nil
     ) {
         guard let thinkingGroupID else { return }
         // Only arm or refresh while no other completed group is waiting to be committed on Frame 0.
@@ -283,6 +287,7 @@ final class TranscriptReplyTransition {
             armedGroupID = thinkingGroupID
             if let typingGrouping { armedTypingGrouping = typingGrouping }
             if let typingTopSpacing { armedTypingTopSpacing = typingTopSpacing }
+            armedTypingStatusText = typingStatusText
         }
     }
 
@@ -312,7 +317,8 @@ final class TranscriptReplyTransition {
             token: UUID(),
             startedAt: Date(),
             typingGrouping: armedTypingGrouping,
-            typingTopSpacing: armedTypingTopSpacing
+            typingTopSpacing: armedTypingTopSpacing,
+            typingStatusText: armedTypingStatusText
         )
         pending = next
         return next
@@ -337,7 +343,9 @@ final class TranscriptReplyTransition {
         } else if let armedGroupID, armedGroupID != currentThinkingGroupID {
             let savedGrouping = armedTypingGrouping
             let savedTopSpacing = armedTypingTopSpacing
+            let savedStatusText = armedTypingStatusText
             self.armedGroupID = nil
+            self.armedTypingStatusText = nil
             if !isStagingPrepend,
                let completed = groups.first(where: { $0.id == armedGroupID && !$0.showsThinkingIndicator && Self.hasReplyContent(in: $0) }) {
                 start(
@@ -346,7 +354,8 @@ final class TranscriptReplyTransition {
                         token: UUID(),
                         startedAt: Date(),
                         typingGrouping: savedGrouping,
-                        typingTopSpacing: savedTopSpacing
+                        typingTopSpacing: savedTopSpacing,
+                        typingStatusText: savedStatusText
                     ),
                     reduceMotion: reduceMotion
                 )
@@ -358,6 +367,7 @@ final class TranscriptReplyTransition {
             armedGroupID = currentThinkingGroupID
             armedTypingGrouping = layouts[index].typingGrouping
             armedTypingTopSpacing = layouts[index].typingTopSpacing
+            armedTypingStatusText = groups[index].longWaitStatusText
         }
     }
 
@@ -372,6 +382,7 @@ final class TranscriptReplyTransition {
             armedGroupID = currentThinkingGroupID
             armedTypingGrouping = layouts[index].typingGrouping
             armedTypingTopSpacing = layouts[index].typingTopSpacing
+            armedTypingStatusText = groups[index].longWaitStatusText
         }
     }
 
@@ -380,6 +391,7 @@ final class TranscriptReplyTransition {
         settleTask = nil
         pending = nil
         armedGroupID = nil
+        armedTypingStatusText = nil
         if active != nil {
             active = nil
         }
@@ -482,13 +494,17 @@ private struct ReplyArrivalTransitionModifier: ViewModifier {
                 }
                 .overlay(alignment: .topLeading) {
                     if let transition, frame.showsTypingOverlay {
-                        ChatTypingBubble(grouping: transition.typingGrouping, animated: false)
-                            .padding(.top, transition.typingTopSpacing)
-                            .scaleEffect(frame.typingScale, anchor: .leading)
-                            .offset(x: frame.typingOffsetX)
-                            .opacity(frame.typingOpacity)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
+                        ChatTypingBubble(
+                            grouping: transition.typingGrouping,
+                            statusText: transition.typingStatusText,
+                            animated: false
+                        )
+                        .padding(.top, transition.typingTopSpacing)
+                        .scaleEffect(frame.typingScale, anchor: .leading)
+                        .offset(x: frame.typingOffsetX)
+                        .opacity(frame.typingOpacity)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                     }
                 }
         }
@@ -498,15 +514,39 @@ private struct ReplyArrivalTransitionModifier: ViewModifier {
 /// Sits below any verified calendar cards until the final reply arrives.
 private struct ChatTypingBubble: View {
     var grouping: ChatBubbleGrouping = .solo
+    var statusText: String? = nil
     var animated: Bool = true
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var visibleStatusText: String? {
+        guard let statusText, !statusText.isEmpty else { return nil }
+        return statusText
+    }
 
     var body: some View {
-        ChatTypingDots(animated: animated)
-            .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, 19)
-            .background {
-                grouping.shape(for: .leading).fill(SolidWindowPalette.chatBubble(scheme))
+        HStack(alignment: .center, spacing: 10) {
+            ChatTypingDots(animated: animated)
+            if let visibleStatusText {
+                Text(verbatim: visibleStatusText)
+                    .textStyle(AgentLayout.message)
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .id(visibleStatusText)
+                    .transition(.opacity)
             }
+        }
+        .padding(.horizontal, AgentLayout.messageHorizontalInset)
+        .padding(.vertical, visibleStatusText == nil ? 19 : AgentLayout.messageVerticalInset)
+        .background {
+            grouping.shape(for: .leading).fill(SolidWindowPalette.chatBubble(scheme))
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: visibleStatusText)
+        .frame(maxWidth: AgentLayout.assistantBubbleMaxWidth, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(visibleStatusText ?? NSLocalizedString("思考中…", comment: ""))
     }
 }
 

@@ -236,10 +236,13 @@ final class AgentModel {
     @ObservationIgnored private(set) var streaming = ""
     private(set) var taskID: String?
     private(set) var taskStartedAt: Date?
-    @ObservationIgnored var longWaitNarrationDelay: Duration = AgentLongWaitNarration.defaultDelay
-    @ObservationIgnored private var longWaitNarrationTask: Task<Void, Never>?
-    @ObservationIgnored private var longWaitNarrationEmittedTaskID: String?
-    @ObservationIgnored private var longWaitNarrationVariantCounter = 0
+    private(set) var longWaitStatusText: String?
+    @ObservationIgnored var longWaitInitialDelay: Duration = AgentLongWaitNarration.initialDelay
+    @ObservationIgnored var longWaitRotationInterval: Duration = AgentLongWaitNarration.rotationInterval
+    @ObservationIgnored var longWaitExtendedThreshold: TimeInterval = AgentLongWaitNarration.defaultExtendedThreshold
+    @ObservationIgnored private var longWaitStatusTask: Task<Void, Never>?
+    @ObservationIgnored private var longWaitLastActivity: AgentLongWaitNarration.Activity?
+    @ObservationIgnored private var longWaitRotationStep = 0
     private struct PendingFollowUp {
         let id: String
         let conversationID: String
@@ -689,7 +692,7 @@ final class AgentModel {
         pendingFollowUps.removeAll()
         if let id = taskID, let agent = app.agent {
             stoppedTaskID = id
-            cancelLongWaitNarration()
+            clearLongWaitStatus()
             let previousStream = streamTask
             await agent.cancel(taskID: id)
             await previousStream?.value
@@ -1286,7 +1289,7 @@ final class AgentModel {
         guard let id = taskID, let agent = app.agent else { return }
         // An explicit Stop must also win while keyword recall is still running, before the request is submitted.
         stoppedTaskID = id
-        cancelLongWaitNarration()
+        clearLongWaitStatus()
         Task { await agent.cancel(taskID: id) }
     }
 
@@ -1313,71 +1316,94 @@ final class AgentModel {
         state = .starting
         pendingReply = nil
         streaming = ""
-        cancelLongWaitNarration()
-        longWaitNarrationEmittedTaskID = nil
-        scheduleLongWaitNarrationIfNeeded(for: taskID)
+        clearLongWaitStatus()
+        longWaitRotationStep = 0
+        startLongWaitStatusLoop(for: taskID, initialDelay: longWaitInitialDelay)
     }
 
-    private func cancelLongWaitNarration() {
-        longWaitNarrationTask?.cancel()
-        longWaitNarrationTask = nil
-    }
-
-    private func scheduleLongWaitNarrationIfNeeded(for expectedTaskID: String) {
-        guard taskID == expectedTaskID,
-              stoppedTaskID != expectedTaskID,
-              longWaitNarrationEmittedTaskID != expectedTaskID,
-              longWaitNarrationTask == nil,
-              pendingReply == nil,
-              !items.contains(where: { $0.responseID == expectedTaskID && $0.kind == .toolNarration }) else {
-            return
-        }
-        let delay = longWaitNarrationDelay
-        longWaitNarrationTask = Task { @MainActor [weak self] in
-            do {
-                try await Task.sleep(for: delay)
-            } catch {
-                return
-            }
-            guard let self else { return }
-            self.longWaitNarrationTask = nil
-            self.emitLongWaitNarrationIfEligible(for: expectedTaskID)
+    private func clearLongWaitStatus() {
+        longWaitStatusTask?.cancel()
+        longWaitStatusTask = nil
+        longWaitLastActivity = nil
+        if longWaitStatusText != nil {
+            longWaitStatusText = nil
         }
     }
 
-    private func emitLongWaitNarrationIfEligible(for expectedTaskID: String) {
-        guard taskID == expectedTaskID,
-              stoppedTaskID != expectedTaskID,
-              longWaitNarrationEmittedTaskID != expectedTaskID,
-              pendingReply == nil,
-              !items.contains(where: { $0.responseID == expectedTaskID && $0.kind == .toolNarration }) else {
-            return
-        }
-        switch state {
-        case .starting, .running, .compacting, nil:
-            break
-        case .awaitingInput, .awaitingConfirmation, .completed, .cancelled, .failed, .pendingVerification:
-            return
-        }
+    private func currentLongWaitActivity(for expectedTaskID: String) -> AgentLongWaitNarration.Activity {
         let turnItems = items.filter { $0.responseID == expectedTaskID }
         let activeToolName = turnItems.last(where: { $0.kind == .tool(nil) })?.toolName
         let hasCompletedTools = turnItems.contains { item in
             if case .tool(let status) = item.kind { return status != nil }
             return false
         }
-        let activity = AgentLongWaitNarration.classify(
+        return AgentLongWaitNarration.classify(
             state: state,
             activeToolName: activeToolName,
             hasCompletedTools: hasCompletedTools
         )
-        let text = AgentLongWaitNarration.message(
+    }
+
+    private func isEligibleForLongWaitStatus(for expectedTaskID: String) -> Bool {
+        guard taskID == expectedTaskID,
+              stoppedTaskID != expectedTaskID,
+              pendingReply == nil else {
+            return false
+        }
+        switch state {
+        case .starting, .running, .compacting, nil:
+            return true
+        case .awaitingInput, .awaitingConfirmation, .completed, .cancelled, .failed, .pendingVerification:
+            return false
+        }
+    }
+
+    private func startLongWaitStatusLoop(for expectedTaskID: String, initialDelay: Duration) {
+        guard isEligibleForLongWaitStatus(for: expectedTaskID) else { return }
+        longWaitStatusTask?.cancel()
+        let rotationInterval = longWaitRotationInterval
+        longWaitStatusTask = Task { @MainActor [weak self] in
+            var waitDuration = initialDelay
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: waitDuration)
+                } catch {
+                    return
+                }
+                guard let self, self.isEligibleForLongWaitStatus(for: expectedTaskID) else {
+                    self?.clearLongWaitStatus()
+                    return
+                }
+                self.publishLongWaitStatus(for: expectedTaskID)
+                waitDuration = rotationInterval
+            }
+        }
+    }
+
+    private func publishLongWaitStatus(for expectedTaskID: String) {
+        guard isEligibleForLongWaitStatus(for: expectedTaskID) else { return }
+        let activity = currentLongWaitActivity(for: expectedTaskID)
+        let elapsed = max(0, Date().timeIntervalSince(taskStartedAt ?? Date()))
+        let next = AgentLongWaitNarration.message(
             for: activity,
             style: app.settings.agentPromptStyle,
-            variant: longWaitNarrationVariantCounter
+            elapsed: elapsed,
+            extendedThreshold: longWaitExtendedThreshold,
+            step: longWaitRotationStep,
+            avoiding: longWaitStatusText
         )
-        longWaitNarrationVariantCounter += 1
-        longWaitNarrationEmittedTaskID = expectedTaskID
-        appendTrimmed(ChatItem(id: UUID().uuidString, kind: .toolNarration, text: text))
+        longWaitRotationStep += 1
+        longWaitLastActivity = activity
+        longWaitStatusText = next
+    }
+
+    private func refreshLongWaitStatusIfActivityChanged(for expectedTaskID: String) {
+        guard longWaitStatusText != nil, isEligibleForLongWaitStatus(for: expectedTaskID) else { return }
+        let activity = currentLongWaitActivity(for: expectedTaskID)
+        guard activity != longWaitLastActivity else { return }
+        publishLongWaitStatus(for: expectedTaskID)
+        // Reset the rotation beat so a phase transition does not immediately flip again.
+        startLongWaitStatusLoop(for: expectedTaskID, initialDelay: longWaitRotationInterval)
     }
 
     private func appendAssistant(_ text: String, conversationID: String) -> String? {
@@ -1429,31 +1455,41 @@ final class AgentModel {
             switch s {
             case .starting, .running, .compacting:
                 if let activeTaskID = taskID {
-                    scheduleLongWaitNarrationIfNeeded(for: activeTaskID)
+                    if longWaitStatusTask == nil {
+                        startLongWaitStatusLoop(for: activeTaskID, initialDelay: longWaitInitialDelay)
+                    } else {
+                        refreshLongWaitStatusIfActivityChanged(for: activeTaskID)
+                    }
                 }
             case .awaitingInput, .awaitingConfirmation, .completed, .cancelled, .failed, .pendingVerification:
-                cancelLongWaitNarration()
+                clearLongWaitStatus()
             }
         case .textDelta(_, let text):
             streaming += text
         case .message(_, let text):
             pendingReply = text
             streaming = text
-            cancelLongWaitNarration()
+            clearLongWaitStatus()
         case .toolCall(_, let req):
-            // Retain text already shown to the user as a visible pre-tool bubble,
-            // unless this turn already emitted a client-side long-wait reassurance bubble.
+            // Retain text already shown to the user as a visible pre-tool bubble.
             let narration = AgentMessageSplit.strippingMarkers(streaming)
-            if !narration.isEmpty {
-                if longWaitNarrationEmittedTaskID != taskID {
-                    appendTrimmed(ChatItem(id: UUID().uuidString, kind: .toolNarration, text: narration))
-                }
-                cancelLongWaitNarration()
+            let emittedNarration = !narration.isEmpty
+            if emittedNarration {
+                appendTrimmed(ChatItem(id: UUID().uuidString, kind: .toolNarration, text: narration))
             }
             pendingReply = nil
             streaming = ""
             pendingToolRequests[req.requestID] = req
             appendTrimmed(ChatItem(id: req.requestID, kind: .tool(nil), text: String(format: NSLocalizedString("调用 %@…", comment: ""), req.tool), toolName: req.tool))
+            if let activeTaskID = taskID {
+                if emittedNarration {
+                    // Reset silence timer after the model just spoke to the user.
+                    clearLongWaitStatus()
+                    startLongWaitStatusLoop(for: activeTaskID, initialDelay: longWaitInitialDelay)
+                } else {
+                    refreshLongWaitStatusIfActivityChanged(for: activeTaskID)
+                }
+            }
         case .toolResult(_, let r):
             let request = pendingToolRequests.removeValue(forKey: r.requestID)
             if let i = items.lastIndex(where: { $0.id == r.requestID }) {
@@ -1471,18 +1507,21 @@ final class AgentModel {
                 item.applyToolResult(r, request: request)
                 appendTrimmed(item)
             }
+            if let activeTaskID = taskID {
+                refreshLongWaitStatusIfActivityChanged(for: activeTaskID)
+            }
         case .clarification(_, let q):
             pendingReply = q
             streaming = ""
-            cancelLongWaitNarration()
+            clearLongWaitStatus()
         case .confirmationRequired:
             state = .awaitingConfirmation
-            cancelLongWaitNarration()
+            clearLongWaitStatus()
         case .error(_, let msg):
-            cancelLongWaitNarration()
+            clearLongWaitStatus()
             appendTrimmed(ChatItem(id: UUID().uuidString, kind: .error, text: msg))
         case .runtimeExited:
-            cancelLongWaitNarration()
+            clearLongWaitStatus()
             if taskID != nil { appendTrimmed(ChatItem(id: UUID().uuidString, kind: .error, text: NSLocalizedString("AI 服务意外中断，未能完成回复，请重试", comment: ""))) }
         }
     }
@@ -1513,7 +1552,7 @@ final class AgentModel {
     }
 
     func finishTask(conversationID cid: String, now: Date = Date()) {
-        cancelLongWaitNarration()
+        clearLongWaitStatus()
         let finishedState = state
         let completed = finishedState == .completed && taskID != nil && stoppedTaskID != taskID
         var replyID: String?
@@ -1560,7 +1599,6 @@ final class AgentModel {
         taskStartedAt = nil
         taskID = nil
         stoppedTaskID = nil
-        longWaitNarrationEmittedTaskID = nil
         streamTask = nil
         let queuedFollowUps = pendingFollowUps
         pendingFollowUps.removeAll()

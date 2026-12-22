@@ -4174,59 +4174,76 @@ enum AgentReplyRegression {
         precondition(AgentLongWaitNarration.classify(state: .running, activeToolName: nil, hasCompletedTools: true) == .synthesizingAfterTools)
         precondition(AgentLongWaitNarration.classify(state: .running, activeToolName: nil, hasCompletedTools: false) == .thinking)
 
-        // 2. Friendly and rigorous personas produce distinct, non-empty copy without exposing raw tool names.
+        // 2. Friendly and rigorous personas produce distinct, non-empty copy without trailing periods or raw tool names.
         for activity in [
             AgentLongWaitNarration.Activity.thinking, .webResearch, .compacting,
             .mapsAndRoute, .localData, .fileGeneration, .automationAndTools, .synthesizingAfterTools
         ] {
-            let friendly = AgentLongWaitNarration.message(for: activity, style: .friendly, variant: 0)
-            let rigorous = AgentLongWaitNarration.message(for: activity, style: .rigorous, variant: 0)
-            precondition(!friendly.isEmpty && !rigorous.isEmpty, "Long-wait narration must not be empty for \(activity)")
+            let friendly = AgentLongWaitNarration.message(for: activity, style: .friendly, step: 0)
+            let rigorous = AgentLongWaitNarration.message(for: activity, style: .rigorous, step: 0)
+            precondition(!friendly.isEmpty && !rigorous.isEmpty, "Long-wait status must not be empty for \(activity)")
             precondition(friendly != rigorous, "Friendly and rigorous personas should use distinct tone for \(activity)")
             precondition(!friendly.hasSuffix("。") && !rigorous.hasSuffix("。"), "Chinese UI copy must not end with trailing period")
             precondition(!friendly.contains("web_search") && !rigorous.contains("web_search"))
         }
+        for style in [AgentPromptStyle.friendly, .rigorous] {
+            let extended = AgentLongWaitNarration.extendedWaitCandidates(style: style)
+            precondition(extended.count >= 3 && extended.allSatisfy { !$0.isEmpty && !$0.hasSuffix("。") })
+        }
 
         let store = ConversationStore(app.store)
         let model = AgentModel(app: app)
-        model.longWaitNarrationDelay = .milliseconds(60)
+        model.longWaitInitialDelay = .milliseconds(50)
+        model.longWaitRotationInterval = .milliseconds(50)
+        model.longWaitExtendedThreshold = 0.09
         let originalStyle = app.settings.agentPromptStyle
         defer { app.settings.agentPromptStyle = originalStyle }
 
-        // 3. Pure long thinking triggers exactly one persisted toolNarration bubble above the final reply.
+        // 3. Long pure thinking shows transient status, rotates periodically (including extended-wait lines),
+        //    and disappears cleanly without persisting any bubble into transcript items or history.
         app.settings.agentPromptStyle = .friendly
-        let cid1 = try store.create(title: "Long wait pure thinking")
-        _ = try store.append(conversationID: cid1, role: "user", text: "帮我做一份详细分析")
+        let cid1 = try store.create(title: "Long wait transient rotation")
+        _ = try store.append(conversationID: cid1, role: "user", text: "帮我做一份超长深度分析")
         model.open(cid1)
         model.beginResponse(taskID: "lw-think")
         model.handle(.taskState(taskID: "lw-think", .running), conversationID: cid1)
-        try await Task.sleep(for: .milliseconds(120))
-        let thinkNarrations = model.items.filter { $0.responseID == "lw-think" && $0.kind == .toolNarration }
-        precondition(thinkNarrations.count == 1, "Expected 1 long-wait bubble for pure thinking, got \(thinkNarrations.count)")
-        precondition(thinkNarrations[0].text == AgentLongWaitNarration.message(for: .thinking, style: .friendly, variant: 0))
+        precondition(model.longWaitStatusText == nil, "Status must stay hidden before initial delay")
 
-        // Late model pre-tool narration after fallback already spoke must not produce a second bubble.
-        model.handle(.textDelta(taskID: "lw-think", "我再查一下。"), conversationID: cid1)
-        model.handle(.toolCall(taskID: "lw-think", ActionRequest(
-            requestID: "lw-late-tool", tool: "web_search", arguments: [:], origin: .agent(sessionID: cid1), intent: .explicitRequest
-        )), conversationID: cid1)
-        precondition(model.items.filter { $0.responseID == "lw-think" && $0.kind == .toolNarration }.count == 1,
-                     "At most one transition bubble may appear per turn")
+        try await Task.sleep(for: .milliseconds(80))
+        let firstStatus = model.longWaitStatusText
+        precondition(firstStatus == AgentLongWaitNarration.message(for: .thinking, style: .friendly, step: 0),
+                     "Expected first thinking status, got \(String(describing: firstStatus))")
+        precondition(model.items.filter { $0.responseID == "lw-think" && $0.kind == .toolNarration }.isEmpty,
+                     "Transient status must not append permanent toolNarration bubbles")
+
+        var observedStatuses: [String] = firstStatus.map { [$0] } ?? []
+        for _ in 0..<5 {
+            try await Task.sleep(for: .milliseconds(60))
+            if let text = model.longWaitStatusText, text != observedStatuses.last {
+                observedStatuses.append(text)
+            }
+        }
+        precondition(Set(observedStatuses).count >= 3,
+                     "Long-running turn must rotate across multiple reassurance lines, saw \(observedStatuses)")
+        let friendlyExtended = Set(AgentLongWaitNarration.extendedWaitCandidates(style: .friendly))
+        precondition(observedStatuses.contains { friendlyExtended.contains($0) },
+                     "Extended-duration turns must surface calm long-running reassurance lines, saw \(observedStatuses)")
 
         model.handle(.message(taskID: "lw-think", "这是最终分析结果"), conversationID: cid1)
+        precondition(model.longWaitStatusText == nil, "Arrival of final message must clear transient status")
         model.handle(.taskState(taskID: "lw-think", .completed), conversationID: cid1)
         model.finishTask(conversationID: cid1)
+        precondition(model.longWaitStatusText == nil, "Completed turn must leave no transient status")
+        precondition(model.items.filter { $0.kind == .toolNarration }.isEmpty,
+                     "Transient status must never remain in transcript after completion")
         model.open(cid1)
-        precondition(model.items.filter { $0.kind == .toolNarration }.count == 1,
-                     "Long-wait bubble must remain persisted above final reply after reload")
-        precondition(model.items.filter { $0.kind == .assistant }.map(\.text) == ["这是最终分析结果"])
-        let dialogue1 = store.messages(conversationID: cid1, limit: 20, dialogueOnly: true)
-        precondition(!dialogue1.contains { $0.role == "tool_narration" },
-                     "Long-wait reassurance bubble must not enter dialogue-only memory extraction")
+        precondition(model.items.filter { $0.kind == .toolNarration }.isEmpty && model.items.filter { $0.kind == .assistant }.map(\.text) == ["这是最终分析结果"],
+                     "Reopened history must contain only the real reply")
 
-        // 4. Active web tool with rigorous style produces webResearch copy in rigorous tone.
+        // 4. Activity transitions refresh transient status immediately (web -> synthesizing -> compacting) in rigorous tone.
         app.settings.agentPromptStyle = .rigorous
-        let cid2 = try store.create(title: "Long wait web rigorous")
+        model.longWaitExtendedThreshold = 60
+        let cid2 = try store.create(title: "Long wait phase transitions")
         _ = try store.append(conversationID: cid2, role: "user", text: "查一下最新财报")
         model.open(cid2)
         model.beginResponse(taskID: "lw-web")
@@ -4234,84 +4251,57 @@ enum AgentReplyRegression {
         model.handle(.toolCall(taskID: "lw-web", ActionRequest(
             requestID: "lw-web-call", tool: "web_search", arguments: [:], origin: .agent(sessionID: cid2), intent: .explicitRequest
         )), conversationID: cid2)
-        try await Task.sleep(for: .milliseconds(120))
-        let webNarrations = model.items.filter { $0.responseID == "lw-web" && $0.kind == .toolNarration }
-        precondition(webNarrations.count == 1, "Expected 1 web research long-wait bubble")
+        try await Task.sleep(for: .milliseconds(80))
         let expectedWebRigorous = Set([
-            AgentLongWaitNarration.message(for: .webResearch, style: .rigorous, variant: 0),
-            AgentLongWaitNarration.message(for: .webResearch, style: .rigorous, variant: 1),
+            AgentLongWaitNarration.message(for: .webResearch, style: .rigorous, step: 0),
+            AgentLongWaitNarration.message(for: .webResearch, style: .rigorous, step: 1),
         ])
-        precondition(expectedWebRigorous.contains(webNarrations[0].text),
-                     "Unexpected rigorous web narration: \(webNarrations[0].text)")
+        precondition(model.longWaitStatusText.map { expectedWebRigorous.contains($0) } == true,
+                     "Expected rigorous web status, got \(String(describing: model.longWaitStatusText))")
+
+        model.handle(.toolResult(taskID: "lw-web", ExecutionResult(requestID: "lw-web-call", status: .completed)), conversationID: cid2)
+        precondition(model.longWaitStatusText == AgentLongWaitNarration.message(for: .synthesizingAfterTools, style: .rigorous),
+                     "Finishing tools should immediately refresh visible status to synthesis copy")
+
+        model.handle(.taskState(taskID: "lw-web", .compacting), conversationID: cid2)
+        precondition(model.longWaitStatusText == AgentLongWaitNarration.message(for: .compacting, style: .rigorous),
+                     "Entering compaction should immediately refresh visible status to compaction copy")
+
         model.handle(.taskState(taskID: "lw-web", .completed), conversationID: cid2)
         model.finishTask(conversationID: cid2)
+        precondition(model.longWaitStatusText == nil)
 
-        // 5. Post-tool synthesis (tool finished, still generating final answer) uses synthesizingAfterTools copy.
-        let cid3 = try store.create(title: "Long wait synthesis")
-        _ = try store.append(conversationID: cid3, role: "user", text: "总结一下")
+        // 5. Quick reply finishing before delay never surfaces transient status.
+        let cid3 = try store.create(title: "Long wait quick reply")
+        _ = try store.append(conversationID: cid3, role: "user", text: "你好")
         model.open(cid3)
-        model.beginResponse(taskID: "lw-synth")
-        model.handle(.taskState(taskID: "lw-synth", .running), conversationID: cid3)
-        model.handle(.toolCall(taskID: "lw-synth", ActionRequest(
-            requestID: "lw-synth-call", tool: "notes_search", arguments: [:], origin: .agent(sessionID: cid3), intent: .explicitRequest
-        )), conversationID: cid3)
-        model.handle(.toolResult(taskID: "lw-synth", ExecutionResult(requestID: "lw-synth-call", status: .completed)), conversationID: cid3)
-        try await Task.sleep(for: .milliseconds(120))
-        let synthNarrations = model.items.filter { $0.responseID == "lw-synth" && $0.kind == .toolNarration }
-        precondition(synthNarrations.count == 1 && synthNarrations[0].text == AgentLongWaitNarration.message(for: .synthesizingAfterTools, style: .rigorous),
-                     "Expected post-tool synthesis copy")
-        model.handle(.taskState(taskID: "lw-synth", .completed), conversationID: cid3)
-        model.finishTask(conversationID: cid3)
-
-        // 6. Existing model pre-tool narration cancels the fallback timer (no duplicate bubble).
-        let cid4 = try store.create(title: "Long wait dedup model narration")
-        _ = try store.append(conversationID: cid4, role: "user", text: "帮我查路线")
-        model.open(cid4)
-        model.beginResponse(taskID: "lw-dedup")
-        model.handle(.textDelta(taskID: "lw-dedup", "我帮你查一下路线。"), conversationID: cid4)
-        model.handle(.toolCall(taskID: "lw-dedup", ActionRequest(
-            requestID: "lw-dedup-call", tool: "maps_routes", arguments: [:], origin: .agent(sessionID: cid4), intent: .explicitRequest
-        )), conversationID: cid4)
-        try await Task.sleep(for: .milliseconds(120))
-        let dedupNarrations = model.items.filter { $0.responseID == "lw-dedup" && $0.kind == .toolNarration }
-        precondition(dedupNarrations.map(\.text) == ["我帮你查一下路线。"],
-                     "Model pre-tool narration must suppress client-side long-wait fallback")
-        model.handle(.taskState(taskID: "lw-dedup", .completed), conversationID: cid4)
-        model.finishTask(conversationID: cid4)
-
-        // 7. Quick reply finishing before delay produces zero reassurance bubbles.
-        let cid5 = try store.create(title: "Long wait quick reply")
-        _ = try store.append(conversationID: cid5, role: "user", text: "你好")
-        model.open(cid5)
         model.beginResponse(taskID: "lw-quick")
-        model.handle(.message(taskID: "lw-quick", "你好呀"), conversationID: cid5)
-        model.handle(.taskState(taskID: "lw-quick", .completed), conversationID: cid5)
-        model.finishTask(conversationID: cid5)
-        try await Task.sleep(for: .milliseconds(120))
-        precondition(model.items.filter { $0.kind == .toolNarration }.isEmpty,
-                     "Quick replies must never emit a long-wait bubble")
+        model.handle(.message(taskID: "lw-quick", "你好呀"), conversationID: cid3)
+        model.handle(.taskState(taskID: "lw-quick", .completed), conversationID: cid3)
+        model.finishTask(conversationID: cid3)
+        try await Task.sleep(for: .milliseconds(80))
+        precondition(model.longWaitStatusText == nil, "Quick replies must never show long-wait status")
 
-        // 8. Waiting on user confirmation suppresses the timer; resuming into running re-arms it.
-        let cid6 = try store.create(title: "Long wait confirmation pause")
-        _ = try store.append(conversationID: cid6, role: "user", text: "帮我删掉旧日程")
-        model.open(cid6)
+        // 6. Waiting on user confirmation clears & pauses transient status; resuming re-arms it.
+        let cid4 = try store.create(title: "Long wait confirmation pause")
+        _ = try store.append(conversationID: cid4, role: "user", text: "帮我删掉旧日程")
+        model.open(cid4)
         model.beginResponse(taskID: "lw-confirm")
         model.handle(.confirmationRequired(taskID: "lw-confirm", ConfirmationRequest(
             requestID: "lw-confirm-req", tool: "calendar_delete_event", target: "旧日程",
-            changes: ["删除日程"], argumentsDigest: "digest", origin: .agent(sessionID: cid6)
-        )), conversationID: cid6)
-        try await Task.sleep(for: .milliseconds(120))
-        precondition(model.items.filter { $0.responseID == "lw-confirm" && $0.kind == .toolNarration }.isEmpty,
-                     "Must not emit reassurance while awaiting user confirmation")
-        model.handle(.taskState(taskID: "lw-confirm", .compacting), conversationID: cid6)
-        try await Task.sleep(for: .milliseconds(120))
-        let resumedNarrations = model.items.filter { $0.responseID == "lw-confirm" && $0.kind == .toolNarration }
-        precondition(resumedNarrations.count == 1 && resumedNarrations[0].text == AgentLongWaitNarration.message(for: .compacting, style: .rigorous),
-                     "Resuming after confirmation should re-arm the long-wait narration")
-        model.handle(.taskState(taskID: "lw-confirm", .completed), conversationID: cid6)
-        model.finishTask(conversationID: cid6)
+            changes: ["删除日程"], argumentsDigest: "digest", origin: .agent(sessionID: cid4)
+        )), conversationID: cid4)
+        try await Task.sleep(for: .milliseconds(80))
+        precondition(model.longWaitStatusText == nil, "Must not show running status while awaiting user confirmation")
+        model.handle(.taskState(taskID: "lw-confirm", .compacting), conversationID: cid4)
+        try await Task.sleep(for: .milliseconds(80))
+        precondition(model.longWaitStatusText == AgentLongWaitNarration.message(for: .compacting, style: .rigorous),
+                     "Resuming after confirmation should re-arm transient status")
+        model.handle(.taskState(taskID: "lw-confirm", .completed), conversationID: cid4)
+        model.finishTask(conversationID: cid4)
+        precondition(model.longWaitStatusText == nil)
 
-        print("Long-wait narration regression passed: activity classification, persona tone, single-bubble dedup, confirmation pause, and persistence")
+        print("Long-wait narration regression passed: transient rotation, extended reassurance, phase refresh, confirmation pause, and clean dismissal")
     }
 
     static func pagingRegression(app: AppModel) throws {

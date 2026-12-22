@@ -168,6 +168,7 @@ struct Transcript: View {
     private let taskStartedAt: Date?
     private let isRunning: Bool
     private let state: AgentTaskState?
+    private let longWaitStatusText: String?
 
     @State private var viewport = TranscriptViewport()
     @State private var pacer = TranscriptPrependPacer()
@@ -192,6 +193,7 @@ struct Transcript: View {
         taskStartedAt = model.taskStartedAt
         isRunning = model.isRunning
         state = model.state
+        longWaitStatusText = model.longWaitStatusText
     }
 
     private func triggerAutoLoadOlder() {
@@ -240,7 +242,8 @@ struct Transcript: View {
             let _ = replyTransition.syncThinkingStateInBody(
                 thinkingGroupID: thinkingGroupID,
                 typingGrouping: thinkingGroupIndex.map { groupLayouts[$0].typingGrouping },
-                typingTopSpacing: thinkingGroupIndex.map { groupLayouts[$0].typingTopSpacing }
+                typingTopSpacing: thinkingGroupIndex.map { groupLayouts[$0].typingTopSpacing },
+                typingStatusText: thinkingGroupIndex.flatMap { allGroups[$0].longWaitStatusText }
             )
             let latestCompletedReplyID = allGroups.last(where: { $0.content.contains { $0.kind == .assistant } })?
                 .content.first(where: { $0.kind == .assistant })?.id
@@ -418,6 +421,7 @@ struct Transcript: View {
             result[result.count - 1].isRunning = true
             result[result.count - 1].suppressThinkingIndicator = false
             result[result.count - 1].state = state
+            result[result.count - 1].longWaitStatusText = longWaitStatusText
         }
         return result.filter { $0.showsThinkingIndicator || !$0.content.isEmpty }
     }

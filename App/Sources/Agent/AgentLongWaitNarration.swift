@@ -3,10 +3,13 @@ import AgentHost
 import Contracts
 import ToolService
 
-/// Generates a single natural, persona-aware reassurance bubble when an active AI turn
-/// remains silent for longer than `defaultDelay` without emitting visible text.
+/// Generates transient, persona-aware reassurance copy displayed inside `ChatTypingBubble`
+/// while an active AI turn runs longer than `initialDelay`, refreshing periodically for
+/// multi-minute tasks and disappearing once the reply arrives.
 enum AgentLongWaitNarration: Sendable {
-    static let defaultDelay: Duration = .seconds(10)
+    static let initialDelay: Duration = .seconds(10)
+    static let rotationInterval: Duration = .seconds(25)
+    static let defaultExtendedThreshold: TimeInterval = 60
 
     enum Activity: Equatable, Sendable {
         case compacting
@@ -64,14 +67,44 @@ enum AgentLongWaitNarration: Sendable {
         return .automationAndTools
     }
 
+    /// Selects a localized reassurance message for the current phase, mixing in calm
+    /// long-running check-in lines once the turn exceeds `extendedThreshold` and avoiding
+    /// repeating `previous` back-to-back whenever multiple candidates exist.
     static func message(
         for activity: Activity,
         style: AgentPromptStyle,
-        variant: Int = 0
+        elapsed: TimeInterval = 0,
+        extendedThreshold: TimeInterval = defaultExtendedThreshold,
+        step: Int = 0,
+        avoiding previous: String? = nil
     ) -> String {
-        let candidates = localizedCandidates(for: activity, style: style)
-        let index = abs(variant) % candidates.count
-        return candidates[index]
+        var candidates = localizedCandidates(for: activity, style: style)
+        if elapsed >= extendedThreshold {
+            candidates.append(contentsOf: extendedWaitCandidates(style: style))
+        }
+        let index = abs(step) % candidates.count
+        let picked = candidates[index]
+        if let previous, picked == previous, candidates.count > 1 {
+            return candidates[(index + 1) % candidates.count]
+        }
+        return picked
+    }
+
+    static func extendedWaitCandidates(style: AgentPromptStyle) -> [String] {
+        switch style {
+        case .friendly:
+            return [
+                L10n.text("任务有点大，还在继续跑，没有卡住", table: .localizable),
+                L10n.text("这一轮耗时比较长，我还在稳步处理，稍等一下", table: .localizable),
+                L10n.text("还在正常运行中，你可以先忙别的，好了会直接出结果", table: .localizable),
+            ]
+        case .rigorous:
+            return [
+                L10n.text("任务规模较大，仍在正常推进，请稍候", table: .localizable),
+                L10n.text("当前处理耗时较长，任务仍在运行，未中断", table: .localizable),
+                L10n.text("仍在持续处理中，完成后将直接呈现结果", table: .localizable),
+            ]
+        }
     }
 
     private static func localizedCandidates(

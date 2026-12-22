@@ -1400,3 +1400,9 @@
 "当前操作耗时较长，正在处理，请稍候" = "A operação está levando mais tempo que o normal, processando";
 "资料看得差不多了，我正在整理回复，稍等一下" = "Já conferi o principal e estou montando a resposta, só um instante";
 "相关信息已获取，正在整理回复，请稍候" = "Informações obtidas, preparando a resposta";
+"任务有点大，还在继续跑，没有卡住" = "A tarefa é grande, mas continua rodando normalmente, sem travar";
+"这一轮耗时比较长，我还在稳步处理，稍等一下" = "Esta etapa leva um pouco mais de tempo, sigo avançando, aguarde";
+"还在正常运行中，你可以先忙别的，好了会直接出结果" = "Tudo segue rodando normalmente, pode fazer outras coisas enquanto o resultado sai";
+"任务规模较大，仍在正常推进，请稍候" = "Tarefa extensa em andamento, prosseguindo normalmente, aguarde";
+"当前处理耗时较长，任务仍在运行，未中断" = "O processamento está mais longo, mas a tarefa continua em execução";
+"仍在持续处理中，完成后将直接呈现结果" = "Processamento em andamento; o resultado será exibido ao concluir";

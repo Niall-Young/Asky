@@ -1400,3 +1400,9 @@
 "当前操作耗时较长，正在处理，请稍候" = "This operation is taking longer than usual, please wait a moment";
 "资料看得差不多了，我正在整理回复，稍等一下" = "Got what I needed—putting my reply together now, just a moment";
 "相关信息已获取，正在整理回复，请稍候" = "Relevant information retrieved, preparing the response";
+"任务有点大，还在继续跑，没有卡住" = "This is a big task—still actively running, not stuck";
+"这一轮耗时比较长，我还在稳步处理，稍等一下" = "This one takes a bit longer—still making steady progress";
+"还在正常运行中，你可以先忙别的，好了会直接出结果" = "Still running smoothly—feel free to do other things, the result will appear here";
+"任务规模较大，仍在正常推进，请稍候" = "Large task in progress, continuing normally, please wait";
+"当前处理耗时较长，任务仍在运行，未中断" = "Extended processing in progress; task is still running";
+"仍在持续处理中，完成后将直接呈现结果" = "Processing continues; results will be shown upon completion";
