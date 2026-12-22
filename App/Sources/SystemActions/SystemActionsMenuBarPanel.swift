@@ -114,9 +114,10 @@ final class SystemActionsMenuBarModel {
         completionTasks[id]?.cancel()
         completedIDs.insert(id)
         completionTasks[id] = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(1600))
+            try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled, let self else { return }
             self.completedIDs.remove(id)
+            self.resyncToggle(id)
             self.completionTasks.removeValue(forKey: id)
         }
     }
@@ -570,9 +571,9 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
                 if let sysError = error as? SystemActionError, sysError.code == .unavailable {
                     self.stateModel.states[action.id] = SystemActionState(enabled: false, available: false, known: true)
                     self.stateModel.resyncToggle(action.id)
-                } else if action.isToggle {
+                } else {
                     self.stateModel.resyncToggle(action.id)
-                    if self.isVisible {
+                    if action.isToggle && self.isVisible {
                         self.stateModel.probeSingle(action.id, delay: .milliseconds(150))
                     }
                 }
@@ -780,9 +781,9 @@ private struct SystemActionsMenuBarRow: View {
             SettingsActivityIndicator(size: 14)
                 .foregroundStyle(ThemeColor.kIconSubtle)
                 .frame(width: 36, alignment: .trailing)
-        } else if action.isToggle {
+        } else {
             Toggle(title, isOn: Binding(
-                get: { state.enabled },
+                get: { action.isToggle ? state.enabled : isCompleted },
                 set: { _ in onTrigger() }
             ))
             .toggleStyle(.switch)
@@ -793,20 +794,6 @@ private struct SystemActionsMenuBarRow: View {
             .disabled(isUnavailable)
             .id(syncRevision)
             .accessibilityLabel(title)
-        } else if isCompleted {
-            Image(mingCute: "checkmark", size: 14)
-                .foregroundStyle(ThemeColor.kTextPositive)
-                .frame(width: 24, alignment: .trailing)
-                .accessibilityHidden(true)
-        } else {
-            Button(action: onTrigger) {
-                Image(mingCute: "chevron.right", size: 12)
-                    .foregroundStyle(isHovered ? ThemeColor.kIcon : ThemeColor.kIconSubtle)
-                    .frame(width: 24, height: 24, alignment: .trailing)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.pressless)
-            .accessibilityHidden(true)
         }
     }
 }
