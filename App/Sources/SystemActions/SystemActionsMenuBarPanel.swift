@@ -130,12 +130,13 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
     static let panelWidth: CGFloat = 320
     static let cornerRadius: CGFloat = 18
     static let rowHeight: CGFloat = 46
+    static let titleFont = Font.system(size: 13.5, weight: .regular)
     static let maxVisibleRows = 8
     static let topListPadding: CGFloat = 8
     static let bottomListPadding: CGFloat = 6
     static let emptyStateHeight: CGFloat = 148
     static let dividerHeight: CGFloat = 1
-    static let footerHeight: CGFloat = 40
+    static let footerHeight: CGFloat = 50
     static let anchorGap: CGFloat = 6
     static let screenMargin: CGFloat = 8
 
@@ -708,6 +709,7 @@ struct SystemActionsMenuBarView: View {
             .accessibilityIdentifier("system-actions-popover-search")
         }
         .padding(.horizontal, 8)
+        .padding(.vertical, 5)
         .frame(height: SystemActionsMenuBarController.footerHeight)
     }
 }
@@ -755,7 +757,7 @@ private struct SystemActionsMenuBarRow: View {
 
                     VStack(alignment: .leading, spacing: 1) {
                         Text(title)
-                            .font(.system(size: 13.5, weight: .regular))
+                            .font(SystemActionsMenuBarController.titleFont)
                             .foregroundStyle(isUnavailable ? ThemeColor.kTextSubtle : ThemeColor.kText)
                             .lineLimit(1)
                         if let subtitle {
@@ -822,14 +824,14 @@ private struct MenuBarPopoverFooterButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Image(mingCute: icon, size: 14)
+                Image(mingCute: icon, size: 16)
                 Text(title)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(SystemActionsMenuBarController.titleFont)
                     .lineLimit(1)
                     .minimumScaleFactor(0.9)
             }
             .foregroundStyle(isHovered ? ThemeColor.kText : ThemeColor.kTextSubtle)
-            .frame(maxWidth: .infinity, minHeight: 30)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(isHovered ? ThemeColor.kInteractionHover.color(for: scheme) : .clear)
