@@ -26,7 +26,7 @@ enum SettingsSidebarGroup: String, CaseIterable, Identifiable {
         case .launcher: [.apps, .builtIn, .commands, .systemActions, .systemSettings, .settingsPages, .quicklinks, .shortcutAliases]
         case .features: [.clipboard, .snippets, .notepad, .calendar, .contacts, .colorPicker, .chrome, .search, .windows, .calculator, .terminal]
         case .intelligence: [.model, .quickActions, .agent, .aiCapabilities, .dataAndMCP, .mcp]
-        case .system: [.usage, .extensions, .backup, .about]
+        case .system: [.extensions, .usage, .backup, .about]
         }
     }
 }

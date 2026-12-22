@@ -4080,7 +4080,7 @@ enum SettingsRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-usage-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let model = try AppModel(root: root)
-        precondition(SettingsSidebarGroup.system.tabs == [.usage, .extensions, .backup, .about])
+        precondition(SettingsSidebarGroup.system.tabs == [.extensions, .usage, .backup, .about])
         precondition(SettingsSearchIndex.search("usage", app: model).contains { $0.destination == .tab(.usage) })
         precondition(SettingsPageCommands.allTabs.contains(.usage))
         assertModuleHeader(.usage)
