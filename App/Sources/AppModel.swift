@@ -767,6 +767,7 @@ final class AppModel {
         }
     }
     @ObservationIgnored private var historyCleanupTask: Task<Void, Never>?
+    private let memoryMaintenance = MemoryMaintenance()
     @ObservationIgnored private var memoryMaintenanceTask: Task<Void, Never>?
     @ObservationIgnored private var isRunningMemoryMaintenance = false
     private var historyOperations = 0
@@ -1190,7 +1191,7 @@ final class AppModel {
             while !Task.isCancelled {
                 guard let self else { return }
                 self.runMemoryMaintenance()
-                do { try await Task.sleep(for: .seconds(300)) } catch { return }
+                do { try await Task.sleep(for: .seconds(300), tolerance: .seconds(30)) } catch { return }
             }
         }
         updater.setAutomatic(preferences.automaticUpdates)
@@ -1215,23 +1216,13 @@ final class AppModel {
     /// the memory folder when due. Shared by turn-end hooks and the periodic idle loop so concurrent runs never overlap.
     func runMemoryMaintenance() {
         let shouldRunMemory = !settings.memoryExtractionPaused && settings.enabledSources.contains(.memory)
-        let shouldRunRollover = store.setting(ConversationStore.historyRolloverPendingFromKey) != nil
-        guard !isRunningMemoryMaintenance, (shouldRunMemory || shouldRunRollover),
-              let cfg = modelConfiguration else { return }
+        guard !isRunningMemoryMaintenance else { return }
         isRunningMemoryMaintenance = true
-        let store = store, memory = memory
-        Task { [weak self] in
+        Task { [weak self, store, memory, memoryMaintenance] in
             defer { self?.isRunningMemoryMaintenance = false }
-            guard let complete = await self?.backgroundCompletion(for: cfg) else { return }
-            if shouldRunRollover {
-                let rolloverComplete: RollingContextSummarizer.Complete = { try await complete($0, $1, 1024) }
-                await RollingContextSummarizer(store: store, complete: rolloverComplete).run()
-            }
-            if shouldRunMemory {
-                let extractComplete: MemoryExtractor.Complete = { try await complete($0, $1, 2048) }
-                let consolidateComplete: MemoryConsolidator.Complete = { try await complete($0, $1, 4096) }
-                await MemoryExtractor(store: store, memory: memory, complete: extractComplete).run()
-                await MemoryConsolidator(store: store, memory: memory, complete: consolidateComplete).run()
+            await memoryMaintenance.run(store: store, memory: memory, memoryEnabled: shouldRunMemory) { @MainActor [weak self] in
+                guard let self, let cfg = self.modelConfiguration else { return nil }
+                return await self.backgroundCompletion(for: cfg)
             }
         }
     }
@@ -1240,7 +1231,7 @@ final class AppModel {
 
     // File-based login Keychain ACLs can still prompt despite a noninteractive LAContext.
     // Check the running process, since a rebuild can replace the bundle on disk.
-    private nonisolated static func canReadBackgroundCredential() -> Bool {
+    private nonisolated static let canReadBackgroundCredential: Bool = {
         let rule = #"identifier "app.kulahere.KulaHere" and anchor apple generic and certificate leaf[subject.OU] = "V8GVW783CK" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"#
         var code: SecCode?
         var requirement: SecRequirement?
@@ -1248,7 +1239,7 @@ final class AppModel {
               SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess,
               let requirement else { return false }
         return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
-    }
+    }()
 
     func backgroundCompletion(for cfg: ModelConfiguration) async -> BackgroundCompletion? {
         if cfg.localProvider != nil {
@@ -1259,7 +1250,7 @@ final class AppModel {
         }
         let keychain = keychain
         guard let key = await Task.detached(operation: { () -> String? in
-            guard Self.canReadBackgroundCredential() else { return nil }
+            guard Self.canReadBackgroundCredential else { return nil }
             return try? keychain.read(account: cfg.credentialRef, allowInteraction: false)
         }).value, !key.isEmpty else { return nil }
         let client = ChatCompletionClient(baseURL: cfg.baseURL, model: cfg.modelName, apiKey: key)
@@ -1573,4 +1564,62 @@ final class AppModel {
 
 extension Notification.Name {
     static let askySnippetsDidChangeFromTool = Notification.Name("asky.snippetsDidChangeFromTool")
+}
+
+/// Keep database and file probes off the main actor. The completion provider may access Keychain.
+actor MemoryMaintenance {
+    private var checkedIndex: (url: URL, modified: Date, bytes: Int)?
+
+    func run(store: LocalStore, memory: MemoryFolder, memoryEnabled: Bool, now: Date = .now,
+             completion: @MainActor @Sendable () async -> AppModel.BackgroundCompletion?) async {
+        // These probes use the same idle interval and due checks as the corresponding workers.
+        let probe: MemoryExtractor.Complete = { _, _ in throw CancellationError() }
+        let rollover = RollingContextSummarizer(store: store, complete: probe).isDue
+        let idle = MemoryExtractor(store: store, memory: memory, complete: probe).minIdle
+        let extract = memoryEnabled && hasEligibleExtraction(store, before: now.addingTimeInterval(-idle))
+        let consolidate = memoryEnabled && !extract && consolidationDue(store, memory: memory, now: now, probe: probe)
+        guard rollover || extract || consolidate, let complete = await completion() else { return }
+
+        if rollover {
+            await RollingContextSummarizer(store: store) { try await complete($0, $1, 1024) }.run()
+        }
+        if extract {
+            await MemoryExtractor(store: store, memory: memory) { try await complete($0, $1, 2048) }.run()
+        }
+        // Extraction can mark the folder dirty in this same pass.
+        if extract || consolidate {
+            await MemoryConsolidator(store: store, memory: memory) { try await complete($0, $1, 4096) }.run()
+        }
+    }
+
+    private func hasEligibleExtraction(_ store: LocalStore, before: Date) -> Bool {
+        // ExtractionQueue.takeBatch is destructive. Leave the queue intact until credentials are available.
+        (try? store.db.scalarInt("""
+            SELECT EXISTS(
+                SELECT 1 FROM extraction_queue q JOIN sources s ON s.id = q.source_id
+                WHERE q.enqueued_at <= ? AND (s.permissions & ?) != 0
+                  AND NOT EXISTS(SELECT 1 FROM deletion_markers WHERE source_id = q.source_id)
+            )
+            """, [before, SourcePermissions.extraction.rawValue])) == 1
+    }
+
+    private func consolidationDue(_ store: LocalStore, memory: MemoryFolder, now: Date,
+                                  probe: @escaping MemoryExtractor.Complete) -> Bool {
+        let consolidator = MemoryConsolidator(store: store, memory: memory, complete: probe)
+        if store.setting("memory.consolidate.dirty") == "1" { return consolidator.isDue(now: now) }
+
+        // A clean index can still grow through external edits. UTF-8 byte size is an upper bound
+        // on character count. Remember unchanged multibyte files that fit the character limit.
+        let url = memory.indexURL
+        guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+              let bytes = values.fileSize, bytes > MemoryFolder.maxIndexCharacters else { return false }
+        if let modified = values.contentModificationDate, let checkedIndex,
+           checkedIndex == (url, modified, bytes) { return false }
+        // Only cache a negative size check once the time gate is open.
+        if let last = store.setting("memory.consolidate.last").flatMap(Double.init),
+           now.timeIntervalSince1970 - last < consolidator.minInterval { return false }
+        if consolidator.isDue(now: now) { return true }
+        if let modified = values.contentModificationDate { checkedIndex = (url, modified, bytes) }
+        return false
+    }
 }

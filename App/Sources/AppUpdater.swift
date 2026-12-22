@@ -20,11 +20,17 @@ final class AppUpdater {
     typealias CheckOperation = @Sendable () async throws -> AppRelease?
     typealias StageOperation = @Sendable (AppRelease, @escaping @Sendable (String) async -> Void) async throws -> StagedAppUpdate
 
-    private(set) var status = Status.idle
+    private(set) var status = Status.idle {
+        didSet {
+            // Manual downloads and cancellation can change readiness during a long automatic sleep.
+            if !activeIsAutomatic, status.isReady != oldValue.isReady { scheduleNextWake() }
+        }
+    }
     /// Set by the app delegate: true only when restarting cannot interrupt anything the user sees.
     @ObservationIgnored var isQuiet: () -> Bool = { false }
     @ObservationIgnored private let checkOperation: CheckOperation
     @ObservationIgnored private let stageOperation: StageOperation
+    @ObservationIgnored private var nextCheck: Date?
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var activeTask: Task<Void, Never>?
     @ObservationIgnored private var activeOperationID: UInt64 = 0
@@ -34,7 +40,7 @@ final class AppUpdater {
     @ObservationIgnored private var lastUsed = Date()
     @ObservationIgnored private var screenSaverRunning = false
 
-    static let launchDelay: Duration = .seconds(120)
+    static let launchDelay: TimeInterval = 120
     static let checkInterval: TimeInterval = 6 * 3600
     static let idlePoll: Duration = .seconds(60)
     /// Asky itself has not been opened for this long…
@@ -72,6 +78,7 @@ final class AppUpdater {
     func setAutomatic(_ enabled: Bool) {
         loop?.cancel()
         loop = nil
+        nextCheck = nil
         observers.forEach { $0.0.removeObserver($0.1) }
         observers = []
         if !enabled, activeIsAutomatic {
@@ -79,17 +86,31 @@ final class AppUpdater {
         }
         guard enabled, Self.isSupported else { return }
         observe()
+        nextCheck = Date().addingTimeInterval(Self.launchDelay)
+        scheduleNextWake()
+    }
+
+    static func wakeDelay(ready: Bool, remaining: TimeInterval) -> (delay: Duration, tolerance: Duration) {
+        let untilCheck = Duration.seconds(min(checkInterval, max(0, remaining)))
+        if ready { return (min(idlePoll, untilCheck), .seconds(15)) }
+        return (untilCheck, min(.seconds(300), untilCheck / 8))
+    }
+
+    private func scheduleNextWake() {
+        guard let nextCheck else { return }
+        loop?.cancel()
+        let sleep = Self.wakeDelay(ready: status.isReady, remaining: nextCheck.timeIntervalSinceNow)
         loop = Task { [weak self] in
-            try? await Task.sleep(for: Self.launchDelay)
-            var lastCheck = Date.distantPast
-            while !Task.isCancelled, let self {
-                if Date().timeIntervalSince(lastCheck) >= Self.checkInterval {
-                    lastCheck = Date()
-                    await self.runAutomaticCheck()
-                }
-                self.restartIfUnused()
-                try? await Task.sleep(for: Self.idlePoll)
+            do { try await Task.sleep(for: sleep.delay, tolerance: sleep.tolerance) }
+            catch { return }
+            guard let self, !Task.isCancelled else { return }
+            if Date() >= nextCheck {
+                self.nextCheck = Date().addingTimeInterval(Self.checkInterval)
+                await self.runAutomaticCheck()
+                guard !Task.isCancelled else { return }
             }
+            self.restartIfUnused()
+            self.scheduleNextWake()
         }
     }
 
@@ -296,6 +317,11 @@ final class AppUpdater {
 }
 
 private extension AppUpdater.Status {
+    var isReady: Bool {
+        if case .ready = self { return true }
+        return false
+    }
+
     /// Background failures fall back to the last state the user could act on.
     var restingState: Self {
         switch self {
