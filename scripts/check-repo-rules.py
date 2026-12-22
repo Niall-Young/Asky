@@ -467,7 +467,8 @@ def _skip_balanced(source: str, start: int, open_ch: str, close_ch: str) -> int:
     return idx
 
 
-def _extract_modifier_chain(source: str, start: int) -> str:
+def _modifier_calls(source: str, start: int):
+    """Yield only the view's own modifiers, skipping nested arguments and closures."""
     idx = start
     n = len(source)
     while idx < n:
@@ -490,7 +491,11 @@ def _extract_modifier_chain(source: str, start: int) -> str:
                 idx += 1
         if idx < n and source[idx] == '{':
             idx = _skip_balanced(source, idx, '{', '}')
-    return source[start:idx]
+        yield source[ws:ident_end], source[ident_end:idx]
+
+
+def _extract_modifier_chain(source: str, start: int) -> str:
+    return ''.join(name + args for name, args in _modifier_calls(source, start))
 
 
 def check_filename_middle_truncation(root: Path) -> list[str]:
@@ -1210,15 +1215,47 @@ def _pipe_errors(rel: Path, source: str) -> list[str]:
     return errors
 
 
+def _scroll_indicator_errors(rel: Path, source: str) -> list[str]:
+    """E24: Check each SwiftUI scroller independently, including nested views."""
+    errors = []
+    for call in re.finditer(r'\b(?:ScrollView|List)\b(?:\s*\.init)?\s*(?=[({])', source):
+        end = call.end()
+        if source[end] == '(':
+            end = _skip_balanced(source, end, '(', ')')
+            while end < len(source) and source[end].isspace():
+                end += 1
+        if source.startswith('{', end):
+            end = _skip_balanced(source, end, '{', '}')
+        modifiers = list(_modifier_calls(source, end))
+        settings = any(name == '.settingsScrollIndicator' for name, _ in modifiers)
+        hidden = any(name == '.scrollIndicators' and re.fullmatch(r'\s*\(\s*\.never\s*\)\s*', args)
+                     for name, args in modifiers)
+        overlay = any(name in ('.overlay', '.overlayPreferenceValue') and re.search(r'\bFadingScrollIndicator\s*\(', args)
+                      for name, args in modifiers)
+        if (settings or (hidden and overlay)) and re.search(r'\bScrollIndicatorProbe\s*\(', source[call.end():end]):
+            continue
+        line = source.count('\n', 0, call.start()) + 1
+        errors.append(f'{rel}:{line}: [E24] use AskyScrollView or a shared scroll wrapper. '
+                      'Custom layouts need ScrollIndicatorProbe and .settingsScrollIndicator '
+                      'or .scrollIndicators(.never) with a FadingScrollIndicator overlay.')
+    for match in re.finditer(r'\.scrollIndicators\s*\(\s*(?!\.never\b|\.hidden\b|\s)', source):
+        line = source.count('\n', 0, match.start()) + 1
+        errors.append(f'{rel}:{line}: [E24] do not enable native scroll indicators. Use AskyScrollView.')
+    return errors
+
+
 def check_swift_safety(root: Path) -> list[str]:
     errors = []
     for folder in ('App/Sources', 'Packages/KulaCore/Sources', 'MCPBridge/Sources'):
         for path in sorted((root / folder).rglob('*.swift')):
             source = path.read_text(encoding='utf-8')
-            if not any(token in source for token in ('NSTextView', 'NSRange', 'waitUntilExit')):
+            scroll_ui = folder == 'App/Sources' and any(token in source for token in ('ScrollView', 'List', 'scrollIndicators'))
+            if not scroll_ui and not any(token in source for token in ('NSTextView', 'NSRange', 'waitUntilExit')):
                 continue
             code = _swift_code(source)
             rel = path.relative_to(root)
+            if scroll_ui:
+                errors.extend(_scroll_indicator_errors(rel, code))
             if folder == 'App/Sources' and 'NSTextView' in code:
                 errors.extend(_ime_errors(root, rel, code))
             if 'NSRange' in code:
@@ -1266,7 +1303,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E23)')
+    print('PASS: all repository rule checks passed (E1-E24)')
     return 0
 
 

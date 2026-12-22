@@ -70,6 +70,30 @@ class ReviewDiffTests(unittest.TestCase):
             self.assertEqual(len(errs), 1)
             self.assertIn('syntheticEventUserData', errs[0])
 
+    def test_rejects_new_appkit_scrollers_only_in_app_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rel = 'App/Sources/Panel.swift'
+            path = root / rel
+            path.parent.mkdir(parents=True)
+            code = '''old.hasVerticalScroller = true
+                scroll.hasVerticalScroller =
+                    enabled
+                scroll.hasHorizontalScroller = true
+                scroll.hasVerticalScroller = false
+                scroll.installAskyScrollIndicator(axes: .vertical)
+                // scroll.hasVerticalScroller = true
+                let sample = "scroll.hasHorizontalScroller = true"
+                if scroll.hasVerticalScroller == true { return }
+            '''
+            path.write_text(code, encoding='utf-8')
+            entries = list(enumerate(code.splitlines(), 1))[2:]
+            errors = rd.check_added_lines_antipatterns(root, {rel: entries})
+            self.assertEqual(len(errors), 2)
+            self.assertIn('Panel.swift:2:', errors[0])
+            self.assertIn('Panel.swift:4:', errors[1])
+            self.assertTrue(all('installAskyScrollIndicator' in error for error in errors))
+
     def test_hotspot_routing_emits_checklists_and_targeted_tests(self):
         changed = [
             'App/Sources/QuickActions/QuickActionBubble.swift',

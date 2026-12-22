@@ -2,7 +2,7 @@
 """Diff-aware code review gate and regression test router for Asky.
 
 Combines:
-1. Full static repository invariants (E1-E20 via scripts/check-repo-rules.py).
+1. Full static repository invariants via scripts/check-repo-rules.py.
 2. Zero-new-missing-localization ratchet on newly added lines in changed Swift files.
 3. Diff-level anti-pattern checks derived from repeated historical regressions.
 4. Hotspot review checklists and exact required regression test commands for touched files.
@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+from functools import lru_cache
 import importlib.util
 import json
 from pathlib import Path
@@ -49,6 +50,7 @@ TABLE_CASE_MAP = {
 }
 
 
+@lru_cache(maxsize=1)
 def _load_repo_rules():
     spec = importlib.util.spec_from_file_location('check_repo_rules', SCRIPTS_DIR / 'check-repo-rules.py')
     assert spec and spec.loader
@@ -409,6 +411,15 @@ def check_added_lines_antipatterns(root: Path, added_lines: dict[str, list[tuple
         p = root / rel
         if p.is_file():
             full_text = p.read_text(encoding='utf-8')
+        if rel.startswith('App/Sources/') and 'Scroller' in full_text:
+            code = _load_repo_rules()._swift_code(full_text)
+            added = {line_no for line_no, _ in entries}
+            for match in re.finditer(r'\bhas(?:Vertical|Horizontal)Scroller\s*=(?!=)\s*(?!false\b|\s)', code):
+                start = code.count('\n', 0, match.start()) + 1
+                end = start + match.group().count('\n')
+                if not added.isdisjoint(range(start, end + 1)):
+                    errors.append(f'{rel}:{start}: [DIFF-GUARD] use installAskyScrollIndicator(axes:) '
+                                  'instead of enabling native AppKit scrollers')
         for line_no, text in entries:
             if text.lstrip().startswith('//'):
                 continue
@@ -505,7 +516,7 @@ def review_diff(
 def format_text(report: dict) -> str:
     lines: list[str] = []
     if report['ok']:
-        lines.append('PASS: mechanical review checks passed (E1-E20 + diff ratchet)')
+        lines.append('PASS: mechanical review checks passed')
     else:
         lines.append(f"FAIL: {len(report['errors'])} mechanical review violation(s):")
         for err in report['errors']:
@@ -537,7 +548,7 @@ def format_markdown(report: dict) -> str:
             lines.append(f'- `{err}`')
         lines.append('')
     else:
-        lines.append('All static repository invariants (E1-E20) and diff localization ratchets passed.')
+        lines.append('All requested repository and diff checks passed.')
         lines.append('')
 
     if report['hotspots']:
@@ -565,7 +576,7 @@ def main() -> int:
     group.add_argument('--staged', action='store_true', help='Inspect staged changes (git diff --cached)')
     group.add_argument('--base', type=str, help='Inspect branch diff against base git ref (e.g. origin/main)')
     group.add_argument('--files', nargs='+', help='Inspect explicit relative file paths (skip git diff)')
-    parser.add_argument('--skip-repo-rules', action='store_true', help='Skip full E1-E20 run (only run diff checks & routing)')
+    parser.add_argument('--skip-repo-rules', action='store_true', help='Skip full repository checks (only run diff checks & routing)')
     parser.add_argument('--json', action='store_true', help='Emit machine-readable JSON')
     parser.add_argument('--markdown', action='store_true', help='Emit GitHub-flavored Markdown report')
     args = parser.parse_args()

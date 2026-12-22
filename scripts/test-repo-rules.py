@@ -702,6 +702,46 @@ class SwiftSafetyTests(unittest.TestCase):
             let sample = "NSRange(location: label.count, length: 0)"
         '''), [])
 
+    def test_e24_rejects_native_scroll_views_even_when_the_indicator_is_hidden(self):
+        errors = self.check('''ScrollView(.vertical, showsIndicators: actions.count > maxVisibleRows) { rows }
+            SwiftUI.ScrollView { rows }.scrollIndicators(.never)
+            ScrollView.init(.horizontal, showsIndicators: false) { tiles }
+            List(items) { item in row(item) }
+            AskyScrollView { content }.scrollIndicators(.visible)
+        ''')
+        self.assertEqual(len(errors), 5)
+        for line, error in enumerate(errors, 1):
+            self.assertIn(f'Sample.swift:{line}: [E24]', error)
+            self.assertIn('AskyScrollView', error)
+
+    def test_e24_checks_each_scroll_view_and_its_own_modifiers(self):
+        errors = self.check('''ScrollView {
+                ScrollView { rows.background(ScrollIndicatorProbe(target: target)) }
+                    .settingsScrollIndicator(target: target)
+            }
+            ScrollView { rows.background(ScrollIndicatorProbe(target: target)) }
+                .scrollIndicators(.never)
+                .overlayPreferenceValue(Key.self) { _ in FadingScrollIndicator(offset: y) }
+            ScrollView { other }.overlay { content.scrollIndicators(.never) }
+        ''')
+        self.assertEqual(len(errors), 2)
+        self.assertIn('Sample.swift:1: [E24]', errors[0])
+        self.assertIn('Sample.swift:8: [E24]', errors[1])
+
+    def test_e24_allows_shared_scroll_views_and_ignores_noncode(self):
+        self.assertEqual(self.check('''
+            ScrollViewReader { proxy in AskyScrollView(.horizontal) { rows } }
+            SettingsScrollView { content }
+            LauncherScrollView { content }
+            // ScrollView { rows }
+            /* List { rows } */
+            let example = "ScrollView { rows }.scrollIndicators(.visible)"
+            ScrollView(.horizontal) {
+                rows.background(ScrollIndicatorProbe(target: t))
+            }.scrollIndicators(.never).overlay { FadingScrollIndicator(offset: x) }
+        '''), [])
+        self.assertEqual(self.check('ScrollView { rows }', 'Packages/KulaCore/Sources/Feature.swift'), [])
+
     def test_e23_checks_each_channel_before_wait(self):
         errors = self.check('''
             func run() {
