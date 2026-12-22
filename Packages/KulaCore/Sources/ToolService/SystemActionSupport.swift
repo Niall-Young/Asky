@@ -815,6 +815,7 @@ public final class BluetoothAudioObserver: NSObject {
     private let onChange: @MainActor () -> Void
     private var connectNotification: IOBluetoothUserNotification?
     private var disconnectNotifications: [String: IOBluetoothUserNotification] = [:]
+    private var isActive = false
 
     init(onChange: @escaping @MainActor () -> Void) {
         self.onChange = onChange
@@ -824,16 +825,16 @@ public final class BluetoothAudioObserver: NSObject {
     public func start() {
         stop()
         guard BluetoothPermission.state == .authorized else { return }
+        isActive = true
         connectNotification = IOBluetoothDevice.register(
             forConnectNotifications: self,
             selector: #selector(handleConnected(_:device:))
         )
-        for device in BluetoothAudioControl.audioDevices where device.isConnected() {
-            registerDisconnect(for: device)
-        }
+        syncDisconnectRegistrations()
     }
 
     public func stop() {
+        isActive = false
         connectNotification?.unregister()
         connectNotification = nil
         for notification in disconnectNotifications.values {
@@ -842,31 +843,51 @@ public final class BluetoothAudioObserver: NSObject {
         disconnectNotifications.removeAll()
     }
 
-    private func registerDisconnect(for device: IOBluetoothDevice) {
-        let key = device.addressString ?? device.name ?? ""
-        guard !key.isEmpty, disconnectNotifications[key] == nil else { return }
-        if let notification = device.register(
-            forDisconnectNotification: self,
-            selector: #selector(handleDisconnected(_:device:))
-        ) {
-            disconnectNotifications[key] = notification
+    private func syncDisconnectRegistrations() {
+        let connectedAudio = BluetoothAudioControl.audioDevices.filter { $0.isConnected() }
+        let activeKeys = Set(connectedAudio.compactMap { $0.addressString ?? $0.name }.filter { !$0.isEmpty })
+        for (key, notification) in disconnectNotifications where !activeKeys.contains(key) {
+            notification.unregister()
+            disconnectNotifications.removeValue(forKey: key)
+        }
+        for device in connectedAudio {
+            let key = device.addressString ?? device.name ?? ""
+            guard !key.isEmpty, disconnectNotifications[key] == nil else { continue }
+            if let notification = device.register(
+                forDisconnectNotification: self,
+                selector: #selector(handleDisconnected(_:device:))
+            ) {
+                disconnectNotifications[key] = notification
+            }
         }
     }
 
-    @objc private func handleConnected(_ notification: IOBluetoothUserNotification, device: IOBluetoothDevice) {
-        if BluetoothAudioControl.isAudioDevice(device) {
-            registerDisconnect(for: device)
-            onChange()
+    private func handleAudioConnectionEvent() {
+        guard isActive else { return }
+        syncDisconnectRegistrations()
+        onChange()
+    }
+
+    // IOBluetooth invokes notification selectors on `com.apple.bluetooth.iobluetooth.coordinatorQueue`,
+    // so both @objc entry points must be `nonisolated` before hopping to MainActor.
+    @objc nonisolated private func handleConnected(_ notification: IOBluetoothUserNotification, device: IOBluetoothDevice) {
+        guard BluetoothAudioControl.isAudioDevice(device) else { return }
+        Task { @MainActor [weak self] in
+            self?.handleAudioConnectionEvent()
         }
     }
 
-    @objc private func handleDisconnected(_ notification: IOBluetoothUserNotification, device: IOBluetoothDevice) {
-        let key = device.addressString ?? device.name ?? ""
-        if let existing = disconnectNotifications.removeValue(forKey: key) {
-            existing.unregister()
+    @objc nonisolated private func handleDisconnected(_ notification: IOBluetoothUserNotification, device: IOBluetoothDevice) {
+        guard BluetoothAudioControl.isAudioDevice(device) else { return }
+        Task { @MainActor [weak self] in
+            self?.handleAudioConnectionEvent()
         }
-        if BluetoothAudioControl.isAudioDevice(device) {
-            onChange()
+    }
+
+    /// Invoked from tests on a background dispatch queue to verify nonisolated hopping to MainActor.
+    nonisolated func receiveBackgroundConnectionEventForTesting() {
+        Task { @MainActor [weak self] in
+            self?.handleAudioConnectionEvent()
         }
     }
 }

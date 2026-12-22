@@ -514,6 +514,19 @@ struct SystemActionsTests {
         #expect(!BluetoothAudioControl.isAudioDevice(deviceClassMajor: 5, name: "Magic Keyboard"))
     }
 
+    @Test func bluetoothAudioObserverHandlesBackgroundQueueCallbacksWithoutCrashing() async {
+        let observer = await MainActor.run {
+            BluetoothAudioObserver(onChange: {})
+        }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue(label: "test.iobluetooth.coordinatorQueue").async {
+                observer.receiveBackgroundConnectionEventForTesting()
+                continuation.resume()
+            }
+        }
+        await MainActor.run { observer.stop() }
+    }
+
     @Test func matcherParsesInlineVolumeArgumentsAndCustomAlias() {
         let matcher = SystemActionMatcher()
         let zhMatch = matcher.match(query: "设置音量 35").first
