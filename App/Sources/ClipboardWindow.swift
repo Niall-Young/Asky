@@ -126,13 +126,15 @@ final class ClipboardController {
     private let dragSource = ClipboardDragSource()
     private enum SearchOutcome: Sendable {
         case unchanged
-        case page(ClipboardAccess.SearchPage)
+        case page(ClipboardAccess.SearchPage, changedItems: [ClipboardItem]?)
     }
 
     private var refreshTimer: Timer?
     private var searchTask: Task<Void, Never>?
     private var searchWorker: Task<(SearchOutcome, Int), Never>?
     private var searchGeneration = 0
+    private var pendingDeletionIDs: Set<String> = []
+    private var clearingHistory = false
     private var searchRevision: Int?
     private var lastFullRefresh = Date.distantPast
     private var pageCursor: ClipboardItem?
@@ -161,14 +163,14 @@ final class ClipboardController {
     var actionSearchQuery = "" {
         didSet { if actionSearchQuery != oldValue { actionSelection = 0 } }
     }
-    private var presentedActionKinds: [ClipboardHistoryAction]?
+    private var presentedActionKinds: [ClipboardHistoryAction] = []
     var isActionsMenuPresented = false {
         didSet {
             guard oldValue != isActionsMenuPresented else { return }
             if isActionsMenuPresented { isAppMenuPresented = false }
             actionSearchQuery = ""
             actionSelection = 0
-            presentedActionKinds = isActionsMenuPresented ? availableActionKinds : nil
+            if isActionsMenuPresented { presentedActionKinds = availableActionKinds }
             if !isActionsMenuPresented, let field = typeMenu.mainField, let window = field.window, window.isKeyWindow {
                 window.makeFirstResponder(field)
             }
@@ -193,7 +195,13 @@ final class ClipboardController {
     private(set) var hasPasteTarget = false
     var onAskAIHandoff: ((AgentDraftHandoff) -> Void)?
     var actionKinds: [ClipboardHistoryAction] {
-        let kinds = presentedActionKinds ?? availableActionKinds
+        isActionsMenuPresented ? menuActionKinds : availableActionKinds
+    }
+
+    // The collapsed More button must not stat selected files on every keystroke.
+    // Retain the last snapshot through the menu's closing animation.
+    fileprivate var menuActionKinds: [ClipboardHistoryAction] {
+        let kinds = presentedActionKinds
         let search = ActionMenuSearch(actionSearchQuery)
         return search.tokens.isEmpty ? kinds : kinds.filter { search.matches($0.localizedTitle, $0.title) }
     }
@@ -532,6 +540,7 @@ final class ClipboardController {
         pageCursor = nil
         hasMore = false
         searchRevision = nil
+        ClipboardDetailCache.clear()
         ClipboardAccess.purgePreviewCaches()
     }
 
@@ -540,6 +549,7 @@ final class ClipboardController {
         refreshTimer = Timer.scheduledTimer(withTimeInterval: 0.75, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh(onlyIfChanged: true) }
         }
+        refreshTimer?.tolerance = 0.25
     }
 
     func show(query initialQuery: String? = nil) {
@@ -547,6 +557,17 @@ final class ClipboardController {
             hostCallbacks.show(initialQuery)
             return
         }
+        preparePanel(query: initialQuery)
+        panel.level = .floating
+        panel.orderFrontRegardless()
+        panel.makeKey()
+        updateOutsideClickDismissal()
+        startRefreshTimer()
+    }
+
+    /// Build the same panel for offscreen rendering without ordering it or taking focus.
+    @discardableResult
+    func preparePanel(query initialQuery: String? = nil) -> NSPanel {
         pasteTask?.cancel()
         keepingOpenForPaste = false
         openedDirectly = true
@@ -580,11 +601,7 @@ final class ClipboardController {
         WindowSurface.updateCorners(of: panel.contentView!,
             radius: ClipboardHistoryView.cornerRadius, circular: true)
         panel.invalidateShadow()
-        panel.level = .floating
-        panel.orderFrontRegardless()
-        panel.makeKey()
-        updateOutsideClickDismissal()
-        startRefreshTimer()
+        return panel
     }
 
     func hide() {
@@ -610,6 +627,7 @@ final class ClipboardController {
         panel.orderOut(nil)
         panel.contentView = nil
         items = []
+        ClipboardDetailCache.clear()
         ClipboardAccess.purgePreviewCaches()
     }
 
@@ -816,9 +834,12 @@ final class ClipboardController {
     }
 
     private func requestPage(append: Bool, debounce: Bool = false, onlyIfChanged: Bool = false, resetSelection: Bool = false) {
+        guard !clearingHistory else { return }
         searchTask?.cancel()
         searchWorker?.cancel()
         searchGeneration += 1
+        let excludedIDs = pendingDeletionIDs
+        let previousItems = items
         let generation = searchGeneration
         let store = app.clipboardStore
         let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -833,14 +854,18 @@ final class ClipboardController {
             if debounce {
                 do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
             }
-            // An earlier delete or clear may still be pending behind thumbnail generation.
-            await ClipboardWrites.finishPending()
+            // Read committed rows immediately. Keep optimistic deletions hidden even if
+            // a thumbnail is still blocking the writer when this search starts.
             guard !Task.isCancelled, self != nil else { return }
             let worker = Task.detached(priority: .userInitiated) {
                 let revision = store.changeRevision
                 if revision == previousRevision { return (SearchOutcome.unchanged, revision) }
-                return (.page(ClipboardAccess.searchPage(in: store, query: value, scope: activeScope,
-                    limit: limit, before: cursor)), revision)
+                let page = ClipboardAccess.searchPage(in: store, query: value, scope: activeScope,
+                                                      limit: limit, before: cursor)
+                // Equality can compare megabytes of text when a refresh returns the same rows.
+                let visible = page.items.filter { !excludedIDs.contains($0.id) }
+                let next = append ? previousItems + visible : visible
+                return (.page(page, changedItems: next == previousItems ? nil : next), revision)
             }
             self?.searchWorker = worker
             let (outcome, revision) = await worker.value
@@ -852,12 +877,11 @@ final class ClipboardController {
             switch outcome {
             case .unchanged:
                 return
-            case .page(let page):
+            case .page(let page, let changedItems):
                 // Capture before the next refresh; a write during the scan must trigger another read.
                 if !append { self.searchRevision = revision; self.lastFullRefresh = Date() }
                 let selectedID = resetSelection ? nil : self.selectedItem?.id
-                let next = append ? self.items + page.items : page.items
-                if next != self.items {
+                if let next = changedItems {
                     self.isActionsMenuPresented = false
                     self.items = next
                     if let selectedID, let index = next.firstIndex(where: { $0.id == selectedID }) {
@@ -1067,7 +1091,9 @@ final class ClipboardController {
         do {
             cancelSearch()
             let generation = searchGeneration
+            clearingHistory = true
             try await ClipboardWrites.clear(app.clipboardStore)
+            clearingHistory = false
             guard generation == searchGeneration else { return }
             items = []
             selection = 0
@@ -1075,11 +1101,13 @@ final class ClipboardController {
             hasMore = false
             refresh()
         } catch {
+            clearingHistory = false
             status = StatusToast(message: NSLocalizedString("无法清空剪贴板历史", tableName: "Clipboard", comment: ""), kind: .error)
         }
     }
 
     func delete(_ item: ClipboardItem) {
+        guard pendingDeletionIDs.insert(item.id).inserted else { return }
         cancelSearch()
         let generation = searchGeneration
         let store = app.clipboardStore
@@ -1094,11 +1122,12 @@ final class ClipboardController {
         ClipboardWrites.enqueue { [weak self] in
             let paths = try? store.delete(ids: [item.id])
             ClipboardAccess.removeFiles(paths ?? [])
-            await self?.finishDeletion(succeeded: paths != nil, generation: generation)
+            await self?.finishDeletion(id: item.id, succeeded: paths != nil, generation: generation)
         }
     }
 
-    private func finishDeletion(succeeded: Bool, generation: Int) {
+    private func finishDeletion(id: String, succeeded: Bool, generation: Int) {
+        pendingDeletionIDs.remove(id)
         guard generation == searchGeneration else { return }
         if !succeeded {
             status = StatusToast(message: NSLocalizedString("无法删除这条记录", comment: ""), kind: .error)
@@ -1142,7 +1171,7 @@ struct ClipboardShellContentView: View {
                     let rect = geometry[anchor]
                     let availableHeight = max(32, rect.maxY - LauncherLayout.inputHeight - 12)
                     let height = MoreActionsLayout.height(
-                        listHeight: MoreActionsLayout.flatListHeight(count: controller.actionKinds.count),
+                        listHeight: MoreActionsLayout.flatListHeight(count: controller.menuActionKinds.count),
                         available: availableHeight
                     )
                     let hitRect = CGRect(x: rect.maxX - LauncherLayout.searchableActionsMenuWidth,
@@ -1266,7 +1295,7 @@ private struct ClipboardMorphingActions: View {
     let menuHeight: CGFloat
 
     var body: some View {
-        let kinds = controller.actionKinds
+        let kinds = controller.menuActionKinds
         MorphingActionsContainer(
             isPresented: controller.isActionsMenuPresented,
             menuHeight: menuHeight,
@@ -1294,8 +1323,8 @@ private struct ClipboardActionsMenu: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            if controller.actionKinds.isEmpty { MoreActionsEmptyRow() }
-            ForEach(Array(controller.actionKinds.enumerated()), id: \.offset) { index, kind in
+            if controller.menuActionKinds.isEmpty { MoreActionsEmptyRow() }
+            ForEach(Array(controller.menuActionKinds.enumerated()), id: \.offset) { index, kind in
                 Button { controller.performSelectedAction(index) } label: {
                     MoreActionRowLabel(
                         icon: kind.actionIcon(destinationIcon: controller.pasteDestination?.icon),
@@ -1384,6 +1413,7 @@ private struct ClipboardHistoryRow: View {
     @State private var loadedKey: String?
     @State private var loadedImage: CGImage?
     @State private var loadedFavicon: NSImage?
+    @State private var fileIcon: NSImage?
     let item: ClipboardItem
     let controller: ClipboardController
     let onPointerSelect: () -> Void
@@ -1391,7 +1421,10 @@ private struct ClipboardHistoryRow: View {
     private var selected: Bool { controller.selectedItem?.id == item.id }
     private var thumbPath: String? { item.thumbPath ?? item.filePath }
     private var thumbLoadKey: String { "\(item.id)|\(thumbPath ?? "")" }
-    private var linkURL: URL? { ClipboardAccess.linkURL(for: item) }
+    private var linkURL: URL? {
+        guard (item.text?.utf8.count ?? 0) <= ClipboardTextPreview.byteLimit else { return nil }
+        return ClipboardAccess.linkURL(for: item)
+    }
     private var faviconLoadKey: String { "\(item.id)|\(linkURL?.absoluteString ?? "")" }
     private var displayImage: CGImage? {
         guard item.kind == .image else { return nil }
@@ -1405,7 +1438,7 @@ private struct ClipboardHistoryRow: View {
     private var displayTitle: String {
         let raw = item.kind == .file && item.filePaths.count <= 1
             ? title
-            : String(title.prefix(240))
+            : String(ClipboardTextPreview.bounded(title, limit: 1024).prefix(240))
         return raw.replacingOccurrences(of: "\n", with: " ")
     }
 
@@ -1443,7 +1476,7 @@ private struct ClipboardHistoryRow: View {
                         .foregroundStyle(ThemeColor.kIconSubtle)
                         .frame(width: LauncherLayout.rowIconSize, height: LauncherLayout.rowIconSize)
                         .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 6))
-                } else if let icon = ClipboardAccess.fileIcon(for: item) {
+                } else if let icon = fileIcon {
                     Image(nsImage: icon).resizable().scaledToFit()
                 } else {
                     Image(mingCute: item.kind == .file ? "doc" : "text.document", size: 18)
@@ -1469,10 +1502,15 @@ private struct ClipboardHistoryRow: View {
             drag: { view, event in onPointerSelect(); controller.beginDrag(item, from: view, event: event) }
         ).clipShape(RoundedRectangle(cornerRadius: LauncherLayout.rowCornerRadius)))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(title)
+        .accessibilityLabel(displayTitle)
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : [.isButton])
         .accessibilityAction { controller.select(item) }
         .accessibilityAction(named: NSLocalizedString("复制", comment: "")) { controller.copy(item) }
+        .task(id: item.filePaths.first) {
+            guard item.kind == .file else { return }
+            let image = await ClipboardAccess.fileIcon(for: item)
+            if !Task.isCancelled { fileIcon = image }
+        }
         .task(id: faviconLoadKey) {
             loadedFavicon = nil
             guard let linkURL, CommandIcon.brandAsset(for: linkURL) == nil else { return }
@@ -1525,7 +1563,58 @@ enum ClipboardDetailImageState {
     }
 }
 
+/// Bound layout work in bytes, including pathological single graphemes. Copy and
+/// paste actions always receive the complete ClipboardItem.
+enum ClipboardTextPreview {
+    static let byteLimit = 32 * 1024
+
+    static func bounded(_ text: String, limit: Int = byteLimit) -> String {
+        let bytes = text.utf8
+        guard bytes.count > limit else { return text }
+        let marker = "…"
+        guard limit >= marker.utf8.count else { return "" }
+        var end = bytes.index(bytes.startIndex, offsetBy: limit - marker.utf8.count)
+        while bytes[end] & 0xC0 == 0x80 { end = bytes.index(before: end) }
+        return String(decoding: bytes[..<end], as: UTF8.self) + marker
+    }
+}
+
+@MainActor
+private enum ClipboardDetailCache {
+    private final class Entry {
+        let value: ClipboardInformationModel
+        let created = ContinuousClock.now
+        init(_ value: ClipboardInformationModel) { self.value = value }
+    }
+
+    private static let cache: NSCache<NSString, Entry> = {
+        let cache = NSCache<NSString, Entry>()
+        cache.countLimit = 64
+        return cache
+    }()
+
+    static func clear() { cache.removeAllObjects() }
+
+    static func load(_ item: ClipboardItem) async -> ClipboardInformationModel? {
+        let key = ClipboardDetailImageState.loadKey(for: item) as NSString
+        if let entry = cache.object(forKey: key),
+           item.kind != .file || entry.created.duration(to: .now) < .seconds(5) {
+            return entry.value
+        }
+        let value: ClipboardInformationModel = await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: ClipboardInformationModel(item: item))
+            }
+        }
+        guard !Task.isCancelled else { return nil }
+        cache.setObject(Entry(value), forKey: key)
+        return value
+    }
+}
+
 struct ClipboardListDetail: View {
+    @State private var information: ClipboardInformationModel?
+    @State private var fileIcon: NSImage?
     @State private var loadedKey: String?
     @State private var loadedState: ClipboardDetailImageState?
     let item: ClipboardItem
@@ -1553,24 +1642,26 @@ struct ClipboardListDetail: View {
                         Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
                     case .unavailable:
                         LauncherScrollView(topInset: GlassWindowLayout.contentInset, continuousText: true) {
-                            Text(item.text ?? NSLocalizedString("原始图片已不可用", comment: ""))
+                            Text(verbatim: ClipboardTextPreview.bounded(item.text ?? NSLocalizedString("原始图片已不可用", comment: "")))
                                 .textStyle(.resultPrimary).textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .topLeading)
                                 .padding(.horizontal, GlassWindowLayout.contentInset)
                         }
                     }
-                } else if let url = ClipboardAccess.videoPreviewURL(for: item) {
+                } else if let url = information?.videoURL {
                     NativeVideoPreview(url: url).id(url)
                         .clipShape(RoundedRectangle(cornerRadius: 16))
                         .padding(.horizontal, GlassWindowLayout.contentInset)
                 } else if let color {
                     ColorPreviewCard(color: color.color, text: color.text)
                         .padding(.horizontal, GlassWindowLayout.contentInset)
-                } else if item.kind == .file, let icon = ClipboardAccess.fileIcon(for: item) {
+                } else if item.kind == .file {
                     VStack(spacing: 10) {
-                        Image(nsImage: icon).resizable().scaledToFit()
-                            .frame(width: 112, height: 112)
-                        Text(item.filePaths.map { URL(filePath: $0).lastPathComponent }.joined(separator: "\n"))
+                        if let fileIcon {
+                            Image(nsImage: fileIcon).resizable().scaledToFit()
+                                .frame(width: 112, height: 112)
+                        }
+                        Text(verbatim: information?.fileNames ?? "")
                             .textStyle(.resultPrimary).textSelection(.enabled)
                             .multilineTextAlignment(.center)
                             .fileNameLineLimit(2)
@@ -1579,7 +1670,7 @@ struct ClipboardListDetail: View {
                     .padding(.horizontal, GlassWindowLayout.contentInset)
                 } else {
                     LauncherScrollView(topInset: GlassWindowLayout.contentInset, continuousText: true) {
-                        Text(item.text ?? item.filePaths.joined(separator: "\n"))
+                        Text(verbatim: ClipboardTextPreview.bounded(item.text ?? ""))
                             .textStyle(.resultPrimary).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                             .padding(.horizontal, GlassWindowLayout.contentInset)
@@ -1588,7 +1679,17 @@ struct ClipboardListDetail: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } metadata: {
-            ClipboardInformation(item: item, isColor: color != nil)
+            if let information {
+                ClipboardInformation(item: item, model: information)
+            }
+        }
+        .task(id: imageLoadKey) {
+            guard let value = await ClipboardDetailCache.load(item), !Task.isCancelled else { return }
+            information = value
+            if item.kind == .file, value.videoURL == nil {
+                let image = await ClipboardAccess.fileIcon(for: item)
+                if !Task.isCancelled { fileIcon = image }
+            }
         }
         .task(id: imageLoadKey) {
             guard item.kind == .image else { return }
@@ -1613,7 +1714,9 @@ struct ClipboardListDetail: View {
 
 /// Type-specific metadata rows for the clipboard detail panel.
 /// Storage stays flat (text/image/file); only relevant fields are surfaced per item.
-struct ClipboardInformationModel: Equatable {
+struct ClipboardInformationModel: Equatable, Sendable {
+    let videoURL: URL?
+    let fileNames: String?
     let isColor: Bool
     let isLink: Bool
     let typeName: String?
@@ -1625,9 +1728,13 @@ struct ClipboardInformationModel: Equatable {
     let byteSize: Int?
 
     init(item: ClipboardItem) {
+        videoURL = ClipboardAccess.videoPreviewURL(for: item)
+        fileNames = item.kind == .file
+            ? ClipboardTextPreview.bounded(item.filePaths.map { URL(filePath: $0).lastPathComponent }.joined(separator: "\n"))
+            : nil
         let info = ClipboardAccess.information(for: item)
         let color = ClipboardColor(item: item)
-        let linkURL = color == nil ? ClipboardAccess.linkURL(for: item) : nil
+        let linkURL = color == nil && (item.text?.utf8.count ?? 0) <= ClipboardTextPreview.byteLimit ? ClipboardAccess.linkURL(for: item) : nil
         isColor = color != nil
         isLink = linkURL != nil
         typeName = info.typeName
@@ -1642,18 +1749,24 @@ struct ClipboardInformationModel: Equatable {
 
 struct ClipboardInformation: View {
     let item: ClipboardItem
-    let isColor: Bool
+    let model: ClipboardInformationModel
+    @State private var sourceIcon: NSImage?
     private func label(_ key: String) -> String { NSLocalizedString(key, tableName: "Clipboard", comment: "") }
 
     var body: some View {
-        PreviewInformation(rows: rows(ClipboardInformationModel(item: item)))
+        PreviewInformation(rows: rows(model))
+            .task(id: "\(item.sourceBundleID ?? "")|\(item.sourceApp ?? "")") {
+                sourceIcon = nil
+                let icon = await ClipboardAccess.sourceIcon(bundleID: item.sourceBundleID, name: item.sourceApp)
+                if !Task.isCancelled { sourceIcon = icon }
+            }
     }
 
     private func rows(_ model: ClipboardInformationModel) -> [PreviewInformation.Row] {
         var rows: [PreviewInformation.Row] = [
             .init(label("来源")) {
                 HStack(spacing: 6) {
-                    if let icon = ClipboardAccess.sourceIcon(bundleID: item.sourceBundleID, name: item.sourceApp) {
+                    if let icon = sourceIcon {
                         Image(nsImage: icon).resizable().frame(width: 20, height: 20)
                     }
                     Text(item.sourceApp ?? NSLocalizedString("未知来源", comment: ""))

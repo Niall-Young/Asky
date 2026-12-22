@@ -222,38 +222,56 @@ public enum ClipboardAccess {
     /// Releases every rebuildable clipboard image and icon cache under memory pressure.
     public static func purgeAllCaches() {
         thumbnails.purgeAll()
-        fileIconCache.removeAllObjects()
         sourceIconCache.removeAllObjects()
     }
 
     public nonisolated static func storeImage(_ data: Data, in dir: URL, store: ClipboardStore,
                                                sourceApp: String?, sourceBundleID: String?, contentHash: String,
                                                sourceFilePaths: [String] = []) {
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let id = UUID().uuidString
-        let file = dir.appending(path: "\(id).img")
-        let thumb = dir.appending(path: "\(id)-thumb.png")
-        guard (try? data.write(to: file)) != nil else { return }
+        let candidate = ClipboardItem(kind: .image, filePaths: sourceFilePaths, byteSize: data.count,
+                                      sourceApp: sourceApp, sourceBundleID: sourceBundleID, contentHash: contentHash)
+        guard let item = prepareImage(data, candidate: candidate, in: dir, store: store),
+              let original = item.filePath else { return }
+        let written = [original, item.thumbPath].compactMap { $0 }
+        do {
+            if case .deduplicated(let id) = try store.insert(item) {
+                reconcileDuplicateImage(written: written, original: original, thumb: item.thumbPath,
+                                        byteSize: data.count, existingID: id, store: store)
+            }
+        } catch {
+            removeFiles(written)
+        }
+    }
+
+    /// The monitor checks its recording epoch again before committing staged files.
+    /// Keep blocking writes and the helper's waitUntilExit off Swift's cooperative pool.
+    public nonisolated static func stageImage(_ data: Data, candidate: ClipboardItem, in dir: URL,
+                                              store: ClipboardStore) async -> ClipboardItem? {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                continuation.resume(returning: prepareImage(data, candidate: candidate, in: dir, store: store))
+            }
+        }
+    }
+
+    nonisolated private static func prepareImage(_ data: Data, candidate: ClipboardItem, in dir: URL,
+                                                  store: ClipboardStore) -> ClipboardItem? {
+        guard candidate.kind == .image, (try? store.touchImageIfAvailable(candidate)) == false else { return nil }
+        // Always stage under a fresh owned name, even if a caller supplied an existing row.
+        var item = candidate
+        item.id = UUID().uuidString
+        let file = dir.appending(path: "\(item.id).img")
+        let thumb = dir.appending(path: "\(item.id)-thumb.png")
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try data.write(to: file, options: .atomic)
+        } catch { return nil }
         let hasThumb = OCRHelperClient.writeThumbnail(from: file, to: thumb, maxPixelSize: 160)
             || ThumbnailService.writeThumbnail(from: file, to: thumb, maxPixelSize: 160)
         if !hasThumb { try? FileManager.default.removeItem(at: thumb) }
-        let thumbPath = hasThumb ? thumb.path : nil
-        // Every owned path this call wrote; anything the database does not adopt must not stay on disk.
-        let written = [file.path] + [thumbPath].compactMap { $0 }
-        let outcome: ClipboardInsertOutcome
-        do {
-            outcome = try store.insert(ClipboardItem(id: id, kind: .image, filePath: file.path, thumbPath: thumbPath,
-                                                     filePaths: sourceFilePaths,
-                                                     byteSize: data.count, sourceApp: sourceApp, sourceBundleID: sourceBundleID,
-                                                     contentHash: contentHash))
-        } catch {
-            // A rolled-back transaction owns nothing, so this write would otherwise leak forever.
-            removeFiles(written)
-            return
-        }
-        guard case .deduplicated(let existingID) = outcome else { return }
-        reconcileDuplicateImage(written: written, original: file.path, thumb: thumbPath,
-                                byteSize: data.count, existingID: existingID, store: store)
+        item.filePath = file.path
+        item.thumbPath = hasThumb ? thumb.path : nil
+        return item
     }
 
     /// Deduplication keeps the stored row, so this call's files are surplus — unless that row lost its own
@@ -277,7 +295,7 @@ public enum ClipboardAccess {
         for path in paths { try? FileManager.default.removeItem(atPath: path) }
     }
 
-    public static func cleanExpiredDragFiles(now: Date) {
+    public nonisolated static func cleanExpiredDragFiles(now: Date) {
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isRegularFileKey]
         for folder in ["AskyDrag", "AskyPreview"] {
             let directory = FileManager.default.temporaryDirectory.appending(path: folder)
@@ -292,7 +310,7 @@ public enum ClipboardAccess {
         }
     }
 
-    public struct Snapshot {
+    public struct Snapshot: Sendable {
         public let changeCount: Int
         public let text: String?
         public let image: Data?
@@ -339,7 +357,8 @@ public enum ClipboardAccess {
     /// Content read bound to the screened change. It never starts on a newer pasteboard version, and every
     /// step re-checks the version so a change arriving mid-read stops the read instead of being recorded
     /// against the older screening decision.
-    public static func snapshot(from pb: NSPasteboard, matching gate: Gate) -> Snapshot? {
+    public static func snapshot(from pb: NSPasteboard, matching gate: Gate,
+                                deferFileRead: Bool = false) -> Snapshot? {
         guard pb.changeCount == gate.changeCount else { return nil }
         let urls = gate.concealed ? [] : fileURLs(from: pb)
         guard pb.changeCount == gate.changeCount else { return nil }
@@ -347,8 +366,14 @@ public enum ClipboardAccess {
         // File selections can also advertise a bitmap of their icon or video preview.
         // Only promote an actual image file; never let that bitmap replace a document/movie URL.
         // Keep multi-file selections intact; snapshot a single image before the source removes it.
-        let image = gate.concealed || urls.count > 1 ? nil :
-            (urls.isEmpty ? imageData(from: pb, expecting: gate.changeCount) : imageFileData(from: urls))
+        let image: Data?
+        if gate.concealed || urls.count > 1 {
+            image = nil
+        } else if urls.isEmpty {
+            image = imageData(from: pb, expecting: gate.changeCount)
+        } else {
+            image = deferFileRead ? nil : imageFileData(from: urls)
+        }
         guard pb.changeCount == gate.changeCount else { return nil }
         let text = gate.concealed ? nil : pb.string(forType: .string)
         guard pb.changeCount == gate.changeCount else { return nil }
@@ -401,7 +426,7 @@ public enum ClipboardAccess {
         return nil
     }
 
-    private static func isImageData(_ data: Data) -> Bool {
+    nonisolated private static func isImageData(_ data: Data) -> Bool {
         guard !data.isEmpty, data.count <= 20 * 1024 * 1024,
               let source = CGImageSourceCreateWithData(data as CFData, nil),
               CGImageSourceGetCount(source) > 0,
@@ -409,7 +434,18 @@ public enum ClipboardAccess {
         return true
     }
 
-    private static func imageFileData(from urls: [URL]) -> Data? {
+    /// Only the pasteboard URLs are captured on the main actor. File coordination,
+    /// network volumes and ImageIO may block even when the item is a small image.
+    public nonisolated static func readImageFile(from urls: [URL]) async -> Data? {
+        guard urls.count == 1 else { return nil }
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                continuation.resume(returning: imageFileData(from: urls))
+            }
+        }
+    }
+
+    nonisolated private static func imageFileData(from urls: [URL]) -> Data? {
         guard urls.count == 1, let url = urls.first,
               let values = try? url.resourceValues(forKeys: [
                   .isRegularFileKey, .fileSizeKey, .contentTypeKey, .ubiquitousItemDownloadingStatusKey
@@ -483,7 +519,7 @@ public enum ClipboardAccess {
     }
 
     /// Resolve one readable movie for native preview without loading the video into history.
-    public static func videoPreviewURL(for item: ClipboardItem) -> URL? {
+    public nonisolated static func videoPreviewURL(for item: ClipboardItem) -> URL? {
         guard item.kind == .file, item.filePaths.count == 1,
               let url = availableFiles(for: item)?.first,
               let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .contentTypeKey]),
@@ -535,23 +571,9 @@ public enum ClipboardAccess {
         init(_ image: NSImage?) { self.image = image }
     }
 
-    private static let cachedIconPixels = 64
-
-    private static let fileIconCache: NSCache<NSString, NSImage> = {
-        let cache = NSCache<NSString, NSImage>()
-        cache.countLimit = 128
-        cache.totalCostLimit = 4 * 1024 * 1024
-        return cache
-    }()
-
-    public static func fileIcon(for item: ClipboardItem) -> NSImage? {
+    public static func fileIcon(for item: ClipboardItem) async -> NSImage? {
         guard item.kind == .file, let path = item.filePaths.first else { return nil }
-        let key = path as NSString
-        if let cached = fileIconCache.object(forKey: key) { return cached }
-        let raw = NSWorkspace.shared.icon(forFile: path)
-        guard let icon = ToolService.rasterizedIconIfPossible(raw, pixelSize: cachedIconPixels) else { return raw }
-        fileIconCache.setObject(icon, forKey: key, cost: ToolService.artworkCost(of: icon))
-        return icon
+        return await ToolService.loadLauncherPresentation(for: .file(path: path))?.icon
     }
 
     private static let sourceIconCache: NSCache<NSString, SourceIconEntry> = {
@@ -562,20 +584,21 @@ public enum ClipboardAccess {
     }()
 
     /// Prefers the bundle ID; legacy rows only stored the (possibly localized) app name.
-    public static func sourceIcon(bundleID: String?, name: String?) -> NSImage? {
+    public static func sourceIcon(bundleID: String?, name: String?) async -> NSImage? {
         let key = ((bundleID ?? "") + "|" + (name ?? "")) as NSString
         if let cached = sourceIconCache.object(forKey: key) { return cached.image }
-        let raw = resolveIcon(bundleID: bundleID, name: name)
-        guard let icon = raw.flatMap({ ToolService.rasterizedIconIfPossible($0, pixelSize: cachedIconPixels) }) else {
-            // A missing icon is cheap to remember; an unrasterizable one must stay out of the cache.
-            if raw == nil { sourceIconCache.setObject(SourceIconEntry(nil), forKey: key, cost: 1) }
-            return raw
+        let result: LauncherRowPresentation = await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                let raw = resolveIcon(bundleID: bundleID, name: name)
+                let icon = raw.flatMap { ToolService.rasterizedIconIfPossible($0, pixelSize: 64) }
+                continuation.resume(returning: LauncherRowPresentation(icon: icon, fileType: nil))
+            }
         }
-        sourceIconCache.setObject(SourceIconEntry(icon), forKey: key, cost: ToolService.artworkCost(of: icon))
-        return icon
+        sourceIconCache.setObject(SourceIconEntry(result.icon), forKey: key, cost: ToolService.artworkCost(of: result.icon))
+        return result.icon
     }
 
-    private static func resolveIcon(bundleID: String?, name: String?) -> NSImage? {
+    nonisolated private static func resolveIcon(bundleID: String?, name: String?) -> NSImage? {
         let workspace = NSWorkspace.shared
         if let bundleID, let url = workspace.urlForApplication(withBundleIdentifier: bundleID) {
             return workspace.icon(forFile: url.path)
