@@ -5,6 +5,7 @@ import Contracts
 /// complete saved messages, even while a batched completion is still being revealed.
 @MainActor @Observable
 final class ReplyBubbleStream {
+    private static let textIntervalMS = 38
     private(set) var visible: [ChatItem] = []
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var pending: (source: String, responseID: String)?
@@ -24,7 +25,7 @@ final class ReplyBubbleStream {
     func receive(_ source: String, responseID: String) {
         // Coalesce provider callbacks and let a following tool call consume its narration.
         pending = (source, responseID)
-        if task == nil { schedule(after: 32) }
+        if task == nil { schedule(after: visible.isEmpty ? 32 : Self.textIntervalMS) }
     }
 
     func bubbleID(at index: Int) -> String {
@@ -104,7 +105,7 @@ final class ReplyBubbleStream {
         visible = next
         if !caughtUp {
             let betweenBubbles = next.last?.text == target[next.count - 1].text
-            schedule(after: firstFrame ? 125 : (betweenBubbles ? 85 : 32))
+            schedule(after: firstFrame ? 125 : (betweenBubbles ? 85 : Self.textIntervalMS))
         }
     }
 
