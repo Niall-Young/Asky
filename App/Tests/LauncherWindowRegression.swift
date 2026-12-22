@@ -1060,37 +1060,45 @@ enum LauncherWindowRegression {
         }
         let top = try await sample(at: 0)
         if let scroll = scrollView(in: view) {
-            try require((scroll.layer?.filters ?? []).isEmpty,
-                        "Resting launcher scroll view without overflow must not keep an active blur filter")
+            try require((scroll.layer?.filters ?? []).isEmpty && !scroll.layerUsesCoreImageFilters,
+                        "Resting launcher scroll view must never attach Core Image filters that downscale Retina rows")
         }
-        let scrolled = try await sample(at: 40)
+        let scrolled = try await sample(at: 40, ys: [30, 50, 80])
         if let scroll = scrollView(in: view) {
-            let hasVariableBlur = (scroll.layer?.filters ?? []).contains {
-                ($0 as? CIFilter)?.name == "asky.scrollEdgeVariableBlur"
+            try require((scroll.layer?.filters ?? []).isEmpty && !scroll.layerUsesCoreImageFilters,
+                        "Scrolled launcher scroll view must keep the scroll view itself unfiltered at native Retina sharpness")
+        }
+        let edgeBlurHost = findView(in: view, ofType: ScrollEdgeBlurOverlay.EdgeBlurHostView.self)
+        try require(edgeBlurHost != nil, "Launcher scroll view must mount scoped edge blur overlay")
+        if let hostLayer = edgeBlurHost?.layer {
+            let activeBackdrops = (hostLayer.sublayers ?? []).filter {
+                !$0.isHidden && !($0.filters ?? []).isEmpty && $0.frame.height < view.bounds.height * 0.65
             }
-            try require(scroll.layerUsesCoreImageFilters && hasVariableBlur,
-                        "Scrolled launcher view must install progressive variable blur on its scroll view")
+            try require(!activeBackdrops.isEmpty,
+                        "Scrolled launcher view must activate a scoped edge-only variable blur backdrop")
         }
         try require(top[0] < 0.02 && top[1] < 0.02 && top[2] > 0.95,
                     "Resting launcher content below the header must stay opaque: \(top)")
-        try require(scrolled[0] < 0.03 && scrolled[1] > 0.12 && scrolled[1] < 0.42,
-                    "Scrolled launcher content must stay virtually clear behind search text and soft below it: \(scrolled)")
+        try require((0.12...0.36).contains(scrolled[0]) && scrolled[1] > scrolled[0] && scrolled[1] < 0.72,
+                    "Scrolled launcher content must stay softly visible behind search chrome and ease in smoothly: \(scrolled)")
         try require(scrolled[2] > 0.95,
                     "Content leaving the header must reach full contrast at any scroll travel: \(scrolled)")
 
         // White content fills the header band at this offset: the fade must ease in
-        // across the band instead of snapping opaque at its lower edge.
-        let ys = stride(from: 4.0, through: 72.0, by: 4.0).map { CGFloat($0) }
+        // smoothly across the full header height instead of disappearing into a tiny sliver.
+        let ys = stride(from: 4.0, through: 80.0, by: 4.0).map { CGFloat($0) }
         let profile = try await sample(at: 64, ys: ys)
         let band = Array(zip(ys, profile)).filter { $0.0 <= header }
-        try require(band.filter({ $0.0 <= 32 }).allSatisfy { $0.1 < 0.04 },
-                    "Content directly behind the search text center must stay clear: \(profile)")
-        try require(band.filter({ $0.0 <= 44 }).allSatisfy { $0.1 < 0.25 },
-                    "Content near the search text baseline must stay very faint: \(profile)")
+        try require(band.first!.1 < 0.02,
+                    "Content right at the top window rim must stay clear: \(profile)")
+        try require((0.12...0.38).contains(band.first(where: { $0.0 == 32 })?.1 ?? 0),
+                    "Content behind the search bar center must stay softly visible like Raycast: \(profile)")
+        try require((0.36...0.62).contains(band.first(where: { $0.0 == 44 })?.1 ?? 0),
+                    "Content across the lower half of the search bar must show a generous gradual peek: \(profile)")
         try require(zip(band, band.dropFirst()).allSatisfy { $0.1 <= $1.1 + 0.005 },
                     "Header fade must increase monotonically toward the header's lower edge: \(profile)")
         let maxStep = zip(band, band.dropFirst()).map { abs($1.1 - $0.1) }.max() ?? 1
-        try require(maxStep < 0.24,
+        try require(maxStep < 0.16,
                     "Header fade must ease in without an abrupt opacity step (max 4 pt step \(maxStep)): \(profile)")
         try require(profile.last! > 0.95, "Content below the header must stay opaque: \(profile)")
 
@@ -3003,6 +3011,11 @@ enum LauncherWindowRegression {
     private static func scrollView(in view: NSView) -> NSScrollView? {
         if let scroll = view as? NSScrollView { return scroll }
         return view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+    }
+
+    private static func findView<T: NSView>(in view: NSView, ofType type: T.Type) -> T? {
+        if let match = view as? T { return match }
+        return view.subviews.lazy.compactMap { findView(in: $0, ofType: type) }.first
     }
 
     private static func checkSearchEdge(_ appearance: NSAppearance.Name) async throws {

@@ -5,15 +5,19 @@ private struct LauncherScrollMetrics: Equatable, Sendable {
     var viewportHeight: CGFloat = 0
 }
 
+enum LauncherScrollDefaults {
+    static let fadeEnd: CGFloat = 0.16
+}
+
 /// Each pane scrolls independently behind its fixed header and optional footer.
-/// Scrolled content progressively softens and fades before reaching fixed chrome
-/// text so rows never visually clash with the search bar or bottom actions,
-/// while resting content remains 100% crisp.
+/// Scrolled content stays softly visible and progressively blurred beneath the
+/// header and footer bands, while the scroll view itself stays unfiltered at
+/// native Retina resolution so list rows remain 100% crisp.
 struct LauncherScrollView<Content: View>: View {
     var headerHeight = LauncherLayout.inputHeight
     var topInset: CGFloat = 0
     var footerHeight: CGFloat = 0
-    var fadeEnd: CGFloat = 0.35
+    var fadeEnd: CGFloat = LauncherScrollDefaults.fadeEnd
     var origin: String?
     var continuousText = false
     @ViewBuilder let content: Content
@@ -21,32 +25,32 @@ struct LauncherScrollView<Content: View>: View {
     @State private var indicatorTarget = ScrollIndicatorTarget()
 
     private var topProgress: CGFloat {
-        min(1, max(0, -metrics.contentFrame.minY) / 16)
+        min(1, max(0, -metrics.contentFrame.minY) / 20)
     }
 
     private var bottomProgress: CGFloat {
         guard footerHeight > 0, metrics.viewportHeight > 0 else { return 0 }
-        return min(1, max(0, metrics.contentFrame.maxY - metrics.viewportHeight) / 16)
+        return min(1, max(0, metrics.contentFrame.maxY - metrics.viewportHeight) / 20)
     }
 
     private var topClearEnd: CGFloat {
-        headerHeight * 0.44
+        headerHeight * 0.06
     }
 
     private var topFadeEnd: CGFloat {
-        headerHeight + min(8, headerHeight * 0.125) * topProgress
+        headerHeight + min(14, headerHeight * 0.22) * topProgress
     }
 
     private var bottomFadeSpan: CGFloat {
         guard footerHeight > 0 else { return 0 }
-        return footerHeight + min(14, footerHeight * 0.22) * bottomProgress
+        return footerHeight + min(14, footerHeight * 0.25) * bottomProgress
     }
 
     private var blurSpec: ScrollEdgeBlurSpec {
         let topMaxRadius = min(7.0, headerHeight * 0.11) * topProgress
-        let bottomMaxRadius = footerHeight > 0 ? min(5.5, footerHeight * 0.10) * bottomProgress : 0
+        let bottomMaxRadius = footerHeight > 0 ? min(5.0, footerHeight * 0.09) * bottomProgress : 0
         return ScrollEdgeBlurSpec(
-            topSolidEnd: topClearEnd,
+            topSolidEnd: headerHeight * 0.25,
             topFadeEnd: topFadeEnd,
             topMaxRadius: topMaxRadius,
             bottomFadeHeight: bottomFadeSpan,
@@ -84,10 +88,7 @@ struct LauncherScrollView<Content: View>: View {
                 .overlay(alignment: .top) {
                     if let origin { Color.clear.frame(height: 0).id(origin) }
                 }
-                .background {
-                    ScrollIndicatorProbe(target: indicatorTarget)
-                    ScrollEdgeBlurProbe(spec: blurSpec)
-                }
+                .background(ScrollIndicatorProbe(target: indicatorTarget))
                 .onGeometryChange(for: LauncherScrollMetrics.self) { geometry in
                     LauncherScrollMetrics(
                         contentFrame: geometry.frame(in: .scrollView),
@@ -101,6 +102,11 @@ struct LauncherScrollView<Content: View>: View {
                 let height = max(1, geometry.size.height)
                 LinearGradient(stops: maskStops(for: height), startPoint: .top, endPoint: .bottom)
             }
+        }
+        .overlay {
+            ScrollEdgeBlurOverlay(spec: blurSpec)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         // Keep the covered band outside the scroll view's interactive bounds.
         .padding(.top, -overlap)

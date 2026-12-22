@@ -1,5 +1,4 @@
 import AppKit
-import CoreImage
 import QuartzCore
 import SwiftUI
 
@@ -11,9 +10,7 @@ enum ScrollEdgeFadeCurve {
     }
 
     /// Smooth S-curve opacity ramp from `0` (clear) to `1` (full contrast).
-    /// Slightly weighted toward clear near `0` so scrolled rows dim decisively
-    /// before touching fixed header/footer chrome while remaining crease-free.
-    static func opacity(at t: CGFloat, exponent: CGFloat = 2.0) -> CGFloat {
+    static func opacity(at t: CGFloat, exponent: CGFloat = 1.35) -> CGFloat {
         let s = smoothstep(t)
         return s <= 0 ? 0 : pow(s, exponent)
     }
@@ -26,10 +23,10 @@ enum ScrollEdgeFadeCurve {
     /// Generates smooth top-edge mask stops for a pane whose content scrolls behind a fixed header.
     /// - Parameters:
     ///   - height: Total viewport height in points.
-    ///   - clearEnd: Distance from top (`y = 0`) that remains fully clear (above/across header text center).
+    ///   - clearEnd: Distance from top (`y = 0`) that remains fully clear at the window rim.
     ///   - fadeEnd: Distance from top where rows return to full 100% contrast.
     static func topHeaderStops(height: CGFloat, clearEnd: CGFloat, fadeEnd: CGFloat,
-                               exponent: CGFloat = 2.0, steps: Int = 12) -> [Gradient.Stop] {
+                               exponent: CGFloat = 1.35, steps: Int = 14) -> [Gradient.Stop] {
         guard height > 0 else { return [.init(color: .black, location: 0)] }
         let clampedFadeEnd = min(height, max(0, fadeEnd))
         let clampedClearEnd = min(clampedFadeEnd, max(0, clearEnd))
@@ -57,7 +54,7 @@ enum ScrollEdgeFadeCurve {
     ///   - fadeStartY: Y coordinate (from top) where content starts fading toward the footer.
     ///   - clearStartY: Y coordinate (from top) where content becomes completely transparent.
     static func bottomFooterStops(height: CGFloat, fadeStartY: CGFloat, clearStartY: CGFloat,
-                                  exponent: CGFloat = 1.35, steps: Int = 10) -> [Gradient.Stop] {
+                                  exponent: CGFloat = 1.25, steps: Int = 12) -> [Gradient.Stop] {
         guard height > 0 else { return [.init(color: .black, location: 1)] }
         let clampedFadeStart = min(height, max(0, fadeStartY))
         let clampedClearStart = min(height, max(clampedFadeStart, clearStartY))
@@ -84,7 +81,7 @@ enum ScrollEdgeFadeCurve {
     }
 
     /// Smooth top or bottom edge stops for a short fixed-height fade band (e.g. popup menus).
-    static func edgeFadeStops(fadeIn: Bool, exponent: CGFloat = 1.35, steps: Int = 8) -> [Gradient.Stop] {
+    static func edgeFadeStops(fadeIn: Bool, exponent: CGFloat = 1.25, steps: Int = 8) -> [Gradient.Stop] {
         (0...steps).map { step in
             let t = CGFloat(step) / CGFloat(steps)
             let progress = fadeIn ? t : 1 - t
@@ -93,7 +90,8 @@ enum ScrollEdgeFadeCurve {
     }
 }
 
-/// Configuration for per-pixel progressive blur along the top and/or bottom edges of a scroll view.
+/// Configuration for scoped edge-only progressive blur along the top and/or bottom
+/// bands of a scroll view.
 struct ScrollEdgeBlurSpec: Equatable, Sendable {
     /// Distance from the top edge (`y = 0`) that receives maximum top blur.
     var topSolidEnd: CGFloat = 0
@@ -109,52 +107,62 @@ struct ScrollEdgeBlurSpec: Equatable, Sendable {
     /// Maximum bottom blur radius in points (0 disables bottom blur).
     var bottomMaxRadius: CGFloat = 0
 
-    var isActive: Bool {
-        (topFadeEnd > 0.5 && topMaxRadius > 0.1) || (bottomFadeHeight > 0.5 && bottomMaxRadius > 0.1)
-    }
+    var isTopActive: Bool { topFadeEnd > 0.5 && topMaxRadius > 0.1 }
+    var isBottomActive: Bool { bottomFadeHeight > 0.5 && bottomMaxRadius > 0.1 }
+    var isActive: Bool { isTopActive || isBottomActive }
 }
 
-/// Attaches a per-pixel Core Image `CIMaskedVariableBlur` filter to the enclosing `NSScrollView`'s
-/// layer so content scrolling beneath pinned chrome blurs progressively without affecting the
-/// window's translucent backdrop, resting rows, hit-testing, or AppKit controls.
-struct ScrollEdgeBlurProbe: NSViewRepresentable {
+/// Renders GPU-accelerated progressive edge blur strictly over the top/bottom chrome
+/// bands using isolated in-window `CABackdropLayer` strips with `CAFilter("variableBlur")`.
+///
+/// Crucially, this NEVER attaches `CALayer.filters` or `layerUsesCoreImageFilters` to the
+/// `NSScrollView` itself—which on macOS forces 1x Core Image rasterization of the entire
+/// scroll subtree and makes Retina list rows blurry. Leaving the scroll view unfiltered
+/// keeps all middle content at native 2x Retina sharpness while softly blurring only
+/// content passing beneath pinned header/footer chrome.
+struct ScrollEdgeBlurOverlay: NSViewRepresentable {
     let spec: ScrollEdgeBlurSpec
 
-    func makeNSView(context: Context) -> ProbeView {
-        let view = ProbeView()
+    func makeNSView(context: Context) -> EdgeBlurHostView {
+        let view = EdgeBlurHostView()
         view.spec = spec
         return view
     }
 
-    func updateNSView(_ view: ProbeView, context: Context) {
+    func updateNSView(_ view: EdgeBlurHostView, context: Context) {
         view.spec = spec
         view.sync()
     }
 
-    static func dismantleNSView(_ view: ProbeView, coordinator: ()) {
-        view.detach()
-    }
-
     @MainActor
-    final class ProbeView: NSView {
-        private static let filterName = "asky.scrollEdgeVariableBlur"
+    final class EdgeBlurHostView: NSView {
+        private static let maskResolution = 128
+        private static let filterFactorySelector = NSSelectorFromString("filterWithType:")
 
-        private struct CacheKey: Equatable {
-            let widthPt: Int
-            let heightPt: Int
-            let flipped: Bool
-            let topSolidPt: Int
-            let topFadePt: Int
-            let topRadiusTenths: Int
-            let bottomSolidPt: Int
-            let bottomFadePt: Int
-            let bottomRadiusTenths: Int
+        private struct EdgeCacheKey: Equatable {
+            let radiusTenths: Int
+            let solidPermille: Int
+            let fromTop: Bool
         }
 
         var spec = ScrollEdgeBlurSpec()
-        private weak var observedScrollView: NSScrollView?
-        private var lastKey: CacheKey?
-        private var installedFilter = false
+        private var topBackdrop: CALayer?
+        private var bottomBackdrop: CALayer?
+        private var topKey: EdgeCacheKey?
+        private var bottomKey: EdgeCacheKey?
+
+        override init(frame frameRect: NSRect) {
+            super.init(frame: frameRect)
+            wantsLayer = true
+            layer?.masksToBounds = true
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { nil }
+
+        // Keep standard bottom-up coordinates (`layer.isGeometryFlipped == false`) so
+        // `CGImage` row 0 maps directly to visual top, matching AppKit's `NSScrollPocket`.
+        override var isFlipped: Bool { false }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -163,197 +171,202 @@ struct ScrollEdgeBlurProbe: NSViewRepresentable {
             sync()
         }
 
-        override func viewDidMoveToSuperview() {
-            super.viewDidMoveToSuperview()
-            sync()
-        }
-
         override func layout() {
             super.layout()
             sync()
         }
 
-        deinit {
-            NotificationCenter.default.removeObserver(self)
-        }
-
-        func detach() {
-            NotificationCenter.default.removeObserver(self)
-            if let scroll = observedScrollView, installedFilter {
-                removeFilter(from: scroll)
-            }
-            observedScrollView = nil
-            lastKey = nil
-        }
-
-        @objc private func handleScrollViewGeometryChange(_ notification: Notification) {
-            sync()
-        }
-
         func sync() {
-            guard let scroll = enclosingScrollView else { return }
-            if observedScrollView !== scroll {
-                if let previous = observedScrollView, installedFilter {
-                    removeFilter(from: previous)
-                }
-                NotificationCenter.default.removeObserver(self)
-                observedScrollView = scroll
-                lastKey = nil
-                scroll.postsFrameChangedNotifications = true
-                NotificationCenter.default.addObserver(
-                    self,
-                    selector: #selector(handleScrollViewGeometryChange(_:)),
-                    name: NSView.frameDidChangeNotification,
-                    object: scroll
+            wantsLayer = true
+            guard let hostLayer = layer else { return }
+            let size = bounds.size
+            let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
+
+            guard size.width > 1, size.height > 1 else {
+                deactivate(&topBackdrop, key: &topKey)
+                deactivate(&bottomBackdrop, key: &bottomKey)
+                return
+            }
+
+            let topHeight = spec.isTopActive ? min(size.height, max(0, spec.topFadeEnd)) : 0
+            let bottomHeight = spec.isBottomActive ? min(size.height - topHeight, max(0, spec.bottomFadeHeight)) : 0
+
+            if topHeight > 0.5, spec.topMaxRadius > 0.1 {
+                let solidFraction = min(0.95, max(0, spec.topSolidEnd / topHeight))
+                let frame = CGRect(x: 0, y: size.height - topHeight, width: size.width, height: topHeight)
+                configureEdge(
+                    backdrop: &topBackdrop,
+                    cacheKey: &topKey,
+                    in: hostLayer,
+                    frame: frame,
+                    radius: spec.topMaxRadius,
+                    solidFraction: solidFraction,
+                    fromTop: true,
+                    contentsScale: scale
                 )
+            } else {
+                deactivate(&topBackdrop, key: &topKey)
             }
 
-            let bounds = scroll.bounds
-            guard spec.isActive, bounds.width > 1, bounds.height > 1 else {
-                if installedFilter {
-                    removeFilter(from: scroll)
-                }
-                lastKey = nil
+            if bottomHeight > 0.5, spec.bottomMaxRadius > 0.1 {
+                let solidFraction = min(0.95, max(0, spec.bottomSolidHeight / bottomHeight))
+                let frame = CGRect(x: 0, y: 0, width: size.width, height: bottomHeight)
+                configureEdge(
+                    backdrop: &bottomBackdrop,
+                    cacheKey: &bottomKey,
+                    in: hostLayer,
+                    frame: frame,
+                    radius: spec.bottomMaxRadius,
+                    solidFraction: solidFraction,
+                    fromTop: false,
+                    contentsScale: scale
+                )
+            } else {
+                deactivate(&bottomBackdrop, key: &bottomKey)
+            }
+        }
+
+        private func configureEdge(
+            backdrop: inout CALayer?,
+            cacheKey: inout EdgeCacheKey?,
+            in hostLayer: CALayer,
+            frame: CGRect,
+            radius: CGFloat,
+            solidFraction: CGFloat,
+            fromTop: Bool,
+            contentsScale: CGFloat
+        ) {
+            let layer: CALayer
+            if let existing = backdrop {
+                layer = existing
+            } else if let created = Self.makeBackdropLayer() {
+                hostLayer.addSublayer(created)
+                backdrop = created
+                layer = created
+            } else {
                 return
             }
 
-            scroll.wantsLayer = true
-            guard let layer = scroll.layer else { return }
+            layer.frame = frame
+            layer.contentsScale = contentsScale
+            layer.isHidden = false
+            Self.setBackdropEnabled(layer, true)
 
-            // Core Animation evaluates `CALayer.filters` (`CIMaskedVariableBlur`) in
-            // 1x layer point coordinates (`bounds`), even on 2x Retina displays.
-            let widthPt = max(1, Int(ceil(bounds.width)))
-            let heightPt = max(1, Int(ceil(bounds.height)))
-
-            let topFade = max(0, min(bounds.height, spec.topFadeEnd))
-            let topSolid = max(0, min(topFade, spec.topSolidEnd))
-            let topRadius = max(0, spec.topMaxRadius)
-
-            let bottomFade = max(0, min(bounds.height, spec.bottomFadeHeight))
-            let bottomSolid = max(0, min(bottomFade, spec.bottomSolidHeight))
-            let bottomRadius = max(0, spec.bottomMaxRadius)
-
-            let maxRadiusPt = max(topRadius, bottomRadius)
-            guard maxRadiusPt > 0.1 else {
-                if installedFilter { removeFilter(from: scroll) }
-                lastKey = nil
-                return
-            }
-
-            let key = CacheKey(
-                widthPt: widthPt,
-                heightPt: heightPt,
-                flipped: layer.isGeometryFlipped,
-                topSolidPt: Int(topSolid.rounded()),
-                topFadePt: Int(topFade.rounded()),
-                topRadiusTenths: Int((topRadius * 10).rounded()),
-                bottomSolidPt: Int(bottomSolid.rounded()),
-                bottomFadePt: Int(bottomFade.rounded()),
-                bottomRadiusTenths: Int((bottomRadius * 10).rounded())
+            let key = EdgeCacheKey(
+                radiusTenths: Int((radius * 10).rounded()),
+                solidPermille: Int((solidFraction * 1000).rounded()),
+                fromTop: fromTop
             )
-            guard key != lastKey || !installedFilter else { return }
-            lastKey = key
+            guard key != cacheKey || (layer.filters ?? []).isEmpty else { return }
+            cacheKey = key
 
-            guard let maskImage = Self.makeMaskImage(
-                widthPt: widthPt,
-                heightPt: heightPt,
-                topSolidPt: CGFloat(key.topSolidPt),
-                topFadePt: CGFloat(key.topFadePt),
-                topWeight: topRadius / maxRadiusPt,
-                bottomSolidPt: CGFloat(key.bottomSolidPt),
-                bottomFadePt: CGFloat(key.bottomFadePt),
-                bottomWeight: bottomRadius / maxRadiusPt,
-                layerIsGeometryFlipped: layer.isGeometryFlipped
-            ),
-                  let filter = CIFilter(name: "CIMaskedVariableBlur") else {
+            guard let filter = Self.makeVariableBlurFilter(
+                radius: CGFloat(key.radiusTenths) / 10,
+                solidFraction: CGFloat(key.solidPermille) / 1000,
+                fromTop: fromTop
+            ) else {
+                deactivate(&backdrop, key: &cacheKey)
                 return
             }
-
-            filter.name = Self.filterName
-            filter.setValue(maxRadiusPt, forKey: kCIInputRadiusKey)
-            filter.setValue(maskImage, forKey: "inputMask")
-
-            if !scroll.layerUsesCoreImageFilters {
-                scroll.layerUsesCoreImageFilters = true
-            }
-            var filters = (layer.filters ?? []).filter { ($0 as? CIFilter)?.name != Self.filterName }
-            filters.append(filter)
-            layer.filters = filters
-            installedFilter = true
+            layer.filters = [filter]
         }
 
-        private func removeFilter(from scroll: NSScrollView) {
-            installedFilter = false
-            guard let layer = scroll.layer else { return }
-            let remaining = (layer.filters ?? []).filter { ($0 as? CIFilter)?.name != Self.filterName }
-            layer.filters = remaining.isEmpty ? nil : remaining
-            if remaining.isEmpty {
-                scroll.layerUsesCoreImageFilters = false
+        private func deactivate(_ backdrop: inout CALayer?, key: inout EdgeCacheKey?) {
+            key = nil
+            guard let layer = backdrop else { return }
+            layer.filters = nil
+            Self.setBackdropEnabled(layer, false)
+            layer.isHidden = true
+        }
+
+        private static func makeBackdropLayer() -> CALayer? {
+            guard let cls = NSClassFromString("CABackdropLayer") as? CALayer.Type else { return nil }
+            let layer = cls.init()
+            layer.masksToBounds = true
+            layer.isOpaque = false
+            // Capture only in-window layers (matching AppKit's `NSScrollPocket`) so
+            // translucent `NSGlassEffectView` panels are never re-blurred or darkened.
+            if layer.responds(to: NSSelectorFromString("setWindowServerAware:")) {
+                layer.setValue(false, forKey: "windowServerAware")
+            }
+            if layer.responds(to: NSSelectorFromString("setScale:")) {
+                layer.setValue(1.0, forKey: "scale")
+            }
+            return layer
+        }
+
+        private static func setBackdropEnabled(_ layer: CALayer, _ enabled: Bool) {
+            if layer.responds(to: NSSelectorFromString("setEnabled:")) {
+                layer.setValue(enabled, forKey: "enabled")
             }
         }
 
-        /// Builds a 1-point-wide vertical grayscale mask stretched across `widthPt` so Core Image
-        /// evaluates progressive blur per vertical point with negligible memory and CPU cost.
-        private static func makeMaskImage(
-            widthPt: Int,
-            heightPt: Int,
-            topSolidPt: CGFloat,
-            topFadePt: CGFloat,
-            topWeight: CGFloat,
-            bottomSolidPt: CGFloat,
-            bottomFadePt: CGFloat,
-            bottomWeight: CGFloat,
-            layerIsGeometryFlipped: Bool
-        ) -> CIImage? {
-            var bytes = [UInt8](repeating: 0, count: heightPt)
-            let heightF = CGFloat(heightPt)
+        private static func makeVariableBlurFilter(
+            radius: CGFloat,
+            solidFraction: CGFloat,
+            fromTop: Bool
+        ) -> NSObject? {
+            guard let filterClass = NSClassFromString("CAFilter") as? NSObject.Type,
+                  filterClass.responds(to: filterFactorySelector),
+                  let filter = filterClass.perform(filterFactorySelector, with: "variableBlur")?
+                    .takeUnretainedValue() as? NSObject,
+                  let maskImage = makeMaskImage(solidFraction: solidFraction, fromTop: fromTop) else {
+                return nil
+            }
+            filter.setValue(radius, forKey: "inputRadius")
+            filter.setValue(maskImage, forKey: "inputMaskImage")
+            filter.setValue(true, forKey: "inputNormalizeEdges")
+            filter.setValue(true, forKey: "inputDither")
+            return filter
+        }
 
-            for row in 0..<heightPt {
-                // `CGImage` row 0 maps to `CIImage` top (y = height - 1).
-                // On a flipped layer (`isGeometryFlipped == true`), Core Animation maps
-                // `CIImage` y = 0 to visual top, so invert the row mapping to keep visual top aligned.
-                let visualYFromTop: CGFloat = layerIsGeometryFlipped
-                    ? CGFloat(heightPt - 1 - row)
-                    : CGFloat(row)
-                let visualYFromBottom = heightF - 1 - visualYFromTop
+        /// Builds a 1x128 vertical RGBA ramp whose alpha (and premultiplied RGB) smoothly
+        /// tapers from `1` at the outer chrome rim down to `0` at the inner viewport seam.
+        private static func makeMaskImage(solidFraction: CGFloat, fromTop: Bool) -> CGImage? {
+            let count = maskResolution
+            var bytes = [UInt8](repeating: 0, count: count * 4)
+            let denom = CGFloat(max(1, count - 1))
+            let clampedSolid = min(0.95, max(0, solidFraction))
+            let taperSpan = max(0.05, 1 - clampedSolid)
 
-                var weight: CGFloat = 0
-
-                if topWeight > 0, topFadePt > 0.5, visualYFromTop < topFadePt {
-                    let span = max(1, topFadePt - topSolidPt)
-                    let t = visualYFromTop <= topSolidPt ? 0 : (visualYFromTop - topSolidPt) / span
-                    weight = max(weight, topWeight * ScrollEdgeFadeCurve.blurWeight(atNormalizedDistanceFromChrome: t))
+            for row in 0..<count {
+                // In a non-flipped `CALayer`, `CGImage` row 0 is visual top and row `count - 1` is visual bottom.
+                let normalizedFromTop = CGFloat(row) / denom
+                let distFromEdge = fromTop ? normalizedFromTop : (1 - normalizedFromTop)
+                let weight: CGFloat
+                if distFromEdge <= clampedSolid {
+                    weight = 1
+                } else {
+                    let t = (distFromEdge - clampedSolid) / taperSpan
+                    weight = ScrollEdgeFadeCurve.blurWeight(atNormalizedDistanceFromChrome: t)
                 }
-
-                if bottomWeight > 0, bottomFadePt > 0.5, visualYFromBottom < bottomFadePt {
-                    let span = max(1, bottomFadePt - bottomSolidPt)
-                    let t = visualYFromBottom <= bottomSolidPt ? 0 : (visualYFromBottom - bottomSolidPt) / span
-                    weight = max(weight, bottomWeight * ScrollEdgeFadeCurve.blurWeight(atNormalizedDistanceFromChrome: t))
-                }
-
-                bytes[row] = UInt8(min(255, max(0, Int((weight * 255).rounded()))))
+                let byte = UInt8(min(255, max(0, Int((weight * 255).rounded()))))
+                let offset = row * 4
+                bytes[offset + 0] = byte
+                bytes[offset + 1] = byte
+                bytes[offset + 2] = byte
+                bytes[offset + 3] = byte
             }
 
             let data = Data(bytes)
-            guard let provider = CGDataProvider(data: data as CFData),
-                  let cgImage = CGImage(
-                      width: 1,
-                      height: heightPt,
-                      bitsPerComponent: 8,
-                      bitsPerPixel: 8,
-                      bytesPerRow: 1,
-                      space: CGColorSpaceCreateDeviceGray(),
-                      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
-                      provider: provider,
-                      decode: nil,
-                      shouldInterpolate: false,
-                      intent: .defaultIntent
-                  ) else {
-                return nil
-            }
-
-            return CIImage(cgImage: cgImage)
-                .transformed(by: CGAffineTransform(scaleX: CGFloat(widthPt), y: 1))
+            guard let provider = CGDataProvider(data: data as CFData) else { return nil }
+            return CGImage(
+                width: 1,
+                height: count,
+                bitsPerComponent: 8,
+                bitsPerPixel: 32,
+                bytesPerRow: 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                provider: provider,
+                decode: nil,
+                shouldInterpolate: true,
+                intent: .defaultIntent
+            )
         }
     }
 }

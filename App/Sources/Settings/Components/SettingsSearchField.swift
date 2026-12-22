@@ -212,10 +212,10 @@ struct SearchResultsScrollView<Content: View>: View {
         return ScrollEdgeBlurSpec(
             topSolidEnd: fades.top * 0.18,
             topFadeEnd: fades.top,
-            topMaxRadius: 3.5 * topProgress,
+            topMaxRadius: 3.0 * topProgress,
             bottomFadeHeight: fades.bottom,
             bottomSolidHeight: fades.bottom * 0.18,
-            bottomMaxRadius: 3.5 * bottomProgress
+            bottomMaxRadius: 3.0 * bottomProgress
         )
     }
 
@@ -234,10 +234,7 @@ struct SearchResultsScrollView<Content: View>: View {
                 .onGeometryChange(for: CGRect.self) { content in
                     content.frame(in: .scrollView)
                 } action: { contentFrame = $0 }
-                .background {
-                    ScrollIndicatorProbe(target: indicatorTarget)
-                    ScrollEdgeBlurProbe(spec: blurSpec)
-                }
+                .background(ScrollIndicatorProbe(target: indicatorTarget))
         }
         .scrollIndicators(.never)
         .mask {
@@ -250,6 +247,11 @@ struct SearchResultsScrollView<Content: View>: View {
                                startPoint: .top, endPoint: .bottom)
                     .frame(height: fades.bottom)
             }
+        }
+        .overlay {
+            ScrollEdgeBlurOverlay(spec: blurSpec)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
         .overlay {
             GeometryReader { viewport in

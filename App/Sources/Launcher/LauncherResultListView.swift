@@ -113,7 +113,7 @@ struct LauncherResultListView: View {
         let startsWithInitial = results.first?.contact?.browseSection != nil
         return HStack(spacing: 0) {
             ScrollViewReader { proxy in
-                LauncherScrollView(footerHeight: footerHeight, fadeEnd: 0.35, origin: "launcher-results-origin") {
+                LauncherScrollView(footerHeight: footerHeight, origin: "launcher-results-origin") {
                     LazyVStack(spacing: LauncherLayout.rowSpacing) {
                         if let header { sectionHeader(header) }
                         ForEach(Array(results.enumerated()), id: \.element.id) { i, r in
@@ -227,7 +227,8 @@ struct LauncherResultListView: View {
         default: LauncherLayout.listTopPadding
         }
         ScrollViewReader { proxy in
-            LauncherScrollView(footerHeight: footerHeight, fadeEnd: model.isMenuSearch || model.hasAnswerCard ? 0.8 : 0.35,
+            LauncherScrollView(footerHeight: footerHeight,
+                               fadeEnd: model.isMenuSearch || model.hasAnswerCard ? 0.8 : LauncherScrollDefaults.fadeEnd,
                                origin: "launcher-results-origin") {
                 LazyVStack(spacing: 0) {
                     if let nowPlaying = model.visibleNowPlaying {
