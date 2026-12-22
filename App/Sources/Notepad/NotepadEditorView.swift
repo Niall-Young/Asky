@@ -106,6 +106,10 @@ final class NotepadTextView: NSTextView {
     /// because AppKit's `setMarkedText` strips custom attributes from marked text on empty lines.
     private var pendingIMEBlock: NotepadBlockStyle?
     private var pendingIMEInlineAttributes: [NSAttributedString.Key: Any]?
+    /// Block style explicitly armed for the live trailing empty line (via `applyPendingBlockStyle`),
+    /// distinguishing intentional continuation (e.g. Return inside quote/list) from AppKit's
+    /// automatic `typingAttributes` copy of `storage.length - 1` on caret navigation.
+    var explicitPendingBlock: NotepadBlockStyle?
 
     /// Canonical Markdown serialized from the live semantic document.
     var markdownString: String {
@@ -184,6 +188,7 @@ final class NotepadTextView: NSTextView {
     }
 
     private func applyPendingBlockStyle(_ style: NotepadBlockStyle) {
+        explicitPendingBlock = style
         typingAttributes = markdown.visualTypingAttributes(for: style, editor: self)
         markdown.syncLayoutState(in: self)
         needsLayout = true
@@ -283,6 +288,7 @@ final class NotepadTextView: NSTextView {
         }
         pendingIMEBlock = nil
         pendingIMEInlineAttributes = nil
+        explicitPendingBlock = nil
         documentID = UUID()
         undoManager?.removeAllActions()
         let parsed = NotepadDocumentCodec.deserialize(
@@ -808,6 +814,7 @@ final class NotepadTextView: NSTextView {
         let savedIMEInline = wasComposingIME ? pendingIMEInlineAttributes : nil
         pendingIMEBlock = nil
         pendingIMEInlineAttributes = nil
+        explicitPendingBlock = nil
 
         if !wasComposingIME, let input, !input.isEmpty,
            selectedRange().length == 0,

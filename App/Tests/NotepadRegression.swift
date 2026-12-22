@@ -1773,11 +1773,49 @@ enum NotepadRegression {
         let (qTop, qBottom) = layout.quoteVisualBounds(for: quoteGlyphs, fullBlock: quoteFull, depth: 1)
         let firstUsed = layout.lineFragmentUsedRect(forGlyphAt: quoteGlyphs.location, effectiveRange: nil)
         let expectedTop = firstUsed.minY - NotepadMarkdown.quoteVerticalPadding
-        let lastUsed = layout.lineFragmentUsedRect(forGlyphAt: NSMaxRange(quoteGlyphs) - 1, effectiveRange: nil)
-        let lastBaseline = lastUsed.minY + layout.location(forGlyphAt: NSMaxRange(quoteGlyphs) - 1).y
+        let lastFrag = layout.lineFragmentRect(forGlyphAt: NSMaxRange(quoteGlyphs) - 1, effectiveRange: nil)
+        let lastBaseline = lastFrag.minY + layout.location(forGlyphAt: NSMaxRange(quoteGlyphs) - 1).y
         let expectedBottom = lastBaseline - NotepadTextView.editorFont.descender + NotepadMarkdown.quoteVerticalPadding
         try require(abs(qTop - expectedTop) < 0.5 && abs(qBottom - expectedBottom) < 0.5 && qBottom > qTop,
                     "Quote box must frame CJK top and bottom symmetrically: top=\(qTop)/\(expectedTop), bottom=\(qBottom)/\(expectedBottom)")
+
+        // 10. Single-line blockquote after a list has `paragraphSpacingBefore > 0`; its bottom must
+        // not double-count `paragraphSpacingBefore` or leak `.quote` onto a trailing empty line.
+        editor.replaceEntireDocument("- This is another one;\n> Hello, I'm Niall Young!\n")
+        editor.setSelectedRange(NSRange(location: storage.length, length: 0))
+        editor.markdown.selectionChanged(in: editor)
+        layout.ensureLayout(for: container)
+        try require((editor.typingAttributes[.notepadBlock] as? NotepadBlockStyle) == .body &&
+                    layout.trailingEmptyBlock == .body,
+                    "Navigating to trailing empty line after quote must not inherit .quote from preceding newline")
+        let afterListQuoteStart = ("This is another one;\n" as NSString).length
+        var singleQuoteFull = NSRange()
+        _ = storage.attribute(.notepadQuote, at: afterListQuoteStart, longestEffectiveRange: &singleQuoteFull,
+                              in: NSRange(location: 0, length: storage.length))
+        let singleQuoteGlyphs = layout.glyphRange(forCharacterRange: singleQuoteFull, actualCharacterRange: nil)
+        let (sqTop, sqBottom) = layout.quoteVisualBounds(for: singleQuoteGlyphs, fullBlock: singleQuoteFull, depth: 1)
+        let sqFirstUsed = layout.lineFragmentUsedRect(forGlyphAt: singleQuoteGlyphs.location, effectiveRange: nil)
+        let sqFrag = layout.lineFragmentRect(forGlyphAt: singleQuoteGlyphs.location, effectiveRange: nil)
+        let sqBaseline = sqFrag.minY + layout.location(forGlyphAt: singleQuoteGlyphs.location).y
+        let sqExpectedTop = sqFirstUsed.minY - NotepadMarkdown.quoteVerticalPadding
+        let sqExpectedBottom = sqBaseline - NotepadTextView.editorFont.descender + NotepadMarkdown.quoteVerticalPadding
+        try require(abs(sqTop - sqExpectedTop) < 0.5 && abs(sqBottom - sqExpectedBottom) < 0.5,
+                    "Single-line quote after list must not double-count paragraphSpacingBefore: top=\(sqTop)/\(sqExpectedTop), bottom=\(sqBottom)/\(sqExpectedBottom)")
+        try require(sqBottom < layout.extraLineFragmentRect.minY,
+                    "Single-line quote bottom must stay cleanly above the trailing line caret: bottom=\(sqBottom), extraMinY=\(layout.extraLineFragmentRect.minY)")
+
+        // 11. Empty bullet line after a quote has `paragraphSpacingBefore > 0`; marker baseline must
+        // include that offset so bullets/checkboxes stay aligned with the caret.
+        editor.replaceEntireDocument("> Quote\n- \nNext")
+        layout.ensureLayout(for: container)
+        let emptyAfterQuoteOffset = ("Quote\n" as NSString).length
+        let emptyAfterQuoteGlyph = layout.glyphIndexForCharacter(at: emptyAfterQuoteOffset)
+        let emptyAfterQuoteFrag = layout.lineFragmentRect(forGlyphAt: emptyAfterQuoteGlyph, effectiveRange: nil)
+        let emptyAfterQuoteUsed = layout.lineFragmentUsedRect(forGlyphAt: emptyAfterQuoteGlyph, effectiveRange: nil)
+        let emptyAfterQuoteBase = layout.markerBaselineY(at: emptyAfterQuoteOffset, glyph: emptyAfterQuoteGlyph, font: NotepadTextView.editorFont)
+        let expectedEmptyAfterQuoteBase = (emptyAfterQuoteUsed.minY - emptyAfterQuoteFrag.minY) + layout.defaultBaselineOffset(for: NotepadTextView.editorFont)
+        try require(abs(emptyAfterQuoteBase - expectedEmptyAfterQuoteBase) < 0.01,
+                    "Empty bullet after quote must preserve paragraphSpacingBefore offset: actual=\(emptyAfterQuoteBase), expected=\(expectedEmptyAfterQuoteBase)")
     }
 
     private static func checkMarkdownEditorListsAndIMEGuard() throws {

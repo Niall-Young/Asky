@@ -511,13 +511,17 @@ final class NotepadMarkdown: NSObject {
 
         var attrs = editor.baseAttributes()
         if isAtNewEmptyTrailingLine {
-            // Preserve the current pending block style if it was explicitly set for this new line.
-            if let existingBlock = editor.typingAttributes[.notepadBlock] as? NotepadBlockStyle {
-                attrs = visualTypingAttributes(for: existingBlock, editor: editor)
+            // Preserve the pending block style ONLY if it was explicitly armed for this new
+            // trailing line via `applyPendingBlockStyle`. Otherwise AppKit's `setSelectedRanges`
+            // copies `.notepadBlock` from `storage.length - 1` (the preceding paragraph's `\n`),
+            // which would falsely extend a preceding quote/list/code block onto an empty body line.
+            if let explicit = editor.explicitPendingBlock {
+                attrs = visualTypingAttributes(for: explicit, editor: editor)
             }
             editor.typingAttributes = attrs
             return
         }
+        editor.explicitPendingBlock = nil
 
         let blockProbe = lineRange.location < storage.length ? lineRange.location : max(0, storage.length - 1)
         let style = (storage.attribute(.notepadBlock, at: blockProbe, effectiveRange: nil) as? NotepadBlockStyle) ?? .body
@@ -740,7 +744,9 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
         }
         let ch = (storage.string as NSString).character(at: paragraphStart)
         if ch == 10 || ch == 13 {
-            return defaultBaselineOffset(for: font)
+            let frag = lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            let used = lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+            return (used.minY - frag.minY) + defaultBaselineOffset(for: font)
         }
         return location(forGlyphAt: glyph).y
     }
@@ -800,31 +806,38 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
     func quoteVisualBounds(for glyphs: NSRange, fullBlock: NSRange, depth: Int) -> (top: CGFloat, bottom: CGFloat) {
         guard glyphs.length > 0, glyphs.fitsNotepadLength(numberOfGlyphs) else { return (0, 0) }
         let font = NSFont.systemFont(ofSize: 14, weight: .regular)
-        let firstFrag = lineFragmentUsedRect(forGlyphAt: glyphs.location, effectiveRange: nil)
+        let firstUsed = lineFragmentUsedRect(forGlyphAt: glyphs.location, effectiveRange: nil)
         var lastGlyph = NSMaxRange(glyphs) - 1
         var lastChar = fullBlock.location
         if let storage = textStorage, fullBlock.length > 0 {
             lastChar = NSMaxRange(fullBlock) - 1
             if fullBlock.length > 1, lastChar < storage.length,
                (storage.string as NSString).character(at: lastChar) == 10,
+               (storage.string as NSString).character(at: lastChar - 1) != 10,
                let contentGlyph = notepadGlyph(at: lastChar - 1) {
                 lastGlyph = contentGlyph
                 lastChar -= 1
             }
         }
-        let lastFrag = lineFragmentUsedRect(forGlyphAt: lastGlyph, effectiveRange: nil)
+        // `location(forGlyphAt:)` is in `lineFragmentRect` coordinates (which already includes
+        // `paragraphSpacingBefore`), so add it to `lineFragmentRect.minY` — never `lineFragmentUsedRect.minY`,
+        // which would double-count `paragraphSpacingBefore` on single-line quotes after lists/body.
+        let lastFrag = lineFragmentRect(forGlyphAt: lastGlyph, effectiveRange: nil)
         let lastBaseline = lastFrag.minY + markerBaselineY(at: lastChar, glyph: lastGlyph, font: font)
-        // `firstFrag.minY` already accounts for taller CJK ascenders (PingFang SC), whereas
-        // `lastBaseline - font.descender` excludes trailing `lineSpacing` so top and bottom
-        // padding stay strictly symmetric.
-        let top = firstFrag.minY - NotepadMarkdown.quoteVerticalPadding
+        // `firstUsed.minY` already accounts for `paragraphSpacingBefore` and taller CJK ascenders
+        // (PingFang SC), whereas `lastBaseline - font.descender` excludes trailing `lineSpacing`
+        // so top and bottom padding stay strictly symmetric.
+        let top = firstUsed.minY - NotepadMarkdown.quoteVerticalPadding
         var bottom = lastBaseline - font.descender + NotepadMarkdown.quoteVerticalPadding
         if let storage = textStorage,
            NSMaxRange(fullBlock) == storage.length,
            extraLineFragmentRect.height > 0,
            let trailing = trailingEmptyBlock,
            trailing.quoteDepth == depth {
-            let extraBaseline = extraLineFragmentRect.minY + defaultBaselineOffset(for: font)
+            let extraMinY = extraLineFragmentUsedRect.height > 0
+                ? extraLineFragmentUsedRect.minY
+                : extraLineFragmentRect.minY
+            let extraBaseline = extraMinY + defaultBaselineOffset(for: font)
             bottom = max(bottom, extraBaseline - font.descender + NotepadMarkdown.quoteVerticalPadding)
         }
         return (top, max(bottom, top + 20))
