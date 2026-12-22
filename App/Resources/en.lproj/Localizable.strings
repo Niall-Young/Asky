@@ -1436,3 +1436,9 @@
 "断开连接" = "Disconnect";
 "选择外部 Agent，Asky 将自动写入对应 MCP 配置并完成连接" = "Choose an external agent and Asky will write its MCP configuration automatically";
 "重新连接" = "Reconnect";
+"自动返回首页" = "Pop to root search";
+"立即" = "Immediately";
+"1 分钟后" = "After 1 minute";
+"5 分钟后" = "After 5 minutes";
+"10 分钟后" = "After 10 minutes";
+"永不" = "Never";

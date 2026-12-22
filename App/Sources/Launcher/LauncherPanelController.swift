@@ -141,6 +141,10 @@ final class LauncherController {
     private var sessionPasteTarget: ClipboardPasteTarget = .unavailable
     private var searchInitializedInSession = false
     private var clipboardInitializedInSession = false
+    private var hasSuspendedSearchSession = false
+    private var suspendedAt: Date?
+    private var popToRootTask: Task<Void, Never>?
+    var nowProvider: @MainActor () -> Date = { Date() }
 
     enum InitialMode {
         case search(query: String?)
@@ -206,7 +210,7 @@ final class LauncherController {
             guard !self.model.requestingContactsAccess, !self.model.isConfirmingQuit, !self.model.isConfirmingAction,
                   !self.model.isConfirmingPluginCommand,
                   !AppDialogPresenter.shared.isPresenting(in: self.panel) else { return }
-            self.hide()
+            self.hide(preservingState: true)
         }
         panel.typeMenuPresented = { [weak self] in
             guard let self else { return false }
@@ -319,7 +323,7 @@ final class LauncherController {
             } else if model.isWindowSearch || model.isDirectFilterSession {
                 switchToSearch(preserveExistingSearchState: false, query: nil)
             } else {
-                hide()
+                hide(preservingState: true)
             }
         } else {
             show()
@@ -357,8 +361,21 @@ final class LauncherController {
 
     /// Commands can share the search shell without opening a new search session.
     func showCommand(query: String? = nil) {
-        if isVisible, let query {
-            switchToSearch(preserveExistingSearchState: false, query: query)
+        if isVisible {
+            if presentation.isClipboard {
+                leaveClipboardState()
+                searchInitializedInSession = true
+            }
+            if let query {
+                switchToSearch(preserveExistingSearchState: false, query: query)
+                return
+            }
+            if model.activeForm != nil {
+                panel.editingForm = true
+                presentation.hasExpanded = true
+                snapHeight(to: availableShellHeight)
+            }
+            panel.makeKeyAndOrderFront(nil)
             return
         }
         present(mode: .command(query: query))
@@ -621,6 +638,21 @@ final class LauncherController {
             panel.makeKeyAndOrderFront(nil)
             return
         }
+        popToRootTask?.cancel()
+        popToRootTask = nil
+        expireSuspendedSessionIfNeeded()
+        let resumingSuspended = hasSuspendedSearchSession
+        if resumingSuspended {
+            switch mode {
+            case .search(let initialQuery) where initialQuery == nil:
+                break
+            case .command:
+                hasSuspendedSearchSession = false
+                suspendedAt = nil
+            default:
+                expireSuspendedSession()
+            }
+        }
         // Capture the previous app's source before the field editor takes focus.
         if mode.usesLauncherInputSource, model.activeForm == nil {
             inputSource.prepare(target: model.app.preferences.launcherInputSourceID)
@@ -643,10 +675,28 @@ final class LauncherController {
 
         let startsInClipboard: Bool
         let startsExpanded: Bool
+        let resumedSearchSession: Bool
         var pendingSearchInitialQuery: String?
         switch mode {
-        case .search(let initialQuery), .command(let initialQuery):
+        case .search(let initialQuery):
             startsInClipboard = false
+            resumedSearchSession = hasSuspendedSearchSession && initialQuery == nil
+            hasSuspendedSearchSession = false
+            suspendedAt = nil
+            model.rebuildProviders()
+            if resumedSearchSession {
+                startsExpanded = shouldExpandSearch
+                model.prepareForPresentation(resuming: true)
+            } else {
+                startsExpanded = model.activeForm != nil || model.launcherWindowMode == .expanded
+                model.prepareForPresentation()
+            }
+            searchInitializedInSession = true
+            clipboardInitializedInSession = false
+            pendingSearchInitialQuery = initialQuery
+        case .command(let initialQuery):
+            startsInClipboard = false
+            resumedSearchSession = false
             model.rebuildProviders()
             startsExpanded = model.activeForm != nil || model.launcherWindowMode == .expanded
             model.prepareForPresentation()
@@ -655,24 +705,28 @@ final class LauncherController {
             pendingSearchInitialQuery = initialQuery
         case .windowSearch(let initialQuery):
             startsInClipboard = false
+            resumedSearchSession = false
             startsExpanded = true
             model.enterWindowSearch(query: initialQuery ?? "")
             searchInitializedInSession = true
             clipboardInitializedInSession = false
         case .menuSearch:
             startsInClipboard = false
+            resumedSearchSession = false
             startsExpanded = true
             model.enterMenuSearch(directly: true)
             searchInitializedInSession = true
             clipboardInitializedInSession = false
         case .launcherFilter(let filter, let initialQuery):
             startsInClipboard = false
+            resumedSearchSession = false
             startsExpanded = true
             model.enterLauncherFilter(filter, directly: true, query: initialQuery ?? "")
             searchInitializedInSession = true
             clipboardInitializedInSession = false
         case .clipboard(let initialQuery, let scope, let openedDirectly):
             startsInClipboard = true
+            resumedSearchSession = false
             startsExpanded = false
             searchInitializedInSession = false
             clipboardInitializedInSession = true
@@ -683,6 +737,8 @@ final class LauncherController {
                 openedDirectly: openedDirectly
             )
         }
+
+        panel.editingForm = !startsInClipboard && model.activeForm != nil
 
         // Every show is a fresh content session, but keeps the same glass and input.
         presentation.sessionID = UUID()
@@ -786,6 +842,9 @@ final class LauncherController {
             }
         }
         applyInputSourceIfFocused()
+        if resumedSearchSession, !panel.editingForm {
+            focusActiveField(moveCaretToEnd: true)
+        }
         LauncherPresentationTrace.record("ordered-front", panel: panel)
         if let initialQuery = pendingSearchInitialQuery, !initialQuery.isEmpty {
             model.setFilter(.all, query: initialQuery)
@@ -831,7 +890,7 @@ final class LauncherController {
             if self.clipboard.suppressAutoDismiss && self.presentation.isClipboard {
                 self.clipboard.isActionsMenuPresented = false
             } else {
-                self.hide()
+                self.hide(preservingState: !self.presentation.isClipboard)
             }
         })
     }
@@ -889,11 +948,18 @@ final class LauncherController {
     }
 
     /// Keep the light shell/header; explicitly unmount result content and cancel its work.
-    func hide() {
+    /// Pass `preservingState: true` for passive dismissal (blur / outside click / toggle-off)
+    /// so the current query, scope, or form can resume within the configured Pop-to-Root window.
+    func hide(preservingState: Bool = false) {
         guard (panel.isVisible || clipboard.isKeepingOpenForPaste), !hiding else { return }
         LauncherPresentationTrace.record("hide-request", panel: panel)
         hiding = true
         defer { hiding = false }
+        let wasClipboard = presentation.isClipboard
+        let behavior = model.app.preferences.launcherPopToRootBehavior
+        let shouldPreserve = preservingState && !wasClipboard && behavior != .immediately && model.hasRetainableState
+        popToRootTask?.cancel()
+        popToRootTask = nil
         inputSource.finish()
         // Invalidate before orderOut or model reset can invoke any old callbacks.
         presentation.isPresented = false
@@ -916,7 +982,16 @@ final class LauncherController {
         chrome = LauncherChrome()
         panel.makeFirstResponder(nil)
         clipboard.endHostedSession()
-        model.reset()
+        if shouldPreserve {
+            model.suspendForHide()
+            hasSuspendedSearchSession = true
+            suspendedAt = nowProvider()
+            schedulePopToRootTimer(for: behavior)
+        } else {
+            hasSuspendedSearchSession = false
+            suspendedAt = nil
+            model.reset()
+        }
         presentation.hasExpanded = false
         presentation.statusHeight = 0
         // Reset the retained shell off-screen. Never leave it expanded until next show.
@@ -928,5 +1003,51 @@ final class LauncherController {
             hosting?.layoutSubtreeIfNeeded()
         }
         LauncherPresentationTrace.record("session-unmounted", panel: panel)
+    }
+
+    func refreshPopToRootSchedule() {
+        guard hasSuspendedSearchSession, !isVisible else { return }
+        popToRootTask?.cancel()
+        popToRootTask = nil
+        expireSuspendedSessionIfNeeded()
+        guard hasSuspendedSearchSession else { return }
+        schedulePopToRootTimer(for: model.app.preferences.launcherPopToRootBehavior)
+    }
+
+    func expireSuspendedSessionIfNeeded() {
+        guard hasSuspendedSearchSession else { return }
+        let behavior = model.app.preferences.launcherPopToRootBehavior
+        guard let timeout = behavior.timeout else { return }
+        let elapsed = suspendedAt.map { nowProvider().timeIntervalSince($0) } ?? timeout
+        if timeout <= 0 || elapsed >= timeout {
+            expireSuspendedSession()
+        }
+    }
+
+    func discardSuspendedSession() {
+        guard hasSuspendedSearchSession else { return }
+        expireSuspendedSession()
+    }
+
+    private func expireSuspendedSession() {
+        popToRootTask?.cancel()
+        popToRootTask = nil
+        hasSuspendedSearchSession = false
+        suspendedAt = nil
+        model.reset()
+    }
+
+    private func schedulePopToRootTimer(for behavior: LauncherPopToRootBehavior) {
+        guard let timeout = behavior.timeout, timeout > 0 else { return }
+        let elapsed = suspendedAt.map { max(0, nowProvider().timeIntervalSince($0)) } ?? 0
+        let remaining = timeout - elapsed
+        guard remaining > 0 else {
+            expireSuspendedSession()
+            return
+        }
+        popToRootTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+            self?.expireSuspendedSession()
+        }
     }
 }

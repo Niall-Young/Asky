@@ -1033,12 +1033,6 @@ def check_window_and_dialog_invariants(root: Path) -> list[str]:
         if re.search(r'\bglassWindowWidth\b', src) and not re.search(r'glassWindowWidth\s*:\s*Double\s*=\s*750\b', src):
             errors.append('Packages/KulaCore/Sources/Theme/Tokens.swift: [E18] WindowMetrics.glassWindowWidth must stay 750 pt')
 
-    cal_editor = app_sources / 'MessageCalendarEditor.swift'
-    if cal_editor.exists():
-        src = strip_swift_line_comments(cal_editor.read_text(encoding='utf-8'))
-        if re.search(r'\bwindowSize\b', src) and not re.search(r'windowSize\s*=\s*NSSize\(\s*width\s*:\s*460\b', src):
-            errors.append('App/Sources/MessageCalendarEditor.swift: [E18] MessageCalendarEditor.windowSize width must stay 460 pt')
-
     return errors
 
 

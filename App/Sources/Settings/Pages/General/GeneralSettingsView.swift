@@ -21,6 +21,8 @@ struct GeneralSettingsView: View {
                     GlobalShortcutRow(app: app, slot: .launcher)
                     LauncherInputSourceSetting(selection: $app.preferences.launcherInputSourceID)
                         .settingsHighlightTarget("general-launcher-input-source", router: app.settingsRouter)
+                    LauncherPopToRootSetting(selection: $app.preferences.launcherPopToRootBehavior)
+                        .settingsHighlightTarget("general-pop-to-root", router: app.settingsRouter)
                     Toggle(NSLocalizedString("显示菜单栏图标", comment: ""), isOn: $app.preferences.showMenuBarIcon)
                     .settingsHighlightTarget("general-menu-bar", router: app.settingsRouter)
                     Toggle(NSLocalizedString("在 Dock 栏显示", comment: ""), isOn: $app.preferences.showDockIcon)
@@ -163,6 +165,26 @@ private struct LauncherInputSourceSetting: View {
         .onAppear { sources = KeyboardInputSources.choices() }
         .onReceive(DistributedNotificationCenter.default().publisher(for: KeyboardInputSources.enabledDidChange)) { _ in
             sources = KeyboardInputSources.choices()
+        }
+    }
+}
+
+private struct LauncherPopToRootSetting: View {
+    @Binding var selection: LauncherPopToRootBehavior
+
+    private var options: [(LauncherPopToRootBehavior, String)] {
+        [
+            (.immediately, NSLocalizedString("立即", comment: "")),
+            (.oneMinute, NSLocalizedString("1 分钟后", comment: "")),
+            (.fiveMinutes, NSLocalizedString("5 分钟后", comment: "")),
+            (.tenMinutes, NSLocalizedString("10 分钟后", comment: "")),
+            (.never, NSLocalizedString("永不", comment: "")),
+        ]
+    }
+
+    var body: some View {
+        LabeledContent(NSLocalizedString("自动返回首页", comment: "")) {
+            SettingsChoice(selection: $selection, options: options).fixedSize()
         }
     }
 }

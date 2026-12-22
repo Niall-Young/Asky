@@ -261,7 +261,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
     var preferenceKeys: Set<String> {
         switch self {
         case .general:
-            ["launcherWindowMode", "launcherInputSourceID", "brandColor", "appearance", "showMenuBarIcon", "showDockIcon", "liquidGlass",
+            ["launcherWindowMode", "launcherPopToRootBehavior", "launcherInputSourceID", "brandColor", "appearance", "showMenuBarIcon", "showDockIcon", "liquidGlass",
              "automaticUpdates", "language", "hotKeyCode", "hotKeyModifiers", "hotKeyLabel", "windowSearchHotKeyCode",
              "windowSearchHotKeyModifiers", "windowSearchHotKeyLabel", "clipboardHotKeyCode", "clipboardHotKeyModifiers",
              "clipboardHotKeyLabel", "agentHotKeyCode", "agentHotKeyModifiers", "agentHotKeyLabel", "revealInFinderHotKey",

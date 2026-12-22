@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import Contracts
 import DirectActions
+import Scheduler
 import SwiftUI
 import ToolService
 
@@ -20,7 +21,7 @@ private enum CalendarLauncherRegression {
         let app = try AppModel(root: root)
         let model = LauncherModel(app: app, searchProviders: [], chromeBookmarkAccessAllowed: false)
         try commands(app, model)
-        await create()
+        await create(app)
         await browse()
         await paging()
         await actions(model)
@@ -88,7 +89,7 @@ private enum CalendarLauncherRegression {
         fatalError("Unexpected tool call: \(request.tool)")
     }
 
-    static func create() async {
+    static func create(_ app: AppModel) async {
         let now = Date()
         let form = LauncherCalendar(.create, now: now)
         precondition(form.notes.isEmpty && form.start > now && form.end.timeIntervalSince(form.start) == 3600)
@@ -157,6 +158,52 @@ private enum CalendarLauncherRegression {
             return .init(requestID: request.requestID, status: .completed)
         }
         precondition(saved)
+
+        // Prefilled reminder draft reuses LauncherCalendar with custom idempotent submission,
+        // skips redundant calendar listing, and stays enabled even when the search command is disabled.
+        let draftStart = now.addingTimeInterval(7200)
+        let draft = MessageCalendarDraft(title: "产品评审", start: draftStart, end: nil, location: "302 会议室", calendar: "work", notes: nil)
+        let choices = [MessageCalendarChoice(id: "personal", name: "个人", account: "iCloud", isDefault: true),
+                       MessageCalendarChoice(id: "work", name: "工作", account: "iCloud")]
+        var submittedDraft: MessageCalendarDraft?
+        var completedCount = 0
+        var shouldFailOnce = true
+        let reminderForm = LauncherCalendar(
+            draft: draft,
+            calendars: choices,
+            source: "带上新版原型",
+            submission: .init(
+                sourceID: "msg-42",
+                submit: { edited in
+                    submittedDraft = edited
+                    if shouldFailOnce {
+                        shouldFailOnce = false
+                        return .failure("msg-42", .conflict, "与现有日程冲突")
+                    }
+                    return .init(requestID: "msg-42", status: .completed)
+                },
+                onComplete: { _ in completedCount += 1 }
+            ),
+            now: now
+        )
+        precondition(reminderForm.title == "产品评审" && reminderForm.location == "302 会议室")
+        precondition(reminderForm.notes == "带上新版原型" && reminderForm.calendarID == "work")
+        precondition(reminderForm.end == draft.proposedEnd && reminderForm.canSubmit && reminderForm.direct)
+        precondition(reminderForm.draftSourceID == "msg-42")
+        app.preferences.disabledSearchCommands.insert(CalendarCommand.create.rawValue)
+        precondition(!app.isSearchCommandEnabled(CalendarCommand.create.rawValue))
+        precondition(reminderForm.isEnabled(in: app))
+        app.calendarEnabled = false
+        precondition(!reminderForm.isEnabled(in: app))
+        app.calendarEnabled = true
+        app.preferences.disabledSearchCommands.remove(CalendarCommand.create.rawValue)
+        await reminderForm.load(enabled: true, using: unexpected)
+        precondition(reminderForm.calendars.count == 2 && reminderForm.calendarID == "work")
+        let firstAttempt = await reminderForm.save(enabled: true, now: now, using: unexpected)
+        precondition(!firstAttempt && reminderForm.error == "与现有日程冲突" && completedCount == 0)
+        reminderForm.title = "产品原型终审"
+        let secondAttempt = await reminderForm.save(enabled: true, now: now, using: unexpected)
+        precondition(secondAttempt && completedCount == 1 && submittedDraft?.title == "产品原型终审")
     }
 
     static func browse() async {

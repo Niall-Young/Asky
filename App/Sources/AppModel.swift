@@ -413,6 +413,7 @@ final class AppModel {
     @ObservationIgnored var onLocalShortcutChange: (() -> Void)?
     #endif
     @ObservationIgnored var onOpenLauncherForm: ((LauncherForm) -> Void)?
+    @ObservationIgnored var onLauncherPopToRootBehaviorChange: (() -> Void)?
     @ObservationIgnored let quickActionRunner = QuickActionRunner()
     @ObservationIgnored var onQuickActionsChange: (() -> Void)?
     var quickActionHotKeyErrors: [String: String] = [:]
@@ -468,6 +469,9 @@ final class AppModel {
             if preferences.language != oldValue.language {
                 ToolService.setApplicationLanguage(preferences.language)
                 rebuildSystemSettingMatcher()
+            }
+            if preferences.launcherPopToRootBehavior != oldValue.launcherPopToRootBehavior {
+                onLauncherPopToRootBehaviorChange?()
             }
             if preferences.quickActions != oldValue.quickActions {
                 onQuickActionsChange?()

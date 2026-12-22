@@ -154,10 +154,6 @@ brew audit --cask niall-young/asky/asky
 
 `audit` 使用已添加的 tap 中的文件；验证未推送改动时，先将待验证版本放入独立的本地 tap。应用有内置更新，因此 Cask 声明 `auto_updates true`，主动通过 brew 升级需使用 `--greedy`。普通卸载仅移除应用，不清除用户数据。
 
-### 短信日程配置回归
-
-先按 README 完成 Debug 构建，再执行 `python3 App/Tests/run-calendar-editor-regression.py`。默认检查标题、时间、日历选择和字段传递；`--preview` 打开实际分组弹窗，使用示例日历且不写入真实日程；另加 `--preview-error` 模拟首次冲突，检查窗口保留输入并允许重试。日期行展开月历与数字小时、分钟下拉框，创建直接经 ToolService 保存，不再交接 ICS 或打开日历应用。
-
 ### 通知预览
 
 Debug 参数 `--test-notification` 现在是 `--test-banner` 的兼容别名，均预览 Asky 自绘卡片，不再发送系统通知或请求通知权限；Release 不响应这两个参数。
@@ -315,10 +311,6 @@ brew audit --cask niall-young/asky/asky
 ```
 
 `audit` reads the file in the installed tap. To validate unpublished changes, first place the candidate in a separate local tap. Since the app has a built-in updater, the cask declares `auto_updates true`; explicit brew upgrades require `--greedy`. Normal uninstall removes the app and preserves user data.
-
-### Message Calendar Editor Regression
-
-After the README Debug build, run `python3 App/Tests/run-calendar-editor-regression.py` to check title, date, calendar selection, and field forwarding. Add `--preview` to open the actual grouped editor with sample calendars and no real event writes; also add `--preview-error` to simulate an initial conflict and check editing and retrying. The date row opens a calendar with numeric hour and minute menus. Creation saves through ToolService without ICS handoff or launching Calendar.
 
 ### Notification Preview
 

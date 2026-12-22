@@ -584,10 +584,8 @@ class RepoRulesTests(unittest.TestCase):
             sb.write_text('let v = SettingsTile(tab: tab)\n', encoding='utf-8')
             app = root / 'App/Sources/AskyApp.swift'
             app.write_text('let item = menu.addItem(withTitle: "Settings", action: nil, keyEquivalent: ",")\n', encoding='utf-8')
-            cal = root / 'App/Sources/MessageCalendarEditor.swift'
-            cal.write_text('enum MessageCalendarEditor { static let windowSize = NSSize(width: 750, height: 580) }\n', encoding='utf-8')
             errs = rules.check_window_and_dialog_invariants(root)
-            self.assertEqual(len(errs), 5)
+            self.assertEqual(len(errs), 4)
 
     def test_e19_concurrency_and_plist_safety(self):
         with tempfile.TemporaryDirectory() as tmp:

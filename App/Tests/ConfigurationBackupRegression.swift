@@ -182,6 +182,7 @@ enum ConfigurationBackupRegression {
         var srcPrefs = SettingsPreferences()
         srcPrefs.folderBackspaceBehavior = .exitNavigation
         srcPrefs.launcherWindowMode = .expanded
+        srcPrefs.launcherPopToRootBehavior = .tenMinutes
         srcPrefs.launcherInputSourceID = "com.apple.keylayout.ABC"
         srcPrefs.defaultCurrencyCode = "USD"
         srcPrefs.defaultTimeZoneIdentifier = "Asia/Tokyo"
@@ -382,6 +383,7 @@ enum ConfigurationBackupRegression {
         try require(targetApp.preferences.appearance == "dark", "appearance mismatch")
         try require(targetApp.agentAvatar.preset == .chubbyAstronaut, "agentAvatar mismatch")
         try require(targetApp.preferences.launcherWindowMode == .expanded, "launcherWindowMode mismatch")
+        try require(targetApp.preferences.launcherPopToRootBehavior == .tenMinutes, "launcherPopToRootBehavior mismatch")
         try require(targetApp.preferences.hotKeyCode == srcPrefs.hotKeyCode && targetApp.preferences.hotKeyLabel == "⇧⌘ K", "hotkey mismatch")
         try require(targetApp.preferences.hiddenShortcutNames == srcPrefs.hiddenShortcutNames, "shortcut visibility mismatch")
         try require(targetApp.preferences.aliases == srcPrefs.aliases, "aliases mismatch")
