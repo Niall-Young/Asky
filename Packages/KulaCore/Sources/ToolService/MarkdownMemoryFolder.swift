@@ -272,12 +272,21 @@ public struct MarkdownMemoryFolder: Sendable {
         }
     }
 
+    private static func frontmatter(in text: String) -> (block: Substring, rest: Substring)? {
+        guard text.hasPrefix("---\n") else { return nil }
+        let bodyStart = text.index(text.startIndex, offsetBy: 4)
+        if text[bodyStart...].hasPrefix("---\n") {
+            return (text[bodyStart..<bodyStart], text[bodyStart...].dropFirst(4))
+        }
+        guard let end = text.range(of: "\n---\n", range: bodyStart..<text.endIndex) else { return nil }
+        return (text[bodyStart..<end.lowerBound], text[end.upperBound...])
+    }
+
     /// Parses optional YAML frontmatter from a topic file, falling back to index description when absent.
     public func topicMetadata(_ file: String) -> TopicMetadata {
         let text = read(file)
         var meta = TopicMetadata(file: file)
-        if text.hasPrefix("---\n"), let end = text.range(of: "\n---\n") {
-            let block = text[text.index(text.startIndex, offsetBy: 4)..<end.lowerBound]
+        if let (block, _) = Self.frontmatter(in: text) {
             for rawLine in block.components(separatedBy: "\n") {
                 guard let colon = rawLine.firstIndex(of: ":") else { continue }
                 let key = rawLine[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
@@ -443,8 +452,8 @@ public struct MarkdownMemoryFolder: Sendable {
     }
 
     private static func refreshFrontmatterUpdatedAt(_ text: inout String, date: String, mergeKeywords: [String]) {
-        guard text.hasPrefix("---\n"), let end = text.range(of: "\n---\n") else { return }
-        var lines = String(text[text.index(text.startIndex, offsetBy: 4)..<end.lowerBound]).components(separatedBy: "\n")
+        guard let (block, rest) = frontmatter(in: text) else { return }
+        var lines = block.isEmpty ? [] : block.components(separatedBy: "\n")
         var hasUpdatedAt = false
         var hasKeywords = false
         for i in lines.indices {
@@ -465,7 +474,6 @@ public struct MarkdownMemoryFolder: Sendable {
         }
         if !mergeKeywords.isEmpty && !hasKeywords { lines.append("keywords: \(mergeKeywords.joined(separator: ", "))") }
         if !hasUpdatedAt { lines.append("updated_at: \(date)") }
-        let rest = text[end.upperBound...]
         text = "---\n" + lines.joined(separator: "\n") + "\n---\n" + rest
     }
 

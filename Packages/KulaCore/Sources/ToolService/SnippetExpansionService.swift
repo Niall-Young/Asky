@@ -89,25 +89,16 @@ public final class SnippetExpansionService {
     private var candidates: [SnippetKeywordCandidate] = []
     private var prefixes = Set<String>()
     private var exclusionPolicy = SnippetExclusionPolicy()
-    private var buffer = SnippetKeywordBuffer()
+    private var buffer = CandidateBuffer()
 
-    private nonisolated(unsafe) var eventTap: CFMachPort?
-    private nonisolated(unsafe) var runLoopSource: CFRunLoopSource?
+    private var eventTap: CFMachPort?
+    private var runLoopSource: CFRunLoopSource?
     private var workspaceObserver: NSObjectProtocol?
     private var expansionTask: Task<Void, Never>?
 
     public init() {}
 
-    deinit {
-        // Ensure teardown if released without an explicit stop().
-        if let source = runLoopSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-        }
-        if let tap = eventTap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
-        }
-    }
+    isolated deinit { stop() }
 
     public func configure(enabled: Bool, snippets: [Snippet], excludedBundleIDs: [String], formats: [String: String] = [:]) {
         generation &+= 1
@@ -145,8 +136,6 @@ public final class SnippetExpansionService {
 
     public func stop() {
         isEnabled = false
-        expansionTask?.cancel()
-        expansionTask = nil
         teardownTap()
     }
 
@@ -189,7 +178,11 @@ public final class SnippetExpansionService {
             return
         }
 
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+            return
+        }
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
         eventTap = tap
@@ -209,7 +202,11 @@ public final class SnippetExpansionService {
     }
 
     private func teardownTap() {
+        generation &+= 1
+        expansionTask?.cancel()
+        expansionTask = nil
         buffer.clear()
+        if let tap = eventTap { CGEvent.tapEnable(tap: tap, enable: false) }
         if let observer = workspaceObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
             workspaceObserver = nil
@@ -219,16 +216,20 @@ public final class SnippetExpansionService {
             runLoopSource = nil
         }
         if let tap = eventTap {
-            CGEvent.tapEnable(tap: tap, enable: false)
             CFMachPortInvalidate(tap)
             eventTap = nil
         }
         isTapInstalled = false
     }
 
+    static func shouldReenableTap(after type: CGEventType) -> Bool {
+        type == .tapDisabledByTimeout
+    }
+
     private func handleTapEvent(type: CGEventType, event: CGEvent) {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if isEnabled && !isPaused, let tap = eventTap {
+            generation &+= 1
+            if Self.shouldReenableTap(after: type), isEnabled && !isPaused, let tap = eventTap {
                 CGEvent.tapEnable(tap: tap, enable: true)
             }
             buffer.clear()
@@ -239,12 +240,12 @@ public final class SnippetExpansionService {
         if event.getIntegerValueField(.eventSourceUserData) == ClipboardPasteTarget.syntheticEventUserData {
             return
         }
+        generation &+= 1
         guard !isExpanding else { return }
         if shouldSkipFrontmostContext?() == true {
             buffer.clear()
             return
         }
-        generation &+= 1
 
         if type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown {
             buffer.clear()
@@ -281,21 +282,73 @@ public final class SnippetExpansionService {
         }
 
         let pid = frontmost.processIdentifier
-        var validated: FocusedElementState?
-        let match = buffer.handleCandidate(unicode, prefixes: prefixes, candidates: candidates) {
-            let focus = Self.inspectFocusedElement(pid: pid)
-            guard focus.allowsInput else { return false }
-            validated = focus
+        let revision = generation
+        guard buffer.stage(unicode, revision: revision, prefixes: prefixes, candidates: candidates) else { return }
+        Task { @MainActor [weak self] in
+            guard self?.buffer.isPending(revision) == true else { return }
+            let focus = await Self.inspectFocusedElement(pid: pid)
+            guard let self, self.buffer.isPending(revision) else { return }
+            guard self.contextAllowsInput(pid) else {
+                self.buffer.clear()
+                return
+            }
+            if let (match, target) = self.buffer.resolve(revision: revision, focus: focus, current: self.generation) {
+                self.scheduleExpansion(match, pid: pid, axState: target)
+            }
+        }
+    }
+
+    // AX replies can arrive out of order, including after a focus change. Stage only bounded
+    // keyword suffixes and require every prefix to pass before releasing the latest match.
+    struct CandidateBuffer {
+        private var suffix = SnippetKeywordBuffer()
+        private var pending = Set<Int>()
+        private var match: (revision: Int, value: SnippetKeywordMatch, target: FocusedElementState?)?
+
+        mutating func clear() { self = Self() }
+        mutating func handleBackspace() {
+            match = nil
+            suffix.handleBackspace()
+        }
+
+        func isPending(_ revision: Int) -> Bool { pending.contains(revision) }
+
+        mutating func stage(_ input: String, revision: Int, prefixes: Set<String>, candidates: [SnippetKeywordCandidate]) -> Bool {
+            if pending.count >= SnippetKeywordBuffer.maxAllowedLength { clear() }
+            match = nil
+            var needsFocus = false
+            let candidate = suffix.handleCandidate(input, prefixes: prefixes, candidates: candidates) {
+                needsFocus = true
+                return true
+            }
+            guard needsFocus else { return false }
+            pending.insert(revision)
+            if let candidate { match = (revision, candidate, nil) }
             return true
         }
-        guard let match, let axState = validated,
-              let snippet = snippets.first(where: { $0.id == match.snippetID && $0.enabled }) else { return }
+
+        mutating func resolve(revision: Int, focus: FocusedElementState, current: Int) -> (SnippetKeywordMatch, FocusedElementState)? {
+            guard pending.remove(revision) != nil else { return nil }
+            guard focus.allowsInput else {
+                clear()
+                return nil
+            }
+            if match?.revision == revision { match?.target = focus }
+            guard pending.isEmpty, let match, let target = match.target else { return nil }
+            self.match = nil
+            guard match.revision == current else { return nil }
+            return (match.value, target)
+        }
+    }
+
+    private func scheduleExpansion(_ match: SnippetKeywordMatch, pid: pid_t, axState: FocusedElementState) {
+        guard let snippet = snippets.first(where: { $0.id == match.snippetID && $0.enabled }) else { return }
         let revision = generation
         let snapshot = snippets
         expansionTask?.cancel()
         expansionTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(15))
-            guard let self, !Task.isCancelled, self.canExpand(pid, revision: revision, element: axState.element, localResponder: axState.localResponder) else { return }
+            guard let self, await self.canExpand(pid, revision: revision, element: axState.element, localResponder: axState.localResponder) else { return }
             let context: SnippetRenderContext
             if let makeContext = self.makeContext {
                 context = makeContext(snippet, snapshot)
@@ -319,29 +372,26 @@ public final class SnippetExpansionService {
         }
     }
 
-    private func canExpand(_ pid: pid_t, revision: Int, element: AXUIElement?, localResponder: NSResponder?) -> Bool {
-        guard generation == revision, isEnabled, !isPaused, AXIsProcessTrusted(),
+    private func contextAllowsInput(_ pid: pid_t) -> Bool {
+        guard !Task.isCancelled, isEnabled, !isPaused, AXIsProcessTrusted(),
               shouldSkipFrontmostContext?() != true,
               let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier == pid else { return false }
-        let secureInput = IsSecureEventInputEnabled()
-        if exclusionPolicy.isExcluded(bundleID: app.bundleIdentifier, isSecureInputEnabled: secureInput) {
-            return false
-        }
-        let focus = Self.inspectFocusedElement(pid: pid)
+        return !exclusionPolicy.isExcluded(bundleID: app.bundleIdentifier, isSecureInputEnabled: IsSecureEventInputEnabled())
+    }
+
+    private func canExpand(_ pid: pid_t, revision: Int, element: AXUIElement?, localResponder: NSResponder?) async -> Bool {
+        guard generation == revision, contextAllowsInput(pid) else { return false }
+        let focus = await Self.inspectFocusedElement(pid: pid)
+        guard generation == revision, contextAllowsInput(pid), focus.allowsInput else { return false }
         if pid == ProcessInfo.processInfo.processIdentifier {
-            if let localResponder, focus.localResponder !== localResponder { return false }
-        } else if let element {
-            guard let current = focus.element, CFEqual(current, element) else { return false }
+            return localResponder != nil && focus.localResponder === localResponder
         }
-        guard focus.allowsInput else {
-            buffer.clear()
-            return false
-        }
-        return true
+        guard let element, let current = focus.element else { return false }
+        return CFEqual(current, element)
     }
 
     private func performExpansion(_ rendered: SnippetRenderResult, count: Int, pid: pid_t, revision: Int, element: AXUIElement?, localResponder: NSResponder?) async {
-        guard !Task.isCancelled, canExpand(pid, revision: revision, element: element, localResponder: localResponder), rendered.missingArguments.isEmpty else { return }
+        guard await canExpand(pid, revision: revision, element: element, localResponder: localResponder), rendered.missingArguments.isEmpty else { return }
         isExpanding = true
         defer { isExpanding = false; buffer.clear() }
         let snapshot = ClipboardAccess.capturePasteboardSnapshot()
@@ -354,11 +404,11 @@ public final class SnippetExpansionService {
         }
         Self.postBackspaceSteps(count)
         try? await Task.sleep(for: .milliseconds(20))
-        guard !Task.isCancelled, canExpand(pid, revision: revision, element: element, localResponder: localResponder), NSPasteboard.general.changeCount == change else { return }
+        guard await canExpand(pid, revision: revision, element: element, localResponder: localResponder), NSPasteboard.general.changeCount == change else { return }
         Self.postCommandV()
         if let steps = rendered.cursorStepsFromEnd, steps > 0 {
             try? await Task.sleep(for: .milliseconds(45))
-            guard !Task.isCancelled, canExpand(pid, revision: revision, element: element, localResponder: localResponder) else { return }
+            guard await canExpand(pid, revision: revision, element: element, localResponder: localResponder) else { return }
             ClipboardPasteTarget.postLeftArrowSteps(steps)
         }
         try? await Task.sleep(for: .milliseconds(220))
@@ -402,8 +452,8 @@ public final class SnippetExpansionService {
         }
     }
 
-    private static func inspectFocusedElement(pid: pid_t?) -> FocusedElementState {
-        if let pid, pid == ProcessInfo.processInfo.processIdentifier {
+    private static func inspectFocusedElement(pid: pid_t) async -> FocusedElementState {
+        if pid == ProcessInfo.processInfo.processIdentifier {
             // Querying AX on our own PID from the main runloop deadlocks against self-serviced AX IPC.
             // Inspect the key window's AppKit first responder directly instead.
             guard let responder = NSApp.keyWindow?.firstResponder else {
@@ -419,7 +469,12 @@ public final class SnippetExpansionService {
                 localResponder: responder
             )
         }
-        guard let pid, AXIsProcessTrusted() else {
+        return await inspectExternalFocus(pid: pid)
+    }
+
+    // Transfer the fresh AX object back to the main actor only after all IPC has finished.
+    @concurrent private static func inspectExternalFocus(pid: pid_t) async -> sending FocusedElementState {
+        guard AXIsProcessTrusted() else {
             return FocusedElementState(role: nil, subrole: nil, hasMarkedText: false)
         }
         let app = AXUIElementCreateApplication(pid)

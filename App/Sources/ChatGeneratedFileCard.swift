@@ -25,6 +25,7 @@ struct ChatGeneratedFileCard: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @State private var exists = true
     @State private var preview: GeneratedFilePreviewContent?
     @State private var revealHovered = false
     @State private var openHovered = false
@@ -46,7 +47,6 @@ struct ChatGeneratedFileCard: View {
     }
 
     var body: some View {
-        let exists = FileManager.default.fileExists(atPath: card.path)
         let currentSizeLine = sizeLine(exists: exists)
         let bubbleShape = UnevenRoundedRectangle(
             cornerRadii: grouping.cornerRadii(
@@ -91,7 +91,7 @@ struct ChatGeneratedFileCard: View {
         .contentShape(bubbleShape)
         .pointingHandCursor(enabled: exists)
         .onTapGesture {
-            if FileManager.default.fileExists(atPath: card.path) { onPreview() }
+            if exists { onPreview() }
         }
         .onDrag {
             GeneratedFileService.dragItemProvider(for: fileURL, fileName: card.fileName)
@@ -123,14 +123,11 @@ struct ChatGeneratedFileCard: View {
         .accessibilityLabel("\(card.fileName), \(currentSizeLine)")
         .accessibilityIdentifier("generated-file-card-" + card.id)
         .task(id: card.path) {
-            guard FileManager.default.fileExists(atPath: card.path) else {
-                preview = nil
-                return
-            }
-            if let cached = GeneratedFilePreviewCache.shared.cachedPreview(for: fileURL) {
-                preview = cached
-                return
-            }
+            preview = nil
+            let present = await Self.fileExists(at: card.path)
+            guard !Task.isCancelled else { return }
+            exists = present
+            guard present else { return }
             let loaded = await GeneratedFilePreviewCache.shared.loadPreview(
                 for: fileURL,
                 fileExtension: card.fileExtension
@@ -140,6 +137,10 @@ struct ChatGeneratedFileCard: View {
                 preview = loaded
             }
         }
+    }
+
+    @concurrent private static func fileExists(at path: String) async -> Bool {
+        FileManager.default.fileExists(atPath: path)
     }
 
     // MARK: - Header (`169:180`)

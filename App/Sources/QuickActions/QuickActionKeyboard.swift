@@ -76,12 +76,14 @@ final class QuickActionPanel: SurfacePanel {
     var onActiveAppearanceChange: (Bool) -> Void = { _ in }
 
     private var shortcutTap: CFMachPort?
+    private var shortcutSource: CFRunLoopSource?
     private var activationObserver: NSObjectProtocol?
     private var editor: NSRunningApplication?
     private var pendingReturn: NSEvent?
     override var canBecomeKey: Bool { editor == nil }
 
     func show(keepingFocusOn target: NSRunningApplication?) {
+        stopRouting()
         guard let target else { showAsKey(); return }
         guard !target.isTerminated else { onBlur(); return }
         guard target.isActive else { showAsKey(); return }
@@ -103,14 +105,20 @@ final class QuickActionPanel: SurfacePanel {
                     return panel.routeEditorKey(key)
                 }
                 return handled ? nil : Unmanaged.passUnretained(event)
-            }, userInfo: Unmanaged.passUnretained(self).toOpaque()),
-            let source = CFMachPortCreateRunLoopSource(nil, port, 0) else {
+            }, userInfo: Unmanaged.passUnretained(self).toOpaque()) else {
             // Never let Return reach the chat while displaying an Insert shortcut.
+            showAsKey()
+            return
+        }
+        guard let source = CFMachPortCreateRunLoopSource(nil, port, 0) else {
+            CGEvent.tapEnable(tap: port, enable: false)
+            CFMachPortInvalidate(port)
             showAsKey()
             return
         }
         editor = target
         shortcutTap = port
+        shortcutSource = source
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
@@ -167,6 +175,11 @@ final class QuickActionPanel: SurfacePanel {
     }
 
     private func stopRouting() {
+        if let shortcutTap { CGEvent.tapEnable(tap: shortcutTap, enable: false) }
+        if let shortcutSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), shortcutSource, .commonModes)
+            self.shortcutSource = nil
+        }
         if let shortcutTap { CFMachPortInvalidate(shortcutTap) }
         if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
         activationObserver = nil

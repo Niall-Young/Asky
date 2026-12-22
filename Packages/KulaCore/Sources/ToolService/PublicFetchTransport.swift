@@ -566,16 +566,22 @@ private final class CurlRun: @unchecked Sendable {
     }
 }
 
+func curlCallbackByteCount(size: Int, count: Int) -> Int? {
+    guard size >= 0, count >= 0 else { return nil }
+    let (bytes, overflow) = size.multipliedReportingOverflow(by: count)
+    return overflow ? nil : bytes
+}
+
 private let curlWriteCallback: @convention(c) (UnsafeMutablePointer<CChar>?, Int, Int, UnsafeMutableRawPointer?) -> Int = { pointer, size, count, userdata in
-    guard let pointer, let userdata else { return 0 }
+    guard let pointer, let userdata, let bytes = curlCallbackByteCount(size: size, count: count) else { return 0 }
     let run = Unmanaged<CurlRun>.fromOpaque(userdata).takeUnretainedValue()
-    return run.write(pointer, count: size * count)
+    return run.write(pointer, count: bytes)
 }
 
 private let curlHeaderCallback: @convention(c) (UnsafeMutablePointer<CChar>?, Int, Int, UnsafeMutableRawPointer?) -> Int = { pointer, size, count, userdata in
-    guard let pointer, let userdata else { return 0 }
+    guard let pointer, let userdata, let bytes = curlCallbackByteCount(size: size, count: count) else { return 0 }
     let run = Unmanaged<CurlRun>.fromOpaque(userdata).takeUnretainedValue()
-    return run.header(pointer, count: size * count)
+    return run.header(pointer, count: bytes)
 }
 
 private let curlProgressCallback: @convention(c) (UnsafeMutableRawPointer?, Int, Int, Int, Int) -> Int32 = { userdata, _, _, _, _ in

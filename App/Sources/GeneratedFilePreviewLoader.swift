@@ -77,14 +77,8 @@ final class GeneratedFilePreviewCache {
         order.removeAll()
     }
 
-    func cachedPreview(for url: URL) -> GeneratedFilePreviewContent? {
-        guard let key = Self.cacheKey(for: url), let hit = entries[key] else { return nil }
-        touch(key)
-        return hit
-    }
-
     func loadPreview(for url: URL, fileExtension: String) async -> GeneratedFilePreviewContent {
-        guard let key = Self.cacheKey(for: url) else { return .none }
+        guard let key = await Self.cacheKey(for: url), !Task.isCancelled else { return .none }
         if let hit = entries[key] {
             touch(key)
             return hit
@@ -126,7 +120,7 @@ final class GeneratedFilePreviewCache {
         }
     }
 
-    private static func cacheKey(for url: URL) -> CacheKey? {
+    @concurrent private static func cacheKey(for url: URL) async -> CacheKey? {
         guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]),
               values.isRegularFile == true else {
             return nil
@@ -490,6 +484,7 @@ private final class HTMLFileSnapshotter: NSObject, WKNavigationDelegate {
     private var activeWebView: WKWebView?
     private var activeContinuation: CheckedContinuation<NSImage?, Never>?
     private var activeTimeoutTask: Task<Void, Never>?
+    private var isCapturing = false
     private var activeSettleTask: Task<Void, Never>?
 
     func snapshot(fileURL: URL) async -> NSImage? {
@@ -518,8 +513,8 @@ private final class HTMLFileSnapshotter: NSObject, WKNavigationDelegate {
 
         activeTimeoutTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(2.4))
-            guard let self, self.activeWebView === webView else { return }
-            self.captureAndFinish(from: webView)
+            guard !Task.isCancelled else { return }
+            self?.captureAndFinish(from: webView)
         }
     }
 
@@ -540,12 +535,12 @@ private final class HTMLFileSnapshotter: NSObject, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        guard activeWebView === webView else { return }
+        guard activeWebView === webView, !isCapturing else { return }
         activeSettleTask?.cancel()
         activeSettleTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(160))
-            guard let self, self.activeWebView === webView else { return }
-            self.captureAndFinish(from: webView)
+            guard !Task.isCancelled else { return }
+            self?.captureAndFinish(from: webView)
         }
     }
 
@@ -559,36 +554,47 @@ private final class HTMLFileSnapshotter: NSObject, WKNavigationDelegate {
         finish(with: nil)
     }
 
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard activeWebView === webView else { return }
+        finish(with: nil)
+    }
+
     private func captureAndFinish(from webView: WKWebView) {
+        guard activeWebView === webView, !isCapturing else { return }
+        isCapturing = true
         activeTimeoutTask?.cancel()
-        activeTimeoutTask = nil
+        activeTimeoutTask = Task { @MainActor [weak self, weak webView] in
+            try? await Task.sleep(for: .seconds(2.4))
+            guard !Task.isCancelled, let self, let webView, self.activeWebView === webView else { return }
+            self.finish(with: nil)
+        }
         activeSettleTask?.cancel()
         activeSettleTask = nil
 
         let snapshotConfig = WKSnapshotConfiguration()
         snapshotConfig.rect = CGRect(origin: .zero, size: Self.viewportSize)
         snapshotConfig.snapshotWidth = Self.snapshotPixelWidth
-        webView.takeSnapshot(with: snapshotConfig) { [weak self] image, _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.activeWebView === webView else { return }
-                self.finish(with: image)
-            }
+        webView.takeSnapshot(with: snapshotConfig) { [weak self, weak webView] image, _ in
+            guard let self, let webView, self.activeWebView === webView else { return }
+            self.finish(with: image)
         }
     }
 
     private func finish(with image: NSImage?) {
+        guard let continuation = activeContinuation else { return }
+        activeContinuation = nil
+        isCapturing = false
         activeTimeoutTask?.cancel()
         activeTimeoutTask = nil
         activeSettleTask?.cancel()
         activeSettleTask = nil
 
-        activeWebView?.stopLoading()
-        activeWebView?.navigationDelegate = nil
+        let webView = activeWebView
         activeWebView = nil
+        webView?.navigationDelegate = nil
+        webView?.stopLoading()
 
-        let continuation = activeContinuation
-        activeContinuation = nil
-        continuation?.resume(returning: image)
+        continuation.resume(returning: image)
         pumpIfIdle()
     }
 }
