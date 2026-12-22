@@ -292,6 +292,30 @@ enum NotepadRegression {
         try require(editor.string == "📷杭州", "Image insertion must undo as one edit")
         editor.undoManager?.redo()
         try require(editor.string == source, "Image insertion redo lost the reference")
+        if let imgRange = editor.markdown.imageRanges.first {
+            editor.setSelectedRange(NSRange(location: NSMaxRange(imgRange), length: 0))
+            editor.moveLeft(nil)
+            editor.updateMarkdownSelection()
+            try require(editor.selectedRange().location == imgRange.location &&
+                        editor.textStorage?.attribute(.foregroundColor, at: imgRange.location, effectiveRange: nil) as? NSColor == .clear,
+                        "Left arrow from image end must jump over hidden image without revealing Markdown")
+            editor.moveRight(nil)
+            editor.updateMarkdownSelection()
+            try require(editor.selectedRange().location == NSMaxRange(imgRange) &&
+                        editor.textStorage?.attribute(.foregroundColor, at: imgRange.location, effectiveRange: nil) as? NSColor == .clear,
+                        "Right arrow from image start must jump over hidden image without revealing Markdown")
+            editor.insertText("字", replacementRange: editor.selectedRange())
+            try require(editor.markdown.hasImages && editor.string.contains(")\n字"),
+                        "Typing immediately after an image must start on a new line instead of breaking the image")
+            editor.undoManager?.undo()
+            try require(editor.string == source, "Undoing text typed after an image must restore source")
+            editor.setSelectedRange(NSRange(location: imgRange.location, length: 0))
+            editor.deleteForward(nil)
+            try require(!editor.markdown.hasImages && editor.string == "📷\n\n",
+                        "Delete forward before an image must remove the entire image cleanly: \(editor.string.debugDescription)")
+            editor.undoManager?.undo()
+            try require(editor.string == source, "Undoing forward image deletion must restore source")
+        }
         editor.setSelectedRange(NSRange(location: (source as NSString).length, length: 0))
         editor.deleteBackward(nil)
         try require(editor.string == "📷\n", "Backspace must remove the entire image")
@@ -433,6 +457,68 @@ enum NotepadRegression {
             let caret = try indicator(in: editor)
             try require(abs(caret.frame.height - height) < 0.5,
                         "Caret must track the text font at offset \(offset) in \(source.debugDescription): \(caret.frame)")
+        }
+
+        // Image caret: Chinese alt text ("图片") must collapse to 0 advance width and caret must sit
+        // outside the image's left/right bottom edge rather than overlapping the top of the image.
+        let imageDoc = "哪里上课发\n" + image + "\n"
+        editor.replaceEntireDocument(imageDoc)
+        if let container = editor.textContainer, let imgRange = editor.markdown.imageRanges.first,
+           let imgInfo = editor.markdown.hiddenImage(at: imgRange.location, in: editor) {
+            layout.ensureLayout(for: container)
+            let imgGlyph = layout.glyphIndexForCharacter(at: imgRange.location)
+            let used = layout.lineFragmentUsedRect(forGlyphAt: imgGlyph, effectiveRange: nil)
+            try require(used.width <= 2 * container.lineFragmentPadding + 0.5,
+                        "Hidden image markdown (including CJK alt text) must have zero advance width: \(used)")
+            editor.setSelectedRange(NSRange(location: imgRange.location, length: 0))
+            let beforeImgCaret = try indicator(in: editor)
+            try require(beforeImgCaret.frame.minX < imgInfo.rect.minX &&
+                        abs(beforeImgCaret.frame.maxY - imgInfo.rect.maxY) < 1.0,
+                        "Caret before hidden image must align outside bottom-left of image: \(beforeImgCaret.frame), \(imgInfo.rect)")
+            editor.setSelectedRange(NSRange(location: NSMaxRange(imgRange), length: 0))
+            let afterImgCaret = try indicator(in: editor)
+            try require(afterImgCaret.frame.minX > imgInfo.rect.maxX &&
+                        abs(afterImgCaret.frame.maxY - imgInfo.rect.maxY) < 1.0,
+                        "Caret after hidden image must align outside bottom-right of image: \(afterImgCaret.frame), \(imgInfo.rect)")
+        } else {
+            throw NSError(domain: "NotepadRegression", code: 12)
+        }
+
+        // Code block caret must never protrude outside the drawn code block background (even at closing fence offsets).
+        let codeDoc = "三块理发师哪里看\n\n```\nprintf:(fasnl)\n```"
+        editor.replaceEntireDocument(codeDoc)
+        if let container = editor.textContainer, let notepadLayout = layout as? NotepadLayoutManager,
+           let block = editor.markdown.blocks.first, let closing = block.closing {
+            layout.ensureLayout(for: container)
+            let blockRange = NSRange(location: block.start, length: NSMaxRange(closing) - block.start)
+            let glyphs = layout.glyphRange(forCharacterRange: blockRange, actualCharacterRange: nil)
+            let bounds = notepadLayout.blockBounds(for: glyphs, open: false)
+            let minY = editor.textContainerOrigin.y + bounds.top
+            let maxY = editor.textContainerOrigin.y + bounds.bottom
+            for offset in [block.body.location, NSMaxRange(block.body), closing.location, NSMaxRange(closing)] {
+                editor.setSelectedRange(NSRange(location: offset, length: 0))
+                let caret = try indicator(in: editor)
+                try require(caret.frame.minY >= minY - 0.5 && caret.frame.maxY <= maxY + 0.5,
+                            "Code block caret at offset \(offset) must stay within block bounds [\(minY), \(maxY)]: \(caret.frame)")
+            }
+        } else {
+            throw NSError(domain: "NotepadRegression", code: 13)
+        }
+        if let container = editor.textContainer, let scrollView = editor.enclosingScrollView {
+            let originalFrame = scrollView.frame
+            editor.replaceEntireDocument("宽窗居中光标测试")
+            editor.setSelectedRange(NSRange(location: 0, length: 0))
+            scrollView.setFrameSize(NSSize(width: 1200, height: originalFrame.height))
+            scrollView.layoutSubtreeIfNeeded()
+            let wideCaret = try indicator(in: editor)
+            let expectedX = editor.textContainerOrigin.x + container.lineFragmentPadding
+            try require(editor.textContainerInset.width > NotepadTextView.minHorizontalInset &&
+                        abs(wideCaret.frame.minX - expectedX) <= 2,
+                        "Caret must follow the centered column on wide windows: caret=\(wideCaret.frame), expectedX=\(expectedX)")
+            scrollView.setFrameSize(originalFrame.size)
+            scrollView.layoutSubtreeIfNeeded()
+            try require(abs(editor.textContainerInset.width - NotepadTextView.minHorizontalInset) < 0.5,
+                        "Narrowing the window must restore minHorizontalInset: \(editor.textContainerInset.width)")
         }
         for picker in [NotepadModel.Picker.notes, .actions] {
             if picker == .notes { model.openNoteList() } else { model.openActions() }
@@ -655,12 +741,36 @@ enum NotepadRegression {
                 ```
                 """)
             }),
+            ("wide", {
+                model.prepareForNewNote()
+                let wideImage = (try? model.images.save(NSImage(named: "ShareCardBackdropLight")!.tiffRepresentation!)) ?? ""
+                model.userDidEditText("""
+                # 宽窗排版居中检查
+                当记事本窗口拉宽时，正文、标题、代码块与图片应当保持在可读的最大宽度内居中显示，而不是无限拉长铺满整个窗口。
+
+                ```swift
+                let greeting = "Hello, Asky"
+                print(greeting)
+                ```
+
+                ---
+
+                \(wideImage)
+                """)
+            }),
         ]
 
         for scheme in [ColorScheme.light, .dark] {
             for mode in modes {
                 mode.configure()
-                let renderSize = ["compact", "long-title"].contains(mode.name) ? panel.minSize : NotepadWindowController.defaultSize
+                let renderSize: NSSize
+                if mode.name == "wide" {
+                    renderSize = NSSize(width: 1280, height: 560)
+                } else if ["compact", "long-title"].contains(mode.name) {
+                    renderSize = panel.minSize
+                } else {
+                    renderSize = NotepadWindowController.defaultSize
+                }
                 let renderWindow = NotepadPanel(
                     contentRect: NSRect(origin: .zero, size: renderSize),
                     styleMask: panel.styleMask,
@@ -831,6 +941,38 @@ enum NotepadRegression {
                 if let outDir {
                     let fileName = "notepad-\(mode.name)-\(scheme == .dark ? "dark" : "light").png"
                     try png.write(to: outDir.appendingPathComponent(fileName))
+                }
+                if mode.name == "wide", let editor = descendant(NotepadTextView.self, in: host),
+                   let container = editor.textContainer {
+                    let padding = container.lineFragmentPadding
+                    let expectedInset = NotepadTextView.horizontalInset(for: editor.bounds.width, lineFragmentPadding: padding)
+                    let left = editor.textContainerOrigin.x + padding
+                    let right = editor.textContainerOrigin.x + container.containerSize.width - padding
+                    let contentWidth = right - left
+                    let rightMargin = editor.bounds.width - right
+                    try require(expectedInset > NotepadTextView.minHorizontalInset &&
+                                abs(editor.textContainerInset.width - expectedInset) < 0.5,
+                                "Wide note must compute centered horizontal inset: actual=\(editor.textContainerInset.width), expected=\(expectedInset)")
+                    try require(abs(contentWidth - NotepadTextView.maxContentWidth) <= 1,
+                                "Wide note content width must cap at maxContentWidth: actual=\(contentWidth)")
+                    try require(abs(left - rightMargin) <= 1,
+                                "Wide note content column must be centered: left=\(left), rightMargin=\(rightMargin)")
+                    let buttons = editor.subviews.compactMap { $0 as? NSButton }
+                    let collapse = L10n.text("折叠标题", table: .notepad)
+                    let copy = L10n.text("复制代码")
+                    if let toggle = buttons.first(where: { $0.toolTip == collapse }) {
+                        try require(abs(toggle.frame.minX - (left - 22)) <= 1,
+                                    "Heading toggle must align with centered column: \(toggle.frame), left=\(left)")
+                    }
+                    if let copyButton = buttons.first(where: { $0.toolTip == copy }) {
+                        try require(copyButton.frame.maxX <= right && copyButton.frame.minX > left,
+                                    "Code copy button must stay inside centered code block: \(copyButton.frame), column=\(left)...\(right)")
+                    }
+                    if let choice = editor.subviews.compactMap({ descendant(SettingsChoiceAnchorView.self, in: $0) }).first {
+                        let choiceRect = choice.convert(choice.bounds, to: editor)
+                        try require(choiceRect.minX >= left && choiceRect.maxX <= right,
+                                    "Code language choice must stay inside centered code block: \(choiceRect), column=\(left)...\(right)")
+                    }
                 }
                 if mode.name == "code-auto", let editor = descendant(NotepadTextView.self, in: host) {
                     let codeBoard = NSPasteboard.withUniqueName()
@@ -1425,6 +1567,90 @@ enum NotepadRegression {
                 try require(editor.selectedRange().location == NSMaxRange(closing) &&
                             storage.attribute(.foregroundColor, at: closing.location, effectiveRange: nil) as? NSColor == .clear,
                             "Down arrow from last line of closed code block must skip closing fence without revealing it")
+
+                // Left/Right arrows across hidden opening and closing fences must skip fences cleanly.
+                editor.replaceEntireDocument("上行\n```\nprintf:(fasnl)\n```\n下行")
+                if let b = editor.markdown.blocks.first, let c = b.closing {
+                    editor.setSelectedRange(NSRange(location: 2, length: 0)) // end of "上行"
+                    editor.moveDown(nil)
+                    editor.updateMarkdownSelection()
+                    try require(editor.selectedRange().location == b.body.location &&
+                                storage.attribute(.foregroundColor, at: b.start, effectiveRange: nil) as? NSColor == .clear,
+                                "Down arrow from line above code block must enter body without revealing opening fence")
+                    editor.moveLeft(nil)
+                    editor.updateMarkdownSelection()
+                    try require(editor.selectedRange().location == 2 &&
+                                storage.attribute(.foregroundColor, at: b.start, effectiveRange: nil) as? NSColor == .clear,
+                                "Left arrow at code body start must jump to line above without revealing opening fence")
+                    editor.moveRight(nil)
+                    editor.updateMarkdownSelection()
+                    try require(editor.selectedRange().location == b.body.location &&
+                                storage.attribute(.foregroundColor, at: b.start, effectiveRange: nil) as? NSColor == .clear,
+                                "Right arrow before code block must enter body without revealing opening fence")
+                    editor.setSelectedRange(NSRange(location: NSMaxRange(b.body), length: 0))
+                    editor.moveRight(nil)
+                    editor.updateMarkdownSelection()
+                    try require(editor.selectedRange().location == NSMaxRange(c) &&
+                                storage.attribute(.foregroundColor, at: c.location, effectiveRange: nil) as? NSColor == .clear,
+                                "Right arrow at code body end must skip closing fence onto next line")
+                    editor.moveLeft(nil)
+                    editor.updateMarkdownSelection()
+                    try require(editor.selectedRange().location == NSMaxRange(b.body) &&
+                                storage.attribute(.foregroundColor, at: c.location, effectiveRange: nil) as? NSColor == .clear,
+                                "Left arrow at line below code block must return to code body end without revealing closing fence")
+
+                    // Delete Forward at body end must not break closing fence.
+                    editor.deleteForward(nil)
+                    try require(editor.string == "上行\n```\nprintf:(fasnl)\n```\n下行",
+                                "Delete forward at code body end must not destroy closing fence")
+
+                    // Backspace at start of line below closed code block must not corrupt closing fence.
+                    editor.setSelectedRange(NSRange(location: NSMaxRange(c), length: 0))
+                    editor.deleteBackward(nil)
+                    try require(editor.string == "上行\n```\nprintf:(fasnl)\n```\n下行" &&
+                                editor.selectedRange().location == NSMaxRange(b.body),
+                                "Backspace on non-empty line below closed code block must enter body without corrupting fence")
+                }
+
+                // Trailing closed code block: Right arrow & Cmd+Down must stay at body end (never park on hidden closing),
+                // and Backspace on an empty line below must delete only the trailing newline and enter body end.
+                editor.replaceEntireDocument("```\nprintf:(fasnl)\n```")
+                if let b = editor.markdown.blocks.first, let c = b.closing {
+                    editor.setSelectedRange(NSRange(location: NSMaxRange(b.body), length: 0))
+                    editor.moveRight(nil)
+                    editor.updateMarkdownSelection()
+                    try require(editor.selectedRange().location == NSMaxRange(b.body) &&
+                                !editor.markdown.isCode(at: c.location),
+                                "Right arrow at trailing closed code block end must stay at body end")
+                    editor.moveToEndOfDocument(nil)
+                    try require(editor.selectedRange().location == NSMaxRange(b.body),
+                                "Cmd+Down at trailing closed code block must land at body end, not hidden closing fence")
+                    editor.moveToBeginningOfDocument(nil)
+                    try require(editor.selectedRange().location == b.body.location,
+                                "Cmd+Up at leading code block must land at body start, not hidden opening fence")
+                }
+                editor.replaceEntireDocument("```\nprintf:(fasnl)\n```\n")
+                if let b = editor.markdown.blocks.first, let c = b.closing {
+                    editor.setSelectedRange(NSRange(location: NSMaxRange(c), length: 0))
+                    editor.deleteBackward(nil)
+                    try require(editor.string == "```\nprintf:(fasnl)\n```" &&
+                                editor.selectedRange().location == NSMaxRange(b.body),
+                                "Backspace on trailing blank line below code block must remove blank line and land at body end")
+                }
+
+                // Adjacent code blocks must navigate cleanly without stopping on hidden fences.
+                editor.replaceEntireDocument("```\na\n```\n```\nb\n```")
+                if editor.markdown.blocks.count == 2 {
+                    let b1 = editor.markdown.blocks[0]
+                    let b2 = editor.markdown.blocks[1]
+                    editor.setSelectedRange(NSRange(location: NSMaxRange(b1.body), length: 0))
+                    editor.moveDown(nil)
+                    try require(editor.selectedRange().location == b2.body.location,
+                                "Down arrow between adjacent code blocks must skip both fences")
+                    editor.moveUp(nil)
+                    try require(editor.selectedRange().location == NSMaxRange(b1.body),
+                                "Up arrow between adjacent code blocks must skip both fences")
+                }
             }
         }
 

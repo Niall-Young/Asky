@@ -52,6 +52,14 @@ final class NotepadTextView: NSTextView {
 
     static let typography = MarkdownTextStyle(fontSize: 14)
     static let editorFont = NSFont.systemFont(ofSize: typography.fontSize, weight: .regular)
+    static let minHorizontalInset: CGFloat = 28
+    static let verticalInset: CGFloat = 14
+    static let maxContentWidth: CGFloat = 680
+
+    static func horizontalInset(for viewportWidth: CGFloat, lineFragmentPadding: CGFloat = 5) -> CGFloat {
+        let maxContainerWidth = maxContentWidth + lineFragmentPadding * 2
+        return max(minHorizontalInset, floor((viewportWidth - maxContainerWidth) / 2))
+    }
     var editorContrast: ColorSchemeContrast = .standard {
         didSet {
             if oldValue != editorContrast { applyTypographyToStorage() }
@@ -77,9 +85,39 @@ final class NotepadTextView: NSTextView {
     private var documentID = UUID()
 
     override func setFrameSize(_ newSize: NSSize) {
-        let changed = frame.width != newSize.width
+        let widthChanged = frame.width != newSize.width
+        let oldContainerWidth = textContainer?.containerSize.width
+        var insetChanged = false
+        if widthChanged, let container = textContainer, container.widthTracksTextView {
+            let inset = Self.horizontalInset(for: newSize.width, lineFragmentPadding: container.lineFragmentPadding)
+            if abs(textContainerInset.width - inset) > 0.01 {
+                insetChanged = true
+                // Update inset before super.setFrameSize without triggering an
+                // intermediate container resize against the old frame width.
+                container.widthTracksTextView = false
+                textContainerInset = NSSize(width: inset, height: textContainerInset.height)
+                container.widthTracksTextView = true
+            }
+        }
         super.setFrameSize(newSize)
-        if changed, markdown.hasImages { applyTypographyToStorage() }
+        if widthChanged {
+            if let container = textContainer, container.widthTracksTextView {
+                let targetWidth = max(0, bounds.width - textContainerInset.width * 2)
+                if abs(container.containerSize.width - targetWidth) > 0.01 {
+                    container.containerSize.width = targetWidth
+                }
+            }
+            if markdown.hasImages, oldContainerWidth != textContainer?.containerSize.width {
+                applyTypographyToStorage()
+            }
+            if insetChanged {
+                if window?.firstResponder === self {
+                    updateInsertionPointStateAndRestartTimer(false)
+                }
+                needsLayout = true
+                needsDisplay = true
+            }
+        }
     }
 
     func applyTypographyToStorage() {
@@ -105,13 +143,44 @@ final class NotepadTextView: NSTextView {
         guard selection.length == 0, selection.location != NSNotFound else { return rect }
         let font = markdown.caretFont(in: self, at: selection.location)
         let height = layoutManager.defaultLineHeight(for: font)
-        guard abs(rect.height - height) > 0.01 else { return rect }
+        if let image = markdown.hiddenImage(at: selection.location, in: self) {
+            var result = rect
+            result.size.height = height
+            result.origin.y = image.rect.maxY - height
+            result.origin.x = selection.location == image.range.location ? image.rect.minX - 2 : image.rect.maxX + 2
+            return result
+        }
         var result = rect
-        result.size.height = height
-        // Ordinary line spacing is below the text. Empty separators and code
-        // blocks instead have space on both sides of the insertion point.
-        if rect.height < height || font.isFixedPitch {
-            result.origin.y = rect.midY - height / 2
+        if abs(rect.height - height) > 0.01 {
+            result.size.height = height
+            // Ordinary line spacing is below the text; compressed blank separators center the caret.
+            if rect.height < height {
+                result.origin.y = rect.midY - height / 2
+            }
+        }
+        // Never allow the caret to protrude outside a code block's drawn background.
+        if let layout = layoutManager as? NotepadLayoutManager, let storage = textStorage, storage.length > 0 {
+            let probe = min(selection.location, storage.length - 1)
+            if probe >= 0, storage.attribute(.notepadCodeBlock, at: probe, effectiveRange: nil) != nil {
+                var block = NSRange()
+                _ = storage.attribute(.notepadCodeBlock, at: probe, longestEffectiveRange: &block,
+                                      in: NSRange(location: 0, length: storage.length))
+                let open = storage.attribute(.notepadOpenFence, at: block.location, effectiveRange: nil) != nil
+                let nsText = string as NSString
+                let endsWithNewline = NSMaxRange(block) > 0 &&
+                    (nsText.character(at: NSMaxRange(block) - 1) == 10 || nsText.character(at: NSMaxRange(block) - 1) == 13)
+                let insideBlock = open || selection.location < NSMaxRange(block) || !endsWithNewline
+                if insideBlock {
+                    let glyphs = layout.glyphRange(forCharacterRange: block, actualCharacterRange: nil)
+                    if glyphs.length > 0 {
+                        let (top, bottom) = layout.blockBounds(for: glyphs, open: open)
+                        let minY = textContainerOrigin.y + top
+                        let maxY = textContainerOrigin.y + bottom
+                        if result.maxY > maxY { result.origin.y = max(minY, maxY - result.height) }
+                        if result.minY < minY { result.origin.y = minY }
+                    }
+                }
+            }
         }
         return result
     }
@@ -171,6 +240,7 @@ final class NotepadTextView: NSTextView {
         let point = convert(event.locationInWindow, from: nil)
         if toggleTask(at: point, modifiers: event.modifierFlags) { return }
         if redirectCodeBlockFenceClick(at: point, modifiers: event.modifierFlags) { return }
+        if redirectHiddenImageClick(at: point, modifiers: event.modifierFlags) { return }
         if appendLineAfterTrailingCodeBlockIfClickedBelow(at: point, modifiers: event.modifierFlags) { return }
         super.mouseDown(with: event)
     }
@@ -243,6 +313,66 @@ final class NotepadTextView: NSTextView {
             }
         }
         return false
+    }
+
+    private func redirectHiddenImageClick(at point: NSPoint, modifiers: NSEvent.ModifierFlags) -> Bool {
+        guard modifiers.intersection([.command, .shift, .option, .control]).isEmpty,
+              !hasMarkedText(), !markdown.imageRanges.isEmpty,
+              let container = textContainer, let layout = layoutManager, let storage = textStorage else { return false }
+        layout.ensureLayout(for: container)
+        let origin = textContainerOrigin
+        for range in markdown.imageRanges {
+            guard range.location < storage.length,
+                  storage.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? NSColor == .clear,
+                  let image = storage.attribute(.notepadImage, at: range.location, effectiveRange: nil) as? NSImage,
+                  let line = layout.notepadLine(at: range.location) else { continue }
+            let full = line.offsetBy(dx: origin.x, dy: origin.y)
+            guard point.y >= full.minY && point.y <= full.maxY else { continue }
+            let size = NotepadLayoutManager.previewSize(image, in: container)
+            let imageRect = NSRect(x: origin.x + container.lineFragmentPadding, y: full.minY + 6,
+                                   width: size.width, height: size.height)
+            window?.makeFirstResponder(self)
+            let target = point.x < imageRect.midX ? range.location : NSMaxRange(range)
+            setClampedSelection(NSRange(location: target, length: 0))
+            return true
+        }
+        return false
+    }
+
+    private func isHiddenFence(_ range: NSRange) -> Bool {
+        guard let storage = textStorage, range.length > 0, range.location >= 0, range.location < storage.length else {
+            return false
+        }
+        return storage.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? NSColor == .clear &&
+            storage.attribute(.notepadHidden, at: range.location, effectiveRange: nil) == nil
+    }
+
+    private func isHiddenImage(_ range: NSRange) -> Bool {
+        guard let storage = textStorage, range.length > 0, range.location >= 0, range.location < storage.length else {
+            return false
+        }
+        return storage.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? NSColor == .clear &&
+            storage.attribute(.notepadImage, at: range.location, effectiveRange: nil) != nil &&
+            storage.attribute(.notepadHidden, at: range.location, effectiveRange: nil) == nil
+    }
+
+    private func skipHiddenOpeningForward(from offset: Int, in nsText: NSString) -> Int {
+        if let next = markdown.blocks.first(where: {
+            $0.fits(in: nsText) && isHiddenFence($0.opening) && $0.start == offset
+        }) {
+            return min(next.body.location, nsText.length)
+        }
+        return min(offset, nsText.length)
+    }
+
+    private func skipHiddenClosingBackward(before offset: Int, in nsText: NSString) -> Int {
+        if let prev = markdown.blocks.first(where: {
+            guard $0.fits(in: nsText), let closing = $0.closing, isHiddenFence(closing) else { return false }
+            return NSMaxRange(closing) == offset
+        }) {
+            return min(NSMaxRange(prev.body), nsText.length)
+        }
+        return lineEndBefore(offset, in: nsText)
     }
 
     private func taskIndex(at point: NSPoint, modifiers: NSEvent.ModifierFlags) -> Int? {
@@ -357,18 +487,35 @@ final class NotepadTextView: NSTextView {
         let input = (insertString as? NSAttributedString)?.string ?? insertString as? String
         if !hasMarkedText(), let input, selectedRange().length == 0,
            replacementRange.location == NSNotFound || replacementRange == selectedRange(),
-           let storage = textStorage, selectedRange().location == storage.length, storage.length >= 3 {
-            if storage.attribute(.notepadPendingFence, at: storage.length - 1, effectiveRange: nil) != nil,
-               let first = input.first, !first.isNewline {
-                super.insertText("\n" + input, replacementRange: replacementRange)
+           let storage = textStorage {
+            let offset = selectedRange().location
+            if let first = input.first, !first.isNewline,
+               let imageRange = markdown.imageRanges.first(where: {
+                   isHiddenImage($0) && (offset == $0.location || offset == NSMaxRange($0))
+               }) {
+                if offset == NSMaxRange(imageRange) {
+                    super.insertText("\n" + input, replacementRange: replacementRange)
+                } else {
+                    super.insertText(input + "\n", replacementRange: replacementRange)
+                    setClampedSelection(NSRange(location: offset + (input as NSString).length, length: 0))
+                }
                 return
             }
-            let start = storage.length - 3
-            let text = string as NSString
-            if input == " ", (start == 0 || text.character(at: start - 1) == 10),
-               ["```", "~~~"].contains(text.substring(from: start)), !markdown.isCode(at: start) {
-                super.insertText("\n", replacementRange: replacementRange)
-                return
+            if offset == storage.length, storage.length >= 3 {
+                if storage.attribute(.notepadPendingFence, at: storage.length - 1, effectiveRange: nil) != nil,
+                   let first = input.first, !first.isNewline {
+                    super.insertText("\n" + input, replacementRange: replacementRange)
+                    return
+                }
+                let start = storage.length - 3
+                let text = string as NSString
+                if input == " ", (start == 0 || text.character(at: start - 1) == 10),
+                   ["```", "~~~"].contains(text.substring(from: start)),
+                   !markdown.isCode(at: start),
+                   storage.attribute(.notepadCodeBlock, at: start, effectiveRange: nil) == nil {
+                    super.insertText("\n", replacementRange: replacementRange)
+                    return
+                }
             }
         }
         super.insertText(insertString, replacementRange: replacementRange)
@@ -454,8 +601,135 @@ final class NotepadTextView: NSTextView {
         return true
     }
 
+    override func moveRight(_ sender: Any?) {
+        let selection = selectedRange()
+        if isEditable, !hasMarkedText(), selection.length == 0, let storage = textStorage,
+           selection.fitsNotepadLength(storage.length) {
+            let nsText = string as NSString
+            if let image = markdown.imageRanges.first(where: { isHiddenImage($0) && selection.location == $0.location }) {
+                setClampedSelection(NSRange(location: NSMaxRange(image), length: 0))
+                scrollRangeToVisible(selectedRange())
+                return
+            }
+            for block in markdown.blocks where block.fits(in: nsText) {
+                if isHiddenFence(block.opening) {
+                    let beforeOpening = block.start > 0 ? lineEndBefore(block.start, in: nsText) : -1
+                    if selection.location == beforeOpening ||
+                        (selection.location >= block.start && selection.location < block.body.location) {
+                        setClampedSelection(NSRange(location: min(block.body.location, nsText.length), length: 0))
+                        scrollRangeToVisible(selectedRange())
+                        return
+                    }
+                }
+                if let closing = block.closing, isHiddenFence(closing),
+                   selection.location == NSMaxRange(block.body) ||
+                   (selection.location >= closing.location && selection.location <= NSMaxRange(closing)) {
+                    let closingEnd = NSMaxRange(closing)
+                    let hasNewlineAfterClosing = closing.length > 0 &&
+                        (nsText.character(at: closingEnd - 1) == 10 || nsText.character(at: closingEnd - 1) == 13)
+                    let target = hasNewlineAfterClosing
+                        ? skipHiddenOpeningForward(from: closingEnd, in: nsText)
+                        : NSMaxRange(block.body)
+                    setClampedSelection(NSRange(location: target, length: 0))
+                    scrollRangeToVisible(selectedRange())
+                    return
+                }
+            }
+        }
+        super.moveRight(sender)
+    }
+
+    override func moveLeft(_ sender: Any?) {
+        let selection = selectedRange()
+        if isEditable, !hasMarkedText(), selection.length == 0, let storage = textStorage,
+           selection.fitsNotepadLength(storage.length) {
+            let nsText = string as NSString
+            if let image = markdown.imageRanges.first(where: { isHiddenImage($0) && selection.location == NSMaxRange($0) }) {
+                setClampedSelection(NSRange(location: image.location, length: 0))
+                scrollRangeToVisible(selectedRange())
+                return
+            }
+            for block in markdown.blocks where block.fits(in: nsText) {
+                if isHiddenFence(block.opening),
+                   selection.location == block.body.location ||
+                   (selection.location >= block.start && selection.location < block.body.location) {
+                    let target = block.start > 0
+                        ? skipHiddenClosingBackward(before: block.start, in: nsText)
+                        : block.body.location
+                    setClampedSelection(NSRange(location: min(target, nsText.length), length: 0))
+                    scrollRangeToVisible(selectedRange())
+                    return
+                }
+                if let closing = block.closing, isHiddenFence(closing),
+                   selection.location > NSMaxRange(block.body) && selection.location <= NSMaxRange(closing) {
+                    setClampedSelection(NSRange(location: min(NSMaxRange(block.body), nsText.length), length: 0))
+                    scrollRangeToVisible(selectedRange())
+                    return
+                }
+            }
+        }
+        super.moveLeft(sender)
+    }
+
+    override func moveToBeginningOfDocument(_ sender: Any?) {
+        if isEditable, !hasMarkedText(),
+           let first = markdown.blocks.first, first.start == 0,
+           first.fits(in: string as NSString), isHiddenFence(first.opening) {
+            setClampedSelection(NSRange(location: first.body.location, length: 0))
+            scrollRangeToVisible(selectedRange())
+            return
+        }
+        super.moveToBeginningOfDocument(sender)
+    }
+
+    override func moveToEndOfDocument(_ sender: Any?) {
+        let nsText = string as NSString
+        if isEditable, !hasMarkedText(),
+           let last = markdown.blocks.last, let closing = last.closing,
+           last.fits(in: nsText), isHiddenFence(closing),
+           NSMaxRange(closing) == nsText.length,
+           closing.length > 0,
+           nsText.character(at: nsText.length - 1) != 10,
+           nsText.character(at: nsText.length - 1) != 13 {
+            setClampedSelection(NSRange(location: NSMaxRange(last.body), length: 0))
+            scrollRangeToVisible(selectedRange())
+            return
+        }
+        super.moveToEndOfDocument(sender)
+    }
+
     override func moveDown(_ sender: Any?) {
         let selection = selectedRange()
+        if isEditable, !hasMarkedText(), selection.length == 0, let storage = textStorage,
+           selection.fitsNotepadLength(storage.length) {
+            let nsText = string as NSString
+            let currentLine = nsText.lineRange(for: NSRange(location: selection.location, length: 0))
+            if let block = markdown.blocks.first(where: {
+                $0.fits(in: nsText) && isHiddenFence($0.opening) &&
+                (NSMaxRange(currentLine) == $0.start ||
+                 (selection.location >= $0.start && selection.location < $0.body.location))
+            }) {
+                var onLastVisualLine = true
+                if selection.location < block.start, currentLine.length > 0,
+                   let layout = layoutManager, let container = textContainer {
+                    layout.ensureLayout(for: container)
+                    let lineEnd = lineEndBefore(NSMaxRange(currentLine), in: nsText)
+                    if lineEnd > currentLine.location {
+                        let lastIdx = max(currentLine.location, lineEnd - 1)
+                        let curIdx = min(max(selection.location, currentLine.location), lastIdx)
+                        if let curRect = layout.notepadLine(at: curIdx),
+                           let lastRect = layout.notepadLine(at: lastIdx) {
+                            onLastVisualLine = curRect.maxY >= lastRect.maxY - 0.5
+                        }
+                    }
+                }
+                if onLastVisualLine {
+                    setClampedSelection(NSRange(location: min(block.body.location, nsText.length), length: 0))
+                    scrollRangeToVisible(selectedRange())
+                    return
+                }
+            }
+        }
         if isEditable, !hasMarkedText(), selection.length == 0,
            let block = markdown.blocks.first(where: {
                $0.closing != nil &&
@@ -496,7 +770,7 @@ final class NotepadTextView: NSTextView {
                     } else if hasNewlineAfterClosing,
                               textStorage?.attribute(.foregroundColor, at: closing.location, effectiveRange: nil) as? NSColor == .clear,
                               textStorage?.attribute(.notepadHidden, at: closing.location, effectiveRange: nil) == nil {
-                        setClampedSelection(NSRange(location: min(closingEnd, nsText.length), length: 0))
+                        setClampedSelection(NSRange(location: skipHiddenOpeningForward(from: closingEnd, in: nsText), length: 0))
                         scrollRangeToVisible(selectedRange())
                         return
                     }
@@ -514,10 +788,9 @@ final class NotepadTextView: NSTextView {
             let currentLine = nsText.lineRange(for: NSRange(location: selection.location, length: 0))
             if let block = markdown.blocks.first(where: {
                 guard $0.fits(in: nsText), let closing = $0.closing,
-                      closing.location < storage.length,
-                      storage.attribute(.foregroundColor, at: closing.location, effectiveRange: nil) as? NSColor == .clear,
-                      storage.attribute(.notepadHidden, at: closing.location, effectiveRange: nil) == nil else { return false }
-                return currentLine.location == NSMaxRange(closing)
+                      isHiddenFence(closing) else { return false }
+                return currentLine.location == NSMaxRange(closing) ||
+                    (selection.location > NSMaxRange($0.body) && selection.location <= NSMaxRange(closing))
             }) {
                 var onFirstVisualLine = true
                 if selection.location > currentLine.location, let layout = layoutManager, let container = textContainer {
@@ -549,7 +822,9 @@ final class NotepadTextView: NSTextView {
                     onFirstVisualLine = curRect.minY <= firstRect.minY + 0.5
                 }
                 if onFirstVisualLine {
-                    let target = block.start > 0 ? lineEndBefore(block.start, in: nsText) : block.body.location
+                    let target = block.start > 0
+                        ? skipHiddenClosingBackward(before: block.start, in: nsText)
+                        : block.body.location
                     setClampedSelection(NSRange(location: min(target, nsText.length), length: 0))
                     scrollRangeToVisible(selectedRange())
                     return
@@ -587,7 +862,22 @@ final class NotepadTextView: NSTextView {
     }
 
     override func deleteForward(_ sender: Any?) {
-        if !revealFoldBeforeDeleting(backward: false) { super.deleteForward(sender) }
+        if revealFoldBeforeDeleting(backward: false) { return }
+        let selection = selectedRange()
+        if !hasMarkedText(), selection.length == 0 {
+            if let range = markdown.imageAfterCaret(selection.location) {
+                insertText("", replacementRange: range)
+                return
+            }
+            let nsText = string as NSString
+            if markdown.blocks.contains(where: {
+                guard $0.fits(in: nsText), let closing = $0.closing, isHiddenFence(closing) else { return false }
+                return selection.location == NSMaxRange($0.body) && NSMaxRange($0.body) < closing.location
+            }) {
+                return
+            }
+        }
+        super.deleteForward(sender)
     }
 
     private func handleCodeBlockFenceBackspace() -> Bool {
@@ -608,9 +898,35 @@ final class NotepadTextView: NSTextView {
         return true
     }
 
+    private func handleCodeBlockTrailingLineBackspace() -> Bool {
+        let selection = selectedRange()
+        guard !hasMarkedText(), selection.length == 0 else { return false }
+        let nsText = string as NSString
+        guard let block = markdown.blocks.first(where: {
+            guard $0.fits(in: nsText), let closing = $0.closing, isHiddenFence(closing) else { return false }
+            return selection.location == NSMaxRange(closing) && closing.length > 0 &&
+                (nsText.character(at: NSMaxRange(closing) - 1) == 10 || nsText.character(at: NSMaxRange(closing) - 1) == 13)
+        }), let closing = block.closing else { return false }
+        let closingEnd = NSMaxRange(closing)
+        if closingEnd == nsText.length {
+            var nlStart = closingEnd - 1
+            if nlStart > closing.location, nsText.character(at: nlStart) == 10,
+               nsText.character(at: nlStart - 1) == 13 {
+                nlStart -= 1
+            }
+            breakUndoCoalescing()
+            insertText("", replacementRange: NSRange(location: nlStart, length: closingEnd - nlStart))
+            breakUndoCoalescing()
+        }
+        setClampedSelection(NSRange(location: min(NSMaxRange(block.body), (string as NSString).length), length: 0))
+        scrollRangeToVisible(selectedRange())
+        return true
+    }
+
     override func deleteBackward(_ sender: Any?) {
         if revealFoldBeforeDeleting(backward: true) { return }
         if handleCodeBlockFenceBackspace() { return }
+        if handleCodeBlockTrailingLineBackspace() { return }
         if !hasMarkedText(), selectedRange().length == 0,
            let range = markdown.imageBeforeCaret(selectedRange().location) {
             insertText("", replacementRange: range)
@@ -798,7 +1114,7 @@ struct NotepadEditorView: NSViewRepresentable {
         textView.minSize = NSSize(width: 0, height: 0)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.drawsBackground = false
-        textView.textContainerInset = NSSize(width: 28, height: 14)
+        textView.textContainerInset = NSSize(width: NotepadTextView.minHorizontalInset, height: NotepadTextView.verticalInset)
         textView.isAutomaticQuoteSubstitutionEnabled = false
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.isAutomaticTextReplacementEnabled = false

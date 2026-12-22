@@ -70,7 +70,7 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
         return image
     }
 
-    private var imageRanges: [NSRange] = []
+    private(set) var imageRanges: [NSRange] = []
     var hasImages: Bool { !imageRanges.isEmpty }
 
     func imageBeforeCaret(_ offset: Int) -> NSRange? {
@@ -80,6 +80,27 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
             if offset == end || (offset == end + 1 && end < text.length && text.character(at: end) == 10) {
                 return NSRange(location: range.location, length: offset - range.location)
             }
+        }
+        return nil
+    }
+
+    func imageAfterCaret(_ offset: Int) -> NSRange? {
+        imageRanges.first { $0.location == offset }
+    }
+
+    func hiddenImage(at offset: Int, in editor: NotepadTextView) -> (range: NSRange, rect: NSRect)? {
+        guard let storage = editor.textStorage, let layout = editor.layoutManager,
+              let container = editor.textContainer else { return nil }
+        for range in imageRanges where offset == range.location || offset == NSMaxRange(range) {
+            guard range.location < storage.length,
+                  storage.attribute(.foregroundColor, at: range.location, effectiveRange: nil) as? NSColor == .clear,
+                  let image = storage.attribute(.notepadImage, at: range.location, effectiveRange: nil) as? NSImage,
+                  let line = layout.notepadLine(at: range.location) else { continue }
+            let size = NotepadLayoutManager.previewSize(image, in: container)
+            let origin = editor.textContainerOrigin
+            let rect = NSRect(x: origin.x + container.lineFragmentPadding, y: origin.y + line.minY + 6,
+                              width: size.width, height: size.height)
+            return (range, rect)
         }
         return nil
     }
@@ -412,13 +433,15 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
                         styled.addAttribute(.notepadOpenFence, value: true, range: block)
                     }
                 }
-                codeContent.append(content)
+                let fencedCode = content.location > start
+                    ? NotepadCodeBlock(text: text, opening: firstLine, content: content, closing: closingLine)
+                    : nil
+                codeContent.append(fencedCode?.body ?? content)
                 styled.addAttributes([.font: Self.codeFont, .paragraphStyle: Self.codeParagraph(),
                                       .notepadCodeBlock: NotepadBlockDecoration(id: codeContent.count, color: ThemeColor.kBackgroundNeutral.nsColor(for: scheme))],
                                      range: block)
                 var language: SyntaxLanguage?
-                if content.location > start {
-                    let code = NotepadCodeBlock(text: text, opening: firstLine, content: content, closing: closingLine)
+                if let code = fencedCode {
                     if !pendingFence { blocks.append(code) }
                     language = code.language
                     // Hidden fence lines supply the insets. Keep paragraph gaps outside the fill.
@@ -629,9 +652,14 @@ final class NotepadMarkdown: NSObject, @MainActor NSLayoutManagerDelegate {
             }
             guard var character = storage.attribute(Self.replacement, at: charIndexes[i], effectiveRange: nil) as? unichar else { continue }
             var glyph: CGGlyph = 0
-            guard CTFontGetGlyphsForCharacters(font, &character, &glyph, 1) else { continue }
-            if updated == nil { updated = Array(UnsafeBufferPointer(start: glyphs, count: glyphRange.length)) }
-            updated?[i] = glyph
+            if CTFontGetGlyphsForCharacters(font, &character, &glyph, 1) {
+                if updated == nil { updated = Array(UnsafeBufferPointer(start: glyphs, count: glyphRange.length)) }
+                updated?[i] = glyph
+            } else if character == Self.zeroWidthSpace {
+                // CJK/emoji fallback fonts (e.g. PingFang SC) lack a 0x200B glyph; suppress width cleanly.
+                if properties == nil { properties = Array(UnsafeBufferPointer(start: props, count: glyphRange.length)) }
+                properties?[i] = .null
+            }
         }
         if let properties {
             let result = updated ?? Array(UnsafeBufferPointer(start: glyphs, count: glyphRange.length))
@@ -680,6 +708,7 @@ extension NSAttributedString.Key {
     static let notepadPendingFence = Self("NotepadPendingFence")
     static let notepadOpenFence = Self("NotepadOpenFence")
     static let notepadCodeBlock = Self("NotepadCodeBlock")
+    static let notepadImage = Self("NotepadImage")
 }
 
 private final class NotepadBlockDecoration: NSObject {
@@ -707,7 +736,6 @@ private final class NotepadBlockDecoration: NSObject {
 private extension NSAttributedString.Key {
     static let notepadTask = Self("NotepadTask")
     static let notepadHeadingFont = Self("NotepadHeadingFont")
-    static let notepadImage = Self("NotepadImage")
     static let notepadQuote = Self("NotepadQuote")
     static let notepadDivider = Self("NotepadDivider")
 }
