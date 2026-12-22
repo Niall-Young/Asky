@@ -489,7 +489,7 @@ struct SentCapabilityBadge: Hashable {
         .padding(.leading, 4)
         .padding(.trailing, 6)
         .frame(height: 22)
-        .background(shape.fill(SolidWindowPalette.chatBubble(scheme)))
+        .background(shape.fill(SolidWindowPalette.userBubbleBase(scheme)))
         .overlay(shape.strokeBorder(SolidWindowPalette.cardBorder(scheme, contrast: contrast), lineWidth: 1))
         .padding(.horizontal, outerSpacing)
         .environment(\.colorScheme, scheme)

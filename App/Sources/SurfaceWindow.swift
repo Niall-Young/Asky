@@ -949,12 +949,17 @@ enum SolidWindowPalette {
         return scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08)
     }
 
-    /// Neutral chat bubble surface (assistant replies, typing indicator, tool cards, notices, user base).
+    /// Keep assistant replies, typing dots, tool cards and notices distinct over a light frosted backdrop.
     static func chatBubble(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? gray(0x24) : Color.black.opacity(0.07)
+    }
+
+    /// Opaque base for sent messages, their brand tint and inline capability badges.
+    static func userBubbleBase(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? gray(0x24) : gray(0xF4)
     }
 
-    /// Recessed code block surface inside solid assistant bubbles.
+    /// Code block surface inside chat bubbles.
     static func chatCodeBlock(_ scheme: ColorScheme) -> Color {
         scheme == .dark ? gray(0x1B) : gray(0xEC)
     }

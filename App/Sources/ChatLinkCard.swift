@@ -1378,7 +1378,7 @@ struct ChatLinkCard: View {
         case .assistant:
             shape.fill(SolidWindowPalette.chatBubble(scheme))
         case .user(let brandColor):
-            shape.fill(SolidWindowPalette.chatBubble(scheme))
+            shape.fill(SolidWindowPalette.userBubbleBase(scheme))
                 .overlay {
                     shape.fill(brandColor.userBubbleTint(for: scheme))
                 }

@@ -437,7 +437,7 @@ struct ChatBubble: View {
                                     }
                                     .padding(.horizontal, AgentLayout.messageHorizontalInset).padding(.vertical, AgentLayout.userMessageVerticalInset)
                                     .background {
-                                        bubbleShape.fill(SolidWindowPalette.chatBubble(scheme))
+                                        bubbleShape.fill(SolidWindowPalette.userBubbleBase(scheme))
                                             .overlay {
                                                 bubbleShape.fill(model.brandColor.userBubbleTint(for: scheme))
                                             }
