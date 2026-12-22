@@ -1,9 +1,11 @@
 import CoreServices
 import Foundation
 
-/// Real-time macOS `FSEvents` directory tree observer with `NoDefer` instant first-event delivery
+/// Coalesced macOS directory tree observer with stream-level exclusions
 /// and historical replay support (`since: eventID`) so zero filesystem changes are missed across crawls.
 public final class LocalDirectoryWatcher: @unchecked Sendable {
+    static let exclusionLimit = 8
+
     public struct Event: Sendable {
         public let path: String
         public let flags: FSEventStreamEventFlags
@@ -23,10 +25,23 @@ public final class LocalDirectoryWatcher: @unchecked Sendable {
 
     private let stream: FSEventStreamRef
 
-    public init?(
+    public convenience init?(
         paths: [String],
         since eventID: FSEventStreamEventId = FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
-        latency: CFTimeInterval = 0.15,
+        latency: CFTimeInterval = 1.5,
+        fileEvents: Bool = false,
+        queue: DispatchQueue,
+        handler: @escaping @Sendable ([Event]) -> Void
+    ) {
+        self.init(paths: paths, since: eventID, latency: latency, exclusionPaths: [],
+                  fileEvents: fileEvents, queue: queue, handler: handler)
+    }
+
+    init?(
+        paths: [String],
+        since eventID: FSEventStreamEventId,
+        latency: CFTimeInterval = 1.5,
+        exclusionPaths: [String],
         fileEvents: Bool = false,
         queue: DispatchQueue,
         handler: @escaping @Sendable ([Event]) -> Void
@@ -48,7 +63,6 @@ public final class LocalDirectoryWatcher: @unchecked Sendable {
 
         var createFlags =
             kFSEventStreamCreateFlagUseCFTypes
-            | kFSEventStreamCreateFlagNoDefer
             | kFSEventStreamCreateFlagWatchRoot
         if fileEvents {
             createFlags |= kFSEventStreamCreateFlagFileEvents
@@ -83,6 +97,11 @@ public final class LocalDirectoryWatcher: @unchecked Sendable {
         }
 
         self.stream = created
+        // Exclusions are best effort. The index also checks every delivered path.
+        if !exclusionPaths.isEmpty {
+            let paths = Array(exclusionPaths.prefix(Self.exclusionLimit))
+            _ = FSEventStreamSetExclusionPaths(created, paths as CFArray)
+        }
         FSEventStreamSetDispatchQueue(created, queue)
         if !FSEventStreamStart(created) {
             FSEventStreamInvalidate(created)

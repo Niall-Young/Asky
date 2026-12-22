@@ -182,6 +182,8 @@ import Testing
         #expect(reloaded.hasReadySnapshot)
         #expect(reloaded.searchCached("orca", limit: 5)?.map(\.title) == ["orca"])
 
+        // Allow multiple 1.5s coalescing windows on a busy host. Each poll
+        // still returns as soon as the live stream has delivered the change.
         // 1. Live file creation + PDF/type filter + Chinese Pinyin via real macOS FSEvents.
         let pdfURL = scopeDir.appending(path: "BrandNewInvoice2026.pdf")
         let cnURL = scopeDir.appending(path: "项目架构说明.md")
@@ -191,7 +193,7 @@ import Testing
         try Data("cn".utf8).write(to: cnURL)
         try Data("swift".utf8).write(to: nestedDir.appending(path: "InstantFeature.swift"))
 
-        for _ in 0..<60 {
+        for _ in 0..<150 {
             if index.searchCached("BrandNewInvoice", limit: 5, type: .pdf)?.first?.title == "BrandNewInvoice2026.pdf",
                index.searchCached("InstantFeature", limit: 5)?.first?.title == "InstantFeature.swift",
                index.searchCached("架构", limit: 5, requireRootThreshold: true)?.first?.title == "项目架构说明.md" {
@@ -208,7 +210,7 @@ import Testing
         // 2. Live rename: old name disappears, new name appears immediately.
         let renamedURL = scopeDir.appending(path: "FinalApprovedInvoice2026.pdf")
         try FileManager.default.moveItem(at: pdfURL, to: renamedURL)
-        for _ in 0..<60 {
+        for _ in 0..<150 {
             if index.searchCached("FinalApprovedInvoice", limit: 5)?.first?.title == "FinalApprovedInvoice2026.pdf",
                index.searchCached("BrandNewInvoice", limit: 5)?.isEmpty == true {
                 break
@@ -220,7 +222,7 @@ import Testing
 
         // 3. Live folder deletion: entire subtree vanishes immediately.
         try FileManager.default.removeItem(at: scopeDir.appending(path: "FreshRepo"))
-        for _ in 0..<60 {
+        for _ in 0..<150 {
             if index.searchCached("InstantFeature", limit: 5)?.isEmpty == true {
                 break
             }
