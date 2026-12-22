@@ -678,8 +678,7 @@ struct SystemActionsMenuBarView: View {
     private var footer: some View {
         HStack(spacing: 8) {
             MenuBarPopoverFooterButton(
-                symbol: "gearshape",
-                title: nil,
+                label: .icon("gearshape"),
                 tooltip: L10n.text("自定义开关项…", table: .systemActions),
                 action: onOpenSettings
             )
@@ -688,8 +687,7 @@ struct SystemActionsMenuBarView: View {
             Spacer(minLength: 0)
 
             MenuBarPopoverFooterButton(
-                symbol: "magnifyingglass",
-                title: L10n.text("全部动作", table: .systemActions),
+                label: .text(L10n.text("全部动作", table: .systemActions)),
                 tooltip: L10n.text("在启动器中搜索系统动作", table: .systemActions),
                 action: onOpenAllActions
             )
@@ -799,8 +797,12 @@ private struct SystemActionsMenuBarRow: View {
 }
 
 private struct MenuBarPopoverFooterButton: View {
-    let symbol: String
-    let title: String?
+    enum Label {
+        case icon(String)
+        case text(String)
+    }
+
+    let label: Label
     let tooltip: String
     let action: () -> Void
 
@@ -809,17 +811,19 @@ private struct MenuBarPopoverFooterButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 5) {
-                Image(mingCute: symbol, size: title == nil ? 14 : 13)
-                    .foregroundStyle(isHovered ? ThemeColor.kIcon : ThemeColor.kIconSubtle)
-                if let title {
+            Group {
+                switch label {
+                case .icon(let symbol):
+                    Image(mingCute: symbol, size: 14)
+                        .foregroundStyle(isHovered ? ThemeColor.kIcon : ThemeColor.kIconSubtle)
+                case .text(let title):
                     Text(title)
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(isHovered ? ThemeColor.kText : ThemeColor.kTextSubtle)
                         .lineLimit(1)
+                        .padding(.horizontal, 9)
                 }
             }
-            .padding(.horizontal, title == nil ? 0 : 9)
             .frame(minWidth: 28, minHeight: 28)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
