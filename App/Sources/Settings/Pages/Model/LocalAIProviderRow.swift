@@ -10,6 +10,7 @@ struct LocalAIProviderRow: View {
     let provider: LocalAIProvider
     @Binding var result: LocalAICatalog?
     var onboarding = false
+    @Environment(\.colorScheme) private var scheme
     @State private var installed = false
     @State private var busy = false
     @State private var connectionError: String?
@@ -33,47 +34,11 @@ struct LocalAIProviderRow: View {
     }
 
     var body: some View {
-        HStack(spacing: onboarding ? 11 : SettingsMetrics.listIconSpacing) {
-            ModelProviderIcon(image: provider.providerIcon, size: onboarding ? 20 : SettingsMetrics.listIconSize)
-                .foregroundStyle(ThemeColor.kIconSubtle)
-            VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
-                HStack(spacing: SettingsMetrics.rowSpacing) {
-                    if onboarding {
-                        Text(provider.title).font(.system(size: 14, weight: .medium))
-                    } else {
-                        Text(provider.title)
-                    }
-                    if !onboarding, let result, !saved.isEmpty, error == nil {
-                        let title = NSLocalizedString("已连接", comment: "")
-                        let status = [title, result.plan].compactMap { $0 }.joined(separator: " · ")
-                        SettingsStatusBadge(title: title, tone: .positive)
-                            .accessibilityLabel(status)
-                            .help(status)
-                    }
-                }
-                if let error {
-                    Text(error).foregroundStyle(ThemeColor.kTextNegative).font(.callout)
-                }
-            }
-            Spacer()
+        Group {
             if onboarding {
-                onboardingActions
+                VStack(alignment: .leading, spacing: 6) { onboardingContent }
             } else {
-                if !installed {
-                    Text(NSLocalizedString("未安装", comment: "")).foregroundStyle(ThemeColor.kTextSubtle)
-                } else if saved.isEmpty {
-                    SettingsButton(NSLocalizedString("连接", comment: ""), isLoading: busy,
-                                   loadingTitle: NSLocalizedString("检查中…", comment: "")) {
-                        perform(.connect)
-                    }
-                }
-                if !installed || !saved.isEmpty {
-                    SettingsIconButton(systemImage: "arrow.clockwise", isLoading: busy) {
-                        perform(.refresh)
-                    }
-                    .settingsTrailingIcon()
-                    .accessibilityLabel(NSLocalizedString(busy ? "检查中…" : "刷新", comment: ""))
-                }
+                settingsRow
             }
         }
         .task(id: refresh) {
@@ -117,36 +82,77 @@ struct LocalAIProviderRow: View {
         }
     }
 
-    @ViewBuilder private var onboardingActions: some View {
-        if installed && saved.isEmpty {
-            OnboardingAction(title: L10n.text("连接"), busy: busy) {
-                perform(.connect)
+    private var settingsRow: some View {
+        HStack(spacing: SettingsMetrics.listIconSpacing) {
+            ModelProviderIcon(image: provider.providerIcon, size: SettingsMetrics.listIconSize)
+                .foregroundStyle(ThemeColor.kIconSubtle)
+            VStack(alignment: .leading, spacing: SettingsMetrics.subtitleSpacing) {
+                HStack(spacing: SettingsMetrics.rowSpacing) {
+                    Text(provider.title)
+                    if let result, !saved.isEmpty, error == nil {
+                        let title = NSLocalizedString("已连接", comment: "")
+                        let status = [title, result.plan].compactMap { $0 }.joined(separator: " · ")
+                        SettingsStatusBadge(title: title, tone: .positive)
+                            .accessibilityLabel(status)
+                            .help(status)
+                    }
+                }
+                if let error {
+                    Text(error).foregroundStyle(ThemeColor.kTextNegative).font(.callout)
+                }
             }
-        } else {
-            HStack(spacing: 9) {
+            Spacer()
+            if !installed {
+                Text(NSLocalizedString("未安装", comment: "")).foregroundStyle(ThemeColor.kTextSubtle)
+            } else if saved.isEmpty {
+                SettingsButton(NSLocalizedString("连接", comment: ""), isLoading: busy,
+                               loadingTitle: NSLocalizedString("检查中…", comment: "")) {
+                    perform(.connect)
+                }
+            }
+            if !installed || !saved.isEmpty {
+                refreshButton.settingsTrailingIcon()
+            }
+        }
+    }
+
+    private var refreshButton: some View {
+        SettingsIconButton(systemImage: "arrow.clockwise", isLoading: busy) {
+            perform(.refresh)
+        }
+        .accessibilityLabel(NSLocalizedString(busy ? "检查中…" : "刷新", comment: ""))
+    }
+
+    @ViewBuilder private var onboardingContent: some View {
+        HStack(spacing: 11) {
+            ModelProviderIcon(image: provider.providerIcon, size: 26)
+                .foregroundStyle(provider == .claude ? BrandColor.orange.color(for: scheme) : ThemeColor.kText.color(for: scheme))
+                .frame(width: 42, height: 42)
+                .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 11))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(provider.title).font(.system(size: 14, weight: .medium))
                 if !installed {
-                    Text(L10n.text("未安装"))
-                } else if let result, error == nil {
-                    HStack(spacing: 6) {
-                        Circle().fill(ThemeColor.kTextPositive).frame(width: 5, height: 5)
-                        Text(L10n.text("已连接"))
+                    Text(L10n.text("未安装")).foregroundStyle(ThemeColor.kTextSubtle)
+                } else if let result, !saved.isEmpty, error == nil {
+                    HStack(spacing: 5) {
+                        Circle().fill(ThemeColor.kTextPositive).frame(width: 6, height: 6)
+                        Text(L10n.text("已连接")).foregroundStyle(ThemeColor.kTextSubtle)
                     }
                     .help(result.plan ?? L10n.text("已连接"))
                 }
-                if !installed || (result != nil && error == nil) {
-                    Divider().frame(height: 11)
-                }
-                if busy {
-                    SettingsActivityIndicator(size: 12)
-                } else {
-                    Button(L10n.text("刷新")) {
-                        perform(.refresh)
-                    }
-                    .buttonStyle(.pressless)
-                }
             }
             .font(.system(size: 12))
-            .foregroundStyle(ThemeColor.kTextSubtle)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if installed && saved.isEmpty {
+                OnboardingAction(title: L10n.text("连接"), busy: busy) { perform(.connect) }
+                    .fixedSize()
+            } else {
+                refreshButton.help(L10n.text("刷新"))
+            }
+        }
+        if let error {
+            Text(error).foregroundStyle(ThemeColor.kTextNegative).font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

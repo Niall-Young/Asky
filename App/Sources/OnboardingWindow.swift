@@ -313,61 +313,12 @@ struct OnboardingView: View {
     private var ready: some View {
         let prefs = app.preferences
         let shortcut = prefs.launcherHotKey.label
-        return VStack(spacing: 25) {
+        return VStack(spacing: 32) {
             OnboardingTitle(title: L10n.text("准备就绪"),
                             detail: !shortcut.isEmpty && app.hotKeyStatus == L10n.text("已注册")
                                 ? L10n.format("现在按下 %@，试试快速搜索", shortcut) : nil)
-            VStack(spacing: 0) {
-                VStack(spacing: 2) {
-                    reference(.applications, L10n.text("快速搜索"), prefs.launcherHotKey)
-                        .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 8))
-                    reference(.clipboard, L10n.text("剪贴板历史"), prefs.clipboardHotKey, keyword: app.commandKeyword("clipboard"))
-                    reference(.ai, L10n.text("AI 对话"), prefs.agentHotKey)
-                    reference(.notepad, L10n.text("记事本"), prefs.notepadHotKey)
-                }
-                .padding(8)
-                Divider()
-                HStack(spacing: 7) {
-                    Image("AskyLauncherMark").resizable().frame(width: 18, height: 18)
-                        .foregroundStyle(ThemeColor.kIconSubtle).accessibilityHidden(true)
-                    Spacer()
-                    Text(L10n.text("更多操作"))
-                    OnboardingKeyCap(value: "⌘ K").padding(.trailing, 11)
-                    Text(L10n.text("打开设置"))
-                    OnboardingKeyCap(value: "⌘ ,")
-                }
-                .font(.system(size: 12))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-                .padding(.horizontal, 18)
-                .frame(minHeight: 44)
-            }
-            .onboardingCard(elevated: true)
+            OnboardingLauncherPreview(app: app)
         }
-    }
-
-    private func reference(_ icon: LauncherFunctionIcon.Kind, _ title: String,
-                           _ shortcut: LauncherActionShortcut?, keyword: String = "") -> some View {
-        let label = shortcut?.label ?? ""
-        return HStack(spacing: 9) {
-            LauncherFunctionIcon(kind: icon).accessibilityHidden(true)
-            Text(title)
-            Spacer(minLength: 0)
-            if !keyword.isEmpty {
-                Text(keyword)
-                    .font(.system(size: 12, design: .monospaced))
-                    .lineLimit(1).truncationMode(.middle)
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-            }
-            if label.isEmpty && keyword.isEmpty {
-                Text(L10n.text("未设置")).foregroundStyle(ThemeColor.kTextSubtlest)
-            } else if !label.isEmpty {
-                OnboardingKeyCap(value: label)
-            }
-        }
-        .padding(.horizontal, 10)
-        .frame(minHeight: 37)
-        .accessibilityElement(children: .combine)
-        .accessibilityValue([keyword, label].filter { !$0.isEmpty }.joined(separator: ", "))
     }
 }
 
@@ -420,35 +371,31 @@ private struct OnboardingAIView: View {
     @State private var editing = false
 
     var body: some View {
-        VStack(spacing: 25) {
+        VStack(spacing: 14) {
             OnboardingTitle(title: L10n.text("连接 AI"), detail: L10n.text("无需连接 AI，也能使用本地搜索和剪贴板"))
-            VStack(spacing: 0) {
-                AskyScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(LocalAIProvider.allCases, id: \.self) { provider in
-                            if provider != LocalAIProvider.allCases.first { Divider().padding(.leading, 31) }
-                            LocalAIProviderRow(app: app, provider: provider,
-                                               result: $app.localCatalogs[provider], onboarding: true)
-                                .frame(minHeight: 44)
-                        }
+            AskyScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2), spacing: 12) {
+                    ForEach(LocalAIProvider.allCases, id: \.self) { provider in
+                        LocalAIProviderRow(app: app, provider: provider,
+                                           result: $app.localCatalogs[provider], onboarding: true)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .frame(minHeight: 82)
+                            .onboardingCard(radius: 14)
                     }
                 }
-                .frame(height: 179)
-                Divider()
-                Button { editing = true } label: {
-                    HStack(spacing: 11) {
-                        SettingsListGlyph(symbol: "plus").frame(width: 20)
-                        Text(L10n.text("添加 API 供应商"))
-                    }
-                    .foregroundStyle(ThemeColor.kTextSubtle)
-                    .frame(maxWidth: .infinity, minHeight: 43, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.pressless)
+                .padding(8)
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 3)
-            .onboardingCard()
+            .frame(width: 528, height: 192)
+            Button { editing = true } label: {
+                HStack(spacing: 6) {
+                    Image(mingCute: "plus", size: 15)
+                    Text(L10n.text("添加 API 供应商"))
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 34)
+            }
+            .buttonStyle(SolidActionButtonStyle(prominent: false, radius: 10))
         }
         .settingsDialog(isPresented: editing) {
             ModelProfileEditorDialog(app: app, initialProfileID: nil, onSaved: { _ in
@@ -499,40 +446,24 @@ struct OnboardingAction: View {
     }
 }
 
-private struct OnboardingKeyCap: View {
-    let value: String
-
-    var body: some View {
-        Text(value)
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(ThemeColor.kTextSubtle)
-            .padding(.horizontal, 6)
-            .frame(minHeight: 21)
-            .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 5))
-            .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(ThemeColor.kBorder) }
-            .fixedSize()
-    }
-}
-
 private struct OnboardingCard: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     let radius: CGFloat
-    let elevated: Bool
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content.background {
             shape.fill(SolidWindowPalette.settingsDialogBackground(scheme))
-                .shadow(color: .black.opacity(elevated ? 0.08 : 0.04),
-                        radius: elevated ? 12 : 6, y: elevated ? 8 : 3)
+                .shadow(color: .black.opacity(0.04),
+                        radius: 6, y: 3)
         }
         .overlay(shape.strokeBorder(ThemeColor.kBorderIntense, lineWidth: 1).allowsHitTesting(false))
     }
 }
 
 private extension View {
-    func onboardingCard(radius: CGFloat = 16, elevated: Bool = false) -> some View {
-        modifier(OnboardingCard(radius: radius, elevated: elevated))
+    func onboardingCard(radius: CGFloat = 16) -> some View {
+        modifier(OnboardingCard(radius: radius))
     }
 }
 
