@@ -757,6 +757,16 @@ enum SolidWindowPalette {
         scheme == .dark ? gray(0x2A) : gray(0xFF)
     }
 
+    static func keycapFace(_ scheme: ColorScheme) -> LinearGradient {
+        LinearGradient(colors: scheme == .dark ? [gray(0x52), gray(0x3B)] : [.white, gray(0xED)],
+                       startPoint: .top, endPoint: .bottom)
+    }
+
+    static func keycapSide(_ scheme: ColorScheme) -> LinearGradient {
+        LinearGradient(colors: scheme == .dark ? [gray(0x40), gray(0x24)] : [gray(0xE0), gray(0xBA)],
+                       startPoint: .top, endPoint: .bottom)
+    }
+
     static func settingsDialogBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast) -> Color {
         if scheme == .dark && contrast == .standard { return gray(0x45) }
         return windowBorder(scheme, contrast: contrast)

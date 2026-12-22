@@ -74,6 +74,8 @@ struct HotKeyRecorder: View {
 
     var body: some View {
         let tokens = HotKeyRecorderField.keyCaps(for: label)
+        // The onboarding popover already shows recording and validation feedback.
+        let highlightField = !prominent && recording
         HStack(spacing: prominent ? 10 : 2) {
             if tokens.isEmpty {
                 Text(L10n.text("录制快捷键"))
@@ -112,7 +114,7 @@ struct HotKeyRecorder: View {
                                   },
                                   apply: apply)
         }
-        .settingsInputChrome(scheme: scheme, focused: recording, error: recording && rejected)
+        .settingsInputChrome(scheme: scheme, focused: highlightField, error: highlightField && rejected)
         .environment(\.settingsInputStyle, .inline)
         .frame(minWidth: !prominent && layout == .column ? SettingsMetrics.hotkeyColumnMinWidth : nil, alignment: .leading)
         // Align the last keycap to the card inset without shrinking the recording target.
@@ -120,24 +122,25 @@ struct HotKeyRecorder: View {
     }
 
     private func prominentKey(_ token: String) -> some View {
-        let face = RoundedRectangle(cornerRadius: 9, style: .continuous)
-        let base = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        let surface = SolidWindowPalette.settingsDialogBackground(scheme)
+        let dark = scheme == .dark
+        let face = SolidWindowPalette.keycapFace(scheme)
         return Text(token)
             .font(.system(size: 18, weight: .medium))
             .foregroundStyle(ThemeColor.kText)
-            .padding(.horizontal, 10)
-            .frame(minWidth: token == "Space" ? 140 : 55, minHeight: 48)
-            .background(face.fill(LinearGradient(colors: [surface, SolidWindowPalette.cardBackground(scheme)],
-                                                 startPoint: .top, endPoint: .bottom)))
-            .overlay(face.strokeBorder(Color.white.opacity(scheme == .dark ? 0.12 : 0.9)))
-            .padding(.horizontal, 3)
-            .padding(.top, 2)
+            .padding(.horizontal, 11)
+            .frame(minWidth: token == "Space" ? 142 : 57, minHeight: 50)
+            .background {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(face.shadow(.inner(color: .white.opacity(dark ? 0.28 : 0.95), radius: 1, y: 1)))
+            }
+            .padding(.horizontal, 2)
             .padding(.bottom, 6)
-            .background(base.fill(LinearGradient(colors: [surface, ThemeColor.kBorderIntense.color(for: scheme)],
-                                                 startPoint: .top, endPoint: .bottom)))
-            .overlay(base.strokeBorder(ThemeColor.kBorderIntense))
-            .shadow(color: .black.opacity(0.12), radius: 4, y: 4)
+            .background {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(SolidWindowPalette.keycapSide(scheme))
+                    .shadow(color: .black.opacity(dark ? 0.55 : 0.19), radius: 1, y: 1)
+                    .shadow(color: .black.opacity(dark ? 0.35 : 0.12), radius: 5, y: 5)
+            }
     }
 }
 
