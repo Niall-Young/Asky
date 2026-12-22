@@ -1198,10 +1198,11 @@ enum AgentReplyRegression {
         compose("zhongguoren")
         try await waitLayout()
         assertInline("extended spelling")
+        precondition(model.draft == line1, "Spelling must not enter the draft")
         compose("")
         editor.unmarkText()
         try await waitLayout()
-        precondition(editor.string == line1)
+        precondition(editor.string == line1 && model.draft == line1)
         assertInline("cancelled")
 
         compose("zhong")
@@ -1257,6 +1258,8 @@ enum AgentReplyRegression {
         precondition(scroll.frame.height > singleLineHeight + 10,
                      "Composer must grow for explicit newline + marked text")
         editor.unmarkText()
+        precondition(model.draft == editor.string && model.draft.hasSuffix("ceshi"),
+                     "An unmark without insertText must flush the committed text")
 
         // Empty composer + long marked text wrapping to 2 lines must grow before commit.
         editor.selectAll(nil)
@@ -1264,6 +1267,7 @@ enum AgentReplyRegression {
         try await waitLayout()
         precondition(model.isComposerEmpty, "Composer should be empty before empty-compose check")
         compose(String(repeating: "pinyin ", count: 15))
+        precondition(model.isComposerEmpty, "Marked text alone must not enable sending")
         let emptyImmediateRect = editor.firstRect(forCharacterRange: editor.markedRange(), actualRange: nil)
         assertRectInsideWindow(emptyImmediateRect, label: "empty-composer-long-marked")
         try await waitLayout()
@@ -1304,7 +1308,47 @@ enum AgentReplyRegression {
         precondition(scroll.convert(scroll.bounds, to: nil) == expandedFrame,
                      "Committing the shorter Chinese must leave the composer unchanged")
 
+        try await composerMentionEditingRegression()
         print("Composer IME regression passed: inline=\(singleLineFrame), wrapped=\(scroll.frame.height)")
+    }
+
+    private static func composerMentionEditingRegression() async throws {
+        let bridge = ComposerCapabilityEditor()
+        let insertion = ComposerPlainTextInsertion(text: "👋abc@搜")
+        var consumed: [UUID] = []
+        var drafts: [String] = []
+        var tags: [MessageCapabilityTag] = []
+        let host = NSHostingView(rootView: ComposerTextEditor(
+            height: .constant(28), isFocused: .constant(false), resetRevision: 0,
+            capabilityEditor: bridge, onCapabilityTagsChanged: { tags = $0 },
+            pendingTextInsertions: [insertion], consumeTextInsertions: { consumed += $0 },
+            onTextChanged: { drafts.append($0) }, pasteAttachment: { _ in false },
+            pasteLongText: { _ in false }, submit: {}
+        ))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 28),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(120))
+        guard let editor = window.firstResponder as? NSTextView else { preconditionFailure("Missing composer") }
+        precondition(consumed == [insertion.id] && drafts == [insertion.text])
+        let tag = MessageCapabilityTag(id: "settings", source: .askySettings, title: "Settings")
+        let start = "👋abc".utf16.count
+        precondition(!bridge.accept(tag), "An email-like spelling requires an explicit trigger")
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
+        precondition(!bridge.accept(tag, explicitStart: start), "Stale popup must respect the live caret")
+        editor.setSelectedRange(NSRange(location: insertion.text.utf16.count, length: 0))
+        precondition(bridge.accept(tag, explicitStart: start))
+        precondition(drafts.last == "👋abc" && tags.first?.utf16Offset == start)
+        precondition(editor.selectedRange().location == start + 1)
+        let chips = editor.subviews.compactMap { $0 as? ComposerCapabilityTagView }
+        precondition(chips.count == 1, "Attachment view must exist before layout")
+        for _ in 0..<10 { editor.needsLayout = true; editor.layoutSubtreeIfNeeded() }
+        precondition(chips[0].superview === editor && chips[0].frame.width > 0)
+        editor.selectAll(nil)
+        editor.insertText("普通文本", replacementRange: editor.selectedRange())
+        precondition(chips[0].superview == nil && tags.isEmpty && !bridge.accept(tag))
+        precondition(!window.isVisible && !NSApp.isActive)
     }
 
     static func composerBackspaceRegression(app: AppModel) async throws {

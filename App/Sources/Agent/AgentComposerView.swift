@@ -341,7 +341,7 @@ struct Composer: View {
                 onCapabilityTagsChanged: { model.capabilityTags = $0 },
                 pendingTextInsertions: model.pendingTextInsertions,
                 consumeTextInsertions: { model.consumeTextInsertions($0) },
-                onTextChanged: { model.syncDraftText($0) },
+                onTextChanged: { if model.draft != $0 { model.syncDraftText($0) } },
                 onSelectionChanged: { editorSelection = $0 },
                 onMarkedTextChanged: { hasMarkedText = $0 },
                 onLayoutMetricsChanged: { width, containsNewline in
@@ -393,7 +393,7 @@ struct Composer: View {
                             .frame(width: AgentLayout.composerButtonSize, height: AgentLayout.composerButtonSize)
                     }
                     .buttonStyle(ComposerSubmitButtonStyle())
-                    .disabled(primaryAction == .send(enabled: false))
+                    .disabled(primaryAction == .send(enabled: false) || (!showsStop && hasMarkedText))
                     .accessibilityLabel(showsStop ? NSLocalizedString("停止生成", comment: "") : NSLocalizedString("发送消息", comment: ""))
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
@@ -458,11 +458,10 @@ struct Composer: View {
     }
 
     private func selectCapabilityOption(_ option: AgentCapabilityOption) {
-        guard let match = mentionMatch else { return }
+        guard capabilityEditor.accept(option.makeTag(), explicitStart: explicitMentionStart) else { return }
         explicitMentionStart = nil
         dismissedMentionQuery = nil
         mentionSelectionIndex = 0
-        capabilityEditor.accept(option.makeTag(), match: match)
         editorFocused = true
     }
 
@@ -519,6 +518,7 @@ struct Composer: View {
     }
 
     private func submitDraft() {
+        guard !capabilityEditor.isComposing, model.pendingTextInsertions.isEmpty else { return }
         compactState.expand()
         model.send()
         if model.isComposerEmpty {

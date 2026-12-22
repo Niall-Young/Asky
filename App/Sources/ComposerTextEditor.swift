@@ -46,7 +46,16 @@ private final class ComposerLineLayoutDelegate: NSObject, NSLayoutManagerDelegat
     }
 }
 
+private extension NSRange {
+    func fits(in length: Int) -> Bool {
+        location != NSNotFound && location >= 0 && location <= length
+            && self.length >= 0 && self.length <= length - location
+    }
+}
+
 private final class ComposerScrollView: NSScrollView {
+    var widthChanged: (() -> Void)?
+
     override func flashScrollers() {
         super.flashScrollers()
         flashAskyScrollIndicator()
@@ -60,7 +69,9 @@ private final class ComposerScrollView: NSScrollView {
 
     override func setFrameSize(_ newSize: NSSize) {
         let changed = frame.size != newSize
+        let oldWidth = contentSize.width
         super.setFrameSize(newSize)
+        if contentSize.width != oldWidth { widthChanged?() }
         if changed { invalidateIMEIfComposing() }
     }
 
@@ -174,18 +185,29 @@ final class ComposerCapabilityEditor {
 
     var text: String? { editor?.string }
 
-    func accept(_ tag: MessageCapabilityTag, match: ComposerMentionMatch) {
-        guard let editor else { return }
-        let range = NSRange(match.replacementRange, in: editor.string)
+    var isComposing: Bool { editor?.composing == true }
+
+    @discardableResult
+    func accept(_ tag: MessageCapabilityTag, explicitStart: Int? = nil) -> Bool {
+        guard let editor, !editor.composing else { return false }
+        let text = editor.string
+        let selection = editor.selectedRange()
+        guard selection.fits(in: text.utf16.count),
+              let match = ComposerMentionMatch.detect(in: text, selection: selection, explicitStart: explicitStart)
+        else { return false }
+        let range = NSRange(match.replacementRange, in: text)
         let alreadyPresent = editor.capabilities.contains { $0.cell.capability.id == tag.id }
-        editor.replaceCapability(in: range, with: alreadyPresent ? nil : tag)
+        return editor.replaceCapability(in: range, with: alreadyPresent ? nil : tag)
     }
 }
 
 private final class ComposerTextView: NSTextView {
     var pasteAttachment: (NSPasteboard) -> Bool = { _ in false }
     var pasteLongText: (String) -> Bool = { _ in false }
-    var onMarkedTextChanged: ((Bool) -> Void)?
+    var onCompositionChanged: (() -> Void)?
+    private(set) var updatingComposition = false
+    var composing: Bool { updatingComposition || hasMarkedText() }
+    private var committedHeight: (width: CGFloat, font: NSFont?, height: CGFloat)?
     var onUserInteract: () -> Void = {}
     var onProgrammaticFocus: () -> Void = {}
     var handleMentionKey: (NSEvent) -> Bool = { _ in false }
@@ -349,23 +371,30 @@ private final class ComposerTextView: NSTextView {
         }
     }
 
+    var validMarkedRange: NSRange? {
+        guard hasMarkedText(), let storage = textStorage else { return nil }
+        let marked = markedRange()
+        guard marked.length > 0, marked.fits(in: storage.length) else { return nil }
+        return marked
+    }
+
     // Keep the toolbar and text inset fixed while an IME spelling temporarily
     // overflows. If the spelling itself cannot fit, let it wrap normally.
     func fitSingleLineComposition(width: CGFloat, hasNewline: Bool, in scroll: NSScrollView) -> Bool {
         let viewport = scroll.contentSize.width
         guard viewport > 0 else { return false }
         let insets = textContainerInset.width * 2
-        var keepInline = isSingleLine && !isCompact && hasMarkedText() && !hasNewline
-        if keepInline, width + insets > viewport, let storage = textStorage {
-            let marked = storage.attributedSubstring(from: markedRange())
-            keepInline = ceil(marked.size().width) + insets <= viewport
+        var keepInline = isSingleLine && !isCompact && !hasNewline && validMarkedRange != nil
+        if keepInline, width + insets > viewport, let storage = textStorage, let marked = validMarkedRange {
+            keepInline = ceil(storage.attributedSubstring(from: marked).size().width) + insets <= viewport
         }
         let targetWidth = keepInline ? max(viewport, width + insets) : viewport
         if abs(frame.width - targetWidth) > 0.5 {
             setFrameSize(NSSize(width: targetWidth, height: max(Self.minEditorHeight, frame.height)))
         }
-        if keepInline, targetWidth > viewport, let layout = layoutManager, let container = textContainer {
-            let glyphs = layout.glyphRange(forCharacterRange: markedRange(), actualCharacterRange: nil)
+        if keepInline, targetWidth > viewport, let layout = layoutManager, let container = textContainer,
+           let marked = validMarkedRange {
+            let glyphs = layout.glyphRange(forCharacterRange: marked, actualCharacterRange: nil)
             let rect = layout.boundingRect(forGlyphRange: glyphs, in: container)
             let offset = max(0, ceil(rect.maxX + insets - viewport))
             scroll.contentView.scroll(to: NSPoint(x: offset, y: 0))
@@ -376,11 +405,14 @@ private final class ComposerTextView: NSTextView {
 
     /// Height the committed text needs while an IME spelling is still in flight.
     func committedContentHeight() -> CGFloat {
-        guard hasMarkedText(), let storage = textStorage, let container = textContainer else {
+        guard let storage = textStorage, let container = textContainer, let marked = validMarkedRange else {
             return naturalContentHeight()
         }
-        let marked = markedRange()
-        guard marked.location != NSNotFound, marked.length > 0 else { return naturalContentHeight() }
+        let width = container.containerSize.width
+        if let committedHeight, committedHeight.width == width, committedHeight.font == font {
+            return committedHeight.height
+        }
+        // A resize or a replaced selection needs one fresh measurement, independent of the spelling.
         let committed = NSTextStorage(attributedString: storage)
         committed.deleteCharacters(in: marked)
         let layout = NSLayoutManager()
@@ -390,15 +422,15 @@ private final class ComposerTextView: NSTextView {
         committed.addLayoutManager(layout)
         layout.addTextContainer(measuring)
         layout.ensureLayout(for: measuring)
-        return ceil(layout.usedRect(for: measuring).height + textContainerInset.height * 2)
+        let height = ceil(layout.usedRect(for: measuring).height + textContainerInset.height * 2)
+        committedHeight = (width, font, height)
+        return height
     }
 
     // The expanded composer wraps, so a spelling at the end of a full line would grow it and
     // shrink it back on commit. A spelling that still fits one line only overflows temporarily.
     func compositionFitsOneLine() -> Bool {
-        guard hasMarkedText(), let storage = textStorage, let container = textContainer else { return false }
-        let range = markedRange()
-        guard range.location != NSNotFound, range.length > 0 else { return false }
+        guard let storage = textStorage, let container = textContainer, let range = validMarkedRange else { return false }
         return ceil(storage.attributedSubstring(from: range).size().width) <= container.containerSize.width
     }
 
@@ -469,54 +501,59 @@ private final class ComposerTextView: NSTextView {
         return token
     }
 
-    func replaceCapability(in range: NSRange, with tag: MessageCapabilityTag?) {
+    @discardableResult
+    func replaceCapability(in range: NSRange, with tag: MessageCapabilityTag?) -> Bool {
+        guard !composing, let storage = textStorage, range.fits(in: storage.length) else { return false }
         let replacement = tag.map(token) ?? NSAttributedString(string: "")
-        guard shouldChangeText(in: range, replacementString: replacement.string) else { return }
-        textStorage?.replaceCharacters(in: range, with: replacement)
-        setSelectedRange(NSRange(location: range.location + replacement.length, length: 0))
+        guard shouldChangeText(in: range, replacementString: replacement.string),
+              range.fits(in: storage.length) else { return false }
+        storage.replaceCharacters(in: range, with: replacement)
+        let caret = min(range.location + replacement.length, (string as NSString).length)
+        setSelectedRange(NSRange(location: caret, length: 0))
         didChangeText()
         scrollRangeToVisible(selectedRange())
         window?.makeFirstResponder(self)
+        return true
     }
 
-    private func layoutCapabilityChips() {
-        guard let layoutManager, let textContainer else { return }
-        let entries = capabilities
-        guard !entries.isEmpty || !chipViews.isEmpty else { return }
-        let ids = Set(entries.map { ObjectIdentifier($0.cell) })
+    private var chipEntries: [(cell: ComposerCapabilityCell, range: NSRange)] = []
+
+    private func syncCapabilityChips() {
+        guard !chipViews.isEmpty || textStorage?.containsAttachments == true else { return }
+        chipEntries = capabilities
+        let ids = Set(chipEntries.map { ObjectIdentifier($0.cell) })
         for (id, view) in chipViews where !ids.contains(id) {
             view.removeFromSuperview()
             chipViews[id] = nil
         }
-        layoutManager.ensureLayout(for: textContainer)
-        for (cell, range) in entries {
-            let id = ObjectIdentifier(cell)
-            let view: ComposerCapabilityTagView
-            if let existing = chipViews[id] {
-                view = existing
-            } else {
-                let chip = ComposerCapabilityTagChip(tag: cell.capability) { [weak self, weak cell] in
-                    guard let self, let entry = self.capabilities.first(where: { $0.cell === cell }) else { return }
-                    self.replaceCapability(in: entry.range, with: nil)
-                }
-                view = ComposerCapabilityTagView(rootView: chip)
-                view.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeAlways],
-                                                   owner: view, userInfo: nil))
-                view.setAccessibilityIdentifier("composer-capability-tag")
-                addSubview(view)
-                chipViews[id] = view
+        for (cell, _) in chipEntries where chipViews[ObjectIdentifier(cell)] == nil {
+            let chip = ComposerCapabilityTagChip(tag: cell.capability) { [weak self, weak cell] in
+                guard let self, let entry = self.capabilities.first(where: { $0.cell === cell }) else { return }
+                self.replaceCapability(in: entry.range, with: nil)
             }
+            let view = ComposerCapabilityTagView(rootView: chip)
+            view.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .inVisibleRect, .activeAlways],
+                                               owner: view, userInfo: nil))
+            view.setAccessibilityIdentifier("composer-capability-tag")
+            chipViews[ObjectIdentifier(cell)] = view
+            addSubview(view)
+        }
+        needsLayout = true
+    }
+
+    private func layoutCapabilityChips() {
+        guard !chipEntries.isEmpty, let layoutManager, let storage = textStorage else { return }
+        for (cell, range) in chipEntries {
+            guard let view = chipViews[ObjectIdentifier(cell)], range.length > 0,
+                  range.fits(in: storage.length) else { continue }
             let glyph = layoutManager.glyphIndexForCharacter(at: range.location)
-            guard glyph < layoutManager.numberOfGlyphs else {
-                view.isHidden = true
-                continue
-            }
-            view.isHidden = false
+            guard glyph < layoutManager.numberOfGlyphs else { continue }
             let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
             let point = layoutManager.location(forGlyphAt: glyph)
-            view.frame = NSRect(x: round(textContainerOrigin.x + line.minX + point.x + 2),
+            let target = NSRect(x: round(textContainerOrigin.x + line.minX + point.x + 2),
                                 y: round(textContainerOrigin.y + line.minY),
                                 width: cell.width, height: ComposerCapabilityTagChip.height)
+            if view.frame != target { view.frame = target }
         }
     }
 
@@ -532,10 +569,17 @@ private final class ComposerTextView: NSTextView {
 
     func resetDraft(tags: [MessageCapabilityTag]) {
         guard let storage = textStorage else { return }
+        committedHeight = nil
+        if hasMarkedText() {
+            updatingComposition = true
+            super.unmarkText()
+            updatingComposition = false
+        }
         undoManager?.removeAllActions()
         let initial = NSMutableAttributedString()
         for tag in tags { initial.append(token(tag)) }
         storage.setAttributedString(initial)
+        syncCapabilityChips()
         setSelectedRange(NSRange(location: initial.length, length: 0))
         needsLayout = true
         updateTypingAttributes()
@@ -543,25 +587,59 @@ private final class ComposerTextView: NSTextView {
         needsDisplay = true
     }
 
+    // TextKit can notify the delegate before the marked range has settled. Publish once
+    // after the outermost IME operation, including unmarkText without a textDidChange.
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
-        onUserInteract()
-        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
-        onMarkedTextChanged?(hasMarkedText())
-        if (textStorage?.length ?? 0) == 0 {
-            needsDisplay = true
+        guard !updatingComposition else {
+            super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+            return
         }
+        onUserInteract()
+        if !hasMarkedText() {
+            let replaced = replacementRange.location == NSNotFound ? self.selectedRange() : replacementRange
+            committedHeight = nil
+            if !isSingleLine, replaced.length == 0, let container = textContainer {
+                committedHeight = (container.containerSize.width, font, naturalContentHeight())
+            }
+        } else if replacementRange.location != NSNotFound, replacementRange != validMarkedRange {
+            committedHeight = nil
+        }
+        updatingComposition = true
+        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        finishCompositionUpdate()
+    }
+
+    override func insertText(_ insertString: Any, replacementRange: NSRange) {
+        guard hasMarkedText(), !updatingComposition else {
+            super.insertText(insertString, replacementRange: replacementRange)
+            return
+        }
+        updatingComposition = true
+        committedHeight = nil
+        super.insertText(insertString, replacementRange: replacementRange)
+        finishCompositionUpdate()
     }
 
     override func unmarkText() {
+        guard hasMarkedText(), !updatingComposition else {
+            super.unmarkText()
+            return
+        }
+        updatingComposition = true
         super.unmarkText()
-        onMarkedTextChanged?(hasMarkedText())
+        finishCompositionUpdate()
+    }
+
+    private func finishCompositionUpdate() {
+        updatingComposition = false
         if !hasMarkedText() {
+            committedHeight = nil
             normalizeTextAttributesIfNeeded()
             updateTypingAttributes()
         }
-        if (textStorage?.length ?? 0) == 0 {
-            needsDisplay = true
-        }
+        syncCapabilityChips()
+        onCompositionChanged?()
+        if (textStorage?.length ?? 0) == 0 { needsDisplay = true }
     }
 
     override func firstRect(forCharacterRange aRange: NSRange, actualRange: NSRangePointer?) -> NSRect {
@@ -703,7 +781,9 @@ private final class ComposerTextView: NSTextView {
 
     override func didChangeText() {
         super.didChangeText()
-        if !chipViews.isEmpty || textStorage?.containsAttachments == true { needsLayout = true }
+        guard !updatingComposition else { return }
+        committedHeight = nil
+        syncCapabilityChips()
         if !hasMarkedText() {
             normalizeTextAttributesIfNeeded()
             updateTypingAttributes()
@@ -1107,11 +1187,14 @@ private final class ComposerTextView: NSTextView {
     }
 
     func insertPlainString(_ string: String) {
+        if hasMarkedText() { unmarkText() }
         let range = selectedRange()
-        if shouldChangeText(in: range, replacementString: string) {
-            textStorage?.replaceCharacters(in: range, with: NSAttributedString(string: string, attributes: baseAttributes()))
+        if let storage = textStorage, range.fits(in: storage.length),
+           shouldChangeText(in: range, replacementString: string), range.fits(in: storage.length) {
+            storage.replaceCharacters(in: range, with: NSAttributedString(string: string, attributes: baseAttributes()))
             didChangeText()
-            setSelectedRange(NSRange(location: range.location + (string as NSString).length, length: 0))
+            let caret = min(range.location + (string as NSString).length, storage.length)
+            setSelectedRange(NSRange(location: caret, length: 0))
             updateTypingAttributes()
         }
     }
@@ -1181,8 +1264,11 @@ struct ComposerTextEditor: NSViewRepresentable {
                 if !focused { coordinator?.pendingResign = false }
             }
         }
-        editor.onMarkedTextChanged = { [weak coordinator = context.coordinator] composing in
-            coordinator?.handleMarkedTextChanged(composing)
+        editor.onCompositionChanged = { [weak coordinator = context.coordinator] in
+            coordinator?.compositionChanged()
+        }
+        scroll.widthChanged = { [weak coordinator = context.coordinator] in
+            DispatchQueue.main.async { coordinator?.updateHeightIfNeeded() }
         }
         editor.setAccessibilityLabel(NSLocalizedString("消息输入", comment: ""))
         scroll.drawsBackground = false
@@ -1231,21 +1317,9 @@ struct ComposerTextEditor: NSViewRepresentable {
         if context.coordinator.lastResetRevision != resetRevision {
             context.coordinator.lastResetRevision = resetRevision
             editor.resetDraft(tags: capabilityTags)
+            context.coordinator.syncMarkedTextState(false)
         }
-
-        if !pendingTextInsertions.isEmpty {
-            let unseen = pendingTextInsertions.filter { !context.coordinator.appliedInsertionIDs.contains($0.id) }
-            if !unseen.isEmpty {
-                for insertion in unseen {
-                    context.coordinator.appliedInsertionIDs.insert(insertion.id)
-                    editor.insertPlainString(insertion.text)
-                }
-                let ids = unseen.map(\.id)
-                DispatchQueue.main.async {
-                    consumeTextInsertions(ids)
-                }
-            }
-        }
+        context.coordinator.scheduleInsertions()
 
         if context.coordinator.lastFocusRevision != focusRevision {
             context.coordinator.lastFocusRevision = focusRevision
@@ -1256,13 +1330,7 @@ struct ComposerTextEditor: NSViewRepresentable {
         } else if isFocused, !context.coordinator.pendingResign, editor.window?.firstResponder !== editor {
             editor.window?.makeFirstResponder(editor)
         }
-        context.coordinator.updateHeight()
-        if editor.hasMarkedText() {
-            DispatchQueue.main.async { [weak editor] in
-                guard let editor, editor.hasMarkedText() else { return }
-                editor.inputContext?.invalidateCharacterCoordinates()
-            }
-        }
+        context.coordinator.updateHeightIfNeeded()
     }
 
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
@@ -1276,17 +1344,51 @@ struct ComposerTextEditor: NSViewRepresentable {
         var lastSingleLineWidth: CGFloat = -1
         var lastHasNewline = false
         var lastNeedsScroll = false
+        private var pendingHeight: CGFloat?
         var pendingResign = false
-        var appliedInsertionIDs: Set<UUID> = []
+        private var appliedInsertionIDs: Set<UUID> = []
+        private var insertionScheduled = false
+        private struct LayoutInputs: Equatable {
+            let viewport: CGFloat
+            let expandedWidth: CGFloat?
+            let singleLine: Bool
+            let compact: Bool
+            let resetRevision: Int
+        }
+        private var lastLayout: LayoutInputs?
 
         init(_ parent: ComposerTextEditor) { self.parent = parent }
 
-        func handleMarkedTextChanged(_ composing: Bool) {
-            syncMarkedTextState(composing)
-            updateHeight()
+        func scheduleInsertions() {
+            guard !insertionScheduled else { return }
+            guard !parent.pendingTextInsertions.isEmpty else {
+                appliedInsertionIDs.removeAll()
+                return
+            }
+            insertionScheduled = true
+            // Read the latest queue after SwiftUI finishes updating. A reset may have
+            // replaced or removed pending insertions before this block runs.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let editor else { return }
+                insertionScheduled = false
+                guard !editor.composing else { return }
+                let pending = parent.pendingTextInsertions.filter { appliedInsertionIDs.insert($0.id).inserted }
+                guard !pending.isEmpty else { return }
+                for insertion in pending { editor.insertPlainString(insertion.text) }
+                parent.consumeTextInsertions(pending.map(\.id))
+            }
         }
 
-        private func syncMarkedTextState(_ composing: Bool) {
+        func compositionChanged() {
+            guard let editor else { return }
+            syncText()
+            if !editor.composing {
+                parent.onSelectionChanged(editor.selectedRange())
+                scheduleInsertions()
+            }
+        }
+
+        func syncMarkedTextState(_ composing: Bool) {
             guard lastMarkedText != composing else { return }
             lastMarkedText = composing
             DispatchQueue.main.async { [weak self] in
@@ -1295,8 +1397,8 @@ struct ComposerTextEditor: NSViewRepresentable {
         }
 
         private func syncLayoutMetrics(for editor: ComposerTextView, in scroll: NSScrollView) {
-            let width = editor.singleLineContentWidth()
             let hasNewline = editor.containsNewline()
+            let width = !parent.isSingleLine && hasNewline ? 0 : editor.singleLineContentWidth()
             if !parent.isSingleLine, let expandedWidth = parent.expandedWidth {
                 editor.layoutForExpandedWidth(expandedWidth, in: scroll)
             } else {
@@ -1314,8 +1416,14 @@ struct ComposerTextEditor: NSViewRepresentable {
         }
 
         func textDidChange(_ notification: Notification) {
-            guard let editor else { return }
+            syncText()
+        }
+
+        private func syncText() {
+            guard let editor, !editor.updatingComposition else { return }
             syncMarkedTextState(editor.hasMarkedText())
+            updateHeightIfNeeded(textChanged: true)
+            guard !editor.hasMarkedText() else { return }
             let entries = editor.capabilities
             var removedLength = 0
             let tags = entries.map { entry in
@@ -1324,7 +1432,11 @@ struct ComposerTextEditor: NSViewRepresentable {
                 removedLength += entry.range.length
                 return tag
             }
-            if tags != parent.capabilityTags { parent.onCapabilityTagsChanged(tags) }
+            if tags != parent.capabilityTags {
+                // Another edit can arrive before SwiftUI refreshes the representable.
+                parent.capabilityTags = tags
+                parent.onCapabilityTagsChanged(tags)
+            }
             if entries.isEmpty {
                 parent.onTextChanged(editor.string)
             } else {
@@ -1332,24 +1444,44 @@ struct ComposerTextEditor: NSViewRepresentable {
                 for entry in entries.reversed() { plain.deleteCharacters(in: entry.range) }
                 parent.onTextChanged(plain as String)
             }
-            updateHeight()
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
-            guard let editor, !editor.hasMarkedText() else { return }
+            guard let editor, !editor.composing else { return }
             editor.updateTypingAttributes()
             // Programmatic insertions can change the selection during updateNSView.
             DispatchQueue.main.async { [weak self, weak editor] in
-                guard let editor else { return }
+                guard let editor, !editor.composing else { return }
                 self?.parent.onSelectionChanged(editor.selectedRange())
             }
         }
 
-        func updateHeight() {
+        private func publishHeight(_ height: CGFloat) {
+            // A same-turn commit can supersede the spelling's queued height.
+            if pendingHeight != nil {
+                pendingHeight = height
+                return
+            }
+            guard abs(parent.height - height) > 1 else { return }
+            pendingHeight = height
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let height = pendingHeight else { return }
+                pendingHeight = nil
+                if abs(parent.height - height) > 1 { parent.height = height }
+            }
+        }
+
+        func updateHeightIfNeeded(textChanged: Bool = false) {
             guard let editor, let scroll = editor.enclosingScrollView else { return }
+            let inputs = LayoutInputs(viewport: scroll.contentSize.width, expandedWidth: parent.expandedWidth,
+                                      singleLine: parent.isSingleLine, compact: parent.isCompact,
+                                      resetRevision: parent.resetRevision)
+            guard textChanged || inputs != lastLayout else { return }
+            lastLayout = inputs
             editor.holdsCompositionOverflow = false
             syncLayoutMetrics(for: editor, in: scroll)
             if parent.isCompact {
+                pendingHeight = nil
                 lastNeedsScroll = false
                 editor.pinScrollToTop()
                 return
@@ -1357,11 +1489,7 @@ struct ComposerTextEditor: NSViewRepresentable {
             if parent.isSingleLine {
                 lastNeedsScroll = false
                 if !editor.hasMarkedText() { editor.pinScrollToTop() }
-                if abs(parent.height - ComposerTextView.minEditorHeight) > 1 {
-                    DispatchQueue.main.async { [weak self] in
-                        self?.parent.height = ComposerTextView.minEditorHeight
-                    }
-                }
+                publishHeight(ComposerTextView.minEditorHeight)
                 return
             }
             let natural = editor.naturalContentHeight()
@@ -1373,13 +1501,11 @@ struct ComposerTextEditor: NSViewRepresentable {
                 if editor.frame.height < natural {
                     editor.setFrameSize(NSSize(width: editor.frame.width, height: natural))
                 }
-                editor.scrollRangeToVisible(editor.markedRange())
+                if let marked = editor.validMarkedRange { editor.scrollRangeToVisible(marked) }
                 scroll.reflectScrolledClipView(scroll.contentView)
                 let committed = editor.committedContentHeight()
                 let heldHeight = min(ComposerTextView.maxEditorHeight, max(ComposerTextView.minEditorHeight, committed))
-                if abs(parent.height - heldHeight) > 1 {
-                    DispatchQueue.main.async { [weak self] in self?.parent.height = heldHeight }
-                }
+                publishHeight(heldHeight)
                 return
             }
             let needsScroll = natural > ComposerTextView.maxEditorHeight
@@ -1416,9 +1542,7 @@ struct ComposerTextEditor: NSViewRepresentable {
                 editor.pinScrollToTop()
             }
             let height = min(ComposerTextView.maxEditorHeight, max(ComposerTextView.minEditorHeight, natural))
-            if abs(parent.height - height) > 1 {
-                DispatchQueue.main.async { [weak self] in self?.parent.height = height }
-            }
+            publishHeight(height)
         }
 
         func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {

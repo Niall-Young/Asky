@@ -71,12 +71,11 @@ struct LauncherSearchField: NSViewRepresentable {
             if field.font != font { field.font = font }
             if field.textColor != parent.textColor { field.textColor = parent.textColor }
             if let field = field as? CompletionTextField {
-                field.completion = parent.completion
+                if field.completion != parent.completion { field.completion = parent.completion }
                 field.copyPath = parent.copyPath
                 field.revealInFinder = parent.revealInFinder
                 field.copyPathShortcut = parent.copyPathShortcut
                 field.revealInFinderShortcut = parent.revealInFinderShortcut
-                field.updateCompletion()
             }
             var placeholderChanged = false
             if let color = parent.placeholderColor {
@@ -108,6 +107,7 @@ struct LauncherSearchField: NSViewRepresentable {
 
         func synchronize(_ field: NSTextField) {
             let editor = field.currentEditor() as? NSTextView
+            defer { (field as? CompletionTextField)?.updateCompletion() }
             guard editor?.hasMarkedText() != true else { return }
             let value = parent.text
             let editorNeedsUpdate = editor.map { $0.string != value } ?? false
@@ -116,7 +116,6 @@ struct LauncherSearchField: NSViewRepresentable {
                 editor.string = value
                 editor.setSelectedRange(NSRange(location: (value as NSString).length, length: 0))
             }
-            (field as? CompletionTextField)?.updateCompletion()
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -164,6 +163,16 @@ struct LauncherSearchField: NSViewRepresentable {
 @MainActor
 final class CompletionTextField: NSTextField {
     private let suffix = CompletionLabel(labelWithString: "")
+    private struct CompletionLayout: Equatable {
+        let completion: String
+        let font: NSFont?
+        let value: String
+        let bounds: NSRect
+        let editor: ObjectIdentifier?
+        let editorFrame: NSRect?
+        let visibleRect: NSRect?
+    }
+    private var lastLayout: CompletionLayout?
     var completion: String?
     var copyPath: (() -> Bool)?
     var revealInFinder: (() -> Bool)?
@@ -177,6 +186,7 @@ final class CompletionTextField: NSTextField {
         cell?.isScrollable = true
         lineBreakMode = .byClipping
         suffix.isHidden = true
+        suffix.textColor = .tertiaryLabelColor
         suffix.setAccessibilityElement(false)
         addSubview(suffix)
         NotificationCenter.default.addObserver(self, selector: #selector(selectionChanged(_:)),
@@ -207,24 +217,39 @@ final class CompletionTextField: NSTextField {
     }
 
     func updateCompletion() {
-        suffix.isHidden = true
-        guard let completion, !completion.isEmpty, !stringValue.isEmpty else { return }
-        suffix.stringValue = completion
-        suffix.font = font
-        suffix.textColor = .tertiaryLabelColor
-        suffix.sizeToFit()
-        var x = (stringValue as NSString).size(withAttributes: [.font: font ?? NSFont.systemFont(ofSize: 18)]).width + 3
-        if let editor = currentEditor() as? NSTextView {
-            let end = (editor.string as NSString).length
-            guard !editor.hasMarkedText(), editor.selectedRange() == NSRange(location: end, length: 0),
-                  let window else { return }
-            let caret = editor.firstRect(forCharacterRange: NSRange(location: end, length: 0), actualRange: nil)
-            x = convert(window.convertFromScreen(caret), from: nil).maxX
+        let editor = currentEditor() as? NSTextView
+        let value = stringValue
+        guard let completion, !completion.isEmpty, !value.isEmpty,
+              editor?.hasMarkedText() != true,
+              editor.map({ $0.selectedRange() == NSRange(location: $0.string.utf16.count, length: 0)
+                  && $0.string == value && window != nil }) ?? true else {
+            lastLayout = nil
+            if !suffix.isHidden { suffix.isHidden = true }
+            return
         }
-        x += 8
-        guard x >= bounds.minX, x + suffix.frame.width <= bounds.maxX else { return }
-        suffix.frame.origin = NSPoint(x: x, y: (bounds.height - suffix.frame.height) / 2)
-        suffix.isHidden = false
+        let inputs = CompletionLayout(completion: completion, font: font, value: value, bounds: bounds,
+                                      editor: editor.map(ObjectIdentifier.init), editorFrame: editor?.frame,
+                                      visibleRect: editor?.visibleRect)
+        guard inputs != lastLayout else { return }
+        lastLayout = inputs
+        if suffix.stringValue != completion || suffix.font != font {
+            if suffix.stringValue != completion { suffix.stringValue = completion }
+            if suffix.font != font { suffix.font = font }
+            suffix.sizeToFit()
+        }
+        let x: CGFloat
+        if let editor, let window {
+            let caret = editor.firstRect(forCharacterRange: editor.selectedRange(), actualRange: nil)
+            x = convert(window.convertFromScreen(caret), from: nil).maxX + 8
+        } else {
+            x = (value as NSString).size(withAttributes: [.font: font ?? NSFont.systemFont(ofSize: 18)]).width + 11
+        }
+        let fits = x >= bounds.minX && x + suffix.frame.width <= bounds.maxX
+        if fits {
+            let origin = NSPoint(x: x, y: bounds.midY - suffix.frame.height / 2)
+            if suffix.frame.origin != origin { suffix.setFrameOrigin(origin) }
+        }
+        if suffix.isHidden == fits { suffix.isHidden = !fits }
     }
 }
 
