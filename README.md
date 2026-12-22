@@ -39,7 +39,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 - **计算、换算与取色**：在同一输入框完成数学计算、单位、汇率与时区换算（如 `12+1`、`1美元 in 日元`、`UTC 8 in Tokyo`），并保留本机历史供搜索；也可拾取屏幕颜色，按 HEX、RGB、RGBA、HSL 或 HSLA 格式显示和复制。
 - **原生 AI 助手**：支持本机 AI 命令行工具（Codex、Claude Code、Cursor、OpenCode 2）与兼容 OpenAI 的模型服务，内置免 Key 联网检索和本地 Markdown 记忆。可拖入截图、PDF 等附件并支持 OCR，也能调用日历、提醒事项、备忘录、通讯录、地图与短信草稿等系统能力，并与文本片段、浏览器书签与标签页、Quicklinks、窗口场景、系统动作、系统设置、计算换算及剪贴板历史双向联动。
 - **快速操作**：选中文字后按全局快捷键或搜索操作名，执行修正语法、改写、翻译、总结或自定义提示词，可选择预览确认后置入或自动替换。
-- 在**设置 › 高级 › 使用情况**查看启动器呼出次数、AI 提问次数和活跃天数。每日热力图每次展示 20 周，可按启动器或 AI 筛选。悬停在任意方格上，即可查看日期和当前筛选下的使用次数。点击右上角的分享按钮即可复制、保存或分享当前统计图片。
+- 在**设置 › 高级 › 使用情况**查看启动器呼出次数、AI 提问次数和活跃天数。热力图每次展示 20 周，颜色越深表示当天使用次数越多。悬停在方格上可查看当天的总数、启动器呼出次数和 AI 提问次数。点击右上角的分享按钮即可复制、保存或分享当前统计图片。
 - **原生体验与隐私**：SwiftUI 与 AppKit 原生构建，适配系统外观、减少动态效果与 macOS 26+ 液态玻璃，支持 8 种界面语言与配置备份。数据不会上传到作者服务器，API Key 存于系统钥匙串（详见[隐私政策](PRIVACY.md)）。
 
 #### 内置工具
@@ -239,7 +239,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search, clipboard
 - **Calculations, Conversions & Color Picker**: Do math, unit, currency, and time-zone conversions in the same input bar (e.g. `12+1`, `1 USD in JPY`, `UTC 8 in Tokyo`), with searchable local history; or pick a screen color and display or copy it as HEX, RGB, RGBA, HSL, or HSLA.
 - **Native AI Assistant**: Connect locally installed AI command-line tools (Codex, Claude Code, Cursor, OpenCode 2) or OpenAI-compatible model services, with keyless web research and local Markdown memory built in. Attach screenshots, PDFs, and more (with OCR), and use Calendar, Reminders, Notes, Contacts, Maps, and Messages drafts — plus two-way integrations with Snippets, browser bookmarks and tabs, Quicklinks, Window Rooms, System Actions, Asky Settings, Calculator/Conversions, and Clipboard History.
 - **Quick Actions**: Select text and press a global shortcut or search for an action to fix grammar, rewrite, translate, summarize, or run a custom prompt — preview before inserting, or replace automatically.
-- Open **Settings › Advanced › Usage** to see Launcher opens, AI prompts, and active days. Hover over a square in the 20-week heatmap to see the date and daily total. Filter by Launcher or AI to see just that count. Use the share button at the top right to copy, save, or share the current view as an image.
+- Open **Settings › Advanced › Usage** to see Launcher opens, AI prompts, and active days. Darker squares in the 20-week heatmap indicate higher daily totals. Hover over a square to see the day's total, Launcher opens, and AI prompts. Use the share button at the top right to copy, save, or share the current view as an image.
 - **Native Experience & Privacy**: Built with SwiftUI and AppKit, adapting to system appearance, Reduce Motion, and macOS 26+ Liquid Glass, with 8 interface languages and JSON config backups. User data never goes to author servers, and API keys stay in Keychain (see [Privacy Policy](PRIVACY.md)).
 
 #### Built-in tools

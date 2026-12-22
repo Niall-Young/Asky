@@ -10,11 +10,10 @@ struct UsageSettingsView: View {
     @State private var failed = false
     @State private var revision = 0
     @State private var period = UsagePeriod.all
-    @State private var metric = UsageMetric.all
     @State private var page = 0
 
     var body: some View {
-        let snapshot = records.map { UsageSnapshot(records: $0, period: period, metric: metric, page: page) }
+        let snapshot = records.map { UsageSnapshot(records: $0, period: period, page: page) }
         SettingsPageScaffold(tab: .usage, share: snapshot.map { value in
             { ChatShareWindowController.shared.show(usage: value, colorScheme: scheme) }
         }) {
@@ -68,13 +67,8 @@ struct UsageSettingsView: View {
     }
 
     private func activity(_ snapshot: UsageSnapshot) -> some View {
-        VStack(spacing: SettingsMetrics.sectionHeaderSpacing) {
-            HStack {
-                heading(L10n.text("每日使用量"))
-                Spacer()
-                SettingsSegmentedControl(selection: $metric, options: UsageMetric.allCases.map { ($0, $0.title) },
-                                         identifier: "usage-metric", accessibilityLabel: L10n.text("每日使用量"))
-            }
+        VStack(alignment: .leading, spacing: SettingsMetrics.sectionHeaderSpacing) {
+            heading(L10n.text("每日使用量"))
             VStack(spacing: 12) {
                 UsageGrid(snapshot: snapshot)
                 HStack(spacing: 4) {
@@ -217,9 +211,10 @@ struct UsageGrid: View {
             .frame(width: size, height: size)
         if interactive {
             let detail = [day.date.formatted(date: .long, time: .omitted),
+                          L10n.text("总数") + " · " + day.total.formatted(),
                           L10n.text("启动器呼出次数") + " · " + day.launcher.formatted(),
                           L10n.text("AI 提问次数") + " · " + day.questions.formatted()].joined(separator: "\n")
-            tile.modifier(UsageDayTooltip(day: day, metric: snapshot.metric))
+            tile.modifier(UsageDayTooltip(day: day))
                 .accessibilityLabel(detail)
         } else {
             tile
@@ -229,13 +224,12 @@ struct UsageGrid: View {
 
 private struct UsageDayTooltip: ViewModifier {
     let day: UsageDay
-    let metric: UsageMetric
     @State private var hovering = false
 
     func body(content: Content) -> some View {
         content
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
-            .settingsTooltip(hovering ? metric.tooltip(for: day) : nil)
+            .settingsTooltip(hovering ? day.usageTooltip : nil)
     }
 }

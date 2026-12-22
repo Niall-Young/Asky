@@ -29,32 +29,13 @@ enum UsagePeriod: CaseIterable {
     }
 }
 
-enum UsageMetric: CaseIterable {
-    case all, launcher, ai
+extension UsageDay {
+    var total: Int { launcher + questions }
 
-    var title: String {
-        switch self {
-        case .all: L10n.text("全部")
-        case .launcher: L10n.text("启动器")
-        case .ai: "AI"
-        }
-    }
-
-    func count(_ day: UsageDay) -> Int {
-        switch self {
-        case .all: day.launcher + day.questions
-        case .launcher: day.launcher
-        case .ai: day.questions
-        }
-    }
-
-    func tooltip(for day: UsageDay) -> String {
-        let label = switch self {
-        case .all: L10n.text("每日使用量")
-        case .launcher: L10n.text("启动器呼出次数")
-        case .ai: L10n.text("AI 提问次数")
-        }
-        return day.date.formatted(date: .long, time: .omitted) + "\n" + label + " · " + count(day).formatted()
+    var usageTooltip: String {
+        [L10n.text("总数") + " · " + total.formatted(),
+         "Launcher · " + launcher.formatted(),
+         "AI · " + questions.formatted()].joined(separator: "\n")
     }
 }
 
@@ -62,7 +43,6 @@ enum UsageMetric: CaseIterable {
 struct UsageSnapshot {
     static let weeks = 20
     let period: UsagePeriod
-    let metric: UsageMetric
     let launches: Int
     let questions: Int
     let activeDays: Int
@@ -71,10 +51,9 @@ struct UsageSnapshot {
     let canGoBack: Bool
     let calendar: Calendar
 
-    init(records: [UsageDay], period: UsagePeriod, metric: UsageMetric, page: Int,
+    init(records: [UsageDay], period: UsagePeriod, page: Int,
          now: Date = Date(), calendar: Calendar = Calendar(identifier: .gregorian)) {
         self.period = period
-        self.metric = metric
         self.calendar = calendar
         let today = calendar.startOfDay(for: now)
         self.today = today
@@ -105,7 +84,7 @@ struct UsageSnapshot {
     }
 
     func level(_ day: UsageDay) -> Int {
-        switch metric.count(day) {
+        switch day.total {
         case 0: 0
         case 1...4: 1
         case 5...14: 2

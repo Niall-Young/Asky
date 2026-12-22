@@ -18,7 +18,7 @@ struct UsageShareContent: View {
             UsageNumbers(snapshot: snapshot)
             Divider()
             HStack {
-                Text(L10n.text("每日使用量") + " · " + snapshot.metric.title)
+                Text(L10n.text("每日使用量"))
                     .font(.system(size: 14, weight: .medium))
                 Spacer()
                 Text(snapshot.range).font(.system(size: 12)).foregroundStyle(ThemeColor.kTextSubtle)
