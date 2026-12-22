@@ -606,18 +606,19 @@ final class NotepadTextView: NSTextView {
             }()
             if !prevMatches {
                 let padding = container.lineFragmentPadding
+                let barHalf = MarkdownTextStyle.quoteWidth / 2
                 let baseline = lineRect.minY + baselineOffset
-                let top = baseline - font.ascender - NotepadMarkdown.quoteVerticalPadding
+                let top = lineRect.minY - NotepadMarkdown.quoteVerticalPadding
                 let bottom = baseline - font.descender + NotepadMarkdown.quoteVerticalPadding
                 let bgRect = NSRect(
-                    x: origin.x + padding,
+                    x: origin.x + padding + barHalf,
                     y: top,
-                    width: max(0, container.containerSize.width - 2 * padding),
-                    height: max(8, bottom - top)
+                    width: max(0, container.containerSize.width - 2 * padding - barHalf),
+                    height: max(12, bottom - top)
                 )
                 if let gradient = NotepadMarkdown.quoteGradient(for: editorScheme) {
                     NSGraphicsContext.saveGraphicsState()
-                    NSBezierPath(roundedRect: bgRect, xRadius: 6, yRadius: 6).addClip()
+                    NotepadLayoutManager.rightRoundedPath(in: bgRect, radius: 6).addClip()
                     gradient.draw(in: bgRect, angle: 0)
                     NSGraphicsContext.restoreGraphicsState()
                 }
@@ -625,7 +626,7 @@ final class NotepadTextView: NSTextView {
                 NotepadMarkdown.quoteBarColor(for: editorScheme).setFill()
                 for level in 0..<max(1, depth) {
                     let x = origin.x + padding + CGFloat(level) * step
-                    let rect = NSRect(x: x, y: top, width: MarkdownTextStyle.quoteWidth, height: max(8, bottom - top))
+                    let rect = NSRect(x: x, y: top, width: MarkdownTextStyle.quoteWidth, height: max(12, bottom - top))
                     NSBezierPath(roundedRect: rect, xRadius: rect.width / 2, yRadius: rect.width / 2).fill()
                 }
             }

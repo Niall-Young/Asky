@@ -1644,36 +1644,65 @@ enum NotepadRegression {
         try require((t1?.paragraphSpacing ?? 0) + (q2?.paragraphSpacingBefore ?? 0) >= 10,
                     "Task-to-quote transition must separate task list and blockquote")
 
-        // 7. Inline code badge must enclose the full glyph run (no 4pt inward slicing of leading/trailing glyphs).
-        editor.replaceEntireDocument("fjk `nsafklasdn`")
+        // 7. Inline code badge must enclose the full glyph run AND maintain visible white gap
+        //    from adjacent CJK/Latin characters via `.kern` (both with and without spaces).
+        editor.replaceEntireDocument("三联付款`nsadklj`sdfnlsanf asbfjk `nsafklasdn`")
         layout.ensureLayout(for: container)
-        let codeRange = (editor.string as NSString).range(of: "nsafklasdn")
-        try require(storage.attribute(.notepadInlineCode, at: codeRange.location, effectiveRange: nil) as? Bool == true &&
-                    storage.attribute(.chatInlineCode, at: codeRange.location, effectiveRange: nil) == nil &&
+        let tightRange = (editor.string as NSString).range(of: "nsadklj")
+        let spacedRange = (editor.string as NSString).range(of: "nsafklasdn")
+        try require(storage.attribute(.notepadInlineCode, at: tightRange.location, effectiveRange: nil) as? Bool == true &&
+                    storage.attribute(.chatInlineCode, at: tightRange.location, effectiveRange: nil) == nil &&
                     layout.inlineCodeOuterGap == 0,
                     "Notepad inline code must render via .notepadInlineCode without legacy inward backtick gap")
-        let codeGlyphs = layout.glyphRange(forCharacterRange: codeRange, actualCharacterRange: nil)
-        let codeFrag = layout.lineFragmentRect(forGlyphAt: codeGlyphs.location, effectiveRange: nil)
-        let codeFont = (storage.attribute(.font, at: codeRange.location, effectiveRange: nil) as? NSFont)
+        let leftTightKern = (storage.attribute(.kern, at: tightRange.location - 1, effectiveRange: nil) as? CGFloat) ?? 0
+        let rightTightKern = (storage.attribute(.kern, at: NSMaxRange(tightRange) - 1, effectiveRange: nil) as? CGFloat) ?? 0
+        try require(abs(leftTightKern - NotepadMarkdown.inlineCodeTightKern) < 0.01 &&
+                    abs(rightTightKern - NotepadMarkdown.inlineCodeTightKern) < 0.01,
+                    "Inline code adjacent to text without spaces must add symmetric breathing kern: left=\(leftTightKern), right=\(rightTightKern)")
+        let tightGlyphs = layout.glyphRange(forCharacterRange: tightRange, actualCharacterRange: nil)
+        let tightFrag = layout.lineFragmentRect(forGlyphAt: tightGlyphs.location, effectiveRange: nil)
+        let codeFont = (storage.attribute(.font, at: tightRange.location, effectiveRange: nil) as? NSFont)
             ?? NotepadTextView.typography.inlineCodeFont
-        let glyphBounds = layout.boundingRect(forGlyphRange: codeGlyphs, in: container)
-        let pillRect = layout.inlineCodePillRect(for: codeGlyphs, in: container, fragment: codeFrag,
-                                                 font: codeFont, origin: editor.textContainerOrigin)
-        try require(pillRect.minX <= glyphBounds.minX + editor.textContainerOrigin.x &&
-                    pillRect.maxX >= glyphBounds.maxX + editor.textContainerOrigin.x,
-                    "Inline code pill must fully enclose first and last glyphs: pill=\(pillRect), glyphs=\(glyphBounds)")
+        let tightPill = layout.inlineCodePillRect(for: tightGlyphs, in: container, fragment: tightFrag,
+                                                  font: codeFont, origin: editor.textContainerOrigin)
+        let afterCharGlyph = layout.glyphIndexForCharacter(at: NSMaxRange(tightRange))
+        let afterCharBounds = layout.boundingRect(forGlyphRange: NSRange(location: afterCharGlyph, length: 1), in: container)
+        try require(tightPill.maxX + 2.0 <= afterCharBounds.minX + editor.textContainerOrigin.x,
+                    "Inline code pill must leave clean white gap before following text: pillMaxX=\(tightPill.maxX), nextMinX=\(afterCharBounds.minX + editor.textContainerOrigin.x)")
+        let spacedGlyphs = layout.glyphRange(forCharacterRange: spacedRange, actualCharacterRange: nil)
+        let spacedFrag = layout.lineFragmentRect(forGlyphAt: spacedGlyphs.location, effectiveRange: nil)
+        let spacedBounds = layout.boundingRect(forGlyphRange: spacedGlyphs, in: container)
+        let spacedPill = layout.inlineCodePillRect(for: spacedGlyphs, in: container, fragment: spacedFrag,
+                                                   font: codeFont, origin: editor.textContainerOrigin)
+        try require(spacedPill.minX <= spacedBounds.minX + editor.textContainerOrigin.x &&
+                    spacedPill.maxX >= spacedBounds.maxX + editor.textContainerOrigin.x,
+                    "Inline code pill must fully enclose first and last glyphs: pill=\(spacedPill), glyphs=\(spacedBounds)")
 
-        // 8. Blockquote visual bounds must hug ascender/descender cleanly (no lineSpacing overhang at bottom).
+        // 8. Empty middle list item (`\n`) must use the font's standard baseline (not dropped to bottom).
+        editor.replaceEntireDocument("- 列表一\n- 列表二")
+        editor.setSelectedRange(NSRange(location: ("列表一" as NSString).length, length: 0))
+        editor.insertNewline(nil)
+        layout.ensureLayout(for: container)
+        let emptyBulletOffset = ("列表一\n" as NSString).length
+        let emptyBulletGlyph = layout.glyphIndexForCharacter(at: emptyBulletOffset)
+        let emptyBaseline = layout.markerBaselineY(at: emptyBulletOffset, glyph: emptyBulletGlyph, font: NotepadTextView.editorFont)
+        let expectedBaseline = layout.defaultBaselineOffset(for: NotepadTextView.editorFont)
+        try require(abs(emptyBaseline - expectedBaseline) < 0.01,
+                    "Empty middle bullet line must use standard font baseline instead of fragment bottom: actual=\(emptyBaseline), expected=\(expectedBaseline)")
+
+        // 9. Blockquote visual bounds must add symmetric top & bottom padding around CJK line fragments.
         editor.replaceEntireDocument("> 你发了开始分开了\n> 拿上来了发顺丰")
         layout.ensureLayout(for: container)
         let quoteFull = NSRange(location: 0, length: storage.length)
         let quoteGlyphs = layout.glyphRange(forCharacterRange: quoteFull, actualCharacterRange: nil)
         let (qTop, qBottom) = layout.quoteVisualBounds(for: quoteGlyphs, fullBlock: quoteFull, depth: 1)
+        let firstUsed = layout.lineFragmentUsedRect(forGlyphAt: quoteGlyphs.location, effectiveRange: nil)
+        let expectedTop = firstUsed.minY - NotepadMarkdown.quoteVerticalPadding
         let lastUsed = layout.lineFragmentUsedRect(forGlyphAt: NSMaxRange(quoteGlyphs) - 1, effectiveRange: nil)
         let lastBaseline = lastUsed.minY + layout.location(forGlyphAt: NSMaxRange(quoteGlyphs) - 1).y
         let expectedBottom = lastBaseline - NotepadTextView.editorFont.descender + NotepadMarkdown.quoteVerticalPadding
-        try require(abs(qBottom - expectedBottom) < 0.5 && qBottom > qTop,
-                    "Quote bar bottom must align to visual descender + symmetric padding, not lineSpacing tail: qBottom=\(qBottom), expected=\(expectedBottom)")
+        try require(abs(qTop - expectedTop) < 0.5 && abs(qBottom - expectedBottom) < 0.5 && qBottom > qTop,
+                    "Quote box must frame CJK top and bottom symmetrically: top=\(qTop)/\(expectedTop), bottom=\(qBottom)/\(expectedBottom)")
     }
 
     private static func checkMarkdownEditorListsAndIMEGuard() throws {

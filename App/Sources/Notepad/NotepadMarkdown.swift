@@ -43,17 +43,20 @@ final class NotepadMarkdown: NSObject {
     static let codeFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
     nonisolated static let bodyParagraphSpacing: CGFloat = 8
     nonisolated static let listItemSpacing: CGFloat = 6
-    nonisolated static let quoteParagraphSpacing: CGFloat = 4
-    nonisolated static let quoteVerticalPadding: CGFloat = 3.5
+    nonisolated static let quoteParagraphSpacing: CGFloat = 6
+    nonisolated static let quoteVerticalPadding: CGFloat = 6
+    nonisolated static let inlineCodeTightKern: CGFloat = 7.5
+    nonisolated static let inlineCodeSpacedKern: CGFloat = 3.5
 
     nonisolated static func quoteBarColor(for scheme: ColorScheme) -> NSColor {
-        NSColor.controlAccentColor.withAlphaComponent(scheme == .dark ? 0.55 : 0.45)
+        ThemeColor.kBackgroundPrimary.nsColor(for: scheme)
+            .withAlphaComponent(scheme == .dark ? 0.28 : 0.22)
     }
 
     nonisolated static func quoteGradient(for scheme: ColorScheme) -> NSGradient? {
-        let base = NSColor.controlAccentColor
-        let start = base.withAlphaComponent(scheme == .dark ? 0.14 : 0.09)
-        let mid = base.withAlphaComponent(scheme == .dark ? 0.05 : 0.03)
+        let base = ThemeColor.kBackgroundPrimary.nsColor(for: scheme)
+        let start = base.withAlphaComponent(scheme == .dark ? 0.065 : 0.045)
+        let mid = base.withAlphaComponent(scheme == .dark ? 0.022 : 0.015)
         let end = base.withAlphaComponent(0)
         return NSGradient(colorsAndLocations: (start, 0.0), (mid, 0.55), (end, 1.0))
     }
@@ -247,9 +250,12 @@ final class NotepadMarkdown: NSObject {
                         }
                     } else {
                         paragraphStyle.paragraphSpacing = Self.bodyParagraphSpacing
-                        if prevIsNonEmpty, let prevStyle = prev?.style,
-                           prevStyle.isList || prevStyle.quoteDepth != nil {
-                            paragraphStyle.paragraphSpacingBefore = 6
+                        if prevIsNonEmpty, let prevStyle = prev?.style {
+                            if prevStyle.quoteDepth != nil {
+                                paragraphStyle.paragraphSpacingBefore = 8
+                            } else if prevStyle.isList {
+                                paragraphStyle.paragraphSpacingBefore = 6
+                            }
                         }
                     }
                 case let .heading(level):
@@ -332,7 +338,7 @@ final class NotepadMarkdown: NSObject {
                     paragraphStyle.headIndent = indent
                     paragraphStyle.paragraphSpacing = Self.quoteParagraphSpacing
                     if prevIsNonEmpty, let prevStyle = prev?.style, prevStyle.quoteDepth == nil {
-                        paragraphStyle.paragraphSpacingBefore = prevStyle == .body ? 4 : 8
+                        paragraphStyle.paragraphSpacingBefore = prevStyle == .body ? 6 : 12
                     }
                     blockAttrs[.notepadQuote] = NotepadBlockDecoration(
                         id: activeQuoteID,
@@ -407,6 +413,36 @@ final class NotepadMarkdown: NSObject {
 
                     if !NSDictionary(dictionary: desired).isEqual(to: current) {
                         storage.setAttributes(desired, range: runRange)
+                    }
+                }
+
+                // Add pure-visual horizontal breathing room (`.kern`) around inline code spans
+                // so the rounded pill never touches adjacent CJK or Latin text, with or without spaces.
+                if !p.style.isCodeBlock, p.contentRange.length > 0 {
+                    var kerns: [(Int, CGFloat)] = []
+                    storage.enumerateAttribute(.notepadInlineCode, in: p.contentRange, options: []) { value, run, _ in
+                        guard (value as? Bool) == true, run.length > 0 else { return }
+                        if run.location > p.contentRange.location {
+                            let prevIdx = run.location - 1
+                            if storage.attribute(.attachment, at: prevIdx, effectiveRange: nil) == nil {
+                                let prevChar = nsText.character(at: prevIdx)
+                                let amount: CGFloat = (prevChar == 32 || prevChar == 9)
+                                    ? Self.inlineCodeSpacedKern
+                                    : Self.inlineCodeTightKern
+                                kerns.append((prevIdx, amount))
+                            }
+                        }
+                        let runEnd = NSMaxRange(run)
+                        if runEnd < NSMaxRange(p.contentRange) {
+                            let nextChar = nsText.character(at: runEnd)
+                            let amount: CGFloat = (nextChar == 32 || nextChar == 9)
+                                ? Self.inlineCodeSpacedKern
+                                : Self.inlineCodeTightKern
+                            kerns.append((runEnd - 1, amount))
+                        }
+                    }
+                    for (charIdx, amount) in kerns {
+                        storage.addAttribute(.kern, value: amount, range: NSRange(location: charIdx, length: 1))
                     }
                 }
             }
@@ -685,7 +721,7 @@ extension NSLayoutManager {
 final class NotepadLayoutManager: MarkdownLayoutManager {
     override var inlineCodeOuterGap: CGFloat { 0 }
     static let taskIndent = SettingsCheckboxMark.size + 8
-    static let inlineCodePadX: CGFloat = 3.5
+    static let inlineCodePadX: CGFloat = 4.0
     static let inlineCodePadY: CGFloat = 1.5
     static let inlineCodeRadius: CGFloat = 5
 
@@ -694,18 +730,34 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
     var trailingEmptyBlock: NotepadBlockStyle?
     var trailingTaskMark: NSImage?
 
+    /// Returns the visual text baseline offset inside a line fragment for list/task markers.
+    /// On empty `\n` paragraphs, AppKit's `location(forGlyphAt:)` sits near the bottom of the
+    /// fragment (including line/paragraph spacing); fall back to the font's standard baseline so
+    /// bullets, numbers, and checkboxes align with the caret instead of dropping downward.
+    func markerBaselineY(at paragraphStart: Int, glyph: Int, font: NSFont) -> CGFloat {
+        guard let storage = textStorage, paragraphStart < storage.length else {
+            return defaultBaselineOffset(for: font)
+        }
+        let ch = (storage.string as NSString).character(at: paragraphStart)
+        if ch == 10 || ch == 13 {
+            return defaultBaselineOffset(for: font)
+        }
+        return location(forGlyphAt: glyph).y
+    }
+
     private func taskRect(at paragraphStart: Int, image: NSImage, in container: NSTextContainer) -> NSRect? {
         guard let storage = textStorage, paragraphStart < storage.length else { return nil }
         let style = (storage.attribute(.notepadBlock, at: paragraphStart, effectiveRange: nil) as? NotepadBlockStyle) ?? .body
         let level = style.listLevel ?? 0
         guard let glyph = notepadGlyph(at: paragraphStart) else { return nil }
         let line = lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
-        let baseline = location(forGlyphAt: glyph)
+        let font = NSFont.systemFont(ofSize: 14, weight: .regular)
+        let baselineY = markerBaselineY(at: paragraphStart, glyph: glyph, font: font)
         let capHeight = NSFont.systemFont(ofSize: image.size.height).capHeight
         let x = container.lineFragmentPadding + CGFloat(level) * 18
         return NSRect(
             x: round(x),
-            y: round(line.minY + baseline.y - (capHeight + image.size.height) / 2),
+            y: round(line.minY + baselineY - (capHeight + image.size.height) / 2),
             width: image.size.width,
             height: image.size.height
         )
@@ -749,18 +801,23 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
         guard glyphs.length > 0, glyphs.fitsNotepadLength(numberOfGlyphs) else { return (0, 0) }
         let font = NSFont.systemFont(ofSize: 14, weight: .regular)
         let firstFrag = lineFragmentUsedRect(forGlyphAt: glyphs.location, effectiveRange: nil)
-        let firstBaseline = firstFrag.minY + location(forGlyphAt: glyphs.location).y
         var lastGlyph = NSMaxRange(glyphs) - 1
-        if let storage = textStorage, fullBlock.length > 1 {
-            let lastChar = NSMaxRange(fullBlock) - 1
-            if lastChar < storage.length, (storage.string as NSString).character(at: lastChar) == 10,
+        var lastChar = fullBlock.location
+        if let storage = textStorage, fullBlock.length > 0 {
+            lastChar = NSMaxRange(fullBlock) - 1
+            if fullBlock.length > 1, lastChar < storage.length,
+               (storage.string as NSString).character(at: lastChar) == 10,
                let contentGlyph = notepadGlyph(at: lastChar - 1) {
                 lastGlyph = contentGlyph
+                lastChar -= 1
             }
         }
         let lastFrag = lineFragmentUsedRect(forGlyphAt: lastGlyph, effectiveRange: nil)
-        let lastBaseline = lastFrag.minY + location(forGlyphAt: lastGlyph).y
-        let top = firstBaseline - font.ascender - NotepadMarkdown.quoteVerticalPadding
+        let lastBaseline = lastFrag.minY + markerBaselineY(at: lastChar, glyph: lastGlyph, font: font)
+        // `firstFrag.minY` already accounts for taller CJK ascenders (PingFang SC), whereas
+        // `lastBaseline - font.descender` excludes trailing `lineSpacing` so top and bottom
+        // padding stay strictly symmetric.
+        let top = firstFrag.minY - NotepadMarkdown.quoteVerticalPadding
         var bottom = lastBaseline - font.descender + NotepadMarkdown.quoteVerticalPadding
         if let storage = textStorage,
            NSMaxRange(fullBlock) == storage.length,
@@ -770,17 +827,44 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
             let extraBaseline = extraLineFragmentRect.minY + defaultBaselineOffset(for: font)
             bottom = max(bottom, extraBaseline - font.descender + NotepadMarkdown.quoteVerticalPadding)
         }
-        return (top, max(bottom, top + 16))
+        return (top, max(bottom, top + 20))
+    }
+
+    /// Rounded path with straight left edge (flush behind the vertical quote bar) and soft
+    /// rounded right corners so no corner notches poke out behind the left bar.
+    static func rightRoundedPath(in rect: NSRect, radius: CGFloat) -> NSBezierPath {
+        let r = min(radius, rect.width / 2, rect.height / 2)
+        let path = NSBezierPath()
+        path.move(to: NSPoint(x: rect.minX, y: rect.minY))
+        path.line(to: NSPoint(x: rect.maxX - r, y: rect.minY))
+        path.appendArc(withCenter: NSPoint(x: rect.maxX - r, y: rect.minY + r),
+                       radius: r, startAngle: 270, endAngle: 360, clockwise: false)
+        path.line(to: NSPoint(x: rect.maxX, y: rect.maxY - r))
+        path.appendArc(withCenter: NSPoint(x: rect.maxX - r, y: rect.maxY - r),
+                       radius: r, startAngle: 0, endAngle: 90, clockwise: false)
+        path.line(to: NSPoint(x: rect.minX, y: rect.maxY))
+        path.close()
+        return path
     }
 
     func inlineCodePillRect(for segment: NSRange, in container: NSTextContainer,
                             fragment: NSRect, font: NSFont, origin: NSPoint) -> NSRect {
         let horizontal = boundingRect(forGlyphRange: segment, in: container)
         let baseline = fragment.minY + location(forGlyphAt: segment.location).y
-        let minAllowedX = origin.x + container.lineFragmentPadding
-        let maxAllowedX = origin.x + container.containerSize.width - container.lineFragmentPadding
+        // Exclude any trailing `.kern` applied to the final glyph of the inline code run so the
+        // right margin stays white space outside the pill instead of stretching the pill.
+        var trailingKern: CGFloat = 0
+        if let storage = textStorage, segment.length > 0 {
+            let lastCharIdx = characterIndexForGlyph(at: NSMaxRange(segment) - 1)
+            if lastCharIdx < storage.length,
+               let kern = storage.attribute(.kern, at: lastCharIdx, effectiveRange: nil) as? CGFloat {
+                trailingKern = max(0, kern)
+            }
+        }
+        let minAllowedX = origin.x + max(0, container.lineFragmentPadding - Self.inlineCodePadX)
+        let maxAllowedX = origin.x + container.containerSize.width - max(0, container.lineFragmentPadding - Self.inlineCodePadX)
         let rawMinX = horizontal.minX + origin.x - Self.inlineCodePadX
-        let rawMaxX = horizontal.maxX + origin.x + Self.inlineCodePadX
+        let rawMaxX = (horizontal.maxX - trailingKern) + origin.x + Self.inlineCodePadX
         let clampedMinX = max(minAllowedX, rawMinX)
         let clampedMaxX = min(maxAllowedX, rawMaxX)
         return NSRect(
@@ -832,16 +916,16 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
             guard glyphs.length > 0 else { return }
             let (top, bottom) = self.quoteVisualBounds(for: glyphs, fullBlock: fullBlock, depth: decoration.depth)
             let padding = container.lineFragmentPadding
+            let barHalf = MarkdownTextStyle.quoteWidth / 2
             let bgRect = NSRect(
-                x: origin.x + padding,
+                x: origin.x + padding + barHalf,
                 y: origin.y + top,
-                width: max(0, container.containerSize.width - 2 * padding),
-                height: max(8, bottom - top)
+                width: max(0, container.containerSize.width - 2 * padding - barHalf),
+                height: max(12, bottom - top)
             )
             if let gradient = NotepadMarkdown.quoteGradient(for: self.activeScheme) {
                 NSGraphicsContext.saveGraphicsState()
-                let bgPath = NSBezierPath(roundedRect: bgRect, xRadius: 6, yRadius: 6)
-                bgPath.addClip()
+                Self.rightRoundedPath(in: bgRect, radius: 6).addClip()
                 gradient.draw(in: bgRect, angle: 0)
                 NSGraphicsContext.restoreGraphicsState()
             }
@@ -849,7 +933,7 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
             decoration.color.setFill()
             for level in 0..<max(1, decoration.depth) {
                 let x = origin.x + padding + CGFloat(level) * step
-                let barRect = NSRect(x: x, y: origin.y + top, width: MarkdownTextStyle.quoteWidth, height: max(8, bottom - top))
+                let barRect = NSRect(x: x, y: origin.y + top, width: MarkdownTextStyle.quoteWidth, height: max(12, bottom - top))
                 NSBezierPath(roundedRect: barRect, xRadius: barRect.width / 2, yRadius: barRect.width / 2).fill()
             }
         }
@@ -889,11 +973,11 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
             } else if let marker = storage.attribute(.notepadListMarker, at: lineRange.location, effectiveRange: nil) as? NotepadListMarkerDecoration,
                       let glyph = self.notepadGlyph(at: lineRange.location) {
                 let frag = self.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
-                let baseline = self.location(forGlyphAt: glyph)
                 let font = NSFont.systemFont(ofSize: 14, weight: .regular)
+                let baselineY = self.markerBaselineY(at: lineRange.location, glyph: glyph, font: font)
                 let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: marker.color]
                 let x = origin.x + container.lineFragmentPadding + marker.indent
-                let y = origin.y + frag.minY + baseline.y - font.ascender
+                let y = origin.y + frag.minY + baselineY - font.ascender
                 (marker.text as NSString).draw(at: NSPoint(x: x, y: y), withAttributes: attrs)
             }
             let next = NSMaxRange(lineRange)

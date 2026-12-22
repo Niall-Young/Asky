@@ -665,10 +665,55 @@ enum NotepadDocumentCodec {
 
     private static func serializeInline(_ storage: NSAttributedString, in range: NSRange) -> String {
         guard range.length > 0 else { return "" }
+        struct InlineFlags: Equatable {
+            let bold: Bool
+            let italic: Bool
+            let strike: Bool
+            let code: Bool
+            let link: String?
+        }
+
         let nsText = storage.string as NSString
         var result = ""
+        var pendingFlags: InlineFlags?
+        var pendingText = ""
+
+        func flushPending() {
+            guard let flags = pendingFlags, !pendingText.isEmpty else {
+                pendingFlags = nil
+                pendingText = ""
+                return
+            }
+            var formatted = pendingText
+            if flags.code {
+                var ticks = "`"
+                while formatted.contains(ticks) { ticks += "`" }
+                let pad = (formatted.hasPrefix("`") || formatted.hasSuffix("`")) ? " " : ""
+                formatted = "\(ticks)\(pad)\(formatted)\(pad)\(ticks)"
+            }
+            if flags.strike {
+                formatted = "~~\(formatted)~~"
+            }
+            if flags.bold && flags.italic {
+                formatted = "***\(formatted)***"
+            } else if flags.bold {
+                formatted = "**\(formatted)**"
+            } else if flags.italic {
+                formatted = "*\(formatted)*"
+            }
+            if let link = flags.link, !link.isEmpty {
+                formatted = "[\(formatted)](\(link))"
+            }
+            result += formatted
+            pendingFlags = nil
+            pendingText = ""
+        }
+
+        // Coalesce adjacent attribute runs sharing identical semantic inline flags so pure-visual
+        // attributes (such as `.kern` or font fallback splits) never fragment inline Markdown spans.
         storage.enumerateAttributes(in: range, options: []) { attrs, runRange, _ in
             if let attachment = attrs[.attachment] {
+                flushPending()
                 if let img = attachment as? NotepadImageAttachment {
                     result += "![\(img.alt)](\(img.path))"
                 } else if attachment is NotepadDividerAttachment {
@@ -678,34 +723,23 @@ enum NotepadDocumentCodec {
             }
             let raw = nsText.substring(with: runRange)
             guard !raw.isEmpty else { return }
-            let isBold = (attrs[.notepadBold] as? Bool) == true
-            let isItalic = (attrs[.notepadItalic] as? Bool) == true
-            let isStrike = (attrs[.strikethroughStyle] as? Int ?? 0) != 0
-            let isCode = (attrs[.notepadInlineCode] as? Bool) == true
-            let link = attrs[.notepadLink] as? String
-
-            var formatted = raw
-            if isCode {
-                var ticks = "`"
-                while formatted.contains(ticks) { ticks += "`" }
-                let pad = (formatted.hasPrefix("`") || formatted.hasSuffix("`")) ? " " : ""
-                formatted = "\(ticks)\(pad)\(formatted)\(pad)\(ticks)"
+            let rawLink = attrs[.notepadLink] as? String
+            let flags = InlineFlags(
+                bold: (attrs[.notepadBold] as? Bool) == true,
+                italic: (attrs[.notepadItalic] as? Bool) == true,
+                strike: (attrs[.strikethroughStyle] as? Int ?? 0) != 0,
+                code: (attrs[.notepadInlineCode] as? Bool) == true,
+                link: (rawLink?.isEmpty == false) ? rawLink : nil
+            )
+            if pendingFlags == flags {
+                pendingText += raw
+            } else {
+                flushPending()
+                pendingFlags = flags
+                pendingText = raw
             }
-            if isStrike {
-                formatted = "~~\(formatted)~~"
-            }
-            if isBold && isItalic {
-                formatted = "***\(formatted)***"
-            } else if isBold {
-                formatted = "**\(formatted)**"
-            } else if isItalic {
-                formatted = "*\(formatted)*"
-            }
-            if let link, !link.isEmpty {
-                formatted = "[\(formatted)](\(link))"
-            }
-            result += formatted
         }
+        flushPending()
         return result
     }
 
