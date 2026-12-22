@@ -38,23 +38,26 @@ struct LauncherScrollView<Content: View>: View {
     }
 
     private var topFadeEnd: CGFloat {
-        headerHeight + min(14, headerHeight * 0.22) * topProgress
+        headerHeight + min(8, headerHeight * 0.125) * topProgress
     }
 
     private var bottomFadeSpan: CGFloat {
         guard footerHeight > 0 else { return 0 }
-        return footerHeight + min(14, footerHeight * 0.25) * bottomProgress
+        return footerHeight + min(10, footerHeight * 0.18) * bottomProgress
     }
 
     private var blurSpec: ScrollEdgeBlurSpec {
-        let topMaxRadius = min(7.0, headerHeight * 0.11) * topProgress
-        let bottomMaxRadius = footerHeight > 0 ? min(5.0, footerHeight * 0.09) * bottomProgress : 0
+        // Match macOS native scroll-pocket restraint (~2.2-2.6 pt max at the rim) with
+        // zero flat plateau and blur strictly bounded inside the header/footer chrome so
+        // icons and text soften gently rather than smearing into a heavy fog.
+        let topMaxRadius = min(2.6, headerHeight * 0.041) * topProgress
+        let bottomMaxRadius = footerHeight > 0 ? min(1.8, footerHeight * 0.032) * bottomProgress : 0
         return ScrollEdgeBlurSpec(
-            topSolidEnd: headerHeight * 0.25,
-            topFadeEnd: topFadeEnd,
+            topSolidEnd: 0,
+            topFadeEnd: headerHeight,
             topMaxRadius: topMaxRadius,
-            bottomFadeHeight: bottomFadeSpan,
-            bottomSolidHeight: footerHeight > 0 ? footerHeight * fadeEnd : 0,
+            bottomFadeHeight: footerHeight,
+            bottomSolidHeight: 0,
             bottomMaxRadius: bottomMaxRadius
         )
     }

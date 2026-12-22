@@ -15,9 +15,13 @@ enum ScrollEdgeFadeCurve {
         return s <= 0 ? 0 : pow(s, exponent)
     }
 
-    /// Smooth blur weight from `1` (at the chrome edge) down to `0` (in the clear viewport).
+    /// Progressive concave blur weight from `1` (at the outer chrome rim) tapering
+    /// quickly down to `0` (at the inner viewport edge) so scrolled rows soften gently
+    /// instead of smearing into a heavy fog as soon as they enter the header or footer.
     static func blurWeight(atNormalizedDistanceFromChrome t: CGFloat) -> CGFloat {
-        1 - smoothstep(t)
+        let clamped = min(1, max(0, t))
+        let remaining = 1 - clamped
+        return remaining <= 0 ? 0 : pow(remaining, 1.35)
     }
 
     /// Generates smooth top-edge mask stops for a pane whose content scrolls behind a fixed header.

@@ -210,12 +210,12 @@ struct SearchResultsScrollView<Content: View>: View {
         let topProgress = topFade > 0 ? min(1, fades.top / topFade) : 0
         let bottomProgress = bottomFade > 0 ? min(1, fades.bottom / bottomFade) : 0
         return ScrollEdgeBlurSpec(
-            topSolidEnd: fades.top * 0.18,
+            topSolidEnd: 0,
             topFadeEnd: fades.top,
-            topMaxRadius: 3.0 * topProgress,
+            topMaxRadius: 1.6 * topProgress,
             bottomFadeHeight: fades.bottom,
-            bottomSolidHeight: fades.bottom * 0.18,
-            bottomMaxRadius: 3.0 * bottomProgress
+            bottomSolidHeight: 0,
+            bottomMaxRadius: 1.6 * bottomProgress
         )
     }
 
