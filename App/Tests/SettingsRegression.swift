@@ -4413,6 +4413,40 @@ enum SettingsRegression {
             popoverHost.layoutSubtreeIfNeeded()
             precondition(popoverHost.fittingSize.width > 0 && popoverHost.fittingSize.height > 0,
                          "SystemActionsMenuBarView must lay out cleanly")
+
+            // Verify both Liquid Glass off (legacy frosted backdrop) and on (native glass) render a surface.
+            let savedLiquidGlass = SurfaceCompatibility.state.liquidGlassEnabled
+            defer { SurfaceCompatibility.state.liquidGlassEnabled = savedLiquidGlass }
+            let menuBarController = SystemActionsMenuBarController(
+                app: model,
+                statusItemProvider: { nil },
+                onOpenLauncherSystemActions: {}
+            )
+            SurfaceCompatibility.state.liquidGlassEnabled = false
+            let testPanel = menuBarController.preparePanelForTesting()
+            WindowSurface.reconcile(testPanel)
+            testPanel.contentView?.layoutSubtreeIfNeeded()
+            precondition(testPanel.contentView is LegacySurfaceContainerView,
+                         "SystemActionsPopoverPanel must use LegacySurfaceContainerView when Liquid Glass is off")
+            let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+                || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+            if !reduceTransparency, let rootView = testPanel.contentView {
+                func containsBehindWindowEffect(_ view: NSView) -> Bool {
+                    if let effect = view as? NSVisualEffectView, effect.blendingMode == .behindWindow {
+                        return true
+                    }
+                    return view.subviews.contains(where: containsBehindWindowEffect)
+                }
+                precondition(containsBehindWindowEffect(rootView),
+                             "SystemActionsMenuBarView must draw a frosted NSVisualEffectView backdrop when Liquid Glass is off")
+            }
+            SurfaceCompatibility.state.liquidGlassEnabled = true
+            WindowSurface.reconcile(testPanel)
+            if #available(macOS 26, *), WindowSurface.usesNativeGlass {
+                precondition(testPanel.contentView is NSGlassEffectView,
+                             "SystemActionsPopoverPanel must switch to NSGlassEffectView when Liquid Glass is enabled")
+            }
+
             let dialogHost = NSHostingView(rootView: SystemActionsMenuBarConfigDialog(app: model, close: {}))
             dialogHost.layoutSubtreeIfNeeded()
             precondition(dialogHost.fittingSize.width > 0 && dialogHost.fittingSize.height > 0,

@@ -248,6 +248,9 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
     func refreshLayoutIfVisible() {
         guard let panel, panel.isVisible else { return }
         _ = repositionPanel(panel)
+        if let surface = panel.contentView {
+            WindowSurface.updateCorners(of: surface, radius: Self.cornerRadius, circular: false)
+        }
         stateModel.probe(actions: app.preferences.resolvedSystemActionsMenuBarActions)
     }
 
@@ -619,6 +622,10 @@ struct SystemActionsMenuBarView: View {
 
     var body: some View {
         let _ = BrandTheme.shared.color
+        let surfaceShape = RoundedRectangle(
+            cornerRadius: SystemActionsMenuBarController.cornerRadius,
+            style: .continuous
+        )
         VStack(spacing: 0) {
             if actions.isEmpty {
                 emptyState
@@ -651,6 +658,9 @@ struct SystemActionsMenuBarView: View {
             footer
         }
         .frame(width: SystemActionsMenuBarController.panelWidth)
+        .frame(maxHeight: .infinity)
+        .windowSurfaceBackground(in: surfaceShape)
+        .clipShape(surfaceShape)
         .onChange(of: actions.map(\.id)) { _, _ in
             onItemsChanged()
         }
