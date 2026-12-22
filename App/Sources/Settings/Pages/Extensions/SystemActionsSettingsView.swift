@@ -470,6 +470,7 @@ struct SystemActionsMenuBarConfigDialog: View {
     let close: () -> Void
     @State private var draft: SystemActionsMenuBarDraft
     @State private var query = ""
+    @FocusState private var searchFocused: Bool
     @State private var draggingID: SystemActionID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -516,29 +517,32 @@ struct SystemActionsMenuBarConfigDialog: View {
                 close()
             },
             cancelTitle: L10n.text("取消"),
-            close: close
+            close: close,
+            leadingLink: SettingsDialogLink(
+                title: L10n.text("恢复默认", table: .systemActions),
+                identifier: "system-actions-menubar-dialog-reset",
+                disabled: draft.isDefault,
+                action: { draft.resetToDefault() }
+            )
         ) {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 10) {
-                    SettingsInputField(
-                        L10n.text("搜索系统动作或关键词", table: .systemActions),
-                        text: $query
-                    )
-                    .accessibilityIdentifier("system-actions-menubar-dialog-search")
-
-                    SettingsButton(L10n.text("恢复默认", table: .systemActions)) {
-                        draft.resetToDefault()
-                    }
-                    .disabled(draft.isDefault)
-                    .accessibilityIdentifier("system-actions-menubar-dialog-reset")
-                }
+                SettingsSearchField(
+                    query: $query,
+                    focus: $searchFocused,
+                    placeholder: L10n.text("搜索系统动作或关键词", table: .systemActions),
+                    identifier: "system-actions-menubar-dialog-search",
+                    surface: .settings
+                )
 
                 SettingsDialogCard {
-                    if !trimmedQuery.isEmpty {
-                        filteredList
-                    } else {
-                        orderedList
+                    Group {
+                        if trimmedQuery.isEmpty {
+                            orderedList
+                        } else {
+                            filteredList
+                        }
                     }
+                    .frame(height: 320)
                 }
             }
             .font(.system(size: SettingsMetrics.rowTitleSize))
@@ -565,7 +569,6 @@ struct SystemActionsMenuBarConfigDialog: View {
                 }
             }
         }
-        .frame(height: 320)
         .onHover { hovering in
             if hovering && NSEvent.pressedMouseButtons == 0 && draggingID != nil {
                 draggingID = nil
@@ -580,7 +583,6 @@ struct SystemActionsMenuBarConfigDialog: View {
             Text(L10n.text("未找到匹配的系统动作", table: .systemActions))
                 .foregroundStyle(ThemeColor.kTextSubtle)
                 .frame(maxWidth: .infinity, alignment: .center)
-                .frame(height: 120)
         } else {
             SettingsScrollView {
                 VStack(spacing: 0) {
@@ -590,7 +592,6 @@ struct SystemActionsMenuBarConfigDialog: View {
                     }
                 }
             }
-            .frame(height: min(320, CGFloat(items.count) * 44))
         }
     }
 

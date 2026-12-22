@@ -4282,6 +4282,48 @@ enum SettingsRegression {
         }
     }
 
+    private static func assertMenuBarDialogSearch(_ model: AppModel) async throws {
+        let dialog = NSHostingView(rootView: SystemActionsMenuBarConfigDialog(app: model, close: {}))
+        let size = dialog.fittingSize
+        precondition(size.width == SettingsMetrics.dialogWidthStandard && size.height > 320)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = dialog
+        dialog.layoutSubtreeIfNeeded()
+        func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+        let prompt = L10n.text("搜索系统动作或关键词", table: .systemActions)
+        guard let field = descendants(dialog).compactMap({ $0 as? NSTextField }).first(where: {
+            ($0.placeholderString ?? $0.placeholderAttributedString?.string) == prompt
+        }), window.makeFirstResponder(field), let editor = field.currentEditor() as? NSTextView else {
+            preconditionFailure("Missing menu bar dialog search editor")
+        }
+        let initialFieldWidth = field.bounds.width
+        for (state, query) in [("match", "Dark Mode"), ("empty", "no-action-84729"), ("all", "")] {
+            editor.selectAll(nil)
+            if query.isEmpty {
+                editor.deleteBackward(nil)
+            } else {
+                editor.insertText(query, replacementRange: editor.selectedRange())
+            }
+            try await Task.sleep(for: .milliseconds(100))
+            dialog.layoutSubtreeIfNeeded()
+            precondition(!window.isVisible && !window.isKeyWindow && field.stringValue == query)
+            precondition((field.bounds.width < initialFieldWidth) == !query.isEmpty,
+                         "The clear button should take space only while searching")
+            precondition(dialog.fittingSize == size, "Menu bar dialog resized during search: \(state)")
+            let lists = descendants(dialog).compactMap { $0 as? NSScrollView }
+            precondition(lists.contains { $0.bounds.height == 320 } == (state != "empty"))
+            if CommandLine.arguments.contains("--snapshots") {
+                let bitmap = dialog.bitmapImageRepForCachingDisplay(in: dialog.bounds)!
+                dialog.cacheDisplay(in: dialog.bounds, to: bitmap)
+                try bitmap.representation(using: .png, properties: [:])!.write(
+                    to: URL(filePath: "build/settings-menubar-\(state).png"))
+            }
+        }
+    }
+
     private static func assertSettingsArchitecture(_ model: AppModel) async throws {
         // 1. Sidebar ownership and declarative extension registry parity
         let allGroupedTabs = SettingsSidebarGroup.allCases.flatMap(\.tabs)
@@ -4447,10 +4489,7 @@ enum SettingsRegression {
                              "SystemActionsPopoverPanel must switch to NSGlassEffectView when Liquid Glass is enabled")
             }
 
-            let dialogHost = NSHostingView(rootView: SystemActionsMenuBarConfigDialog(app: model, close: {}))
-            dialogHost.layoutSubtreeIfNeeded()
-            precondition(dialogHost.fittingSize.width > 0 && dialogHost.fittingSize.height > 0,
-                         "SystemActionsMenuBarConfigDialog must lay out cleanly")
+            try await assertMenuBarDialogSearch(model)
         }
         precondition(L10n.text("新建片段", table: .snippets) == "新建片段" || !L10n.text("新建片段", table: .snippets).isEmpty,
                      "Snippets.strings table must resolve")

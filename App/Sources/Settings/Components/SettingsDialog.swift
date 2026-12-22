@@ -22,6 +22,7 @@ struct SettingsDialogScaffold<Content: View>: View {
     let primaryAction: () -> Void
     let cancelTitle: String
     let close: () -> Void
+    var leadingLink: SettingsDialogLink?
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -34,7 +35,8 @@ struct SettingsDialogScaffold<Content: View>: View {
                 primaryDisabled: primaryDisabled,
                 primaryAction: primaryAction,
                 cancelTitle: cancelTitle,
-                cancelAction: close
+                cancelAction: close,
+                leadingLink: leadingLink
             )
             .padding(.top, 20)
         }
@@ -61,16 +63,38 @@ struct SettingsDialogHeader: View {
     }
 }
 
-/// Trailing-aligned row of compact native dialog actions: neutral cancel on the left, prominent primary on the right.
+struct SettingsDialogLink: View {
+    let title: String
+    let identifier: String
+    var disabled: Bool = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .underline()
+                .foregroundStyle(disabled ? ThemeColor.kTextSubtlest : ThemeColor.kText)
+                .frame(height: AppDialogLayout.cardButtonHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressless)
+        .disabled(disabled)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// Optional leading link with cancel and primary actions on the right.
 struct SettingsDialogActions: View {
     let primaryTitle: String
     var primaryDisabled: Bool = false
     let primaryAction: () -> Void
     let cancelTitle: String
     let cancelAction: () -> Void
+    var leadingLink: SettingsDialogLink?
 
     var body: some View {
         HStack(spacing: AppDialogLayout.cardButtonRowSpacing) {
+            leadingLink
             Spacer(minLength: 0)
             SettingsDialogActionButton(cancelTitle, prominent: false, keyEquivalent: "\u{1b}", action: cancelAction)
                 .accessibilityLabel(cancelTitle)
