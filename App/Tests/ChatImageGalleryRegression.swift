@@ -77,6 +77,35 @@ struct ChatImageGalleryRegression {
         let fenced = "~~~\n16~20℃\n~~~\n```\n3~4 级\n```"
         precondition(ChatMarkdownView.escapeSingleTildes(fenced) == fenced)
 
+        // Bare www. and http(s):// URLs must never swallow trailing CJK prose or punctuation.
+        let baidu = "百度的官网是 www.baidu.com，直接浏览器打开或搜「百度」都行。"
+        let delimitedBaidu = ChatMarkdownView.delimitBareURLs(baidu)
+        precondition(delimitedBaidu == "百度的官网是 [www.baidu.com](https://www.baidu.com)，直接浏览器打开或搜「百度」都行。")
+        precondition(ChatMarkdownView.delimitBareURLs(delimitedBaidu) == delimitedBaidu)
+        let renderedBaidu = ChatMarkdownView.parsedMarkdown(baidu).renderMarkdown()
+        let parsedBaidu = ChatInlineText.parsed(renderedBaidu)
+        let baiduLinks = parsedBaidu.runs.compactMap { run -> (String, String)? in
+            guard let url = run.link else { return nil }
+            return (String(parsedBaidu[run.range].characters), url.absoluteString)
+        }
+        precondition(baiduLinks.count == 1 && baiduLinks[0] == ("www.baidu.com", "https://www.baidu.com"),
+                     "Expected only www.baidu.com to be linked, got \(baiduLinks)")
+
+        let bareHTTPS = "官网（https://www.baidu.com/s?wd=1）和 (https://en.wikipedia.org/wiki/Swift_(programming_language))，欢迎访问。"
+        let renderedHTTPS = ChatMarkdownView.parsedMarkdown(bareHTTPS).renderMarkdown()
+        let parsedHTTPS = ChatInlineText.parsed(renderedHTTPS)
+        let httpsLinks = parsedHTTPS.runs.compactMap { run -> (String, String)? in
+            guard let url = run.link else { return nil }
+            return (String(parsedHTTPS[run.range].characters), url.absoluteString)
+        }
+        precondition(httpsLinks.count == 2
+            && httpsLinks[0] == ("https://www.baidu.com/s?wd=1", "https://www.baidu.com/s?wd=1")
+            && httpsLinks[1] == ("https://en.wikipedia.org/wiki/Swift_(programming_language)", "https://en.wikipedia.org/wiki/Swift_(programming_language)"),
+            "Unexpected bare HTTPS links: \(httpsLinks)")
+
+        let preserved = "`www.baidu.com，不转换` [官网](https://www.baidu.com)\n\n[ref]: https://example.com\n\n```\nwww.baidu.com，原样\n```"
+        precondition(ChatMarkdownView.delimitBareURLs(preserved) == preserved)
+
         print("Chat image gallery parsing passed")
         if CommandLine.arguments.contains("--preview") { preview() }
     }

@@ -949,9 +949,9 @@ enum SolidWindowPalette {
         return scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08)
     }
 
-    /// Keep assistant replies, typing dots, tool cards and notices distinct over a light frosted backdrop.
+    /// Keep assistant replies, typing dots, tool cards and notices distinct over both dark and light frosted backdrops.
     static func chatBubble(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? gray(0x24) : Color.black.opacity(0.07)
+        scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07)
     }
 
     /// Opaque base for sent messages, their brand tint and inline capability badges.
@@ -969,7 +969,7 @@ enum SolidWindowPalette {
     /// selected rows stay elevated in dark mode. Hover never changes this fill: only the border responds.
     static func chatFormOptionFill(_ scheme: ColorScheme, selected: Bool) -> Color {
         if selected {
-            return scheme == .dark ? gray(0x2F) : gray(0xFF)
+            return scheme == .dark ? Color.white.opacity(0.09) : gray(0xFF)
         }
         return inputBackground(scheme)
     }
@@ -1024,15 +1024,15 @@ enum SolidWindowPalette {
     // MARK: - Generated File Cards
 
     /// Soft lifted preview surface inside generated file cards (`backgroundPrimarySubtle` over `chatBubble`):
-    /// gentle light gray in Light Mode and warm lifted charcoal in Dark Mode (never pitch-black).
+    /// gentle light gray in Light Mode and translucent lifted highlight in Dark Mode (never pitch-black).
     static func generatedFilePreviewFill(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? gray(0x31) : gray(0xEA)
+        scheme == .dark ? Color.white.opacity(0.07) : gray(0xEA)
     }
 
     /// Crisp inset stage surface inside social post and web snippet link cards:
-    /// pure white over light bubbles, lifted warm charcoal over dark bubbles.
+    /// pure white over light bubbles, translucent lifted highlight over dark bubbles.
     static func linkPreviewStageFill(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? gray(0x31) : .white
+        scheme == .dark ? Color.white.opacity(0.07) : .white
     }
 
     /// Hairline border around inset link preview stages.

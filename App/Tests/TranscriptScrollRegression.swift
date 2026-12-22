@@ -128,6 +128,34 @@ enum TranscriptScrollRegression {
         precondition(destination?.absoluteString == "https://example.com/route_(a)")
         model.handle(.taskState(taskID: "link", .cancelled), conversationID: chat)
         model.finishTask(conversationID: chat)
+
+        // Bare www. URLs followed directly by Chinese punctuation must stay valid and never swallow trailing prose.
+        model.beginResponse(taskID: "bare-url")
+        let bareIntro = "百度的官网是 "
+        let bareHost = "www.baidu.com"
+        let bareTail = "，直接浏览器打开或搜「百度」都行。"
+        model.handle(.textDelta(taskID: "bare-url", bareIntro + "www.bai"), conversationID: chat)
+        try await Task.sleep(for: .milliseconds(550))
+        host.layoutSubtreeIfNeeded()
+        precondition(textViews(host).contains { $0.string.trimmingCharacters(in: .whitespaces) == bareIntro.trimmingCharacters(in: .whitespaces) })
+        precondition(!textViews(host).contains { $0.string.contains("www.bai") })
+        model.handle(.textDelta(taskID: "bare-url", "du.com" + bareTail), conversationID: chat)
+        for _ in 0..<50 {
+            try await Task.sleep(for: .milliseconds(16))
+            host.layoutSubtreeIfNeeded()
+            if textViews(host).contains(where: { $0.string == bareIntro + bareHost + bareTail }) { break }
+        }
+        guard let bareBody = textViews(host).first(where: { $0.string == bareIntro + bareHost + bareTail }) else {
+            preconditionFailure("Missing bare URL body")
+        }
+        var linkRange = NSRange(location: 0, length: 0)
+        let bareDestination = bareBody.textStorage?.attribute(.link, at: bareIntro.utf16.count, effectiveRange: &linkRange) as? URL
+        precondition(bareDestination?.absoluteString == "https://www.baidu.com", "Unexpected bare URL destination: \(String(describing: bareDestination))")
+        precondition(linkRange == NSRange(location: bareIntro.utf16.count, length: bareHost.utf16.count),
+                     "Bare URL swallowed trailing text: range=\(linkRange)")
+        precondition(bareBody.textStorage?.attribute(.link, at: bareIntro.utf16.count + bareHost.utf16.count, effectiveRange: nil) == nil)
+        model.handle(.taskState(taskID: "bare-url", .cancelled), conversationID: chat)
+        model.finishTask(conversationID: chat)
         print("Transcript scroll passed (\(appearance.rawValue))")
     }
 }

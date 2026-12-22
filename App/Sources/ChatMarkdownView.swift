@@ -166,6 +166,316 @@ struct ChatMarkdownView: View, Equatable {
         ChatMarkdownCache.shared.markdownContent(for: content)
     }
 
+    /// Prepares Markdown before GFM parsing so bare URLs stop before trailing CJK prose/punctuation
+    /// and standalone single tildes are not misread as strikethrough.
+    static func prepareMarkdown(_ markdown: String) -> String {
+        escapeSingleTildes(delimitBareURLs(markdown))
+    }
+
+    /// Delimits bare `http(s)://` and `www.` URLs outside code, links, and HTML tags so `cmark-gfm`'s
+    /// GFM autolink extension never swallows immediately following CJK text or punctuation.
+    static func delimitBareURLs(_ markdown: String) -> String {
+        guard markdown.range(of: "http", options: .caseInsensitive) != nil
+            || markdown.range(of: "www.", options: .caseInsensitive) != nil else {
+            return markdown
+        }
+        let lines = markdown.split(separator: "\n", omittingEmptySubsequences: false)
+        var result: [String] = []
+        result.reserveCapacity(lines.count)
+        var fence = ChatMarkdownFenceTracker(includesBlockquotes: true)
+        for line in lines {
+            let value = String(line)
+            if fence.consumes(value) || isReferenceLinkDefinition(value) {
+                result.append(value)
+            } else {
+                result.append(delimitBareURLsInLine(value))
+            }
+        }
+        return result.joined(separator: "\n")
+    }
+
+    private static func isReferenceLinkDefinition(_ line: String) -> Bool {
+        let chars = Array(line)
+        var i = 0
+        while i < chars.count, i < 3, chars[i] == " " { i += 1 }
+        guard i < chars.count, chars[i] == "[" else { return false }
+        guard let close = findClosingBracket(in: chars, openBracket: i),
+              close > i + 1,
+              close + 1 < chars.count, chars[close + 1] == ":" else {
+            return false
+        }
+        return true
+    }
+
+    private static func delimitBareURLsInLine(_ line: String) -> String {
+        guard line.range(of: "http", options: .caseInsensitive) != nil
+            || line.range(of: "www.", options: .caseInsensitive) != nil else {
+            return line
+        }
+        let chars = Array(line)
+        let count = chars.count
+        var out = ""
+        out.reserveCapacity(count + 16)
+        var i = 0
+
+        while i < count {
+            let ch = chars[i]
+            if ch == "\\", i + 1 < count {
+                out.append(ch)
+                out.append(chars[i + 1])
+                i += 2
+                continue
+            }
+            if ch == "`" {
+                var ticks = 0
+                while i + ticks < count, chars[i + ticks] == "`" { ticks += 1 }
+                if let closeStart = findClosingBackticks(in: chars, from: i + ticks, length: ticks) {
+                    out.append(contentsOf: chars[i..<(closeStart + ticks)])
+                    i = closeStart + ticks
+                    continue
+                }
+                out.append(contentsOf: chars[i..<(i + ticks)])
+                i += ticks
+                continue
+            }
+            if ch == "<" {
+                if hasURLScheme(in: chars, at: i + 1) {
+                    var j = i + 1
+                    while j < count, chars[j] != ">", !chars[j].isWhitespace { j += 1 }
+                    if j < count, chars[j] == ">" {
+                        out.append(contentsOf: chars[i...j])
+                        i = j + 1
+                        continue
+                    }
+                } else if let tagEnd = findHTMLTagEnd(in: chars, from: i) {
+                    out.append(contentsOf: chars[i...tagEnd])
+                    i = tagEnd + 1
+                    continue
+                }
+            }
+            if (ch == "[" || (ch == "!" && i + 1 < count && chars[i + 1] == "[")) {
+                let openBracket = ch == "!" ? i + 1 : i
+                if let closeBracket = findClosingBracket(in: chars, openBracket: openBracket),
+                   closeBracket + 1 < count, chars[closeBracket + 1] == "(",
+                   let closeParen = findLinkDestinationEnd(in: chars, openParen: closeBracket + 1) {
+                    out.append(contentsOf: chars[i...closeParen])
+                    i = closeParen + 1
+                    continue
+                }
+            }
+            if let bare = bareURLEnd(in: chars, from: i) {
+                let raw = String(chars[i..<bare.end])
+                if bare.isWWW {
+                    let destination = (raw.contains("(") || raw.contains(")"))
+                        ? "<https://\(raw)>"
+                        : "https://\(raw)"
+                    out.append("[\(raw)](\(destination))")
+                } else {
+                    out.append("<\(raw)>")
+                }
+                i = bare.end
+                continue
+            }
+            out.append(ch)
+            i += 1
+        }
+        return out
+    }
+
+    static func bareURLRawEnd(in chars: [Character], from start: Int) -> Int? {
+        let count = chars.count
+        guard start < count else { return nil }
+        let ch = chars[start]
+        if (ch == "h" || ch == "H"), hasBareHTTPURL(in: chars, at: start),
+           start == 0 || !isASCIIAlphanumeric(chars[start - 1]) {
+            var j = start
+            while j < count, isBareURLTokenChar(chars[j]) { j += 1 }
+            return j
+        }
+        if (ch == "w" || ch == "W"), hasPrefixCaseInsensitive("www.", in: chars, at: start),
+           start == 0 || isAllowedBeforeWWW(chars[start - 1]) {
+            var j = start
+            while j < count, isBareURLTokenChar(chars[j]) { j += 1 }
+            return j
+        }
+        return nil
+    }
+
+    static func isBareURLPrefixStart(in chars: [Character], at start: Int) -> Bool {
+        guard start < chars.count else { return false }
+        let tail = String(chars[start...]).lowercased()
+        guard !tail.isEmpty else { return false }
+        if start == 0 || !isASCIIAlphanumeric(chars[start - 1]) {
+            if "https://".hasPrefix(tail) || "http://".hasPrefix(tail) { return true }
+        }
+        if start == 0 || isAllowedBeforeWWW(chars[start - 1]) {
+            if "www.".hasPrefix(tail) { return true }
+        }
+        return false
+    }
+
+    static func bareURLEnd(in chars: [Character], from start: Int) -> (end: Int, isWWW: Bool)? {
+        let count = chars.count
+        guard start < count else { return nil }
+        let ch = chars[start]
+        if (ch == "h" || ch == "H"), hasBareHTTPURL(in: chars, at: start),
+           start == 0 || !isASCIIAlphanumeric(chars[start - 1]) {
+            var j = start
+            while j < count, isBareURLTokenChar(chars[j]) { j += 1 }
+            let end = trimBareURLTrailing(chars, start: start, end: j)
+            let schemeLen = hasPrefixCaseInsensitive("https://", in: chars, at: start) ? 8 : 7
+            guard end > start + schemeLen,
+                  isValidHTTPHost(in: chars[(start + schemeLen)..<end]) else {
+                return nil
+            }
+            return (end, false)
+        }
+        if (ch == "w" || ch == "W"), hasPrefixCaseInsensitive("www.", in: chars, at: start),
+           start == 0 || isAllowedBeforeWWW(chars[start - 1]) {
+            var j = start
+            while j < count, isBareURLTokenChar(chars[j]) { j += 1 }
+            let end = trimBareURLTrailing(chars, start: start, end: j)
+            guard isValidWWWHost(in: chars[start..<end]) else { return nil }
+            return (end, true)
+        }
+        return nil
+    }
+
+    private static func findClosingBracket(in chars: [Character], openBracket: Int) -> Int? {
+        var j = openBracket + 1
+        var depth = 1
+        while j < chars.count {
+            let ch = chars[j]
+            if ch == "\\", j + 1 < chars.count { j += 2; continue }
+            if ch == "`" {
+                var ticks = 0
+                while j + ticks < chars.count, chars[j + ticks] == "`" { ticks += 1 }
+                if let closeStart = findClosingBackticks(in: chars, from: j + ticks, length: ticks) {
+                    j = closeStart + ticks
+                } else {
+                    j += ticks
+                }
+                continue
+            }
+            if ch == "[" { depth += 1 }
+            else if ch == "]" {
+                depth -= 1
+                if depth == 0 { return j }
+            }
+            j += 1
+        }
+        return nil
+    }
+
+    private static func findHTMLTagEnd(in chars: [Character], from start: Int) -> Int? {
+        let count = chars.count
+        guard start + 2 < count, chars[start] == "<" else { return nil }
+        if hasPrefixCaseInsensitive("<!--", in: chars, at: start) {
+            var j = start + 4
+            while j + 2 < count {
+                if chars[j] == "-", chars[j + 1] == "-", chars[j + 2] == ">" { return j + 2 }
+                j += 1
+            }
+            return nil
+        }
+        var j = start + 1
+        if chars[j] == "/" { j += 1 }
+        guard j < count, isASCIILetter(chars[j]) else { return nil }
+        while j < count, isASCIIAlphanumeric(chars[j]) || chars[j] == "-" { j += 1 }
+        guard j < count, chars[j] == ">" || chars[j] == "/" || chars[j].isWhitespace else { return nil }
+        var quote: Character?
+        while j < count {
+            let ch = chars[j]
+            if let activeQuote = quote {
+                if ch == activeQuote { quote = nil }
+            } else {
+                if ch == "\"" || ch == "'" { quote = ch }
+                else if ch == "<" { return nil }
+                else if ch == ">" { return j }
+            }
+            j += 1
+        }
+        return nil
+    }
+
+    private static func isASCIILetter(_ ch: Character) -> Bool {
+        guard let scalar = ch.unicodeScalars.first, ch.unicodeScalars.count == 1 else { return false }
+        return (scalar.value >= 0x41 && scalar.value <= 0x5A)
+            || (scalar.value >= 0x61 && scalar.value <= 0x7A)
+    }
+
+    private static func isASCIIAlphanumeric(_ ch: Character) -> Bool {
+        guard let scalar = ch.unicodeScalars.first, ch.unicodeScalars.count == 1 else { return false }
+        return (scalar.value >= 0x30 && scalar.value <= 0x39)
+            || (scalar.value >= 0x41 && scalar.value <= 0x5A)
+            || (scalar.value >= 0x61 && scalar.value <= 0x7A)
+    }
+
+    private static func isAllowedBeforeWWW(_ ch: Character) -> Bool {
+        !isASCIIAlphanumeric(ch) && ![".", "/", ":", "-", "@"].contains(ch)
+    }
+
+    private static func isBareURLTokenChar(_ ch: Character) -> Bool {
+        guard !ch.isWhitespace else { return false }
+        guard let scalar = ch.unicodeScalars.first, ch.unicodeScalars.count == 1 else { return false }
+        return scalar.value >= 0x21 && scalar.value <= 0x7E
+            && !["<", ">", "\"", "'", "`", "[", "]", "\\"].contains(ch)
+    }
+
+    private static func trimBareURLTrailing(_ chars: [Character], start: Int, end initialEnd: Int) -> Int {
+        var end = initialEnd
+        let trailingPunct: Set<Character> = [".", ",", ";", ":", "!", "?", "*", "_", "~"]
+        while end > start {
+            let last = chars[end - 1]
+            if trailingPunct.contains(last) {
+                end -= 1
+                continue
+            }
+            if last == ")" {
+                let slice = chars[start..<end]
+                let openCount = slice.reduce(0) { $0 + ($1 == "(" ? 1 : 0) }
+                let closeCount = slice.reduce(0) { $0 + ($1 == ")" ? 1 : 0) }
+                if closeCount > openCount {
+                    end -= 1
+                    continue
+                }
+            }
+            if last == "}" {
+                let slice = chars[start..<end]
+                let openCount = slice.reduce(0) { $0 + ($1 == "{" ? 1 : 0) }
+                let closeCount = slice.reduce(0) { $0 + ($1 == "}" ? 1 : 0) }
+                if closeCount > openCount {
+                    end -= 1
+                    continue
+                }
+            }
+            break
+        }
+        return end
+    }
+
+    private static func isValidHTTPHost(in slice: ArraySlice<Character>) -> Bool {
+        guard let first = slice.first, isASCIIAlphanumeric(first) || first == "[" else { return false }
+        let host = slice.prefix { !["/", "?", "#"].contains($0) }
+        return host.contains(where: isASCIIAlphanumeric)
+    }
+
+    private static func isValidWWWHost(in slice: ArraySlice<Character>) -> Bool {
+        let host = slice.prefix { !["/", "?", "#", ":"].contains($0) }
+        guard host.count > 4 else { return false }
+        let labels = host.dropFirst(4).split(separator: ".", omittingEmptySubsequences: false)
+        guard labels.count >= 2 else { return false }
+        for label in labels {
+            guard !label.isEmpty, label.first != "-", label.last != "-",
+                  label.allSatisfy({ isASCIIAlphanumeric($0) || $0 == "-" }) else {
+                return false
+            }
+        }
+        guard let tld = labels.last, tld.count >= 2 else { return false }
+        let tldString = String(tld).lowercased()
+        return tld.allSatisfy(isASCIILetter) || (tldString.hasPrefix("xn--") && tldString.count > 4)
+    }
+
     /// Escapes standalone single tildes (`~`) outside code blocks, inline code, and URLs so GFM
     /// parsers do not misinterpret numeric ranges like `16~20℃` as strikethrough while preserving
     /// standard `~~strikethrough~~` and tilde code fences.
@@ -558,7 +868,7 @@ private final class ChatMarkdownCache {
 
     func markdownContent(for content: String) -> MarkdownContent {
         if let hit = markdownContentCache[content] { return hit }
-        let parsed = MarkdownContent(ChatMarkdownView.escapeSingleTildes(content))
+        let parsed = MarkdownContent(ChatMarkdownView.prepareMarkdown(content))
         markdownContentCache[content] = parsed
         return parsed
     }
@@ -581,7 +891,7 @@ private final class ChatMarkdownCache {
 
     func parsedInline(_ markdown: String) -> AttributedString {
         if let hit = inlineCache[markdown] { return hit }
-        let sanitized = ChatMarkdownView.escapeSingleTildes(markdown)
+        let sanitized = ChatMarkdownView.prepareMarkdown(markdown)
         let parsed = (try? AttributedString(markdown: sanitized,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(markdown)
         inlineCache[markdown] = parsed

@@ -307,7 +307,7 @@ private struct GeneratedFileMarkdownPreview: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let parsed = MarkdownContent(ChatMarkdownView.escapeSingleTildes(excerpt))
+        let parsed = MarkdownContent(ChatMarkdownView.prepareMarkdown(excerpt))
         let ink = ThemeColor.kText.color(for: scheme)
         let subtleInk = ThemeColor.kTextSubtle.color(for: scheme)
         let inlineCodeFill = SolidWindowPalette.generatedFileInlineCodeFill(scheme)

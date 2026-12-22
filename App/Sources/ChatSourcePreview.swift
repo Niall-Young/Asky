@@ -151,10 +151,16 @@ final class ChatSourceTextView: ChatSelectableTextView, NSTextViewDelegate {
         options: [.caseInsensitive]
     )
 
-    static func trailingCitationPrefixLength(in text: String) -> Int? {
+    private static let trailingMarkdownCitationPrefixRegex = try! NSRegularExpression(
+        pattern: #"(?:^|[\s。！？!?.（(\[【;；])((?:\*\*|__|\*|_)?(?:来源|图片来源|图源|引用|参考|出处|sources?|photo\s+source|image\s+source|citation|ref|reference|credit)(?:\*\*|__|\*|_)?\s*[:：](?:\*\*|__|\*|_)?\s*)$"#,
+        options: [.caseInsensitive]
+    )
+
+    static func trailingCitationPrefixLength(in text: String, markdown: Bool = false) -> Int? {
         let ns = text as NSString
+        let regex = markdown ? trailingMarkdownCitationPrefixRegex : trailingCitationPrefixRegex
         guard ns.length > 0,
-              let match = trailingCitationPrefixRegex.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) else {
+              let match = regex.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)) else {
             return nil
         }
         let range = match.range(at: 1)
@@ -746,7 +752,7 @@ enum ChatCitationStripper {
                 plainStart -= 1
             }
             let contiguousPlain = runTexts[plainStart...idx].joined()
-            if let prefixUTF16Length = ChatSourceTextView.trailingCitationPrefixLength(in: contiguousPlain) {
+            if let prefixUTF16Length = ChatSourceTextView.trailingCitationPrefixLength(in: contiguousPlain, markdown: markdown) {
                 for candidate in trailingLinkIndices {
                     flags[candidate] = true
                 }

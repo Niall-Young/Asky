@@ -4128,7 +4128,8 @@ enum AgentReplyRegression {
             link, "[来源](https://example.com)", "[标签 [1]](https://example.com)",
             #"[转义\]标签](https://example.com/a\)b)"#,
             "![封面](https://example.com/photo.png)", "<https://example.com>",
-            "https://example.com/path?q=1", "`let x = [1]`", "**重点**", "~~删除~~"
+            "https://example.com/path?q=1", "www.baidu.com", "www.baidu.com/s?wd=1",
+            "`let x = [1]`", "**重点**", "~~删除~~"
         ]
         for token in tokens {
             for length in 1..<token.count {
@@ -4150,14 +4151,34 @@ enum AgentReplyRegression {
         let citation = "正文。（来源：[例子](https://example.com)）"
         let plan = ReplyStreamMarkdown(citation, streaming: false)
         precondition(plan.end(from: 3, advancing: 1) == citation.count)
+        let boldCitation = "正文。**来源**：[例子](https://example.com)"
+        precondition(ReplyStreamMarkdown(boldCitation, streaming: true).count == 3)
+        precondition(ReplyStreamMarkdown(boldCitation, streaming: false).end(from: 3, advancing: 1) == boldCitation.count)
         let named = "正文。[示例](https://example.com)"
         precondition(ReplyStreamMarkdown(named, streaming: true).count == 3)
+        precondition(ReplyStreamMarkdown(named + " ", streaming: true).count == 3)
+        precondition(ReplyStreamMarkdown("正文。来源：[示例](https://example.com)", streaming: true).count == 3)
+        precondition(ReplyStreamMarkdown("正文。（[示例](https://example.com)", streaming: true).count == 3)
+        precondition(ReplyStreamMarkdown("正文。（[1](https://example.com)", streaming: true).count == 3)
+        precondition(ReplyStreamMarkdown(named + "、[另一个](https://exa", streaming: true).count == 3)
         let continued = ReplyStreamMarkdown(named + " 还有内容", streaming: false)
         precondition(continued.end(from: 3, advancing: 1) == named.count + 2)
+        let multiContinued = "正文。[甲](https://a.example.com)、[乙](https://b.example.com)发布预警。"
+        let multiPlan = ReplyStreamMarkdown(multiContinued, streaming: false)
+        precondition(multiPlan.end(from: 3, advancing: 1) == multiContinued.count - 4)
         let literal = "```swift\nlet a = [1, 2]\n```"
         precondition(ReplyStreamMarkdown(literal, streaming: false).end(from: 16, advancing: 1) == 17)
         for text in ["[未闭合](https://example", "数组 [1,2] 和 [3]", "正文\n未闭合 `", "x < y"] {
             precondition(ReplyStreamMarkdown(text, streaming: false).count == text.count)
+        }
+
+        // Dark-mode assistant bubbles must stay visibly distinct over both solid (#1C) and frosted (#24) dark canvases.
+        let darkBubble = NSColor(SolidWindowPalette.chatBubble(.dark)).usingColorSpace(.sRGB)!
+        for backdrop in [Double(0x1C) / 255.0, Double(0x24) / 255.0] {
+            let composited = backdrop * (1.0 - Double(darkBubble.alphaComponent))
+                + Double(darkBubble.redComponent) * Double(darkBubble.alphaComponent)
+            precondition(composited - backdrop >= 0.05,
+                         "Dark assistant bubble contrast too low over backdrop \(backdrop): composited=\(composited)")
         }
 
         // A link-only second bubble must stay absent until its closing delimiter.

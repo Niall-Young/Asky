@@ -40,8 +40,8 @@ struct ReplyStreamMarkdown {
                 appendLine(text, streaming: streaming && index == lines.count - 1)
             }
         }
-        // Lookahead into a following word can reach an opener still in flight.
-        if let last = spans.last, last.upperBound > count {
+        // Lookahead into a following word or citation rollback can leave spans past `count`.
+        while let last = spans.last, last.upperBound > count {
             spans.removeLast()
             if last.lowerBound < count { protect(last.lowerBound..<count) }
         }
@@ -56,6 +56,11 @@ struct ReplyStreamMarkdown {
         }
     }
 
+    private static func rawLength(_ run: ChatCitationStripper.InlineToken) -> Int {
+        if case .link(let original, _, _) = run { return original.count }
+        return run.text.count
+    }
+
     private mutating func appendLine(_ line: String, streaming: Bool) {
         guard line.contains(where: { "[`!\\".contains($0) }) else {
             let start = count
@@ -67,35 +72,100 @@ struct ReplyStreamMarkdown {
         var layout = ChatCitationStripper.layout(for: runs, markdown: true)
         ChatCitationStripper.removeWrappers(runs, texts: &layout.runTexts,
                                            skipped: &layout.skippedRuns, markdown: true)
-        for (index, run) in runs.enumerated() {
+
+        // While streaming, hold back a trailing citation group whenever its fate is still
+        // ambiguous (named links that may stay inline if prose follows, dangling separators,
+        // unclosed wrappers, or an incomplete token right after it) along with its prefix/opener.
+        var holdFrom = runs.count
+        if streaming {
+            var cursor = runs.count - 1
+            var sawLink = false
+            var sawAmbiguousNamedLink = false
+            var sawTrailingSeparator = false
+            while cursor >= 0 {
+                let run = runs[cursor]
+                if layout.skippedRuns[cursor] {
+                    if case .link(_, let label, _) = run {
+                        sawLink = true
+                        if !ChatSourceTextView.isCitation(label) { sawAmbiguousNamedLink = true }
+                    }
+                    cursor -= 1
+                    continue
+                }
+                if run.isPlain,
+                   layout.runTexts[cursor].trimmingCharacters(in: ChatCitationStripper.trailingWrapperSet).isEmpty {
+                    if !sawLink { sawTrailingSeparator = true }
+                    cursor -= 1
+                    continue
+                }
+                break
+            }
+            let hasUnclosedOpener: Bool = {
+                guard cursor >= 0, runs[cursor].isPlain else { return false }
+                let prose = layout.runTexts[cursor]
+                return ChatSourceTextView.trimTrailingCitationOpeners(prose).count < prose.count
+            }()
+            let consumedLength = runs.reduce(0) { $0 + Self.rawLength($1) }
+            let hasIncompleteTail = consumedLength < line.count
+            if sawLink && (sawAmbiguousNamedLink || sawTrailingSeparator || hasUnclosedOpener || hasIncompleteTail) {
+                holdFrom = cursor + 1
+            }
+        }
+
+        for index in 0..<holdFrom {
+            let run = runs[index]
             let raw: String
             if case .link(let original, _, _) = run { raw = original } else { raw = run.text }
             let start = count
             count += raw.count
             guard run.isPlain, !layout.skippedRuns[index] else {
-                // A trailing name can still become a normal link in the next chunk.
-                if streaming, index == runs.count - 1, layout.skippedRuns[index],
-                   case .link(_, let label, _) = run, !ChatSourceTextView.isCitation(label) {
-                    count = start
-                    break
-                }
                 protect(start..<count)
-                // A named link after a period would briefly render as a source badge
-                // if a frame ended just before the rest of the sentence.
+                // Named link(s) after a sentence terminator would briefly render as a source badge
+                // if a frame ended before the rest of the sentence arrives.
                 if case .link(_, let label, let url) = run, !layout.skippedRuns[index],
-                   index > 0, index + 1 < runs.count,
-                   case .plain(let before) = runs[index - 1], case .plain(let after) = runs[index + 1],
-                   ChatSourceTextView.isTrailingCitationCandidate(label: label, url: url),
-                   ChatSourceTextView.endsWithSentenceTerminator(ChatSourceTextView.trimTrailingCitationOpeners(before)),
-                   let next = after.rangeOfCharacter(from: ChatCitationStripper.trailingWrapperSet.inverted) {
-                    protect(count..<(count + after[..<next.upperBound].count))
+                   index > 0, index + 1 < holdFrom,
+                   ChatSourceTextView.isTrailingCitationCandidate(label: label, url: url) {
+                    let earlier = (0..<index).map { layout.skippedRuns[$0] ? "" : layout.runTexts[$0] }.joined()
+                    let precededByBoundary = ChatSourceTextView.endsWithSentenceTerminator(
+                        ChatSourceTextView.trimTrailingCitationOpeners(earlier)
+                    ) || ChatSourceTextView.trailingCitationPrefixLength(in: earlier, markdown: true) != nil
+                    if precededByBoundary {
+                        var extraChars = 0
+                        var scan = index + 1
+                        while scan < holdFrom {
+                            let nextRun = runs[scan]
+                            if case .plain(let after) = nextRun {
+                                if let next = after.rangeOfCharacter(from: ChatCitationStripper.trailingWrapperSet.inverted) {
+                                    extraChars += after[..<next.upperBound].count
+                                    protect(count..<(count + extraChars))
+                                    break
+                                }
+                                extraChars += after.count
+                            } else if case .link(_, let nextLabel, let nextURL) = nextRun,
+                                      !layout.skippedRuns[scan],
+                                      ChatSourceTextView.isTrailingCitationCandidate(label: nextLabel, url: nextURL) {
+                                extraChars += Self.rawLength(nextRun)
+                            } else {
+                                break
+                            }
+                            scan += 1
+                        }
+                    }
                 }
                 continue
             }
             // Prefixes and parentheses removed by the badge renderer belong to the
             // same step as the source link, never to a preceding frame of prose.
             let prose = layout.runTexts[index]
-            let leading = raw.range(of: prose).map { raw.distance(from: raw.startIndex, to: $0.lowerBound) } ?? 0
+            let leading = prose.isEmpty ? 0 : (raw.range(of: prose).map { raw.distance(from: raw.startIndex, to: $0.lowerBound) } ?? 0)
+            let holdingAfterThisRun = holdFrom < runs.count && index == holdFrom - 1
+            if holdingAfterThisRun {
+                let kept = ChatSourceTextView.trimTrailingCitationOpeners(prose)
+                protect(start..<(start + leading))
+                count = start + leading + kept.count
+                appendProse(kept, offset: start + leading, streaming: false)
+                break
+            }
             protect(start..<(start + leading))
             appendProse(prose, offset: start + leading, streaming: streaming && index == runs.count - 1)
             let end = start + leading + prose.count
@@ -103,40 +173,113 @@ struct ReplyStreamMarkdown {
         }
     }
 
-    private static let inline = try! NSRegularExpression(
-        pattern: #"<(?:https?://|mailto:)[^\s<>]+>|https?://[A-Za-z0-9\-._~:/?#@!$&'()*+,;=%]+|(\*\*|__|~~)(?=\S).+?\1"#,
-        options: .caseInsensitive
-    )
-
     private mutating func appendProse(_ text: String, offset: Int, streaming: Bool) {
-        let full = NSRange(text.startIndex..., in: text)
-        var cursor = text.startIndex
-        var position = offset
-        for match in Self.inline.matches(in: text, range: full) {
-            guard let range = Range(match.range, in: text) else { continue }
-            position += text.distance(from: cursor, to: range.lowerBound)
-            let length = text[range].count
-            if streaming, range.upperBound == text.endIndex, text[range.lowerBound].lowercased() == "h" {
-                let angle = range.lowerBound > text.startIndex && text[text.index(before: range.lowerBound)] == "<"
-                count = position - (angle ? 1 : 0)
+        let chars = Array(text)
+        let n = chars.count
+        var i = 0
+
+        while i < n {
+            let ch = chars[i]
+
+            // Angle-bracket autolinks: `<https://...>`, `<http://...>`, `<mailto:...>`.
+            if ch == "<" {
+                if Self.hasAngleAutolinkScheme(in: chars, at: i + 1) {
+                    var j = i + 1
+                    while j < n, chars[j] != ">", !chars[j].isWhitespace { j += 1 }
+                    if j < n, chars[j] == ">" {
+                        protect((offset + i)..<(offset + j + 1))
+                        i = j + 1
+                        continue
+                    }
+                    if streaming, j == n {
+                        count = offset + i
+                        return
+                    }
+                } else if streaming, Self.isPartialAngleAutolink(in: chars, from: i) {
+                    count = offset + i
+                    return
+                }
+            }
+
+            // Bare `http(s)://` and `www.` URLs.
+            if let rawEnd = ChatMarkdownView.bareURLRawEnd(in: chars, from: i) {
+                if streaming, rawEnd == n {
+                    count = offset + i
+                    return
+                }
+                if let bare = ChatMarkdownView.bareURLEnd(in: chars, from: i) {
+                    protect((offset + i)..<(offset + bare.end))
+                    i = bare.end
+                    continue
+                }
+            } else if streaming, ChatMarkdownView.isBareURLPrefixStart(in: chars, at: i) {
+                count = offset + i
                 return
             }
-            protect(position..<(position + length))
-            position += length
-            cursor = range.upperBound
+
+            // Paired inline emphasis / strikethrough (`**...**`, `__...__`, `~~...~~`).
+            if ch == "*" || ch == "_" || ch == "~" {
+                if i + 1 < n, chars[i + 1] == ch {
+                    if i + 2 < n, !chars[i + 2].isWhitespace {
+                        if let close = Self.findClosingDoubleDelimiter(in: chars, from: i + 2, marker: ch) {
+                            protect((offset + i)..<(offset + close + 2))
+                            i = close + 2
+                            continue
+                        }
+                        if streaming {
+                            count = offset + i
+                            return
+                        }
+                    } else if streaming, i + 2 == n {
+                        count = offset + i
+                        return
+                    }
+                } else if streaming, i + 1 == n {
+                    count = offset + i
+                    return
+                }
+            }
+
+            i += 1
         }
+
         guard streaming else { return }
-        let tail = text[cursor...]
-        // Keep a possible opener across provider callbacks. A final (even malformed)
-        // message never takes this branch, so literal text cannot be lost.
-        let openLink = #"(?i)(?:<(?:https?://|mailto:)[^\s<>]*|(?<![a-z0-9])<?(?:h|ht|htt|https?(?::/{0,2})?)|<(?:m|ma|mai|mail|mailt|mailto)?)$"#
-        let openStyle = #"(?:(?:\*\*|~~|__)\S.*|\*\*?|~~?|__?)$"#
-        if let partial = tail.range(of: openStyle, options: .regularExpression)
-            ?? tail.range(of: openLink, options: .regularExpression) {
-            count -= tail[partial].count
-        } else if let length = ChatSourceTextView.trailingCitationPrefixLength(in: text) {
+        if let length = ChatSourceTextView.trailingCitationPrefixLength(in: text, markdown: true) {
             let beforeLabel = (text as NSString).substring(to: text.utf16.count - length)
             count = offset + ChatSourceTextView.trimTrailingCitationOpeners(beforeLabel).count
         }
+    }
+
+    private static func hasAngleAutolinkScheme(in chars: [Character], at start: Int) -> Bool {
+        hasPrefix("https://", in: chars, at: start)
+            || hasPrefix("http://", in: chars, at: start)
+            || hasPrefix("mailto:", in: chars, at: start)
+    }
+
+    private static func isPartialAngleAutolink(in chars: [Character], from start: Int) -> Bool {
+        guard start < chars.count, chars[start] == "<" else { return false }
+        let tail = String(chars[(start + 1)...]).lowercased()
+        if tail.isEmpty { return true }
+        return "https://".hasPrefix(tail) || "http://".hasPrefix(tail) || "mailto:".hasPrefix(tail)
+    }
+
+    private static func hasPrefix(_ prefix: String, in chars: [Character], at start: Int) -> Bool {
+        let target = Array(prefix)
+        guard start + target.count <= chars.count else { return false }
+        for offset in 0..<target.count {
+            if chars[start + offset].lowercased() != String(target[offset]) { return false }
+        }
+        return true
+    }
+
+    private static func findClosingDoubleDelimiter(in chars: [Character], from start: Int, marker: Character) -> Int? {
+        var j = start + 1
+        while j + 1 < chars.count {
+            if chars[j] == marker, chars[j + 1] == marker, !chars[j - 1].isWhitespace {
+                return j
+            }
+            j += 1
+        }
+        return nil
     }
 }
