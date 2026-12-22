@@ -381,18 +381,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             reminders.start()
         }
         let queuedURLs = pendingExternalURLs.markReadyAndDrain()
-        var showWelcome = !model.preferences.hasCompletedOnboarding
-        #if DEBUG
-        showWelcome = CommandLine.arguments.contains("--show-onboarding")
-            || (showWelcome && !CommandLine.arguments.contains("--test-clipboard"))
-        #endif
         if !queuedURLs.isEmpty {
             Task { @MainActor [weak self] in
                 self?.handleExternalURLs(queuedURLs)
             }
-        } else if showWelcome {
-            openOnboarding()
+            return
         }
+        #if DEBUG
+        if CommandLine.arguments.contains("--show-onboarding") {
+            previewOnboarding()
+            return
+        }
+        if CommandLine.arguments.contains("--test-clipboard") { return }
+        #endif
+        if !model.preferences.hasCompletedOnboarding { openOnboarding() }
     }
 
     private func handleMemoryPressure(critical: Bool) {
@@ -974,10 +976,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(menu, "登录时启动", #selector(toggleLaunchAtLogin), on: ToolService.launchAtLoginEnabled)
         #if DEBUG
         add(menu, "预览提醒卡片", #selector(previewReminderBanner))
+        add(menu, "预览欢迎引导", #selector(previewOnboarding))
         #endif
         menu.addItem(.separator())
         add(menu, "设置…", #selector(openSettings), key: ",")
-        add(menu, "欢迎引导", #selector(openOnboarding))
         menu.addItem(.separator())
         let quit = menu.addItem(withTitle: NSLocalizedString("退出 Asky", comment: ""), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         hideAutomaticImage(quit)
@@ -1056,7 +1058,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         agentWindow.showNewConversation()
     }
 
-    @objc private func openOnboarding() {
+    #if DEBUG
+    @objc private func previewOnboarding() {
+        launcher.hide()
+        onboardingWindow.show(presentation: windowPresentation, preview: true)
+    }
+    #endif
+
+    private func openOnboarding() {
         launcher.hide()
         onboardingWindow.show(presentation: windowPresentation)
     }

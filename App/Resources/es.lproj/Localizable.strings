@@ -1438,9 +1438,10 @@
 "重新连接" = "Reconectar";
 
 // Onboarding
-"欢迎引导" = "Guía de bienvenida";
+"预览欢迎引导" = "Vista previa de la guía de bienvenida";
+"用一个快捷键搜索文件、查看剪贴板或与 AI 对话" = "Usa un atajo para buscar archivos, ver el portapapeles o hablar con la IA";
 "欢迎使用 Asky" = "Te damos la bienvenida a Asky";
-"本地搜索与剪贴板完全在本地运行，离线可用，数据不上传服务器" = "La búsqueda local y el portapapeles funcionan sin conexión. Los datos se quedan en tu Mac.";
+"搜索和剪贴板可离线使用，数据仅保存在本机" = "La búsqueda y el portapapeles funcionan sin conexión. Los datos se guardan en este Mac.";
 "从备份导入" = "Importar una copia de seguridad";
 "开始设置" = "Empezar";
 "跳过引导" = "Omitir guía";
@@ -1449,13 +1450,15 @@
 "稍后设置" = "Configurar luego";
 "稍后再说" = "Más tarde";
 "设置呼出快捷键" = "Configura el atajo del lanzador";
-"保留 ⌥Space，或点击上方录制新快捷键。要使用 ⌘Space，请先在系统设置中停用 Spotlight 快捷键" = "Conserva ⌥Space o haz clic arriba para grabar otro atajo. Para usar ⌘Space, desactiva primero el atajo de Spotlight en Ajustes del Sistema.";
-"授予核心权限" = "Concede los permisos principales";
-"剪贴板自动粘贴、窗口分屏与窗口搜索、文本片段展开、快速操作自动替换" = "Pega desde el portapapeles, organiza y busca ventanas, expande fragmentos y sustituye texto con acciones rápidas.";
-"索引桌面、文稿与下载目录中的本地文件" = "Indexa archivos locales del Escritorio, Documentos y Descargas.";
-"连接 AI（可选）" = "Conecta la IA (opcional)";
-"无需配置 AI，也能使用本地搜索与剪贴板" = "La búsqueda local y el portapapeles funcionan sin IA.";
+"保留默认组合，或点击按键录制新快捷键" = "Usa el atajo predeterminado o haz clic en las teclas para cambiarlo";
+"如要使用 ⌘ Space，请先在系统设置中停用 Spotlight 快捷键" = "Para usar ⌘ Space, desactiva el atajo de Spotlight en Ajustes del Sistema.";
+"设置系统权限" = "Configurar permisos del sistema";
+"按需授权，也可以稍后在设置中开启" = "Concede los permisos que necesites ahora o más tarde en Ajustes";
+"自动粘贴、窗口分屏与搜索、片段展开和快速替换" = "Pegado automático, organización y búsqueda de ventanas, expansión y sustitución de texto";
+"索引桌面、文稿和下载文件夹，方便本地搜索" = "Indexar Escritorio, Documentos y Descargas para la búsqueda local";
+"连接 AI" = "Conectar IA";
+"无需连接 AI，也能使用本地搜索和剪贴板" = "La búsqueda local y el portapapeles funcionan sin IA";
 "准备就绪" = "Todo listo";
-"现在试试快捷键" = "Prueba tu atajo ahora";
+"现在按下 %@，试试快速搜索" = "Pulsa %@ para probar la búsqueda rápida";
 "快速搜索" = "Búsqueda rápida";
 "打开 Asky" = "Abrir Asky";

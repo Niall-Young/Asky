@@ -123,6 +123,7 @@ struct BackupSettingsView: View {
 struct BackupImportButton: View {
     let app: AppModel
     let title: String
+    var textOnly = false
     @State private var importSections = Set<BackupSection>()
     @State private var pendingImportPreview: ConfigurationImportPreview?
     @State private var importMode: ConfigurationImportMode = .replace
@@ -130,8 +131,18 @@ struct BackupImportButton: View {
     @State private var backupErrorMessage = ""
     @State private var showingBackupError = false
 
+    @ViewBuilder private var importButton: some View {
+        if textOnly {
+            Button(title, action: beginImportConfiguration)
+                .buttonStyle(.pressless)
+                .foregroundStyle(ThemeColor.kTextSubtle)
+        } else {
+            SettingsButton(title, action: beginImportConfiguration)
+        }
+    }
+
     var body: some View {
-        SettingsButton(title, action: beginImportConfiguration)
+        importButton
             .settingsDialog(isPresented: pendingImportPreview != nil) {
                 if let preview = pendingImportPreview {
                     ConfigurationImportConfirmDialog(

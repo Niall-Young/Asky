@@ -74,26 +74,30 @@ struct HotKeyRecorder: View {
 
     var body: some View {
         let tokens = HotKeyRecorderField.keyCaps(for: label)
-        HStack(spacing: prominent ? 6 : 2) {
+        HStack(spacing: prominent ? 10 : 2) {
             if tokens.isEmpty {
                 Text(L10n.text("录制快捷键"))
                     .font(.system(size: 13))
                     .foregroundStyle(ThemeColor.kTextSubtlest)
             } else {
                 ForEach(Array(tokens.enumerated()), id: \.offset) { _, token in
-                    Text(token)
-                        .font(.system(size: prominent ? 22 : 11.5, weight: .medium))
-                        .foregroundStyle(ThemeColor.kText)
-                        .padding(.horizontal, prominent ? 12 : (token.count > 1 ? 5 : 2))
-                        .frame(minWidth: prominent ? 46 : 18, minHeight: prominent ? 46 : 18)
-                        .background(scheme == .dark ? Color.white.opacity(0.13) : Color.black.opacity(0.09),
-                                    in: RoundedRectangle(cornerRadius: prominent ? 12 : 6, style: .continuous))
+                    if prominent {
+                        prominentKey(token)
+                    } else {
+                        Text(token)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(ThemeColor.kText)
+                            .padding(.horizontal, token.count > 1 ? 5 : 2)
+                            .frame(minWidth: 18, minHeight: 18)
+                            .background(scheme == .dark ? Color.white.opacity(0.13) : Color.black.opacity(0.09),
+                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
                 }
             }
         }
         .fixedSize()
-        .padding(.vertical, prominent ? 14 : 0)
-        .padding(.horizontal, prominent ? 22 : SettingsMetrics.hotkeyHorizontalPadding)
+        .padding(.vertical, prominent ? 2 : 0)
+        .padding(.horizontal, prominent ? 4 : SettingsMetrics.hotkeyHorizontalPadding)
         .frame(minWidth: SettingsMetrics.controlHeight, minHeight: SettingsMetrics.controlHeight,
                alignment: layout == .trailing ? .trailing : .leading)
         .accessibilityHidden(true)
@@ -113,6 +117,27 @@ struct HotKeyRecorder: View {
         .frame(minWidth: !prominent && layout == .column ? SettingsMetrics.hotkeyColumnMinWidth : nil, alignment: .leading)
         // Align the last keycap to the card inset without shrinking the recording target.
         .padding(.trailing, !prominent && layout == .trailing ? -SettingsMetrics.hotkeyHorizontalPadding : 0)
+    }
+
+    private func prominentKey(_ token: String) -> some View {
+        let face = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        let base = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let surface = SolidWindowPalette.settingsDialogBackground(scheme)
+        return Text(token)
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(ThemeColor.kText)
+            .padding(.horizontal, 10)
+            .frame(minWidth: token == "Space" ? 140 : 55, minHeight: 48)
+            .background(face.fill(LinearGradient(colors: [surface, SolidWindowPalette.cardBackground(scheme)],
+                                                 startPoint: .top, endPoint: .bottom)))
+            .overlay(face.strokeBorder(Color.white.opacity(scheme == .dark ? 0.12 : 0.9)))
+            .padding(.horizontal, 3)
+            .padding(.top, 2)
+            .padding(.bottom, 6)
+            .background(base.fill(LinearGradient(colors: [surface, ThemeColor.kBorderIntense.color(for: scheme)],
+                                                 startPoint: .top, endPoint: .bottom)))
+            .overlay(base.strokeBorder(ThemeColor.kBorderIntense))
+            .shadow(color: .black.opacity(0.12), radius: 4, y: 4)
     }
 }
 

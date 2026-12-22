@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import Contracts
 import SwiftUI
 import Theme
@@ -12,6 +11,11 @@ final class OnboardingFlow {
     enum Outcome { case stay, dismiss, openLauncher }
 
     private(set) var step: Step = .welcome
+    let recordsCompletion: Bool
+
+    init(preview: Bool = false) {
+        recordsCompletion = !preview
+    }
 
     func handle(_ action: Action) -> Outcome {
         switch action {
@@ -45,12 +49,12 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
 
     var isOpen: Bool { window != nil }
 
-    func show(presentation: WindowPresentation) {
+    func show(presentation: WindowPresentation, preview: Bool = false) {
         if let window {
             presentation.show(window, level: .floating)
             return
         }
-        flow = OnboardingFlow()
+        flow = OnboardingFlow(preview: preview)
         let frame = NSRect(x: 0, y: 0, width: 720, height: 520)
         let window = SettingsEditingWindow(contentRect: frame,
             styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -70,7 +74,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         let host = NSHostingView(rootView: view)
         host.sizingOptions = []
         host.frame = frame
-        window.contentView = WindowSurface.glassContentView(host, cornerRadius: OnboardingView.radius)
+        window.contentView = WindowSurface.solidContentView(host, cornerRadius: OnboardingView.radius)
         WindowSurface.register(window)
         window.setContentSize(frame.size)
         window.center()
@@ -88,7 +92,9 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         window?.makeFirstResponder(nil)
         window = nil
-        if !app.preferences.hasCompletedOnboarding { app.preferences.hasCompletedOnboarding = true }
+        if flow.recordsCompletion && !app.preferences.hasCompletedOnboarding {
+            app.preferences.hasCompletedOnboarding = true
+        }
         dock.onboardingOpen = false
     }
 
@@ -113,7 +119,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     }
 }
 
-private struct OnboardingView: View {
+struct OnboardingView: View {
     static let radius: CGFloat = 24
     let app: AppModel
     let flow: OnboardingFlow
@@ -124,23 +130,45 @@ private struct OnboardingView: View {
         VStack(spacing: 0) {
             header
             Group {
-                switch flow.step {
-                case .welcome: welcome
-                case .shortcut: shortcut
-                case .permissions: permissions
-                case .ai: OnboardingAIView(app: app)
-                case .ready: ready
+                if flow.step == .welcome {
+                    welcome
+                } else {
+                    stepContent
+                        .frame(width: 470)
+                        .padding(.top, 26)
                 }
             }
-            .frame(maxWidth: 554, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .overlay(alignment: .bottom) { SettingsToastOverlay(model: app.settingsToast) }
             footer
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .font(.system(size: 14))
+        .font(.system(size: 13))
         .foregroundStyle(ThemeColor.kText)
         .environment(app.settingsToast)
-        .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
+        .solidWindowBackground(in: RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
+    }
+
+    @ViewBuilder private var stepContent: some View {
+        switch flow.step {
+        case .welcome: EmptyView()
+        case .shortcut: shortcut
+        case .permissions:
+            VStack(spacing: 42) {
+                OnboardingTitle(title: L10n.text("设置系统权限"), detail: L10n.text("按需授权，也可以稍后在设置中开启"))
+                VStack(spacing: 0) {
+                    OnboardingPermissionRow(permission: .accessibility,
+                        detail: L10n.text("自动粘贴、窗口分屏与搜索、片段展开和快速替换"), toast: app.settingsToast)
+                    Divider().padding(.leading, 48)
+                    OnboardingPermissionRow(permission: .fullDiskAccess,
+                        detail: L10n.text("索引桌面、文稿和下载文件夹，方便本地搜索"), toast: app.settingsToast)
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 4)
+                .onboardingCard()
+            }
+        case .ai: OnboardingAIView(app: app)
+        case .ready: ready
+        }
     }
 
     private var header: some View {
@@ -148,45 +176,53 @@ private struct OnboardingView: View {
             WindowDragArea()
             HStack(spacing: 7) {
                 ForEach(OnboardingFlow.Step.allCases, id: \.self) { step in
-                    Capsule()
-                        .fill(ThemeColor.kText)
-                        .opacity(step == flow.step ? 0.75 : 0.18)
-                        .frame(width: step == flow.step ? 18 : 6, height: 6)
+                    Circle().fill(ThemeColor.kText)
+                        .opacity(step == flow.step ? 0.9 : 0.22)
+                        .frame(width: 5, height: 5)
                 }
             }
             .allowsHitTesting(false)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(flow.step.rawValue + 1) / \(OnboardingFlow.Step.allCases.count)")
         }
-        .overlay(alignment: .trailing) { SettingsWindowCloseButton(action: close).padding(.trailing, 14) }
+        .overlay(alignment: .trailing) {
+            Button(action: close) {
+                Image(mingCute: "xmark", size: 14)
+                    .foregroundStyle(ThemeColor.kIconSubtle)
+                    .frame(width: 24, height: 24)
+                    .background(ThemeColor.kBackgroundNeutral, in: Circle())
+            }
+            .buttonStyle(.pressless)
+            .accessibilityLabel(L10n.text("关闭"))
+            .help(L10n.text("关闭"))
+            .padding(.trailing, 20)
+        }
         .frame(height: 60)
     }
 
     private var footer: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 21) {
             if flow.step == .welcome {
-                BackupImportButton(app: app, title: L10n.text("从备份导入"))
+                BackupImportButton(app: app, title: L10n.text("从备份导入"), textOnly: true)
             } else {
-                SettingsButton(L10n.text("上一步")) { navigate(.back) }
+                Button(L10n.text("上一步")) { navigate(.back) }
             }
             Spacer()
             if flow.step != .ready {
                 Button(skipTitle) { navigate(.skip) }
-                    .buttonStyle(.pressless)
-                    .foregroundStyle(ThemeColor.kTextSubtle)
             }
             Button { navigate(.next) } label: {
-                HStack(spacing: 10) {
-                    Text(primaryTitle).fontWeight(.medium)
-                    Image(mingCute: "return", size: 14).accessibilityHidden(true)
-                }
-                .padding(.horizontal, 16)
-                .frame(minWidth: 112, minHeight: 38)
+                Text(primaryTitle).fontWeight(.medium)
+                    .padding(.horizontal, 16)
+                    .frame(minWidth: 96, minHeight: 36)
             }
-            .buttonStyle(SolidActionButtonStyle(prominent: true, radius: 11))
+            .buttonStyle(SolidActionButtonStyle(prominent: true, radius: 10))
+            .shadow(color: .black.opacity(0.09), radius: 3, y: 2)
         }
-        .padding(.horizontal, 26)
-        .frame(height: 82)
+        .buttonStyle(.pressless)
+        .foregroundStyle(ThemeColor.kTextSubtle)
+        .padding(.horizontal, 32)
+        .frame(height: 94)
     }
 
     private var primaryTitle: String {
@@ -207,116 +243,113 @@ private struct OnboardingView: View {
     }
 
     private var welcome: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 0) {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable().scaledToFit()
-                .frame(width: 124, height: 124)
-                .background {
-                    RadialGradient(colors: [BrandTheme.shared.color.tint.opacity(0.30), .clear],
-                                   center: .center, startRadius: 12, endRadius: 156)
-                        .frame(width: 320, height: 320)
-                        .allowsHitTesting(false)
-                }
+                .frame(width: 100, height: 100)
+                .background { OnboardingOrbits() }
+                .padding(.top, 28)
+                .frame(height: 195)
                 .accessibilityHidden(true)
-                .padding(.bottom, 6)
-            Text(L10n.text("欢迎使用 Asky")).font(.system(size: 32, weight: .semibold))
-            Text(L10n.text("搜索、剪贴板与 AI，一个快捷键呼出"))
-                .font(.system(size: 17)).foregroundStyle(ThemeColor.kTextSubtle)
-            Text(L10n.text("本地搜索与剪贴板完全在本地运行，离线可用，数据不上传服务器"))
-                .font(.system(size: 13)).foregroundStyle(ThemeColor.kTextSubtlest)
-                .padding(.top, 16)
+            Text(L10n.text("欢迎使用 Asky"))
+                .font(.system(size: 23, weight: .medium))
+                .frame(minHeight: 34)
+                .accessibilityAddTraits(.isHeader)
+            Text(L10n.text("用一个快捷键搜索文件、查看剪贴板或与 AI 对话"))
+                .font(.system(size: 14))
+                .foregroundStyle(ThemeColor.kTextSubtle)
+                .frame(minHeight: 22)
+                .padding(.top, 8)
+            HStack(spacing: 5) {
+                Image("Settings-permissions").resizable().frame(width: 14, height: 14)
+                    .accessibilityHidden(true)
+                Text(L10n.text("搜索和剪贴板可离线使用，数据仅保存在本机"))
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(ThemeColor.kTextSubtle)
+            .frame(minHeight: 20)
+            .padding(.top, 29)
         }
+        .frame(maxWidth: 610)
         .multilineTextAlignment(.center)
     }
 
     private var shortcut: some View {
         let coordinator = app.shortcutCoordinator
         let status = coordinator.status(for: .launcher)
-        return VStack(spacing: 22) {
-            OnboardingTitle(text: L10n.text("设置呼出快捷键"))
-            HotKeyRecorder(label: app.preferences.launcherHotKey.label, allowsPlainKey: false,
-                           allowsDoubleTapModifier: true, onRecordingChange: app.onHotKeyRecordingChange,
-                           apply: { code, modifiers, label in
-                               coordinator.applyGlobal(.launcher, code: code, modifiers: modifiers, label: label)
-                           }, prominent: true)
-                .onboardingCard()
-            if !status.isEmpty, status != L10n.text("已注册") {
-                Text(status).foregroundStyle(ThemeColor.kTextNegative)
-            }
-            Text(L10n.text("保留 ⌥Space，或点击上方录制新快捷键。要使用 ⌘Space，请先在系统设置中停用 Spotlight 快捷键"))
-                .foregroundStyle(ThemeColor.kTextSubtle)
+        return VStack(spacing: 0) {
+            OnboardingTitle(title: L10n.text("设置呼出快捷键"), detail: L10n.text("保留默认组合，或点击按键录制新快捷键"))
+            VStack(spacing: 20) {
+                HotKeyRecorder(label: app.preferences.launcherHotKey.label, allowsPlainKey: false,
+                               allowsDoubleTapModifier: true, onRecordingChange: app.onHotKeyRecordingChange,
+                               apply: { code, modifiers, label in
+                                   coordinator.applyGlobal(.launcher, code: code, modifiers: modifiers, label: label)
+                               }, prominent: true)
+                    .background {
+                        EllipticalGradient(colors: [BrandColor.blue.tint.opacity(0.12), .clear])
+                            .frame(width: 442, height: 142)
+                            .allowsHitTesting(false)
+                    }
+                VStack(spacing: 4) {
+                    if !status.isEmpty, status != L10n.text("已注册") {
+                        Text(status).foregroundStyle(ThemeColor.kTextNegative)
+                    }
+                    Text(L10n.text("如要使用 ⌘ Space，请先在系统设置中停用 Spotlight 快捷键"))
+                        .foregroundStyle(ThemeColor.kTextSubtle)
+                }
+                .font(.system(size: 12))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            LaunchAtLoginRow(app: app)
-                .padding(16)
-                .onboardingCard()
-        }
-    }
-
-    private var permissions: some View {
-        VStack(spacing: 16) {
-            OnboardingTitle(text: L10n.text("授予核心权限")).padding(.bottom, 10)
-            permission(.accessibility, detail: L10n.text("剪贴板自动粘贴、窗口分屏与窗口搜索、文本片段展开、快速操作自动替换"))
-            permission(.fullDiskAccess, detail: L10n.text("索引桌面、文稿与下载目录中的本地文件"))
-        }
-    }
-
-    private func permission(_ permission: SystemPermission, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Group {
-                if permission == .fullDiskAccess {
-                    OnboardingDiskAccessRow(toast: app.settingsToast)
-                } else {
-                    FeaturePermissionRow(permission: permission, toast: app.settingsToast)
-                }
             }
-            .font(.system(size: 15, weight: .medium))
-            .frame(minHeight: 32)
-            Text(detail)
-                .foregroundStyle(ThemeColor.kTextSubtle)
-                .fixedSize(horizontal: false, vertical: true)
+            .frame(maxHeight: 189)
+            LaunchAtLoginRow(app: app)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+                .frame(minHeight: 54)
+                .onboardingCard(radius: 12)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .onboardingCard()
     }
 
     private var ready: some View {
         let prefs = app.preferences
-        return VStack(spacing: 22) {
-            OnboardingTitle(text: L10n.text("准备就绪"))
-            if !prefs.launcherHotKey.label.isEmpty, app.hotKeyStatus == L10n.text("已注册") {
-                HStack(spacing: 10) {
-                    Text(L10n.text("现在试试快捷键"))
-                    LauncherActionKeyCap(value: prefs.launcherHotKey.label)
+        let shortcut = prefs.launcherHotKey.label
+        return VStack(spacing: 25) {
+            OnboardingTitle(title: L10n.text("准备就绪"),
+                            detail: !shortcut.isEmpty && app.hotKeyStatus == L10n.text("已注册")
+                                ? L10n.format("现在按下 %@，试试快速搜索", shortcut) : nil)
+            VStack(spacing: 0) {
+                VStack(spacing: 2) {
+                    reference(.applications, L10n.text("快速搜索"), prefs.launcherHotKey)
+                        .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 8))
+                    reference(.clipboard, L10n.text("剪贴板历史"), prefs.clipboardHotKey, keyword: app.commandKeyword("clipboard"))
+                    reference(.ai, L10n.text("AI 对话"), prefs.agentHotKey)
+                    reference(.notepad, L10n.text("记事本"), prefs.notepadHotKey)
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityValue(prefs.launcherHotKey.label)
-            }
-            Grid(horizontalSpacing: 10, verticalSpacing: 10) {
-                GridRow {
-                    reference(L10n.text("快速搜索"), prefs.launcherHotKey)
-                    reference(L10n.text("剪贴板历史"), prefs.clipboardHotKey, keyword: app.commandKeyword("clipboard"))
+                .padding(8)
+                Divider()
+                HStack(spacing: 7) {
+                    Image("AskyLauncherMark").resizable().frame(width: 18, height: 18)
+                        .foregroundStyle(ThemeColor.kIconSubtle).accessibilityHidden(true)
+                    Spacer()
+                    Text(L10n.text("更多操作"))
+                    OnboardingKeyCap(value: "⌘ K").padding(.trailing, 11)
+                    Text(L10n.text("打开设置"))
+                    OnboardingKeyCap(value: "⌘ ,")
                 }
-                GridRow {
-                    reference(L10n.text("AI 对话"), prefs.agentHotKey)
-                    reference(L10n.text("记事本"), prefs.notepadHotKey)
-                }
+                .font(.system(size: 12))
+                .foregroundStyle(ThemeColor.kTextSubtle)
+                .padding(.horizontal, 18)
+                .frame(minHeight: 44)
             }
-            HStack(spacing: 8) {
-                LauncherActionKeyCap(value: "⌘ K")
-                Text(L10n.text("更多操作"))
-                LauncherActionKeyCap(value: "⌘ ,").padding(.leading, 12)
-                Text(L10n.text("打开设置"))
-            }
-            .font(.system(size: 13))
-            .foregroundStyle(ThemeColor.kTextSubtle)
+            .onboardingCard(elevated: true)
         }
     }
 
-    private func reference(_ title: String, _ shortcut: LauncherActionShortcut?, keyword: String = "") -> some View {
+    private func reference(_ icon: LauncherFunctionIcon.Kind, _ title: String,
+                           _ shortcut: LauncherActionShortcut?, keyword: String = "") -> some View {
         let label = shortcut?.label ?? ""
-        return HStack(spacing: 6) {
+        return HStack(spacing: 9) {
+            LauncherFunctionIcon(kind: icon).accessibilityHidden(true)
             Text(title)
             Spacer(minLength: 0)
             if !keyword.isEmpty {
@@ -328,42 +361,56 @@ private struct OnboardingView: View {
             if label.isEmpty && keyword.isEmpty {
                 Text(L10n.text("未设置")).foregroundStyle(ThemeColor.kTextSubtlest)
             } else if !label.isEmpty {
-                LauncherActionKeyCap(value: label)
+                OnboardingKeyCap(value: label)
             }
         }
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, minHeight: 58)
-        .onboardingCard()
+        .padding(.horizontal, 10)
+        .frame(minHeight: 37)
         .accessibilityElement(children: .combine)
         .accessibilityValue([keyword, label].filter { !$0.isEmpty }.joined(separator: ", "))
     }
 }
 
-/// The drag-assistance window polls while waiting for a grant. Open the pane directly
-/// for Full Disk Access so checking chat.db is limited to appearance and return.
-private struct OnboardingDiskAccessRow: View {
+private struct OnboardingPermissionRow: View {
+    let permission: SystemPermission
+    let detail: String
     let toast: SettingsToastModel
     @State private var model = PermissionSettingsModel()
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let state = model.states[.fullDiskAccess]
-        HStack {
-            PermissionSettingsLabel(title: SystemPermission.fullDiskAccess.title, state: state,
-                                    trailingBadge: state == .authorized)
-            if state == nil {
-                Spacer()
-                SettingsActivityIndicator()
-            } else if state != .authorized {
-                Spacer()
-                SettingsButton(L10n.text("去授权")) {
-                    do { try SystemPermissions.openSettings(.fullDiskAccess) }
-                    catch { toast.showError(error.localizedDescription) }
+        HStack(spacing: 14) {
+            SettingsListGlyph(symbol: permission == .accessibility ? "person.crop.circle" : "folder")
+                .frame(width: 34, height: 34)
+                .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(permission.title).font(.system(size: 14, weight: .medium))
+                Text(detail).font(.system(size: 12))
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            if let state = model.states[permission] {
+                if state == .authorized {
+                    SettingsStatusBadge(title: L10n.text("已授权"), tone: .positive)
+                } else {
+                    OnboardingAction(title: L10n.text("去授权")) {
+                        if permission == .accessibility {
+                            PermissionAuthorizationWindow.shared.show(permission, colorScheme: scheme)
+                        } else {
+                            // Avoid the drag-assistance window's polling of full disk access.
+                            do { try SystemPermissions.openSettings(permission) }
+                            catch { toast.showError(error.localizedDescription) }
+                        }
+                    }
                 }
+            } else {
+                SettingsActivityIndicator()
             }
         }
-        .task { await model.refresh([.fullDiskAccess]) }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { await model.refresh([.fullDiskAccess]) }
+        .frame(minHeight: 86)
+        .onPermissionRefresh(poll: permission != .fullDiskAccess) {
+            await model.refresh([permission])
         }
     }
 }
@@ -373,25 +420,35 @@ private struct OnboardingAIView: View {
     @State private var editing = false
 
     var body: some View {
-        VStack(spacing: 14) {
-            OnboardingTitle(text: L10n.text("连接 AI（可选）"))
-            Text(L10n.text("无需配置 AI，也能使用本地搜索与剪贴板"))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-                .multilineTextAlignment(.center)
-            AskyScrollView {
-                VStack(spacing: 0) {
-                    ForEach(LocalAIProvider.allCases, id: \.self) { provider in
-                        if provider != LocalAIProvider.allCases.first { Divider() }
-                        LocalAIProviderRow(app: app, provider: provider, result: $app.localCatalogs[provider])
-                            .frame(minHeight: 46)
+        VStack(spacing: 25) {
+            OnboardingTitle(title: L10n.text("连接 AI"), detail: L10n.text("无需连接 AI，也能使用本地搜索和剪贴板"))
+            VStack(spacing: 0) {
+                AskyScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(LocalAIProvider.allCases, id: \.self) { provider in
+                            if provider != LocalAIProvider.allCases.first { Divider().padding(.leading, 31) }
+                            LocalAIProviderRow(app: app, provider: provider,
+                                               result: $app.localCatalogs[provider], onboarding: true)
+                                .frame(minHeight: 44)
+                        }
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 4)
+                .frame(height: 179)
+                Divider()
+                Button { editing = true } label: {
+                    HStack(spacing: 11) {
+                        SettingsListGlyph(symbol: "plus").frame(width: 20)
+                        Text(L10n.text("添加 API 供应商"))
+                    }
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .frame(maxWidth: .infinity, minHeight: 43, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressless)
             }
-            .frame(height: 204)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 3)
             .onboardingCard()
-            SettingsButton(L10n.text("添加 API 供应商")) { editing = true }
         }
         .settingsDialog(isPresented: editing) {
             ModelProfileEditorDialog(app: app, initialProfileID: nil, onSaved: { _ in
@@ -403,20 +460,119 @@ private struct OnboardingAIView: View {
 }
 
 private struct OnboardingTitle: View {
-    let text: String
+    let title: String
+    let detail: String?
 
     var body: some View {
-        Text(text)
-            .font(.system(size: 26, weight: .semibold))
-            .multilineTextAlignment(.center)
-            .accessibilityAddTraits(.isHeader)
+        VStack(spacing: 6) {
+            Text(title)
+                .font(.system(size: 20, weight: .medium))
+                .frame(minHeight: 30)
+                .accessibilityAddTraits(.isHeader)
+            if let detail {
+                Text(detail)
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .frame(minHeight: 21)
+            }
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+struct OnboardingAction: View {
+    let title: String
+    var busy = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 12, weight: .medium))
+                .opacity(busy ? 0 : 1)
+                .overlay { if busy { SettingsActivityIndicator() } }
+                .padding(.horizontal, 10)
+                .frame(minWidth: 62, minHeight: 28)
+                .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.pressless)
+        .disabled(busy)
+    }
+}
+
+private struct OnboardingKeyCap: View {
+    let value: String
+
+    var body: some View {
+        Text(value)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(ThemeColor.kTextSubtle)
+            .padding(.horizontal, 6)
+            .frame(minHeight: 21)
+            .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 5))
+            .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(ThemeColor.kBorder) }
+            .fixedSize()
+    }
+}
+
+private struct OnboardingCard: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    let radius: CGFloat
+    let elevated: Bool
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content.background {
+            shape.fill(SolidWindowPalette.settingsDialogBackground(scheme))
+                .shadow(color: .black.opacity(elevated ? 0.08 : 0.04),
+                        radius: elevated ? 12 : 6, y: elevated ? 8 : 3)
+        }
+        .overlay(shape.strokeBorder(ThemeColor.kBorderIntense, lineWidth: 1).allowsHitTesting(false))
     }
 }
 
 private extension View {
-    func onboardingCard() -> some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        return background(shape.fill(ThemeColor.kBackgroundNeutral))
-            .overlay(shape.strokeBorder(ThemeColor.kBorder, lineWidth: 1).allowsHitTesting(false))
+    func onboardingCard(radius: CGFloat = 16, elevated: Bool = false) -> some View {
+        modifier(OnboardingCard(radius: radius, elevated: elevated))
+    }
+}
+
+/// The dots rotate with their own ellipse, keeping their centers on the path.
+private struct OnboardingOrbits: View {
+    private let blue = BrandColor.blue.tint
+    private let violet = BrandColor.purple.tint
+
+    var body: some View {
+        ZStack {
+            EllipticalGradient(colors: [blue.opacity(0.18), .clear])
+                .frame(width: 640, height: 240)
+            EllipticalGradient(colors: [violet.opacity(0.12), .clear])
+                .frame(width: 288, height: 158).offset(x: 59, y: 6)
+            orbit(482, 116, tilt: -12, opacity: 0.42, dots: [(146, 7), (325, 4.5)])
+            orbit(408, 106, tilt: 9, opacity: 0.36, dots: [(202, 4.5), (28, 7)])
+            orbit(582, 136, tilt: -5, opacity: 0.24, dots: [(10, 4), (242, 3.5)])
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func orbit(_ width: CGFloat, _ height: CGFloat, tilt: Double,
+                       opacity: Double, dots: [(Double, CGFloat)]) -> some View {
+        Ellipse()
+            .stroke(LinearGradient(colors: [blue.opacity(0.08), blue.opacity(0.58), violet.opacity(0.16),
+                                             blue.opacity(0.62), blue.opacity(0.06)],
+                                   startPoint: .leading, endPoint: .trailing), lineWidth: 0.8)
+            .opacity(opacity)
+            .frame(width: width, height: height)
+            .overlay {
+                ForEach(dots.indices, id: \.self) { i in
+                    let radians = dots[i].0 * .pi / 180
+                    let diameter = dots[i].1
+                    Circle().fill(LinearGradient(colors: [.white, blue.opacity(0.65)],
+                                                 startPoint: .top, endPoint: .bottom))
+                        .frame(width: diameter, height: diameter)
+                        .shadow(color: blue.opacity(0.2), radius: 2, y: 1)
+                        .offset(x: cos(radians) * width / 2, y: sin(radians) * height / 2)
+                }
+            }
+            .rotationEffect(.degrees(tilt))
     }
 }

@@ -158,6 +158,10 @@ brew audit --cask niall-young/asky/asky
 
 先按 README 完成 Debug 构建，再执行 `python3 App/Tests/run-calendar-editor-regression.py`。默认检查标题、时间、日历选择和字段传递；`--preview` 打开实际分组弹窗，使用示例日历且不写入真实日程；另加 `--preview-error` 模拟首次冲突，检查窗口保留输入并允许重试。日期行展开月历与数字小时、分钟下拉框，创建直接经 ToolService 保存，不再交接 ICS 或打开日历应用。
 
+### 欢迎引导预览
+
+在 Debug 版的菜单栏中选择「预览欢迎引导」，或用 `--show-onboarding` 启动。预览使用真实设置，修改会保存，但退出预览不会改变首次启动完成标记。Release 没有这个预览菜单和启动参数。
+
 ### 通知预览
 
 Debug 参数 `--test-notification` 现在是 `--test-banner` 的兼容别名，均预览 Asky 自绘卡片，不再发送系统通知或请求通知权限；Release 不响应这两个参数。
@@ -319,6 +323,10 @@ brew audit --cask niall-young/asky/asky
 ### Message Calendar Editor Regression
 
 After the README Debug build, run `python3 App/Tests/run-calendar-editor-regression.py` to check title, date, calendar selection, and field forwarding. Add `--preview` to open the actual grouped editor with sample calendars and no real event writes; also add `--preview-error` to simulate an initial conflict and check editing and retrying. The date row opens a calendar with numeric hour and minute menus. Creation saves through ToolService without ICS handoff or launching Calendar.
+
+### Welcome Tour Preview
+
+In Debug, choose **Preview Welcome Tour** in the menu bar or launch with `--show-onboarding`. Changes to settings are saved. Closing the preview leaves the first-launch flag untouched. Release builds omit this menu item and ignore the flag.
 
 ### Notification Preview
 

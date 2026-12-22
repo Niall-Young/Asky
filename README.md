@@ -120,7 +120,9 @@ brew install --cask niall-young/asky/asky
 
 也可从 [Releases](https://github.com/Niall-Young/Asky/releases) 下载 DMG 拖入「应用程序」。应用内置自动更新，安装前会校验 SHA-256 与开发者签名，可在「设置 › 关于 › 软件更新」中管理。
 
-首次启动会打开五步欢迎引导（可随时从菜单栏「欢迎引导」或 `asky://onboarding` 重新打开），之后常驻菜单栏，按需完成以下配置：
+首次启动时，Asky 会显示五步欢迎引导，之后常驻菜单栏。随时可用 `asky://onboarding` 重新打开引导。仅 Debug 版在菜单栏提供「预览欢迎引导」。
+
+可按需完成以下配置。
 
 1. **打开入口**：通过菜单栏图标或全局快捷键唤起快速搜索、剪贴板历史与 AI 助手
 2. **系统权限**：自动粘贴、窗口搜索、应用菜单搜索与窗口分屏需要辅助功能权限；文件索引需覆盖「桌面、文稿、下载」时授予完全磁盘访问权限。可在「设置 › 系统权限」或日历、联系人、文件搜索、窗口管理等功能的设置页查看和管理授权
@@ -335,7 +337,9 @@ brew install --cask niall-young/asky/asky
 
 Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases) and drag `Asky.app` into Applications. In-app automatic updates verify SHA-256 checksums and developer signatures, and can be managed in **Settings › About › Software Update**.
 
-First launch opens a five-step Welcome Onboarding flow (reopen anytime from **Welcome Guide** in the menu bar or `asky://onboarding`). Afterwards Asky lives in the menu bar — set up what you need:
+Asky opens a five-step welcome tour on first launch, then stays in the menu bar. Reopen the tour anytime with `asky://onboarding`. Only Debug builds include **Preview Welcome Tour** in the menu bar.
+
+Choose the settings you need below.
 
 1. **Open Surfaces**: Launch Quick Search, Clipboard History, and AI Assistant from the menu bar or global shortcuts.
 2. **System Permissions**: Auto-paste, window search, app menu search, and window tiling require Accessibility access; Full Disk Access lets the local file index include Desktop, Documents, and Downloads. Review and manage access in **Settings › System Permissions** or on individual settings pages such as Calendar, Contacts, File Search, and Window Management.

@@ -144,7 +144,14 @@ enum ConfigurationBackupRegression {
             try require(restored.hasCompletedOnboarding == value, "Onboarding flag must survive restart")
         }
 
+        let preview = OnboardingFlow(preview: true)
+        try require(!preview.recordsCompletion && preview.handle(.skip) == .dismiss,
+                    "Dismissing a Debug preview must not complete first launch")
+        for _ in OnboardingFlow.Step.allCases.dropFirst() { _ = preview.handle(.next) }
+        try require(preview.handle(.next) == .openLauncher && !preview.recordsCompletion,
+                    "Finishing a preview must open the launcher without recording first launch")
         let flow = OnboardingFlow()
+        try require(flow.recordsCompletion, "Normal onboarding must still record completion")
         try require(flow.step == .welcome && flow.handle(.back) == .stay && flow.step == .welcome, "Welcome boundary")
         try require(flow.handle(.skip) == .dismiss, "Skipping welcome should not open the launcher")
         for step in [OnboardingFlow.Step.shortcut, .permissions, .ai, .ready] {
