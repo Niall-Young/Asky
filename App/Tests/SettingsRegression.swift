@@ -4324,6 +4324,65 @@ enum SettingsRegression {
         }
     }
 
+    private static func assertMenuBarSwitchAnimationLifecycle() async throws {
+        let stateModel = SystemActionsMenuBarModel()
+        let clearDownloads = SystemActionCatalog.action(for: .clearDownloads)
+        let ejectDisks = SystemActionCatalog.action(for: .ejectDisks)
+        let darkMode = SystemActionCatalog.action(for: .darkMode)
+
+        // 1. One-shot action keeps Toggle identity intact across OFF -> ON -> OFF.
+        let initialRev = stateModel.syncRevision(for: .clearDownloads)
+        let startedAt = ContinuousClock.now
+        stateModel.beginExecution(.clearDownloads, optimisticTarget: true)
+        precondition(stateModel.isSwitchOn(for: clearDownloads),
+                     "One-shot menu bar action must optimistically flip ON immediately for native switch animation")
+        precondition(!stateModel.spinnerIDs.contains(.clearDownloads),
+                     "Fast actions must not immediately show a spinner and tear down the switch")
+        precondition(stateModel.syncRevision(for: .clearDownloads) == initialRev)
+
+        stateModel.markCompleted(
+            .clearDownloads,
+            startedAt: startedAt,
+            holdAfterFinish: .milliseconds(80),
+            minimumTotal: .milliseconds(120)
+        )
+        stateModel.finishBusy(.clearDownloads)
+        precondition(stateModel.isSwitchOn(for: clearDownloads),
+                     "Completed one-shot action must stay ON briefly before animating back OFF")
+        precondition(stateModel.syncRevision(for: .clearDownloads) == initialRev,
+                     "Completing a one-shot action must not recreate the Toggle view")
+
+        try await Task.sleep(for: .milliseconds(180))
+        precondition(!stateModel.isSwitchOn(for: clearDownloads),
+                     "Completed one-shot action must return to OFF after the hold interval")
+        precondition(stateModel.syncRevision(for: .clearDownloads) == initialRev,
+                     "Resetting a one-shot action to OFF must animate the existing Toggle without changing its id")
+
+        // 2. Immediate failure holds ON briefly so SwiftUI drives an animated ON -> OFF rollback.
+        let ejectRev = stateModel.syncRevision(for: .ejectDisks)
+        let ejectStart = ContinuousClock.now
+        stateModel.beginExecution(.ejectDisks, optimisticTarget: true)
+        stateModel.settlePendingTarget(.ejectDisks, startedAt: ejectStart, matchesTarget: false)
+        stateModel.finishBusy(.ejectDisks)
+        precondition(stateModel.isSwitchOn(for: ejectDisks),
+                     "Immediate failure must hold ON briefly so SwiftUI renders before rolling back")
+        try await Task.sleep(for: .milliseconds(280))
+        precondition(!stateModel.isSwitchOn(for: ejectDisks),
+                     "Failed action must smoothly roll back to OFF")
+        precondition(stateModel.syncRevision(for: .ejectDisks) == ejectRev)
+
+        // 3. Stateful toggle transitions smoothly without recreating the Toggle view.
+        let darkRev = stateModel.syncRevision(for: .darkMode)
+        let darkStart = ContinuousClock.now
+        stateModel.beginExecution(.darkMode, optimisticTarget: true)
+        precondition(stateModel.isSwitchOn(for: darkMode))
+        stateModel.states[.darkMode] = SystemActionState(enabled: true, available: true, known: true)
+        stateModel.settlePendingTarget(.darkMode, startedAt: darkStart, matchesTarget: true)
+        stateModel.finishBusy(.darkMode)
+        precondition(stateModel.isSwitchOn(for: darkMode))
+        precondition(stateModel.syncRevision(for: .darkMode) == darkRev)
+    }
+
     private static func assertSettingsArchitecture(_ model: AppModel) async throws {
         // 1. Sidebar ownership and declarative extension registry parity
         let allGroupedTabs = SettingsSidebarGroup.allCases.flatMap(\.tabs)
@@ -4490,6 +4549,7 @@ enum SettingsRegression {
             }
 
             try await assertMenuBarDialogSearch(model)
+            try await assertMenuBarSwitchAnimationLifecycle()
         }
         precondition(L10n.text("新建片段", table: .snippets) == "新建片段" || !L10n.text("新建片段", table: .snippets).isEmpty,
                      "Snippets.strings table must resolve")
