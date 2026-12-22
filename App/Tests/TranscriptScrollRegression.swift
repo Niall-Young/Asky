@@ -92,7 +92,13 @@ enum TranscriptScrollRegression {
         let chunks = [bubbles[0] + "<asky-spl", "it/>" + bubbles[1], marker + bubbles[2]]
         for (index, chunk) in chunks.enumerated() {
             model.handle(.textDelta(taskID: "stream", chunk), conversationID: chat)
-            try await Task.sleep(for: .milliseconds(550))
+            for _ in 0..<75 {
+                try await Task.sleep(for: .milliseconds(16))
+                host.layoutSubtreeIfNeeded()
+                let texts = textViews(host).map(\.string)
+                precondition(!texts.contains { $0.contains("asky-spl") })
+                if texts.filter(bubbles.contains) == Array(bubbles.prefix(index + 1)) { break }
+            }
             _ = try capture("stream-\(index + 1)")
             let texts = textViews(host).map(\.string)
             precondition(!texts.contains { $0.contains("asky-spl") })
@@ -112,13 +118,14 @@ enum TranscriptScrollRegression {
         _ = try capture("link-pending")
         precondition(textViews(host).contains { $0.string == intro })
         model.handle(.textDelta(taskID: "link", ")，沿湖向西走。"), conversationID: chat)
-        for _ in 0..<35 {
+        for _ in 0..<140 {
             try await Task.sleep(for: .milliseconds(16))
             host.layoutSubtreeIfNeeded()
             for view in textViews(host) where view.string.hasPrefix(intro) {
                 precondition(view.string == intro || view.string.hasPrefix(intro + "地图"))
                 precondition(!view.string.contains("example.com"))
             }
+            if textViews(host).contains(where: { $0.string == intro + "地图，沿湖向西走。" }) { break }
         }
         _ = try capture("link-complete")
         guard let body = textViews(host).first(where: { $0.string == intro + "地图，沿湖向西走。" }) else {
@@ -140,7 +147,7 @@ enum TranscriptScrollRegression {
         precondition(textViews(host).contains { $0.string.trimmingCharacters(in: .whitespaces) == bareIntro.trimmingCharacters(in: .whitespaces) })
         precondition(!textViews(host).contains { $0.string.contains("www.bai") })
         model.handle(.textDelta(taskID: "bare-url", "du.com" + bareTail), conversationID: chat)
-        for _ in 0..<50 {
+        for _ in 0..<160 {
             try await Task.sleep(for: .milliseconds(16))
             host.layoutSubtreeIfNeeded()
             if textViews(host).contains(where: { $0.string == bareIntro + bareHost + bareTail }) { break }

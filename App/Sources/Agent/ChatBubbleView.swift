@@ -637,12 +637,12 @@ struct ChatBubble: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         case .toolNarration:
-            let contextActions = assistantContextActions
+            let contextActions = item.isStreaming ? nil : assistantContextActions
             let bubbleShape = grouping.shape(for: .leading)
             HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
                 MaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
                     ChatMarkdownView(text: item.text).equatable()
-                        .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
+                        .environment(\.chatQuoteAction, item.isStreaming ? nil : { model.addQuote($0, sourceMessageID: item.id) })
                         .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
                         .environment(\.chatBubbleContextActions, contextActions)
                         .environment(\.chatMarkdownInBubble, true)
@@ -666,26 +666,32 @@ struct ChatBubble: View {
                             userReactionBadge
                         }
                         .contextMenu {
-                            assistantContextMenuItems(contextActions)
+                            if let actions = contextActions {
+                                assistantContextMenuItems(actions)
+                            }
                         }
                 }
-                Color.clear
-                    .frame(width: AssistantSideActionBar.width, height: AssistantSideActionBar.height)
-                    .layoutPriority(1)
+                if contextActions != nil {
+                    Color.clear
+                        .frame(width: AssistantSideActionBar.width, height: AssistantSideActionBar.height)
+                        .layoutPriority(1)
+                }
             }
             .overlay(alignment: .trailing) {
-                AssistantSideActionBar(
-                    messageID: item.id,
-                    timestamp: item.completedAt ?? item.createdAt,
-                    currentReaction: item.userReaction,
-                    accentColor: SolidWindowPalette.actionFill(scheme),
-                    hoverState: hoverState,
-                    bubblePopover: bubblePopover,
-                    onSelectReaction: { model.toggleUserReaction($0, for: item.id) },
-                    onReply: contextActions.reply,
-                    onCopy: contextActions.copy,
-                    onShare: contextActions.share
-                )
+                if let actions = contextActions {
+                    AssistantSideActionBar(
+                        messageID: item.id,
+                        timestamp: item.completedAt ?? item.createdAt,
+                        currentReaction: item.userReaction,
+                        accentColor: SolidWindowPalette.actionFill(scheme),
+                        hoverState: hoverState,
+                        bubblePopover: bubblePopover,
+                        onSelectReaction: { model.toggleUserReaction($0, for: item.id) },
+                        onReply: actions.reply,
+                        onCopy: actions.copy,
+                        onShare: actions.share
+                    )
+                }
             }
             .padding(.bottom, item.userReaction == nil ? 0 : ChatReactionBadgeLayout.verticalOverhang)
             .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85), value: item.userReaction != nil)

@@ -245,11 +245,12 @@ struct Transcript: View {
                 typingTopSpacing: thinkingGroupIndex.map { groupLayouts[$0].typingTopSpacing },
                 typingStatus: thinkingGroupIndex.flatMap { allGroups[$0].longWaitStatus }
             )
+            let isStreamingReply = !model.replyStream.visible.isEmpty || !model.replyStream.hiddenItemIDs.isEmpty
             let latestCompletedReplyID = allGroups.last(where: { $0.content.contains { $0.kind == .assistant } })?
                 .content.first(where: { $0.kind == .assistant })?.id
             CompatibleTranscriptScroll(
                 submittedMessageID: items.last(where: { $0.kind == .user })?.id,
-                isWaiting: isRunning,
+                isWaiting: isRunning || isStreamingReply,
                 completedReplyID: latestCompletedReplyID,
                 viewport: viewport,
                 scrollActivity: scrollActivity,
@@ -424,9 +425,18 @@ struct Transcript: View {
             result[result.count - 1].longWaitStatus = longWaitStatus
         }
         let preview = model.replyStream.visible
-        if let first = preview.first, let last = result.indices.last,
-           (isRunning && taskID == first.responseID) || result[last].items.contains(where: { $0.id == first.id }) {
-            result[last].streamingReply = preview
+        let hiddenIDs = model.replyStream.hiddenItemIDs
+        if (!preview.isEmpty || !hiddenIDs.isEmpty), let last = result.indices.last {
+            let streamResponseID = model.replyStream.activeResponseID ?? preview.first?.responseID
+            let matchesRunning = isRunning && streamResponseID != nil && taskID == streamResponseID
+            let matchesItems = result[last].items.contains {
+                hiddenIDs.contains($0.id) || preview.first?.id == $0.id
+                    || (streamResponseID != nil && $0.responseID == streamResponseID)
+            }
+            if matchesRunning || matchesItems {
+                result[last].streamingReply = preview
+                result[last].streamingHiddenIDs = hiddenIDs
+            }
         }
         return result.filter { $0.showsThinkingIndicator || !$0.content.isEmpty }
     }

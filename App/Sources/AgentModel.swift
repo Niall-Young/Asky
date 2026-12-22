@@ -1556,12 +1556,17 @@ final class AgentModel {
             streaming = text
             clearLongWaitStatus()
         case .toolCall(_, let req):
-            replyStream.reset()
-            // Retain text already shown to the user as a visible pre-tool bubble.
+            // Retain text already shown to the user as a visible pre-tool bubble, streaming it smoothly.
             let narration = AgentMessageSplit.strippingMarkers(streaming)
             let emittedNarration = !narration.isEmpty
             if emittedNarration {
-                appendTrimmed(ChatItem(id: UUID().uuidString, kind: .toolNarration, text: narration))
+                let narrationID = replyStream.narrationBubbleID()
+                appendTrimmed(ChatItem(id: narrationID, kind: .toolNarration, text: narration))
+                if let savedNarration = items.last(where: { $0.id == narrationID }) {
+                    replyStream.commitNarration(savedNarration)
+                }
+            } else {
+                replyStream.discardDraft()
             }
             pendingReply = nil
             streaming = ""
@@ -1599,7 +1604,7 @@ final class AgentModel {
                 refreshLongWaitStatusIfActivityChanged(for: activeTaskID)
             }
         case .clarification(_, let q):
-            replyStream.reset()
+            replyStream.discardDraft()
             pendingReply = q
             streaming = ""
             clearLongWaitStatus()
@@ -1684,7 +1689,9 @@ final class AgentModel {
         for item in items where item.responseID == taskID {
             savePresentation(item, conversationID: cid)
         }
-        if completed, let taskID, replyID != nil {
+        let shouldStreamFinalReply = (finishedState == .completed || finishedState == .awaitingInput)
+            && taskID != nil && stoppedTaskID != taskID && replyID != nil
+        if shouldStreamFinalReply, let taskID {
             let bubbles = items.filter { $0.responseID == taskID && $0.kind == .assistant }
             replyStream.finish(bubbles)
         } else {

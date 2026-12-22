@@ -4246,14 +4246,75 @@ enum AgentReplyRegression {
         }
         precondition(model.replyStream.visible.isEmpty)
         precondition(ChatShareTurnText.merged(from: saved) == parts.joined(separator: "\n\n"))
+        // Bounded pacing prevents sudden multi-line jumps even on long replies.
+        precondition(ReplyBubbleStream.stepSize(remainingSteps: 10) == 1)
+        precondition(ReplyBubbleStream.stepSize(remainingSteps: 120) == 2)
+        precondition(ReplyBubbleStream.stepSize(remainingSteps: 300) == 3)
+        precondition(ReplyBubbleStream.stepSize(remainingSteps: 1000) == 4)
+
+        // Clarification replies (`awaitingInput`) must also stream smoothly instead of popping in.
+        model.beginResponse(taskID: "clarify")
+        let question = "请问你想查哪个城市的天气？"
+        model.handle(.clarification(taskID: "clarify", question: question), conversationID: cid)
+        model.handle(.taskState(taskID: "clarify", .awaitingInput), conversationID: cid)
+        model.finishTask(conversationID: cid)
+        var sawPartialClarification = false
+        for _ in 0..<250 where !model.replyStream.visible.isEmpty {
+            if let live = model.replyStream.visible.last, live.text != question {
+                precondition(question.hasPrefix(live.text) && live.isStreaming)
+                sawPartialClarification = true
+            }
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            precondition(sawPartialClarification, "Clarification prose must stream progressively")
+        }
+        precondition(model.replyStream.visible.isEmpty && model.replyStream.hiddenItemIDs.isEmpty)
+
+        // A second parallel tool call or fast final reply must not abort an in-flight narration stream.
+        model.beginResponse(taskID: "narration-order")
+        let preTool = "我先查一查这个效果。"
+        let fastFinal = "查到了，结果已经整理好。"
+        model.handle(.textDelta(taskID: "narration-order", preTool), conversationID: cid)
+        model.handle(.toolCall(taskID: "narration-order", ActionRequest(requestID: "p-tool-1", tool: "web_search", arguments: [:], origin: .agent(sessionID: cid), intent: .explicitRequest)), conversationID: cid)
+        model.handle(.toolCall(taskID: "narration-order", ActionRequest(requestID: "p-tool-2", tool: "web_read_page", arguments: [:], origin: .agent(sessionID: cid), intent: .explicitRequest)), conversationID: cid)
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            precondition(model.replyStream.visible.first?.kind == .toolNarration
+                && model.replyStream.visible.first?.text != preTool,
+                "Parallel tool call must keep narration streaming smoothly")
+        }
+        model.handle(.message(taskID: "narration-order", fastFinal), conversationID: cid)
+        model.handle(.taskState(taskID: "narration-order", .completed), conversationID: cid)
+        model.finishTask(conversationID: cid)
+        var sawNarrationBeforeFinal = false
+        var sawFinalPartial = false
+        for _ in 0..<400 where !model.replyStream.visible.isEmpty || !model.replyStream.hiddenItemIDs.isEmpty {
+            let live = model.replyStream.visible
+            if live.contains(where: { $0.kind == .toolNarration }) {
+                precondition(!live.contains(where: { $0.kind == .assistant }),
+                             "Final reply must wait until preceding narration finishes streaming")
+                sawNarrationBeforeFinal = true
+            }
+            if let reply = live.last(where: { $0.kind == .assistant }), reply.text != fastFinal {
+                precondition(fastFinal.hasPrefix(reply.text))
+                sawFinalPartial = true
+            }
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            precondition(sawNarrationBeforeFinal && sawFinalPartial,
+                         "Narration and fast final reply must both reveal progressively in order")
+        }
+
         model.beginResponse(taskID: "cancel")
         model.handle(.textDelta(taskID: "cancel", "未完成的内容"), conversationID: cid)
         model.handle(.taskState(taskID: "cancel", .cancelled), conversationID: cid)
         model.finishTask(conversationID: cid)
         model.open(cid)
         try await Task.sleep(for: .milliseconds(80))
-        precondition(model.replyStream.visible.isEmpty && model.items.filter { $0.kind == .assistant }.map(\.text) == parts)
-        print("Streaming reply regression passed: live prefixes, stable IDs, ordered bubbles, cancellation and history")
+        precondition(model.replyStream.visible.isEmpty
+            && model.items.filter { $0.kind == .assistant }.map(\.text) == parts + [question, fastFinal])
+        print("Streaming reply regression passed: live prefixes, stable IDs, ordered bubbles, narrations, clarifications, cancellation and history")
     }
 
     static func toolRepliesRegression(app: AppModel, capture: Bool = false) async throws {
@@ -4268,7 +4329,9 @@ enum AgentReplyRegression {
         if let controller { controller.show() }
         func group() -> ChatResponseGroup {
             ChatResponseGroup(id: "complete-reply", items: model.items.filter { $0.responseID == "complete-reply" },
-                              isRunning: model.isRunning, state: model.state, streamingReply: model.replyStream.visible)
+                              isRunning: model.isRunning, state: model.state,
+                              streamingReply: model.replyStream.visible,
+                              streamingHiddenIDs: model.replyStream.hiddenItemIDs)
         }
         func snapshot(_ name: String, delay: Duration = .milliseconds(300)) async throws {
             guard capture else { return }
@@ -4294,11 +4357,25 @@ enum AgentReplyRegression {
             let request = ActionRequest(requestID: "activity-tool-\(index)", tool: index == 0 ? "plugin_orca__cli_query" : "web_search", arguments: [:], origin: .agent(sessionID: cid), intent: .explicitRequest)
             model.handle(.toolCall(taskID: "complete-reply", request), conversationID: cid)
             precondition(group().tools.last?.kind == .tool(nil))
-            precondition(group().showsThinkingIndicator && group().content.allSatisfy { $0.kind == .toolNarration })
             precondition(model.streaming.isEmpty, "The next model completion must start with an empty stream")
             precondition(model.items.last(where: { $0.kind == .toolNarration })?.text == text,
                          "Pre-tool text remains stored without becoming visible dialogue")
             precondition(group().steps.filter { $0.kind == .toolNarration }.count == index + 1)
+            var sawPartialNarration = false
+            for _ in 0..<250 where !model.replyStream.visible.isEmpty || !model.replyStream.hiddenItemIDs.isEmpty {
+                let current = group()
+                precondition(!current.showsThinkingIndicator && current.content.allSatisfy { $0.kind == .toolNarration })
+                precondition(current.content.count == index + 1, "Pre-tool narration must replace in place without duplicating")
+                if let last = current.content.last, last.isStreaming, last.text != text {
+                    precondition(text.hasPrefix(last.text))
+                    sawPartialNarration = true
+                }
+                try await Task.sleep(for: .milliseconds(8))
+            }
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                precondition(sawPartialNarration, "Pre-tool narration must reveal progressively inside its bubble")
+            }
+            precondition(group().showsThinkingIndicator && group().content.allSatisfy { $0.kind == .toolNarration })
             precondition(group().content.map(\.text) == Array(narration.prefix(index + 1)),
                          "Each pre-tool bubble must display exactly once, including consecutive deltas")
             if index == 0 { try await snapshot("tool") }
@@ -4332,7 +4409,7 @@ enum AgentReplyRegression {
         precondition(model.items.filter { $0.kind == .assistant }.count == 1)
         precondition(model.items.last?.text == final)
         try await snapshot("transition", delay: .milliseconds(70))
-        for _ in 0..<250 where !model.replyStream.visible.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<450 where !model.replyStream.visible.isEmpty || !model.replyStream.hiddenItemIDs.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         precondition(!group().showsThinkingIndicator && group().content.map(\.text) == narration + [final])
         try await snapshot("completed")
         model.open(cid)
@@ -8621,7 +8698,7 @@ enum AgentReplyRegression {
         try writeSnapshot(arrivedRep, suffix: "arrived")
 
         try await Task.sleep(for: .milliseconds(360))
-        for _ in 0..<250 where !model.replyStream.visible.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<450 where !model.replyStream.visible.isEmpty || !model.replyStream.hiddenItemIDs.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         let settledRep = snapshot()
         try writeSnapshot(settledRep, suffix: "settled")
 

@@ -14,12 +14,15 @@ struct ChatResponseGroup: Identifiable, Equatable {
     var longWaitStatus: AgentLongWaitNarration.Status?
     var suppressThinkingIndicator = false
     var streamingReply: [ChatItem] = []
+    var streamingHiddenIDs: Set<String> = []
 
     var tools: [ChatItem] { items.filter { if case .tool = $0.kind { true } else { false } } }
     var steps: [ChatItem] {
         items.filter { if case .tool = $0.kind { return true }; return $0.kind == .toolNarration }
     }
     var content: [ChatItem] {
+        let streamingByID = Dictionary(uniqueKeysWithValues: streamingReply.map { ($0.id, $0) })
+        var replacedIDs: Set<String> = []
         var primary: [ChatItem] = []
         var cards: [ChatItem] = []
         for item in items {
@@ -31,18 +34,26 @@ struct ChatResponseGroup: Identifiable, Equatable {
                     cards.append(item)
                 }
             case .toolNarration:
-                if !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if let live = streamingByID[item.id] {
+                    primary.append(live)
+                    replacedIDs.insert(item.id)
+                } else if streamingHiddenIDs.contains(item.id) {
+                    continue
+                } else if !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     primary.append(item)
                 }
             case .assistant:
-                if !isRunning && streamingReply.isEmpty {
+                if !isRunning && streamingReply.isEmpty && streamingHiddenIDs.isEmpty {
                     primary.append(item)
                 }
             default:
                 primary.append(item)
             }
         }
-        if !streamingReply.isEmpty { return primary + streamingReply }
+        let trailingStreaming = streamingReply.filter { !replacedIDs.contains($0.id) }
+        if !trailingStreaming.isEmpty || !streamingHiddenIDs.isEmpty {
+            return primary + trailingStreaming
+        }
         return primary + Self.consolidatingMemoryCards(cards)
     }
 
@@ -71,7 +82,7 @@ struct ChatResponseGroup: Identifiable, Equatable {
         return result
     }
     var workSeconds: Int? { items.compactMap(\.workSeconds).last }
-    var showsThinkingIndicator: Bool { isRunning && !suppressThinkingIndicator && streamingReply.isEmpty }
+    var showsThinkingIndicator: Bool { isRunning && !suppressThinkingIndicator && streamingReply.isEmpty && streamingHiddenIDs.isEmpty }
     var activityLabel: String {
         if state == .running || state == .starting || state == nil {
             if let tool = tools.last(where: { $0.kind == .tool(nil) }) {

@@ -1,49 +1,158 @@
 import AppKit
 import Contracts
 
-/// Transient presentation of one live reply. History and notifications always use the
-/// complete saved messages, even while a batched completion is still being revealed.
+/// Transient presentation of one live turn's AI prose (pre-tool narrations, live drafts,
+/// clarifications and final multi-bubble replies). History and notifications always use the
+/// complete saved messages, even while text is still being revealed smoothly inside bubbles.
 @MainActor @Observable
 final class ReplyBubbleStream {
-    private static let textIntervalMS = 38
+    private struct Entry {
+        var item: ChatItem
+        var plan: ReplyStreamMarkdown
+        var revealed: Int
+        var isDraft: Bool
+    }
+
+    private static let textIntervalMS = 34
+    private static let initialDraftDelayMS = 32
+    private static let firstFrameDelayMS = 95
+    private static let betweenBubblesDelayMS = 110
+
     private(set) var visible: [ChatItem] = []
+    private(set) var hiddenItemIDs: Set<String> = []
+    private(set) var activeResponseID: String?
+
     @ObservationIgnored private var task: Task<Void, Never>?
-    @ObservationIgnored private var pending: (source: String, responseID: String)?
-    @ObservationIgnored private var target: [(item: ChatItem, markdown: ReplyStreamMarkdown)] = []
+    @ObservationIgnored private var pendingDraft: (source: String, responseID: String)?
+    @ObservationIgnored private var entries: [Entry] = []
     @ObservationIgnored private var finished = false
-    @ObservationIgnored private var stride = 1
+
+    /// Bounded per-tick step size so short narrations feel gentle and long replies never
+    /// dump tens of characters in a single frame or trigger sudden layout jumps.
+    static func stepSize(remainingSteps: Int) -> Int {
+        switch remainingSteps {
+        case ...40: return 1
+        case 41...180: return 2
+        case 181...420: return 3
+        default: return 4
+        }
+    }
 
     func reset() {
         task?.cancel()
         task = nil
-        pending = nil
-        target = []
+        pendingDraft = nil
+        entries = []
         finished = false
+        activeResponseID = nil
         if !visible.isEmpty { visible = [] }
+        if !hiddenItemIDs.isEmpty { hiddenItemIDs = [] }
+    }
+
+    /// Discards any unpersisted live draft without interrupting committed pre-tool narrations
+    /// that are still revealing smoothly.
+    func discardDraft() {
+        pendingDraft = nil
+        entries.removeAll(where: \.isDraft)
+        if entries.isEmpty {
+            reset()
+        } else {
+            syncPublishedState()
+        }
     }
 
     func receive(_ source: String, responseID: String) {
-        // Coalesce provider callbacks and let a following tool call consume its narration.
-        pending = (source, responseID)
-        if task == nil { schedule(after: visible.isEmpty ? 32 : Self.textIntervalMS) }
+        // Coalesce provider callbacks while preserving any committed narration ahead of the draft.
+        activeResponseID = responseID
+        pendingDraft = (source, responseID)
+        if task == nil {
+            schedule(after: visible.isEmpty && entries.isEmpty ? Self.initialDraftDelayMS : Self.textIntervalMS)
+        }
     }
 
     func bubbleID(at index: Int) -> String {
-        visible.indices.contains(index) ? visible[index].id : UUID().uuidString
+        let assistantEntries = entries.filter { $0.isDraft || $0.item.kind == .assistant }
+        return assistantEntries.indices.contains(index) ? assistantEntries[index].item.id : UUID().uuidString
+    }
+
+    func narrationBubbleID() -> String {
+        if let activeDraft = entries.first(where: { $0.isDraft && $0.revealed > 0 }) {
+            return activeDraft.item.id
+        }
+        return UUID().uuidString
+    }
+
+    /// Commits a pre-tool narration bubble so it reveals smoothly in-place instead of popping
+    /// onto screen all at once, without replaying characters already revealed by a live draft.
+    func commitNarration(_ item: ChatItem) {
+        guard !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            discardDraft()
+            return
+        }
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            discardDraft()
+            return
+        }
+        activeResponseID = item.responseID ?? activeResponseID
+        pendingDraft = nil
+        let priorDraftRevealed = draftRevealedPrefix(matching: item.text)
+        entries.removeAll(where: \.isDraft)
+        let plan = ReplyStreamMarkdown(item.text, streaming: false)
+        guard plan.count > 0 else {
+            if entries.isEmpty { reset() } else { syncPublishedState() }
+            return
+        }
+        let hadActiveCommitted = !entries.isEmpty
+        entries.append(Entry(
+            item: item,
+            plan: plan,
+            revealed: min(priorDraftRevealed, plan.count),
+            isDraft: false
+        ))
+        if hadActiveCommitted && task != nil {
+            syncPublishedState()
+        } else {
+            task?.cancel()
+            task = nil
+            advance()
+        }
     }
 
     func finish(_ bubbles: [ChatItem]) {
-        task?.cancel()
-        task = nil
-        pending = nil
+        pendingDraft = nil
         // Form JSON is never a displayable prefix. Publish the complete interactive card.
         if bubbles.contains(where: { ChatReplyContent.resolve($0.text).form != nil }) {
             reset()
             return
         }
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            reset()
+            return
+        }
+        var priorDraftRevealed = entries.filter(\.isDraft).reduce(0) { $0 + $1.revealed }
+        let committedNarrations = entries.filter { !$0.isDraft && $0.item.kind == .toolNarration && $0.revealed < $0.plan.count }
+        entries = committedNarrations
         finished = true
-        setTarget(bubbles)
-        advance()
+        activeResponseID = bubbles.first?.responseID ?? activeResponseID
+
+        for bubble in bubbles {
+            let plan = ReplyStreamMarkdown(bubble.text, streaming: false)
+            guard plan.count > 0 else { continue }
+            let carried = min(priorDraftRevealed, plan.count)
+            priorDraftRevealed -= carried
+            entries.append(Entry(item: bubble, plan: plan, revealed: carried, isDraft: false))
+        }
+        guard !entries.isEmpty else {
+            reset()
+            return
+        }
+        if !committedNarrations.isEmpty && task != nil {
+            syncPublishedState()
+        } else {
+            task?.cancel()
+            task = nil
+            advance()
+        }
     }
 
     private func schedule(after milliseconds: Int) {
@@ -54,67 +163,133 @@ final class ReplyBubbleStream {
         }
     }
 
-    private func setTarget(_ bubbles: [ChatItem]) {
-        // Plan once per update, never on the animation timer. Only the last bubble
-        // can still be waiting for the end of a Markdown token.
-        target = bubbles.enumerated().compactMap { index, bubble in
-            let plan = ReplyStreamMarkdown(bubble.text, streaming: !finished && index == bubbles.count - 1)
-            guard plan.count > 0 else { return nil }
-            var item = bubble
-            if plan.count < bubble.text.count { item.text = String(bubble.text.prefix(plan.count)) }
-            return (item, plan)
+    private func draftRevealedPrefix(matching text: String) -> Int {
+        let draftEntries = entries.filter(\.isDraft)
+        guard !draftEntries.isEmpty else { return 0 }
+        let revealedText = draftEntries.map { String($0.item.text.prefix($0.revealed)) }.joined()
+        guard !revealedText.isEmpty, text.hasPrefix(revealedText) else { return 0 }
+        return revealedText.count
+    }
+
+    private func applyDraft(source: String, responseID: String) {
+        let committed = entries.filter { !$0.isDraft }
+        let existingDrafts = entries.filter(\.isDraft)
+        var priorDraftRevealed = existingDrafts.reduce(0) { $0 + $1.revealed }
+        let parts = Self.previewParts(source)
+        var newDrafts: [Entry] = []
+        newDrafts.reserveCapacity(parts.count)
+        for (index, text) in parts.enumerated() {
+            let isLast = index == parts.count - 1
+            let plan = ReplyStreamMarkdown(text, streaming: !finished && isLast)
+            guard plan.count > 0 else { continue }
+            let id = existingDrafts.indices.contains(index) ? existingDrafts[index].item.id : UUID().uuidString
+            var item = ChatItem(id: id, kind: .assistant, text: text, responseID: responseID)
+            if plan.count < text.count { item.text = String(text.prefix(plan.count)) }
+            let carried = min(priorDraftRevealed, plan.count)
+            priorDraftRevealed -= carried
+            newDrafts.append(Entry(item: item, plan: plan, revealed: carried, isDraft: true))
         }
-        // Hidden URL characters should neither delay the link nor speed up the prose.
-        stride = max(1, (target.reduce(0) { $0 + $1.markdown.steps } + 44) / 45)
+        entries = committed + newDrafts
+    }
+
+    private func syncPublishedState() {
+        var nextVisible: [ChatItem] = []
+        var nextHidden: Set<String> = []
+        for entry in entries {
+            if !entry.isDraft {
+                nextHidden.insert(entry.item.id)
+            }
+            if entry.revealed > 0 {
+                nextVisible.append(entry.item.streamingCopy(prefixLength: entry.revealed))
+            }
+        }
+        visible = nextVisible
+        hiddenItemIDs = nextHidden
     }
 
     private func advance() {
         task = nil
-        if let pending {
-            self.pending = nil
-            let parts = Self.previewParts(pending.source)
-            setTarget(parts.enumerated().map { index, text in
-                ChatItem(id: bubbleID(at: index), kind: .assistant, text: text, responseID: pending.responseID)
-            })
+        if let draft = pendingDraft {
+            pendingDraft = nil
+            applyDraft(source: draft.source, responseID: draft.responseID)
         }
-        guard !target.isEmpty, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            if finished { reset() }
-            else { visible = target.map { $0.item.streamingCopy() } }
-            return
-        }
-
-        // A final split can rebalance prose or correct the provider's draft. Never
-        // replay text the reader has already seen, or keep stale draft characters.
-        var next: [ChatItem] = []
-        var remaining = visible.reduce(0) { $0 + $1.text.count }
-        for (item, plan) in target {
-            let count = plan.count
-            if remaining >= count {
-                next.append(item.streamingCopy())
-                remaining -= count
-                continue
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            if finished {
+                reset()
+            } else {
+                for index in entries.indices {
+                    entries[index].revealed = entries[index].plan.count
+                }
+                syncPublishedState()
             }
-            let steps = plan.steps
-            let step = finished ? stride : max(2, stride, (plan.steps(after: remaining) + 4) / 5)
-            // Start a short bubble with visible text, even after a much longer bubble.
-            let increment = remaining == 0 && steps > 2 ? min(step, max(1, steps / 3)) : step
-            let length = plan.end(from: remaining, advancing: increment)
-            var partial = item.streamingCopy()
-            partial.text = String(item.text.prefix(length))
-            next.append(partial)
-            break
-        }
-
-        let caughtUp = next.count == target.count && next.last?.text == target.last?.item.text
-        if caughtUp && finished {
-            reset()
             return
         }
-        let firstFrame = visible.isEmpty
-        visible = next
-        if !caughtUp {
-            let betweenBubbles = next.last?.text == target[next.count - 1].item.text
-            schedule(after: firstFrame ? 125 : (betweenBubbles ? 85 : Self.textIntervalMS))
+
+        while let first = entries.first, !first.isDraft, first.item.kind == .toolNarration,
+              first.revealed >= first.plan.count {
+            entries.removeFirst()
+        }
+
+        guard !entries.isEmpty else {
+            if finished || pendingDraft == nil { reset() }
+            return
+        }
+
+        guard let activeIndex = entries.firstIndex(where: { $0.revealed < $0.plan.count }) else {
+            if finished || !entries.contains(where: \.isDraft) {
+                reset()
+            } else {
+                syncPublishedState()
+            }
+            return
+        }
+
+        let remainingSteps = entries[activeIndex...].reduce(0) { sum, entry in
+            sum + entry.plan.steps(after: entry.revealed)
+        }
+        let entry = entries[activeIndex]
+        let wasEmpty = visible.isEmpty
+        let step = Self.stepSize(remainingSteps: remainingSteps)
+        let increment: Int
+        if entry.revealed == 0 && entry.plan.steps == 2 && entry.isDraft {
+            // Keep very short 2-char initial drafts whole on the first visible frame.
+            increment = 2
+        } else if entry.revealed == 0 && entry.plan.steps > 2 {
+            increment = min(step, max(1, entry.plan.steps / 3))
+        } else {
+            increment = step
+        }
+
+        let nextLength = entry.plan.end(from: entry.revealed, advancing: increment)
+        entries[activeIndex].revealed = nextLength
+
+        let finishedActiveEntry = nextLength >= entry.plan.count
+        let hasMoreUnrevealed = entries[(activeIndex + 1)...].contains { $0.revealed < $0.plan.count }
+
+        if finishedActiveEntry && !entry.isDraft && entry.item.kind == .toolNarration {
+            // The saved toolNarration in `AgentModel.items` already owns this exact ID and full text.
+            entries.remove(at: activeIndex)
+        }
+
+        if finishedActiveEntry && !hasMoreUnrevealed {
+            if entries.isEmpty || finished || !entries.contains(where: \.isDraft) {
+                reset()
+                return
+            }
+        }
+
+        syncPublishedState()
+
+        if !finishedActiveEntry || hasMoreUnrevealed {
+            let delay: Int
+            if wasEmpty {
+                delay = Self.firstFrameDelayMS
+            } else if finishedActiveEntry {
+                delay = Self.betweenBubblesDelayMS
+            } else {
+                delay = Self.textIntervalMS
+            }
+            schedule(after: delay)
         }
     }
 
@@ -140,8 +315,9 @@ final class ReplyBubbleStream {
 }
 
 private extension ChatItem {
-    func streamingCopy() -> ChatItem {
+    func streamingCopy(prefixLength: Int) -> ChatItem {
         var copy = self
+        copy.text = String(text.prefix(prefixLength))
         copy.isStreaming = true
         return copy
     }
