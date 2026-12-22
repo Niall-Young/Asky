@@ -922,6 +922,19 @@ enum NotepadRegression {
                                 && dragFrame.minX >= AgentLayout.headerControlInset + AgentLayout.headerControlSize - 0.5
                                 && dragFrame.maxX <= host.bounds.width - AgentLayout.headerControlInset - 3 * AgentLayout.headerControlSize + 0.5,
                                 "Dragging the title must sit between left menu and right 3 buttons: \(dragFrame)")
+                    try require(dragFrame.height >= NotepadView.headerInset - 1,
+                                "Header drag area must span the full top chrome inset (including top padding): \(dragFrame)")
+                    // Top padding above title, title center, below title, and top-left margin must all hit drag views (not the text view).
+                    for pt in [
+                        NSPoint(x: host.bounds.midX, y: host.bounds.height - 4),
+                        NSPoint(x: host.bounds.midX, y: host.bounds.height - AgentLayout.headerControlInset - AgentLayout.headerControlSize / 2),
+                        NSPoint(x: host.bounds.midX, y: host.bounds.height - NotepadView.headerInset + 4),
+                        NSPoint(x: 6, y: host.bounds.height - 6),
+                    ] {
+                        let hit = host.hitTest(pt)
+                        try require(hit is WindowSnapDragArea.DragView || hit is NotepadWindowDragStrip.DragStripView,
+                                    "Header point \(pt) must hit a window drag view instead of \(String(describing: hit))")
+                    }
 
                     try require(TooltipBubble.trailingPaddingWithShortcut == TooltipBubble.verticalPadding
                                 && TooltipBubble.trailingPaddingWithoutShortcut == TooltipBubble.leadingPadding
@@ -1598,6 +1611,69 @@ enum NotepadRegression {
         editor.setSelectedRange(NSRange(location: storage.length, length: 0))
         try require(editor.exitCurrentCodeBlock() && layout.trailingEmptyBlock == .body,
                     "Exiting trailing code block must reset trailingEmptyBlock to .body")
+
+        // 6. List item spacing must stay constant before and after pressing Return (zero sudden jump),
+        //    and block transitions (quote -> body -> bullet -> ordered -> task -> quote) must have clean gaps.
+        editor.replaceEntireDocument("上文段落\n- 列表一")
+        let bullet1Loc = (editor.string as NSString).range(of: "列表一").location
+        let bodySpacingBefore = (storage.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.paragraphSpacing ?? 0
+        let bulletSpacingBefore = (storage.attribute(.paragraphStyle, at: bullet1Loc, effectiveRange: nil) as? NSParagraphStyle)?.paragraphSpacing ?? 0
+        editor.setSelectedRange(NSRange(location: storage.length, length: 0))
+        editor.insertNewline(nil)
+        editor.insertText("列表二", replacementRange: editor.selectedRange())
+        let bodySpacingAfter = (storage.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.paragraphSpacing ?? 0
+        let bulletSpacingAfter = (storage.attribute(.paragraphStyle, at: bullet1Loc, effectiveRange: nil) as? NSParagraphStyle)?.paragraphSpacing ?? 0
+        try require(abs(bodySpacingBefore - bodySpacingAfter) < 0.01 && bodySpacingBefore >= 6,
+                    "Body paragraph spacing above list must not jump after Enter: before=\(bodySpacingBefore), after=\(bodySpacingAfter)")
+        try require(abs(bulletSpacingBefore - bulletSpacingAfter) < 0.01 && bulletSpacingBefore == NotepadMarkdown.listItemSpacing,
+                    "List item spacing must stay uniform before and after Enter: before=\(bulletSpacingBefore), after=\(bulletSpacingAfter)")
+
+        editor.replaceEntireDocument("> 引用一\n正文段落\n- 无序一\n1. 有序一\n- [ ] 任务一\n> 引用二")
+        func paraAt(_ needle: String) -> NSParagraphStyle? {
+            let loc = (editor.string as NSString).range(of: needle).location
+            guard loc != NSNotFound else { return nil }
+            return storage.attribute(.paragraphStyle, at: loc, effectiveRange: nil) as? NSParagraphStyle
+        }
+        let q1 = paraAt("引用一"), b1 = paraAt("正文段落"), u1 = paraAt("无序一"), o1 = paraAt("有序一"), t1 = paraAt("任务一"), q2 = paraAt("引用二")
+        try require((q1?.paragraphSpacing ?? 0) + (b1?.paragraphSpacingBefore ?? 0) >= 8,
+                    "Quote-to-body transition must have visible paragraph spacing")
+        try require((b1?.paragraphSpacing ?? 0) + (u1?.paragraphSpacingBefore ?? 0) >= 8,
+                    "Body-to-list transition must have visible paragraph spacing")
+        try require((u1?.paragraphSpacing ?? 0) + (o1?.paragraphSpacingBefore ?? 0) >= 10,
+                    "Bullet-to-ordered transition must separate distinct list kinds")
+        try require((t1?.paragraphSpacing ?? 0) + (q2?.paragraphSpacingBefore ?? 0) >= 10,
+                    "Task-to-quote transition must separate task list and blockquote")
+
+        // 7. Inline code badge must enclose the full glyph run (no 4pt inward slicing of leading/trailing glyphs).
+        editor.replaceEntireDocument("fjk `nsafklasdn`")
+        layout.ensureLayout(for: container)
+        let codeRange = (editor.string as NSString).range(of: "nsafklasdn")
+        try require(storage.attribute(.notepadInlineCode, at: codeRange.location, effectiveRange: nil) as? Bool == true &&
+                    storage.attribute(.chatInlineCode, at: codeRange.location, effectiveRange: nil) == nil &&
+                    layout.inlineCodeOuterGap == 0,
+                    "Notepad inline code must render via .notepadInlineCode without legacy inward backtick gap")
+        let codeGlyphs = layout.glyphRange(forCharacterRange: codeRange, actualCharacterRange: nil)
+        let codeFrag = layout.lineFragmentRect(forGlyphAt: codeGlyphs.location, effectiveRange: nil)
+        let codeFont = (storage.attribute(.font, at: codeRange.location, effectiveRange: nil) as? NSFont)
+            ?? NotepadTextView.typography.inlineCodeFont
+        let glyphBounds = layout.boundingRect(forGlyphRange: codeGlyphs, in: container)
+        let pillRect = layout.inlineCodePillRect(for: codeGlyphs, in: container, fragment: codeFrag,
+                                                 font: codeFont, origin: editor.textContainerOrigin)
+        try require(pillRect.minX <= glyphBounds.minX + editor.textContainerOrigin.x &&
+                    pillRect.maxX >= glyphBounds.maxX + editor.textContainerOrigin.x,
+                    "Inline code pill must fully enclose first and last glyphs: pill=\(pillRect), glyphs=\(glyphBounds)")
+
+        // 8. Blockquote visual bounds must hug ascender/descender cleanly (no lineSpacing overhang at bottom).
+        editor.replaceEntireDocument("> 你发了开始分开了\n> 拿上来了发顺丰")
+        layout.ensureLayout(for: container)
+        let quoteFull = NSRange(location: 0, length: storage.length)
+        let quoteGlyphs = layout.glyphRange(forCharacterRange: quoteFull, actualCharacterRange: nil)
+        let (qTop, qBottom) = layout.quoteVisualBounds(for: quoteGlyphs, fullBlock: quoteFull, depth: 1)
+        let lastUsed = layout.lineFragmentUsedRect(forGlyphAt: NSMaxRange(quoteGlyphs) - 1, effectiveRange: nil)
+        let lastBaseline = lastUsed.minY + layout.location(forGlyphAt: NSMaxRange(quoteGlyphs) - 1).y
+        let expectedBottom = lastBaseline - NotepadTextView.editorFont.descender + NotepadMarkdown.quoteVerticalPadding
+        try require(abs(qBottom - expectedBottom) < 0.5 && qBottom > qTop,
+                    "Quote bar bottom must align to visual descender + symmetric padding, not lineSpacing tail: qBottom=\(qBottom), expected=\(expectedBottom)")
     }
 
     private static func checkMarkdownEditorListsAndIMEGuard() throws {

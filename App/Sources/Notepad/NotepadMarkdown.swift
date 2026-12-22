@@ -41,6 +41,22 @@ final class NotepadMarkdown: NSObject {
     }
 
     static let codeFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+    nonisolated static let bodyParagraphSpacing: CGFloat = 8
+    nonisolated static let listItemSpacing: CGFloat = 6
+    nonisolated static let quoteParagraphSpacing: CGFloat = 4
+    nonisolated static let quoteVerticalPadding: CGFloat = 3.5
+
+    nonisolated static func quoteBarColor(for scheme: ColorScheme) -> NSColor {
+        NSColor.controlAccentColor.withAlphaComponent(scheme == .dark ? 0.55 : 0.45)
+    }
+
+    nonisolated static func quoteGradient(for scheme: ColorScheme) -> NSGradient? {
+        let base = NSColor.controlAccentColor
+        let start = base.withAlphaComponent(scheme == .dark ? 0.14 : 0.09)
+        let mid = base.withAlphaComponent(scheme == .dark ? 0.05 : 0.03)
+        let end = base.withAlphaComponent(0)
+        return NSGradient(colorsAndLocations: (start, 0.0), (mid, 0.55), (end, 1.0))
+    }
 
     static func headingFont(level: Int) -> NSFont {
         let clamped = max(1, min(6, level))
@@ -201,22 +217,47 @@ final class NotepadMarkdown: NSObject {
                 let paragraphStyle: NSMutableParagraphStyle
                 var blockAttrs: [NSAttributedString.Key: Any] = [.notepadBlock: p.style]
 
+                let prev = idx > 0 ? paragraphs[idx - 1] : nil
+                let prevIsNonEmpty = (prev?.contentRange.length ?? 0) > 0
+
+                func listGroupKey(_ style: NotepadBlockStyle) -> Int? {
+                    switch style.kind {
+                    case .bullet: 1
+                    case .ordered: 2
+                    case .task: 3
+                    default: nil
+                    }
+                }
+
                 switch p.style.kind {
                 case .body:
                     activeQuoteID = 0
                     baseFont = NotepadTextView.editorFont
                     baseColor = editor.editorTextColor
                     paragraphStyle = typography.paragraph()
-                    if p.contentRange.length == 0 && idx > 0 && idx + 1 < paragraphs.count {
-                        // Keep empty blank lines comfortable and predictable.
-                        paragraphStyle.minimumLineHeight = MarkdownTextStyle.paragraphGap
+                    if p.contentRange.length == 0 {
+                        // Explicit blank line stays compact without doubling paragraph gaps.
+                        if idx > 0 && idx + 1 < paragraphs.count {
+                            paragraphStyle.minimumLineHeight = MarkdownTextStyle.paragraphGap
+                        }
+                    } else if p.hasAttachment {
+                        paragraphStyle.paragraphSpacing = 10
+                        if prevIsNonEmpty {
+                            paragraphStyle.paragraphSpacingBefore = 4
+                        }
+                    } else {
+                        paragraphStyle.paragraphSpacing = Self.bodyParagraphSpacing
+                        if prevIsNonEmpty, let prevStyle = prev?.style,
+                           prevStyle.isList || prevStyle.quoteDepth != nil {
+                            paragraphStyle.paragraphSpacingBefore = 6
+                        }
                     }
                 case let .heading(level):
                     activeQuoteID = 0
                     baseFont = Self.headingFont(level: level)
                     baseColor = editor.editorTextColor
                     paragraphStyle = typography.paragraph()
-                    if idx > 0, paragraphs[idx - 1].contentRange.length > 0 {
+                    if prevIsNonEmpty {
                         paragraphStyle.paragraphSpacingBefore = MarkdownTextStyle.headingTop
                     }
                     paragraphStyle.paragraphSpacing = MarkdownTextStyle.headingBottom
@@ -228,8 +269,12 @@ final class NotepadMarkdown: NSObject {
                     let indent = CGFloat(level) * 18 + MarkdownTextStyle.bulletWidth + MarkdownTextStyle.markerGap
                     paragraphStyle.firstLineHeadIndent = indent
                     paragraphStyle.headIndent = indent
-                    if idx + 1 < paragraphs.count, paragraphs[idx + 1].style.isList {
-                        paragraphStyle.paragraphSpacing = MarkdownTextStyle.listGap
+                    // Uniform item spacing regardless of whether a next line exists yet — never jumps on Enter.
+                    paragraphStyle.paragraphSpacing = Self.listItemSpacing
+                    if prevIsNonEmpty, let prevStyle = prev?.style {
+                        if prevStyle.quoteDepth != nil || (prevStyle.isList && listGroupKey(prevStyle) != 1) {
+                            paragraphStyle.paragraphSpacingBefore = 6
+                        }
                     }
                     blockAttrs[.notepadListMarker] = NotepadListMarkerDecoration(
                         text: "•",
@@ -246,8 +291,11 @@ final class NotepadMarkdown: NSObject {
                     let indent = CGFloat(level) * 18 + max(MarkdownTextStyle.bulletWidth + MarkdownTextStyle.markerGap, labelWidth)
                     paragraphStyle.firstLineHeadIndent = indent
                     paragraphStyle.headIndent = indent
-                    if idx + 1 < paragraphs.count, paragraphs[idx + 1].style.isList {
-                        paragraphStyle.paragraphSpacing = MarkdownTextStyle.listGap
+                    paragraphStyle.paragraphSpacing = Self.listItemSpacing
+                    if prevIsNonEmpty, let prevStyle = prev?.style {
+                        if prevStyle.quoteDepth != nil || (prevStyle.isList && listGroupKey(prevStyle) != 2) {
+                            paragraphStyle.paragraphSpacingBefore = 6
+                        }
                     }
                     blockAttrs[.notepadListMarker] = NotepadListMarkerDecoration(
                         text: label,
@@ -262,8 +310,11 @@ final class NotepadMarkdown: NSObject {
                     let indent = CGFloat(level) * 18 + NotepadLayoutManager.taskIndent
                     paragraphStyle.firstLineHeadIndent = indent
                     paragraphStyle.headIndent = indent
-                    if idx + 1 < paragraphs.count, paragraphs[idx + 1].style.isList {
-                        paragraphStyle.paragraphSpacing = MarkdownTextStyle.listGap
+                    paragraphStyle.paragraphSpacing = Self.listItemSpacing
+                    if prevIsNonEmpty, let prevStyle = prev?.style {
+                        if prevStyle.quoteDepth != nil || (prevStyle.isList && listGroupKey(prevStyle) != 3) {
+                            paragraphStyle.paragraphSpacingBefore = 6
+                        }
                     }
                     if let mark = taskMark(checked: checked, editor: editor) {
                         blockAttrs[.notepadTask] = mark
@@ -279,9 +330,13 @@ final class NotepadMarkdown: NSObject {
                     let indent = CGFloat(depth) * (MarkdownTextStyle.quoteWidth + MarkdownTextStyle.quoteGap)
                     paragraphStyle.firstLineHeadIndent = indent
                     paragraphStyle.headIndent = indent
+                    paragraphStyle.paragraphSpacing = Self.quoteParagraphSpacing
+                    if prevIsNonEmpty, let prevStyle = prev?.style, prevStyle.quoteDepth == nil {
+                        paragraphStyle.paragraphSpacingBefore = prevStyle == .body ? 4 : 8
+                    }
                     blockAttrs[.notepadQuote] = NotepadBlockDecoration(
                         id: activeQuoteID,
-                        color: ThemeColor.kBorderIntense.nsColor(for: scheme),
+                        color: Self.quoteBarColor(for: scheme),
                         depth: depth
                     )
                 case let .codeBlock(id, _):
@@ -343,7 +398,6 @@ final class NotepadMarkdown: NSObject {
                         if isStrike { desired[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
                         if isInlineCode {
                             desired[.notepadInlineCode] = true
-                            desired[.chatInlineCode] = ThemeColor.kBackgroundNeutral.nsColor(for: scheme)
                         }
                         if let link, !link.isEmpty {
                             desired[.notepadLink] = link
@@ -454,7 +508,6 @@ final class NotepadMarkdown: NSObject {
                 if prevCode && nextCode {
                     attrs[.notepadInlineCode] = true
                     attrs[.font] = NotepadTextView.typography.inlineCodeFont
-                    attrs[.chatInlineCode] = ThemeColor.kBackgroundNeutral.nsColor(for: editor.editorScheme)
                 } else {
                     if prevBold {
                         attrs[.notepadBold] = true
@@ -492,12 +545,14 @@ final class NotepadMarkdown: NSObject {
             let indent = CGFloat(depth) * (MarkdownTextStyle.quoteWidth + MarkdownTextStyle.quoteGap)
             p.firstLineHeadIndent = indent
             p.headIndent = indent
+            p.paragraphSpacing = Self.quoteParagraphSpacing
             attrs[.paragraphStyle] = p
         case let .bullet(level):
             let p = NotepadTextView.typography.paragraph()
             let indent = CGFloat(level) * 18 + MarkdownTextStyle.bulletWidth + MarkdownTextStyle.markerGap
             p.firstLineHeadIndent = indent
             p.headIndent = indent
+            p.paragraphSpacing = Self.listItemSpacing
             attrs[.paragraphStyle] = p
         case let .ordered(level, number):
             let p = NotepadTextView.typography.paragraph()
@@ -506,12 +561,14 @@ final class NotepadMarkdown: NSObject {
             let indent = CGFloat(level) * 18 + max(MarkdownTextStyle.bulletWidth + MarkdownTextStyle.markerGap, w)
             p.firstLineHeadIndent = indent
             p.headIndent = indent
+            p.paragraphSpacing = Self.listItemSpacing
             attrs[.paragraphStyle] = p
         case let .task(level, _):
             let p = NotepadTextView.typography.paragraph()
             let indent = CGFloat(level) * 18 + NotepadLayoutManager.taskIndent
             p.firstLineHeadIndent = indent
             p.headIndent = indent
+            p.paragraphSpacing = Self.listItemSpacing
             attrs[.paragraphStyle] = p
         }
         return attrs
@@ -543,7 +600,7 @@ final class NotepadMarkdown: NSObject {
         case let .quote(depth):
             return [.notepadQuote: NotepadBlockDecoration(
                 id: -1,
-                color: ThemeColor.kBorderIntense.nsColor(for: scheme),
+                color: Self.quoteBarColor(for: scheme),
                 depth: depth
             )]
         case .codeBlock:
@@ -623,12 +680,14 @@ extension NSLayoutManager {
     }
 }
 
-/// Draws semantic block decorations (code cards, quote bars, list bullets/numbers, task checkboxes)
-/// cleanly in the margins without any hidden Markdown text in `NSTextStorage`.
+/// Draws semantic block decorations (code cards, quote bars + gradients, inline code badges,
+/// list bullets/numbers, task checkboxes) cleanly without any hidden Markdown text in `NSTextStorage`.
 final class NotepadLayoutManager: MarkdownLayoutManager {
-    static let inlineGap: CGFloat = 4
-    override var inlineCodeOuterGap: CGFloat { Self.inlineGap }
+    override var inlineCodeOuterGap: CGFloat { 0 }
     static let taskIndent = SettingsCheckboxMark.size + 8
+    static let inlineCodePadX: CGFloat = 3.5
+    static let inlineCodePadY: CGFloat = 1.5
+    static let inlineCodeRadius: CGFloat = 5
 
     var activeSelection = NSRange(location: NSNotFound, length: 0)
     var activeScheme: ColorScheme = .light
@@ -686,6 +745,52 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
         return (top, max(bottom, top + NotepadCodeBlock.headerHeight + 24))
     }
 
+    func quoteVisualBounds(for glyphs: NSRange, fullBlock: NSRange, depth: Int) -> (top: CGFloat, bottom: CGFloat) {
+        guard glyphs.length > 0, glyphs.fitsNotepadLength(numberOfGlyphs) else { return (0, 0) }
+        let font = NSFont.systemFont(ofSize: 14, weight: .regular)
+        let firstFrag = lineFragmentUsedRect(forGlyphAt: glyphs.location, effectiveRange: nil)
+        let firstBaseline = firstFrag.minY + location(forGlyphAt: glyphs.location).y
+        var lastGlyph = NSMaxRange(glyphs) - 1
+        if let storage = textStorage, fullBlock.length > 1 {
+            let lastChar = NSMaxRange(fullBlock) - 1
+            if lastChar < storage.length, (storage.string as NSString).character(at: lastChar) == 10,
+               let contentGlyph = notepadGlyph(at: lastChar - 1) {
+                lastGlyph = contentGlyph
+            }
+        }
+        let lastFrag = lineFragmentUsedRect(forGlyphAt: lastGlyph, effectiveRange: nil)
+        let lastBaseline = lastFrag.minY + location(forGlyphAt: lastGlyph).y
+        let top = firstBaseline - font.ascender - NotepadMarkdown.quoteVerticalPadding
+        var bottom = lastBaseline - font.descender + NotepadMarkdown.quoteVerticalPadding
+        if let storage = textStorage,
+           NSMaxRange(fullBlock) == storage.length,
+           extraLineFragmentRect.height > 0,
+           let trailing = trailingEmptyBlock,
+           trailing.quoteDepth == depth {
+            let extraBaseline = extraLineFragmentRect.minY + defaultBaselineOffset(for: font)
+            bottom = max(bottom, extraBaseline - font.descender + NotepadMarkdown.quoteVerticalPadding)
+        }
+        return (top, max(bottom, top + 16))
+    }
+
+    func inlineCodePillRect(for segment: NSRange, in container: NSTextContainer,
+                            fragment: NSRect, font: NSFont, origin: NSPoint) -> NSRect {
+        let horizontal = boundingRect(forGlyphRange: segment, in: container)
+        let baseline = fragment.minY + location(forGlyphAt: segment.location).y
+        let minAllowedX = origin.x + container.lineFragmentPadding
+        let maxAllowedX = origin.x + container.containerSize.width - container.lineFragmentPadding
+        let rawMinX = horizontal.minX + origin.x - Self.inlineCodePadX
+        let rawMaxX = horizontal.maxX + origin.x + Self.inlineCodePadX
+        let clampedMinX = max(minAllowedX, rawMinX)
+        let clampedMaxX = min(maxAllowedX, rawMaxX)
+        return NSRect(
+            x: clampedMinX,
+            y: baseline - font.ascender - Self.inlineCodePadY + origin.y,
+            width: max(0, clampedMaxX - clampedMinX),
+            height: ceil(font.ascender - font.descender) + Self.inlineCodePadY * 2
+        )
+    }
+
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
         guard let storage = textStorage, let container = textContainers.first else { return }
         guard glyphsToShow.fitsNotepadLength(numberOfGlyphs) else { return }
@@ -715,7 +820,7 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
             NSBezierPath(roundedRect: rect, xRadius: MarkdownTextStyle.blockRadius, yRadius: MarkdownTextStyle.blockRadius).fill()
         }
 
-        // 2. Blockquote vertical bars (supports nested depth; seamlessly extends across a live trailing quote line)
+        // 2. Blockquote soft left-to-right accent gradient + light accent vertical bars
         var drawnQuoteIDs = Set<Int>()
         storage.enumerateAttribute(.notepadQuote, in: visible) { value, range, _ in
             guard let decoration = value as? NotepadBlockDecoration,
@@ -725,24 +830,55 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
                                   in: NSRange(location: 0, length: storage.length))
             let glyphs = self.glyphRange(forCharacterRange: fullBlock, actualCharacterRange: nil)
             guard glyphs.length > 0 else { return }
-            let top = self.lineFragmentUsedRect(forGlyphAt: glyphs.location, effectiveRange: nil).minY
-            var bottom = self.lineFragmentUsedRect(forGlyphAt: NSMaxRange(glyphs) - 1, effectiveRange: nil).maxY
-            if NSMaxRange(fullBlock) == storage.length,
-               extraLineFragmentRect.height > 0,
-               let trailing = self.trailingEmptyBlock,
-               trailing.quoteDepth == decoration.depth {
-                bottom = max(bottom, extraLineFragmentRect.maxY)
+            let (top, bottom) = self.quoteVisualBounds(for: glyphs, fullBlock: fullBlock, depth: decoration.depth)
+            let padding = container.lineFragmentPadding
+            let bgRect = NSRect(
+                x: origin.x + padding,
+                y: origin.y + top,
+                width: max(0, container.containerSize.width - 2 * padding),
+                height: max(8, bottom - top)
+            )
+            if let gradient = NotepadMarkdown.quoteGradient(for: self.activeScheme) {
+                NSGraphicsContext.saveGraphicsState()
+                let bgPath = NSBezierPath(roundedRect: bgRect, xRadius: 6, yRadius: 6)
+                bgPath.addClip()
+                gradient.draw(in: bgRect, angle: 0)
+                NSGraphicsContext.restoreGraphicsState()
             }
             let step = MarkdownTextStyle.quoteWidth + MarkdownTextStyle.quoteGap
             decoration.color.setFill()
             for level in 0..<max(1, decoration.depth) {
-                let x = origin.x + container.lineFragmentPadding + CGFloat(level) * step
-                let rect = NSRect(x: x, y: origin.y + top, width: MarkdownTextStyle.quoteWidth, height: max(4, bottom - top))
-                NSBezierPath(roundedRect: rect, xRadius: rect.width / 2, yRadius: rect.width / 2).fill()
+                let x = origin.x + padding + CGFloat(level) * step
+                let barRect = NSRect(x: x, y: origin.y + top, width: MarkdownTextStyle.quoteWidth, height: max(8, bottom - top))
+                NSBezierPath(roundedRect: barRect, xRadius: barRect.width / 2, yRadius: barRect.width / 2).fill()
             }
         }
 
-        // 3. List bullets / ordered numbers and task checkboxes (drawn once per paragraph start)
+        // 3. Inline code rounded badges (zero hidden backticks -> balanced padding around actual glyphs)
+        let inlineFill = ThemeColor.kBackgroundNeutral.nsColor(for: activeScheme)
+        let inlineStroke = ThemeColor.kBorder.nsColor(for: activeScheme)
+        storage.enumerateAttribute(.notepadInlineCode, in: visible) { value, range, _ in
+            guard (value as? Bool) == true else { return }
+            let glyphs = self.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            guard glyphs.length > 0 else { return }
+            let font = storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont
+                ?? NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+            self.enumerateLineFragments(forGlyphRange: glyphs) { fragment, _, lineContainer, lineGlyphs, _ in
+                let segment = NSIntersectionRange(glyphs, lineGlyphs)
+                guard segment.length > 0 else { return }
+                let pill = self.inlineCodePillRect(for: segment, in: lineContainer,
+                                                   fragment: fragment, font: font, origin: origin)
+                guard pill.width > 0 else { return }
+                let path = NSBezierPath(roundedRect: pill, xRadius: Self.inlineCodeRadius, yRadius: Self.inlineCodeRadius)
+                inlineFill.setFill()
+                path.fill()
+                inlineStroke.setStroke()
+                path.lineWidth = 0.5
+                path.stroke()
+            }
+        }
+
+        // 4. List bullets / ordered numbers and task checkboxes (drawn once per paragraph start)
         var offset = nsText.lineRange(for: NSRange(location: visible.location, length: 0)).location
         let limit = NSMaxRange(visible)
         while offset < limit && offset < storage.length {

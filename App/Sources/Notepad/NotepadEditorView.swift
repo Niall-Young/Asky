@@ -74,10 +74,12 @@ final class NotepadTextView: NSTextView {
     }
 
     func baseAttributes() -> [NSAttributedString.Key: Any] {
-        [
+        let paragraph = Self.typography.paragraph()
+        paragraph.paragraphSpacing = NotepadMarkdown.bodyParagraphSpacing
+        return [
             .font: Self.editorFont,
             .foregroundColor: editorTextColor,
-            .paragraphStyle: Self.typography.paragraph(),
+            .paragraphStyle: paragraph,
             .notepadBlock: NotepadBlockStyle.body,
         ]
     }
@@ -595,19 +597,35 @@ final class NotepadTextView: NSTextView {
             }
         case let .quote(depth):
             // If immediately continuing an existing quote paragraph, NotepadLayoutManager already
-            // extended that bar seamlessly across `extraLineFragmentRect`. Only draw a standalone bar
-            // when starting fresh (empty doc or previous paragraph was not a quote of same depth).
+            // extended both the gradient background and vertical bar seamlessly across `extraLineFragmentRect`.
+            // Only draw a standalone bar + gradient when starting fresh.
             let prevMatches: Bool = {
                 guard storage.length > 0 else { return false }
                 let prevStyle = markdown.blockStyle(at: storage.length - 1, in: storage)
                 return prevStyle.quoteDepth == depth
             }()
             if !prevMatches {
+                let padding = container.lineFragmentPadding
+                let baseline = lineRect.minY + baselineOffset
+                let top = baseline - font.ascender - NotepadMarkdown.quoteVerticalPadding
+                let bottom = baseline - font.descender + NotepadMarkdown.quoteVerticalPadding
+                let bgRect = NSRect(
+                    x: origin.x + padding,
+                    y: top,
+                    width: max(0, container.containerSize.width - 2 * padding),
+                    height: max(8, bottom - top)
+                )
+                if let gradient = NotepadMarkdown.quoteGradient(for: editorScheme) {
+                    NSGraphicsContext.saveGraphicsState()
+                    NSBezierPath(roundedRect: bgRect, xRadius: 6, yRadius: 6).addClip()
+                    gradient.draw(in: bgRect, angle: 0)
+                    NSGraphicsContext.restoreGraphicsState()
+                }
                 let step = MarkdownTextStyle.quoteWidth + MarkdownTextStyle.quoteGap
-                ThemeColor.kBorderIntense.nsColor(for: editorScheme).setFill()
+                NotepadMarkdown.quoteBarColor(for: editorScheme).setFill()
                 for level in 0..<max(1, depth) {
-                    let x = origin.x + container.lineFragmentPadding + CGFloat(level) * step
-                    let rect = NSRect(x: x, y: lineRect.minY, width: MarkdownTextStyle.quoteWidth, height: max(4, lineRect.height))
+                    let x = origin.x + padding + CGFloat(level) * step
+                    let rect = NSRect(x: x, y: top, width: MarkdownTextStyle.quoteWidth, height: max(8, bottom - top))
                     NSBezierPath(roundedRect: rect, xRadius: rect.width / 2, yRadius: rect.width / 2).fill()
                 }
             }
@@ -1590,7 +1608,6 @@ final class NotepadTextView: NSTextView {
             mutateStorageUndoably(in: selection, newSelection: selection) { s in
                 if allHave {
                     s.removeAttribute(key, range: selection)
-                    if key == .notepadInlineCode { s.removeAttribute(.chatInlineCode, range: selection) }
                     if key == .notepadItalic { s.removeAttribute(.obliqueness, range: selection) }
                 } else {
                     s.addAttribute(key, value: value, range: selection)
@@ -1615,7 +1632,6 @@ final class NotepadTextView: NSTextView {
                                       in: NSRange(location: 0, length: storage.length))
                 mutateStorageUndoably(in: run, newSelection: selection) { s in
                     s.removeAttribute(key, range: run)
-                    if key == .notepadInlineCode { s.removeAttribute(.chatInlineCode, range: run) }
                     if key == .notepadItalic { s.removeAttribute(.obliqueness, range: run) }
                 }
                 return
@@ -1626,7 +1642,6 @@ final class NotepadTextView: NSTextView {
         if attrs[key] != nil {
             attrs.removeValue(forKey: key)
             if key == .notepadInlineCode {
-                attrs.removeValue(forKey: .chatInlineCode)
                 attrs[.font] = markdown.caretFont(in: self, at: selection.location)
             }
             if key == .notepadItalic { attrs.removeValue(forKey: .obliqueness) }
@@ -1641,7 +1656,6 @@ final class NotepadTextView: NSTextView {
             if key == .notepadItalic { attrs[.obliqueness] = 0.2 }
             if key == .notepadInlineCode {
                 attrs[.font] = Self.typography.inlineCodeFont
-                attrs[.chatInlineCode] = ThemeColor.kBackgroundNeutral.nsColor(for: editorScheme)
             }
         }
         typingAttributes = attrs
@@ -1813,7 +1827,7 @@ final class NotepadTextView: NSTextView {
             s.addAttribute(.notepadBlock, value: target, range: fullRange)
             if !allCode {
                 for key in [NSAttributedString.Key.notepadBold, .notepadItalic, .strikethroughStyle,
-                            .notepadInlineCode, .chatInlineCode, .notepadLink, .underlineStyle, .obliqueness] {
+                            .notepadInlineCode, .notepadLink, .underlineStyle, .obliqueness] {
                     s.removeAttribute(key, range: fullRange)
                 }
             }

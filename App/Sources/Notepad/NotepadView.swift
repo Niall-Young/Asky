@@ -63,6 +63,8 @@ struct NotepadView: View {
                 formattingBar
                     .padding(.horizontal, AgentLayout.headerControlInset)
                     .padding(.bottom, AgentLayout.headerControlInset)
+                    .frame(maxWidth: .infinity, minHeight: AgentLayout.headerControlSize + AgentLayout.headerControlInset, alignment: .bottom)
+                    .background(NotepadWindowDragStrip())
             }
         }
         .onChange(of: model.picker != nil) { _, presented in
@@ -156,26 +158,31 @@ struct NotepadView: View {
     private static let footerInset: CGFloat = AgentLayout.headerControlInset + AgentLayout.headerControlSize + 12
 
     private var header: some View {
-        HStack(spacing: 0) {
+        HStack(alignment: .top, spacing: 0) {
             headerMenuButton
+                .padding(.top, AgentLayout.headerControlInset)
                 .padding(.leading, AgentLayout.headerControlInset)
-            Color.clear
-                .background(WindowSnapDragArea(placement: nil))
+            WindowSnapDragArea(placement: nil)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
             headerActions
+                .padding(.top, AgentLayout.headerControlInset)
                 .padding(.trailing, AgentLayout.headerControlInset)
         }
-        .frame(height: AgentLayout.headerControlSize)
-        .overlay {
+        .frame(height: Self.headerInset, alignment: .top)
+        .background(NotepadWindowDragStrip())
+        .overlay(alignment: .top) {
             Text(model.activeNoteTitle)
                 .font(.system(size: 13))
                 .foregroundStyle(ThemeColor.kTextSubtle)
                 .lineLimit(1)
                 .padding(.horizontal, 132)
+                .frame(height: AgentLayout.headerControlSize)
+                .padding(.top, AgentLayout.headerControlInset)
                 .opacity(model.picker == .actions ? 0 : 1)
                 .animation(pickerAnimation, value: model.picker)
                 .allowsHitTesting(false)
         }
-        .padding(.top, AgentLayout.headerControlInset)
     }
 
     private var headerMenuButton: some View {
@@ -740,4 +747,20 @@ private struct NotepadListRow: View {
             }
         }
     }
+}
+
+/// Full-chrome window drag backdrop placed behind header/footer controls so grabbing any
+/// empty header margin, top inset, or bottom toolbar margin reliably drags the Notepad panel.
+struct NotepadWindowDragStrip: NSViewRepresentable {
+    final class DragStripView: NSView {
+        override var mouseDownCanMoveWindow: Bool { true }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            window?.performDrag(with: event)
+        }
+    }
+
+    func makeNSView(context: Context) -> DragStripView { DragStripView() }
+    func updateNSView(_ nsView: DragStripView, context: Context) {}
 }
