@@ -9,7 +9,7 @@ final class ReplyBubbleStream {
     private(set) var visible: [ChatItem] = []
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var pending: (source: String, responseID: String)?
-    @ObservationIgnored private var target: [ChatItem] = []
+    @ObservationIgnored private var target: [(item: ChatItem, markdown: ReplyStreamMarkdown)] = []
     @ObservationIgnored private var finished = false
     @ObservationIgnored private var stride = 1
 
@@ -55,9 +55,17 @@ final class ReplyBubbleStream {
     }
 
     private func setTarget(_ bubbles: [ChatItem]) {
-        target = bubbles
-        // Keep long, already-buffered replies from adding a second lengthy wait.
-        stride = max(1, (bubbles.reduce(0) { $0 + $1.text.count } + 44) / 45)
+        // Plan once per update, never on the animation timer. Only the last bubble
+        // can still be waiting for the end of a Markdown token.
+        target = bubbles.enumerated().compactMap { index, bubble in
+            let plan = ReplyStreamMarkdown(bubble.text, streaming: !finished && index == bubbles.count - 1)
+            guard plan.count > 0 else { return nil }
+            var item = bubble
+            if plan.count < bubble.text.count { item.text = String(bubble.text.prefix(plan.count)) }
+            return (item, plan)
+        }
+        // Hidden URL characters should neither delay the link nor speed up the prose.
+        stride = max(1, (target.reduce(0) { $0 + $1.markdown.steps } + 44) / 45)
     }
 
     private func advance() {
@@ -71,7 +79,7 @@ final class ReplyBubbleStream {
         }
         guard !target.isEmpty, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             if finished { reset() }
-            else { visible = target.map { $0.streamingCopy() } }
+            else { visible = target.map { $0.item.streamingCopy() } }
             return
         }
 
@@ -79,24 +87,25 @@ final class ReplyBubbleStream {
         // replay text the reader has already seen, or keep stale draft characters.
         var next: [ChatItem] = []
         var remaining = visible.reduce(0) { $0 + $1.text.count }
-        for item in target {
-            let count = item.text.count
+        for (item, plan) in target {
+            let count = plan.count
             if remaining >= count {
                 next.append(item.streamingCopy())
                 remaining -= count
                 continue
             }
-            let step = finished ? stride : max(2, stride, (count - remaining + 4) / 5)
+            let steps = plan.steps
+            let step = finished ? stride : max(2, stride, (plan.steps(after: remaining) + 4) / 5)
             // Start a short bubble with visible text, even after a much longer bubble.
-            let increment = remaining == 0 && count > 2 ? min(step, max(1, count / 3)) : step
-            let length = min(count, remaining + increment)
+            let increment = remaining == 0 && steps > 2 ? min(step, max(1, steps / 3)) : step
+            let length = plan.end(from: remaining, advancing: increment)
             var partial = item.streamingCopy()
             partial.text = String(item.text.prefix(length))
             next.append(partial)
             break
         }
 
-        let caughtUp = next.count == target.count && next.last?.text == target.last?.text
+        let caughtUp = next.count == target.count && next.last?.text == target.last?.item.text
         if caughtUp && finished {
             reset()
             return
@@ -104,7 +113,7 @@ final class ReplyBubbleStream {
         let firstFrame = visible.isEmpty
         visible = next
         if !caughtUp {
-            let betweenBubbles = next.last?.text == target[next.count - 1].text
+            let betweenBubbles = next.last?.text == target[next.count - 1].item.text
             schedule(after: firstFrame ? 125 : (betweenBubbles ? 85 : Self.textIntervalMS))
         }
     }

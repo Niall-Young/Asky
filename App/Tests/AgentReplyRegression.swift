@@ -4121,6 +4121,64 @@ enum AgentReplyRegression {
         print("Historical transcript regression passed: tools, failure/permission state, interrupted tool, notices, errors, grouping, timing and pagination")
     }
 
+    private static func streamingMarkdownRegression() async throws {
+        let intro = "👩‍💻 详情："
+        let link = #"[官网](https://example.com/path_(a)?q=1&x=2 "Title")"#
+        let tokens = [
+            link, "[来源](https://example.com)", "[标签 [1]](https://example.com)",
+            #"[转义\]标签](https://example.com/a\)b)"#,
+            "![封面](https://example.com/photo.png)", "<https://example.com>",
+            "https://example.com/path?q=1", "`let x = [1]`", "**重点**", "~~删除~~"
+        ]
+        for token in tokens {
+            for length in 1..<token.count {
+                let source = intro + token.prefix(length)
+                let plan = ReplyStreamMarkdown(String(source), streaming: true)
+                precondition(plan.count == intro.count, "Leaked partial token: \(source.prefix(plan.count))")
+            }
+            let text = intro + token + "，然后继续。"
+            for streaming in [true, false] {
+                let plan = ReplyStreamMarkdown(text, streaming: streaming)
+                precondition(plan.count == text.count)
+                precondition(plan.steps == text.count - token.count + 1)
+                for step in 1...plan.steps {
+                    let end = plan.end(from: 0, advancing: step)
+                    precondition(end <= intro.count || end >= intro.count + token.count)
+                }
+            }
+        }
+        let citation = "正文。（来源：[例子](https://example.com)）"
+        let plan = ReplyStreamMarkdown(citation, streaming: false)
+        precondition(plan.end(from: 3, advancing: 1) == citation.count)
+        let named = "正文。[示例](https://example.com)"
+        precondition(ReplyStreamMarkdown(named, streaming: true).count == 3)
+        let continued = ReplyStreamMarkdown(named + " 还有内容", streaming: false)
+        precondition(continued.end(from: 3, advancing: 1) == named.count + 2)
+        let literal = "```swift\nlet a = [1, 2]\n```"
+        precondition(ReplyStreamMarkdown(literal, streaming: false).end(from: 16, advancing: 1) == 17)
+        for text in ["[未闭合](https://example", "数组 [1,2] 和 [3]", "正文\n未闭合 `", "x < y"] {
+            precondition(ReplyStreamMarkdown(text, streaming: false).count == text.count)
+        }
+
+        // A link-only second bubble must stay absent until its closing delimiter.
+        let stream = ReplyBubbleStream()
+        let first = "你好"
+        stream.receive(first + AgentMessageSplit.marker + link.dropLast(), responseID: "links")
+        try await Task.sleep(for: .milliseconds(150))
+        precondition(stream.visible.map(\.text) == [first])
+        let second = link + "，更多信息见正文。"
+        stream.finish([first, second].enumerated().map { index, text in
+            ChatItem(id: stream.bubbleID(at: index), kind: .assistant, text: text)
+        })
+        for _ in 0..<250 where !stream.visible.isEmpty {
+            precondition(stream.visible.first?.text == first)
+            if stream.visible.count == 2 { precondition(stream.visible[1].text.hasPrefix(link)) }
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        precondition(stream.visible.isEmpty)
+        print("Streaming Markdown passed: partial chunks, paced links, images, citations and literal text")
+    }
+
     private static func streamingBubblesRegression(app: AppModel) async throws {
         let model = AgentModel(app: app)
         let store = ConversationStore(app.store)
@@ -6744,6 +6802,7 @@ enum AgentReplyRegression {
             turnSelectionRegression(app: app, scheme: .light)
             turnSelectionRegression(app: app, scheme: .dark)
             try await reactionRegression(app: app, capture: false)
+            try await streamingMarkdownRegression()
             try await streamingBubblesRegression(app: app)
             try await toolRepliesRegression(app: app)
             try await longWaitNarrationRegression(app: app)

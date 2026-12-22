@@ -704,7 +704,7 @@ enum ChatCitationStripper {
         }
     }
 
-    private static let trailingWrapperSet = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "、,，;；/()（）[]【】"))
+    static let trailingWrapperSet = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "、,，;；/()（）[]【】"))
 
     static func layout(for runs: [InlineToken], markdown: Bool = false) -> (skippedRuns: [Bool], runTexts: [String]) {
         var runTexts = runs.map(\.text)
@@ -989,7 +989,7 @@ enum ChatCitationStripper {
         return String(text[start...])
     }
 
-    private static func tokenizeLine(_ line: String) -> [InlineToken] {
+    static func tokenizeLine(_ line: String, streaming: Bool = false) -> [InlineToken] {
         var tokens: [InlineToken] = []
         var plainBuffer = ""
         var idx = line.startIndex
@@ -1028,6 +1028,7 @@ enum ChatCitationStripper {
                     idx = closingEnd
                     continue
                 }
+                if streaming { break }
                 plainBuffer.append(contentsOf: line[idx..<endTicks])
                 idx = endTicks
                 continue
@@ -1043,6 +1044,7 @@ enum ChatCitationStripper {
                         idx = parsed.end
                         continue
                     }
+                    if streaming && couldContinueLink(in: line, from: next) { break }
                     plainBuffer.append("![")
                     idx = line.index(after: next)
                     continue
@@ -1064,6 +1066,10 @@ enum ChatCitationStripper {
                 continue
             }
 
+            if streaming {
+                if ch == "[", couldContinueLink(in: line, from: idx) { break }
+                if ch == "!", line.index(after: idx) == line.endIndex { break }
+            }
             plainBuffer.append(ch)
             idx = line.index(after: idx)
         }
@@ -1091,13 +1097,9 @@ enum ChatCitationStripper {
         return nil
     }
 
-    private static func parseInlineLink(in line: String, from start: String.Index)
-        -> (label: String, destination: String, end: String.Index)? {
-        guard start < line.endIndex, line[start] == "[" else { return nil }
+    private static func labelEnd(in line: String, from start: String.Index) -> String.Index? {
         var idx = line.index(after: start)
         var bracketDepth = 1
-        var labelEnd: String.Index?
-
         while idx < line.endIndex {
             let ch = line[idx]
             if ch == "\\" {
@@ -1109,15 +1111,24 @@ enum ChatCitationStripper {
                 bracketDepth += 1
             } else if ch == "]" {
                 bracketDepth -= 1
-                if bracketDepth == 0 {
-                    labelEnd = idx
-                    break
-                }
+                if bracketDepth == 0 { return idx }
             }
             idx = line.index(after: idx)
         }
 
-        guard let labelEnd else { return nil }
+        return nil
+    }
+
+    // A closing bracket alone is ambiguous until the following character arrives.
+    private static func couldContinueLink(in line: String, from start: String.Index) -> Bool {
+        guard let end = labelEnd(in: line, from: start) else { return true }
+        let next = line.index(after: end)
+        return next == line.endIndex || line[next] == "("
+    }
+
+    private static func parseInlineLink(in line: String, from start: String.Index)
+        -> (label: String, destination: String, end: String.Index)? {
+        guard let labelEnd = labelEnd(in: line, from: start) else { return nil }
         let openParen = line.index(after: labelEnd)
         guard openParen < line.endIndex, line[openParen] == "(" else { return nil }
 

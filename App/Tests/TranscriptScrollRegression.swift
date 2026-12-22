@@ -105,6 +105,29 @@ enum TranscriptScrollRegression {
         _ = try capture("stream-done")
         let replies = textViews(host).filter { bubbles.contains($0.string) }
         precondition(replies.map(\.string) == bubbles && replies.allSatisfy { $0.contextActions?.copyFullTurn != nil })
+        model.beginResponse(taskID: "link")
+        let intro = "路线可以参考"
+        model.handle(.textDelta(taskID: "link", intro + "[地图](https://example.com/route_(a)"), conversationID: chat)
+        try await Task.sleep(for: .milliseconds(550))
+        _ = try capture("link-pending")
+        precondition(textViews(host).contains { $0.string == intro })
+        model.handle(.textDelta(taskID: "link", ")，沿湖向西走。"), conversationID: chat)
+        for _ in 0..<35 {
+            try await Task.sleep(for: .milliseconds(16))
+            host.layoutSubtreeIfNeeded()
+            for view in textViews(host) where view.string.hasPrefix(intro) {
+                precondition(view.string == intro || view.string.hasPrefix(intro + "地图"))
+                precondition(!view.string.contains("example.com"))
+            }
+        }
+        _ = try capture("link-complete")
+        guard let body = textViews(host).first(where: { $0.string == intro + "地图，沿湖向西走。" }) else {
+            preconditionFailure("Missing link label")
+        }
+        let destination = body.textStorage?.attribute(.link, at: intro.utf16.count, effectiveRange: nil) as? URL
+        precondition(destination?.absoluteString == "https://example.com/route_(a)")
+        model.handle(.taskState(taskID: "link", .cancelled), conversationID: chat)
+        model.finishTask(conversationID: chat)
         print("Transcript scroll passed (\(appearance.rawValue))")
     }
 }
