@@ -188,7 +188,7 @@ final class NotepadTextView: NSTextView {
     }
 
     private func applyPendingBlockStyle(_ style: NotepadBlockStyle) {
-        explicitPendingBlock = style
+        explicitPendingBlock = isOnEmptyTrailingLine(selectedRange()) ? style : nil
         typingAttributes = markdown.visualTypingAttributes(for: style, editor: self)
         markdown.syncLayoutState(in: self)
         needsLayout = true
@@ -225,24 +225,51 @@ final class NotepadTextView: NSTextView {
             }
         }
         // AppKit's `extraLineFragmentRect`, empty-document caret, and empty middle `\n` lines
-        // can ignore `firstLineHeadIndent`, drawing the caret directly on top of a quote bar,
-        // list bullet, or task checkbox. Align X to the block's real text column on empty lines.
+        // can ignore `firstLineHeadIndent` or include `paragraphSpacingBefore` in the caret's Y.
+        // Anchor both X (real text column, including 0 on `.body`) and Y (`lineFragmentUsedRect.minY`
+        // / `trailingEmptyLineRect.minY`) from the same layout coordinates used by block markers.
         if let container = textContainer {
-            if let pendingBlock, pendingBlock != .body {
+            let storage = textStorage
+            if storage == nil || storage?.length == 0 {
                 let para = typingAttributes[.paragraphStyle] as? NSParagraphStyle
                 let indent = para?.firstLineHeadIndent ?? 0
-                if indent > 0 {
-                    result.origin.x = textContainerOrigin.x + container.lineFragmentPadding + indent
+                let topOffset: CGFloat = pendingBlock?.isCodeBlock == true ? NotepadCodeBlock.headerHeight : 0
+                result.origin.x = textContainerOrigin.x + container.lineFragmentPadding + indent
+                result.origin.y = textContainerOrigin.y + topOffset
+                result.size.height = height
+            } else if onTrailingEmpty {
+                layoutManager.ensureLayout(for: container)
+                let para = typingAttributes[.paragraphStyle] as? NSParagraphStyle
+                let indent = para?.firstLineHeadIndent ?? 0
+                result.origin.x = textContainerOrigin.x + container.lineFragmentPadding + indent
+                if let layout = layoutManager as? NotepadLayoutManager, layout.extraLineFragmentRect.height > 0 {
+                    result.origin.y = textContainerOrigin.y + layout.trailingEmptyLineRect.minY
+                    result.size.height = height
                 }
-            } else if !onTrailingEmpty, let storage = textStorage, selection.location < storage.length {
+            } else if let storage, selection.location < storage.length {
                 let nsText = storage.string as NSString
                 let lineRange = nsText.lineRange(for: NSRange(location: selection.location, length: 0))
                 let contentEnd = lineEndBefore(NSMaxRange(lineRange), in: nsText)
                 if selection.location == lineRange.location && contentEnd == lineRange.location {
+                    layoutManager.ensureLayout(for: container)
                     let para = storage.attribute(.paragraphStyle, at: lineRange.location, effectiveRange: nil) as? NSParagraphStyle
                     let indent = para?.firstLineHeadIndent ?? 0
-                    if indent > 0 {
-                        result.origin.x = textContainerOrigin.x + container.lineFragmentPadding + indent
+                    result.origin.x = textContainerOrigin.x + container.lineFragmentPadding + indent
+                    if let glyph = layoutManager.notepadGlyph(at: lineRange.location) {
+                        let used = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+                        result.origin.y = textContainerOrigin.y + used.minY
+                        result.size.height = height
+                    }
+                } else {
+                    let probe = selection.location < contentEnd
+                        ? selection.location
+                        : max(lineRange.location, contentEnd - 1)
+                    if let glyph = layoutManager.notepadGlyph(at: probe) {
+                        let used = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+                        let minY = textContainerOrigin.y + used.minY
+                        if rect.height >= height && result.origin.y < minY - 0.5 {
+                            result.origin.y = minY
+                        }
                     }
                 }
             }
@@ -255,7 +282,7 @@ final class NotepadTextView: NSTextView {
         alignInsertionIndicator()
     }
 
-    private func alignInsertionIndicator() {
+    func alignInsertionIndicator() {
         for case let indicator as NSTextInsertionIndicator in subviews {
             let rect = caretRect(indicator.frame)
             if rect != indicator.frame { indicator.frame = rect }
@@ -571,12 +598,14 @@ final class NotepadTextView: NSTextView {
         let origin = textContainerOrigin
         let lineRect: NSRect
         if storage.length == 0 {
-            let lineHeight = layout.defaultLineHeight(for: Self.editorFont)
-            lineRect = NSRect(x: origin.x, y: origin.y,
+            let fontForLine = pending.isCodeBlock ? NotepadMarkdown.codeFont : Self.editorFont
+            let lineHeight = layout.defaultLineHeight(for: fontForLine)
+            let topOffset: CGFloat = pending.isCodeBlock ? NotepadCodeBlock.headerHeight : 0
+            lineRect = NSRect(x: origin.x, y: origin.y + topOffset,
                               width: max(0, container.containerSize.width), height: lineHeight)
         } else {
             layout.ensureLayout(for: container)
-            let extra = layout.extraLineFragmentRect
+            let extra = layout.trailingEmptyLineRect
             guard extra.height > 0 else { return }
             lineRect = extra.offsetBy(dx: origin.x, dy: origin.y)
         }
@@ -644,11 +673,14 @@ final class NotepadTextView: NSTextView {
             }()
             if !prevMatches {
                 let padding = container.lineFragmentPadding
+                let top = lineRect.minY - NotepadCodeBlock.headerHeight
+                let bottom = max(lineRect.maxY + MarkdownTextStyle.blockVerticalInset,
+                                 top + NotepadCodeBlock.headerHeight + 24)
                 let rect = NSRect(
                     x: origin.x + padding,
-                    y: lineRect.minY - 6,
+                    y: top,
                     width: max(0, container.containerSize.width - 2 * padding),
-                    height: max(36, lineRect.height + 12)
+                    height: bottom - top
                 )
                 ThemeColor.kBackgroundNeutral.nsColor(for: editorScheme).setFill()
                 NSBezierPath(roundedRect: rect, xRadius: MarkdownTextStyle.blockRadius, yRadius: MarkdownTextStyle.blockRadius).fill()
@@ -953,7 +985,7 @@ final class NotepadTextView: NSTextView {
             mutateStorageUndoably(in: prefixRange, newSelection: NSRange(location: lineRange.location + 2, length: 0)) { s in
                 s.replaceCharacters(in: prefixRange, with: replacement)
             }
-            typingAttributes = baseAttributes()
+            applyPendingBlockStyle(.body)
             return true
         } else if (prefix.hasPrefix("```") || prefix.hasPrefix("~~~")) && prefix.hasSuffix(" ") {
             let trimmed = String(prefix.dropLast())
@@ -1148,7 +1180,7 @@ final class NotepadTextView: NSTextView {
                                   newSelection: NSRange(location: insertLoc + 1, length: 0)) { s in
                 s.insert(nl, at: insertLoc)
             }
-            typingAttributes = baseAttributes()
+            applyPendingBlockStyle(.body)
             scrollRangeToVisible(selectedRange())
             return true
         }
@@ -1214,7 +1246,7 @@ final class NotepadTextView: NSTextView {
                 mutateStorageUndoably(in: contentRange, newSelection: NSRange(location: lineRange.location + 2, length: 0)) { s in
                     s.replaceCharacters(in: contentRange, with: rep)
                 }
-                typingAttributes = baseAttributes()
+                applyPendingBlockStyle(.body)
                 return true
             }
         }
