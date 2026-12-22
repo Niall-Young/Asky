@@ -387,7 +387,6 @@ private struct SystemActionsMenuBarSettingsRow: View {
                                        app.preferences.resolvedSystemActionsMenuBarIDs.count),
                     action: onCustomize
                 )
-                .padding(.leading, 16)
                 .accessibilityIdentifier("system-actions-menubar-customize-button")
                 .settingsHighlightTarget("system-actions-menubar-items", router: app.settingsRouter, showsHighlight: false)
                 .transition(.opacity)
