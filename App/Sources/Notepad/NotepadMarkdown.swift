@@ -103,7 +103,7 @@ final class NotepadMarkdown: NSObject {
         }
     }
 
-    private func syncLayoutState(in editor: NotepadTextView) {
+    func syncLayoutState(in editor: NotepadTextView) {
         guard let layout = editor.layoutManager as? NotepadLayoutManager,
               let storage = editor.textStorage else { return }
         let selection = editor.selectedRange()
@@ -119,6 +119,10 @@ final class NotepadMarkdown: NSObject {
         } else {
             layout.trailingTaskMark = nil
         }
+    }
+
+    func taskMarkImage(checked: Bool, editor: NotepadTextView) -> NSImage? {
+        taskMark(checked: checked, editor: editor)
     }
 
     func selectionChanged(in editor: NotepadTextView) {
@@ -512,6 +516,45 @@ final class NotepadMarkdown: NSObject {
         }
         return attrs
     }
+
+    /// Returns layout-manager decoration attributes (`.notepadListMarker`, `.notepadQuote`,
+    /// `.notepadTask`, `.notepadCodeBlock`) for a semantic block style so live Chinese IME
+    /// composition keeps markers visible without running a full `render(in:)`.
+    func visualDecorationAttributes(for style: NotepadBlockStyle, editor: NotepadTextView) -> [NSAttributedString.Key: Any] {
+        let scheme = editor.editorScheme
+        switch style.kind {
+        case let .bullet(level):
+            return [.notepadListMarker: NotepadListMarkerDecoration(
+                text: "•",
+                indent: CGFloat(level) * 18,
+                color: editor.editorTextColor
+            )]
+        case let .ordered(level, number):
+            return [.notepadListMarker: NotepadListMarkerDecoration(
+                text: "\(number).",
+                indent: CGFloat(level) * 18,
+                color: editor.editorTextColor
+            )]
+        case let .task(_, checked):
+            if let mark = taskMark(checked: checked, editor: editor) {
+                return [.notepadTask: mark]
+            }
+            return [:]
+        case let .quote(depth):
+            return [.notepadQuote: NotepadBlockDecoration(
+                id: -1,
+                color: ThemeColor.kBorderIntense.nsColor(for: scheme),
+                depth: depth
+            )]
+        case .codeBlock:
+            return [.notepadCodeBlock: NotepadBlockDecoration(
+                id: -1,
+                color: ThemeColor.kBackgroundNeutral.nsColor(for: scheme)
+            )]
+        case .body, .heading:
+            return [:]
+        }
+    }
 }
 
 // MARK: - Block & Marker Decorations
@@ -632,8 +675,11 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
         if let storage = textStorage {
             let lastChar = characterIndexForGlyph(at: NSMaxRange(glyphs) - 1)
             if lastChar == storage.length - 1, (storage.string as NSString).character(at: lastChar) == 10,
-               extraLineFragmentRect.height > 0 {
-                // Keep background covering a live trailing empty line inside a code block.
+               extraLineFragmentRect.height > 0,
+               let blockStyle = storage.attribute(.notepadBlock, at: lastChar, effectiveRange: nil) as? NotepadBlockStyle,
+               let blockID = blockStyle.codeBlockID,
+               trailingEmptyBlock?.codeBlockID == blockID {
+                // Keep background covering a live trailing empty line ONLY while still inside the same code block.
                 bottom = max(bottom, extraLineFragmentRect.maxY + MarkdownTextStyle.blockVerticalInset)
             }
         }
@@ -669,7 +715,7 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
             NSBezierPath(roundedRect: rect, xRadius: MarkdownTextStyle.blockRadius, yRadius: MarkdownTextStyle.blockRadius).fill()
         }
 
-        // 2. Blockquote vertical bars (supports nested depth)
+        // 2. Blockquote vertical bars (supports nested depth; seamlessly extends across a live trailing quote line)
         var drawnQuoteIDs = Set<Int>()
         storage.enumerateAttribute(.notepadQuote, in: visible) { value, range, _ in
             guard let decoration = value as? NotepadBlockDecoration,
@@ -680,7 +726,13 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
             let glyphs = self.glyphRange(forCharacterRange: fullBlock, actualCharacterRange: nil)
             guard glyphs.length > 0 else { return }
             let top = self.lineFragmentUsedRect(forGlyphAt: glyphs.location, effectiveRange: nil).minY
-            let bottom = self.lineFragmentUsedRect(forGlyphAt: NSMaxRange(glyphs) - 1, effectiveRange: nil).maxY
+            var bottom = self.lineFragmentUsedRect(forGlyphAt: NSMaxRange(glyphs) - 1, effectiveRange: nil).maxY
+            if NSMaxRange(fullBlock) == storage.length,
+               extraLineFragmentRect.height > 0,
+               let trailing = self.trailingEmptyBlock,
+               trailing.quoteDepth == decoration.depth {
+                bottom = max(bottom, extraLineFragmentRect.maxY)
+            }
             let step = MarkdownTextStyle.quoteWidth + MarkdownTextStyle.quoteGap
             decoration.color.setFill()
             for level in 0..<max(1, decoration.depth) {
@@ -711,51 +763,6 @@ final class NotepadLayoutManager: MarkdownLayoutManager {
             let next = NSMaxRange(lineRange)
             if next <= offset { break }
             offset = next
-        }
-
-        // 4. Live marker/card preview on an empty document or trailing empty line after `\n`
-        if let trailing = trailingEmptyBlock, trailing != .body, extraLineFragmentRect.height > 0 {
-            let frag = extraLineFragmentRect
-            let font = NSFont.systemFont(ofSize: 14, weight: .regular)
-            switch trailing.kind {
-            case let .bullet(level):
-                let x = origin.x + container.lineFragmentPadding + CGFloat(level) * 18
-                let y = origin.y + frag.minY + 1
-                ("•" as NSString).draw(at: NSPoint(x: x, y: y),
-                                       withAttributes: [.font: font, .foregroundColor: ThemeColor.kText.nsColor(for: activeScheme)])
-            case let .ordered(level, number):
-                let x = origin.x + container.lineFragmentPadding + CGFloat(level) * 18
-                let y = origin.y + frag.minY + 1
-                ("\(number)." as NSString).draw(at: NSPoint(x: x, y: y),
-                                                withAttributes: [.font: font, .foregroundColor: ThemeColor.kText.nsColor(for: activeScheme)])
-            case let .task(level, _):
-                if let mark = trailingTaskMark {
-                    let x = round(origin.x + container.lineFragmentPadding + CGFloat(level) * 18)
-                    let y = round(origin.y + frag.minY + (frag.height - mark.size.height) / 2)
-                    mark.draw(in: NSRect(x: x, y: y, width: mark.size.width, height: mark.size.height),
-                              from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-                }
-            case let .quote(depth):
-                let step = MarkdownTextStyle.quoteWidth + MarkdownTextStyle.quoteGap
-                ThemeColor.kBorderIntense.nsColor(for: activeScheme).setFill()
-                for level in 0..<max(1, depth) {
-                    let x = origin.x + container.lineFragmentPadding + CGFloat(level) * step
-                    let rect = NSRect(x: x, y: origin.y + frag.minY, width: MarkdownTextStyle.quoteWidth, height: max(4, frag.height))
-                    NSBezierPath(roundedRect: rect, xRadius: rect.width / 2, yRadius: rect.width / 2).fill()
-                }
-            case .codeBlock:
-                let padding = container.lineFragmentPadding
-                let rect = NSRect(
-                    x: origin.x + padding,
-                    y: origin.y + frag.minY - 8,
-                    width: max(0, container.containerSize.width - 2 * padding),
-                    height: max(36, frag.height + 16)
-                )
-                ThemeColor.kBackgroundNeutral.nsColor(for: activeScheme).setFill()
-                NSBezierPath(roundedRect: rect, xRadius: MarkdownTextStyle.blockRadius, yRadius: MarkdownTextStyle.blockRadius).fill()
-            default:
-                break
-            }
         }
 
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)

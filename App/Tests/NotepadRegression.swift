@@ -1455,6 +1455,151 @@ enum NotepadRegression {
         editor.editorScheme = .light
     }
 
+    private static func checkQuoteCaretEmptyLinesAndChineseIME(
+        _ editor: NotepadTextView,
+        coordinator: NotepadEditorView.Coordinator,
+        layout: NotepadLayoutManager,
+        container: NSTextContainer,
+        storage: NSTextStorage
+    ) throws {
+        var latestMarkdown = ""
+        let prevOnTextChange = coordinator.onTextChange
+        coordinator.onTextChange = { latestMarkdown = $0 }
+        defer { coordinator.onTextChange = prevOnTextChange }
+
+        let baseX = editor.textContainerOrigin.x + container.lineFragmentPadding
+        let probeCaret = NSRect(x: baseX, y: 20, width: 2, height: 18)
+
+        // 1. Blockquote: Return continues quote with caret cleanly right of the quote bar;
+        //    Chinese IME preserves quote; double Return exits back to body & left margin.
+        editor.replaceEntireDocument("> 你发了开始分开了")
+        editor.setSelectedRange(NSRange(location: storage.length, length: 0))
+        editor.insertNewline(nil)
+        let quoteBlock = editor.typingAttributes[.notepadBlock] as? NotepadBlockStyle
+        try require(quoteBlock?.quoteDepth == 1 && layout.trailingEmptyBlock?.quoteDepth == 1,
+                    "Return inside blockquote must continue quote on the live empty trailing line")
+        let quoteCaret = editor.caretRect(probeCaret)
+        let expectedQuoteX = baseX + MarkdownTextStyle.quoteWidth + MarkdownTextStyle.quoteGap
+        try require(abs(quoteCaret.origin.x - expectedQuoteX) < 0.5,
+                    "Blockquote trailing empty line caret must clear the quote bar: actual=\(quoteCaret.origin.x), expected=\(expectedQuoteX)")
+
+        // Chinese IME composition on empty trailing quote line must keep `.notepadQuote` visible & commit cleanly.
+        editor.setMarkedText("dierhang", selectedRange: NSRange(location: 8, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        let quoteMarkedLoc = editor.markedRange().location
+        try require(quoteMarkedLoc != NSNotFound &&
+                    storage.attribute(.notepadQuote, at: quoteMarkedLoc, effectiveRange: nil) != nil,
+                    "Quote bar decoration must remain visible during Chinese IME composition")
+        editor.insertText("第二行", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try require(editor.markdownString == "> 你发了开始分开了\n> 第二行" &&
+                    latestMarkdown == "> 你发了开始分开了\n> 第二行",
+                    "Chinese IME commit on quote line must preserve quote and notify model: \(editor.markdownString.debugDescription)")
+
+        // Second Return on an empty quote line exits cleanly to `.body` and returns caret to baseX.
+        editor.insertNewline(nil)
+        editor.insertNewline(nil)
+        try require((editor.typingAttributes[.notepadBlock] as? NotepadBlockStyle) == .body &&
+                    layout.trailingEmptyBlock == .body,
+                    "Second Return on empty quote line must exit to .body")
+        try require(abs(editor.caretRect(probeCaret).origin.x - baseX) < 0.5,
+                    "Caret must return to left margin after exiting quote")
+
+        // 2. Unordered list on empty doc + toolbar toggle + Chinese IME compose/cancel/commit + Return + Backspace.
+        editor.replaceEntireDocument("")
+        editor.applyMarkdownAction(.unorderedList)
+        try require((editor.typingAttributes[.notepadBlock] as? NotepadBlockStyle)?.kind == .bullet(level: 0) &&
+                    layout.trailingEmptyBlock?.kind == .bullet(level: 0),
+                    "Toolbar unorderedList on empty doc must arm .bullet(0)")
+        let bulletIndent = MarkdownTextStyle.bulletWidth + MarkdownTextStyle.markerGap
+        try require(abs(editor.caretRect(probeCaret).origin.x - (baseX + bulletIndent)) < 0.5,
+                    "Empty unordered list caret must indent past bullet: actual=\(editor.caretRect(probeCaret).origin.x)")
+
+        // Compose pinyin -> bullet decoration stays visible; cancel with Esc -> bullet still armed!
+        editor.setMarkedText("diyixiang", selectedRange: NSRange(location: 9, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        try require(storage.length > 0 &&
+                    storage.attribute(.notepadListMarker, at: 0, effectiveRange: nil) != nil,
+                    "Bullet marker must stay visible while typing Chinese pinyin")
+        editor.setMarkedText("", selectedRange: NSRange(location: 0, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        try require(storage.length == 0 &&
+                    (editor.typingAttributes[.notepadBlock] as? NotepadBlockStyle)?.kind == .bullet(level: 0),
+                    "Cancelling IME on empty bullet line must keep .bullet(0) armed")
+
+        // Re-compose and commit Chinese text -> stays bullet and notifies document change.
+        editor.setMarkedText("diyixiang", selectedRange: NSRange(location: 9, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        editor.insertText("第一项", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try require(editor.markdownString == "- 第一项" && latestMarkdown == "- 第一项",
+                    "Chinese IME commit on empty bullet line must serialize '- 第一项' and notify: \(editor.markdownString.debugDescription)")
+
+        // Return continues bullet with indented caret; Chinese IME commits second item.
+        editor.insertNewline(nil)
+        try require(abs(editor.caretRect(probeCaret).origin.x - (baseX + bulletIndent)) < 0.5,
+                    "Continued empty bullet line caret must indent past bullet")
+        editor.setMarkedText("dierxiang", selectedRange: NSRange(location: 9, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        editor.insertText("第二项", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try require(editor.markdownString == "- 第一项\n- 第二项" &&
+                    latestMarkdown == "- 第一项\n- 第二项",
+                    "Second bullet item via Chinese IME failed: \(editor.markdownString.debugDescription)")
+
+        // Return then Backspace on empty trailing bullet line clears back to `.body`.
+        editor.insertNewline(nil)
+        editor.deleteBackward(nil)
+        try require((editor.typingAttributes[.notepadBlock] as? NotepadBlockStyle) == .body &&
+                    abs(editor.caretRect(probeCaret).origin.x - baseX) < 0.5,
+                    "Backspace on empty trailing bullet line must clear back to .body")
+
+        // Toggle whole unordered list OFF via toolbar action.
+        editor.replaceEntireDocument("- 第一项\n- 第二项")
+        editor.setSelectedRange(NSRange(location: 0, length: storage.length))
+        editor.applyMarkdownAction(.unorderedList)
+        try require(editor.markdownString == "第一项\n第二项",
+                    "Toggling unorderedList on an existing list must clear it cleanly: \(editor.markdownString.debugDescription)")
+
+        // 3. Empty middle line (non-EOF `\n`) list activation, caret indentation, and Chinese IME commit.
+        editor.replaceEntireDocument("第一行\n\n第三行")
+        let midLineOffset = ("第一行\n" as NSString).length
+        editor.setSelectedRange(NSRange(location: midLineOffset, length: 0))
+        editor.applyMarkdownAction(.unorderedList)
+        try require(abs(editor.caretRect(probeCaret).origin.x - (baseX + bulletIndent)) < 0.5,
+                    "Empty middle bullet line caret must indent past bullet: actual=\(editor.caretRect(probeCaret).origin.x)")
+        editor.setMarkedText("zhongjian", selectedRange: NSRange(location: 9, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        editor.insertText("中间项", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try require(editor.markdownString == "第一行\n- 中间项\n第三行",
+                    "Middle empty bullet line Chinese IME commit failed: \(editor.markdownString.debugDescription)")
+
+        // 4. Ordered list, task list, and heading with Chinese IME on empty doc.
+        editor.replaceEntireDocument("")
+        editor.applyMarkdownAction(.orderedList)
+        editor.setMarkedText("youxu", selectedRange: NSRange(location: 5, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        editor.insertText("有序", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try require(editor.markdownString == "1. 有序", "Ordered list Chinese IME failed: \(editor.markdownString.debugDescription)")
+
+        editor.replaceEntireDocument("")
+        editor.applyMarkdownAction(.taskList)
+        editor.setMarkedText("renwu", selectedRange: NSRange(location: 5, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        editor.insertText("任务", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try require(editor.markdownString == "- [ ] 任务", "Task list Chinese IME failed: \(editor.markdownString.debugDescription)")
+
+        editor.replaceEntireDocument("")
+        editor.applyMarkdownAction(.heading1)
+        editor.setMarkedText("biaoti", selectedRange: NSRange(location: 6, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        editor.insertText("标题", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try require(editor.markdownString == "# 标题", "Heading Chinese IME failed: \(editor.markdownString.debugDescription)")
+
+        // 5. Exiting a trailing code block must clear `trailingEmptyBlock` so card background stops cleanly.
+        editor.replaceEntireDocument("```swift\nlet a = 1\n```")
+        editor.setSelectedRange(NSRange(location: storage.length, length: 0))
+        try require(editor.exitCurrentCodeBlock() && layout.trailingEmptyBlock == .body,
+                    "Exiting trailing code block must reset trailingEmptyBlock to .body")
+    }
+
     private static func checkMarkdownEditorListsAndIMEGuard() throws {
         let storage = NSTextStorage()
         let layoutManager = NotepadLayoutManager()
@@ -1482,6 +1627,7 @@ enum NotepadRegression {
             try checkInlineInputRulesAndFormatClearing(textView, storage: storage)
             try checkCodeBlocksListsAndLinks(textView, layout: layoutManager, container: container, storage: storage)
             try checkTaskMarks(textView, layout: layoutManager, container: container)
+            try checkQuoteCaretEmptyLinesAndChineseIME(textView, coordinator: coordinator, layout: layoutManager, container: container, storage: storage)
         }
         textView.delegate = nil
 
