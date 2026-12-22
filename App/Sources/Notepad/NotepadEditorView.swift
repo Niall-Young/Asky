@@ -72,7 +72,7 @@ final class NotepadTextView: NSTextView {
     }
 
     let markdown = NotepadMarkdown()
-    private let blockControls = NotepadBlockControls()
+    let blockControls = NotepadBlockControls()
     var images: NotepadImages?
     private var documentID = UUID()
 
@@ -135,6 +135,12 @@ final class NotepadTextView: NSTextView {
         blockControls.layout(in: self)
     }
 
+    func setClampedSelection(_ range: NSRange) {
+        let length = (string as NSString).length
+        let start = min(max(0, range.location), length)
+        setSelectedRange(NSRange(location: start, length: min(max(0, range.length), length - start)))
+    }
+
     func replaceEntireDocument(_ newText: String) {
         if hasMarkedText() {
             inputContext?.discardMarkedText()
@@ -152,7 +158,7 @@ final class NotepadTextView: NSTextView {
         }
         typingAttributes = attrs
         let startRange = NSRange(location: 0, length: 0)
-        setSelectedRange(startRange)
+        setClampedSelection(startRange)
         applyTypographyToStorage()
         scrollRangeToVisible(startRange)
         let topOffset = -(enclosingScrollView?.contentInsets.top ?? 0)
@@ -174,11 +180,12 @@ final class NotepadTextView: NSTextView {
               isEditable, !hasMarkedText(),
               let last = markdown.blocks.last, let closing = last.closing,
               let storage = textStorage, let layout = layoutManager,
-              NSMaxRange(closing) == storage.length,
+              let container = textContainer, closing.length > 0, NSMaxRange(closing) == storage.length,
               storage.length > 0,
               (string as NSString).character(at: storage.length - 1) != 10,
               storage.attribute(.notepadHidden, at: closing.location, effectiveRange: nil) == nil else { return false }
-        let glyph = layout.glyphIndexForCharacter(at: max(0, storage.length - 1))
+        layout.ensureLayout(for: container)
+        guard let glyph = layout.notepadGlyph(at: storage.length - 1) else { return false }
         let lastRect = layout.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
             .offsetBy(dx: textContainerOrigin.x, dy: textContainerOrigin.y)
         guard point.y > lastRect.maxY else { return false }
@@ -186,12 +193,12 @@ final class NotepadTextView: NSTextView {
         breakUndoCoalescing()
         insertText("\n", replacementRange: NSRange(location: storage.length, length: 0))
         breakUndoCoalescing()
-        setSelectedRange(NSRange(location: (string as NSString).length, length: 0))
+        setClampedSelection(NSRange(location: (string as NSString).length, length: 0))
         return true
     }
 
     private func lineEndBefore(_ offset: Int, in text: NSString) -> Int {
-        var target = max(0, offset)
+        var target = min(text.length, max(0, offset))
         if target > 0, text.character(at: target - 1) == 10 { target -= 1 }
         if target > 0, text.character(at: target - 1) == 13 { target -= 1 }
         return target
@@ -200,14 +207,15 @@ final class NotepadTextView: NSTextView {
     private func redirectCodeBlockFenceClick(at point: NSPoint, modifiers: NSEvent.ModifierFlags) -> Bool {
         guard modifiers.intersection([.command, .shift, .option, .control]).isEmpty,
               !hasMarkedText(), !blockControls.contains(point: point),
+              !markdown.blocks.isEmpty, let container = textContainer,
               let layout = layoutManager, let storage = textStorage else { return false }
+        layout.ensureLayout(for: container)
         let origin = textContainerOrigin
         let nsText = string as NSString
         for block in markdown.blocks {
             if block.start < storage.length,
                storage.attribute(.foregroundColor, at: block.start, effectiveRange: nil) as? NSColor == .clear,
-               storage.attribute(.notepadHidden, at: block.start, effectiveRange: nil) == nil {
-                let glyph = layout.glyphIndexForCharacter(at: block.start)
+               let glyph = layout.notepadGlyph(at: block.start) {
                 let full = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).offsetBy(dx: origin.x, dy: origin.y)
                 if point.y >= full.minY && point.y <= full.maxY {
                     let used = layout.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil).offsetBy(dx: origin.x, dy: origin.y)
@@ -215,14 +223,13 @@ final class NotepadTextView: NSTextView {
                     let target = (point.y < used.minY && block.start > 0)
                         ? lineEndBefore(block.start, in: nsText)
                         : min(block.body.location, storage.length)
-                    setSelectedRange(NSRange(location: target, length: 0))
+                    setClampedSelection(NSRange(location: target, length: 0))
                     return true
                 }
             }
             if let closing = block.closing, closing.location < storage.length,
                storage.attribute(.foregroundColor, at: closing.location, effectiveRange: nil) as? NSColor == .clear,
-               storage.attribute(.notepadHidden, at: closing.location, effectiveRange: nil) == nil {
-                let glyph = layout.glyphIndexForCharacter(at: closing.location)
+               let glyph = layout.notepadGlyph(at: closing.location) {
                 let full = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).offsetBy(dx: origin.x, dy: origin.y)
                 if point.y >= full.minY && point.y <= full.maxY {
                     let used = layout.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil).offsetBy(dx: origin.x, dy: origin.y)
@@ -230,7 +237,7 @@ final class NotepadTextView: NSTextView {
                     let target = point.y > used.maxY
                         ? min(NSMaxRange(closing), storage.length)
                         : min(NSMaxRange(block.body), storage.length)
-                    setSelectedRange(NSRange(location: target, length: 0))
+                    setClampedSelection(NSRange(location: target, length: 0))
                     return true
                 }
             }
@@ -246,14 +253,15 @@ final class NotepadTextView: NSTextView {
     }
 
     func toggleTask(at point: NSPoint, modifiers: NSEvent.ModifierFlags = []) -> Bool {
-        guard let index = taskIndex(at: point, modifiers: modifiers), let storage = textStorage else { return false }
+        guard let index = taskIndex(at: point, modifiers: modifiers), let storage = textStorage,
+              index >= 0, index < storage.length else { return false }
         let range = NSRange(location: index, length: 1)
         let replacement = (storage.string as NSString).character(at: index) == 32 ? "x" : " "
-        guard shouldChangeText(in: range, replacementString: replacement) else { return false }
+        guard shouldChangeText(in: range, replacementString: replacement), index < storage.length else { return false }
         let selection = selectedRange()
         storage.replaceCharacters(in: range, with: replacement)
         didChangeText()
-        setSelectedRange(selection)
+        setClampedSelection(selection)
         return true
     }
 
@@ -313,9 +321,9 @@ final class NotepadTextView: NSTextView {
             with: NSAttributedString(string: edit.replacement, attributes: baseAttributes())
         )
         didChangeText()
-        setSelectedRange(edit.selectedRange)
+        setClampedSelection(edit.selectedRange)
         typingAttributes = baseAttributes()
-        scrollRangeToVisible(edit.selectedRange)
+        scrollRangeToVisible(selectedRange())
         return true
     }
 
@@ -374,8 +382,7 @@ final class NotepadTextView: NSTextView {
         guard let block = markdown.blocks.first(where: {
             selection.location >= $0.body.location && NSMaxRange(selection) <= NSMaxRange($0.body)
         }) else { return false }
-        exitCodeBlock(block, trimTrailingBlankLines: false)
-        return true
+        return exitCodeBlock(block, trimTrailingBlankLines: false)
     }
 
     private func exitCodeBlockIfTrailingBlankNewline() -> Bool {
@@ -385,16 +392,18 @@ final class NotepadTextView: NSTextView {
               let block = markdown.blocks.first(where: { selection.location == NSMaxRange($0.body) }) else {
             return false
         }
-        let bodyText = (string as NSString).substring(with: block.body)
+        let text = string as NSString
+        guard block.body.fitsNotepadLength(text.length) else { return false }
+        let bodyText = text.substring(with: block.body)
         let hasDoubleTrailingBlank = bodyText.hasSuffix("\n\n") || bodyText.hasSuffix("\r\n\r\n")
         let emptyWithBlankLine = bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && bodyText.contains("\n")
         guard hasDoubleTrailingBlank || emptyWithBlankLine else { return false }
-        exitCodeBlock(block, trimTrailingBlankLines: true)
-        return true
+        return exitCodeBlock(block, trimTrailingBlankLines: true)
     }
 
-    private func exitCodeBlock(_ block: NotepadCodeBlock, trimTrailingBlankLines: Bool) {
+    private func exitCodeBlock(_ block: NotepadCodeBlock, trimTrailingBlankLines: Bool) -> Bool {
         let nsText = string as NSString
+        guard block.fits(in: nsText) else { return false }
         let openingText = nsText.substring(with: block.opening)
         let trimmedOpening = openingText.drop(while: { $0 == " " || $0 == "\t" })
         let fenceChar = trimmedOpening.first ?? "`"
@@ -428,20 +437,21 @@ final class NotepadTextView: NSTextView {
             let hasNewlineAfterClosing = shiftedClosingEnd > 0 && updatedNS.character(at: shiftedClosingEnd - 1) == 10
             if !hasNewlineAfterClosing {
                 insertText("\n", replacementRange: NSRange(location: shiftedClosingEnd, length: 0))
-                setSelectedRange(NSRange(location: shiftedClosingEnd + 1, length: 0))
+                setClampedSelection(NSRange(location: shiftedClosingEnd + 1, length: 0))
             } else {
-                setSelectedRange(NSRange(location: shiftedClosingEnd, length: 0))
+                setClampedSelection(NSRange(location: shiftedClosingEnd, length: 0))
             }
         } else {
             let replaceRange = NSRange(location: contentEnd, length: max(0, NSMaxRange(block.body) - contentEnd))
             let prefix = contentEnd > block.body.location ? "\n" : ""
             let insertion = prefix + fence + "\n"
             insertText(insertion, replacementRange: replaceRange)
-            setSelectedRange(NSRange(location: contentEnd + (insertion as NSString).length, length: 0))
+            setClampedSelection(NSRange(location: contentEnd + (insertion as NSString).length, length: 0))
         }
         breakUndoCoalescing()
         markdown.updateTypingAttributes(in: self)
         scrollRangeToVisible(selectedRange())
+        return true
     }
 
     override func moveDown(_ sender: Any?) {
@@ -451,7 +461,8 @@ final class NotepadTextView: NSTextView {
                $0.closing != nil &&
                selection.location >= $0.body.location && selection.location <= NSMaxRange($0.body)
            }),
-           let closing = block.closing {
+           let closing = block.closing, block.fits(in: string as NSString),
+           textStorage?.attribute(.notepadHidden, at: closing.location, effectiveRange: nil) == nil {
             let nsText = string as NSString
             let bodyEnd = NSMaxRange(block.body)
             let bodyEndsWithNewline = block.body.length > 0 &&
@@ -467,8 +478,8 @@ final class NotepadTextView: NSTextView {
                     layout.ensureLayout(for: container)
                     let lastBodyIdx = max(block.body.location, bodyEnd - 1)
                     let curIdx = min(max(selection.location, block.body.location), lastBodyIdx)
-                    let curRect = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: curIdx), effectiveRange: nil)
-                    let lastRect = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: lastBodyIdx), effectiveRange: nil)
+                    guard let curRect = layout.notepadLine(at: curIdx),
+                          let lastRect = layout.notepadLine(at: lastBodyIdx) else { return super.moveDown(sender) }
                     onLastVisualLine = curRect.maxY >= lastRect.maxY - 0.5
                 }
                 if onLastVisualLine {
@@ -479,13 +490,13 @@ final class NotepadTextView: NSTextView {
                         breakUndoCoalescing()
                         insertText("\n", replacementRange: NSRange(location: nsText.length, length: 0))
                         breakUndoCoalescing()
-                        setSelectedRange(NSRange(location: (string as NSString).length, length: 0))
+                        setClampedSelection(NSRange(location: (string as NSString).length, length: 0))
                         scrollRangeToVisible(selectedRange())
                         return
                     } else if hasNewlineAfterClosing,
                               textStorage?.attribute(.foregroundColor, at: closing.location, effectiveRange: nil) as? NSColor == .clear,
                               textStorage?.attribute(.notepadHidden, at: closing.location, effectiveRange: nil) == nil {
-                        setSelectedRange(NSRange(location: min(closingEnd, nsText.length), length: 0))
+                        setClampedSelection(NSRange(location: min(closingEnd, nsText.length), length: 0))
                         scrollRangeToVisible(selectedRange())
                         return
                     }
@@ -497,11 +508,12 @@ final class NotepadTextView: NSTextView {
 
     override func moveUp(_ sender: Any?) {
         let selection = selectedRange()
-        if isEditable, !hasMarkedText(), selection.length == 0, let storage = textStorage {
+        if isEditable, !hasMarkedText(), selection.length == 0, let storage = textStorage,
+           selection.fitsNotepadLength(storage.length) {
             let nsText = string as NSString
             let currentLine = nsText.lineRange(for: NSRange(location: selection.location, length: 0))
             if let block = markdown.blocks.first(where: {
-                guard let closing = $0.closing,
+                guard $0.fits(in: nsText), let closing = $0.closing,
                       closing.location < storage.length,
                       storage.attribute(.foregroundColor, at: closing.location, effectiveRange: nil) as? NSColor == .clear,
                       storage.attribute(.notepadHidden, at: closing.location, effectiveRange: nil) == nil else { return false }
@@ -510,19 +522,19 @@ final class NotepadTextView: NSTextView {
                 var onFirstVisualLine = true
                 if selection.location > currentLine.location, let layout = layoutManager, let container = textContainer {
                     layout.ensureLayout(for: container)
-                    let firstRect = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: currentLine.location), effectiveRange: nil)
                     let curIdx = min(selection.location, max(currentLine.location, nsText.length - 1))
-                    let curRect = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: curIdx), effectiveRange: nil)
+                    guard let firstRect = layout.notepadLine(at: currentLine.location),
+                          let curRect = layout.notepadLine(at: curIdx) else { return super.moveUp(sender) }
                     onFirstVisualLine = curRect.minY <= firstRect.minY + 0.5
                 }
                 if onFirstVisualLine {
-                    setSelectedRange(NSRange(location: min(NSMaxRange(block.body), nsText.length), length: 0))
+                    setClampedSelection(NSRange(location: min(NSMaxRange(block.body), nsText.length), length: 0))
                     scrollRangeToVisible(selectedRange())
                     return
                 }
             }
             if let block = markdown.blocks.first(where: {
-                guard $0.start < storage.length,
+                guard $0.fits(in: nsText), $0.start < storage.length,
                       storage.attribute(.foregroundColor, at: $0.start, effectiveRange: nil) as? NSColor == .clear,
                       storage.attribute(.notepadHidden, at: $0.start, effectiveRange: nil) == nil else { return false }
                 return selection.location >= $0.body.location && selection.location <= NSMaxRange($0.body) &&
@@ -531,14 +543,14 @@ final class NotepadTextView: NSTextView {
                 var onFirstVisualLine = true
                 if selection.location > block.body.location, let layout = layoutManager, let container = textContainer {
                     layout.ensureLayout(for: container)
-                    let firstRect = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: block.body.location), effectiveRange: nil)
                     let curIdx = min(selection.location, max(block.body.location, NSMaxRange(block.body) - 1))
-                    let curRect = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: curIdx), effectiveRange: nil)
+                    guard let firstRect = layout.notepadLine(at: block.body.location),
+                          let curRect = layout.notepadLine(at: curIdx) else { return super.moveUp(sender) }
                     onFirstVisualLine = curRect.minY <= firstRect.minY + 0.5
                 }
                 if onFirstVisualLine {
                     let target = block.start > 0 ? lineEndBefore(block.start, in: nsText) : block.body.location
-                    setSelectedRange(NSRange(location: min(target, nsText.length), length: 0))
+                    setClampedSelection(NSRange(location: min(target, nsText.length), length: 0))
                     scrollRangeToVisible(selectedRange())
                     return
                 }
@@ -562,7 +574,8 @@ final class NotepadTextView: NSTextView {
     // Reveal the section before a deletion can join the visible title to hidden text.
     private func revealFoldBeforeDeleting(backward: Bool) -> Bool {
         let selection = selectedRange()
-        guard !hasMarkedText(), selection.length == 0, let section = markdown.sections.first(where: {
+        guard !hasMarkedText(), selection.length == 0, selection.fitsNotepadLength((string as NSString).length),
+              let section = markdown.sections.first(where: {
             guard $0.collapsed else { return false }
             if !backward { return selection.location == $0.body.location }
             let end = NSMaxRange($0.body)
@@ -584,13 +597,14 @@ final class NotepadTextView: NSTextView {
             return false
         }
         let nsText = string as NSString
+        guard block.fits(in: nsText) else { return false }
         let full = block.unwrapRange(in: nsText)
         guard NSMaxRange(full) <= nsText.length else { return false }
         let replacement = block.body.length > 0 ? nsText.substring(with: block.body) : ""
         breakUndoCoalescing()
         insertText(replacement, replacementRange: full)
         breakUndoCoalescing()
-        setSelectedRange(NSRange(location: full.location, length: 0))
+        setClampedSelection(NSRange(location: full.location, length: 0))
         return true
     }
 
@@ -631,13 +645,9 @@ final class NotepadTextView: NSTextView {
             )
             didChangeText()
         }
-        let maxLength = (string as NSString).length
-        let clampedLoc = max(0, min(edit.selectedRange.location, maxLength))
-        let clampedLen = max(0, min(edit.selectedRange.length, maxLength - clampedLoc))
-        let targetRange = NSRange(location: clampedLoc, length: clampedLen)
-        setSelectedRange(targetRange)
+        setClampedSelection(edit.selectedRange)
         markdown.updateTypingAttributes(in: self)
-        scrollRangeToVisible(targetRange)
+        scrollRangeToVisible(selectedRange())
         if window?.firstResponder !== self {
             window?.makeFirstResponder(self)
         }
@@ -726,6 +736,7 @@ final class NotepadTextView: NSTextView {
         }
         let selection = selectedRange()
         let text = string as NSString
+        guard selection.fitsNotepadLength(text.length) else { return }
         let prefix = selection.location > 0 && text.character(at: selection.location - 1) != 10 ? "\n" : ""
         breakUndoCoalescing()
         insertText(prefix + reference + "\n", replacementRange: selection)

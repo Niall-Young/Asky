@@ -12,105 +12,146 @@ final class NotepadBlockControls {
     }
 
     private var controls: [Key: NSView] = [:]
+    private enum Header: Equatable {
+        case heading(Int, collapsed: Bool)
+        case code(Int, label: String, custom: Bool, empty: Bool)
+    }
+    private var headers: [Header] = []
+    private var scheme: ColorScheme?
 
     func contains(point: NSPoint) -> Bool {
         controls.values.contains { !$0.isHidden && $0.frame.contains(point) }
     }
 
-    func layout(in editor: NotepadTextView) {
-        guard let layout = editor.layoutManager, let container = editor.textContainer,
-              let storage = editor.textStorage, !editor.hasMarkedText() else { return }
-        let origin = editor.textContainerOrigin
-        let viewport = editor.visibleRect.offsetBy(dx: -origin.x, dy: -origin.y)
-        let glyphs = layout.glyphRange(forBoundingRect: viewport, in: container)
-        let visible = layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
-        let left = origin.x + container.lineFragmentPadding
-        let right = origin.x + container.containerSize.width - container.lineFragmentPadding
+    var copyPasteboard: NSPasteboard?
+
+    // Reconcile only after a render, never while AppKit is laying out the view tree.
+    // An ordinal is stable when text before a block grows or shrinks. Actions look
+    // up the current ranges so even an already-open choice menu stays valid.
+    func synchronize(in editor: NotepadTextView) {
+        guard let storage = editor.textStorage, !editor.hasMarkedText() else { return }
+        var next: [Header] = []
+        for (ordinal, section) in editor.markdown.sections.enumerated() where section.body.length > 0 {
+            let index = section.heading.location
+            guard index < storage.length,
+                  storage.attribute(.notepadHidden, at: index, effectiveRange: nil) == nil else { continue }
+            next.append(.heading(ordinal, collapsed: section.collapsed))
+        }
+        for (ordinal, block) in editor.markdown.blocks.enumerated() {
+            guard block.start < storage.length,
+                  storage.attribute(.notepadHidden, at: block.start, effectiveRange: nil) == nil,
+                  storage.attribute(.foregroundColor, at: block.start, effectiveRange: nil) as? NSColor == .clear else { continue }
+            next.append(.code(ordinal, label: block.label, custom: block.language == nil && block.label != "Auto",
+                              empty: block.body.length == 0))
+        }
+        guard next != headers || scheme != editor.editorScheme else { return }
+        headers = next
+        scheme = editor.editorScheme
         var unused = Set(controls.keys)
-
-        func line(at index: Int) -> NSRect? {
-            guard NSLocationInRange(index, visible), index < storage.length,
-                  storage.attribute(.notepadHidden, at: index, effectiveRange: nil) == nil else { return nil }
-            let glyph = layout.glyphIndexForCharacter(at: index)
-            return layout.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil).offsetBy(dx: origin.x, dy: origin.y)
-        }
-
-        func headingCenterY(at index: Int) -> CGFloat? {
-            guard NSLocationInRange(index, visible), index < storage.length,
-                  storage.attribute(.notepadHidden, at: index, effectiveRange: nil) == nil else { return nil }
-            let glyph = layout.glyphIndexForCharacter(at: index)
-            let fragment = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).offsetBy(dx: origin.x, dy: origin.y)
-            let baseline = fragment.minY + layout.location(forGlyphAt: glyph).y
-            let font = (storage.attribute(.font, at: index, effectiveRange: nil) as? NSFont) ?? NotepadTextView.editorFont
-            return round(baseline - font.capHeight / 2)
-        }
 
         func reuse<Control: NSView>(_ key: Key, make: () -> Control) -> Control {
             unused.remove(key)
             if let existing = controls[key] as? Control { return existing }
             let control = make()
-            editor.addSubview(control)
+            control.isHidden = true
             controls[key] = control
+            editor.addSubview(control)
             return control
         }
 
-        func button(_ key: Key, frame: NSRect, cornerRadius: CGFloat, label: String,
-                    symbol: String, size: CGFloat, tint: ThemeColor, hoverTint: ThemeColor) -> Button {
+        func button(_ key: Key, label: String, symbol: String, size: CGFloat) -> Button {
             let control = reuse(key) { Button() }
-            if control.frame != frame { control.frame = frame }
-            control.layer?.cornerRadius = cornerRadius
             control.setAccessibilityLabel(label)
-            if !control.isShowingCopied {
-                control.toolTip = label
-            }
-            control.updateAppearance(scheme: editor.editorScheme, tint: tint, hoverTint: hoverTint)
+            if !control.isShowingCopied { control.toolTip = label }
+            control.updateAppearance(scheme: editor.editorScheme, tint: ThemeColor("iconSubtlest"), hoverTint: .kIcon)
             control.setSymbol(symbol, size: size)
             return control
         }
 
-        for section in editor.markdown.sections where section.body.length > 0 {
-            let index = section.heading.location
-            guard let centerY = headingCenterY(at: index) else { continue }
-            let frame = NSRect(x: left - 22, y: centerY - 9, width: 18, height: 18)
-            let existed = controls[.heading(index)] != nil
-            let toggle = button(.heading(index), frame: frame, cornerRadius: 5,
-                                label: section.collapsed ? L10n.text("展开标题", table: .notepad) : L10n.text("折叠标题", table: .notepad),
-                                symbol: "arrowtriangle.right.fill",
-                                size: 18, tint: ThemeColor("iconSubtlest"), hoverTint: .kIcon)
-            toggle.setRotation(section.collapsed ? 0 : .pi / 2, animated: existed)
-            toggle.invoke = { [weak editor] _ in
-                guard let editor else { return }
-                editor.markdown.toggleSection(at: index, in: editor)
+        for header in headers {
+            switch header {
+            case let .heading(ordinal, collapsed):
+                let existed = controls[.heading(ordinal)] != nil
+                let toggle = button(.heading(ordinal),
+                                    label: collapsed ? L10n.text("展开标题", table: .notepad) : L10n.text("折叠标题", table: .notepad),
+                                    symbol: "arrowtriangle.right.fill", size: 18)
+                toggle.layer?.cornerRadius = 5
+                toggle.setRotation(collapsed ? 0 : .pi / 2, animated: existed)
+                toggle.invoke = { [weak editor] _ in
+                    guard let editor, editor.markdown.sections.indices.contains(ordinal) else { return }
+                    editor.markdown.toggleSection(at: editor.markdown.sections[ordinal].heading.location, in: editor)
+                }
+            case let .code(ordinal, label, custom, empty):
+                let copy = button(.copy(ordinal), label: L10n.text("复制代码"), symbol: "copy", size: 14)
+                copy.alphaValue = empty ? 0.45 : 1
+                copy.invoke = { [weak editor] sender in
+                    guard let editor, editor.markdown.blocks.indices.contains(ordinal) else { return }
+                    if editor.copyCode(editor.markdown.blocks[ordinal], to: editor.blockControls.copyPasteboard ?? .general) {
+                        sender.showCopied()
+                    }
+                }
+                let choice = LanguageChoice(editor: editor, ordinal: ordinal, label: label,
+                                            custom: custom, scheme: editor.editorScheme)
+                let language: LanguageHost = reuse(.language(ordinal)) {
+                    let host = LanguageHost(rootView: choice)
+                    host.sizingOptions = [.intrinsicContentSize]
+                    return host
+                }
+                if language.rootView.label != choice.label || language.rootView.custom != choice.custom ||
+                    language.rootView.scheme != choice.scheme {
+                    language.rootView = choice
+                }
             }
-        }
-        for block in editor.markdown.blocks {
-            guard let header = line(at: block.start),
-                  storage.attribute(.foregroundColor, at: block.start, effectiveRange: nil) as? NSColor == .clear else { continue }
-            let controlHeight = SettingsChoiceTriggerSize.compact.height
-            let controlY = round(header.minY + (NotepadCodeBlock.headerHeight - controlHeight) / 2)
-            let copyFrame = NSRect(x: right - controlHeight - 6, y: controlY, width: controlHeight, height: controlHeight)
-            let copy = button(.copy(block.start), frame: copyFrame, cornerRadius: 6, label: L10n.text("复制代码"),
-                              symbol: "copy", size: 14, tint: ThemeColor("iconSubtlest"), hoverTint: .kIcon)
-            copy.alphaValue = block.body.length > 0 ? 1 : 0.45
-            copy.invoke = { [weak editor] sender in
-                if editor?.copyCode(block, to: .general) == true { sender.showCopied() }
-            }
-            let language: LanguageHost = reuse(.language(block.start)) {
-                let host = LanguageHost(rootView: LanguageChoice(editor: editor, block: block, scheme: editor.editorScheme))
-                host.sizingOptions = [.intrinsicContentSize]
-                return host
-            }
-            if !language.rootView.matchesHeader(block, scheme: editor.editorScheme) {
-                language.rootView = LanguageChoice(editor: editor, block: block, scheme: editor.editorScheme)
-                language.layoutSubtreeIfNeeded()
-            }
-            let x = left + NotepadCodeBlock.inset - SettingsChoiceTriggerSize.compact.leadingPadding
-            let maxWidth = max(48, copyFrame.minX - 8 - x)
-            let width = min(maxWidth, ceil(language.intrinsicContentSize.width))
-            let frame = NSRect(x: x, y: controlY, width: width, height: controlHeight)
-            if language.frame != frame { language.frame = frame }
         }
         for key in unused { controls.removeValue(forKey: key)?.removeFromSuperview() }
+    }
+
+    func layout(in editor: NotepadTextView) {
+        guard !controls.isEmpty, let layout = editor.layoutManager, let container = editor.textContainer,
+              let storage = editor.textStorage, !editor.hasMarkedText() else { return }
+        let origin = editor.textContainerOrigin
+        let viewport = editor.visibleRect.offsetBy(dx: -origin.x, dy: -origin.y)
+        layout.ensureLayout(forBoundingRect: viewport, in: container)
+        let glyphs = layout.glyphRange(forBoundingRect: viewport, in: container)
+        guard glyphs.fitsNotepadLength(layout.numberOfGlyphs) else { return }
+        let visible = layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        let left = origin.x + container.lineFragmentPadding
+        let right = origin.x + container.containerSize.width - container.lineFragmentPadding
+
+        func place(_ view: NSView, _ frame: NSRect?) {
+            if let frame, view.frame != frame { view.frame = frame }
+            if view.isHidden != (frame == nil) { view.isHidden = frame == nil }
+        }
+
+        for (ordinal, section) in editor.markdown.sections.enumerated() {
+            guard let toggle = controls[.heading(ordinal)] else { continue }
+            let index = section.heading.location
+            guard NSLocationInRange(index, visible), let glyph = layout.notepadGlyph(at: index) else {
+                place(toggle, nil)
+                continue
+            }
+            let line = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            let baseline = origin.y + line.minY + layout.location(forGlyphAt: glyph).y
+            let font = (storage.attribute(.font, at: index, effectiveRange: nil) as? NSFont) ?? NotepadTextView.editorFont
+            let centerY = round(baseline - font.capHeight / 2)
+            place(toggle, NSRect(x: left - 22, y: centerY - 9, width: 18, height: 18))
+        }
+        for (ordinal, block) in editor.markdown.blocks.enumerated() {
+            guard let copy = controls[.copy(ordinal)], let language = controls[.language(ordinal)] else { continue }
+            guard NSLocationInRange(block.start, visible), let glyph = layout.notepadGlyph(at: block.start) else {
+                place(copy, nil)
+                place(language, nil)
+                continue
+            }
+            let header = layout.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+            let height = SettingsChoiceTriggerSize.compact.height
+            let y = round(origin.y + header.minY + (NotepadCodeBlock.headerHeight - height) / 2)
+            let copyFrame = NSRect(x: right - height - 6, y: y, width: height, height: height)
+            place(copy, copyFrame)
+            let x = left + NotepadCodeBlock.inset - SettingsChoiceTriggerSize.compact.leadingPadding
+            let width = min(max(48, copyFrame.minX - 8 - x), ceil(language.intrinsicContentSize.width))
+            place(language, NSRect(x: x, y: y, width: width, height: height))
+        }
     }
 
     private final class LanguageHost: NSHostingView<LanguageChoice> {
@@ -147,30 +188,22 @@ final class NotepadBlockControls {
 
     private struct LanguageChoice: View {
         weak var editor: NotepadTextView?
-        let block: NotepadCodeBlock
+        let ordinal: Int
+        let label: String
+        let custom: Bool
         let scheme: ColorScheme
 
         private static let options = (["Auto"] + SyntaxLanguage.allCases.map(\.displayName).sorted()).map { ($0, $0) }
 
-        func matchesHeader(_ other: NotepadCodeBlock, scheme otherScheme: ColorScheme) -> Bool {
-            block.start == other.start
-                && block.token == other.token
-                && block.language == other.language
-                && block.label == other.label
-                && block.hasMetadata == other.hasMetadata
-                && scheme == otherScheme
-        }
-
         var body: some View {
             // Keep an unrecognized Markdown fence visible until the user changes it.
-            let custom = block.language == nil && block.label != "Auto"
-            let selection = Binding(get: { block.label }, set: { label in
-                guard label != block.label else { return }
-                editor?.setLanguage(SyntaxLanguage(fenceLanguage: label), for: block)
+            let selection = Binding(get: { label }, set: { newLabel in
+                guard newLabel != label, let editor, editor.markdown.blocks.indices.contains(ordinal) else { return }
+                editor.setLanguage(SyntaxLanguage(fenceLanguage: newLabel), for: editor.markdown.blocks[ordinal])
             })
             SettingsChoice(
                 selection: selection,
-                options: custom ? [(block.label, block.label)] + Self.options : Self.options,
+                options: custom ? [(label, label)] + Self.options : Self.options,
                 searchable: true,
                 triggerSize: .compact,
                 onOpenChanged: { open in

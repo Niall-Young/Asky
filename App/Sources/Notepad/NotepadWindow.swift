@@ -135,7 +135,9 @@ final class NotepadWindowController: NSObject, NSWindowDelegate {
             guard force else { return }
             if let sheet = panel.attachedSheet { panel.endSheet(sheet, returnCode: .cancel) }
         }
-        model.saveWindowFrameNow(panel.frame)
+        if Self.windowRect(from: panel.frame) != model.savedWindowFrame() {
+            model.saveWindowFrameNow(panel.frame)
+        }
         model.handleWindowWillHide()
         panel.orderOut(nil)
     }

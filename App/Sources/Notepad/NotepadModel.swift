@@ -49,17 +49,19 @@ final class NotepadModel {
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var frameSaveTask: Task<Void, Never>?
     @ObservationIgnored private var pendingPins: [String: Bool] = [:]
-    @ObservationIgnored private var dirtyNoteID: String?
-    @ObservationIgnored private var dirtyContent: String?
+    @ObservationIgnored private var pendingNote: NoteItem?
+    @ObservationIgnored private var lastSavedFrame: NotepadWindowRect?
+    private let saveQueue = DispatchQueue(label: "app.asky.notepad.saves", qos: .utility)
     @ObservationIgnored private var terminateObserver: NSObjectProtocol?
 
-    private static let saveDebounceNanoseconds: UInt64 = 250_000_000
+    private static let saveDebounceNanoseconds: UInt64 = 1_000_000_000
     private static let frameDebounceNanoseconds: UInt64 = 250_000_000
 
     init(store: LocalStore) {
         self.store = NotepadStore(store: store)
         self.images = NotepadImages(root: store.root)
         let state = self.store.loadState()
+        self.lastSavedFrame = state.windowFrame
         self.notes = state.notes
         self.selectedNoteID = state.lastSelectedNoteID.flatMap { id in
             state.notes.contains(where: { $0.id == id }) ? id : nil
@@ -115,6 +117,7 @@ final class NotepadModel {
         flushPendingSave()
         clearToast()
         let state = store.loadState()
+        lastSavedFrame = state.windowFrame
         notes = state.notes
         picker = nil
         searchQuery = ""
@@ -150,6 +153,7 @@ final class NotepadModel {
     func prepareForSearch() {
         flushPendingSave()
         let state = store.loadState()
+        lastSavedFrame = state.windowFrame
         notes = state.notes
         if selectedNoteID == nil || !notes.contains(where: { $0.id == selectedNoteID }) {
             let restoredID = state.lastSelectedNoteID.flatMap { id in
@@ -188,24 +192,23 @@ final class NotepadModel {
                 let created = try store.createNote(content: newText)
                 forwardStack.removeAll()
                 selectedNoteID = created.id
-                notes = store.notes()
-                dirtyNoteID = nil
-                dirtyContent = nil
-                saveTask?.cancel()
-                saveTask = nil
+                notes.insert(created, at: notes.firstIndex(where: { !$0.isPinned }) ?? notes.endIndex)
             } catch {
                 NSLog("Notepad createNote failed: %@", error.localizedDescription)
             }
             return
         }
 
-        guard let id = selectedNoteID else { return }
-        if let index = notes.firstIndex(where: { $0.id == id }) {
-            notes[index].content = newText
-            notes[index].updatedAt = Date()
+        guard let id = selectedNoteID, let index = notes.firstIndex(where: { $0.id == id }) else { return }
+        notes[index].content = newText
+        notes[index].updatedAt = Date()
+        pendingNote = notes[index]
+        // Move only on the first edit after switching to an older note.
+        if index > 0, notes[index - 1].isPinned == notes[index].isPinned {
+            let edited = notes.remove(at: index)
+            let target = edited.isPinned ? 0 : notes.firstIndex(where: { !$0.isPinned }) ?? notes.endIndex
+            notes.insert(edited, at: target)
         }
-        dirtyNoteID = id
-        dirtyContent = newText
         scheduleDebouncedSave()
     }
 
@@ -218,33 +221,41 @@ final class NotepadModel {
                 return
             }
             guard !Task.isCancelled else { return }
-            self?.flushPendingSave()
+            self?.submitPendingSave(wait: false)
         }
     }
 
     func flushPendingSave() {
         saveTask?.cancel()
+        submitPendingSave(wait: true)
+    }
+
+    // Snapshot on the main actor. A synchronous flush also drains any earlier autosave
+    // before a selection change, deletion or termination, even if nothing else is dirty.
+    private func submitPendingSave(wait: Bool) {
         saveTask = nil
-        for (id, pinned) in pendingPins {
-            do {
-                try store.setPinned(pinned, id: id)
-            } catch {
-                NSLog("Notepad setPinned failed: %@", error.localizedDescription)
-                if let index = notes.firstIndex(where: { $0.id == id }),
-                   let saved = store.notes().first(where: { $0.id == id }) {
-                    notes[index].isPinned = saved.isPinned
+        let save: @Sendable () -> Void = { [store, pins = pendingPins, note = pendingNote] in
+            for (id, pinned) in pins {
+                do {
+                    try store.setPinned(pinned, id: id)
+                } catch {
+                    NSLog("Notepad setPinned failed: %@", error.localizedDescription)
+                }
+            }
+            if let note {
+                do {
+                    _ = try store.updateNote(id: note.id, content: note.content, now: note.updatedAt)
+                } catch {
+                    NSLog("Notepad updateNote failed: %@", error.localizedDescription)
                 }
             }
         }
         pendingPins.removeAll()
-        guard let id = dirtyNoteID, let content = dirtyContent else { return }
-        dirtyNoteID = nil
-        dirtyContent = nil
-        do {
-            _ = try store.updateNote(id: id, content: content)
-            notes = store.notes()
-        } catch {
-            NSLog("Notepad updateNote failed: %@", error.localizedDescription)
+        pendingNote = nil
+        if wait {
+            saveQueue.sync(execute: save)
+        } else {
+            saveQueue.async(execute: save)
         }
     }
 
@@ -351,10 +362,10 @@ final class NotepadModel {
 
     func togglePin(id: String) {
         guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
-        // Reflect the click before serializing the notebook. Repeated clicks on
-        // the same row only need to persist the final state.
+        // Coalesce repeated clicks on the same row.
         notes[index].isPinned.toggle()
         pendingPins[id] = notes[index].isPinned
+        notes = NotepadStore.sortedNotes(notes)
         listSelectionIndex = filteredNotes.firstIndex { $0.id == id } ?? 0
         scheduleDebouncedSave()
     }
@@ -451,8 +462,8 @@ final class NotepadModel {
         pendingPins.removeAll()
         saveTask?.cancel()
         saveTask = nil
-        dirtyNoteID = nil
-        dirtyContent = nil
+        pendingNote = nil
+        saveQueue.sync {}
         do {
             try store.clearAllNotes()
             images.clear()
@@ -476,7 +487,7 @@ final class NotepadModel {
     // MARK: - Window Frame Persistence
 
     func savedWindowFrame() -> NotepadWindowRect? {
-        store.loadState().windowFrame
+        lastSavedFrame
     }
 
     func scheduleSaveWindowFrame(_ frame: NSRect) {
@@ -487,6 +498,7 @@ final class NotepadModel {
             height: Double(frame.size.height)
         )
         frameSaveTask?.cancel()
+        guard rect != lastSavedFrame else { return }
         frameSaveTask = Task { @MainActor [weak self] in
             do {
                 try await Task.sleep(nanoseconds: Self.frameDebounceNanoseconds)
@@ -511,8 +523,10 @@ final class NotepadModel {
     }
 
     private func saveWindowFrameNow(_ rect: NotepadWindowRect) {
+        guard rect != lastSavedFrame else { return }
         do {
             try store.setWindowFrame(rect)
+            lastSavedFrame = rect
         } catch {
             NSLog("Notepad setWindowFrame failed: %@", error.localizedDescription)
         }
