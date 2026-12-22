@@ -810,6 +810,7 @@ enum SettingsRegression {
                     exit(0)
                 }
                 if CommandLine.arguments.contains("--general-defaults") {
+                    await assertLoginToggle()
                     precondition(model.preferences.showMenuBarIcon && !model.preferences.showDockIcon)
                     precondition(model.preferences.appearance == "system" && model.preferences.language == .system)
                     precondition(model.preferences.liquidGlass && !model.preferences.hasInitializedLoginItem)
@@ -1378,6 +1379,43 @@ enum SettingsRegression {
             } catch { fputs("Settings regression failed: \(error)\n", stderr); exit(1) }
         }
         application.run()
+    }
+
+    private static func assertLoginToggle() async {
+        let (writes, events) = AsyncStream<Bool>.makeStream()
+        let release = DispatchSemaphore(value: 0)
+        let login = LaunchAtLoginModel(query: { .notRegistered }, write: { enabled in
+            precondition(!Thread.isMainThread)
+            events.yield(enabled)
+            if !enabled { precondition(release.wait(timeout: .now() + 5) == .success) }
+            return enabled ? .requiresApproval : .notRegistered
+        })
+        login.setEnabled(false) { _, _ in preconditionFailure("Superseded request") }
+        precondition(login.pending == false)
+        var iterator = writes.makeAsyncIterator()
+        let first = await iterator.next()
+        precondition(first == false)
+        await withCheckedContinuation { done in
+            login.setEnabled(true) { status, error in
+                precondition(error == nil && status == .requiresApproval)
+                done.resume()
+            }
+            login.refresh()
+            precondition(login.pending == true)
+            release.signal()
+        }
+        let last = await iterator.next()
+        precondition(last == true && login.pending == nil && login.status == .requiresApproval)
+
+        let denied = LaunchAtLoginModel(query: { .enabled }, write: { _ in throw CocoaError(.fileWriteNoPermission) })
+        await withCheckedContinuation { done in
+            denied.setEnabled(false) { actual, error in
+                precondition(actual == .enabled && error != nil)
+                done.resume()
+            }
+            precondition(denied.pending == false)
+        }
+        precondition(denied.pending == nil && denied.status == .enabled)
     }
 
     private static func assertModelCheckFailures() async throws {

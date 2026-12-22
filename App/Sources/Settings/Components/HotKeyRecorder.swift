@@ -125,10 +125,10 @@ struct HotKeyRecorder: View {
         let dark = scheme == .dark
         let face = SolidWindowPalette.keycapFace(scheme)
         return Text(token)
-            .font(.system(size: 18, weight: .medium))
+            .font(.system(size: 21, weight: .semibold))
             .foregroundStyle(ThemeColor.kText)
             .padding(.horizontal, 11)
-            .frame(minWidth: token == "Space" ? 142 : 57, minHeight: 50)
+            .frame(minWidth: token == "Space" ? 164 : 66, minHeight: 58)
             .background {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(face.shadow(.inner(color: .white.opacity(dark ? 0.28 : 0.95), radius: 1, y: 1)))

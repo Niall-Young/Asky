@@ -122,7 +122,9 @@ brew install --cask niall-young/asky/asky
 
 首次启动时，Asky 会显示五步欢迎引导，之后常驻菜单栏。随时可用 `asky://onboarding` 重新打开引导。仅 Debug 版在菜单栏提供「预览欢迎引导」。
 
-在 macOS 中开启「减弱动态效果」后，欢迎页背景会保持静止，切换步骤时页面和进度点会直接跳到新位置。
+在引导的快捷键页面可以切换「登录时启动」。开关会立即响应，随后显示 macOS 确认的状态。如果需要批准，可从这里打开系统登录项设置。
+
+开启 macOS 的「减弱动态效果」后，欢迎页和最后一步的启动器预览会直接显示，切换步骤时页面和进度点也会跳过动画。
 
 可按需完成以下配置。
 
@@ -341,7 +343,9 @@ Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases
 
 Asky opens a five-step welcome tour on first launch, then stays in the menu bar. Reopen the tour anytime with `asky://onboarding`. Only Debug builds include **Preview Welcome Tour** in the menu bar.
 
-With **Reduce Motion** enabled in macOS, the welcome background stays still and the pages and progress indicator update without sliding.
+You can toggle **Launch at login** on the shortcut page. The switch responds immediately, then reflects the status confirmed by macOS. If approval is required, open Login Items from the same page.
+
+With **Reduce Motion** enabled in macOS, the welcome page and final launcher preview appear immediately. Pages and the progress indicator change without animation.
 
 Choose the settings you need below.
 

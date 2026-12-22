@@ -128,6 +128,7 @@ struct OnboardingView: View {
     let navigate: (OnboardingFlow.Action) -> Void
     let close: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
 
     private var pageAnimation: Animation? {
         reduceMotion ? nil : .timingCurve(0.22, 0.72, 0.24, 1, duration: 0.28)
@@ -145,25 +146,27 @@ struct OnboardingView: View {
         .font(.system(size: 13))
         .foregroundStyle(ThemeColor.kText)
         .environment(app.settingsToast)
+        .background(SolidWindowPalette.onboardingCanvas(scheme))
+        .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
         .solidWindowBackground(in: RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
     }
 
     @ViewBuilder private func stepContent(_ step: OnboardingFlow.Step) -> some View {
         switch step {
-        case .welcome: welcome
+        case .welcome: OnboardingWelcome()
         case .shortcut: shortcut
         case .permissions:
-            VStack(spacing: 42) {
+            VStack(spacing: 36) {
                 OnboardingTitle(title: L10n.text("设置系统权限"), detail: L10n.text("按需授权，也可以稍后在设置中开启"))
                 VStack(spacing: 0) {
                     OnboardingPermissionRow(permission: .accessibility,
                         detail: L10n.text("自动粘贴、窗口分屏与搜索、片段展开和快速替换"), toast: app.settingsToast)
-                    Divider().padding(.leading, 48)
+                    Divider().padding(.leading, 56)
                     OnboardingPermissionRow(permission: .fullDiskAccess,
                         detail: L10n.text("索引桌面、文稿和下载文件夹，方便本地搜索"), toast: app.settingsToast)
                 }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 4)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 6)
                 .onboardingCard()
             }
         case .ai: OnboardingAIView(app: app)
@@ -208,28 +211,42 @@ struct OnboardingView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 21) {
+        HStack(spacing: 14) {
             if flow.step == .welcome {
-                BackupImportButton(app: app, title: L10n.text("从备份导入"), textOnly: true)
+                BackupImportButton(app: app, title: L10n.text("从备份导入"), onboarding: true)
             } else {
-                Button(L10n.text("上一步")) { navigate(.back) }
+                Button { navigate(.back) } label: {
+                    HStack(spacing: 6) {
+                        Image(mingCute: "arrow.left", size: 16).accessibilityHidden(true)
+                        Text(L10n.text("上一步"))
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(height: 38)
+                }
+                .buttonStyle(OnboardingButtonStyle())
             }
             Spacer()
             if flow.step != .ready {
-                Button(skipTitle) { navigate(.skip) }
+                Button { navigate(.skip) } label: {
+                    Text(skipTitle).padding(.horizontal, 8).frame(height: 38).contentShape(Rectangle())
+                }
+                .foregroundStyle(ThemeColor.kTextSubtle)
             }
             Button { navigate(.next) } label: {
-                Text(primaryTitle).fontWeight(.medium)
-                    .padding(.horizontal, 16)
-                    .frame(minWidth: 96, minHeight: 36)
+                HStack(spacing: 12) {
+                    Text(primaryTitle)
+                    Image(mingCute: "return", size: 16).opacity(0.75).accessibilityHidden(true)
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .padding(.horizontal, 18)
+                .frame(minWidth: 114, minHeight: 40)
             }
-            .buttonStyle(SolidActionButtonStyle(prominent: true, radius: 10))
-            .shadow(color: .black.opacity(0.09), radius: 3, y: 2)
+            .buttonStyle(OnboardingButtonStyle(prominent: true))
         }
+        .font(.system(size: 13, weight: .medium))
         .buttonStyle(.pressless)
-        .foregroundStyle(ThemeColor.kTextSubtle)
-        .padding(.horizontal, 32)
-        .frame(height: 94)
+        .padding(.horizontal, 28)
+        .frame(height: 90)
     }
 
     private var primaryTitle: String {
@@ -249,38 +266,6 @@ struct OnboardingView: View {
         }
     }
 
-    private var welcome: some View {
-        VStack(spacing: 0) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable().scaledToFit()
-                .frame(width: 100, height: 100)
-                .background { OnboardingOrbits() }
-                .padding(.top, 28)
-                .frame(height: 195)
-                .accessibilityHidden(true)
-            Text(L10n.text("欢迎使用 Asky"))
-                .font(.system(size: 23, weight: .medium))
-                .frame(minHeight: 34)
-                .accessibilityAddTraits(.isHeader)
-            Text(L10n.text("用一个快捷键搜索文件、查看剪贴板或与 AI 对话"))
-                .font(.system(size: 14))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-                .frame(minHeight: 22)
-                .padding(.top, 8)
-            HStack(spacing: 5) {
-                Image("Settings-permissions").resizable().frame(width: 14, height: 14)
-                    .accessibilityHidden(true)
-                Text(L10n.text("搜索和剪贴板可离线使用，数据仅保存在本机"))
-            }
-            .font(.system(size: 12))
-            .foregroundStyle(ThemeColor.kTextSubtle)
-            .frame(minHeight: 20)
-            .padding(.top, 29)
-        }
-        .frame(maxWidth: 610)
-        .multilineTextAlignment(.center)
-    }
-
     private var shortcut: some View {
         let coordinator = app.shortcutCoordinator
         let status = coordinator.status(for: .launcher)
@@ -293,8 +278,8 @@ struct OnboardingView: View {
                                    coordinator.applyGlobal(.launcher, code: code, modifiers: modifiers, label: label)
                                }, prominent: true)
                     .background {
-                        EllipticalGradient(colors: [BrandColor.blue.tint.opacity(0.12), .clear])
-                            .frame(width: 442, height: 142)
+                        EllipticalGradient(colors: [BrandColor.blue.tint.opacity(0.22), .clear])
+                            .frame(width: 610, height: 164)
                             .allowsHitTesting(false)
                     }
                 VStack(spacing: 4) {
@@ -308,8 +293,9 @@ struct OnboardingView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxHeight: 189)
+            .frame(maxHeight: 182)
             LaunchAtLoginRow(app: app)
+                .font(.system(size: 14, weight: .medium))
                 .padding(.horizontal, 18)
                 .padding(.vertical, 10)
                 .frame(minHeight: 54)
@@ -320,7 +306,7 @@ struct OnboardingView: View {
     private var ready: some View {
         let prefs = app.preferences
         let shortcut = prefs.launcherHotKey.label
-        return VStack(spacing: 32) {
+        return VStack(spacing: 34) {
             OnboardingTitle(title: L10n.text("准备就绪"),
                             detail: !shortcut.isEmpty && app.hotKeyStatus == L10n.text("已注册")
                                 ? L10n.format("现在按下 %@，试试快速搜索", shortcut) : nil)
@@ -346,10 +332,11 @@ private struct OnboardingPages<Content: View>: View, Animatable {
                 let distance = CGFloat(step.rawValue) - position
                 if abs(distance) < 1 {
                     content(step)
-                        .frame(width: step == .welcome ? nil : 470)
-                        .padding(.top, step == .welcome ? 0 : 38)
+                        .frame(width: step == .welcome || step == .ready ? proxy.size.width : 528)
+                        .padding(.top, step == .welcome ? 0 : 24)
                         .frame(width: proxy.size.width, height: proxy.size.height,
                                alignment: step == .welcome ? .center : .top)
+                        .clipped()
                         .offset(x: distance * proxy.size.width)
                         .allowsHitTesting(distance == 0)
                         .accessibilityHidden(distance != 0)
@@ -370,11 +357,11 @@ private struct OnboardingPermissionRow: View {
     var body: some View {
         HStack(spacing: 14) {
             SettingsListGlyph(symbol: permission == .accessibility ? "person.crop.circle" : "folder")
-                .frame(width: 34, height: 34)
+                .frame(width: 42, height: 42)
                 .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 4) {
-                Text(permission.title).font(.system(size: 14, weight: .medium))
-                Text(detail).font(.system(size: 12))
+                Text(permission.title).font(.system(size: 15, weight: .semibold))
+                Text(detail).font(.system(size: 13))
                     .foregroundStyle(ThemeColor.kTextSubtle)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -397,7 +384,7 @@ private struct OnboardingPermissionRow: View {
                 SettingsActivityIndicator()
             }
         }
-        .frame(minHeight: 86)
+        .frame(minHeight: 94)
         .onPermissionRefresh(poll: permission != .fullDiskAccess) {
             await model.refresh([permission])
         }
@@ -409,7 +396,7 @@ private struct OnboardingAIView: View {
     @State private var editing = false
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 18) {
             OnboardingTitle(title: L10n.text("连接 AI"), detail: L10n.text("无需连接 AI，也能使用本地搜索和剪贴板"))
             AskyScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2), spacing: 12) {
@@ -422,9 +409,10 @@ private struct OnboardingAIView: View {
                             .onboardingCard(radius: 14)
                     }
                 }
-                .padding(8)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 14)
             }
-            .frame(width: 528, height: 192)
+            .frame(width: 552, height: 204)
             Button { editing = true } label: {
                 HStack(spacing: 6) {
                     Image(mingCute: "plus", size: 15)
@@ -433,7 +421,7 @@ private struct OnboardingAIView: View {
                 .padding(.horizontal, 14)
                 .frame(height: 34)
             }
-            .buttonStyle(SolidActionButtonStyle(prominent: false, radius: 10))
+            .buttonStyle(OnboardingButtonStyle())
         }
         .settingsDialog(isPresented: editing) {
             ModelProfileEditorDialog(app: app, initialProfileID: nil, onSaved: { _ in
@@ -444,24 +432,55 @@ private struct OnboardingAIView: View {
     }
 }
 
-private struct OnboardingTitle: View {
+struct OnboardingTitle: View {
     let title: String
     let detail: String?
 
+    var hero = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: hero ? 12 : 9) {
             Text(title)
-                .font(.system(size: 20, weight: .medium))
-                .frame(minHeight: 30)
+                .font(.system(size: hero ? 40 : 30, weight: .bold))
+                .tracking(hero ? -1 : -0.5)
+                .foregroundStyle(SolidWindowPalette.onboardingTitle(scheme, contrast: contrast))
+                .lineLimit(1).minimumScaleFactor(0.72)
                 .accessibilityAddTraits(.isHeader)
             if let detail {
                 Text(detail)
+                    .font(.system(size: hero ? 16 : 14))
                     .foregroundStyle(ThemeColor.kTextSubtle)
                     .frame(minHeight: 21)
             }
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+struct OnboardingButtonStyle: ButtonStyle {
+    var prominent = false
+    var radius: CGFloat = 11
+    @Environment(\.colorScheme) private var scheme
+    @State private var hovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let light = prominent == (scheme == .dark)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return configuration.label
+            .foregroundStyle(light ? Color.black : .white)
+            .background {
+                shape.fill(SolidWindowPalette.onboardingButton(light: light, prominent: prominent))
+                    .overlay(shape.strokeBorder(.white.opacity(light ? 0.9 : 0.16), lineWidth: 1).padding(1))
+                    .overlay(shape.strokeBorder(.black.opacity(light ? 0.14 : 0.55), lineWidth: 0.8))
+                    .shadow(color: .black.opacity(0.14), radius: 1, y: 1)
+                    .shadow(color: .black.opacity(prominent ? 0.18 : 0.07), radius: prominent ? 6 : 3, y: 3)
+            }
+            .contentShape(shape)
+            .brightness(hovered ? (light ? -0.04 : 0.06) : 0)
+            .onHover { hovered = $0 }
     }
 }
 
@@ -477,9 +496,8 @@ struct OnboardingAction: View {
                 .overlay { if busy { SettingsActivityIndicator() } }
                 .padding(.horizontal, 10)
                 .frame(minWidth: 62, minHeight: 28)
-                .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 8))
         }
-        .buttonStyle(.pressless)
+        .buttonStyle(OnboardingButtonStyle(radius: 8))
         .disabled(busy)
     }
 }
@@ -492,74 +510,15 @@ private struct OnboardingCard: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content.background {
             shape.fill(SolidWindowPalette.settingsDialogBackground(scheme))
-                .shadow(color: .black.opacity(0.04),
-                        radius: 6, y: 3)
+                .shadow(color: .black.opacity(0.06), radius: 2, y: 1)
+                .shadow(color: .black.opacity(scheme == .dark ? 0.22 : 0.06), radius: 12, y: 6)
         }
-        .overlay(shape.strokeBorder(ThemeColor.kBorderIntense, lineWidth: 1).allowsHitTesting(false))
+        .overlay(shape.strokeBorder(ThemeColor.kBorder, lineWidth: 1).allowsHitTesting(false))
     }
 }
 
 private extension View {
     func onboardingCard(radius: CGFloat = 16) -> some View {
         modifier(OnboardingCard(radius: radius))
-    }
-}
-
-private struct OnboardingOrbits: View {
-    private let blue = BrandColor.blue.tint
-    private let violet = BrandColor.purple.tint
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var start = Date.now
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
-            artwork(at: reduceMotion ? 0 : timeline.date.timeIntervalSince(start))
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    private func artwork(at time: Double) -> some View {
-        ZStack {
-            EllipticalGradient(colors: [blue.opacity(0.16), .clear])
-                .frame(width: 640, height: 234)
-            EllipticalGradient(colors: [violet.opacity(0.26), .clear])
-                .frame(width: 358, height: 156 + 24 * sin(time * 0.9))
-                .rotationEffect(.degrees(12 * sin(time * 0.54)))
-                .offset(x: 115 * cos(time * 0.69), y: 24 * sin(time * 0.93))
-            EllipticalGradient(colors: [blue.opacity(0.28), .clear])
-                .frame(width: 326, height: 128 + 28 * cos(time * 0.8))
-                .rotationEffect(.degrees(-14 * cos(time * 0.62)))
-                .offset(x: -138 * cos(time * 0.57), y: -22 * sin(time * 1.08))
-
-            orbit(482, 116, tilt: -12 + 3 * sin(time * 0.53), opacity: 0.48,
-                  phase: time * 0.42, dots: [(146, 7), (325, 4.5)])
-            orbit(408, 106, tilt: 9 + 4 * sin(time * 0.64), opacity: 0.42,
-                  phase: -time * 0.55, dots: [(202, 4.5), (28, 7)])
-            orbit(582, 136, tilt: -5 + 3 * sin(time * 0.45), opacity: 0.32,
-                  phase: time * 0.31, dots: [(10, 4), (242, 3.5)])
-        }
-    }
-
-    private func orbit(_ width: CGFloat, _ height: CGFloat, tilt: Double,
-                       opacity: Double, phase: Double, dots: [(Double, CGFloat)]) -> some View {
-        Ellipse()
-            .stroke(LinearGradient(colors: [blue.opacity(0.08), blue.opacity(0.58), violet.opacity(0.16),
-                                             blue.opacity(0.62), blue.opacity(0.06)],
-                                   startPoint: .leading, endPoint: .trailing), lineWidth: 0.8)
-            .opacity(opacity)
-            .frame(width: width, height: height)
-            .overlay {
-                ForEach(dots.indices, id: \.self) { i in
-                    let radians = dots[i].0 * .pi / 180 + phase
-                    let diameter = dots[i].1 * (1 + 0.2 * sin(radians))
-                    Circle().fill(LinearGradient(colors: [.white, blue.opacity(0.65)],
-                                                 startPoint: .top, endPoint: .bottom))
-                        .frame(width: diameter, height: diameter)
-                        .shadow(color: blue.opacity(0.65), radius: 4)
-                        .offset(x: cos(radians) * width / 2, y: sin(radians) * height / 2)
-                }
-            }
-            .rotationEffect(.degrees(tilt))
     }
 }

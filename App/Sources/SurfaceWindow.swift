@@ -757,6 +757,32 @@ enum SolidWindowPalette {
         scheme == .dark ? gray(0x2A) : gray(0xFF)
     }
 
+    static func onboardingCanvas(_ scheme: ColorScheme) -> LinearGradient {
+        LinearGradient(colors: scheme == .dark ? [srgb(0x161B29), gray(0x14)] : [srgb(0xEDF2FF), .white],
+                       startPoint: .top, endPoint: .bottom)
+    }
+
+    static func onboardingTitle(_ scheme: ColorScheme, contrast: ColorSchemeContrast) -> LinearGradient {
+        let primary = scheme == .dark ? Color.white : srgb(0x0A1226)
+        let accent = scheme == .dark ? srgb(0x8CBDFF) : srgb(0x2452C9)
+        return LinearGradient(colors: [primary, primary, contrast == .increased ? primary : accent],
+                              startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    static func onboardingWing(_ scheme: ColorScheme, reflected: Bool) -> Gradient {
+        let blue = BrandColor.blue.color(for: scheme)
+        let indigo = srgb(0x3D4AF5)
+        let ice = scheme == .dark ? srgb(0x8CEBFF) : srgb(0x29ADFF)
+        return Gradient(colors: reflected ? [indigo, blue, ice, ice.opacity(0.1)]
+                                         : [ice, blue, indigo, blue.opacity(0.28)])
+    }
+
+    static func onboardingButton(light: Bool, prominent: Bool) -> LinearGradient {
+        let start = light ? Color.white : gray(prominent ? 0x38 : 0x42)
+        let end = light ? gray(prominent ? 0xDE : 0xF5) : gray(prominent ? 0x11 : 0x2B)
+        return LinearGradient(colors: [start, end], startPoint: .top, endPoint: .bottom)
+    }
+
     static func keycapFace(_ scheme: ColorScheme) -> LinearGradient {
         LinearGradient(colors: scheme == .dark ? [gray(0x52), gray(0x3B)] : [.white, gray(0xED)],
                        startPoint: .top, endPoint: .bottom)
