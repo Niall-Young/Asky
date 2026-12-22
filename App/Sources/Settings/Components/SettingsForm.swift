@@ -229,9 +229,10 @@ struct SettingsForm<Hero: View, Leading: View, Interlude: View, Content: View>: 
                         .foregroundStyle(ThemeColor.kTextSubtle)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                let firstRowID = section.content.first?.id
                 let rows = ForEach(subviews: section.content) { row in
                     VStack(spacing: 0) {
-                        if row.id != section.content.first?.id {
+                        if row.id != firstRowID {
                             SettingsCardDivider()
                         }
                         row.settingsCardRow(compact: row.containerValues.compactCommand)
@@ -265,11 +266,20 @@ private struct SettingsSectionStack<Content: View, Card: View>: View {
     @Environment(\.settingsScrollProxy) private var proxy
     @State private var ready = false
 
+    private struct HighlightRequest: Equatable {
+        let nonce: UInt64
+        let rowCount: Int
+    }
+
     var body: some View {
         if let router {
             let highlightNonce = router.highlightNonce
             let showCommands = ready || router.highlightTargetID != nil
             Group(sections: content) { sections in
+                // Cached search results can arrive after a jump clears the filter.
+                // Retry the offscreen scroll when the matching rows become available.
+                let rowCount = lazyRows && router.highlightTargetID != nil
+                    ? sections.reduce(0) { $0 + $1.content.count } : 0
                 Group {
                     if lazyRows {
                         VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
@@ -281,7 +291,7 @@ private struct SettingsSectionStack<Content: View, Card: View>: View {
                         }
                     }
                 }
-                .task(id: highlightNonce) {
+                .task(id: HighlightRequest(nonce: highlightNonce, rowCount: rowCount)) {
                     // Let the sidebar, page header and search field update before mounting editors.
                     // A search jump needs the list immediately, even on the first layout.
                     if !ready {

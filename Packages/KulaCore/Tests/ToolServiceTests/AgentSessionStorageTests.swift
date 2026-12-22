@@ -5,6 +5,55 @@ import Contracts
 @testable import ToolService
 
 @Suite struct AgentSessionStorageTests {
+    @Test func checkpointsAppendOnlyNewBytesRecoverTornTailAndCompact() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = AgentSessionStorage(root: root)
+        var messages: [JSONValue] = [["role": "user", "content": .string(String(repeating: "x", count: 65536))]]
+        let path = try await storage.save(sessionID: "turn", messages: messages)
+        let url = URL(filePath: path)
+        let snapshot = try Data(contentsOf: url)
+        for index in 0..<24 {
+            messages.append(["role": "assistant", "content": .string("result\n\(index)")])
+            try await storage.save(sessionID: "turn", messages: messages, checkpoint: true)
+        }
+        let bytes = try Data(contentsOf: url)
+        #expect(bytes.starts(with: snapshot))
+        #expect(bytes.count < snapshot.count + 2048)
+        let stats = await storage.statistics()
+        #expect(stats.sessionBytesWritten == bytes.count)
+        #expect(stats.encodedMessages == messages.count)
+        let reopened = AgentSessionStorage(root: root)
+        #expect(try await reopened.load(sessionID: "turn", legacyPath: nil) == messages)
+        try (bytes + Data("[{\"role\":".utf8)).write(to: url)
+        #expect(try await reopened.load(sessionID: "turn", legacyPath: nil) == messages)
+        try await storage.save(sessionID: "turn", messages: messages)
+        let canonical: JSONValue = ["version": 1, "sessionID": "turn", "messages": .array(messages)]
+        #expect(try Data(contentsOf: url) == canonical.canonicalData())
+        try (bytes + Data("broken\n".utf8)).write(to: url)
+        await #expect(throws: Error.self) { try await reopened.load(sessionID: "turn", legacyPath: nil) }
+    }
+
+    @Test func loadsPrettyPrintedVersionOneAndCheckpointsAfterReplacement() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let directory = root.appending(path: "native-sessions")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appending(path: "old.json")
+        let messages: [JSONValue] = [["role": "user", "content": "legacy"]]
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .prettyPrinted
+        let old: JSONValue = ["version": 1, "sessionID": "old", "messages": .array(messages)]
+        try encoder.encode(old).write(to: file)
+        let storage = AgentSessionStorage(root: root)
+        #expect(try await storage.load(sessionID: "old", legacyPath: nil) == messages)
+        try await storage.save(sessionID: "old", messages: messages)
+        try Data(repeating: 32, count: old.canonicalData().count).write(to: file, options: .atomic)
+        let next = messages + [["role": "assistant", "content": "new"]]
+        try await storage.save(sessionID: "old", messages: next, checkpoint: true)
+        #expect(try await storage.load(sessionID: "old", legacyPath: nil) == next)
+    }
+
     @Test func directoryURLHintsDoNotRejectNormalSessionPaths() async throws {
         let temporary = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: temporary) }

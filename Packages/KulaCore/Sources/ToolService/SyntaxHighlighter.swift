@@ -783,7 +783,7 @@ private struct SyntaxScanner {
         if name == "style" {
             css(lo: i, hi: close, lineComments: false)
         } else {
-            code(lo: i, hi: close, grammar: SyntaxGrammar(.typescript))
+            code(lo: i, hi: close, grammar: SyntaxGrammar.forLanguage(.typescript))
         }
         return close
     }
@@ -791,12 +791,18 @@ private struct SyntaxScanner {
     // MARK: CSS
 
     /// Whether the rest of a CSS statement opens a block, which marks it as a selector instead of a declaration.
-    private func opensBlock(from index: Int, limit: Int) -> Bool {
+    private func opensBlock(from index: Int, limit: Int, lineComments: Bool) -> Bool {
         var cursor = index
         while cursor < limit {
             switch units[cursor] {
             case ch("{"): return true
-            case ch(";"), ch("}"), Self.newline: return false
+            case ch(";"), ch("}"): return false
+            case Self.quote, Self.apostrophe:
+                cursor = stringEnd(from: cursor, limit: limit, quote: units[cursor], multiline: false, triple: false)
+            case ch("/") where at(cursor + 1) == ch("*"):
+                cursor = find(utf16("*/"), from: cursor + 2, limit: limit).map { $0 + 2 } ?? limit
+            case ch("/") where lineComments && at(cursor + 1) == ch("/") && at(cursor - 1) != ch(":"):
+                cursor = lineEnd(from: cursor, limit: limit)
             default: cursor += 1
             }
         }
@@ -806,6 +812,7 @@ private struct SyntaxScanner {
     mutating func css(lo: Int, hi: Int, lineComments: Bool) {
         var i = lo
         var depth = 0
+        var statementIsSelector: Bool?
         while i < hi {
             let c = units[i]
             let previous = i > lo ? units[i - 1] : Self.newline
@@ -822,9 +829,16 @@ private struct SyntaxScanner {
                 let end = stringEnd(from: i, limit: hi, quote: c, multiline: false, triple: false)
                 add(.string, i, end); i = end; continue
             }
-            if c == ch("{") { depth += 1; i += 1; continue }
-            if c == ch("}") { depth = max(0, depth - 1); i += 1; continue }
-            let selector = depth == 0 || opensBlock(from: i, limit: hi)
+            if c == ch("{") || c == ch("}") || c == ch(";") {
+                if c == ch("{") { depth += 1 }
+                if c == ch("}") { depth = max(0, depth - 1) }
+                statementIsSelector = nil
+                i += 1
+                continue
+            }
+            // Nested selectors and declarations share a prefix. Look ahead only once per statement.
+            let selector = statementIsSelector ?? (depth == 0 || opensBlock(from: i, limit: hi, lineComments: lineComments))
+            statementIsSelector = selector
             let kind: SyntaxHighlight.Kind? = switch c {
             case ch("@") where Self.isLetter(next), ch("!") where Self.isLetter(next): .keyword
             case ch("$") where Self.isLetter(next): .property
