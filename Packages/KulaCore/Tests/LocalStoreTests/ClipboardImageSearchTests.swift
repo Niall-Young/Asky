@@ -3,6 +3,35 @@ import Testing
 @testable import LocalStore
 
 @Suite struct ClipboardImageSearchTests {
+    @Test func clipboardIndexMigratesAndConnectionsUseBoundedJournal() throws {
+        let root = tempRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = try LocalStore(root: root).db
+        try db.execute("DROP INDEX clipboard_thumb_path")
+        try db.execute("PRAGMA user_version = \(Schema.migrations.count - 1)")
+        try Schema.migrate(db)
+        let reader = try #require(db.isolatedReader())
+        for connection in [db, reader] {
+            #expect(try connection.scalarInt("PRAGMA journal_size_limit") == 8_388_608)
+            #expect(try connection.scalarInt("PRAGMA temp_store") == 2)
+            #expect(try connection.query("PRAGMA index_info(clipboard_thumb_path)").compactMap { $0.string("name") } == ["thumb_path"])
+        }
+    }
+
+    @Test func searchFiltersExpiredTextOCRAndImageTitlesBeforeCleanup() throws {
+        let store = ClipboardStore(try LocalStore(inMemoryWithRoot: tempRoot()), retention: .eightHours)
+        let expired = Date().addingTimeInterval(-9 * 3600)
+        try store.insert(ClipboardItem(kind: .image, ocrText: "old", byteSize: 1, contentHash: "a", createdAt: expired))
+        try store.insert(ClipboardItem(kind: .text, text: "old", byteSize: 1, contentHash: "b", createdAt: expired))
+        try store.insert(ClipboardItem(kind: .text, text: "current", byteSize: 1, contentHash: "c"))
+        for query in ["o", "old", "图", "image"] {
+            #expect(store.search(query).isEmpty)
+        }
+        #expect(store.search("").map(\.contentHash) == ["c"])
+        #expect(store.search("c", limit: -1).isEmpty)
+        #expect(store.search("c", limit: 1).map(\.contentHash) == ["c"])
+    }
+
     @Test func matchesVisibleImageTitleAlongsideLiteralTextBeforeLimiting() throws {
         let store = ClipboardStore(try LocalStore(inMemoryWithRoot: tempRoot()))
         let now = Date()

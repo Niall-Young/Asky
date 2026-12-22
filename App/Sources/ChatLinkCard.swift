@@ -27,9 +27,19 @@ enum ChatLinkCardCandidate {
         let text: String
         let skippingCitations: Bool
     }
-    @MainActor private static var firstLinkCache: [FirstLinkCacheKey: URL?] = [:]
+    private enum CachedLink {
+        case missing
+        case url(URL)
+    }
+    @MainActor private static var firstLinkCache: [FirstLinkCacheKey: CachedLink] = [:]
     @MainActor private static var firstLinkCacheOrder: [FirstLinkCacheKey] = []
     private static let firstLinkCacheLimit = 256
+
+    #if DEBUG
+    @MainActor static var firstLinkCacheCounts: (entries: Int, ordered: Int) {
+        (firstLinkCache.count, firstLinkCacheOrder.count)
+    }
+    #endif
 
     /// The first link worth a card, in reading order. Code, inline code and Markdown images never qualify.
     ///
@@ -40,7 +50,10 @@ enum ChatLinkCardCandidate {
         guard !text.isEmpty, text.range(of: "http", options: .caseInsensitive) != nil else { return nil }
         let cacheKey = FirstLinkCacheKey(text: text, skippingCitations: skippingCitations)
         if let cached = firstLinkCache[cacheKey] {
-            return cached
+            switch cached {
+            case .missing: return nil
+            case .url(let url): return url
+            }
         }
         var working = blanking(fencedCodeRegex, in: text)
         let badgeURLs: Set<URL> = skippingCitations ? badgeURLs(in: working) : []
@@ -75,7 +88,7 @@ enum ChatLinkCardCandidate {
             firstLinkCache.removeValue(forKey: oldest)
         }
         firstLinkCacheOrder.append(cacheKey)
-        firstLinkCache[cacheKey] = resolved
+        firstLinkCache[cacheKey] = resolved.map(CachedLink.url) ?? .missing
         return resolved
     }
 

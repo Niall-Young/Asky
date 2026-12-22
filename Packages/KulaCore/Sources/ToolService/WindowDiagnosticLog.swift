@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import os
 
 /// Privacy-preserving snapshot of an on-screen window near the launcher.
 /// Never captures window titles, input text, or file paths.
@@ -37,6 +38,12 @@ public final class WindowDiagnosticLog: @unchecked Sendable {
     private let queue = DispatchQueue(label: "app.kulahere.window-diagnostic-log", qos: .utility)
     private let pid = ProcessInfo.processInfo.processIdentifier
     private let versionLabel: String
+    private let logger = Logger(subsystem: "app.kulahere.KulaHere", category: "WindowDiagnosticLog")
+    // Owned exclusively by queue. FileHandle closes its descriptor when released.
+    private var handle: FileHandle?
+    private var bytesWritten = 0
+    private var opens = 0
+    var openCount: Int { queue.sync { opens } }
 
     public init(directory: URL, maxBytes: Int = 512 * 1024) {
         self.fileURL = directory.appending(path: "window-lifecycle.log")
@@ -56,12 +63,7 @@ public final class WindowDiagnosticLog: @unchecked Sendable {
             parts.append("\(Self.sanitize(key))=\(Self.sanitize(value))")
         }
         let line = parts.joined(separator: " ") + "\n"
-        let fileURL = self.fileURL
-        let backupURL = self.backupURL
-        let maxBytes = self.maxBytes
-        queue.async {
-            Self.append(line, to: fileURL, backup: backupURL, maxBytes: maxBytes)
-        }
+        queue.async { self.append(Data(line.utf8)) }
     }
 
     /// Waits for all queued local writes to complete (used by tests).
@@ -76,27 +78,42 @@ public final class WindowDiagnosticLog: @unchecked Sendable {
             .trimmingCharacters(in: .whitespaces)
     }
 
-    private static func append(_ line: String, to fileURL: URL, backup backupURL: URL, maxBytes: Int) {
+    private func writer() throws -> FileHandle {
+        if let handle {
+            // An unlinked file can still accept writes. Check the open descriptor
+            // without walking the path or looking up attributes by name.
+            var info = stat()
+            if fstat(handle.fileDescriptor, &info) == 0, info.st_nlink > 0 { return handle }
+            self.handle = nil
+        }
         let fm = FileManager.default
-        let dir = fileURL.deletingLastPathComponent()
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        guard let data = line.data(using: .utf8) else { return }
-        if let attrs = try? fm.attributesOfItem(atPath: fileURL.path),
-           let size = attrs[.size] as? NSNumber,
-           size.intValue + data.count > maxBytes {
-            try? fm.removeItem(at: backupURL)
-            try? fm.moveItem(at: fileURL, to: backupURL)
-        }
-        if !fm.fileExists(atPath: fileURL.path) {
-            fm.createFile(atPath: fileURL.path, contents: data)
-            return
-        }
-        guard let handle = try? FileHandle(forWritingTo: fileURL) else { return }
-        defer { try? handle.close() }
+        try fm.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let fd = open(fileURL.path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let writer = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        bytesWritten = Int(try writer.seekToEnd())
+        handle = writer
+        opens += 1
+        return writer
+    }
+
+    private func append(_ data: Data) {
         do {
-            try handle.seekToEnd()
-            try handle.write(contentsOf: data)
-        } catch {}
+            var output = try writer()
+            if bytesWritten > 0 && bytesWritten + data.count > maxBytes {
+                try output.close()
+                handle = nil
+                let fm = FileManager.default
+                if fm.fileExists(atPath: backupURL.path) { try fm.removeItem(at: backupURL) }
+                try fm.moveItem(at: fileURL, to: backupURL)
+                output = try writer()
+            }
+            try output.write(contentsOf: data)
+            bytesWritten += data.count
+        } catch {
+            handle = nil
+            logger.error("Writing window diagnostics failed: \(error, privacy: .private)")
+        }
     }
 }
 

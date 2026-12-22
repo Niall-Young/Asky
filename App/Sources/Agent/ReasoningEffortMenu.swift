@@ -382,6 +382,7 @@ private struct ReasoningMaxStarlightTrack: View {
     let trackHeight: CGFloat
     let thumbDiameter: CGFloat
     let reduceMotion: Bool
+    @State private var windowActive = false
 
     private struct BokehSpec {
         let startU: Double      // initial normalized x in 0...1
@@ -464,7 +465,7 @@ private struct ReasoningMaxStarlightTrack: View {
                     drawStarlight(in: &context, size: size, time: 0, animated: false)
                 }
             } else {
-                TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { timeline in
+                TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !windowActive)) { timeline in
                     let time = timeline.date.timeIntervalSinceReferenceDate
                     Canvas { context, size in
                         drawStarlight(in: &context, size: size, time: time, animated: true)
@@ -473,6 +474,7 @@ private struct ReasoningMaxStarlightTrack: View {
             }
         }
         .frame(width: trackWidth, height: trackHeight)
+        .background(WindowActivityObserver(isActive: $windowActive))
         .allowsHitTesting(false)
     }
 

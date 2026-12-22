@@ -3,6 +3,20 @@ import Testing
 import ToolService
 
 struct SyntaxHighlighterTests {
+    @Test func minifiedNestedCSSScansLongStatementsAndResetsAtBoundaries() {
+        let selector = String(repeating: ".tile,", count: 8_000)
+        let values = String(repeating: "1px ", count: 8_000)
+        let css = "@media screen{\(selector)#target:hover{padding:\(values);content:\"{\";color:#abc}a{margin:0}}"
+        let spans = SyntaxHighlighter.highlight(css, as: .css)
+        let source = css as NSString
+        #expect(spans.filter { $0.kind == .attribute }.count == 8_001)
+        for (token, kind) in [("#target", SyntaxHighlight.Kind.attribute), (":hover", .keyword),
+                              ("padding", .property), ("content", .property), ("#abc", .number), ("margin", .property)] {
+            let range = source.range(of: token)
+            #expect(spans.contains { $0.range == range && $0.kind == kind })
+        }
+    }
+
     /// Returns the kind that covers the first occurrence of `token`, requiring the span to match it exactly.
     private func kind(of token: String, in text: String, _ language: SyntaxLanguage,
                       occurrence: Int = 0) -> SyntaxHighlight.Kind? {

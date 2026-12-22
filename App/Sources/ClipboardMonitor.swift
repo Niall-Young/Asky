@@ -1,7 +1,7 @@
 import AppKit
 import CryptoKit
 import LocalStore
-import Resources
+import Observation
 import ToolService
 
 /// Submissions happen on the main actor in pasteboard/event order. Chaining the workers
@@ -52,32 +52,112 @@ final class ClipboardMonitor {
     private var ocrBackfillTask: Task<Void, Never>?
     private var pendingWrites: [UUID: Task<Void, Never>] = [:]
     private var lastCleanup = Date.distantPast
-    private var lastChange = ClipboardAccess.changeCount
+    private let pasteboard: NSPasteboard
+    private var lastChange: Int
+    private var lastActivity = Date()
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    private var session: UUID?
+    private var recording = false
+    enum PauseReason { case lock, display, system }
+    private var pauses: Set<PauseReason> = []
+    var pollingInterval: TimeInterval? { timer?.timeInterval }
 
-    init(app: AppModel) { self.app = app }
+    init(app: AppModel, pasteboard: NSPasteboard = .general) {
+        self.app = app
+        self.pasteboard = pasteboard
+        lastChange = pasteboard.changeCount
+    }
 
     isolated deinit { stop() }
 
     func start() {
-        guard timer == nil else { return }
-        lastChange = ClipboardAccess.changeCount
-        let t = Timer(timeInterval: 0.75, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.poll() }
+        guard session == nil else { return }
+        session = UUID()
+        let distributed = DistributedNotificationCenter.default()
+        let workspace = NSWorkspace.shared.notificationCenter
+        observe(distributed, .init("com.apple.screenIsLocked")) { $0.pause(.lock) }
+        observe(distributed, .init("com.apple.screenIsUnlocked")) { $0.resume(.lock) }
+        observe(workspace, NSWorkspace.screensDidSleepNotification) { $0.pause(.display) }
+        observe(workspace, NSWorkspace.screensDidWakeNotification) { $0.resume(.display) }
+        observe(workspace, NSWorkspace.willSleepNotification) { $0.pause(.system) }
+        observe(workspace, NSWorkspace.didWakeNotification) { $0.resume(.system) }
+        observe(.default, NSApplication.didBecomeActiveNotification) { $0.resume() }
+        observeRecording()
+    }
+
+    private func observe(_ center: NotificationCenter, _ name: Notification.Name,
+                         _ action: @escaping @MainActor @Sendable (ClipboardMonitor) -> Void) {
+        let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if let self { action(self) } }
         }
-        t.tolerance = 0.25
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
-        if app.settings.clipboardEnabled {
-            let store = app.clipboardStore
-            ocrBackfillTask = Task.detached(priority: .background) {
-                await ClipboardAccess.indexPendingImagesOCR(in: store)
+        observers.append((center, token))
+    }
+
+    // Settings is a single observable value. Re-arm on every edit, resetting the
+    // pasteboard baseline only when recording actually transitions to enabled.
+    private func observeRecording() {
+        guard let session else { return }
+        let enabled = withObservationTracking {
+            app.settings.clipboardEnabled
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard self?.session == session else { return }
+                self?.observeRecording()
             }
         }
+        guard enabled != recording else { return }
+        recording = enabled
+        guard enabled else { disable(); return }
+        lastChange = pasteboard.changeCount
+        lastActivity = Date()
+        if pauses.isEmpty { schedule(idle: false) }
+        indexPendingImages()
+    }
+
+    func pause(_ reason: PauseReason) {
+        pauses.insert(reason)
+        invalidateTimer()
+    }
+
+    func resume(_ reason: PauseReason? = nil) {
+        if let reason { pauses.remove(reason) }
+        guard recording, pauses.isEmpty, app.settings.clipboardEnabled else { return }
+        lastActivity = Date()
+        schedule(idle: false)
+        poll(pasteboard: pasteboard)
+    }
+
+    private func schedule(idle: Bool) {
+        let interval: TimeInterval = idle ? 2 : 0.75
+        guard pollingInterval != interval else { return }
+        invalidateTimer()
+        let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.poll(pasteboard: self.pasteboard)
+            }
+        }
+        t.tolerance = idle ? 0.75 : 0.25
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    private func invalidateTimer() {
+        timer?.invalidate()
+        timer = nil
     }
 
     func stop() {
-        timer?.invalidate()
-        timer = nil
+        session = nil
+        recording = false
+        for (center, token) in observers { center.removeObserver(token) }
+        observers.removeAll()
+        pauses.removeAll()
+        disable()
+    }
+
+    private func disable() {
+        invalidateTimer()
         ocrBackfillTask?.cancel()
         ocrBackfillTask = nil
         cancelWrites()
@@ -89,28 +169,29 @@ final class ClipboardMonitor {
     }
 
     /// Exposed for regression checks that drive one poll against a private pasteboard.
-    func poll(pasteboard: NSPasteboard = .general) {
-        let now = Date()
-        if now.timeIntervalSince(lastCleanup) >= 60 {
+    func poll(pasteboard: NSPasteboard = .general, now: Date = Date()) {
+        let settings = app.settings
+        guard settings.clipboardEnabled else {
+            lastChange = pasteboard.changeCount
+            recording = false
+            disable()
+            return
+        }
+        guard pauses.isEmpty, session == nil || recording else { return }
+        if recording, now.timeIntervalSince(lastCleanup) >= 15 * 60 {
             let store = app.clipboardStore
+            let cleanDragFiles = pasteboard.name == .general
             ClipboardWrites.enqueue {
                 Self.cleanup(store)
-                Self.cleanExpiredDragFiles(now: now)
+                if cleanDragFiles { ClipboardAccess.cleanExpiredDragFiles(now: now) }
             }
             lastCleanup = now
         }
-        if !app.settings.clipboardEnabled {
-            cancelWrites()
-            ocrBackfillTask?.cancel()
-        }
         guard !ClipboardAccess.isCopyingSelection else { return }
         let changeCount = pasteboard.changeCount
+        if changeCount != lastChange { lastActivity = now }
+        if recording { schedule(idle: now.timeIntervalSince(lastActivity) >= 30) }
         guard changeCount != lastChange else { return }
-        // Decide with cheap metadata first: recording-off, concealed, history restores and excluded sources
-        // must never pay for reading image data or file contents on the main thread. Every skipped change is
-        // consumed here, so re-enabling recording or editing exclusions never backfills skipped content.
-        let settings = app.settings
-        guard settings.clipboardEnabled else { lastChange = changeCount; return }
         // Screening, reading and recording stay bound to one changeCount. A pasteboard that moves on while
         // probing or reading is discarded and re-screened next round, so a newer version is never recorded
         // against the older screening decision.
@@ -118,7 +199,7 @@ final class ClipboardMonitor {
         lastChange = gate.changeCount
         guard !gate.concealed, !gate.restoredFromHistory else { return }
         if let bid = gate.sourceBundleID, settings.clipboardExcludedApps.contains(bid) { return }
-        guard let snapshot = ClipboardAccess.snapshot(from: pasteboard, matching: gate) else { return }
+        guard let snapshot = ClipboardAccess.snapshot(from: pasteboard, matching: gate, deferFileRead: true) else { return }
         let sourceApp = snapshot.sourceName
         let sourceBundleID = snapshot.sourceBundleID
         let store = app.clipboardStore
@@ -144,9 +225,11 @@ final class ClipboardMonitor {
             !Task.isCancelled && epoch == ClipboardWrites.clearEpoch && self?.app.settings.clipboardEnabled == true
         }
         pendingWrites[id] = ClipboardWrites.enqueue { [weak self] in
+            var indexImages = false
             if await canRecord() {
+                let fileImage = await ClipboardAccess.readImageFile(from: files)
                 let item: ClipboardItem?
-                if !files.isEmpty {
+                if !files.isEmpty && fileImage == nil {
                     let paths = files.map(\.path)
                     let data = Data(JSONText.encode(paths).utf8)
                     let names = files.map(\.lastPathComponent).joined(separator: "\n")
@@ -154,9 +237,14 @@ final class ClipboardMonitor {
                                                   byteSize: data.count, sourceApp: sourceApp, sourceBundleID: sourceBundleID,
                                                   contentHash: "files:" + Self.hash(data))
                     item = ClipboardAccess.isAvailable(reference) ? reference : nil
-                } else if let image, !colorText {
-                    item = Self.prepareImage(image, in: dir, sourceApp: sourceApp, sourceBundleID: sourceBundleID,
-                                             sourceFilePaths: sourcePaths)
+                } else if let data = fileImage ?? image, !colorText, data.count <= Self.maxImageBytes {
+                    let candidate = ClipboardItem(kind: .image, filePaths: sourcePaths, byteSize: data.count,
+                                                  sourceApp: sourceApp, sourceBundleID: sourceBundleID,
+                                                  contentHash: Self.hash(data))
+                    item = await canRecord()
+                        ? await ClipboardAccess.stageImage(data, candidate: candidate, in: dir, store: store)
+                        : nil
+                    indexImages = item != nil
                 } else {
                     item = Self.textItem(text, sourceApp: sourceApp, sourceBundleID: sourceBundleID)
                 }
@@ -164,13 +252,17 @@ final class ClipboardMonitor {
                     await Self.commit(item, to: store, canRecord: canRecord)
                 }
             }
-            await self?.finishedWrite(id, indexImages: image != nil && !Task.isCancelled, epoch: epoch)
+            await self?.finishedWrite(id, indexImages: indexImages && !Task.isCancelled, epoch: epoch)
         }
     }
 
     private func finishedWrite(_ id: UUID, indexImages: Bool, epoch: UInt64) {
         pendingWrites[id] = nil
         guard indexImages, epoch == ClipboardWrites.clearEpoch, app.settings.clipboardEnabled else { return }
+        indexPendingImages()
+    }
+
+    private func indexPendingImages() {
         let store = app.clipboardStore
         ocrBackfillTask?.cancel()
         ocrBackfillTask = Task.detached(priority: .background) {
@@ -183,26 +275,6 @@ final class ClipboardMonitor {
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         let data = Data(text.utf8)
         return ClipboardItem(kind: .text, text: text, byteSize: data.count, sourceApp: sourceApp,
-                             sourceBundleID: sourceBundleID, contentHash: hash(data))
-    }
-
-    // ClipboardAccess.storeImage commits internally. Stage the assets here so a clear,
-    // stop or recording change during thumbnailing can discard them before insertion.
-    nonisolated private static func prepareImage(_ data: Data, in dir: URL, sourceApp: String?,
-                                                 sourceBundleID: String?, sourceFilePaths: [String]) -> ClipboardItem? {
-        guard data.count <= maxImageBytes else { return nil }
-        let id = UUID().uuidString
-        let file = dir.appending(path: "\(id).img")
-        let thumb = dir.appending(path: "\(id)-thumb.png")
-        do {
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try data.write(to: file, options: .atomic)
-        } catch { return nil }
-        let hasThumb = OCRHelperClient.writeThumbnail(from: file, to: thumb, maxPixelSize: 160)
-            || ThumbnailService.writeThumbnail(from: file, to: thumb, maxPixelSize: 160)
-        if !hasThumb { ClipboardAccess.removeFiles([thumb.path]) }
-        return ClipboardItem(id: id, kind: .image, filePath: file.path, thumbPath: hasThumb ? thumb.path : nil,
-                             filePaths: sourceFilePaths, byteSize: data.count, sourceApp: sourceApp,
                              sourceBundleID: sourceBundleID, contentHash: hash(data))
     }
 
@@ -227,23 +299,6 @@ final class ClipboardMonitor {
 
     nonisolated static func hash(_ d: Data) -> String {
         SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined()
-    }
-
-    // ClipboardAccess.cleanExpiredDragFiles is main-actor isolated. Keep the directory
-    // walk on the same background worker as retention cleanup.
-    nonisolated private static func cleanExpiredDragFiles(now: Date) {
-        let manager = FileManager.default
-        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isRegularFileKey]
-        let cutoff = now.addingTimeInterval(-86400)
-        for folder in ["AskyDrag", "AskyPreview"] {
-            let directory = manager.temporaryDirectory.appending(path: folder)
-            guard let files = try? manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys)) else { continue }
-            for file in files where folder != "AskyDrag" || file.pathExtension == "png" {
-                guard let values = try? file.resourceValues(forKeys: keys), values.isRegularFile == true,
-                      let modified = values.contentModificationDate, modified < cutoff else { continue }
-                try? manager.removeItem(at: file)
-            }
-        }
     }
 
     /// Configured retention and 200 MiB budget for all rows. Removes only owned image assets.

@@ -33,7 +33,8 @@ enum SettingsRegression {
         let cardInsets = CommandLine.arguments.contains("--card-insets")
         let commandRows = CommandLine.arguments.contains("--command-rows")
         let lazyCommands = CommandLine.arguments.contains("--lazy-command-sections")
-        let offscreen = CommandLine.arguments.contains("--usage") || lazyCommands || commandRows || CommandLine.arguments.contains("--command-reset")
+        let editorIME = CommandLine.arguments.contains("--editor-ime")
+        let offscreen = editorIME || CommandLine.arguments.contains("--usage") || lazyCommands || commandRows || CommandLine.arguments.contains("--command-reset")
             || CommandLine.arguments.contains("--module-title-collapse")
             || keywordFocus || dialogSurfaces || buttonStates || cardInsets || permissionRows
             || CommandLine.arguments.contains("--window-mode") || CommandLine.arguments.contains("--model-check-only")
@@ -41,6 +42,11 @@ enum SettingsRegression {
         application.setActivationPolicy(offscreen ? .prohibited : (preview ? .regular : .accessory))
         Task { @MainActor in
             do {
+                if editorIME {
+                    try await assertEditorIME()
+                    assertCompletionLayout()
+                    exit(0)
+                }
                 if CommandLine.arguments.contains("--usage") {
                     try await assertUsage()
                     exit(0)
@@ -3179,6 +3185,95 @@ enum SettingsRegression {
                              "Unexpected \(scheme) \(id) fill for \(brand): \(pixel)")
             }
         }
+    }
+
+    private static func assertEditorIME() async throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 340, height: 140),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        let unspecified = NSRange(location: NSNotFound, length: 0)
+        for rich in [false, true] {
+            var value = ""
+            var writes: [String] = []
+            var runs: [SnippetTextStyleRun]?
+            var attached: NSTextView?
+            let host = NSHostingController(rootView: SettingsMultilineTextEditor(
+                text: Binding(get: { value }, set: { value = $0; writes.append($0) }),
+                isFocused: .constant(false), accessibilityLabel: "IME", richText: rich,
+                styleRuns: Binding(get: { runs }, set: { runs = $0 }),
+                minHeight: 28, onAttach: { attached = $0 }
+            ))
+            window.contentViewController = host
+            host.view.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+            guard let editor = attached else { preconditionFailure("Editor not mounted") }
+            window.makeFirstResponder(editor)
+            for spelling in ["n", "ni", "nihao"] {
+                editor.setMarkedText(spelling, selectedRange: NSRange(location: spelling.utf16.count, length: 0),
+                                     replacementRange: unspecified)
+                precondition(editor.hasMarkedText() && writes.isEmpty && runs == nil)
+            }
+            let marked = editor.markedRange()
+            let selection = editor.selectedRange()
+            let size = editor.textContainer?.containerSize
+            for width: CGFloat in [120, 300, 100] {
+                _ = host.sizeThatFits(in: CGSize(width: width, height: 600))
+            }
+            precondition(editor.markedRange() == marked && editor.selectedRange() == selection)
+            precondition(editor.textContainer?.containerSize == size && editor.string == "nihao")
+            editor.insertText("你好", replacementRange: marked)
+            precondition(writes == ["你好"] && runs == nil)
+            editor.setMarkedText("abc", selectedRange: NSRange(location: 3, length: 0), replacementRange: unspecified)
+            precondition(writes == ["你好"])
+            editor.unmarkText()
+            precondition(writes == ["你好", "你好abc"] && !editor.hasMarkedText())
+            precondition(!window.isVisible && !NSApp.isActive)
+        }
+        print("Offscreen Settings plain and rich IME, commit, unmark and sizing passed")
+    }
+
+    private static func assertCompletionLayout() {
+        let field = CompletionTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 30))
+        field.font = .systemFont(ofSize: 18)
+        field.stringValue = "ask"
+        field.completion = "Asky"
+        field.updateCompletion()
+        guard let suffix = field.subviews.compactMap({ $0 as? NSTextField }).first else {
+            preconditionFailure("Missing display suffix")
+        }
+        let initial = suffix.frame
+        precondition(!suffix.isHidden && suffix.stringValue == "Asky" && initial.width > 0)
+        for _ in 0..<40 { field.needsLayout = true; field.layoutSubtreeIfNeeded() }
+        precondition(suffix.frame == initial && !suffix.isHidden)
+        field.setFrameSize(NSSize(width: 20, height: 30))
+        field.updateCompletion()
+        precondition(suffix.isHidden)
+        field.setFrameSize(NSSize(width: 320, height: 30))
+        field.stringValue = "asky"
+        field.completion = "Search"
+        field.font = .systemFont(ofSize: 20)
+        field.updateCompletion()
+        precondition(!suffix.isHidden && suffix.stringValue == "Search" && suffix.font == field.font)
+        precondition(suffix.frame.minX > initial.minX)
+        field.completion = nil
+        field.updateCompletion()
+        precondition(suffix.isHidden)
+        let window = NSWindow(contentRect: field.bounds, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView?.addSubview(field)
+        window.makeFirstResponder(field)
+        guard let editor = field.currentEditor() as? NSTextView else { preconditionFailure("Missing field editor") }
+        field.completion = "Search"
+        editor.setSelectedRange(NSRange(location: 1, length: 0))
+        field.updateCompletion()
+        precondition(suffix.isHidden)
+        editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
+        field.updateCompletion()
+        precondition(!suffix.isHidden)
+        editor.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        field.updateCompletion()
+        precondition(suffix.isHidden && editor.hasMarkedText())
+        precondition(!window.isVisible && !NSApp.isActive)
+        print("Offscreen launcher completion layout, resizing and visibility passed")
     }
 
     /// Exercise the real history actions without ordering a sheet on screen.

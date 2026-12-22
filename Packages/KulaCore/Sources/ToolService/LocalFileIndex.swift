@@ -16,6 +16,7 @@ public final class LocalFileIndex: @unchecked Sendable {
     private struct OverlayEntry: Sendable {
         let name: String
         let normalizedName: String
+        let pinyin: FilePinyin?
         let mask: UInt64
         let mtime: UInt32
         let tier: UInt8
@@ -23,29 +24,55 @@ public final class LocalFileIndex: @unchecked Sendable {
         let isTraverseableDirectory: Bool
     }
 
+    // Readers retain the last published tables while a writer scans. Split the
+    // tables so one changed path only copies its bucket, even during a long build.
+    private struct OverlayTable<Value: Sendable>: Sendable {
+        private var buckets = Array(repeating: [String: Value](), count: 64)
+
+        subscript(path: String) -> Value? {
+            get { buckets[path.hashValue & 63][path] }
+            _modify { yield &buckets[path.hashValue & 63][path] }
+        }
+
+        @discardableResult
+        mutating func removeValue(forKey path: String) -> Value? {
+            guard self[path] != nil else { return nil }
+            return buckets[path.hashValue & 63].removeValue(forKey: path)
+        }
+
+        var isEmpty: Bool { buckets.allSatisfy(\.isEmpty) }
+        var count: Int { buckets.reduce(0) { $0 + $1.count } }
+        var entries: some Sequence<(key: String, value: Value)> { buckets.joined() }
+    }
+
     private struct State: Sendable {
         var snapshot: LocalFileSnapshot?
+        var pinyin: SnapshotPinyin?
         var policy: LocalFileCrawlPolicy?
-        var deadBits: [UInt64] = []
+        // 512 words per copy-on-write page, covering 32,768 rows.
+        var deadBits: [[UInt64]] = []
+        var revision: UInt64 = 0
         var deadCount: Int = 0
-        var overlayEntries: [String: OverlayEntry] = [:]
-        var overlayChildren: [String: Set<String>] = [:]
+        var overlayEntries = OverlayTable<OverlayEntry>()
+        var overlayChildren = OverlayTable<Set<String>>()
         var status: Status = .idle
         var generation: UInt64 = 0
 
         @inline(__always)
         func isDead(_ index: Int) -> Bool {
             let word = index >> 6
-            guard word < deadBits.count else { return true }
-            return (deadBits[word] & (1 << UInt64(index & 63))) != 0
+            let page = word >> 9
+            guard deadBits.indices.contains(page) else { return true }
+            return (deadBits[page][word & 511] & (1 << UInt64(index & 63))) != 0
         }
 
         mutating func markDeadSingle(_ index: Int, rootCount: Int) {
             let word = index >> 6
-            guard word < deadBits.count else { return }
+            let page = word >> 9
+            guard deadBits.indices.contains(page) else { return }
             let bit: UInt64 = 1 << UInt64(index & 63)
-            if (deadBits[word] & bit) == 0 {
-                deadBits[word] |= bit
+            if (deadBits[page][word & 511] & bit) == 0 {
+                deadBits[page][word & 511] |= bit
                 if index >= rootCount { deadCount += 1 }
             }
         }
@@ -72,15 +99,19 @@ public final class LocalFileIndex: @unchecked Sendable {
             let entry = OverlayEntry(
                 name: child.name,
                 normalizedName: normalized,
+                pinyin: FilePinyin(child.name),
                 mask: LocalFileNameMask.compute(child.name),
                 mtime: child.mtime,
                 tier: policy.priorityTier(for: path, depth: depth),
                 isDirectory: child.isDirectory,
                 isTraverseableDirectory: child.isTraverseableDirectory
             )
+            if overlayEntries[path] == nil {
+                let parent = Self.parentPath(of: path)
+                if overlayChildren[parent] == nil { overlayChildren[parent] = [] }
+                overlayChildren[parent]?.insert(child.name)
+            }
             overlayEntries[path] = entry
-            let parent = Self.parentPath(of: path)
-            overlayChildren[parent, default: []].insert(child.name)
         }
 
         mutating func removeOverlaySubtree(path: String) {
@@ -125,41 +156,55 @@ public final class LocalFileIndex: @unchecked Sendable {
     private struct RecentCache: Sendable {
         let fingerprint: UInt64
         let generation: UInt64
-        let deltaCount: Int
+        let revision: UInt64
+        let snapshot: ObjectIdentifier
         let type: LauncherFileType
         let limit: Int
         let createdAt: ContinuousClock.Instant
         let results: [SearchResult]
     }
 
-    private static let compactionThreshold = 25_000
+    private let compactionThreshold: Int
+    private let delayForCompaction: @Sendable (Duration) -> Duration
     public static let rootSearchMinimumASCIILength = 3
     private static let recentCacheTTL: Duration = .seconds(10)
 
     private let cacheDirectory: URL?
     private let usageStore: LauncherUsageStore?
     private let state = OSAllocatedUnfairLock(initialState: State())
-    private let recentCache = OSAllocatedUnfairLock<RecentCache?>(initialState: nil)
+    private struct RecentState: Sendable {
+        var value: RecentCache?
+        var refreshing = false
+    }
+    private let recentCache = OSAllocatedUnfairLock(initialState: RecentState())
     // Only writers wait for other scans. Launcher readers never acquire this lock.
     private let scanLock = NSLock()
     private let watcherLock = NSLock()
     private var watcher: LocalDirectoryWatcher?
-    private var buildTask: Task<Void, Never>?
-    private var compactionScheduled = false
-    private let eventQueue = DispatchQueue(label: "com.asky.local-file-index.events", qos: .userInitiated)
+    private var buildTask: (id: UUID, task: Task<Void, Never>)?
+    private var lastInstall: ContinuousClock.Instant?
+    private let eventQueue = DispatchQueue(label: "com.asky.local-file-index.events", qos: .utility)
     private let changeHandler = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
     public var onChanged: (@Sendable () -> Void)? {
         get { changeHandler.withLock { $0 } }
         set { changeHandler.withLock { $0 = newValue } }
     }
 
-    public init(cacheDirectory: URL?, usageStore: LauncherUsageStore? = nil) {
+    public convenience init(cacheDirectory: URL?, usageStore: LauncherUsageStore? = nil) {
+        self.init(cacheDirectory: cacheDirectory, usageStore: usageStore,
+                  compactionThreshold: 25_000, delayForCompaction: Self.compactionDelay)
+    }
+
+    init(cacheDirectory: URL?, usageStore: LauncherUsageStore? = nil, compactionThreshold: Int,
+         delayForCompaction: @escaping @Sendable (Duration) -> Duration) {
         self.cacheDirectory = cacheDirectory
         self.usageStore = usageStore
+        self.compactionThreshold = compactionThreshold
+        self.delayForCompaction = delayForCompaction
     }
 
     deinit {
-        buildTask?.cancel()
+        buildTask?.task.cancel()
     }
 
     private var snapshotURL: URL? {
@@ -196,41 +241,51 @@ public final class LocalFileIndex: @unchecked Sendable {
             s.policy = newPolicy
             if newPolicy.roots.isEmpty {
                 s.snapshot = nil
+                s.pinyin = nil
                 s.deadBits = []
                 s.deadCount = 0
-                s.overlayEntries = [:]
-                s.overlayChildren = [:]
+                s.overlayEntries = .init()
+                s.overlayChildren = .init()
                 s.status = .ready(itemCount: 0, includesProtectedFolders: allowProtectedFolders, builtAt: Date())
                 return (false, s.generation, false)
             }
             if rootsChanged {
                 s.snapshot = nil
+                s.pinyin = nil
                 s.deadBits = []
                 s.deadCount = 0
-                s.overlayEntries = [:]
-                s.overlayChildren = [:]
+                s.overlayEntries = .init()
+                s.overlayChildren = .init()
             }
             return (true, s.generation, s.snapshot == nil)
         }
 
         if newPolicy.roots.isEmpty {
-            stopWatcherAndBuild()
+            guard stopWatcherAndBuild(generation: shouldStart.generation) else { return }
             onChanged?()
             return
         }
         guard shouldStart.needed else { return }
 
-        // Fast startup path: map existing disk snapshot in < 1ms if its configuration fingerprint matches,
+        // Map a matching disk snapshot and validate the tables before publishing,
         // then replay FSEvents from snapshot.eventID so anything modified while Asky was closed lands immediately.
         if shouldStart.tryDiskCache,
            let url = snapshotURL,
            let cached = LocalFileSnapshot(contentsOf: url),
            cached.configFingerprint == newPolicy.configFingerprint {
-            installSnapshot(cached, policy: newPolicy, generation: shouldStart.generation)
+            // Never warm Mandarin ICU on the caller. ASCII-only snapshots retain
+            // the synchronous mmap fast path, including startup before first use.
+            if cached.nameMasks.contains(where: { $0 & LocalFileNameMask.nonASCIIBit != 0 }) {
+                scheduleBuild(policy: newPolicy, generation: shouldStart.generation, cached: cached)
+            } else {
+                // A synchronous cache hit bypasses scheduleBuild's cancellation.
+                guard stopWatcherAndBuild(generation: shouldStart.generation) else { return }
+                installSnapshot(cached, policy: newPolicy, generation: shouldStart.generation)
+            }
             return
         }
 
-        scheduleBuild(policy: newPolicy, generation: shouldStart.generation, delay: .zero)
+        scheduleBuild(policy: newPolicy, generation: shouldStart.generation)
     }
 
     /// Forces an immediate full crawl and atomic snapshot swap while keeping the existing snapshot searchable.
@@ -241,22 +296,30 @@ public final class LocalFileIndex: @unchecked Sendable {
             return (policy, s.generation)
         }
         guard let info else { return }
-        scheduleBuild(policy: info.policy, generation: info.generation, delay: .zero)
+        scheduleBuild(policy: info.policy, generation: info.generation)
     }
 
-    private func stopWatcherAndBuild() {
-        watcherLock.lock()
-        watcher = nil
-        buildTask?.cancel()
-        buildTask = nil
-        compactionScheduled = false
-        watcherLock.unlock()
+    private func stopWatcherAndBuild(generation: UInt64) -> Bool {
+        watcherLock.withLock {
+            guard state.withLock({ $0.generation == generation }) else { return false }
+            watcher = nil
+            buildTask?.task.cancel()
+            buildTask = nil
+            lastInstall = nil
+            return true
+        }
     }
 
-    private func scheduleBuild(policy: LocalFileCrawlPolicy, generation: UInt64, delay: Duration) {
+    static func compactionDelay(sinceInstall elapsed: Duration) -> Duration {
+        max(.seconds(2), .seconds(300) - elapsed)
+    }
+
+    private func scheduleBuild(policy: LocalFileCrawlPolicy, generation: UInt64,
+                               compacting snapshot: LocalFileSnapshot? = nil, cached: LocalFileSnapshot? = nil) {
         watcherLock.lock()
         let current = state.withLock { s -> Bool in
             guard s.generation == generation else { return false }
+            if let snapshot, s.snapshot !== snapshot || buildTask != nil { return false }
             if s.snapshot == nil { s.status = .indexing }
             return true
         }
@@ -264,19 +327,33 @@ public final class LocalFileIndex: @unchecked Sendable {
             watcherLock.unlock()
             return
         }
-        buildTask?.cancel()
+        // Only automatic compaction waits. An explicit rebuild supersedes a
+        // sleeping task and cannot itself be cancelled by a busy event stream.
+        let delay = snapshot == nil ? .zero : delayForCompaction(lastInstall?.duration(to: .now) ?? .zero)
+        buildTask?.task.cancel()
         let targetURL = snapshotURL ?? FileManager.default.temporaryDirectory
             .appendingPathComponent("asky-ephemeral-\(UUID().uuidString).bin")
         let isEphemeral = snapshotURL == nil
 
-        buildTask = Task.detached(priority: .utility) { [weak self] in
+        let id = UUID()
+        let task = Task.detached(priority: .utility) { [weak self] in
             if delay > .zero {
                 try? await Task.sleep(for: delay)
             }
-            guard let self, !Task.isCancelled else { return }
-            let stillCurrent = self.state.withLock { $0.generation == generation }
-            guard stillCurrent else { return }
+            guard let self else { return }
+            defer {
+                // A cancelled task can finish after its replacement was scheduled.
+                self.watcherLock.withLock {
+                    if self.buildTask?.id == id { self.buildTask = nil }
+                }
+            }
+            guard !Task.isCancelled, self.state.withLock({ $0.generation == generation }) else { return }
+            if delay > .zero, self.state.withLock({ $0.deltaCount < self.compactionThreshold }) { return }
 
+            if let cached {
+                self.installSnapshot(cached, policy: policy, generation: generation)
+                return
+            }
             let built = LocalFileCrawler.buildSnapshotFile(policy: policy, outputURL: targetURL)
             defer {
                 if isEphemeral { try? FileManager.default.removeItem(at: targetURL) }
@@ -287,6 +364,7 @@ public final class LocalFileIndex: @unchecked Sendable {
             }
             self.installSnapshot(mapped, policy: policy, generation: generation)
         }
+        buildTask = (id, task)
         watcherLock.unlock()
     }
 
@@ -304,9 +382,11 @@ public final class LocalFileIndex: @unchecked Sendable {
     }
 
     private func installSnapshot(_ snapshot: LocalFileSnapshot, policy: LocalFileCrawlPolicy, generation: UInt64) {
+        let pinyin = SnapshotPinyin(snapshot)
+        guard !Task.isCancelled else { return }
         let next = State(
-            snapshot: snapshot, policy: policy,
-            deadBits: [UInt64](repeating: 0, count: (snapshot.entryCount + 63) / 64),
+            snapshot: snapshot, pinyin: pinyin, policy: policy,
+            deadBits: Array(repeating: Array(repeating: 0, count: 512), count: (snapshot.entryCount + 32767) >> 15),
             status: .ready(itemCount: max(0, snapshot.entryCount - snapshot.rootCount),
                            includesProtectedFolders: snapshot.includesProtectedFolders,
                            builtAt: snapshot.builtAt),
@@ -319,11 +399,11 @@ public final class LocalFileIndex: @unchecked Sendable {
             watcherLock.unlock()
             return
         }
-        compactionScheduled = false
+        lastInstall = .now
         watcher = LocalDirectoryWatcher(
             paths: snapshot.roots,
             since: snapshot.eventID,
-            latency: 0.15,
+            exclusionPaths: policy.watcherExclusions,
             queue: eventQueue
         ) { [weak self] events in
             self?.handleFSEvents(events)
@@ -346,26 +426,34 @@ public final class LocalFileIndex: @unchecked Sendable {
     }
 
     private func handleFSEvents(_ events: [LocalDirectoryWatcher.Event]) {
+        guard let policy = state.withLock({ $0.policy }) else { return }
         var foldersToSync: [String: Bool] = [:]
         for ev in events where !ev.has(kFSEventStreamEventFlagHistoryDone) {
             if ev.has(kFSEventStreamEventFlagRootChanged) || ev.has(kFSEventStreamEventFlagEventIdsWrapped) {
                 rebuild()
                 return
             }
+            guard !policy.excludesEventPath(ev.path) else { continue }
             var cleaned = ev.path
             if cleaned.count > 1 && cleaned.hasSuffix("/") {
                 cleaned.removeLast()
-            }
-            if let canonical = LocalFileCrawlPolicy.canonicalPath(cleaned) {
-                cleaned = canonical
             }
             let recursive = ev.has(kFSEventStreamEventFlagMustScanSubDirs)
             foldersToSync[cleaned] = (foldersToSync[cleaned] ?? false) || recursive
         }
         guard !foldersToSync.isEmpty else { return }
 
+        // Deduplicate before realpath, including aliases of a configured root.
+        var canonicalFolders: [String: Bool] = [:]
+        for (path, recursive) in foldersToSync {
+            let canonical = LocalFileCrawlPolicy.canonicalPath(path) ?? path
+            guard policy.containsInScope(canonical), !policy.excludesEventPath(canonical) else { continue }
+            canonicalFolders[canonical] = recursive || canonicalFolders[canonical] == true
+        }
+        guard !canonicalFolders.isEmpty else { return }
+
         // Process shallower paths first so newly created parent folders land before child notifications.
-        let sortedFolders = foldersToSync.sorted { lhs, rhs in
+        let sortedFolders = canonicalFolders.sorted { lhs, rhs in
             let lDepth = lhs.key.utf8.filter { $0 == 0x2F }.count
             let rDepth = rhs.key.utf8.filter { $0 == 0x2F }.count
             if lDepth != rDepth { return lDepth < rDepth }
@@ -373,52 +461,52 @@ public final class LocalFileIndex: @unchecked Sendable {
         }
 
         // FSEvents and explicit syncDirectories calls may race. Reconcile one private
-        // copy per batch, including dictionary growth and bitmap copy-on-write.
-        let update = scanLock.withLock { () -> (policy: LocalFileCrawlPolicy, generation: UInt64, compact: Bool)? in
+        // copy per batch. Unchanged buckets and bitmap pages stay shared.
+        let update = scanLock.withLock { () -> (policy: LocalFileCrawlPolicy, generation: UInt64, compact: LocalFileSnapshot?)? in
             var working = state.withLock { $0 }
-            guard let snapshot = working.snapshot, let policy = working.policy else { return nil }
+            guard let snapshot = working.snapshot, working.policy == policy else { return nil }
+            let batch = GitignoreStack.Batch()
             var changed = false
             for (path, recursive) in sortedFolders {
-                if syncSingleFolder(path, recursive: recursive, policy: policy, snapshot: snapshot, state: &working) {
+                if syncSingleFolder(path, recursive: recursive, policy: policy, snapshot: snapshot,
+                                    batch: batch, state: &working) {
                     changed = true
                 }
             }
             guard changed else { return nil }
+            working.revision &+= 1
             working.status = .ready(itemCount: working.liveItemCount,
                                     includesProtectedFolders: snapshot.includesProtectedFolders,
                                     builtAt: snapshot.builtAt)
             guard publish(working, replacing: snapshot) else { return nil }
-            return (policy, working.generation, working.deltaCount >= Self.compactionThreshold)
+            return (policy, working.generation, working.deltaCount >= compactionThreshold ? snapshot : nil)
         }
         guard let update else { return }
         onChanged?()
 
-        if update.compact {
-            watcherLock.lock()
-            let alreadyScheduled = compactionScheduled
-            if !alreadyScheduled { compactionScheduled = true }
-            watcherLock.unlock()
-            if !alreadyScheduled {
-                scheduleBuild(policy: update.policy, generation: update.generation, delay: .seconds(2))
-            }
+        if let snapshot = update.compact {
+            scheduleBuild(policy: update.policy, generation: update.generation, compacting: snapshot)
         }
     }
 
     private func syncSingleFolder(_ rawPath: String, recursive: Bool, policy: LocalFileCrawlPolicy,
-                                  snapshot: LocalFileSnapshot, state s: inout State) -> Bool {
+                                  snapshot: LocalFileSnapshot, batch: GitignoreStack.Batch, state s: inout State) -> Bool {
         var path = rawPath
         var forceWalk = recursive
         var rootRow: Int?
+        var inherited: GitignoreStack
         while true {
             if let row = snapshot.findEntryIndex(forPath: path), !s.isDead(row) {
                 rootRow = row
             }
-            if !policy.isPathAllowed(path) {
+            guard let stack = policy.allowedParentStack(for: path, isDirectory: true, batch: batch) else {
                 let changed = rootRow != nil || s.overlayEntries[path] != nil || s.overlayChildren[path] != nil
+                guard changed else { return false }
                 if let rootRow { s.killSnapshotSubtree(rootRow, in: snapshot) }
                 s.removeOverlaySubtree(path: path)
-                return changed
+                return true
             }
+            inherited = stack
             if policy.roots.contains(path) { break }
             // A package is searchable, but even an event inside it must not index its contents.
             if let entry = s.overlayEntries[path] {
@@ -437,8 +525,8 @@ public final class LocalFileIndex: @unchecked Sendable {
 
         // Visit each folder once, passing the snapshot row and ignore rules down
         // the tree. Never diff a partially collected list of descendants.
-        typealias Folder = (path: String, row: Int?, depth: Int, ignore: GitignoreStack?)
-        var pending: [Folder] = [(path, rootRow, Self.depthFromRoot(of: path, roots: policy.roots), nil)]
+        typealias Folder = (path: String, row: Int?, depth: Int, ignore: GitignoreStack)
+        var pending: [Folder] = [(path, rootRow, Self.depthFromRoot(of: path, roots: policy.roots), inherited)]
         let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: 64 * 1024, alignment: 8)
         defer { buffer.deallocate() }
         var changed = false
@@ -457,6 +545,9 @@ public final class LocalFileIndex: @unchecked Sendable {
                 continue
             }
 
+            if policy.respectGitignore && folder.path == path {
+                batch.stacks[folder.path] = listed.ignoreStack
+            }
             var disk = Dictionary(listed.children.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
             let depth = folder.depth + 1
             if let row = folder.row {
@@ -582,7 +673,7 @@ public final class LocalFileIndex: @unchecked Sendable {
             consider(snapshot.mtime[i], folder: snapshot.isTraverseableDirectory(at: i), index: i,
                      path: nil, name: snapshot.nameString(at: i))
         }
-        for (path, entry) in captured.overlayEntries {
+        for (path, entry) in captured.overlayEntries.entries {
             consider(entry.mtime, folder: entry.isTraverseableDirectory, index: nil, path: path, name: entry.name)
         }
         return hits.compactMap { hit in
@@ -599,17 +690,41 @@ public final class LocalFileIndex: @unchecked Sendable {
         let captured = state.withLock { $0 }
         guard let snapshot = captured.snapshot, let policy = captured.policy else { return nil }
 
-        let now = ContinuousClock.now
-        if let cached = recentCache.withLock({ $0 }),
-           cached.fingerprint == snapshot.configFingerprint,
-           cached.generation == captured.generation,
-           cached.deltaCount == captured.deltaCount,
-           cached.type == type,
-           cached.limit >= limit,
-           cached.createdAt.duration(to: now) < Self.recentCacheTTL {
+        guard snapshot.configFingerprint == policy.configFingerprint else { return nil }
+        let (cached, refresh) = recentCache.withLock { cache -> (RecentCache?, Bool) in
+            guard let value = cache.value, value.fingerprint == policy.configFingerprint,
+                  value.type == type else { return (nil, false) }
+            let fresh = value.snapshot == ObjectIdentifier(snapshot) && value.generation == captured.generation
+                && value.revision == captured.revision && value.limit >= limit
+                && value.createdAt.duration(to: .now) < Self.recentCacheTTL
+            guard !fresh, !cache.refreshing else { return (value, false) }
+            cache.refreshing = true
+            return (value, true)
+        }
+        if let cached {
+            if refresh {
+                DispatchQueue.global(qos: .utility).async { [weak self] in
+                    guard let self else { return }
+                    let next = Self.scanRecent(captured, snapshot: snapshot, policy: policy,
+                                               limit: max(cached.limit, limit), type: type)
+                    self.recentCache.withLock { cache in
+                        cache.refreshing = false
+                        // A cold request for another type or scope may have replaced us.
+                        if cache.value?.createdAt == cached.createdAt { cache.value = next }
+                    }
+                }
+            }
             return Array(cached.results.prefix(limit))
         }
+        // Keep the first request deterministic. Later requests never wait for
+        // metadata, even after the TTL expires or the overlay changes.
+        let initial = Self.scanRecent(captured, snapshot: snapshot, policy: policy, limit: limit, type: type)
+        recentCache.withLock { $0.value = initial }
+        return initial.results
+    }
 
+    private static func scanRecent(_ captured: State, snapshot: LocalFileSnapshot, policy: LocalFileCrawlPolicy,
+                                   limit: Int, type: LauncherFileType) -> RecentCache {
         let scanLimit = max(limit * 3, 12)
         var hits: [(date: UInt32, index: Int?, path: String?)] = []
         hits.reserveCapacity(scanLimit + 1)
@@ -639,7 +754,7 @@ public final class LocalFileIndex: @unchecked Sendable {
             consider(snapshot.mtime[i], folder: snapshot.isTraverseableDirectory(at: i), index: i,
                      path: nil, name: snapshot.nameString(at: i))
         }
-        for (path, entry) in captured.overlayEntries {
+        for (path, entry) in captured.overlayEntries.entries {
             consider(entry.mtime, folder: entry.isTraverseableDirectory, index: nil, path: path, name: entry.name)
         }
 
@@ -655,19 +770,9 @@ public final class LocalFileIndex: @unchecked Sendable {
             results.append(Self.fileResult(path))
         }
 
-        let finalResults = results
-        recentCache.withLock {
-            $0 = RecentCache(
-                fingerprint: snapshot.configFingerprint,
-                generation: captured.generation,
-                deltaCount: captured.deltaCount,
-                type: type,
-                limit: limit,
-                createdAt: now,
-                results: finalResults
-            )
-        }
-        return finalResults
+        return RecentCache(fingerprint: snapshot.configFingerprint, generation: captured.generation,
+                           revision: captured.revision, snapshot: ObjectIdentifier(snapshot),
+                           type: type, limit: limit, createdAt: .now, results: results)
     }
 
     /// Pure in-memory / `mmap` lookup (~0.5–2ms). A cold cache or unindexed direct path needs asynchronous lookup.
@@ -720,28 +825,43 @@ public final class LocalFileIndex: @unchecked Sendable {
         let queryMask = LocalFileNameMask.compute(terms.joined())
         let pinyinQuery = PinyinMatcher.normalizeQuery(trimmed)
         let policyMatchesSnapshot = snapshot.configFingerprint == policy.configFingerprint
-        // Step 1: Score unique filenames once.
-        var matchedNameScores: [Int: Double] = [:]
-        matchedNameScores.reserveCapacity(128)
+        // Step 1: Score prepared Pinyin families and direct filename matches.
+        // The hot rejection loop only touches masks and integer IDs.
         var extensionMatchCache: [String: Bool] = [:]
+        let digitMask = queryMask & LocalFileNameMask.digits
+        let table = captured.pinyin
+        let familyIDs = table?.familyIDs ?? []
+        var familyScores: [Double] = []
+        var nameScores: [Int: Double] = [:]
+        var hasMatches = false
 
-        for nid in 0..<snapshot.uniqueNameCount {
-            let mask = snapshot.nameMasks[nid]
-            let directPossible = (mask & queryMask) == queryMask
-            let pinyinPossible = pinyinQuery != nil && (mask & LocalFileNameMask.nonASCIIBit) != 0
-            guard directPossible || pinyinPossible else { continue }
+        func directScore(_ id: Int) -> Double? {
+            Self.directScore(foldedName: State.normalize(snapshot.nameString(forNameID: id)),
+                             fullQuery: normalizedQuery, terms: terms)
+        }
 
-            let rawName = snapshot.nameString(forNameID: nid)
-            let foldedName = State.normalize(rawName)
-            if let s = Self.scoreName(
-                rawName: rawName,
-                foldedName: foldedName,
-                fullQuery: normalizedQuery,
-                terms: terms,
-                directPossible: directPossible,
-                pinyinQuery: pinyinPossible ? pinyinQuery : nil
-            ) {
-                matchedNameScores[nid] = s
+        if let table, digitMask == 0 {
+            familyScores.reserveCapacity(table.families.count)
+            for family in table.families {
+                let id = family.representative
+                var score = snapshot.nameMasks[id] & queryMask == queryMask ? directScore(id) : nil
+                if score == nil, let pinyinQuery { score = family.pinyin.score(pinyinQuery) }
+                familyScores.append(score ?? 0)
+                if score != nil { hasMatches = true }
+            }
+        }
+        // Keep scores sparse for ordinary filenames. A miss should not allocate
+        // or zero one Double for every name in the home directory.
+        for id in 0..<snapshot.uniqueNameCount {
+            let mask = snapshot.nameMasks[id]
+            let direct = mask & queryMask == queryMask
+            guard direct || (digitMask != 0 && mask & digitMask == digitMask && pinyinQuery != nil) else { continue }
+            let family = familyIDs.isEmpty ? -1 : Int(familyIDs[id])
+            if family >= 0 && digitMask == 0 { continue }
+            if direct, let score = directScore(id) {
+                nameScores[id] = score
+            } else if family >= 0, let table, let pinyinQuery {
+                nameScores[id] = table.families[family].pinyin.score(pinyinQuery, variant: table.numbered[id])
             }
         }
 
@@ -790,13 +910,16 @@ public final class LocalFileIndex: @unchecked Sendable {
         }
 
         // Step 2: Scan live snapshot entries whose `nameID` matched.
-        if !matchedNameScores.isEmpty {
+        if hasMatches || !nameScores.isEmpty {
             for idx in snapshot.rootCount..<snapshot.entryCount {
                 let nid = snapshot.nameID(at: idx)
-                guard let score = matchedNameScores[nid], !captured.isDead(idx) else { continue }
+                let family = familyScores.isEmpty ? -1 : Int(familyIDs[nid])
+                let score = family >= 0 ? familyScores[family] : (nameScores[nid] ?? 0)
+                guard score > 0, !captured.isDead(idx) else { continue }
                 let isDir = snapshot.isDirectory(at: idx)
                 let isFolder = snapshot.isTraverseableDirectory(at: idx)
-                if type != .all {
+                if type == .file && isFolder || type == .folder && !isFolder { continue }
+                if type != .all && type != .file && type != .folder {
                     let rawName = snapshot.nameString(forNameID: nid)
                     guard Self.matchesFileType(
                         type,
@@ -822,10 +945,11 @@ public final class LocalFileIndex: @unchecked Sendable {
         }
 
         // Step 3: Scan live delta overlay entries.
-        for (path, entry) in captured.overlayEntries {
+        for (path, entry) in captured.overlayEntries.entries {
             let directPossible = (entry.mask & queryMask) == queryMask
-            let pinyinPossible = pinyinQuery != nil && (entry.mask & LocalFileNameMask.nonASCIIBit) != 0
-            guard directPossible || pinyinPossible else { continue }
+            let direct = directPossible
+                ? Self.directScore(foldedName: entry.normalizedName, fullQuery: normalizedQuery, terms: terms) : nil
+            guard let score = direct ?? pinyinQuery.flatMap({ entry.pinyin?.score($0) }) else { continue }
             if type != .all {
                 guard Self.matchesFileType(
                     type,
@@ -834,14 +958,6 @@ public final class LocalFileIndex: @unchecked Sendable {
                     extensionCache: &extensionMatchCache
                 ) else { continue }
             }
-            guard let score = Self.scoreName(
-                rawName: entry.name,
-                foldedName: entry.normalizedName,
-                fullQuery: normalizedQuery,
-                terms: terms,
-                directPossible: directPossible,
-                pinyinQuery: pinyinPossible ? pinyinQuery : nil
-            ) else { continue }
             if !policyMatchesSnapshot {
                 guard policy.isPathAllowed(path) else { continue }
             }
@@ -907,37 +1023,24 @@ public final class LocalFileIndex: @unchecked Sendable {
         }
     }
 
-    private static func scoreName(
-        rawName: String,
-        foldedName: String,
-        fullQuery: String,
-        terms: [String],
-        directPossible: Bool,
-        pinyinQuery: [UInt8]?
-    ) -> Double? {
-        if directPossible {
-            if terms.count == 1 {
-                let q = terms[0]
-                if foldedName == q { return 1.0 }
-                if foldedName.hasPrefix(q) { return 0.9 }
-                if foldedName.contains(q) {
-                    let words = foldedName.split(whereSeparator: { " -_.".contains($0) })
-                    return words.contains(where: { $0.hasPrefix(q) }) ? 0.8 : 0.6
-                }
-            } else if terms.allSatisfy({ foldedName.contains($0) }) {
-                if foldedName == fullQuery { return 1.0 }
-                if foldedName.hasPrefix(fullQuery) { return 0.9 }
-                if foldedName.hasPrefix(terms[0]) { return 0.85 }
+    private static func directScore(foldedName: String, fullQuery: String, terms: [String]) -> Double? {
+        if terms.count == 1 {
+            let q = terms[0]
+            if foldedName == q { return 1.0 }
+            if foldedName.hasPrefix(q) { return 0.9 }
+            if foldedName.contains(q) {
                 let words = foldedName.split(whereSeparator: { " -_.".contains($0) })
-                if terms.allSatisfy({ term in words.contains(where: { $0.hasPrefix(term) }) }) {
-                    return 0.8
-                }
-                return 0.6
+                return words.contains(where: { $0.hasPrefix(q) }) ? 0.8 : 0.6
             }
-        }
-        if let pinyinQuery, let candidate = PinyinCandidate(rawName),
-           let pScore = PinyinMatcher.score(queryBytes: pinyinQuery, in: candidate) {
-            return min(0.88, pScore * 0.9)
+        } else if terms.allSatisfy({ foldedName.contains($0) }) {
+            if foldedName == fullQuery { return 1.0 }
+            if foldedName.hasPrefix(fullQuery) { return 0.9 }
+            if foldedName.hasPrefix(terms[0]) { return 0.85 }
+            let words = foldedName.split(whereSeparator: { " -_.".contains($0) })
+            if terms.allSatisfy({ term in words.contains(where: { $0.hasPrefix(term) }) }) {
+                return 0.8
+            }
+            return 0.6
         }
         return nil
     }

@@ -514,7 +514,7 @@ private actor NativeAgentEngine {
                 // otherwise later rounds assume the user already saw suppressed narration.
                 recordedResponse.text = emitNarration ? narration : ""
                 messages.append(recordedResponse.message)
-                file = try await storage.save(sessionID: request.sessionID, messages: messages)
+                file = try await storage.save(sessionID: request.sessionID, messages: messages, checkpoint: true)
                 if emitNarration {
                     emittedPreToolNarration = true
                     events.yield(try checkedFrame(["type": "textDelta", "taskID": .string(id), "text": .string(narration)]))
@@ -610,7 +610,7 @@ private actor NativeAgentEngine {
                     // the outside world, or whose outcome is unknown, must be durable before the next
                     // call starts. Pure reads still wait for the round boundary.
                     if definition?.effect == .write || Self.needsDurableCheckpoint(result) {
-                        file = try await storage.save(sessionID: request.sessionID, messages: messages)
+                        file = try await storage.save(sessionID: request.sessionID, messages: messages, checkpoint: true)
                     }
                     if let question {
                         // Do not execute any sibling calls after asking for input.
@@ -625,7 +625,7 @@ private actor NativeAgentEngine {
                 }
                 // Side-effecting results are already checkpointed above. Persist the remaining
                 // read results once here instead of once per call.
-                file = try await storage.save(sessionID: request.sessionID, messages: messages)
+                file = try await storage.save(sessionID: request.sessionID, messages: messages, checkpoint: true)
                 illustrationsFinished = illustrationsFinished || finalImageBatch
             }
         } catch {

@@ -1119,6 +1119,115 @@ def check_unlocalized_errors_and_core_keys(root: Path) -> list[str]:
     return errors
 
 
+_SWIFT_NONCODE = re.compile(r'//[^\n]*|/\*.*?\*/|""".*?"""|"(?:\\.|[^"\\\n])*"', re.S)
+
+
+def _swift_code(source: str) -> str:
+    """Mask comments and literal contents while retaining offsets and string type hints."""
+    def mask(match: re.Match[str]) -> str:
+        text = match.group()
+        blank = re.sub(r'[^\n]', ' ', text)
+        return '"' + blank[1:-1] + '"' if text.startswith('"') else blank
+    return _SWIFT_NONCODE.sub(mask, source)
+
+
+def _ime_errors(root: Path, rel: Path, source: str) -> list[str]:
+    """E21: Guard each editable text override, even if another method already checks IME."""
+    errors = []
+    subclass = re.compile(r'\bclass\s+(\w+)\s*:\s*(?:AppKit\.)?NSTextView\b[^{]*\{')
+    override = re.compile(r'\boverride\s+(?:public\s+)?func\s+(keyDown|didChangeText)\s*\([^{]*\{')
+    for cls, body, start in _find_type_body(source, subclass):
+        name = cls.group(1)
+        if re.search(r'(?<!\.)\b(?:self\.)?isEditable\s*=\s*false\b', body) and not re.search(r'\bisEditable\s*=\s*true\b', body):
+            continue
+        # The chat selection base is configured read-only by the Markdown view pool.
+        if rel.as_posix() == 'App/Sources/ChatTextSelection.swift' and name == 'ChatSelectableTextView':
+            continue
+        for method, code, _ in _find_type_body(body, override):
+            if re.search(r'\b(?:if|guard)\b[^{};]*\b(?:hasMarkedText\s*\(\s*\)|composing\b)', code):
+                continue
+            # The existing Notepad override delegates the guard to the Markdown renderer.
+            if (rel.as_posix() == 'App/Sources/Notepad/NotepadEditorView.swift'
+                    and name == 'NotepadTextView' and method.group(1) == 'didChangeText'
+                    and re.sub(r'\s+', '', code) == '{super.didChangeText()applyTypographyToStorage()}'
+                    and 'markdown.render(in: self)' in body):
+                renderer = root / rel.parent / 'NotepadMarkdown.swift'
+                if renderer.exists() and re.search(r'func\s+render\(in editor: NotepadTextView\)\s*\{\s*guard\s+!editor\.hasMarkedText\(\)',
+                                                   _swift_code(renderer.read_text(encoding='utf-8'))):
+                    continue
+            line = source.count('\n', 0, start + method.start()) + 1
+            errors.append(f'{rel}:{line}: [E21] {name}.{method.group(1)} must guard hasMarkedText() or composing')
+    return errors
+
+
+def _range_errors(rel: Path, source: str) -> list[str]:
+    """E22: Restrict bare .count to identifiable strings, leaving collections alone."""
+    errors = []
+    for call in re.finditer(r'\bNSRange\s*\(', source):
+        end = _skip_balanced(source, call.end() - 1, '(', ')')
+        arguments = source[call.end():end]
+        for arg in re.finditer(r'\b(location|length)\s*:\s*(?:self\.)?(\w+)\.count\s*(?=[,)])', arguments):
+            name = arg.group(2)
+            # Prefer the nearest explicit binding over a conventional string name.
+            binding = re.compile(rf'\b{re.escape(name)}\s*:\s*(?P<type>\[|[\w.]+)'
+                                 rf'|\b(?:let|var)\s+{re.escape(name)}\s*=\s*(?P<value>"|\[|String\s*\(|Data\s*\()')
+            hints = list(binding.finditer(source, 0, call.start()))
+            if hints:
+                last = hints[-1]
+                if last['type'] not in ('String', 'Swift.String', 'Substring') and not (
+                        last['value'] and last['value'].startswith(('"', 'String'))):
+                    continue
+            elif name not in ('text', 'string', 'sourceText', 'inputText', 'plainText', 'markdown'):
+                continue
+            line = source.count('\n', 0, call.end() + arg.start()) + 1
+            errors.append(f'{rel}:{line}: [E22] NSRange {arg.group(1)} needs {name}.utf16.count for a String')
+    return errors
+
+
+def _pipe_errors(rel: Path, source: str) -> list[str]:
+    """E23: Look for an undrained local Pipe on either stream of the process being waited on."""
+    errors = []
+    functions = re.compile(r'\b(?:func\s+\w+|init)\s*\([^{]*\{')
+    scopes = _find_type_body(source, functions)
+    for wait in re.finditer(r'\b(\w+)\.waitUntilExit\s*\(', source):
+        start = max((offset for _, body, offset in scopes if offset <= wait.start() < offset + len(body)), default=0)
+        before = source[start:wait.start()]
+        process = re.escape(wait.group(1))
+        streams = {}
+        for assignment in re.finditer(rf'\b{process}\.(standardOutput|standardError)\s*=\s*(\w+)', before):
+            streams[assignment.group(1)] = assignment.group(2)
+        for channel, pipe in streams.items():
+            if pipe != 'Pipe' and not re.search(rf'\b{re.escape(pipe)}\s*(?::\s*Pipe\s*)?=\s*Pipe\s*\(', before):
+                continue
+            handle = rf'\b{re.escape(pipe)}\.fileHandleForReading'
+            aliases = re.findall(rf'\b(?:let|var)\s+(\w+)\s*=\s*{handle}\b(?!\.)', before)
+            reader = '(?:' + '|'.join([handle] + [rf'\b{re.escape(alias)}' for alias in aliases]) + ')'
+            if re.search(rf'{reader}\s*\.\s*(?:readToEnd\(|readDataToEndOfFile\(|readabilityHandler\s*=\s*(?!nil\b)\S|close\()'
+                         rf'|\bdrain\s*\(\s*{reader}\b', before):
+                continue
+            line = source.count('\n', 0, wait.start()) + 1
+            errors.append(f'{rel}:{line}: [E23] drain {channel} pipe {pipe} before {process}.waitUntilExit()')
+    return errors
+
+
+def check_swift_safety(root: Path) -> list[str]:
+    errors = []
+    for folder in ('App/Sources', 'Packages/KulaCore/Sources', 'MCPBridge/Sources'):
+        for path in sorted((root / folder).rglob('*.swift')):
+            source = path.read_text(encoding='utf-8')
+            if not any(token in source for token in ('NSTextView', 'NSRange', 'waitUntilExit')):
+                continue
+            code = _swift_code(source)
+            rel = path.relative_to(root)
+            if folder == 'App/Sources' and 'NSTextView' in code:
+                errors.extend(_ime_errors(root, rel, code))
+            if 'NSRange' in code:
+                errors.extend(_range_errors(rel, code))
+            if 'waitUntilExit' in code:
+                errors.extend(_pipe_errors(rel, code))
+    return errors
+
+
 def run_all_checks(root: Path) -> list[str]:
     checks = [
         check_toolservice_boundary,
@@ -1141,6 +1250,7 @@ def run_all_checks(root: Path) -> list[str]:
         check_window_and_dialog_invariants,
         check_concurrency_and_plist_safety,
         check_unlocalized_errors_and_core_keys,
+        check_swift_safety,
     ]
     errors: list[str] = []
     for check in checks:
@@ -1156,7 +1266,7 @@ def main() -> int:
     if errors:
         print('\n'.join(errors), file=sys.stderr)
         return 1
-    print('PASS: all repository rule checks passed (E1-E20)')
+    print('PASS: all repository rule checks passed (E1-E23)')
     return 0
 
 

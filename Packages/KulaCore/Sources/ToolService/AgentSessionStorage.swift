@@ -11,6 +11,7 @@ public actor AgentSessionStorage {
         public let imageEncodes: Int
         public let imageCacheHits: Int
         public let sessionWrites: Int
+        public let sessionBytesWritten: Int
         public let sessionWriteSkips: Int
         public let encodedMessages: Int
     }
@@ -38,6 +39,9 @@ public actor AgentSessionStorage {
         let messages: [JSONValue]
         let fragments: [Data]
         let path: String
+        let fileID: UInt64
+        let bytes: Int
+        let hasFrames: Bool
         var lastUse: UInt64
     }
 
@@ -49,6 +53,7 @@ public actor AgentSessionStorage {
     private var imageEncodes = 0
     private var imageCacheHits = 0
     private var sessionWrites = 0
+    private var sessionBytesWritten = 0
     private var sessionWriteSkips = 0
     private var encodedMessages = 0
 
@@ -80,7 +85,8 @@ public actor AgentSessionStorage {
 
     public func statistics() -> IOStatistics {
         IOStatistics(imageReads: imageReads, imageEncodes: imageEncodes, imageCacheHits: imageCacheHits,
-                     sessionWrites: sessionWrites, sessionWriteSkips: sessionWriteSkips,
+                     sessionWrites: sessionWrites, sessionBytesWritten: sessionBytesWritten,
+                     sessionWriteSkips: sessionWriteSkips,
                      encodedMessages: encodedMessages)
     }
 
@@ -122,9 +128,26 @@ public actor AgentSessionStorage {
         sessions[sessionID] = nil
         let native = try file(sessionID)
         if FileManager.default.fileExists(atPath: native.path) {
-            let value = try JSONDecoder().decode(JSONValue.self, from: read(native, limit: maxSessionBytes))
-            guard value["version"] == 1, value["sessionID"]?.stringValue == sessionID,
-                  let messages = value["messages"]?.arrayValue else { throw ToolError(.invalidArguments, CoreLocalization.text("会话记录无效")) }
+            let data = try read(native, limit: maxSessionBytes)
+            let decoder = JSONDecoder()
+            // A checkpoint starts with a complete, single-line v1 snapshot. Pretty-printed
+            // legacy JSON can span lines, so fall back to decoding the entire document.
+            let boundary = data.firstIndex(of: 10) ?? data.endIndex
+            let head = boundary < data.endIndex ? try? decoder.decode(JSONValue.self, from: data[..<boundary]) : nil
+            let snapshot = try head ?? decoder.decode(JSONValue.self, from: data)
+            guard snapshot["version"] == 1, snapshot["sessionID"]?.stringValue == sessionID,
+                  var messages = snapshot["messages"]?.arrayValue else { throw ToolError(.invalidArguments, CoreLocalization.text("会话记录无效")) }
+            if head != nil {
+                // A newline commits each array as a unit. Discard only a torn final frame.
+                var remaining = data.dropFirst(boundary + 1)
+                while let end = remaining.firstIndex(of: 10) {
+                    let frame = remaining[..<end]
+                    if frame.contains(where: { $0 != 32 && $0 != 9 && $0 != 13 }) {
+                        messages += try decoder.decode([JSONValue].self, from: frame)
+                    }
+                    remaining = remaining[remaining.index(after: end)...]
+                }
+            }
             return reconcile(Self.repair(messages, readTools: readTools), sessionID: sessionID)
         }
         guard let legacyPath else { return [] }
@@ -206,27 +229,49 @@ public actor AgentSessionStorage {
         return result
     }
 
-    @discardableResult public func save(sessionID: String, messages: [JSONValue]) throws -> String {
+    /// Intermediate runtime checkpoints append only new messages. Turn boundaries,
+    /// compaction and edits atomically publish a standalone, canonical v1 document.
+    /// Keep both in one file so conversation deletion also removes every checkpoint.
+    @discardableResult public func save(sessionID: String, messages: [JSONValue], checkpoint: Bool = false) throws -> String {
         let file = try file(sessionID)
         let previous = sessions[sessionID]
-        // Nothing changed and the transcript is still on disk: keep the existing file untouched.
-        if let previous, previous.path == file.path, previous.messages == messages,
-           FileManager.default.fileExists(atPath: file.path) {
-            sessionWriteSkips += 1
-            return previous.path
-        }
-        // Only the diverging suffix is encoded again; an append-only turn reuses every earlier fragment.
-        var fragments: [Data] = []
+        var shared = 0
         if let previous {
-            let shared = min(previous.messages.count, messages.count)
-            var index = 0
-            while index < shared, previous.messages[index] == messages[index] { index += 1 }
-            fragments = Array(previous.fragments.prefix(index))
+            while shared < min(previous.messages.count, messages.count),
+                  previous.messages[shared] == messages[shared] { shared += 1 }
         }
-        for message in messages[fragments.count...] {
-            fragments.append(message.canonicalData())
+        var suffix: [Data] = []
+        for message in messages[shared...] {
+            suffix.append(message.canonicalData())
             encodedMessages += 1
         }
+        if let previous, previous.path == file.path, shared == previous.messages.count,
+           checkpoint || !previous.hasFrames && suffix.isEmpty,
+           let handle = try? FileHandle(forWritingTo: file) {
+            defer { try? handle.close() }
+            var info = stat()
+            if fstat(handle.fileDescriptor, &info) == 0, info.st_ino == previous.fileID,
+               try handle.seekToEnd() == UInt64(previous.bytes) {
+                if suffix.isEmpty {
+                    sessionWriteSkips += 1
+                    return file.path
+                }
+                var frame = Data((previous.hasFrames ? "[" : "\n[").utf8)
+                for (index, fragment) in suffix.enumerated() {
+                    if index > 0 { frame.append(0x2C) }
+                    frame.append(fragment)
+                }
+                frame.append(contentsOf: "]\n".utf8)
+                if previous.bytes + frame.count <= maxSessionBytes {
+                    try handle.write(contentsOf: frame)
+                    sessionBytesWritten += frame.count
+                    track(sessionID, messages: messages, fragments: previous.fragments + suffix, path: file.path,
+                          fileID: previous.fileID, bytes: previous.bytes + frame.count, hasFrames: true)
+                    return file.path
+                }
+            }
+        }
+        let fragments = Array(previous?.fragments.prefix(shared) ?? []) + suffix
         var data = Data(Self.sessionHead.utf8)
         for (index, fragment) in fragments.enumerated() {
             if index > 0 { data.append(0x2C) }
@@ -236,8 +281,10 @@ public actor AgentSessionStorage {
         guard data.count <= maxSessionBytes else { throw ToolError(.invalidArguments, CoreLocalization.text("会话超过保存上限")) }
         try data.write(to: file, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
-        sessionWrites += 1
-        track(sessionID, messages: messages, fragments: fragments, path: file.path)
+        let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+        sessionBytesWritten += data.count
+        track(sessionID, messages: messages, fragments: fragments, path: file.path,
+              fileID: (attributes[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0, bytes: data.count, hasFrames: false)
         return file.path
     }
 
@@ -251,9 +298,12 @@ public actor AgentSessionStorage {
         return data
     }
 
-    private func track(_ sessionID: String, messages: [JSONValue], fragments: [Data], path: String) {
+    private func track(_ sessionID: String, messages: [JSONValue], fragments: [Data], path: String,
+                       fileID: UInt64, bytes: Int, hasFrames: Bool) {
         clock += 1
-        sessions[sessionID] = SessionEncoding(messages: messages, fragments: fragments, path: path, lastUse: clock)
+        sessionWrites += 1
+        sessions[sessionID] = SessionEncoding(messages: messages, fragments: fragments, path: path,
+                                               fileID: fileID, bytes: bytes, hasFrames: hasFrames, lastUse: clock)
         while sessions.count > maxTrackedSessions,
               let oldest = sessions.min(by: { $0.value.lastUse < $1.value.lastUse })?.key {
             sessions[oldest] = nil

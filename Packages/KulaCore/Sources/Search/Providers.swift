@@ -4,6 +4,45 @@ import os
 import LocalStore
 import ToolService
 
+/// Immutable, bounded search index. Refresh on settings writes or when a
+/// retention window may have advanced. Detail rows only use the ID lookup.
+public struct CalculatorHistorySnapshot: Sendable {
+    private let revision: UInt64
+    private let retention: CalculatorHistoryRetention
+    private let loadedAt: Date
+    private let records: [CalculatorHistoryRecord]
+    private let byID: [String: CalculatorHistoryRecord]
+
+    public static func load(from store: LocalStore, retention: CalculatorHistoryRetention) async -> Self {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                let revision = store.settingsRevision
+                let now = Date()
+                let records = ToolService.calculatorHistory(in: store, retention: retention, now: now)
+                let byID = Dictionary(records.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                continuation.resume(returning: Self(revision: revision, retention: retention, loadedAt: now,
+                                                    records: records, byID: byID))
+            }
+        }
+    }
+
+    public func isCurrent(in store: LocalStore, retention: CalculatorHistoryRetention, now: Date = .now) -> Bool {
+        revision == store.settingsRevision && self.retention == retention &&
+            (retention == .unlimited || now.timeIntervalSince(loadedAt) < 60)
+    }
+
+    public func record(id: String) -> CalculatorHistoryRecord? { byID[id] }
+
+    public func search(_ query: String) -> [CalculatorHistoryRecord] {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return records }
+        return records.filter {
+            $0.expression.localizedStandardContains(text) || $0.result.localizedStandardContains(text)
+                || $0.equation?.localizedStandardContains(text) == true
+        }
+    }
+}
+
 /// Installed applications from standard folders (plus one level of vendor subfolders such as
 /// "/Applications/Adobe …"), ranked by fuzzy match + recent launches. The index is rebuilt when
 /// any scanned folder changes; rebuilds reuse unchanged bundles, so an install costs one parse.
@@ -19,6 +58,7 @@ public final class AppsProvider: SearchProvider {
     private struct IndexedApp: Codable, Equatable {
         let name: String
         let path: String
+        let resolvedPath: String
         let searchNames: Set<String>
         let stamp: Date?
     }
@@ -28,9 +68,11 @@ public final class AppsProvider: SearchProvider {
     }
     private struct PreparedIndex: Sendable {
         var index: Index
+        let byPath: [String: IndexedApp]
         var prepared: [[FuzzyMatch.PreparedCandidate]]
         init(_ index: Index) {
             self.index = index
+            self.byPath = Dictionary(index.apps.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
             self.prepared = index.apps.map { $0.searchNames.map(FuzzyMatch.PreparedCandidate.init) }
         }
     }
@@ -41,7 +83,7 @@ public final class AppsProvider: SearchProvider {
         var languages: [String]
         var index: Index
     }
-    private static let cacheVersion = 1
+    private static let cacheVersion = 2
     private let index = OSAllocatedUnfairLock<PreparedIndex?>(initialState: nil)
     /// Serializes rebuilds so a background prewarm and a first search never parse twice.
     private let buildLock = NSLock()
@@ -49,6 +91,7 @@ public final class AppsProvider: SearchProvider {
     private let hiddenPaths = OSAllocatedUnfairLock<Set<String>>(initialState: [])
     private let watcherLock = NSLock()
     private nonisolated(unsafe) var appWatcher: LocalDirectoryWatcher?
+    private nonisolated(unsafe) var refreshTimer: DispatchSourceTimer?
     private let watcherQueue = DispatchQueue(label: "com.asky.apps-provider.watcher", qos: .utility)
     private let onChangedBox = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
 
@@ -68,6 +111,8 @@ public final class AppsProvider: SearchProvider {
         self.cacheURL = cacheURL
         self.usageStore = usageStore
     }
+
+    deinit { refreshTimer?.cancel() }
 
     public static var defaultRoots: [URL] {
         ["/Applications", "/System/Applications", "/System/Applications/Utilities", "/Applications/Utilities",
@@ -92,21 +137,23 @@ public final class AppsProvider: SearchProvider {
     private func ensureWatching() {
         watcherLock.lock()
         defer { watcherLock.unlock() }
-        guard appWatcher == nil else { return }
+        guard refreshTimer == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: watcherQueue)
+        timer.schedule(deadline: .now() + 60, repeating: 60, leeway: .seconds(5))
+        timer.setEventHandler { [weak self] in self?.refreshIndex() }
+        timer.resume()
+        refreshTimer = timer
         let watchPaths = roots.map(\.path).filter { FileManager.default.fileExists(atPath: $0) }
         guard !watchPaths.isEmpty else { return }
-        appWatcher = LocalDirectoryWatcher(
-            paths: watchPaths,
-            latency: 0.2,
-            queue: watcherQueue
-        ) { [weak self] _ in
-            guard let self else { return }
-            let previousApps = self.index.withLock { $0?.index.apps }
-            let updated = self.loadPreparedIndex()
-            if updated.index.apps != previousApps {
-                self.onIndexChanged?()
-            }
+        appWatcher = LocalDirectoryWatcher(paths: watchPaths, latency: 0.2, queue: watcherQueue) { [weak self] _ in
+            self?.refreshIndex()
         }
+    }
+
+    private func refreshIndex() {
+        let previousApps = index.withLock { $0?.index.apps }
+        let updated = loadPreparedIndex()
+        if updated.index.apps != previousApps { onIndexChanged?() }
     }
 
     /// Paths of indexed applications, building the index if needed. Blocks; call off the main thread.
@@ -129,7 +176,7 @@ public final class AppsProvider: SearchProvider {
         }
         if let usageStore {
             let resolvedTitle = title ?? index.withLock { prepared in
-                prepared?.index.apps.first(where: { $0.path == path || Self.normalizedLaunchPath($0.path) == normalized })?.name
+                prepared?.index.apps.first(where: { $0.path == path || $0.resolvedPath == normalized })?.name
             } ?? URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
             usageStore.recordUse(kind: .app, targetID: path, title: resolvedTitle, query: query, at: date)
         }
@@ -139,11 +186,10 @@ public final class AppsProvider: SearchProvider {
     public func cachedAppResult(forPath path: String) -> SearchResult? {
         guard let apps = index.withLock({ $0?.index.apps }) else { return nil }
         let hidden = hiddenPaths.withLock { $0 }
-        guard !Self.isHiddenPath(path, in: hidden) else { return nil }
         let normalized = LauncherUsageStore.normalizeTargetID(path, kind: .app)
         guard let app = apps.first(where: {
             $0.path == path || LauncherUsageStore.normalizeTargetID($0.path, kind: .app) == normalized
-        }) else { return nil }
+        }), !Self.isHidden(app, in: hidden) else { return nil }
         return SearchResult(
             source: .app,
             target: TargetRef(kind: "app", identifier: app.path),
@@ -152,6 +198,13 @@ public final class AppsProvider: SearchProvider {
             actions: [.open, .revealInFinder],
             score: 1.0
         )
+    }
+
+    /// Recheck a published result against the current exclusions without
+    /// resolving symlinks again. Unknown paths may belong to external aliases.
+    public func cachedVisibility(forPath path: String) -> Bool? {
+        guard let app = index.withLock({ $0?.byPath[path] }) else { return nil }
+        return !Self.isHidden(app, in: hiddenPaths.withLock { $0 })
     }
 
     public func setHiddenPaths(_ paths: Set<String>) {
@@ -165,9 +218,9 @@ public final class AppsProvider: SearchProvider {
         hiddenPaths.withLock { $0 = snapshot }
     }
 
-    private static func isHiddenPath(_ path: String, in hidden: Set<String>) -> Bool {
+    private static func isHidden(_ app: IndexedApp, in hidden: Set<String>) -> Bool {
         guard !hidden.isEmpty else { return false }
-        return hidden.contains(path) || hidden.contains(normalizedLaunchPath(path))
+        return hidden.contains(app.path) || hidden.contains(app.resolvedPath)
     }
 
     /// Returns default applications immediately when the index is already warm in memory.
@@ -190,20 +243,21 @@ public final class AppsProvider: SearchProvider {
         let homeApps = NSHomeDirectory() + "/Applications/"
         let now = Date()
         let persistentSignals = usageStore?.appSignals(for: apps.map(\.path), query: nil, at: now) ?? [:]
-        func recentLaunchDate(for path: String) -> Date? {
+        func recentLaunchDate(for app: IndexedApp) -> Date? {
+            let path = app.path
             if let persistent = persistentSignals[path]?.lastUsedAt {
                 if let mem = recent[path] { return max(persistent, mem) }
                 return persistent
             }
             guard !recent.isEmpty else { return nil }
-            return recent[path] ?? recent[Self.normalizedLaunchPath(path)]
+            return recent[path] ?? recent[app.resolvedPath]
         }
         let hasAnyUsage = !recent.isEmpty || !persistentSignals.isEmpty
-        let launchDates: [Date?] = hasAnyUsage ? apps.map { recentLaunchDate(for: $0.path) } : []
+        let launchDates: [Date?] = hasAnyUsage ? apps.map { recentLaunchDate(for: $0) } : []
         let frecencies: [Double] = persistentSignals.isEmpty ? [] : apps.map { persistentSignals[$0.path]?.frecency ?? 0 }
         let visibleIndices = hidden.isEmpty
             ? Array(apps.indices)
-            : apps.indices.filter { !Self.isHiddenPath(apps[$0].path, in: hidden) }
+            : apps.indices.filter { !Self.isHidden(apps[$0], in: hidden) }
         let sortedIndices = visibleIndices.sorted { li, ri in
             let lhs = apps[li], rhs = apps[ri]
             if !frecencies.isEmpty {
@@ -236,13 +290,10 @@ public final class AppsProvider: SearchProvider {
         }
     }
 
-    /// Pure in-memory search when the index is already warm and root folder timestamps are current;
-    /// returns `nil` if not yet loaded or if an application folder just mutated on disk.
+    /// Watcher events and explicit background searches revalidate the index.
+    /// Never stat application folders while handling a key on the main thread.
     public func searchCached(_ query: String, limit: Int) -> [SearchResult]? {
         guard limit > 0, let preparedIndex = index.withLock({ $0 }) else { return nil }
-        for root in roots where Self.modificationDate(root.path) != preparedIndex.index.stamps[root.path] {
-            return nil
-        }
         return rankSearchResults(query, limit: limit, in: preparedIndex)
     }
 
@@ -267,7 +318,7 @@ public final class AppsProvider: SearchProvider {
         for idx in apps.indices {
             if Task.isCancelled { return [] }
             let app = apps[idx]
-            if Self.isHiddenPath(app.path, in: hidden) { continue }
+            if Self.isHidden(app, in: hidden) { continue }
             var bestScore: Double?
             for candidate in preparedNames[idx] {
                 if let s = FuzzyMatch.score(normalizedQuery: normalizedQuery, pinyinQuery: pinyinQuery, in: candidate),
@@ -322,6 +373,7 @@ public final class AppsProvider: SearchProvider {
     /// Fast path: verify only the cached root/subfolder mtimes without scanning directory entries.
     /// Any added/removed subfolder mutates its parent root's mtime, triggering a full rebuild.
     private func stampsUnchanged(_ cached: [String: Date]) -> Bool {
+        for root in roots where cached[root.path] == nil && Self.modificationDate(root.path) != nil { return false }
         for (path, stamp) in cached {
             if Self.modificationDate(path) != stamp { return false }
         }
@@ -354,7 +406,8 @@ public final class AppsProvider: SearchProvider {
             // Updates replace Info.plist, so its date identifies the installed version.
             let stamp = Self.modificationDate(url.appendingPathComponent("Contents/Info.plist").path)
                 ?? Self.modificationDate(url.path)
-            if let cached = reusable[url.path], cached.stamp == stamp {
+            if let cached = reusable[url.path], cached.stamp == stamp,
+               cached.resolvedPath == Self.normalizedLaunchPath(url.path) {
                 out.append(cached)
             } else {
                 out.append(indexedApp(at: url, stamp: stamp))
@@ -445,7 +498,7 @@ public final class AppsProvider: SearchProvider {
             }
         }
         return IndexedApp(name: localizedNames.first ?? bundleNames.first ?? fileName,
-                          path: url.path, searchNames: names, stamp: stamp)
+                          path: url.path, resolvedPath: Self.normalizedLaunchPath(url.path), searchNames: names, stamp: stamp)
     }
 
     private static func languageFamily(_ identifier: String) -> String {

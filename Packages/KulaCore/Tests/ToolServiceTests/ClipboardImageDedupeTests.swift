@@ -56,6 +56,30 @@ import LocalStore
         #expect(files(in: fixture.dir).count == 2)
     }
 
+    @Test func duplicateSkipsStagingDirectoryAndThumbnailWork() async throws {
+        let fixture = try makeFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        store(fixture.png, in: fixture.dir, store: fixture.store)
+        let first = try #require(fixture.store.recent(limit: 1).first)
+        try fixture.store.updateOCRText("indexed", for: first.id)
+        // Even a write immediately followed by unlink would leave this directory behind.
+        let unused = fixture.root.appending(path: "must-not-stage")
+        let candidate = ClipboardItem(kind: .image, filePaths: ["/copy.png"], byteSize: fixture.png.count,
+                                      sourceApp: "Files", contentHash: first.contentHash,
+                                      createdAt: first.createdAt.addingTimeInterval(1))
+        let staged = await ClipboardAccess.stageImage(fixture.png, candidate: candidate, in: unused, store: fixture.store)
+        #expect(staged == nil)
+        #expect(!FileManager.default.fileExists(atPath: unused.path))
+        let bumped = try #require(fixture.store.item(id: first.id))
+        #expect(bumped.createdAt > first.createdAt)
+        #expect(bumped.sourceApp == "Files")
+        #expect(bumped.filePaths == candidate.filePaths)
+        #expect(bumped.ocrText == "indexed")
+        #expect(bumped.filePath == first.filePath && bumped.thumbPath == first.thumbPath)
+        store(fixture.png, in: unused, store: fixture.store)
+        #expect(!FileManager.default.fileExists(atPath: unused.path))
+    }
+
     @Test func clearingHistoryAfterDuplicateCopiesLeavesNoRowsAndNoFiles() throws {
         let fixture = try makeFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }

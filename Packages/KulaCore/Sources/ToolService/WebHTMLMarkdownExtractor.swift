@@ -92,12 +92,12 @@ public enum WebHTMLMarkdownExtractor {
         }
 
         // Pass 1: standard main-content extraction with clutter & hidden removal.
-        let contentNode = findMainContent(root: root) ?? findTag(root: root, tag: "body") ?? root
-        var markdown = renderSubtree(contentNode, base: base, strictClutter: true, skipHidden: true)
+        let selection = findMainContent(root: root)
+        var markdown = renderSubtree(selection.node, base: base, clutter: selection.clutter, skipHidden: true)
 
         // Pass 2 (Defuddle-style retry): if extraction came back very thin, retry on body with relaxed filters.
         if markdown.count < 150, let body = findTag(root: root, tag: "body") {
-            let relaxed = renderSubtree(body, base: base, strictClutter: false, skipHidden: false)
+            let relaxed = renderSubtree(body, base: base, skipHidden: false)
             if relaxed.count >= 150 || relaxed.count > markdown.count * 2 {
                 markdown = relaxed
             }
@@ -291,7 +291,7 @@ public enum WebHTMLMarkdownExtractor {
                 defer { xmlFreeDoc(docPtr) }
                 if let root = xmlDocGetRootElement(docPtr) {
                     let body = findTag(root: root, tag: "body") ?? root
-                    let rendered = renderSubtree(body, base: base, strictClutter: false, skipHidden: false)
+                    let rendered = renderSubtree(body, base: base, skipHidden: false)
                     if !rendered.isEmpty { return rendered }
                 }
             }
@@ -362,94 +362,111 @@ public enum WebHTMLMarkdownExtractor {
         return first.isEmpty ? trimmed : "\(first) \(last)"
     }
 
-    private static func findMainContent(root: xmlNodePtr) -> xmlNodePtr? {
-        let selectors: [(xmlNodePtr) -> Bool] = [
-            { isElement($0) && (classTokens($0).contains("ltx_document") || classTokens($0).contains("ltx_page_main")) },
-            { isElement($0) && attribute($0, "id") == "js_content" },
-            { isElement($0) && tagName($0) == "article" && textLength($0) > 200 },
-            { isElement($0) && (tagName($0) == "main" || attribute($0, "role") == "main") && textLength($0) > 200 }
-        ]
-        for selector in selectors {
-            var best: xmlNodePtr?
-            var bestLen = 0
-            func walk(_ n: xmlNodePtr) {
-                if selector(n) {
-                    let len = textLength(n)
-                    if len > bestLen {
-                        bestLen = len
-                        best = n
-                    }
-                }
-                forEachChild(of: n, walk)
-            }
-            walk(root)
-            if let best { return best }
-        }
-
-        guard let body = findTag(root: root, tag: "body") else { return root }
-        var best: xmlNodePtr?
-        var bestScore = 0.0
-        func walk(_ n: xmlNodePtr) {
-            if isElement(n) {
-                let tag = tagName(n)
-                if skipTags.contains(tag) || (tag == "aside" && !isCalloutElement(n)) { return }
-                if tag == "div" || tag == "section" || tag == "main" || tag == "article" {
-                    let s = scoreCandidate(n)
-                    if s > bestScore {
-                        bestScore = s
-                        best = n
-                    }
-                }
-            }
-            forEachChild(of: n, walk)
-        }
-        walk(body)
-        return bestScore < 80 ? body : best
-    }
-
-    private static func scoreCandidate(_ node: xmlNodePtr) -> Double {
-        let idClass = attribute(node, "id") + " " + attribute(node, "class")
-        if hasKeyword(idClass, in: clutterTokens) && !hasKeyword(idClass, in: keepTokens) {
-            return 0
-        }
+    /// Selector lengths use whitespace-collapsed text, while scoring counts trimmed
+    /// UTF-8 bytes per text node. Preserve spaces across inline element boundaries.
+    private struct ContentStats {
+        var length = 0
+        var leadingSpace = false
+        var trailingSpace = false
         var pChars = 0
         var linkChars = 0
         var totalChars = 0
         var pCount = 0
 
-        func walk(_ cur: xmlNodePtr, inP: Bool, inA: Bool) {
-            var nextInP = inP
-            var nextInA = inA
-            if isElement(cur) {
-                let tag = tagName(cur)
-                if skipTags.contains(tag) || (tag == "aside" && !isCalloutElement(cur)) || isHidden(cur) { return }
-                if tag == "p" || tag == "pre" || tag == "li" {
-                    nextInP = true
-                    pCount += 1
-                }
-                if tag == "a" {
-                    nextInA = true
-                }
-            } else if isText(cur) {
-                let t = textContent(cur).trimmingCharacters(in: .whitespacesAndNewlines).utf8.count
-                if t > 0 {
-                    totalChars += t
-                    if nextInP { pChars += t }
-                    if nextInA { linkChars += t }
+        mutating func merge(_ child: ContentStats) {
+            if length == 0 { leadingSpace = leadingSpace || child.leadingSpace }
+            if child.length > 0 {
+                if length > 0 && (trailingSpace || child.leadingSpace) { length += 1 }
+                length += child.length
+                trailingSpace = child.trailingSpace
+            } else {
+                trailingSpace = trailingSpace || child.trailingSpace
+            }
+            pChars += child.pChars
+            linkChars += child.linkChars
+            totalChars += child.totalChars
+            pCount += child.pCount
+        }
+
+        func score(idClass: String) -> Double {
+            guard totalChars >= 120 else { return 0 }
+            let linkRatio = Double(linkChars) / Double(totalChars)
+            guard linkRatio <= 0.55 else { return 0 }
+            let keep = hasKeyword(idClass, in: keepTokens)
+            if !keep && hasKeyword(idClass, in: clutterTokens) { return 0 }
+            let base = Double(pChars) + Double(totalChars) * 0.25 + Double(pCount) * 15.0
+            return base * (1.0 - linkRatio * 0.8) * (keep ? 1.35 : 1)
+        }
+    }
+
+    private static func findMainContent(root: xmlNodePtr) -> (node: xmlNodePtr, clutter: Set<xmlNodePtr>) {
+        var clutter = Set<xmlNodePtr>()
+        var body: xmlNodePtr?
+        var selected: (node: xmlNodePtr, priority: Int, length: Int, order: Int)?
+        var best: (node: xmlNodePtr, score: Double, order: Int)?
+        var ordinal = 0
+
+        func visit(_ node: xmlNodePtr, inBody: Bool) -> ContentStats {
+            if isText(node) {
+                let text = textContent(node)
+                let words = text.split(whereSeparator: \.isWhitespace)
+                return ContentStats(length: words.reduce(0) { $0 + $1.count } + max(0, words.count - 1),
+                                    leadingSpace: text.first?.isWhitespace == true,
+                                    trailingSpace: text.last?.isWhitespace == true,
+                                    totalChars: text.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count)
+            }
+            guard isElement(node) else { return ContentStats() }
+            ordinal += 1
+            let order = ordinal // Ties favor the first node in document order, including parents.
+            let tag = tagName(node)
+            if tag == "body", body == nil { body = node }
+            let excluded = skipTags.contains(tag) || isHidden(node)
+            let eligible = (inBody || node == body) && !skipTags.contains(tag)
+                && (tag != "aside" || isCalloutElement(node))
+            var stats = ContentStats()
+            forEachChild(of: node) { child in
+                stats.merge(visit(child, inBody: eligible))
+            }
+            guard !excluded else { return ContentStats() }
+
+            let classes = classTokens(node)
+            let id = attribute(node, "id")
+            let priority: Int
+            if classes.contains("ltx_document") || classes.contains("ltx_page_main") { priority = 4 }
+            else if id == "js_content" { priority = 3 }
+            else if stats.length > 200 && tag == "article" { priority = 2 }
+            else if stats.length > 200 && (tag == "main" || attribute(node, "role") == "main") { priority = 1 }
+            else { priority = 0 }
+            if priority > 0, stats.length > 0,
+               (priority, stats.length, -order) > (selected?.priority ?? 0, selected?.length ?? 0, -(selected?.order ?? 0)) {
+                selected = (node, priority, stats.length, order)
+            }
+
+            // Reuse the length here so rendering never rescans a nested clutter subtree.
+            if stats.length < 400, tag == "div" || tag == "section" || tag == "ul" {
+                let idClass = id + " " + attribute(node, "class")
+                if hasKeyword(idClass, in: clutterTokens) && !hasKeyword(idClass, in: keepTokens) {
+                    clutter.insert(node)
                 }
             }
-            forEachChild(of: cur) { walk($0, inP: nextInP, inA: nextInA) }
+            // Non-callout asides contribute to selector length but never to fallback scoring.
+            guard eligible else { return ContentStats(length: stats.length, leadingSpace: stats.leadingSpace,
+                                                       trailingSpace: stats.trailingSpace) }
+            if tag == "p" || tag == "pre" || tag == "li" {
+                stats.pCount += 1
+                stats.pChars = stats.totalChars
+            }
+            if tag == "a" { stats.linkChars = stats.totalChars }
+            if tag == "div" || tag == "section" || tag == "main" || tag == "article" {
+                let score = stats.score(idClass: id + " " + attribute(node, "class"))
+                if score >= 80, (score, -order) > (best?.score ?? 0, -(best?.order ?? 0)) {
+                    best = (node, score, order)
+                }
+            }
+            return stats
         }
-        walk(node, inP: false, inA: false)
-        guard totalChars >= 120 else { return 0 }
-        let linkRatio = Double(linkChars) / Double(totalChars)
-        guard linkRatio <= 0.55 else { return 0 }
-        var score = Double(pChars) + Double(totalChars) * 0.25 + Double(pCount) * 15.0
-        score *= (1.0 - linkRatio * 0.8)
-        if hasKeyword(idClass, in: keepTokens) {
-            score *= 1.35
-        }
-        return score
+        _ = visit(root, inBody: false)
+        return (selected?.node ?? best?.node ?? body ?? root, clutter)
     }
 
     // MARK: - Markdown Rendering
@@ -461,20 +478,36 @@ public enum WebHTMLMarkdownExtractor {
         var inPre: Bool = false
         var inQuote: Bool = false
         var inHeading: Bool = false
-        var strictClutter: Bool = true
+        var clutter: Set<xmlNodePtr> = []
         var skipHidden: Bool = true
     }
 
-    private static func renderSubtree(_ node: xmlNodePtr, base: URL?, strictClutter: Bool, skipHidden: Bool) -> String {
+    private static func renderSubtree(_ node: xmlNodePtr, base: URL?, clutter: Set<xmlNodePtr> = [], skipHidden: Bool) -> String {
         var output = ""
         var emittedImages: Set<String> = []
-        let state = RenderState(strictClutter: strictClutter, skipHidden: skipHidden)
+        let state = RenderState(clutter: clutter, skipHidden: skipHidden)
         renderNode(node, into: &output, base: base, state: state, emittedImages: &emittedImages)
         return cleanMarkdown(output)
     }
 
     private static func renderNode(_ node: xmlNodePtr, into out: inout String, base: URL?,
                                    state: RenderState, emittedImages: inout Set<String>) {
+        // Generic HTML wrappers can be hundreds of levels deep. Keep their
+        // traversal off the call stack. A nil marker closes a block wrapper.
+        var pending: [xmlNodePtr?] = []
+        renderSingle(node, into: &out, base: base, state: state, emittedImages: &emittedImages, pending: &pending)
+        while let entry = pending.popLast() {
+            if let next = entry {
+                renderSingle(next, into: &out, base: base, state: state, emittedImages: &emittedImages, pending: &pending)
+            } else {
+                ensureNewline(&out)
+            }
+        }
+    }
+
+    private static func renderSingle(_ node: xmlNodePtr, into out: inout String, base: URL?,
+                                     state: RenderState, emittedImages: inout Set<String>,
+                                     pending: inout [xmlNodePtr?]) {
         if isText(node) {
             let raw = textContent(node)
             if state.inPre {
@@ -529,14 +562,7 @@ public enum WebHTMLMarkdownExtractor {
         if state.skipHidden && isHidden(node) {
             return
         }
-        let idClass = attribute(node, "id") + " " + attribute(node, "class")
-        if state.strictClutter,
-           (tag == "div" || tag == "section" || tag == "ul"),
-           hasKeyword(idClass, in: clutterTokens),
-           !hasKeyword(idClass, in: keepTokens),
-           textLength(node) < 400 {
-            return
-        }
+        if state.clutter.contains(node) { return }
 
         switch tag {
         case "h1", "h2", "h3", "h4", "h5", "h6":
@@ -720,10 +746,15 @@ public enum WebHTMLMarkdownExtractor {
             renderTable(node, into: &out, base: base, state: state, emittedImages: &emittedImages)
             out.append("\n")
         default:
-            let isBlock = blockWrapperTags.contains(tag)
-            if isBlock { ensureNewline(&out) }
-            forEachChild(of: node) { renderNode($0, into: &out, base: base, state: state, emittedImages: &emittedImages) }
-            if isBlock { ensureNewline(&out) }
+            if blockWrapperTags.contains(tag) {
+                ensureNewline(&out)
+                pending.append(nil)
+            }
+            var child = node.pointee.last
+            while let current = child {
+                pending.append(current)
+                child = current.pointee.prev
+            }
         }
     }
 
@@ -1203,10 +1234,6 @@ public enum WebHTMLMarkdownExtractor {
         }
         walk(node)
         return out.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-    }
-
-    private static func textLength(_ node: xmlNodePtr) -> Int {
-        collectText(node).count
     }
 
     private static func resolveHref(base: URL?, raw: String) -> String {

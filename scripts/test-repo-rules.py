@@ -626,5 +626,125 @@ class RepoRulesTests(unittest.TestCase):
             self.assertTrue(any('不存在的核心键' in e for e in errs))
 
 
+class SwiftSafetyTests(unittest.TestCase):
+    def check(self, swift, path='App/Sources/Sample.swift'):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / path
+            target.parent.mkdir(parents=True)
+            target.write_text(swift, encoding='utf-8')
+            return rules.check_swift_safety(root)
+
+    def test_e21_checks_each_override_separately(self):
+        errors = self.check('''
+            final class Editor: NSTextView {
+                override func didChangeText() { guard !hasMarkedText() else { return } }
+                override func keyDown(with e: NSEvent) {
+                    // if composing { return }
+                    print("if hasMarkedText()")
+                    submit()
+                }
+            }
+            class Second: AppKit.NSTextView {
+                override func didChangeText() { /* guard !composing */ update() }
+                override func keyDown(with e: NSEvent) { if self.composing { return } }
+            }
+        ''')
+        self.assertEqual(len(errors), 2)
+        self.assertIn('[E21] Editor.keyDown', errors[0])
+        self.assertIn('[E21] Second.didChangeText', errors[1])
+
+    def test_e21_readonly_and_unrelated_types(self):
+        self.assertEqual(self.check('''
+            class Preview: NSTextView {
+                init() { self.isEditable = false }
+                override func keyDown(with event: NSEvent) { copy() }
+            }
+            class Window: NSWindow { override func keyDown(with event: NSEvent) {} }
+            class Input: NSTextView { override func draw(_ rect: NSRect) {} }
+        '''), [])
+        self.assertEqual(self.check('class Editor: NSTextView { override func didChangeText() {} }',
+                                    'Packages/KulaCore/Sources/Test.swift'), [])
+
+    def test_e21_notepad_delegation_needs_a_real_guard(self):
+        self.assertEqual(len(self.check('''
+            class NotepadTextView: NSTextView {
+                override func didChangeText() {
+                    super.didChangeText()
+                    applyTypographyToStorage()
+                }
+                func applyTypographyToStorage() { markdown.render(in: self) }
+            }
+        ''', 'App/Sources/Notepad/NotepadEditorView.swift')), 1)
+
+    def test_e22_both_positions_and_string_inference(self):
+        errors = self.check('''
+            func select(_ label: String) {
+                let emoji = "👨‍👩‍👧"
+                let range = NSRange(location: label.count,
+                                    length: emoji.count)
+                let other = NSRange(location: 0, length: text.count)
+            }
+        ''', 'Packages/KulaCore/Sources/Feature.swift')
+        self.assertEqual(len(errors), 3)
+        for error, name in zip(errors, ['label', 'emoji', 'text']):
+            self.assertIn('[E22]', error)
+            self.assertIn(name + '.utf16.count', error)
+
+    def test_e22_permits_utf16_nsstring_collections_and_comments(self):
+        self.assertEqual(self.check('''
+            let text: [String] = []
+            let label: String = "abc"
+            NSRange(location: text.count, length: label.utf16.count)
+            NSRange(location: items.count, length: (label as NSString).length)
+            NSRange(label.startIndex..., in: label)
+            // NSRange(location: label.count, length: 0)
+            let sample = "NSRange(location: label.count, length: 0)"
+        '''), [])
+
+    def test_e23_checks_each_channel_before_wait(self):
+        errors = self.check('''
+            func run() {
+                let p = Process(), out = Pipe(), err = Pipe()
+                p.standardOutput = out; p.standardError = err
+                try p.run()
+                _ = try out.fileHandleForReading.readToEnd()
+                // err.fileHandleForReading.readDataToEndOfFile()
+                p.waitUntilExit()
+                _ = err.fileHandleForReading.readDataToEndOfFile()
+            }
+            func second() {
+                let p = Process()
+                p.standardOutput = Pipe()
+                p.waitUntilExit()
+            }
+        ''', 'MCPBridge/Sources/Runner.swift')
+        self.assertEqual(len(errors), 2)
+        self.assertIn('[E23] drain standardError', errors[0])
+        self.assertIn('[E23] drain standardOutput', errors[1])
+
+    def test_e23_allows_drained_redirected_and_unrelated_processes(self):
+        self.assertEqual(self.check('''
+            func run() {
+                let p = Process(), out = Pipe(), err = Pipe()
+                p.standardOutput = out; p.standardError = err
+                err.fileHandleForReading.readabilityHandler = { handle in consume(handle.availableData) }
+                let reader = out.fileHandleForReading
+                _ = reader.readDataToEndOfFile()
+                p.waitUntilExit()
+            }
+            func launch() {
+                let p = Process(), out = Pipe()
+                p.standardOutput = out
+                another.waitUntilExit()
+            }
+            func unrelated() {
+                let p = Process()
+                p.standardError = FileHandle.nullDevice
+                p.waitUntilExit()
+            }
+        '''), [])
+
+
 if __name__ == '__main__':
     unittest.main()

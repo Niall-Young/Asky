@@ -85,6 +85,8 @@ public final class Database: @unchecked Sendable {
             }
             try execute("PRAGMA busy_timeout = 5000")
         }
+        try execute("PRAGMA journal_size_limit = 8388608")
+        try execute("PRAGMA temp_store = MEMORY")
         try execute("PRAGMA cache_size = -2048") // ~2 MiB page cache per connection; tune after measurement
     }
 

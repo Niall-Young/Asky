@@ -1618,6 +1618,11 @@ server.serve_forever()
         // User turn + per round (tool-call message, then its results) + final reply.
         #expect(statistics.sessionWrites == 1 + rounds * 2 + 1)
         #expect(statistics.encodedMessages == 2 + rounds * 2, "Appended rounds must not re-encode the transcript")
+        // The first snapshot and all framed deltas together cost at most one transcript
+        // plus array delimiters, followed by the canonical turn-end snapshot.
+        let file = root.appending(path: "native-sessions/s.json")
+        let finalBytes = try Data(contentsOf: file).count
+        #expect(statistics.sessionBytesWritten <= 2 * finalBytes + 6 * rounds)
 
         // Recovery stays complete: every tool call keeps its result and the reply is last.
         let saved = try await storage.load(sessionID: "s", legacyPath: nil)

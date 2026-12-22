@@ -1,13 +1,33 @@
 import Foundation
 import Contracts
+import os
 
 extension ToolService {
+    public struct LauncherFileSelection: Sendable {
+        public let folder: URL?
+        public let preview: PreviewFile?
+    }
+
+    private static let selectionCache = OSAllocatedUnfairLock<(path: String, value: LauncherFileSelection, time: ContinuousClock.Instant)?>(initialState: nil)
+
+    /// Share one metadata lookup between the preview shortcut and folder menu.
+    public static func launcherFileSelection(at path: String) -> LauncherFileSelection {
+        if let cached = selectionCache.withLock({ $0 }), cached.path == path,
+           cached.time.duration(to: .now) < .seconds(1) { return cached.value }
+        let original = URL(filePath: path, directoryHint: .notDirectory)
+        let url = original.standardizedFileURL.resolvingSymlinksInPath()
+        let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isRegularFileKey])
+        let selection = LauncherFileSelection(
+            folder: values?.isDirectory == true && values?.isPackage != true ? url : nil,
+            preview: values?.isRegularFile == true ? PreviewFile(url: original) : nil
+        )
+        selectionCache.withLock { $0 = (path, selection, .now) }
+        return selection
+    }
+
     /// Packages (including .app bundles) keep their normal open behavior.
     public static func launcherFolder(at path: String) -> URL? {
-        let url = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
-        guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]),
-              values.isDirectory == true, values.isPackage != true else { return nil }
-        return url
+        launcherFileSelection(at: path).folder
     }
 
     /// Empty input browses immediate children. Spotlight adds indexed descendants for a name search.

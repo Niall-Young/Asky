@@ -4,19 +4,27 @@ import SwiftUI
 /// Neutral halftone/dither glow centered behind the empty-chat hero greeting and composer.
 /// On appearance, the dither lattice blooms outward first, the diffused aurora glow expands
 /// right behind it, and then the dither stars scatter and dissolve like fireworks into
-/// lingering glints — leaving only the softly breathing aurora glow.
+/// lingering glints — leaving only the soft aurora glow.
 struct EmptyComposerDitherBackdrop: View {
     let composerHeight: CGFloat
     var composerBottomOffset: CGFloat = 0
     var revealID: Int = 0
 
     @State private var animationStartDate: Date = .now
-    @State private var isWindowVisibleOnScreen = true
+    @State private var windowActive = false
+    @State private var introFinished = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    static let introDuration: TimeInterval = 0.72 + 1.33
+
+    static func shouldAnimate(windowActive: Bool, reduceMotion: Bool, introFinished: Bool) -> Bool {
+        windowActive && !reduceMotion && !introFinished
+    }
+
     var body: some View {
+        let animate = Self.shouldAnimate(windowActive: windowActive, reduceMotion: reduceMotion, introFinished: introFinished)
         let isDark = colorScheme == .dark
         let palette = SolidWindowPalette.DitherPalette(isDark: isDark)
         let contrastScale: Double = contrast == .increased ? 0.22 : 0.42
@@ -30,8 +38,9 @@ struct EmptyComposerDitherBackdrop: View {
                 ? min(max(1.0 - Double(heroCenterFromBottom / size.height), 0.25), 0.78)
                 : 0.48
 
-            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion || !isWindowVisibleOnScreen)) { timeline in
-                let elapsed = reduceMotion ? 10.0 : max(0, timeline.date.timeIntervalSince(animationStartDate))
+            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !animate)) { timeline in
+                let elapsed = reduceMotion || introFinished ? Self.introDuration
+                    : min(Self.introDuration, max(0, timeline.date.timeIntervalSince(animationStartDate)))
 
                 // 1. Dither starlight expands outward first with a velvety cubic-out bloom.
                 let revealRaw = min(elapsed / 0.85, 1.0)
@@ -44,7 +53,7 @@ struct EmptyComposerDitherBackdrop: View {
                 let ribbonReveal = reduceMotion ? 0.0 : Self.smootherstep(edge0: 0.62, edge1: 1.65, x: elapsed)
 
                 // 3. Dither stars burst and dissipate outward like fireworks into fading sparks.
-                let vanishProgress = reduceMotion ? 1.0 : min(max((elapsed - 0.72) / 1.33, 0.0), 1.0)
+                let vanishProgress = max((elapsed - 0.72) / 1.33, 0.0)
                 let motionTime = reduceMotion ? 0.0 : elapsed
 
                 ZStack {
@@ -72,18 +81,19 @@ struct EmptyComposerDitherBackdrop: View {
                         )
                     }
                 }
+                .onChange(of: vanishProgress >= 0.999, initial: true) { _, finished in
+                    if finished { introFinished = true }
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(WindowVisibilityObserverView(isVisibleOnScreen: $isWindowVisibleOnScreen))
+        .background(WindowActivityObserver(isActive: $windowActive))
         .clipShape(RoundedRectangle(cornerRadius: AgentLayout.radius, style: .circular))
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .onAppear {
+        .onChange(of: revealID, initial: true) { _, _ in
             animationStartDate = .now
-        }
-        .onChange(of: revealID) { _, _ in
-            animationStartDate = .now
+            introFinished = reduceMotion
         }
     }
 
@@ -422,60 +432,46 @@ struct EmptyComposerDitherBackdrop: View {
     ]
 }
 
-/// Observes `NSWindow.didChangeOcclusionStateNotification` so continuous background animations
-/// pause at 0 FPS whenever the window is hidden, miniaturized, or completely occluded behind other apps.
-private struct WindowVisibilityObserverView: NSViewRepresentable {
-    @Binding var isVisibleOnScreen: Bool
+/// AppKit-hosted windows cannot rely on SwiftUI scenePhase. Observe only the hosting window.
+struct WindowActivityObserver: NSViewRepresentable {
+    @Binding var isActive: Bool
 
     func makeNSView(context: Context) -> ObserverNSView {
         let view = ObserverNSView()
-        view.onVisibilityChange = { visible in
-            if isVisibleOnScreen != visible {
-                isVisibleOnScreen = visible
-            }
-        }
+        view.activity = $isActive
         return view
     }
 
     func updateNSView(_ nsView: ObserverNSView, context: Context) {
-        nsView.onVisibilityChange = { visible in
-            if isVisibleOnScreen != visible {
-                isVisibleOnScreen = visible
-            }
-        }
+        nsView.activity = $isActive
     }
 
     final class ObserverNSView: NSView {
-        var onVisibilityChange: ((Bool) -> Void)?
-        nonisolated(unsafe) private var occlusionObserver: NSObjectProtocol?
+        var activity: Binding<Bool>?
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            let center = NotificationCenter.default
+            for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didBecomeKeyNotification,
+                         NSWindow.didResignKeyNotification] {
+                if let window { center.removeObserver(self, name: name, object: window) }
+                if let newWindow { center.addObserver(self, selector: #selector(refresh(_:)), name: name, object: newWindow) }
+            }
+            for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+                center.removeObserver(self, name: name, object: NSApp)
+                if newWindow != nil { center.addObserver(self, selector: #selector(refresh(_:)), name: name, object: NSApp) }
+            }
+            super.viewWillMove(toWindow: newWindow)
+        }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let occlusionObserver {
-                NotificationCenter.default.removeObserver(occlusionObserver)
-                self.occlusionObserver = nil
-            }
-            guard let window else {
-                onVisibilityChange?(false)
-                return
-            }
-            onVisibilityChange?(window.occlusionState.contains(.visible))
-            occlusionObserver = NotificationCenter.default.addObserver(
-                forName: NSWindow.didChangeOcclusionStateNotification,
-                object: window,
-                queue: .main
-            ) { [weak self, weak window] _ in
-                MainActor.assumeIsolated {
-                    let visible = window?.occlusionState.contains(.visible) ?? false
-                    self?.onVisibilityChange?(visible)
-                }
-            }
+            // Defer binding writes until SwiftUI finishes attaching the representable.
+            Task { @MainActor [weak self] in self?.refresh(nil) }
         }
 
-        deinit {
-            if let occlusionObserver {
-                NotificationCenter.default.removeObserver(occlusionObserver)
-            }
+        @objc private func refresh(_ notification: Notification?) {
+            let active = NSApp.isActive && window?.isKeyWindow == true && window?.occlusionState.contains(.visible) == true
+            if activity?.wrappedValue != active { activity?.wrappedValue = active }
         }
     }
 }

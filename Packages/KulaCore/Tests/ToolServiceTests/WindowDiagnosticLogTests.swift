@@ -5,6 +5,25 @@ import Testing
 
 @Suite("WindowDiagnosticLog")
 struct WindowDiagnosticLogTests {
+    @Test func keepsWriterAcrossFlushesAndReopensAfterDeletionAndRotation() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let log = WindowDiagnosticLog(directory: directory, maxBytes: 4096)
+        for i in 0..<10 {
+            log.record("entry-\(i)")
+            log.flush()
+        }
+        #expect(log.openCount == 1)
+        #expect(try String(contentsOf: log.fileURL, encoding: .utf8).split(separator: "\n").count == 10)
+        try FileManager.default.removeItem(at: log.fileURL)
+        log.record("recreated", fields: [("data", String(repeating: "x", count: 2600))])
+        log.record("rotated", fields: [("data", String(repeating: "x", count: 2000))])
+        log.flush()
+        #expect(log.openCount == 3)
+        #expect(try String(contentsOf: log.backupURL, encoding: .utf8).contains("event=recreated"))
+        #expect(try String(contentsOf: log.fileURL, encoding: .utf8).contains("event=rotated"))
+    }
+
     @Test("writes sanitized local entries and rotates when exceeding maxBytes")
     func writesAndRotatesLocally() throws {
         let dir = FileManager.default.temporaryDirectory
