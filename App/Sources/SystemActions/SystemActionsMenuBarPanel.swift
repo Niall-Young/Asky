@@ -633,7 +633,7 @@ struct SystemActionsMenuBarView: View {
             if actions.isEmpty {
                 emptyState
             } else {
-                ScrollView(.vertical, showsIndicators: actions.count > SystemActionsMenuBarController.maxVisibleRows) {
+                AskyScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(actions) { action in
                             SystemActionsMenuBarRow(
