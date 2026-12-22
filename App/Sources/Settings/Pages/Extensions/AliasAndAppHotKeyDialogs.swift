@@ -145,8 +145,8 @@ struct AliasTargetIcon: View {
     // System application icons include a transparent border around the visible 24 pt tile.
     var size: CGFloat = LauncherLayout.rowIconSize
     var body: some View {
-        Image(nsImage: ToolService.launcherIcon(filePath: kind == "app" ? target : "/System/Applications/Shortcuts.app"))
-            .resizable().scaledToFit()
+        let path = kind == "app" ? target : "/System/Applications/Shortcuts.app"
+        LauncherSystemArtwork(request: .file(path: path), fallback: .applications)
             .frame(width: size, height: size)
             .frame(width: min(size, LauncherLayout.rowIconSize), height: min(size, LauncherLayout.rowIconSize))
             .accessibilityHidden(true)

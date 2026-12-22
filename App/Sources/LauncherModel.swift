@@ -59,12 +59,15 @@ final class LauncherModel {
         }
     }
     var pluginText = ""
-    var pluginCatalogTask: Task<Void, Never>?
-    var pluginTask: Task<Void, Never>?
+    @ObservationIgnored var pluginCatalogTask: Task<Void, Never>?
+    @ObservationIgnored var pluginTask: Task<Void, Never>?
     var pluginRunID: UUID?
 
     var systemActionStates: [SystemActionID: SystemActionState] = [:]
-    var systemActionProbeTask: Task<Void, Never>?
+    @ObservationIgnored var systemActionProbeTask: Task<Void, Never>?
+    @ObservationIgnored var lastNowPlayingProbe: ContinuousClock.Instant?
+    @ObservationIgnored var quicklinkClipboard: (count: Int, text: String)?
+    @ObservationIgnored private var appliedHiddenPaths: Set<String> = []
     var nowPlayingSnapshot: NowPlayingSnapshot?
     @ObservationIgnored var nowPlayingTransportTask: Task<Void, Never>?
     @ObservationIgnored var windowActionTasks: [UUID: Task<Void, Never>] = [:]
@@ -73,14 +76,14 @@ final class LauncherModel {
     /// Last browser-row icon batch handed to the shared favicon cache.
     @ObservationIgnored private var prefetchedSiteIconKey: String?
     var isConfirmingAction = false
-    var nowPlayingProbeTask: Task<Void, Never>?
+    @ObservationIgnored var nowPlayingProbeTask: Task<Void, Never>?
 
     @ObservationIgnored var ownSearchWindows: @MainActor () -> [LauncherWindowSnapshot.OwnWindow] = { [] }
     var windowSnapshot: LauncherWindowSnapshot?
     @ObservationIgnored private var browserTerminationObserver: NSObjectProtocol?
     var windowTerminationObserver: NSObjectProtocol?
     var windowSpaceObserver: NSObjectProtocol?
-    var windowRefreshTask: Task<Void, Never>?
+    @ObservationIgnored var windowRefreshTask: Task<Void, Never>?
     var contactsPermission: @MainActor () -> PermissionState = { SystemPermissions.contactsState }
     var requestContactsPermission: @MainActor () async -> PermissionState = {
         (try? await SystemPermissions.request(.contacts)) ?? SystemPermissions.contactsState
@@ -107,9 +110,9 @@ final class LauncherModel {
     var removeContact: @MainActor (ContactsBridge, String, String) async throws -> Void = { bridge, id, name in
         try await Task.detached(priority: .userInitiated) { try bridge.deleteContact(id: id, expectedName: name) }.value
     }
-    var contactsPermissionTask: Task<Void, Never>?
+    @ObservationIgnored var contactsPermissionTask: Task<Void, Never>?
     var menuSnapshot: ApplicationMenuSnapshot?
-    var menuSnapshotTask: Task<Void, Never>?
+    @ObservationIgnored var menuSnapshotTask: Task<Void, Never>?
     var menuSnapshotTargetPID: pid_t?
     var menuSearchOpenedDirectly = false
     var filterOpenedDirectly = false
@@ -268,7 +271,7 @@ final class LauncherModel {
     var status: String?
     /// Transient feedback shown above the shell, like the clipboard panel's toast.
     var toast: StatusToast?
-    var toastTask: Task<Void, Never>?
+    @ObservationIgnored var toastTask: Task<Void, Never>?
 
     var actionPreferences: SettingsPreferences { app.preferences }
     var launcherWindowMode: LauncherWindowMode { app.preferences.launcherWindowMode }
@@ -293,19 +296,24 @@ final class LauncherModel {
     var builtInCommandIDs: [String: String] = [:]
     var isShowingDefaultExpandedResults = false
     var defaultExpandedSectionOverrides: [String: String] = [:]
-    var chromeSwitchTask: Task<Void, Never>?
-    var chromeAccessTask: Task<Void, Never>?
+    @ObservationIgnored var chromeSwitchTask: Task<Void, Never>?
+    @ObservationIgnored var chromeAccessTask: Task<Void, Never>?
     private var chromeRevision = 0
     let chromeAccessOverride: Bool?
     var chromeBookmarkAccessAllowed = false
-    var searchTask: Task<Void, Never>?
-    var fileIndexRefreshTask: Task<Void, Never>?
-    var defaultAppsTask: Task<Void, Never>?
-    var currencyTask: Task<Void, Never>?
-    var terminalTask: Task<Void, Never>?
+    @ObservationIgnored var searchTask: Task<Void, Never>?
+    @ObservationIgnored var fileIndexRefreshTask: Task<Void, Never>?
+    @ObservationIgnored var defaultAppsTask: Task<Void, Never>?
+    @ObservationIgnored var currencyTask: Task<Void, Never>?
+    @ObservationIgnored var terminalTask: Task<Void, Never>?
     var pendingApplicationLaunch = false
     var isConfirmingQuit = false
     var cachedRoute: Route = .empty
+    var calculatorSnapshot: CalculatorHistorySnapshot?
+    @ObservationIgnored var calculatorHistoryTask: Task<Void, Never>?
+    @ObservationIgnored var historySelectionAfterDelete: Int?
+    @ObservationIgnored var fileAvailability: [String: Bool] = [:]
+    @ObservationIgnored var fileAvailabilityTask: Task<Void, Never>?
 
     var onQuit: () -> Void = { NSApp.terminate(nil) }
     var onWillHide: () -> Void = {}
@@ -337,7 +345,8 @@ final class LauncherModel {
         self.chromeAccessOverride = chromeBookmarkAccessAllowed
         apps = searchProviders == nil ? app.launcherApps : AppsProvider()
         shortcuts = searchProviders == nil ? app.launcherShortcuts : ShortcutsProvider()
-        apps.setHiddenPaths(app.preferences.hiddenApplicationPaths)
+        appliedHiddenPaths = app.preferences.hiddenApplicationPaths
+        apps.setHiddenPaths(appliedHiddenPaths)
         shortcuts.setHiddenNames(app.preferences.hiddenShortcutNames)
         let reader = SettingsReader(store: app.store)
         files = SpotlightProvider(
@@ -581,6 +590,7 @@ final class LauncherModel {
         let sources = app.browserSearch
         let useTabs = canSearchTabs
         let revision = chromeRevision
+        let snapshots = BrowserSearchSnapshots()
         historyCoordinator = nil
         if canSearchBrowserHistory {
             var authorized = sources
@@ -588,7 +598,7 @@ final class LauncherModel {
             let history = authorized
             let access = app.settings.chromeBookmarkFolderAccess
             let provider = BrowserHistoryProvider(load: {
-                try history.history(chromeAccess: access)
+                try history.history(chromeAccess: access, snapshots: snapshots)
             }, onFailure: { [weak self] _, _ in
                 Task { @MainActor in
                     guard let self, self.chromeRevision == revision, self.isBrowserHistoryScope else { return }
@@ -601,7 +611,7 @@ final class LauncherModel {
             guard !Task.isCancelled else { return [] }
             let settings = reader.load()
             guard settings.enabledSources.contains(.chrome) else { return [] }
-            return ((try? sources.bookmarks(chromeAccess: settings.chromeBookmarkFolderAccess)) ?? []).map(\.url)
+            return ((try? sources.bookmarks(chromeAccess: settings.chromeBookmarkFolderAccess, snapshots: snapshots)) ?? []).map(\.url)
                 + (useTabs ? chrome.cachedURLs : [])
         })
         configuredShowFilesInRootSearch = app.preferences.showFilesInRootSearch
@@ -620,7 +630,7 @@ final class LauncherModel {
                 try Task.checkCancellation()
                 let settings = reader.load()
                 guard settings.enabledSources.contains(.chrome) else { return [] }
-                return try sources.bookmarks(chromeAccess: settings.chromeBookmarkFolderAccess)
+                return try sources.bookmarks(chromeAccess: settings.chromeBookmarkFolderAccess, snapshots: snapshots)
             }, onFailure: { [weak self] query, _ in
                 Task { @MainActor in
                     guard let self, revision == self.chromeRevision, self.isBookmarkScope, self.inputText.trimmingCharacters(in: .whitespacesAndNewlines) == query else { return }
@@ -669,6 +679,11 @@ final class LauncherModel {
         systemActionStates = [:]
         nowPlayingProbeTask?.cancel()
         nowPlayingProbeTask = nil
+        lastNowPlayingProbe = nil
+        quicklinkClipboard = nil
+        fileAvailability = [:]
+        fileAvailabilityTask?.cancel()
+        fileAvailabilityTask = nil
         nowPlayingSnapshot = nil
         pluginRunID = nil
         pluginScope = nil
@@ -788,6 +803,9 @@ final class LauncherModel {
         switch result.source {
         case .shortcut: return !app.preferences.hiddenShortcutNames.contains(result.target.identifier)
         case .app:
+            if app.preferences.hiddenApplicationPaths.isEmpty { return true }
+            if appliedHiddenPaths == app.preferences.hiddenApplicationPaths,
+               let visible = apps.cachedVisibility(forPath: result.target.identifier) { return visible }
             return !app.preferences.isApplicationHidden(path: result.target.identifier)
         case .chromeTab:
             guard let browser = SearchBrowser.source(for: result) else { return canSearchTabs }
@@ -829,7 +847,7 @@ final class LauncherModel {
 
     func calculatorHistoryRecord(for result: SearchResult) -> CalculatorHistoryRecord? {
         guard result.target.kind == "calculator-history" else { return nil }
-        return ToolService.calculatorHistoryRecord(id: result.target.identifier, in: app.store)
+        return calculatorSnapshot?.record(id: result.target.identifier)
     }
 
     func configuredAlias(for result: SearchResult) -> String? {
@@ -859,12 +877,16 @@ final class LauncherModel {
     }
 
     func update() {
-        apps.setHiddenPaths(app.preferences.hiddenApplicationPaths)
+        if appliedHiddenPaths != app.preferences.hiddenApplicationPaths {
+            appliedHiddenPaths = app.preferences.hiddenApplicationPaths
+            apps.setHiddenPaths(appliedHiddenPaths)
+        }
         shortcuts.setHiddenNames(app.preferences.hiddenShortcutNames)
         if searchProviders == nil, configuredShowFilesInRootSearch != app.preferences.showFilesInRootSearch {
             configureProviders()
         }
         inputRevision += 1
+        historySelectionAfterDelete = nil
         pluginTask?.cancel()
         systemActionProbeTask?.cancel()
         systemActionProbeTask = nil

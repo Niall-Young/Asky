@@ -100,6 +100,7 @@ extension LauncherModel {
     func probeNowPlayingIfNeeded(for trimmedQuery: String, inSystemActionsPanel: Bool) {
         guard app.preferences.systemActionsEnabled,
               app.preferences.systemActionsNowPlayingEnabled else {
+            lastNowPlayingProbe = nil
             nowPlayingSnapshot = nil
             return
         }
@@ -114,11 +115,14 @@ extension LauncherModel {
             }
         }
         guard shouldProbe else { return }
+        if let lastNowPlayingProbe, lastNowPlayingProbe.duration(to: .now) < .seconds(2) { return }
         let revision = inputRevision
         nowPlayingProbeTask?.cancel()
         nowPlayingProbeTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
             let snapshot = await ToolService.probeNowPlaying()
             guard !Task.isCancelled, let self, revision == self.inputRevision else { return }
+            self.lastNowPlayingProbe = .now
             if self.nowPlayingSnapshot != snapshot {
                 self.nowPlayingSnapshot = snapshot
                 self.publish()
@@ -138,6 +142,7 @@ extension LauncherModel {
         let options = app.preferences.systemActionExecutionOptions()
         let revision = inputRevision
         nowPlayingProbeTask?.cancel()
+        lastNowPlayingProbe = nil
         nowPlayingTransportTask?.cancel()
         nowPlayingTransportTask = Task { @MainActor [weak self] in
             guard !Task.isCancelled, let self, self.isCurrentAction(revision),
@@ -152,6 +157,7 @@ extension LauncherModel {
                 guard self.isCurrentAction(revision) else { return }
                 let updated = await ToolService.probeNowPlaying()
                 guard self.isCurrentAction(revision) else { return }
+                self.lastNowPlayingProbe = .now
                 self.nowPlayingSnapshot = updated
                 self.publish()
             } catch {
@@ -208,6 +214,7 @@ extension LauncherModel {
         guard !missingToggleIDs.isEmpty else { return }
         let revision = inputRevision
         systemActionProbeTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
             let probed = await ToolService.probeSystemActionStates(for: missingToggleIDs)
             guard !Task.isCancelled, let self, revision == self.inputRevision else { return }
             for (id, state) in probed {

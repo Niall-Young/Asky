@@ -1,20 +1,11 @@
 import Foundation
-import os
 import Contracts
 import Search
 import ToolService
 
 public struct ChromeBookmarksProvider: SearchProvider {
     public let source = SearchSource.bookmark
-    private struct PreparedBookmark: Sendable {
-        let title: FuzzyMatch.PreparedCandidate
-        let normalizedURL: String
-    }
-    private struct PreparedCache: Sendable {
-        var bookmarks: [ChromeBookmark] = []
-        var prepared: [PreparedBookmark] = []
-    }
-    private let preparedCache = OSAllocatedUnfairLock(initialState: PreparedCache())
+    let preparedCache = PreparedWebSnapshot<ChromeBookmark>()
     private let load: @Sendable () throws -> [ChromeBookmark]
     private let onFailure: @Sendable (String, ChromeBookmarkService.ReadFailure) -> Void
 
@@ -46,20 +37,7 @@ public struct ChromeBookmarksProvider: SearchProvider {
             }.prefix(limit).map { result(for: $0, score: 1) }
         }
         guard let webQuery = FuzzyMatch.WebQuery(q) else { return [] }
-        let prepared: [PreparedBookmark] = preparedCache.withLock { state in
-            if state.bookmarks == bookmarks {
-                return state.prepared
-            }
-            let built = bookmarks.map {
-                PreparedBookmark(
-                    title: FuzzyMatch.PreparedCandidate($0.title),
-                    normalizedURL: FuzzyMatch.normalize($0.url.absoluteString)
-                )
-            }
-            state.bookmarks = bookmarks
-            state.prepared = built
-            return built
-        }
+        guard let prepared = preparedCache.prepare(bookmarks, fields: { ($0.title, $0.url) }) else { return [] }
         var matches: [SearchResult] = []
         for idx in bookmarks.indices {
             guard !Task.isCancelled else { return [] }

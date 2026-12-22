@@ -1,6 +1,7 @@
 import AppKit
 import Contracts
 import Foundation
+import os
 
 /// Only browsers explicitly selected for local launcher search. Chrome's AI tools
 /// retain their separate, Chrome-only permissions and target identifiers.
@@ -84,6 +85,41 @@ public struct BrowserTabTarget: Sendable, Equatable {
     }
 }
 
+/// Provider-scoped. Revalidate grants and read each source before reusing a
+/// merge. Age filtering may produce fresh history buffers, so compare their
+/// contents outside the lock. Bookmark snapshots share storage until mutated.
+public final class BrowserSearchSnapshots: Sendable {
+    private let history = OSAllocatedUnfairLock(initialState: (inputs: [[BrowserHistoryEntry]](), rows: [BrowserHistoryEntry]()))
+    private let bookmarks = OSAllocatedUnfairLock(initialState: (inputs: [[ChromeBookmark]](), rows: [ChromeBookmark]()))
+
+    public init() {}
+
+    func mergeHistory(_ inputs: [[BrowserHistoryEntry]]) throws -> [BrowserHistoryEntry] {
+        let cached = history.withLock { $0 }
+        if cached.inputs == inputs { return cached.rows }
+        try Task.checkCancellation()
+        let rows = inputs.count == 1 ? inputs[0] : BrowserHistoryService.latest(inputs.flatMap { $0 })
+        try Task.checkCancellation()
+        history.withLock { $0 = (inputs, rows) }
+        return rows
+    }
+
+    func mergeBookmarks(_ inputs: [[ChromeBookmark]]) throws -> [ChromeBookmark] {
+        guard inputs.count != 1 else { return inputs[0] }
+        let cached = bookmarks.withLock { $0 }
+        if cached.inputs.count == inputs.count, zip(cached.inputs, inputs).allSatisfy({ old, new in
+            old.withUnsafeBufferPointer { lhs in new.withUnsafeBufferPointer { rhs in
+                lhs.count == rhs.count && lhs.baseAddress == rhs.baseAddress
+            } }
+        }) { return cached.rows }
+        try Task.checkCancellation()
+        let rows = inputs.flatMap { $0 }
+        try Task.checkCancellation()
+        bookmarks.withLock { $0 = (inputs, rows) }
+        return rows
+    }
+}
+
 public struct BrowserSearchSettings: Codable, Equatable, Sendable {
     public static let key = "launcher.browserSearch"
     public var enabled: Set<SearchBrowser> = [.chrome]
@@ -137,36 +173,33 @@ public struct BrowserSearchSettings: Codable, Equatable, Sendable {
         historyFolders[browser] ?? (browser == .chrome ? chromeAccess : folders[browser])
     }
 
-    public func history(chromeAccess: Data?, now: Date = .now) throws -> [BrowserHistoryEntry] {
-        var entries = [BrowserHistoryEntry]()
-        var readable = false
+    public func history(chromeAccess: Data?, now: Date = .now, snapshots: BrowserSearchSnapshots? = nil) throws -> [BrowserHistoryEntry] {
+        var inputs = [[BrowserHistoryEntry]]()
         for browser in SearchBrowser.allCases where historySources.contains(browser) {
             try Task.checkCancellation()
             let grant = historyGrant(for: browser, chromeAccess: chromeAccess)
             guard browser == .safari || grant != nil,
                   let items = try? BrowserHistoryService.read(root: browser.bookmarkRoot, accessBookmark: grant,
                                                               browser: browser, now: now) else { continue }
-            readable = true
-            entries = BrowserHistoryService.latest(entries + items)
+            inputs.append(items)
         }
         try Task.checkCancellation()
-        guard readable else { throw BrowserHistoryService.ReadFailure.unreadable }
-        return entries
+        guard !inputs.isEmpty else { throw BrowserHistoryService.ReadFailure.unreadable }
+        return try (snapshots ?? BrowserSearchSnapshots()).mergeHistory(inputs)
     }
 
-    public func bookmarks(chromeAccess: Data?) throws -> [ChromeBookmark] {
-        var results = [ChromeBookmark]()
-        var readable = false
+    public func bookmarks(chromeAccess: Data?, snapshots: BrowserSearchSnapshots? = nil) throws -> [ChromeBookmark] {
+        var inputs = [[ChromeBookmark]]()
         for browser in SearchBrowser.allCases where bookmarkSources.contains(browser) {
             try Task.checkCancellation()
             let grant = browser == .chrome ? chromeAccess : folders[browser]
             guard browser == .chrome || grant != nil else { continue }
             guard let items = try? ChromeBookmarkService.read(root: browser.bookmarkRoot,
                                                              accessBookmark: grant, browser: browser) else { continue }
-            readable = true
-            results += items
+            inputs.append(items)
         }
-        guard readable else { throw ChromeBookmarkService.ReadFailure.unreadable }
-        return results
+        try Task.checkCancellation()
+        guard !inputs.isEmpty else { throw ChromeBookmarkService.ReadFailure.unreadable }
+        return try (snapshots ?? BrowserSearchSnapshots()).mergeBookmarks(inputs)
     }
 }

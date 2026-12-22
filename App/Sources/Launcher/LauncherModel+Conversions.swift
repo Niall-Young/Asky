@@ -2,6 +2,7 @@ import Contracts
 import DirectActions
 import Foundation
 import Router
+import Search
 import ToolService
 
 extension CalculatorHistoryRecord {
@@ -144,9 +145,25 @@ extension LauncherModel {
         case .currency: .currency
         default: .calculator
         }
-        let history = ToolService.calculatorHistory(in: app.store, query: inputText,
-                                                    retention: app.settings.calculatorHistoryRetention)
-        direct = history.compactMap { record in
+        let retention = app.settings.calculatorHistoryRetention
+        guard let calculatorSnapshot, calculatorSnapshot.isCurrent(in: app.store, retention: retention) else {
+            isSearching = true
+            direct = []
+            publish()
+            guard calculatorHistoryTask == nil else { return }
+            calculatorHistoryTask = Task { [weak self, store = app.store] in
+                let snapshot = await CalculatorHistorySnapshot.load(from: store, retention: retention)
+                guard let self else { return }
+                self.calculatorHistoryTask = nil
+                self.calculatorSnapshot = snapshot
+                guard self.filter == .calculatorHistory ||
+                    ([.calculator, .conversion, .currency].contains(self.filter) &&
+                     self.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) else { return }
+                self.searchCalculatorHistory()
+            }
+            return
+        }
+        direct = calculatorSnapshot.search(inputText).compactMap { record in
             guard filter == .calculatorHistory || record.launcherCategory == filter else { return nil }
             return SearchResult(source: source,
                          target: TargetRef(kind: "calculator-history", identifier: record.id),
@@ -154,6 +171,10 @@ extension LauncherModel {
                          actions: [.copy(record.result)], score: 100)
         }
         publish()
+        if let previous = historySelectionAfterDelete {
+            historySelectionAfterDelete = nil
+            selection = min(previous, max(0, results.count - 1))
+        }
     }
 
     // The router already resolved the user's preferred target (or an explicit "in" pair).

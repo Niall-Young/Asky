@@ -517,8 +517,10 @@ struct LauncherActionsMenu: View {
         }
     }
 
+    var menuActions: [LauncherAction]?
+
     var body: some View {
-        let actions = model.filteredSecondaryActions
+        let actions = model.isActionsMenuPresented ? (menuActions ?? model.filteredSecondaryActions) : []
         VStack(spacing: 0) {
             if actions.isEmpty {
                 MoreActionsEmptyRow()
@@ -824,8 +826,10 @@ struct LauncherMorphingActions: View {
         MoreActionsLayout.height(listHeight: listHeight(for: actions), available: availableHeight)
     }
 
+    var menuActions: [LauncherAction]?
+
     var body: some View {
-        let actions = model.filteredSecondaryActions
+        let actions = model.isActionsMenuPresented ? (menuActions ?? model.filteredSecondaryActions) : []
         MorphingActionsContainer(
             isPresented: model.isActionsMenuPresented,
             menuHeight: menuHeight,
@@ -839,7 +843,7 @@ struct LauncherMorphingActions: View {
                 scrollRevision: model.actionScrollRevision, highlightedRow: { model.actionSelection },
                 lastID: actions.indices.last, identifier: "launcher-actions"
             ) {
-                LauncherActionsMenu(model: model)
+                LauncherActionsMenu(model: model, menuActions: actions)
             }
             .frame(width: LauncherLayout.searchableActionsMenuWidth)
         }

@@ -279,8 +279,7 @@ extension LauncherModel {
         guard let result = selectedActionResult,
               ApplicationsLauncherDomain.isApplicationResult(result) else { return false }
         let path = result.target.identifier
-        let url = URL(fileURLWithPath: path)
-        let isSelf = ToolService.isCurrentApplication(at: url)
+        let url = URL(fileURLWithPath: path, isDirectory: true)
 
         if ApplicationsLauncherDomain.showPackageContentsShortcut.matches(event) {
             if !event.isARepeat {
@@ -313,7 +312,12 @@ extension LauncherModel {
             }
             return true
         }
-        if !isSelf, ApplicationsLauncherDomain.hideFromSearchShortcut.matches(event) {
+        let hideFromSearch = ApplicationsLauncherDomain.hideFromSearchShortcut.matches(event)
+        guard hideFromSearch || Self.hideWindowAppShortcut.matches(event) || Self.quitWindowAppShortcut.matches(event)
+            || ApplicationsLauncherDomain.forceQuitShortcut.matches(event)
+            || ApplicationsLauncherDomain.restartShortcut.matches(event) else { return false }
+        guard !ToolService.isCurrentApplication(at: url) else { return false }
+        if hideFromSearch {
             if !event.isARepeat {
                 closeActionsMenu()
                 let name = result.source == .app ? result.title : url.deletingPathExtension().lastPathComponent
@@ -321,7 +325,7 @@ extension LauncherModel {
             }
             return true
         }
-        guard !isSelf, ToolService.isApplicationRunning(at: url) else { return false }
+        guard ToolService.isApplicationRunning(at: url) else { return false }
         if Self.hideWindowAppShortcut.matches(event) {
             if !event.isARepeat {
                 performLauncherAction(LauncherAction(title: "", icon: "eye.slash", shortcut: nil, kind: .hideApplication(path)))
@@ -377,7 +381,6 @@ extension LauncherModel {
     func hideApplicationFromSearch(path: String, displayName: String) {
         let previousSelection = selection
         app.preferences.hideApplication(path: path)
-        apps.setHiddenPaths(app.preferences.hiddenApplicationPaths)
         update()
         selection = min(previousSelection, max(0, results.count - 1))
         showToast(L10n.format("已在搜索中隐藏 %@", table: .launcher, displayName), kind: .success)
