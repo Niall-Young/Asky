@@ -87,7 +87,9 @@ Asky 的官方功能随应用提供，需要更多功能时可以[开发自己�
 
 #### Asky MCP
 
-在 **设置 › 智能 › 外部 MCP** 开启 **Asky MCP** 后，点击「连接应用」可直接一键自动连接 Claude Code、Claude Desktop、Cursor、Codex、OpenCode（自动安全合并写入对应客户端配置并分配独立凭据，也支持手动接入其他客户端）。外部 Agent 通过本地 `asky-mcp` 桥接服务以 MCP `tools` 与 `resources` 协议查询和操控 Asky，下方提供 5 个原生分组的能力开关：
+在 **设置 › 智能 › 外部 MCP** 开启 **Asky MCP** 后，点击「连接应用」，选择 Claude Code、Claude Desktop、Cursor、Codex 或 OpenCode。Asky 会将 MCP 配置合并到所选应用的配置文件中，并为该应用分配独立凭据。
+
+外部 Agent 通过本地 `asky-mcp` 桥接服务使用 MCP `tools` 与 `resources` 查询和操控 Asky。可按以下 5 组管理权限：
 
 - **Asky 内容与效率**：记事本（列出/读取/创建/更新/追加/删除）、文本片段、快速链接、窗口管理与多窗口场景、系统动作
 - **Asky 操控与状态**：启动器统一搜索、界面与 `asky://` 路由打开、运行状态、设置快照与计算换算
@@ -299,7 +301,9 @@ Both are available to Asky’s own AI by default and can also be explicitly enab
 
 #### Asky MCP
 
-Turn on **Asky MCP** in **Settings › Intelligence › External MCP** and click **Connect App** to automatically configure Claude Code, Claude Desktop, Cursor, Codex, or OpenCode with an independent token (manual setup is also available for other clients). External agents communicate over the local `asky-mcp` stdio bridge using MCP `tools` and `resources`, controlled by grouped capability switches below:
+Turn on **Asky MCP** in **Settings › Intelligence › External MCP**, click **Connect App**, and choose Claude Code, Claude Desktop, Cursor, Codex, or OpenCode. Asky merges the MCP settings into the selected app’s configuration file and assigns it a unique token.
+
+External agents use MCP `tools` and `resources` through the local `asky-mcp` stdio bridge. You can manage access in five groups:
 
 - **Asky Content & Productivity**: Notepad (list/read/create/update/append/delete), Snippets, Quicklinks, Window Management & Rooms, System Actions
 - **Asky Control & Status**: Unified launcher search, surface & `asky://` route navigation, runtime status, settings snapshot, calculator/conversions

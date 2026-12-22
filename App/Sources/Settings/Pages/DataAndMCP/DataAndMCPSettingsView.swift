@@ -16,7 +16,6 @@ struct DataAndMCPSettingsView: View {
 
     @State private var instances: [MCPInstance] = []
     @State private var showingConnectDialog = false
-    @State private var issued: (name: String, credential: String)?
 
     var body: some View {
         @Bindable var router = app.settingsRouter
@@ -404,12 +403,7 @@ struct DataAndMCPSettingsView: View {
             .settingsDialog(isPresented: showingConnectDialog) {
                 MCPConnectClientDialog(
                     connectedNames: Set(instances.map(\.name)),
-                    onConnectPreset: { preset in
-                        connectPreset(preset)
-                    },
-                    onConnectCustom: { customName in
-                        connectCustomClient(name: customName)
-                    },
+                    onConnectPreset: connectPreset,
                     close: { showingConnectDialog = false }
                 )
             }
@@ -437,22 +431,6 @@ struct DataAndMCPSettingsView: View {
             Text(NSLocalizedString("每个应用拥有独立凭据，可单独切换只读或断开连接；写入操作始终需要原生确认", comment: ""))
                 .font(.system(size: SettingsMetrics.rowSubtitleSize))
                 .foregroundStyle(ThemeColor.kTextSubtle)
-        }
-
-        if let issued {
-            Section(String(format: NSLocalizedString("新实例“%@”的配置（凭据只显示这一次）", comment: ""), issued.name)) {
-                Text(Self.mcpConfigSnippet(credential: issued.credential))
-                    .font(.system(size: 13, design: .monospaced))
-                    .textSelection(.enabled)
-                HStack(spacing: 12) {
-                    SettingsButton(NSLocalizedString("复制配置", comment: "")) {
-                        ClipboardAccess.copyConcealed(Self.mcpConfigSnippet(credential: issued.credential))
-                        app.settingsToast.showSuccess(NSLocalizedString("已复制", comment: ""))
-                    }
-                    SettingsButton(NSLocalizedString("我已保存", comment: "")) { self.issued = nil }
-                    Spacer()
-                }
-            }
         }
 
         ForEach(Self.capabilityGroups) { group in
@@ -510,30 +488,6 @@ struct DataAndMCPSettingsView: View {
             app.settingsToast.showSuccess(
                 String(format: NSLocalizedString("已自动连接 %@", comment: ""), preset.displayName)
             )
-        } catch {
-            app.settingsToast.showError(error.localizedDescription)
-        }
-    }
-
-    private func connectCustomClient(name: String) {
-        do {
-            let store = MCPInstanceStore(app.store)
-            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            let resolvedName = trimmed.isEmpty ? NSLocalizedString("自定义 MCP 客户端", comment: "") : trimmed
-            var (inst, cred) = try app.gateway.register(name: resolvedName)
-            let caps = activeMCPCapabilities
-            if app.settings.mcpCapabilities == nil {
-                app.settings.mcpCapabilities = caps
-            }
-            app.settings.mcpEnabled = true
-            inst.enabled = true
-            inst.readOnly = false
-            inst.sources = Array(caps)
-            try store.update(inst)
-            issued = (inst.name, cred)
-            showingConnectDialog = false
-            reloadMCP()
-            app.settingsToast.showSuccess(NSLocalizedString("已创建 MCP 实例", comment: ""))
         } catch {
             app.settingsToast.showError(error.localizedDescription)
         }
@@ -609,16 +563,25 @@ struct DataAndMCPSettingsView: View {
     }
 }
 
+private struct MCPClientIcon: View {
+    let preset: MCPClientPreset?
+
+    var body: some View {
+        if let preset, let icon = NSImage(named: "ModelProvider-\(preset.providerAssetID)") {
+            ModelProviderIcon(image: icon, size: SettingsMetrics.listIconSize)
+                .foregroundStyle(ThemeColor.kIconSubtle)
+        } else {
+            SettingsListGlyph(symbol: "link")
+        }
+    }
+}
+
 private struct MCPConnectedAppRow: View {
     let instance: MCPInstance
     let onToggleReadOnly: () -> Void
     let onReconnect: (() -> Void)?
     let onCopyConfig: () -> Void
     let onDisconnect: () -> Void
-
-    private var preset: MCPClientPreset? {
-        MCPClientPreset.match(instanceName: instance.name)
-    }
 
     private var menuItems: [SettingsMoreMenuItem] {
         var items: [SettingsMoreMenuItem] = [
@@ -641,12 +604,7 @@ private struct MCPConnectedAppRow: View {
 
     var body: some View {
         HStack(spacing: SettingsMetrics.listIconSpacing) {
-            if let preset, let icon = NSImage(named: "ModelProvider-\(preset.providerAssetID)") {
-                ModelProviderIcon(image: icon, size: SettingsMetrics.listIconSize)
-                    .foregroundStyle(ThemeColor.kIconSubtle)
-            } else {
-                SettingsListGlyph(symbol: "link")
-            }
+            MCPClientIcon(preset: MCPClientPreset.match(instanceName: instance.name))
             Text(instance.name)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -664,11 +622,7 @@ private struct MCPConnectedAppRow: View {
 private struct MCPConnectClientDialog: View {
     let connectedNames: Set<String>
     let onConnectPreset: (MCPClientPreset) -> Void
-    let onConnectCustom: (String) -> Void
     let close: () -> Void
-
-    @State private var showingCustomInput = false
-    @State private var customName = ""
 
     private func isConnected(_ preset: MCPClientPreset) -> Bool {
         connectedNames.contains { $0.caseInsensitiveCompare(preset.displayName) == .orderedSame }
@@ -682,73 +636,28 @@ private struct MCPConnectClientDialog: View {
                 .foregroundStyle(ThemeColor.kTextSubtle)
                 .padding(.top, 8)
 
-            VStack(spacing: 0) {
-                ForEach(Array(MCPClientPreset.allCases.enumerated()), id: \.element.id) { index, preset in
-                    if index > 0 {
-                        Divider().padding(.leading, SettingsMetrics.listIconSize + SettingsMetrics.listIconSpacing)
-                    }
+            SettingsDialogCard {
+                ForEach(MCPClientPreset.allCases) { preset in
+                    let connected = isConnected(preset)
+                    let action = connected ? NSLocalizedString("重新连接", comment: "") : NSLocalizedString("连接", comment: "")
+                    if preset != MCPClientPreset.allCases.first { SettingsCardDivider() }
                     HStack(spacing: SettingsMetrics.listIconSpacing) {
-                        if let icon = NSImage(named: "ModelProvider-\(preset.providerAssetID)") {
-                            ModelProviderIcon(image: icon, size: SettingsMetrics.listIconSize)
-                                .foregroundStyle(ThemeColor.kIconSubtle)
-                        } else {
-                            SettingsListGlyph(symbol: "link")
+                        MCPClientIcon(preset: preset)
+                        Text(preset.displayName)
+                        if connected {
+                            SettingsStatusBadge(title: NSLocalizedString("已连接", comment: ""), tone: .positive)
                         }
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(preset.displayName)
-                                if isConnected(preset) {
-                                    SettingsStatusBadge(title: NSLocalizedString("已连接", comment: ""), tone: .positive)
-                                }
-                            }
-                            Text(preset.displayConfigPath)
-                                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                                .foregroundStyle(ThemeColor.kTextSubtlest)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        Spacer(minLength: 8)
-                        SettingsButton(
-                            isConnected(preset)
-                                ? NSLocalizedString("重新连接", comment: "")
-                                : NSLocalizedString("连接", comment: "")
-                        ) {
-                            onConnectPreset(preset)
-                        }
+                        Spacer(minLength: 0)
+                        SettingsButton(action) { onConnectPreset(preset) }
+                            .accessibilityLabel(action + " " + preset.displayName)
                     }
-                    .padding(.vertical, 10)
+                    .settingsCardRow(compact: true)
+                    .help(preset.displayConfigPath)
                 }
             }
-            .padding(.top, 12)
-
-            Divider().padding(.top, 4)
-
-            if showingCustomInput {
-                HStack(alignment: .settingsInput, spacing: 8) {
-                    SettingsTextField(
-                        NSLocalizedString("自定义客户端", comment: ""),
-                        text: $customName,
-                        prompt: Text(NSLocalizedString("输入客户端名称", comment: ""))
-                    )
-                    SettingsButton(NSLocalizedString("创建", comment: "")) {
-                        onConnectCustom(customName)
-                    }
-                }
-                .padding(.top, 12)
-            } else {
-                HStack {
-                    SettingsListGlyph(symbol: "link")
-                    Text(NSLocalizedString("其他 MCP 客户端", comment: ""))
-                        .foregroundStyle(ThemeColor.kTextSubtle)
-                    Spacer()
-                    SettingsButton(NSLocalizedString("手动配置", comment: "")) {
-                        showingCustomInput = true
-                    }
-                }
-                .padding(.top, 12)
-            }
+            .padding(.top, SettingsMetrics.contentTopSpacing)
         }
-        .settingsDialogSurface(width: 460)
+        .settingsDialogSurface(width: SettingsMetrics.dialogWidthCompact)
         .onExitCommand(perform: close)
     }
 }

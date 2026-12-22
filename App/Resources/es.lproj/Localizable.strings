@@ -92,7 +92,6 @@
 "快捷指令" = "Atajos de Apple";
 "恢复默认" = "Restaurar valores por omisión";
 "情境提醒" = "Recordatorios contextuales";
-"我已保存" = "Ya la he guardado";
 "打开 AI 对话" = "Abrir chat con IA";
 "打开剪贴板历史" = "Abrir historial del portapapeles";
 "打开启动器" = "Abrir lanzador";
@@ -192,7 +191,6 @@
 "默认搜索" = "Búsqueda predeterminada";
 "快捷键 %@，点击录制" = "Atajo %@; haz clic para grabar";
 "钥匙串写入失败：%@" = "Error al escribir en el Llavero: %@";
-"新实例“%@”的配置（凭据只显示这一次）" = "Configuración de “%@” (las credenciales solo se muestran una vez)";
 "退出码 %@" = "Código de salida %@";
 "完整输出已保存：%@" = "Salida completa guardada: %@";
 "删除附件：%@" = "Eliminar archivo adjunto: %@";
@@ -979,7 +977,6 @@
 "已刷新" = "Actualizado";
 "已连接" = "Conectado";
 "已撤销 MCP 授权" = "Acceso MCP revocado";
-"已创建 MCP 实例" = "Instancia MCP creada";
 "已清空对话历史" = "Historial de conversaciones borrado";
 "已移除" = "Eliminado";
 "已清空" = "Borrado";
@@ -1432,7 +1429,6 @@
 "已连接的应用" = "Aplicaciones conectadas";
 "每个应用拥有独立凭据，可单独切换只读或断开连接；写入操作始终需要原生确认" = "Cada aplicación tiene su propio token para alternar solo lectura o desconectarla por separado. Las escrituras siempre requieren confirmación nativa";
 "已自动连接 %@" = "Conectado automáticamente a %@";
-"自定义 MCP 客户端" = "Cliente MCP personalizado";
 "已断开连接" = "Desconectado";
 "允许写入（需确认）" = "Permitir escritura (con confirmación)";
 "切换为只读" = "Cambiar a solo lectura";
@@ -1440,7 +1436,3 @@
 "断开连接" = "Desconectar";
 "选择外部 Agent，Asky 将自动写入对应 MCP 配置并完成连接" = "Elige un agente externo y Asky escribirá automáticamente su configuración MCP";
 "重新连接" = "Reconectar";
-"自定义客户端" = "Cliente personalizado";
-"输入客户端名称" = "Introduce el nombre del cliente";
-"其他 MCP 客户端" = "Otros clientes MCP";
-"手动配置" = "Configuración manual";
