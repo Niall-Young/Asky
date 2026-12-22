@@ -5708,7 +5708,8 @@ enum AgentReplyRegression {
                 precondition(text.selectedContent.contains(#"\sqrt[3]{x}"#), "Formula attachments must copy their source")
                 precondition(!text.selectedContent.contains("\u{fffc}"), "Never quote attachment placeholders")
                 let actual = text.selectedTextAttributes[.backgroundColor] as! NSColor
-                precondition(actual == NSColor(color.tint).withAlphaComponent(0.45), "Selection must follow the current Agent color")
+                let expected = ThemeColor("backgroundNeutralIntense").nsColor(for: window.appearance)
+                precondition(actual == expected, "Selection must stay neutral across brand colors")
                 text.showSelectionMenu()
                 try await Task.sleep(for: .milliseconds(150))
                 let cancelledMenu = window.childWindows!.first { $0 is SurfacePanel && $0.isVisible }!
@@ -5799,7 +5800,7 @@ enum AgentReplyRegression {
                                     y: rect.midY + view.textContainerOrigin.y), to: nil)
     }
 
-    private static func turnSelectionRegression(app: AppModel) {
+    private static func turnSelectionRegression(app: AppModel, scheme: ColorScheme) {
         let model = AgentModel(app: app)
         let replies = [
             ChatResponseGroup(id: "turn", items: [
@@ -5817,7 +5818,7 @@ enum AgentReplyRegression {
                                   bubblePopover: popover, brandColor: model.brandColor, canDelete: false,
                                   formStates: [], arrivalTransition: nil).equatable()
             }
-        })
+        }.environment(\.colorScheme, scheme))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: 600),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = host
@@ -5837,6 +5838,11 @@ enum AgentReplyRegression {
         group.beginSelection(in: first, at: start)
         group.extend(to: end)
         precondition(first.selectedContent == "Alpha\nMiddle\nOmega")
+        let expected = ThemeColor("backgroundNeutralIntense").nsColor(for: scheme)
+        precondition(abs(expected.alphaComponent - 0.2) < 0.001)
+        for view in group.orderedViews {
+            precondition(view.selectedTextAttributes[.backgroundColor] as? NSColor == expected)
+        }
         group.beginSelection(in: last, at: end)
         group.extend(to: start)
         precondition(last.selectedContent == "Alpha\nMiddle\nOmega")
@@ -6612,7 +6618,8 @@ enum AgentReplyRegression {
             let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: root) }
             let app = try AppModel(root: root)
-            turnSelectionRegression(app: app)
+            turnSelectionRegression(app: app, scheme: .light)
+            turnSelectionRegression(app: app, scheme: .dark)
             try await reactionRegression(app: app, capture: false)
             try await toolRepliesRegression(app: app)
             try await longWaitNarrationRegression(app: app)

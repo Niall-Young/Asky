@@ -1692,7 +1692,6 @@ private struct ChatInlineNativeText: NSViewRepresentable {
     let baselineBox: ChatInlineBaselineBox
     @Environment(\.sentCapabilities) private var badges
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.chatSelectionColor) private var selectionColor
     @Environment(\.chatQuoteAction) private var quoteAction
     @Environment(\.chatCopyFeedbackAction) private var copyFeedbackAction
     @Environment(\.chatBubbleContextActions) private var bubbleContextActions
@@ -1815,7 +1814,7 @@ private final class ChatSourceTextViewPool {
                 selectable.contextActions = bubbleContextActions
                 selectable.selectionGroup = selectionGroup
                 selectionGroup?.register(selectable)
-                selectable.selectedTextAttributes = [.backgroundColor: NSColor(selectionColor).withAlphaComponent(0.45)]
+                selectable.selectedTextAttributes = ChatTextSelection.attributes(for: colorScheme)
             }
         }
         // Keep link cursors on individual runs (pointingHand for direct links, arrow for source badges);

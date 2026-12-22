@@ -10,9 +10,12 @@ struct ChatBubbleContextActions {
     let share: () -> Void
 }
 
-private struct ChatSelectionColorKey: EnvironmentKey {
-    static let defaultValue = Color(nsColor: .secondaryLabelColor)
+enum ChatTextSelection {
+    static func attributes(for scheme: ColorScheme) -> [NSAttributedString.Key: Any] {
+        [.backgroundColor: ThemeColor("backgroundNeutralIntense").nsColor(for: scheme)]
+    }
 }
+
 private struct ChatQuoteActionKey: EnvironmentKey {
     static var defaultValue: ((String) -> Void)? { nil }
 }
@@ -23,10 +26,6 @@ private struct ChatBubbleContextActionsKey: EnvironmentKey {
     static var defaultValue: ChatBubbleContextActions? { nil }
 }
 extension EnvironmentValues {
-    var chatSelectionColor: Color {
-        get { self[ChatSelectionColorKey.self] }
-        set { self[ChatSelectionColorKey.self] = newValue }
-    }
     var chatQuoteAction: ((String) -> Void)? {
         get { self[ChatQuoteActionKey.self] }
         set { self[ChatQuoteActionKey.self] = newValue }

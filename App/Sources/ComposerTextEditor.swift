@@ -1224,7 +1224,6 @@ struct ComposerTextEditor: NSViewRepresentable {
     var pasteLongText: (String) -> Bool
     var submit: () -> Void
     var shortcuts = SettingsPreferences()
-    @Environment(\.chatSelectionColor) private var selectionColor
     @Environment(\.colorScheme) private var colorScheme
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -1308,10 +1307,7 @@ struct ComposerTextEditor: NSViewRepresentable {
                 listMarker: ThemeColor.kTextSubtle.nsColor(for: colorScheme),
                 link: ThemeColor.kTextLink.nsColor(for: colorScheme)
             )
-        }
-        if context.coordinator.lastSelectionColor != selectionColor {
-            context.coordinator.lastSelectionColor = selectionColor
-            editor.selectedTextAttributes = [.backgroundColor: NSColor(selectionColor).withAlphaComponent(0.45)]
+            editor.selectedTextAttributes = ChatTextSelection.attributes(for: colorScheme)
         }
 
         if context.coordinator.lastResetRevision != resetRevision {
@@ -1339,7 +1335,6 @@ struct ComposerTextEditor: NSViewRepresentable {
         var lastResetRevision = 0
         var lastFocusRevision = 0
         var lastColorScheme: ColorScheme?
-        var lastSelectionColor: Color?
         var lastMarkedText = false
         var lastSingleLineWidth: CGFloat = -1
         var lastHasNewline = false
