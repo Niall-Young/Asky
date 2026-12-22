@@ -313,24 +313,31 @@ private final class CommandPipe: @unchecked Sendable {
     private let queue = DispatchQueue(label: "app.asky.command.pipe", qos: .utility)
     private let reader: DispatchSourceRead
     private var data = Data() // confined to queue
+    private var eof = false // confined to queue
 
     init() throws {
-        let fd = pipe.fileHandleForReading.fileDescriptor
+        let readHandle = pipe.fileHandleForReading
+        let fd = readHandle.fileDescriptor
         guard fcntl(fd, F_SETFL, O_NONBLOCK) != -1 else { throw POSIXError(.EIO) }
         reader = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
         reader.setEventHandler { [weak self] in self?.drain() }
+        // Keep the descriptor alive until Dispatch has unregistered the read source.
+        reader.setCancelHandler { try? readHandle.close() }
         reader.resume()
     }
 
     private func drain() {
+        guard !eof else { return }
         let fd = pipe.fileHandleForReading.fileDescriptor
         var buffer = [UInt8](repeating: 0, count: 16384)
         while true {
             let count = read(fd, &buffer, buffer.count)
             if count > 0 { data.append(contentsOf: buffer.prefix(count)) }
             else if count < 0 && errno == EINTR { continue }
+            else if count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) { return }
             else {
-                if count == 0 { reader.cancel() }
+                eof = true
+                reader.cancel()
                 return
             }
         }
@@ -338,8 +345,9 @@ private final class CommandPipe: @unchecked Sendable {
 
     func finish() -> String {
         queue.sync {
+            if !eof { drain() }
+            eof = true
             reader.cancel()
-            drain()
             return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }

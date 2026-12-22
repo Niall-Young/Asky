@@ -112,6 +112,8 @@ public final class AppsProvider: SearchProvider {
         self.usageStore = usageStore
     }
 
+    deinit { refreshTimer?.cancel() }
+
     public static var defaultRoots: [URL] {
         ["/Applications", "/System/Applications", "/System/Applications/Utilities", "/Applications/Utilities",
          "/System/Library/CoreServices/Applications", NSHomeDirectory() + "/Applications"]
