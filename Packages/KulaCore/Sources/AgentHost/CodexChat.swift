@@ -37,15 +37,17 @@ final class CodexChat: @unchecked Sendable {
         var request: JSONValue?
         var timer: DispatchSourceTimer?
         var canCache: Bool
+        var onActivity: (@Sendable () -> Void)?
 
         init(_ task: String, session: String, config: RuntimeLaunchConfig, messages: [JSONValue],
-             tools: [JSONValue], waiter: Waiter) {
+             tools: [JSONValue], waiter: Waiter, onActivity: (@Sendable () -> Void)? = nil) {
             self.task = task
             self.session = session
             self.config = config
             self.tools = tools
             self.messages = messages
             self.waiter = waiter
+            self.onActivity = onActivity
             canCache = messages.last?["role"] == "user" && messages.allSatisfy {
                 guard let text = $0["content"]?.stringValue else { return false }
                 return $0["role"] == "system" || ($0["role"] != "tool" && $0["tool_calls"] == nil && !text.contains("<attachment "))
@@ -82,7 +84,8 @@ final class CodexChat: @unchecked Sendable {
     }
 
     func complete(task: String, session: String, config: RuntimeLaunchConfig,
-                  messages: [JSONValue], tools: [JSONValue], continuing: Bool = false) async throws -> NativeCompletion {
+                  messages: [JSONValue], tools: [JSONValue], continuing: Bool = false,
+                  onActivity: (@Sendable () -> Void)? = nil) async throws -> NativeCompletion {
         guard !config.model.isEmpty, !config.model.hasPrefix("-") else { throw LocalAIError.unavailable }
         try Task.checkCancellation()
         let cancelled = OSAllocatedUnfairLock(initialState: false)
@@ -94,6 +97,7 @@ final class CodexChat: @unchecked Sendable {
                         return
                     }
                     if let turn = self.turns[task] {
+                        turn.onActivity = onActivity
                         self.answer(turn, messages: messages, waiter: waiter)
                         return
                     }
@@ -101,7 +105,7 @@ final class CodexChat: @unchecked Sendable {
                         waiter.resume(throwing: LocalAIError.disconnected)
                         return
                     }
-                    let turn = Turn(task, session: session, config: config, messages: messages, tools: tools, waiter: waiter)
+                    let turn = Turn(task, session: session, config: config, messages: messages, tools: tools, waiter: waiter, onActivity: onActivity)
                     do {
                         if self.cli?.running != true {
                             self.reset(LocalAIError.disconnected)
@@ -373,7 +377,10 @@ final class CodexChat: @unchecked Sendable {
             return
         default: decline(frame); return
         }
-        if turn.waiter != nil && turn.request == nil { arm(turn, progressTimeout) }
+        if turn.waiter != nil && turn.request == nil {
+            turn.onActivity?()
+            arm(turn, progressTimeout)
+        }
     }
 
     private func decline(_ frame: JSONValue) {

@@ -1407,3 +1407,5 @@
 "任务规模较大，仍在正常推进，请稍候" = "Tarea extensa en curso, avanzando con normalidad, espera un momento";
 "当前处理耗时较长，任务仍在运行，未中断" = "El procesamiento lleva más tiempo; la tarea sigue en ejecución sin interrupciones";
 "仍在持续处理中，完成后将直接呈现结果" = "Procesamiento en curso; el resultado se mostrará al finalizar";
+"好一会儿没收到响应了，可能卡住了，可以点停止后重试" = "Lleva un buen rato sin responder y puede haberse quedado bloqueado, puedes detenerlo y reintentar";
+"长时间未收到响应，可能已卡住，建议停止后重试" = "Sin respuesta durante demasiado tiempo; la tarea podría estar bloqueada, se recomienda detener y reintentar";

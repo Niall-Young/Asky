@@ -1407,3 +1407,5 @@
 "任务规模较大，仍在正常推进，请稍候" = "Tâche volumineuse en cours, progression normale, veuillez patienter";
 "当前处理耗时较长，任务仍在运行，未中断" = "Le traitement est long, mais la tâche s’exécute toujours sans interruption";
 "仍在持续处理中，完成后将直接呈现结果" = "Traitement toujours en cours, le résultat s’affichera dès la fin";
+"好一会儿没收到响应了，可能卡住了，可以点停止后重试" = "Aucune réponse depuis un moment, c’est peut-être bloqué — tu peux arrêter et réessayer";
+"长时间未收到响应，可能已卡住，建议停止后重试" = "Aucune réponse reçue depuis longtemps ; la tâche est peut-être bloquée, il est conseillé d’arrêter et de réessayer";

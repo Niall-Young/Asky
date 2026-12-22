@@ -1407,3 +1407,5 @@
 "任务规模较大，仍在正常推进，请稍候" = "Large task in progress, continuing normally, please wait";
 "当前处理耗时较长，任务仍在运行，未中断" = "Extended processing in progress; task is still running";
 "仍在持续处理中，完成后将直接呈现结果" = "Processing continues; results will be shown upon completion";
+"好一会儿没收到响应了，可能卡住了，可以点停止后重试" = "Haven't received a response in a while—it may be stuck, you can stop and try again";
+"长时间未收到响应，可能已卡住，建议停止后重试" = "No response received for an extended time; the task may be stalled—consider stopping and retrying";

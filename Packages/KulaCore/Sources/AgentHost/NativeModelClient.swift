@@ -432,16 +432,23 @@ struct NativeCompletionDecoder {
 
 public struct NativeModelClient: Sendable {
     public typealias Transport = @Sendable (URLRequest, @escaping @Sendable (String) -> Void) async throws -> NativeCompletion
+    private typealias ActivityTransport = @Sendable (URLRequest, @escaping @Sendable (String) -> Void, (@Sendable () -> Void)?) async throws -> NativeCompletion
     private static let cacheLog = Logger(subsystem: "app.kulahere.KulaHere", category: "ModelCache")
-    private let transport: Transport
+    private let transport: ActivityTransport
     public init(transport: Transport? = nil) {
-        if let transport { self.transport = transport }
-        else {
+        if let transport {
+            self.transport = { request, delta, onActivity in
+                try await transport(request, { text in
+                    onActivity?()
+                    delta(text)
+                })
+            }
+        } else {
             // Streaming replies run without a fixed total cap; only the stall timer and explicit
             // cancellation end them early.
             let connection = ModelHTTPConnection(timeouts: .streaming)
-            self.transport = { request, delta in
-                try await Self.send(request, session: connection.session, delta: delta)
+            self.transport = { request, delta, onActivity in
+                try await Self.send(request, session: connection.session, delta: delta, onActivity: onActivity)
             }
         }
     }
@@ -516,9 +523,12 @@ public struct NativeModelClient: Sendable {
     }
 
     func complete(config: RuntimeLaunchConfig, messages: [JSONValue], tools: [JSONValue], phase: ModelRequestPhase,
-                  delta: @escaping @Sendable (String) -> Void) async throws -> NativeCompletion {
+                  delta: @escaping @Sendable (String) -> Void,
+                  onActivity: (@Sendable () -> Void)? = nil) async throws -> NativeCompletion {
         if let provider = config.localProvider {
-            return try await LocalAIClient(provider).complete(config: config, messages: messages, tools: tools, delta: delta)
+            return try await LocalAIClient(provider).complete(
+                config: config, messages: messages, tools: tools, delta: delta, onActivity: onActivity
+            )
         }
         guard let endpoint = try? ModelHTTPConnection.endpoint(config.baseURL) else { throw NativeModelError.invalidURL }
         // Idle timeout only: URLRequest.timeoutInterval is reset whenever new data arrives, so a long
@@ -562,7 +572,7 @@ public struct NativeModelClient: Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         request.httpBody = try encoder.encode(JSONValue.object(body))
-        let reply = try await transport(request, delta)
+        let reply = try await transport(request, delta, onActivity)
         if let usage = reply.cacheUsage {
             Self.cacheLog.notice("phase=\(phase.rawValue, privacy: .public) hit=\(usage.hit) miss=\(usage.miss)")
         }
@@ -573,7 +583,8 @@ public struct NativeModelClient: Sendable {
     ///
     /// The session owns the timeouts: a streaming session keeps the stall timer and carries no fixed
     /// total cap, so a reply that keeps producing data is never cut off by a wall-clock limit.
-    static func send(_ request: URLRequest, session: URLSession, delta: @escaping @Sendable (String) -> Void) async throws -> NativeCompletion {
+    static func send(_ request: URLRequest, session: URLSession, delta: @escaping @Sendable (String) -> Void,
+                     onActivity: (@Sendable () -> Void)? = nil) async throws -> NativeCompletion {
         let progress = StreamProgress()
         for attempt in 0...1 {
             do {
@@ -588,7 +599,7 @@ public struct NativeModelClient: Sendable {
                 // Explicit cancellation stops the transfer itself, not just the byte loop, so a
                 // cancelled request is released even while no bytes are arriving.
                 return try await withTaskCancellationHandler {
-                    try await Self.consume(stream: stream, http: http, progress: progress, delta: delta)
+                    try await Self.consume(stream: stream, http: http, progress: progress, delta: delta, onActivity: onActivity)
                 } onCancel: { handle.cancel() }
             } catch let error as URLError where attempt == 0 && !progress.hasEmitted
                 && [.networkConnectionLost, .timedOut, .cannotConnectToHost].contains(error.code) {
@@ -599,7 +610,8 @@ public struct NativeModelClient: Sendable {
     }
 
     private static func consume(stream: URLSession.AsyncBytes, http: HTTPURLResponse, progress: StreamProgress,
-                                delta: @escaping @Sendable (String) -> Void) async throws -> NativeCompletion {
+                                delta: @escaping @Sendable (String) -> Void,
+                                onActivity: (@Sendable () -> Void)? = nil) async throws -> NativeCompletion {
         guard (200..<300).contains(http.statusCode) else {
             var errorBody = Data()
             for try await byte in stream {
@@ -620,6 +632,7 @@ public struct NativeModelClient: Sendable {
             let payload = event.joined(separator: "\n"); event.removeAll()
             if payload == "[DONE]" { return true }
             let value = try JSONDecoder().decode(JSONValue.self, from: Data(payload.utf8))
+            onActivity?()
             if let content = try decoder.consume(value), !content.isEmpty { progress.markEmitted(); delta(content) }
             return false
         }
@@ -636,8 +649,10 @@ public struct NativeModelClient: Sendable {
                     // Some compatible endpoints leave the response open after [DONE].
                     stream.task.cancel()
                     break
-                }
-                else if value.hasPrefix("data:") {
+                } else if value.hasPrefix(":") {
+                    // Server SSE comment keep-alive frame confirms the stream is still alive.
+                    onActivity?()
+                } else if value.hasPrefix("data:") {
                     event.append(String(value.dropFirst(5)).trimmingCharacters(in: .whitespaces))
                     guard event.reduce(0, { $0 + $1.utf8.count }) <= 1024 * 1024 else { throw NativeModelError.limit }
                 }
@@ -645,6 +660,7 @@ public struct NativeModelClient: Sendable {
         }
         if isJSON {
             let value = try JSONDecoder().decode(JSONValue.self, from: json)
+            onActivity?()
             if let content = try decoder.consume(value) { progress.markEmitted(); delta(content) }
         } else { _ = try consumeEvent() }
         return try decoder.result()

@@ -282,6 +282,7 @@ public actor AgentHost {
                 tasks[id]?.state = st
                 emit(id, .taskState(taskID: id, st))
             }
+        case .heartbeat(let id): emit(id, .heartbeat(taskID: id))
         case .textDelta(let id, let t): emit(id, .textDelta(taskID: id, t))
         case .message(let id, let t): emit(id, .message(taskID: id, t))
         case .clarification(let id, let q):

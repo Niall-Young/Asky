@@ -3,13 +3,28 @@ import AgentHost
 import Contracts
 import ToolService
 
-/// Generates transient, persona-aware reassurance copy displayed inside `ChatTypingBubble`
-/// while an active AI turn runs longer than `initialDelay`, refreshing periodically for
-/// multi-minute tasks and disappearing once the reply arrives.
+/// Generates transient, persona-aware reassurance and honest stall-warning copy displayed
+/// inside `ChatTypingBubble` while an active AI turn runs longer than `initialDelay`,
+/// refreshing periodically when backed by real runtime activity and disappearing on completion.
 enum AgentLongWaitNarration: Sendable {
     static let initialDelay: Duration = .seconds(10)
     static let rotationInterval: Duration = .seconds(25)
     static let defaultExtendedThreshold: TimeInterval = 60
+    /// How long a model wait may stay completely silent (zero stream bytes / heartbeats) before
+    /// switching from reassurance to an honest suspected-stall warning.
+    static let defaultModelStallThreshold: TimeInterval = 45
+    /// Single-tool invocations (e.g. CLI commands or web fetches) may buffer output before returning.
+    static let defaultToolStallThreshold: TimeInterval = 90
+
+    struct Status: Equatable, Hashable, Sendable {
+        enum Kind: Equatable, Hashable, Sendable {
+            case working
+            case suspectedStall
+        }
+
+        let text: String
+        let kind: Kind
+    }
 
     enum Activity: Equatable, Sendable {
         case compacting
@@ -65,6 +80,57 @@ enum AgentLongWaitNarration: Sendable {
             return .localData
         }
         return .automationAndTools
+    }
+
+    static func stallThreshold(
+        isWaitingOnTool: Bool,
+        modelThreshold: TimeInterval = defaultModelStallThreshold,
+        toolThreshold: TimeInterval = defaultToolStallThreshold
+    ) -> TimeInterval {
+        isWaitingOnTool ? toolThreshold : modelThreshold
+    }
+
+    static func stallMessage(style: AgentPromptStyle) -> String {
+        switch style {
+        case .friendly:
+            return L10n.text("好一会儿没收到响应了，可能卡住了，可以点停止后重试", table: .localizable)
+        case .rigorous:
+            return L10n.text("长时间未收到响应，可能已卡住，建议停止后重试", table: .localizable)
+        }
+    }
+
+    /// Resolves either a calm working status (only claiming active progress when real backend
+    /// liveness is recent) or an honest suspected-stall warning when backend silence exceeds
+    /// the applicable threshold.
+    static func status(
+        for activity: Activity,
+        style: AgentPromptStyle,
+        elapsed: TimeInterval = 0,
+        silentFor: TimeInterval = 0,
+        isWaitingOnTool: Bool = false,
+        extendedThreshold: TimeInterval = defaultExtendedThreshold,
+        modelStallThreshold: TimeInterval = defaultModelStallThreshold,
+        toolStallThreshold: TimeInterval = defaultToolStallThreshold,
+        step: Int = 0,
+        avoiding previous: String? = nil
+    ) -> Status {
+        let stallLimit = stallThreshold(
+            isWaitingOnTool: isWaitingOnTool,
+            modelThreshold: modelStallThreshold,
+            toolThreshold: toolStallThreshold
+        )
+        if silentFor >= stallLimit {
+            return Status(text: stallMessage(style: style), kind: .suspectedStall)
+        }
+        let text = message(
+            for: activity,
+            style: style,
+            elapsed: elapsed,
+            extendedThreshold: extendedThreshold,
+            step: step,
+            avoiding: previous
+        )
+        return Status(text: text, kind: .working)
     }
 
     /// Selects a localized reassurance message for the current phase, mixing in calm

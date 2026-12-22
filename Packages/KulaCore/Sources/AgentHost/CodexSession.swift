@@ -102,7 +102,7 @@ final class CodexSession {
     }
 
     func complete(_ config: RuntimeLaunchConfig, prompt: LocalAIPrompt, tools: [JSONValue],
-                  delta: (String) -> Void) throws -> NativeCompletion {
+                  delta: (String) -> Void, onActivity: (@Sendable () -> Void)? = nil) throws -> NativeCompletion {
         let functions = tools.compactMap { $0["function"] }
         let specs = Self.toolSpecs(tools)
         let thread = try request("thread/start", [
@@ -119,6 +119,7 @@ final class CodexSession {
         var text = "", final = ""
         while let frame = try cli.next() {
             guard let event = frame["params"], event["threadId"] == .string(id) else { continue }
+            onActivity?()
             switch frame["method"] {
             case "item/agentMessage/delta":
                 if let part = event["delta"]?.stringValue { text += part; delta(part) }

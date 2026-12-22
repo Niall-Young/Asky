@@ -67,6 +67,7 @@ public enum HostMessage: Sendable, Equatable {
 public enum RuntimeMessage: Sendable, Equatable {
     case ready(protocolVersion: Int, runtimeVersion: String)
     case taskState(taskID: String, AgentTaskState, sessionFile: String?)
+    case heartbeat(taskID: String)
     case textDelta(taskID: String, String)
     case message(taskID: String, String)
     case toolCall(taskID: String, callID: String, tool: String, arguments: JSONValue, intent: UserIntent)
@@ -88,6 +89,7 @@ public enum RuntimeMessage: Sendable, Equatable {
         case "taskState":
             guard let st = AgentTaskState(rawValue: try s("state")) else { throw FrameError.malformed(CoreLocalization.text("任务状态无效")) }
             return .taskState(taskID: try s("taskID"), st, sessionFile: v["sessionFile"]?.stringValue)
+        case "heartbeat": return .heartbeat(taskID: try s("taskID"))
         case "textDelta": return .textDelta(taskID: try s("taskID"), try s("text"))
         case "message": return .message(taskID: try s("taskID"), try s("text"))
         case "toolCall":

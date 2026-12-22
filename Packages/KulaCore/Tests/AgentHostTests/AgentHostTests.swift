@@ -280,6 +280,22 @@ func finalState(_ events: [AgentEvent]) -> AgentTaskState? {
         #expect(await host.state == .notRunning)
     }
 
+    @Test func heartbeatFramesForwardToTaskStream() async {
+        let (host, _) = makeHost(script: { msg, reply, _ in
+            if msg["type"]?.stringValue == "prompt", let id = msg["request"]?["taskID"]?.stringValue {
+                reply(["type": "taskState", "taskID": .string(id), "state": "running"])
+                reply(["type": "heartbeat", "taskID": .string(id)])
+                reply(["type": "message", "taskID": .string(id), "text": "ok"])
+                reply(["type": "taskState", "taskID": .string(id), "state": "completed"])
+            }
+        })
+        let request = AgentRequest(sessionID: "s", text: "ping")
+        let events = await collect(await host.submit(request))
+        #expect(events.contains(.heartbeat(taskID: request.taskID)))
+        #expect(finalState(events) == .completed)
+        await host.shutdown()
+    }
+
     @Test func missingConfigurationNeverLaunches() async {
         let (host, launches) = makeHost(configured: false)
         let events = await collect(await host.submit(AgentRequest(sessionID: "s", text: "a")))

@@ -4189,17 +4189,30 @@ enum AgentReplyRegression {
         for style in [AgentPromptStyle.friendly, .rigorous] {
             let extended = AgentLongWaitNarration.extendedWaitCandidates(style: style)
             precondition(extended.count >= 3 && extended.allSatisfy { !$0.isEmpty && !$0.hasSuffix("。") })
+            let stall = AgentLongWaitNarration.stallMessage(style: style)
+            precondition(!stall.isEmpty && !stall.hasSuffix("。"))
         }
+        precondition(AgentLongWaitNarration.status(
+            for: .thinking, style: .friendly, elapsed: 120, silentFor: 50, isWaitingOnTool: false
+        ).kind == .suspectedStall, "Extended silence without heartbeat must report suspectedStall, never fake progress")
+        precondition(AgentLongWaitNarration.status(
+            for: .automationAndTools, style: .rigorous, elapsed: 120, silentFor: 60, isWaitingOnTool: true
+        ).kind == .working, "Tool waits below toolStallThreshold stay working")
+        precondition(AgentLongWaitNarration.status(
+            for: .automationAndTools, style: .rigorous, elapsed: 120, silentFor: 95, isWaitingOnTool: true
+        ).kind == .suspectedStall, "Silent tool exceeding toolStallThreshold must report suspectedStall")
 
         let store = ConversationStore(app.store)
         let model = AgentModel(app: app)
         model.longWaitInitialDelay = .milliseconds(50)
         model.longWaitRotationInterval = .milliseconds(50)
         model.longWaitExtendedThreshold = 0.09
+        model.longWaitModelStallThreshold = 0.16
+        model.longWaitToolStallThreshold = 0.30
         let originalStyle = app.settings.agentPromptStyle
         defer { app.settings.agentPromptStyle = originalStyle }
 
-        // 3. Long pure thinking shows transient status, rotates periodically (including extended-wait lines),
+        // 3. Long pure thinking with real backend heartbeats rotates periodically (including extended-wait lines),
         //    and disappears cleanly without persisting any bubble into transcript items or history.
         app.settings.agentPromptStyle = .friendly
         let cid1 = try store.create(title: "Long wait transient rotation")
@@ -4207,33 +4220,46 @@ enum AgentReplyRegression {
         model.open(cid1)
         model.beginResponse(taskID: "lw-think")
         model.handle(.taskState(taskID: "lw-think", .running), conversationID: cid1)
-        precondition(model.longWaitStatusText == nil, "Status must stay hidden before initial delay")
+        precondition(model.longWaitStatus == nil, "Status must stay hidden before initial delay")
 
         try await Task.sleep(for: .milliseconds(80))
-        let firstStatus = model.longWaitStatusText
-        precondition(firstStatus == AgentLongWaitNarration.message(for: .thinking, style: .friendly, step: 0),
-                     "Expected first thinking status, got \(String(describing: firstStatus))")
+        let firstStatus = model.longWaitStatus
+        precondition(firstStatus?.kind == .working && firstStatus?.text == AgentLongWaitNarration.message(for: .thinking, style: .friendly, step: 0),
+                     "Expected first working thinking status, got \(String(describing: firstStatus))")
         precondition(model.items.filter { $0.responseID == "lw-think" && $0.kind == .toolNarration }.isEmpty,
                      "Transient status must not append permanent toolNarration bubbles")
 
-        var observedStatuses: [String] = firstStatus.map { [$0] } ?? []
+        var observedStatuses: [String] = firstStatus.map { [$0.text] } ?? []
         for _ in 0..<5 {
+            // Simulate real stream heartbeats keeping the turn alive.
+            model.handle(.heartbeat(taskID: "lw-think"), conversationID: cid1)
             try await Task.sleep(for: .milliseconds(60))
-            if let text = model.longWaitStatusText, text != observedStatuses.last {
-                observedStatuses.append(text)
+            if let status = model.longWaitStatus {
+                precondition(status.kind == .working, "Live heartbeats must keep status in .working")
+                if status.text != observedStatuses.last {
+                    observedStatuses.append(status.text)
+                }
             }
         }
         precondition(Set(observedStatuses).count >= 3,
-                     "Long-running turn must rotate across multiple reassurance lines, saw \(observedStatuses)")
+                     "Long-running turn with heartbeats must rotate across multiple reassurance lines, saw \(observedStatuses)")
         let friendlyExtended = Set(AgentLongWaitNarration.extendedWaitCandidates(style: .friendly))
         precondition(observedStatuses.contains { friendlyExtended.contains($0) },
-                     "Extended-duration turns must surface calm long-running reassurance lines, saw \(observedStatuses)")
+                     "Extended-duration turns backed by heartbeats must surface calm long-running reassurance lines, saw \(observedStatuses)")
+
+        // 3b. When heartbeats stop completely, status must switch honestly to suspectedStall (and recover if heartbeat resumes).
+        try await Task.sleep(for: .milliseconds(220))
+        precondition(model.longWaitStatus?.kind == .suspectedStall && model.longWaitStatus?.text == AgentLongWaitNarration.stallMessage(style: .friendly),
+                     "True backend silence must trigger honest suspectedStall warning, got \(String(describing: model.longWaitStatus))")
+        model.handle(.heartbeat(taskID: "lw-think"), conversationID: cid1)
+        precondition(model.longWaitStatus?.kind == .working,
+                     "Incoming real heartbeat must recover suspectedStall back to .working")
 
         model.handle(.message(taskID: "lw-think", "这是最终分析结果"), conversationID: cid1)
-        precondition(model.longWaitStatusText == nil, "Arrival of final message must clear transient status")
+        precondition(model.longWaitStatus == nil, "Arrival of final message must clear transient status")
         model.handle(.taskState(taskID: "lw-think", .completed), conversationID: cid1)
         model.finishTask(conversationID: cid1)
-        precondition(model.longWaitStatusText == nil, "Completed turn must leave no transient status")
+        precondition(model.longWaitStatus == nil, "Completed turn must leave no transient status")
         precondition(model.items.filter { $0.kind == .toolNarration }.isEmpty,
                      "Transient status must never remain in transcript after completion")
         model.open(cid1)
@@ -4243,6 +4269,8 @@ enum AgentReplyRegression {
         // 4. Activity transitions refresh transient status immediately (web -> synthesizing -> compacting) in rigorous tone.
         app.settings.agentPromptStyle = .rigorous
         model.longWaitExtendedThreshold = 60
+        model.longWaitModelStallThreshold = 45
+        model.longWaitToolStallThreshold = 90
         let cid2 = try store.create(title: "Long wait phase transitions")
         _ = try store.append(conversationID: cid2, role: "user", text: "查一下最新财报")
         model.open(cid2)
@@ -4256,20 +4284,20 @@ enum AgentReplyRegression {
             AgentLongWaitNarration.message(for: .webResearch, style: .rigorous, step: 0),
             AgentLongWaitNarration.message(for: .webResearch, style: .rigorous, step: 1),
         ])
-        precondition(model.longWaitStatusText.map { expectedWebRigorous.contains($0) } == true,
-                     "Expected rigorous web status, got \(String(describing: model.longWaitStatusText))")
+        precondition(model.longWaitStatus?.kind == .working && model.longWaitStatus.map { expectedWebRigorous.contains($0.text) } == true,
+                     "Expected rigorous web status, got \(String(describing: model.longWaitStatus))")
 
         model.handle(.toolResult(taskID: "lw-web", ExecutionResult(requestID: "lw-web-call", status: .completed)), conversationID: cid2)
-        precondition(model.longWaitStatusText == AgentLongWaitNarration.message(for: .synthesizingAfterTools, style: .rigorous),
+        precondition(model.longWaitStatus?.kind == .working && model.longWaitStatus?.text == AgentLongWaitNarration.message(for: .synthesizingAfterTools, style: .rigorous),
                      "Finishing tools should immediately refresh visible status to synthesis copy")
 
         model.handle(.taskState(taskID: "lw-web", .compacting), conversationID: cid2)
-        precondition(model.longWaitStatusText == AgentLongWaitNarration.message(for: .compacting, style: .rigorous),
+        precondition(model.longWaitStatus?.kind == .working && model.longWaitStatus?.text == AgentLongWaitNarration.message(for: .compacting, style: .rigorous),
                      "Entering compaction should immediately refresh visible status to compaction copy")
 
         model.handle(.taskState(taskID: "lw-web", .completed), conversationID: cid2)
         model.finishTask(conversationID: cid2)
-        precondition(model.longWaitStatusText == nil)
+        precondition(model.longWaitStatus == nil)
 
         // 5. Quick reply finishing before delay never surfaces transient status.
         let cid3 = try store.create(title: "Long wait quick reply")
@@ -4280,7 +4308,7 @@ enum AgentReplyRegression {
         model.handle(.taskState(taskID: "lw-quick", .completed), conversationID: cid3)
         model.finishTask(conversationID: cid3)
         try await Task.sleep(for: .milliseconds(80))
-        precondition(model.longWaitStatusText == nil, "Quick replies must never show long-wait status")
+        precondition(model.longWaitStatus == nil, "Quick replies must never show long-wait status")
 
         // 6. Waiting on user confirmation clears & pauses transient status; resuming re-arms it.
         let cid4 = try store.create(title: "Long wait confirmation pause")
@@ -4292,16 +4320,16 @@ enum AgentReplyRegression {
             changes: ["删除日程"], argumentsDigest: "digest", origin: .agent(sessionID: cid4)
         )), conversationID: cid4)
         try await Task.sleep(for: .milliseconds(80))
-        precondition(model.longWaitStatusText == nil, "Must not show running status while awaiting user confirmation")
+        precondition(model.longWaitStatus == nil, "Must not show running status while awaiting user confirmation")
         model.handle(.taskState(taskID: "lw-confirm", .compacting), conversationID: cid4)
         try await Task.sleep(for: .milliseconds(80))
-        precondition(model.longWaitStatusText == AgentLongWaitNarration.message(for: .compacting, style: .rigorous),
+        precondition(model.longWaitStatus?.kind == .working && model.longWaitStatus?.text == AgentLongWaitNarration.message(for: .compacting, style: .rigorous),
                      "Resuming after confirmation should re-arm transient status")
         model.handle(.taskState(taskID: "lw-confirm", .completed), conversationID: cid4)
         model.finishTask(conversationID: cid4)
-        precondition(model.longWaitStatusText == nil)
+        precondition(model.longWaitStatus == nil)
 
-        print("Long-wait narration regression passed: transient rotation, extended reassurance, phase refresh, confirmation pause, and clean dismissal")
+        print("Long-wait narration regression passed: heartbeat liveness, honest stall warning & recovery, phase refresh, confirmation pause, and clean dismissal")
     }
 
     static func pagingRegression(app: AppModel) throws {

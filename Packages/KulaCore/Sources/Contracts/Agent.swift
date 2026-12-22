@@ -172,6 +172,7 @@ public enum AgentTaskState: String, Sendable, Codable {
 
 public enum AgentEvent: Sendable, Hashable {
     case taskState(taskID: String, AgentTaskState)
+    case heartbeat(taskID: String)
     case textDelta(taskID: String, String)
     case message(taskID: String, String)
     case toolCall(taskID: String, ActionRequest)

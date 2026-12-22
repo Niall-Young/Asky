@@ -54,15 +54,16 @@ extension LocalAIClient {
     }
 
     func complete(config: RuntimeLaunchConfig, messages: [JSONValue], tools: [JSONValue],
-                  delta: @escaping @Sendable (String) -> Void) async throws -> NativeCompletion {
+                  delta: @escaping @Sendable (String) -> Void,
+                  onActivity: (@Sendable () -> Void)? = nil) async throws -> NativeCompletion {
         guard !config.model.isEmpty, !config.model.hasPrefix("-") else { throw LocalAIError.unavailable }
         return try await run(timeout: 120) { cli in
             let prompt = try LocalAIPrompt(messages)
             switch provider {
             case .codex:
-                return try CodexSession(cli, forChat: true).complete(config, prompt: prompt, tools: tools, delta: delta)
+                return try CodexSession(cli, forChat: true).complete(config, prompt: prompt, tools: tools, delta: delta, onActivity: onActivity)
             case .claude:
-                return try Self.claude(cli, config, prompt, tools, delta)
+                return try Self.claude(cli, config, prompt, tools, delta, onActivity: onActivity)
             case .cursor, .opencode:
                 guard prompt.images.isEmpty else { throw NativeModelError.failure(.unsupportedImage) }
                 if provider == .cursor {
@@ -76,6 +77,7 @@ extension LocalAIClient {
                 cli.finishInput()
                 var text = ""
                 while let event = try cli.next() {
+                    onActivity?()
                     switch event["type"] {
                     case "error": throw Self.failure(event["error"])
                     case "text":
@@ -98,7 +100,8 @@ extension LocalAIClient {
     }
 
     private static func claude(_ cli: LocalAIProcess, _ config: RuntimeLaunchConfig, _ prompt: LocalAIPrompt,
-                               _ tools: [JSONValue], _ delta: (String) -> Void) throws -> NativeCompletion {
+                               _ tools: [JSONValue], _ delta: (String) -> Void,
+                               onActivity: (@Sendable () -> Void)? = nil) throws -> NativeCompletion {
         var args = claudeFlags + ["--model", config.model, "--include-partial-messages", "--max-turns", "1"]
         if let effort = config.reasoningEffort { args += ["--effort", effort.rawValue] }
         // Pass private prompts and attachments through stdin, never command arguments.
@@ -120,6 +123,7 @@ extension LocalAIClient {
         try cli.send(["type": "user", "message": ["role": "user", "content": .array(content)]])
         var text = ""
         while let frame = try cli.next() {
+            onActivity?()
             switch frame["type"] {
             case "control_response":
                 if frame["response"]?["subtype"] == "error" { throw LocalAIError.unavailable }

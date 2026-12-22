@@ -1,6 +1,29 @@
 import Foundation
 import Contracts
 import ToolService
+import os
+
+private final class HeartbeatThrottle: Sendable {
+    private let interval: TimeInterval
+    private let lastSent = OSAllocatedUnfairLock<Date?>(initialState: nil)
+    private let emit: @Sendable () -> Void
+
+    init(interval: TimeInterval = 5, emit: @escaping @Sendable () -> Void) {
+        self.interval = interval
+        self.emit = emit
+    }
+
+    func pulse(now: Date = Date()) {
+        let shouldEmit = lastSent.withLock { previous -> Bool in
+            if let previous, now.timeIntervalSince(previous) < interval {
+                return false
+            }
+            previous = now
+            return true
+        }
+        if shouldEmit { emit() }
+    }
+}
 
 /// In-process Swift runtime. Local providers own separate, cancellable CLI processes.
 /// Negative identity is local to this adapter; terminate never sends a Unix signal.
@@ -315,6 +338,13 @@ private actor NativeAgentEngine {
             var calendarFieldCorrectionSent = false
             var lastPromptTokens: Int?
             var aggressiveToolFold = false
+            let eventsContinuation = events
+            let heartbeatFrame = try? checkedFrame(["type": "heartbeat", "taskID": .string(id)])
+            let heartbeat = HeartbeatThrottle {
+                if let heartbeatFrame {
+                    eventsContinuation.yield(heartbeatFrame)
+                }
+            }
             while true {
                 try Task.checkCancellation()
                 // Proactive compaction: prefer provider-reported prompt_tokens, with a conservative
@@ -344,7 +374,8 @@ private actor NativeAgentEngine {
                         // Return the checked result to the outstanding server request. The same
                         // Codex turn already holds the prompt, attachments and earlier results.
                         let completed = try await codex.complete(task: id, session: request.sessionID, config: config,
-                            messages: Array(messages.suffix(1)), tools: available, continuing: true)
+                            messages: Array(messages.suffix(1)), tools: available, continuing: true,
+                            onActivity: { heartbeat.pulse() })
                         continuingCodex = !completed.calls.isEmpty
                         response = completed
                         break
@@ -370,7 +401,8 @@ private actor NativeAgentEngine {
                         if persistentCodex {
                             do {
                                 let completed = try await codex.complete(task: id, session: request.sessionID,
-                                    config: config, messages: completionMessages, tools: available)
+                                    config: config, messages: completionMessages, tools: available,
+                                    onActivity: { heartbeat.pulse() })
                                 continuingCodex = !completed.calls.isEmpty
                                 response = completed
                                 break
@@ -379,7 +411,8 @@ private actor NativeAgentEngine {
                             }
                         }
                         let completed = try await client.complete(config: config, messages: completionMessages,
-                            tools: available, phase: phase, delta: { _ in })
+                            tools: available, phase: phase, delta: { _ in },
+                            onActivity: { heartbeat.pulse() })
                         lastPromptTokens = completed.promptTokens
                         response = completed
                         break
