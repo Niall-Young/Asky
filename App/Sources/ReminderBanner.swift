@@ -45,7 +45,10 @@ final class ReminderBannerCenter {
 
     static var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     static var slide: Animation { reduceMotion ? .easeOut(duration: 0.15) : .smooth(duration: 0.4) }
+    static var dismissSlide: Animation { reduceMotion ? .easeOut(duration: 0.15) : .easeOut(duration: 0.2) }
     static var reflow: Animation { reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.45, bounce: 0.12) }
+    static var dismissReflowDelay: TimeInterval { reduceMotion ? 0.15 : 0.12 }
+    static var dismissRemovalDelay: TimeInterval { reduceMotion ? 0.18 : 0.28 }
 
     let stack = ReminderBannerStack()
     private var panel: ReminderBannerPanel?
@@ -70,10 +73,10 @@ final class ReminderBannerCenter {
     }
 
     func show(_ item: ReminderBannerItem) {
-        guard stack.cards.filter({ !$0.leaving }).count < Self.maxCards else { waiting.append(item); return }
+        guard stack.live.count < Self.maxCards else { waiting.append(item); return }
         let panel = preparePanel()
         remaining[item.id] = item.lifetime
-        stack.cards.append(.init(item: item))
+        stack.append(item)
         panel.orderFrontRegardless()
         NSAccessibility.post(element: panel, notification: .announcementRequested,
                              userInfo: [.announcement: "\(item.title)，\(item.body)", .priority: NSAccessibilityPriorityLevel.high.rawValue])
@@ -82,23 +85,42 @@ final class ReminderBannerCenter {
 
     func dismiss(_ id: UUID) {
         waiting.removeAll { $0.id == id }
-        guard let index = stack.cards.firstIndex(where: { $0.id == id && !$0.leaving }) else { return }
+        guard let index = stack.cards.firstIndex(where: { $0.id == id && !$0.dismissing }) else { return }
         stopTimer(id)
         remaining[id] = nil
-        stack.cards[index].frozenY = stack.y(of: id)
-        stack.cards[index].leaving = true
-        stack.cards[index].settled = false
-        withAnimation(Self.reduceMotion ? .easeOut(duration: 0.15) : .easeOut(duration: 0.22)) { stack.cards[index].presented = false }
-        // The rest close the gap (or the next folded card comes forward) while this one slides out.
-        withAnimation(Self.reflow) { stack.layoutVersion += 1 }
-        DispatchQueue.main.asyncAfter(deadline: .now() + (Self.reduceMotion ? 0.15 : 0.3)) { [weak self] in
+        // Snapshot geometry before mutating `stack.cards` so SwiftUI Observation does not flush an
+        // unanimated transaction ahead of `withAnimation`.
+        let frozenY = stack.y(of: id)
+        let rank = stack.rank(of: id)
+        let frozenBehind = !stack.expanded && (rank ?? 0) > 0
+        let frozenDepth = CGFloat(min(rank ?? 0, Self.maxPeeking))
+        withAnimation(Self.dismissSlide) {
+            stack.cards[index].frozenY = frozenY
+            stack.cards[index].frozenBehind = frozenBehind
+            stack.cards[index].frozenDepth = frozenDepth
+            stack.cards[index].dismissing = true
+            stack.cards[index].settled = false
+            stack.cards[index].presented = false
+        }
+        afterChange()
+        // Let the departing card clear the column before remaining cards reflow upward, so translucent
+        // glass cards never overlap mid-exit and each motion owns its own animation transaction.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.dismissReflowDelay) { [weak self] in
+            guard let self, let i = stack.cards.firstIndex(where: { $0.id == id && !$0.vacated }) else { return }
+            withAnimation(Self.reflow) { stack.cards[i].vacated = true }
+            afterChange()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.dismissRemovalDelay) { [weak self] in
             guard let self else { return }
             stack.cards.removeAll { $0.id == id }
             if !waiting.isEmpty { show(waiting.removeFirst()) }
-            if stack.cards.isEmpty { panel?.orderOut(nil); stack.expanded = true }
+            if stack.cards.isEmpty {
+                panel?.orderOut(nil)
+                stack.expanded = true
+                shrinkWork?.cancel()
+            }
             afterChange()
         }
-        afterChange()
     }
 
     /// Called by the card view once SwiftUI knows its natural height.
@@ -108,12 +130,14 @@ final class ReminderBannerCenter {
         stack.cards[index].height = height
         afterChange()
         guard first else { return }
-        // A newcomer unfolds the stack so it is seen, then everything folds again after a pause.
-        if !stack.expanded { withAnimation(Self.reflow) { stack.expanded = true } }
         DispatchQueue.main.async { [weak self] in
-            guard let self, let i = stack.cards.firstIndex(where: { $0.id == id }) else { return }
-            withAnimation(Self.slide) { self.stack.cards[i].presented = true } completion: { [weak self] in
-                guard let self, let i = stack.cards.firstIndex(where: { $0.id == id }) else { return }
+            guard let self, let i = stack.cards.firstIndex(where: { $0.id == id && !$0.dismissing }) else { return }
+            // A newcomer unfolds the stack so it is seen, then everything folds again after a pause.
+            withAnimation(Self.slide) {
+                if !self.stack.expanded { self.stack.expanded = true }
+                self.stack.cards[i].presented = true
+            } completion: { [weak self] in
+                guard let self, let i = stack.cards.firstIndex(where: { $0.id == id && !$0.dismissing }) else { return }
                 withAnimation(.easeOut(duration: 0.15)) { self.stack.cards[i].settled = true }
             }
             scheduleFold()
@@ -141,7 +165,7 @@ final class ReminderBannerCenter {
         guard stack.expanded, !stack.hovering else { return }
         foldTimer = Timer.scheduledTimer(withTimeInterval: Self.foldDelay, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, !self.stack.hovering, self.stack.cards.filter({ !$0.leaving }).count > 1 else { return }
+                guard let self, !self.stack.hovering, self.stack.live.count > 1 else { return }
                 withAnimation(Self.reflow) { self.stack.expanded = false }
                 self.afterChange()
             }
@@ -155,9 +179,9 @@ final class ReminderBannerCenter {
 
     /// Auto-dismiss only counts down while a card is actually readable and the pointer is elsewhere.
     private func refreshTimers() {
-        let active = stack.active
+        let frontID = stack.active.first?.id
         for card in stack.cards {
-            let readable = card.presented && !card.leaving && (stack.expanded || active.first?.id == card.id)
+            let readable = card.presented && !card.dismissing && (stack.expanded || frontID == card.id)
             if readable && !stack.hovering { startTimer(card.id) } else { stopTimer(card.id) }
         }
     }
@@ -271,28 +295,46 @@ final class ReminderBannerCenter {
 final class ReminderBannerStack {
     struct Card: Identifiable {
         let item: ReminderBannerItem
+        /// Assigned once in creation order so z-index never changes during dismissal or reflow.
+        let zOrder: Double
         var height: CGFloat = 0
         var presented = false
         /// The outer shadow appears after the slide so it never trails the glass.
         var settled = false
-        var leaving = false
+        /// True as soon as dismissal starts; keeps the card frozen on its exit row.
+        var dismissing = false
+        /// True once the departing card clears its layout slot so remaining cards reflow cleanly.
+        var vacated = false
         var frozenY: CGFloat = 0
+        var frozenBehind = false
+        var frozenDepth: CGFloat = 0
         var id: UUID { item.id }
     }
 
     var cards: [Card] = []
     var expanded = true
     var hovering = false
-    /// Bumped inside withAnimation so a dismissal reflows the remaining cards in the same transaction.
-    var layoutVersion = 0
+    private var nextZOrder = 0
 
-    var active: [Card] { cards.filter { !$0.leaving && $0.height > 0 } }
+    @discardableResult
+    func append(_ item: ReminderBannerItem) -> Card {
+        let card = Card(item: item, zOrder: -Double(nextZOrder))
+        nextZOrder += 1
+        cards.append(card)
+        return card
+    }
+
+    /// Cards that still occupy a layout slot.
+    var active: [Card] { cards.filter { !$0.vacated && $0.height > 0 } }
+
+    /// Cards that have not started dismissing.
+    var live: [Card] { cards.filter { !$0.dismissing } }
 
     /// Position among the cards that still take part in the layout.
     func rank(of id: UUID) -> Int? { active.firstIndex { $0.id == id } }
 
     func y(of id: UUID) -> CGFloat {
-        if let card = cards.first(where: { $0.id == id }), card.leaving { return card.frozenY }
+        if let card = cards.first(where: { $0.id == id }), card.dismissing { return card.frozenY }
         guard let rank = rank(of: id) else { return 0 }
         if expanded {
             return active.prefix(rank).reduce(0) { $0 + $1.height + ReminderBannerCenter.gap }
@@ -314,41 +356,45 @@ private struct ReminderBannerStackView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let _ = stack.layoutVersion
         let front = stack.active.first
         ZStack(alignment: .top) {
             // All shadows sit below all glass surfaces and are excluded from every card,
             // so a neighbour's shadow cannot darken translucent content during reflow.
             shadowLayer
-            ForEach(stack.cards) { card in
-                let rank = stack.rank(of: card.id)
-                let behind = !stack.expanded && (rank ?? 0) > 0
-                let depth = CGFloat(min(rank ?? 0, ReminderBannerCenter.maxPeeking))
-                ReminderBannerCard(item: card.item, contentVisible: !behind,
-                                   // Folded cards take the front card's size so only an even sliver shows below it.
-                                   foldedHeight: behind ? front?.height : nil,
-                                   onDismiss: { center.dismiss(card.id) },
-                                   onHeight: { center.measured(card.id, height: $0) })
-                    .overlay {
-                        // A folded card is just a sliver: clicking it unfolds the stack instead of hitting hidden buttons.
-                        if behind {
-                            Color.clear.contentShape(Rectangle())
-                                .onTapGesture { center.expand() }
-                                .accessibilityHidden(true)
+            ZStack(alignment: .top) {
+                Color.clear
+                    .frame(width: ReminderBannerCenter.width, height: stack.contentHeight)
+                ForEach(stack.cards) { card in
+                    let rank = stack.rank(of: card.id)
+                    let behind = card.dismissing ? card.frozenBehind : (!stack.expanded && (rank ?? 0) > 0)
+                    let depth = card.dismissing ? card.frozenDepth : CGFloat(min(rank ?? 0, ReminderBannerCenter.maxPeeking))
+                    ReminderBannerCard(item: card.item, contentVisible: !behind,
+                                       isDismissing: card.dismissing,
+                                       // Folded cards take the front card's size so only an even sliver shows below it.
+                                       foldedHeight: behind ? front?.height : nil,
+                                       onDismiss: { center.dismiss(card.id) },
+                                       onHeight: { center.measured(card.id, height: $0) })
+                        .overlay {
+                            // A folded card is just a sliver: clicking it unfolds the stack instead of hitting hidden buttons.
+                            if behind && !card.dismissing {
+                                Color.clear.contentShape(Rectangle())
+                                    .onTapGesture { center.expand() }
+                                    .accessibilityHidden(true)
+                            }
                         }
-                    }
-                    .scaleEffect(behind ? 1 - depth * 0.05 : 1, anchor: .bottom)
-                    .offset(x: card.presented || ReminderBannerCenter.reduceMotion ? 0
-                            : ReminderBannerCenter.width + ReminderBannerCenter.shadowInset * 2,
-                            y: stack.y(of: card.id))
-                    .opacity(visible(card, rank: rank) ? 1 : 0)
-                    .zIndex(card.leaving ? 1000 : -Double(rank ?? 0))
-                    .allowsHitTesting(!card.leaving)
-                    .accessibilityHidden(behind)
+                        .scaleEffect(behind ? 1 - depth * 0.05 : 1, anchor: .bottom)
+                        .offset(x: card.presented || ReminderBannerCenter.reduceMotion ? 0
+                                : ReminderBannerCenter.width + ReminderBannerCenter.shadowInset * 2,
+                                y: stack.y(of: card.id))
+                        .opacity(visible(card, rank: rank) ? 1 : 0)
+                        .zIndex(card.zOrder)
+                        .allowsHitTesting(!card.dismissing)
+                        .accessibilityHidden(behind || card.dismissing)
+                }
             }
+            .frame(width: ReminderBannerCenter.width, alignment: .top)
+            .onHover { center.setHovering($0) }
         }
-        .frame(width: ReminderBannerCenter.width)
-        .onHover { center.setHovering($0) }
         .padding(ReminderBannerCenter.shadowInset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
@@ -359,7 +405,8 @@ private struct ReminderBannerStackView: View {
                 surface(for: card, castsShadow: true)
             }
         }
-        .frame(width: ReminderBannerCenter.width, height: stack.contentHeight, alignment: .top)
+        .frame(minWidth: ReminderBannerCenter.width, maxWidth: ReminderBannerCenter.width,
+               maxHeight: .infinity, alignment: .top)
         .mask {
             Rectangle().padding(-ReminderBannerCenter.shadowInset)
                 .overlay(alignment: .top) {
@@ -368,7 +415,8 @@ private struct ReminderBannerStackView: View {
                             surface(for: card, castsShadow: false)
                         }
                     }
-                    .frame(width: ReminderBannerCenter.width, height: stack.contentHeight, alignment: .top)
+                    .frame(minWidth: ReminderBannerCenter.width, maxWidth: ReminderBannerCenter.width,
+                           maxHeight: .infinity, alignment: .top)
                     .blendMode(.destinationOut)
                 }
                 .compositingGroup()
@@ -379,8 +427,8 @@ private struct ReminderBannerStackView: View {
 
     private func surface(for card: ReminderBannerStack.Card, castsShadow: Bool) -> some View {
         let rank = stack.rank(of: card.id)
-        let behind = !stack.expanded && (rank ?? 0) > 0
-        let depth = CGFloat(min(rank ?? 0, ReminderBannerCenter.maxPeeking))
+        let behind = card.dismissing ? card.frozenBehind : (!stack.expanded && (rank ?? 0) > 0)
+        let depth = card.dismissing ? card.frozenDepth : CGFloat(min(rank ?? 0, ReminderBannerCenter.maxPeeking))
         let height = behind ? stack.active.first?.height ?? card.height : card.height
         let shadowOpacity = colorScheme == .dark ? (behind ? 0.24 : 0.40) : (behind ? 0.08 : 0.16)
         return RoundedRectangle(cornerRadius: 20, style: .continuous)
@@ -399,7 +447,8 @@ private struct ReminderBannerStackView: View {
 
     private func visible(_ card: ReminderBannerStack.Card, rank: Int?) -> Bool {
         if ReminderBannerCenter.reduceMotion && !card.presented { return false }
-        if card.leaving || stack.expanded { return true }
+        if card.dismissing { return !card.frozenBehind || card.frozenDepth <= CGFloat(ReminderBannerCenter.maxPeeking) }
+        if stack.expanded { return true }
         return (rank ?? 0) <= ReminderBannerCenter.maxPeeking
     }
 }
@@ -431,6 +480,7 @@ private struct ReminderBannerCard: View {
 
     let item: ReminderBannerItem
     let contentVisible: Bool
+    let isDismissing: Bool
     let foldedHeight: CGFloat?
     let onDismiss: () -> Void
     let onHeight: (CGFloat) -> Void
@@ -549,7 +599,9 @@ private struct ReminderBannerCard: View {
         .frame(height: foldedHeight, alignment: .top)
         .clipped()
         .nativeGlassBackground(in: shape, followsLiquidGlassSetting: true)
-        .onHover { hovering = $0 }
+        .onHover { inside in
+            if !isDismissing { hovering = inside }
+        }
         .accessibilityElement(children: .contain)
     }
 }
