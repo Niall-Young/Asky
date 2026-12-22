@@ -73,6 +73,8 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
                                   close: { [weak self] in self?.close() })
         let host = NSHostingView(rootView: view)
         host.sizingOptions = []
+        // The custom header occupies the full-size window's transparent title bar.
+        host.safeAreaRegions = []
         host.frame = frame
         window.contentView = WindowSurface.solidContentView(host, cornerRadius: OnboardingView.radius)
         WindowSurface.register(window)
@@ -125,21 +127,19 @@ struct OnboardingView: View {
     let flow: OnboardingFlow
     let navigate: (OnboardingFlow.Action) -> Void
     let close: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var pageAnimation: Animation? {
+        reduceMotion ? nil : .timingCurve(0.22, 0.72, 0.24, 1, duration: 0.28)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            Group {
-                if flow.step == .welcome {
-                    welcome
-                } else {
-                    stepContent
-                        .frame(width: 470)
-                        .padding(.top, 26)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .overlay(alignment: .bottom) { SettingsToastOverlay(model: app.settingsToast) }
+            OnboardingPages(position: CGFloat(flow.step.rawValue), content: stepContent)
+                .animation(pageAnimation, value: flow.step)
+                .clipped()
+                .overlay(alignment: .bottom) { SettingsToastOverlay(model: app.settingsToast) }
             footer
         }
         .font(.system(size: 13))
@@ -148,9 +148,9 @@ struct OnboardingView: View {
         .solidWindowBackground(in: RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
     }
 
-    @ViewBuilder private var stepContent: some View {
-        switch flow.step {
-        case .welcome: EmptyView()
+    @ViewBuilder private func stepContent(_ step: OnboardingFlow.Step) -> some View {
+        switch step {
+        case .welcome: welcome
         case .shortcut: shortcut
         case .permissions:
             VStack(spacing: 42) {
@@ -172,14 +172,21 @@ struct OnboardingView: View {
     }
 
     private var header: some View {
-        ZStack {
+        let diameter: CGFloat = 5
+        let spacing: CGFloat = 7
+        return ZStack {
             WindowDragArea()
-            HStack(spacing: 7) {
-                ForEach(OnboardingFlow.Step.allCases, id: \.self) { step in
-                    Circle().fill(ThemeColor.kText)
-                        .opacity(step == flow.step ? 0.9 : 0.22)
-                        .frame(width: 5, height: 5)
+            HStack(spacing: spacing) {
+                ForEach(OnboardingFlow.Step.allCases, id: \.self) { _ in
+                    Circle().fill(ThemeColor.kText.opacity(0.22))
+                        .frame(width: diameter, height: diameter)
                 }
+            }
+            .overlay(alignment: .leading) {
+                Circle().fill(ThemeColor.kText.opacity(0.9))
+                    .frame(width: diameter, height: diameter)
+                    .offset(x: CGFloat(flow.step.rawValue) * (diameter + spacing))
+                    .animation(pageAnimation, value: flow.step)
             }
             .allowsHitTesting(false)
             .accessibilityElement(children: .ignore)
@@ -195,9 +202,9 @@ struct OnboardingView: View {
             .buttonStyle(.pressless)
             .accessibilityLabel(L10n.text("关闭"))
             .help(L10n.text("关闭"))
-            .padding(.trailing, 20)
+            .padding(.trailing, 12)
         }
-        .frame(height: 60)
+        .frame(height: 48)
     }
 
     private var footer: some View {
@@ -318,6 +325,37 @@ struct OnboardingView: View {
                             detail: !shortcut.isEmpty && app.hotKeyStatus == L10n.text("已注册")
                                 ? L10n.format("现在按下 %@，试试快速搜索", shortcut) : nil)
             OnboardingLauncherPreview(app: app)
+        }
+    }
+}
+
+/// Interpolate one continuous page index so reversing mid-slide retraces the same path.
+/// Only the pages that intersect the window need live controls and permission observers.
+private struct OnboardingPages<Content: View>: View, Animatable {
+    nonisolated var position: CGFloat
+    let content: (OnboardingFlow.Step) -> Content
+
+    nonisolated var animatableData: CGFloat {
+        get { position }
+        set { position = newValue }
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            ForEach(OnboardingFlow.Step.allCases, id: \.self) { step in
+                let distance = CGFloat(step.rawValue) - position
+                if abs(distance) < 1 {
+                    content(step)
+                        .frame(width: step == .welcome ? nil : 470)
+                        .padding(.top, step == .welcome ? 0 : 38)
+                        .frame(width: proxy.size.width, height: proxy.size.height,
+                               alignment: step == .welcome ? .center : .top)
+                        .offset(x: distance * proxy.size.width)
+                        .allowsHitTesting(distance == 0)
+                        .accessibilityHidden(distance != 0)
+                        .transition(.identity)
+                }
+            }
         }
     }
 }
@@ -467,26 +505,44 @@ private extension View {
     }
 }
 
-/// The dots rotate with their own ellipse, keeping their centers on the path.
 private struct OnboardingOrbits: View {
     private let blue = BrandColor.blue.tint
     private let violet = BrandColor.purple.tint
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var start = Date.now
 
     var body: some View {
-        ZStack {
-            EllipticalGradient(colors: [blue.opacity(0.18), .clear])
-                .frame(width: 640, height: 240)
-            EllipticalGradient(colors: [violet.opacity(0.12), .clear])
-                .frame(width: 288, height: 158).offset(x: 59, y: 6)
-            orbit(482, 116, tilt: -12, opacity: 0.42, dots: [(146, 7), (325, 4.5)])
-            orbit(408, 106, tilt: 9, opacity: 0.36, dots: [(202, 4.5), (28, 7)])
-            orbit(582, 136, tilt: -5, opacity: 0.24, dots: [(10, 4), (242, 3.5)])
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
+            artwork(at: reduceMotion ? 0 : timeline.date.timeIntervalSince(start))
         }
         .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func artwork(at time: Double) -> some View {
+        ZStack {
+            EllipticalGradient(colors: [blue.opacity(0.16), .clear])
+                .frame(width: 640, height: 234)
+            EllipticalGradient(colors: [violet.opacity(0.26), .clear])
+                .frame(width: 358, height: 156 + 24 * sin(time * 0.9))
+                .rotationEffect(.degrees(12 * sin(time * 0.54)))
+                .offset(x: 115 * cos(time * 0.69), y: 24 * sin(time * 0.93))
+            EllipticalGradient(colors: [blue.opacity(0.28), .clear])
+                .frame(width: 326, height: 128 + 28 * cos(time * 0.8))
+                .rotationEffect(.degrees(-14 * cos(time * 0.62)))
+                .offset(x: -138 * cos(time * 0.57), y: -22 * sin(time * 1.08))
+
+            orbit(482, 116, tilt: -12 + 3 * sin(time * 0.53), opacity: 0.48,
+                  phase: time * 0.42, dots: [(146, 7), (325, 4.5)])
+            orbit(408, 106, tilt: 9 + 4 * sin(time * 0.64), opacity: 0.42,
+                  phase: -time * 0.55, dots: [(202, 4.5), (28, 7)])
+            orbit(582, 136, tilt: -5 + 3 * sin(time * 0.45), opacity: 0.32,
+                  phase: time * 0.31, dots: [(10, 4), (242, 3.5)])
+        }
     }
 
     private func orbit(_ width: CGFloat, _ height: CGFloat, tilt: Double,
-                       opacity: Double, dots: [(Double, CGFloat)]) -> some View {
+                       opacity: Double, phase: Double, dots: [(Double, CGFloat)]) -> some View {
         Ellipse()
             .stroke(LinearGradient(colors: [blue.opacity(0.08), blue.opacity(0.58), violet.opacity(0.16),
                                              blue.opacity(0.62), blue.opacity(0.06)],
@@ -495,12 +551,12 @@ private struct OnboardingOrbits: View {
             .frame(width: width, height: height)
             .overlay {
                 ForEach(dots.indices, id: \.self) { i in
-                    let radians = dots[i].0 * .pi / 180
-                    let diameter = dots[i].1
+                    let radians = dots[i].0 * .pi / 180 + phase
+                    let diameter = dots[i].1 * (1 + 0.2 * sin(radians))
                     Circle().fill(LinearGradient(colors: [.white, blue.opacity(0.65)],
                                                  startPoint: .top, endPoint: .bottom))
                         .frame(width: diameter, height: diameter)
-                        .shadow(color: blue.opacity(0.2), radius: 2, y: 1)
+                        .shadow(color: blue.opacity(0.65), radius: 4)
                         .offset(x: cos(radians) * width / 2, y: sin(radians) * height / 2)
                 }
             }

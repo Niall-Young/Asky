@@ -122,6 +122,8 @@ brew install --cask niall-young/asky/asky
 
 首次启动时，Asky 会显示五步欢迎引导，之后常驻菜单栏。随时可用 `asky://onboarding` 重新打开引导。仅 Debug 版在菜单栏提供「预览欢迎引导」。
 
+在 macOS 中开启「减弱动态效果」后，欢迎页背景会保持静止，切换步骤时页面和进度点会直接跳到新位置。
+
 可按需完成以下配置。
 
 1. **打开入口**：通过菜单栏图标或全局快捷键唤起快速搜索、剪贴板历史与 AI 助手
@@ -338,6 +340,8 @@ brew install --cask niall-young/asky/asky
 Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases) and drag `Asky.app` into Applications. In-app automatic updates verify SHA-256 checksums and developer signatures, and can be managed in **Settings › About › Software Update**.
 
 Asky opens a five-step welcome tour on first launch, then stays in the menu bar. Reopen the tour anytime with `asky://onboarding`. Only Debug builds include **Preview Welcome Tour** in the menu bar.
+
+With **Reduce Motion** enabled in macOS, the welcome background stays still and the pages and progress indicator update without sliding.
 
 Choose the settings you need below.
 
