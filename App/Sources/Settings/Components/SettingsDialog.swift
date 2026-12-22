@@ -72,7 +72,6 @@ struct SettingsDialogLink: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .underline()
                 .foregroundStyle(disabled ? ThemeColor.kTextSubtlest : ThemeColor.kText)
                 .frame(height: AppDialogLayout.cardButtonHeight)
                 .contentShape(Rectangle())
