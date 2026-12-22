@@ -54,6 +54,8 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
             presentation.show(window, level: .floating)
             return
         }
+        // Compile in parallel with window setup so the first frame can use Metal.
+        _ = OnboardingMetal.shared
         flow = OnboardingFlow(preview: preview)
         let frame = NSRect(x: 0, y: 0, width: 720, height: 520)
         let window = SettingsEditingWindow(contentRect: frame,
@@ -128,7 +130,6 @@ struct OnboardingView: View {
     let navigate: (OnboardingFlow.Action) -> Void
     let close: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var scheme
 
     private var pageAnimation: Animation? {
         reduceMotion ? nil : .timingCurve(0.22, 0.72, 0.24, 1, duration: 0.28)
@@ -146,7 +147,10 @@ struct OnboardingView: View {
         .font(.system(size: 13))
         .foregroundStyle(ThemeColor.kText)
         .environment(app.settingsToast)
-        .background(SolidWindowPalette.onboardingCanvas(scheme))
+        .background {
+            OnboardingBackdrop(position: Double(flow.step.rawValue))
+                .animation(pageAnimation, value: flow.step)
+        }
         .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
         .solidWindowBackground(in: RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
     }
@@ -277,11 +281,6 @@ struct OnboardingView: View {
                                apply: { code, modifiers, label in
                                    coordinator.applyGlobal(.launcher, code: code, modifiers: modifiers, label: label)
                                }, prominent: true)
-                    .background {
-                        EllipticalGradient(colors: [BrandColor.blue.tint.opacity(0.22), .clear])
-                            .frame(width: 610, height: 164)
-                            .allowsHitTesting(false)
-                    }
                 VStack(spacing: 4) {
                     if !status.isEmpty, status != L10n.text("已注册") {
                         Text(status).foregroundStyle(ThemeColor.kTextNegative)
@@ -356,9 +355,11 @@ private struct OnboardingPermissionRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            SettingsListGlyph(symbol: permission == .accessibility ? "person.crop.circle" : "folder")
-                .frame(width: 42, height: 42)
-                .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 10))
+            let accent = permission == .accessibility ? BrandColor.green : BrandColor.orange
+            Image(mingCute: permission == .accessibility ? "person.crop.circle" : "folder", size: 23)
+                .foregroundStyle(accent.color(for: scheme))
+                .onboardingIcon(accent: accent)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(permission.title).font(.system(size: 15, weight: .semibold))
                 Text(detail).font(.system(size: 13))
@@ -435,7 +436,6 @@ private struct OnboardingAIView: View {
 struct OnboardingTitle: View {
     let title: String
     let detail: String?
-
     var hero = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -504,21 +504,39 @@ struct OnboardingAction: View {
 
 private struct OnboardingCard: ViewModifier {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     let radius: CGFloat
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let dark = scheme == .dark
+        let opaque = reduceTransparency || contrast == .increased
         content.background {
-            shape.fill(SolidWindowPalette.settingsDialogBackground(scheme))
-                .shadow(color: .black.opacity(0.06), radius: 2, y: 1)
-                .shadow(color: .black.opacity(scheme == .dark ? 0.22 : 0.06), radius: 12, y: 6)
+            shape.fill(SolidWindowPalette.onboardingPanel(scheme, opaque: opaque))
+                .shadow(color: .black.opacity(dark ? 0.15 : 0.07), radius: 12, y: 7)
+                .shadow(color: .black.opacity(0.10), radius: 1, y: 1)
         }
-        .overlay(shape.strokeBorder(ThemeColor.kBorder, lineWidth: 1).allowsHitTesting(false))
+        .overlay {
+            shape.strokeBorder(SolidWindowPalette.onboardingRim(scheme, contrast: contrast), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
     }
 }
 
-private extension View {
+extension View {
     func onboardingCard(radius: CGFloat = 16) -> some View {
         modifier(OnboardingCard(radius: radius))
+    }
+
+    func onboardingIcon(accent: BrandColor? = nil) -> some View {
+        let tint = accent?.tint ?? Color.primary
+        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+        return frame(width: 42, height: 42)
+            .background {
+                shape.fill(LinearGradient(colors: [tint.opacity(0.15), tint.opacity(0.04)],
+                                          startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .overlay(shape.strokeBorder(tint.opacity(0.12), lineWidth: 0.8))
+            }
     }
 }

@@ -127,8 +127,7 @@ struct LocalAIProviderRow: View {
         HStack(spacing: 11) {
             ModelProviderIcon(image: provider.providerIcon, size: 26)
                 .foregroundStyle(provider == .claude ? BrandColor.orange.color(for: scheme) : ThemeColor.kText.color(for: scheme))
-                .frame(width: 42, height: 42)
-                .background(ThemeColor.kBackgroundNeutral, in: RoundedRectangle(cornerRadius: 11))
+                .onboardingIcon(accent: provider == .claude ? .orange : nil)
             VStack(alignment: .leading, spacing: 4) {
                 Text(provider.title).font(.system(size: 14, weight: .medium))
                 if !installed {

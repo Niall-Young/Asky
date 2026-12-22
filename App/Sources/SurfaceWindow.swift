@@ -758,23 +758,44 @@ enum SolidWindowPalette {
     }
 
     static func onboardingCanvas(_ scheme: ColorScheme) -> LinearGradient {
-        LinearGradient(colors: scheme == .dark ? [srgb(0x161B29), gray(0x14)] : [srgb(0xEDF2FF), .white],
-                       startPoint: .top, endPoint: .bottom)
+        let colors = scheme == .dark ? [gray(0x19), gray(0x0F)] : [srgb(0xEEECE8), srgb(0xF6F5F3)]
+        return LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
     static func onboardingTitle(_ scheme: ColorScheme, contrast: ColorSchemeContrast) -> LinearGradient {
-        let primary = scheme == .dark ? Color.white : srgb(0x0A1226)
-        let accent = scheme == .dark ? srgb(0x8CBDFF) : srgb(0x2452C9)
+        let primary = scheme == .dark ? Color.white : gray(0x10)
+        let accent = scheme == .dark ? srgb(0xD5BEA6) : srgb(0x785642)
         return LinearGradient(colors: [primary, primary, contrast == .increased ? primary : accent],
-                              startPoint: .topLeading, endPoint: .bottomTrailing)
+                              startPoint: .leading, endPoint: .trailing)
     }
 
-    static func onboardingWing(_ scheme: ColorScheme, reflected: Bool) -> Gradient {
-        let blue = BrandColor.blue.color(for: scheme)
-        let indigo = srgb(0x3D4AF5)
-        let ice = scheme == .dark ? srgb(0x8CEBFF) : srgb(0x29ADFF)
-        return Gradient(colors: reflected ? [indigo, blue, ice, ice.opacity(0.1)]
-                                         : [ice, blue, indigo, blue.opacity(0.28)])
+    static func onboardingMark(_ scheme: ColorScheme) -> LinearGradient {
+        let colors = scheme == .dark
+            ? [srgb(0xB5ACA2), .white, gray(0xAA), srgb(0xFFF4DF), .white]
+            : [gray(0x12), gray(0x50), gray(0x08), srgb(0x594335), gray(0x18)]
+        return LinearGradient(colors: colors, startPoint: UnitPoint(x: 0.43, y: 0.2),
+                              endPoint: UnitPoint(x: 0.58, y: 0.8))
+    }
+
+    static func onboardingPanel(_ scheme: ColorScheme, opaque: Bool) -> LinearGradient {
+        let colors: [Color]
+        if opaque {
+            colors = scheme == .dark ? [gray(0x41), gray(0x2B)] : [.white, gray(0xF7)]
+        } else if scheme == .dark {
+            colors = [gray(0x62, alpha: 0.52), gray(0x48, alpha: 0.36), gray(0x52, alpha: 0.40)]
+        } else {
+            colors = [.white.opacity(0.94), .white.opacity(0.48), .white.opacity(0.82)]
+        }
+        return LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    static func onboardingRim(_ scheme: ColorScheme, contrast: ColorSchemeContrast) -> LinearGradient {
+        let colors = scheme == .dark
+            ? [Color.white.opacity(0.38), .white.opacity(0.07), .white.opacity(0.20)]
+            : [Color.white, .black.opacity(0.07), .white.opacity(0.9)]
+        let strong = ThemeColor.kText.color(for: scheme).opacity(0.55)
+        return LinearGradient(colors: contrast == .increased ? [strong, strong] : colors,
+                              startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
     static func onboardingButton(light: Bool, prominent: Bool) -> LinearGradient {

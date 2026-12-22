@@ -6,22 +6,13 @@ import Theme
 struct OnboardingLauncherPreview: View {
     let app: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var scheme
     @State private var appeared = false
 
     var body: some View {
-        let shell = RoundedRectangle(cornerRadius: LauncherLayout.shellCornerRadius, style: .continuous)
         let visible = appeared || reduceMotion
         launcher
             .frame(width: 632)
-            .background(shell.fill(SolidWindowPalette.settingsDialogBackground(scheme)))
-            .overlay(shell.strokeBorder(ThemeColor.kBorder, lineWidth: 1))
-            .shadow(color: .black.opacity(scheme == .dark ? 0.36 : 0.12), radius: 16, y: 8)
-            .background {
-                EllipticalGradient(colors: [BrandColor.blue.tint.opacity(0.45), .clear])
-                    .frame(width: 850, height: 300)
-                    .offset(y: -58)
-            }
+            .onboardingCard(radius: LauncherLayout.shellCornerRadius)
             .offset(y: visible ? 0 : 40)
             .opacity(visible ? 1 : 0)
             .padding(.horizontal, 44)
