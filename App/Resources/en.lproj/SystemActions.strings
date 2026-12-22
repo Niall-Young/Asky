@@ -158,13 +158,10 @@
 
 "菜单栏开关项" = "Menu Bar Switches";
 "已选 %d 项" = "%d selected";
-"自定义…" = "Customize";
 "自定义菜单栏开关项" = "Customize Menu Bar Switches";
 "自定义开关项" = "Customize Switches";
 "自定义开关项…" = "Customize Switches";
 "恢复默认" = "Reset to Defaults";
-"上移" = "Move Up";
-"下移" = "Move Down";
 "打开开关面板" = "Open Switch Panel";
 "在启动器中搜索系统动作" = "Search System Actions in Launcher";
 "隐藏菜单栏图标" = "Hide Menu Bar Icon";

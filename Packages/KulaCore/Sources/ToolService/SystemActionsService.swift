@@ -356,8 +356,9 @@ public final class SystemActionsController: Sendable {
                 results[id] = SystemActionState(enabled: env.keepAwake.isActive, available: true, known: true)
             case .bluetoothHeadphones:
                 // Even pairedDevices() can trigger a privacy prompt while typing a search.
+                // Read IOBluetooth state on MainActor so main-RunLoop connection callbacks are reflected.
                 if await env.bluetoothAccess(false) {
-                    backgroundIDs.append(id)
+                    results[id] = await MainActor.run { env.probeBluetooth() }
                 } else {
                     results[id] = SystemActionState(known: false)
                 }
@@ -1030,6 +1031,13 @@ extension ToolService {
             localizedTitle: localizedTitle,
             options: options
         )
+    }
+
+    @MainActor
+    public static func observeBluetoothAudioChanges(_ onChange: @escaping @MainActor () -> Void) -> BluetoothAudioObserver {
+        let observer = BluetoothAudioObserver(onChange: onChange)
+        observer.start()
+        return observer
     }
 
     @MainActor

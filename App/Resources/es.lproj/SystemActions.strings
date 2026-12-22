@@ -158,13 +158,10 @@
 
 "菜单栏开关项" = "Interruptores de la barra de menús";
 "已选 %d 项" = "%d seleccionados";
-"自定义…" = "Personalizar";
 "自定义菜单栏开关项" = "Personalizar interruptores de la barra de menús";
 "自定义开关项" = "Personalizar interruptores";
 "自定义开关项…" = "Personalizar interruptores";
 "恢复默认" = "Restablecer valores predeterminados";
-"上移" = "Subir";
-"下移" = "Bajar";
 "打开开关面板" = "Abrir panel de interruptores";
 "在启动器中搜索系统动作" = "Buscar acciones del sistema en el lanzador";
 "隐藏菜单栏图标" = "Ocultar icono de la barra de menús";

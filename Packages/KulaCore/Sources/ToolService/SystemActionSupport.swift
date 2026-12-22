@@ -368,6 +368,7 @@ public enum SystemActionCommandRunner {
     }
 
     public static func boolPreference(_ domain: String, _ key: String, fallback: Bool = false) -> Bool {
+        CFPreferencesAppSynchronize(domain as CFString)
         guard let raw = CFPreferencesCopyAppValue(key as CFString, domain as CFString) else { return fallback }
         if let value = raw as? Bool { return value }
         if let number = raw as? NSNumber { return number.boolValue }
@@ -376,7 +377,8 @@ public enum SystemActionCommandRunner {
     }
 
     public static func globalStringPreference(_ key: String) -> String? {
-        CFPreferencesCopyAppValue(key as CFString, kCFPreferencesAnyApplication) as? String
+        CFPreferencesAppSynchronize(kCFPreferencesAnyApplication)
+        return CFPreferencesCopyAppValue(key as CFString, kCFPreferencesAnyApplication) as? String
     }
 }
 
@@ -685,32 +687,124 @@ enum BluetoothAudioControl {
         )
     }
 
+    private static func isDeviceConnected(address: String?, fallback: IOBluetoothDevice) -> Bool {
+        if let address, !address.isEmpty,
+           let fresh = audioDevices.first(where: { $0.addressString == address }) {
+            return fresh.isConnected()
+        }
+        return fallback.isConnected()
+    }
+
     static func setConnected(_ enabled: Bool) async throws -> String? {
-        guard let device = preferred else {
+        // Resolve the IOBluetoothDevice on the main RunLoop so its XPC state stays live.
+        let target: (device: IOBluetoothDevice, address: String?, name: String?)? = await MainActor.run {
+            guard let device = preferred else { return nil }
+            return (device, device.addressString, device.name)
+        }
+        guard let target else {
             throw SystemActionError(.unavailable, CoreLocalization.text("没有已配对的蓝牙耳机"))
         }
-        let result = enabled ? device.openConnection() : device.closeConnection()
+        let device = target.device
+        let address = target.address
+        let name = target.name
+        // openConnection/closeConnection can block synchronously while paging the headset;
+        // execute it off MainActor while polling live state back on MainActor.
+        let result: IOReturn = await Task.detached(priority: .userInitiated) {
+            enabled ? device.openConnection() : device.closeConnection()
+        }.value
         guard result == kIOReturnSuccess else {
             throw SystemActionError(.failed, CoreLocalization.format("无法连接蓝牙设备（%@）", String(result)))
         }
-        try await waitForConnectionState(enabled, isConnected: { device.isConnected() })
-        return device.name
+        try await waitForConnectionState(
+            enabled,
+            timeout: .seconds(6),
+            isConnected: {
+                await MainActor.run {
+                    Self.isDeviceConnected(address: address, fallback: device)
+                }
+            }
+        )
+        return name
     }
 
     // IOBluetooth can report success before the same device reflects the new state.
     static func waitForConnectionState(
         _ enabled: Bool,
-        isConnected: () -> Bool,
+        timeout: Duration = .seconds(3),
+        isConnected: () async -> Bool,
         now: () -> ContinuousClock.Instant = { .now },
         sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) async throws {
-        let deadline = now() + .seconds(3)
-        while isConnected() != enabled {
+        let deadline = now() + timeout
+        while await isConnected() != enabled {
             let remaining = deadline - now()
             guard remaining > .zero else {
                 throw SystemActionError(.timedOut, CoreLocalization.text("蓝牙设备状态尚未改变，请重试"))
             }
             try await sleep(min(.milliseconds(100), remaining))
+        }
+    }
+}
+
+/// On-demand IOBluetooth audio connect/disconnect observer active only while a caller holds it.
+/// Never registers unless Bluetooth permission is already granted, avoiding unsolicited prompts.
+@MainActor
+public final class BluetoothAudioObserver: NSObject {
+    private let onChange: @MainActor () -> Void
+    private var connectNotification: IOBluetoothUserNotification?
+    private var disconnectNotifications: [String: IOBluetoothUserNotification] = [:]
+
+    init(onChange: @escaping @MainActor () -> Void) {
+        self.onChange = onChange
+        super.init()
+    }
+
+    public func start() {
+        stop()
+        guard BluetoothPermission.state == .authorized else { return }
+        connectNotification = IOBluetoothDevice.register(
+            forConnectNotifications: self,
+            selector: #selector(handleConnected(_:device:))
+        )
+        for device in BluetoothAudioControl.audioDevices where device.isConnected() {
+            registerDisconnect(for: device)
+        }
+    }
+
+    public func stop() {
+        connectNotification?.unregister()
+        connectNotification = nil
+        for notification in disconnectNotifications.values {
+            notification.unregister()
+        }
+        disconnectNotifications.removeAll()
+    }
+
+    private func registerDisconnect(for device: IOBluetoothDevice) {
+        let key = device.addressString ?? device.name ?? ""
+        guard !key.isEmpty, disconnectNotifications[key] == nil else { return }
+        if let notification = device.register(
+            forDisconnectNotification: self,
+            selector: #selector(handleDisconnected(_:device:))
+        ) {
+            disconnectNotifications[key] = notification
+        }
+    }
+
+    @objc private func handleConnected(_ notification: IOBluetoothUserNotification, device: IOBluetoothDevice) {
+        if BluetoothAudioControl.isAudioDevice(device) {
+            registerDisconnect(for: device)
+            onChange()
+        }
+    }
+
+    @objc private func handleDisconnected(_ notification: IOBluetoothUserNotification, device: IOBluetoothDevice) {
+        let key = device.addressString ?? device.name ?? ""
+        if let existing = disconnectNotifications.removeValue(forKey: key) {
+            existing.unregister()
+        }
+        if BluetoothAudioControl.isAudioDevice(device) {
+            onChange()
         }
     }
 }

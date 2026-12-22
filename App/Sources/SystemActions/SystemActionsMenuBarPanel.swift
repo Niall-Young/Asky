@@ -22,9 +22,12 @@ final class SystemActionsMenuBarModel {
     var states: [SystemActionID: SystemActionState] = [:]
     var busyIDs: Set<SystemActionID> = []
     var completedIDs: Set<SystemActionID> = []
+    var syncRevisions: [SystemActionID: UInt64] = [:]
     var isConfirming = false
 
+    @ObservationIgnored private var generations: [SystemActionID: UInt64] = [:]
     @ObservationIgnored private var completionTasks: [SystemActionID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var followUpProbeTasks: [SystemActionID: Task<Void, Never>] = [:]
     @ObservationIgnored private var fastProbeTask: Task<Void, Never>?
     @ObservationIgnored private var slowProbeTask: Task<Void, Never>?
 
@@ -32,24 +35,43 @@ final class SystemActionsMenuBarModel {
         states[id] ?? SystemActionState(enabled: false, available: true, known: false)
     }
 
+    func syncRevision(for id: SystemActionID) -> UInt64 {
+        syncRevisions[id] ?? 0
+    }
+
+    @discardableResult
+    func bumpGeneration(_ id: SystemActionID) -> UInt64 {
+        let next = (generations[id] ?? 0) &+ 1
+        generations[id] = next
+        return next
+    }
+
+    func resyncToggle(_ id: SystemActionID) {
+        syncRevisions[id] = (syncRevisions[id] ?? 0) &+ 1
+    }
+
     func cancelProbes() {
         fastProbeTask?.cancel()
         fastProbeTask = nil
         slowProbeTask?.cancel()
         slowProbeTask = nil
+        for task in followUpProbeTasks.values { task.cancel() }
+        followUpProbeTasks.removeAll()
     }
 
     func probe(actions: [SystemAction]) {
         let toggleActions = actions.filter(\.isToggle)
-        let fastIDs = toggleActions.filter { !$0.isSlowProbe }.map(\.id)
-        let slowIDs = toggleActions.filter(\.isSlowProbe).map(\.id)
+        let fastIDs = toggleActions.filter { !$0.isSlowProbe && !busyIDs.contains($0.id) }.map(\.id)
+        let slowIDs = toggleActions.filter { $0.isSlowProbe && !busyIDs.contains($0.id) }.map(\.id)
 
         fastProbeTask?.cancel()
         if !fastIDs.isEmpty {
+            let captured = Dictionary(uniqueKeysWithValues: fastIDs.map { ($0, generations[$0] ?? 0) })
             fastProbeTask = Task { @MainActor [weak self] in
                 let probed = await ToolService.probeSystemActionStates(for: fastIDs)
                 guard !Task.isCancelled, let self else { return }
-                for (id, state) in probed where !self.busyIDs.contains(id) {
+                for (id, state) in probed {
+                    guard !self.busyIDs.contains(id), (self.generations[id] ?? 0) == captured[id] else { continue }
                     self.states[id] = state
                 }
             }
@@ -57,22 +79,34 @@ final class SystemActionsMenuBarModel {
 
         slowProbeTask?.cancel()
         if !slowIDs.isEmpty {
+            let captured = Dictionary(uniqueKeysWithValues: slowIDs.map { ($0, generations[$0] ?? 0) })
             slowProbeTask = Task { @MainActor [weak self] in
                 let probed = await ToolService.probeSystemActionStates(for: slowIDs)
                 guard !Task.isCancelled, let self else { return }
-                for (id, state) in probed where !self.busyIDs.contains(id) {
+                for (id, state) in probed {
+                    guard !self.busyIDs.contains(id), (self.generations[id] ?? 0) == captured[id] else { continue }
                     self.states[id] = state
                 }
             }
         }
     }
 
-    func probeSingle(_ id: SystemActionID) {
-        guard SystemActionCatalog.action(for: id).isToggle, !busyIDs.contains(id) else { return }
-        Task { @MainActor [weak self] in
+    func probeSingle(_ id: SystemActionID, delay: Duration? = nil) {
+        guard SystemActionCatalog.action(for: id).isToggle else { return }
+        followUpProbeTasks[id]?.cancel()
+        let captured = generations[id] ?? 0
+        followUpProbeTasks[id] = Task { @MainActor [weak self] in
+            if let delay {
+                try? await Task.sleep(for: delay)
+            }
+            guard !Task.isCancelled, let self, !self.busyIDs.contains(id) else { return }
             let probed = await ToolService.probeSystemActionStates(for: [id])
-            guard let self, !self.busyIDs.contains(id), let state = probed[id] else { return }
+            guard !Task.isCancelled,
+                  !self.busyIDs.contains(id),
+                  (self.generations[id] ?? 0) == captured,
+                  let state = probed[id] else { return }
             self.states[id] = state
+            self.resyncToggle(id)
         }
     }
 
@@ -114,7 +148,9 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
     private var globalMonitor: Any?
     private var localMonitor: Any?
     private var refreshTimer: Timer?
+    private var bluetoothObserver: BluetoothAudioObserver?
     private var observers: [NSObjectProtocol] = []
+    private var workspaceObservers: [NSObjectProtocol] = []
     private var distributedObservers: [NSObjectProtocol] = []
     private var capturedFrontAppPID: pid_t?
 
@@ -336,13 +372,19 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
 
     private func startLiveObservation() {
         stopLiveObservation()
-        let timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, self.isVisible else { return }
                 self.stateModel.probe(actions: self.app.preferences.resolvedSystemActionsMenuBarActions)
             }
         }
+        RunLoop.main.add(timer, forMode: .common)
         refreshTimer = timer
+
+        bluetoothObserver = ToolService.observeBluetoothAudioChanges { [weak self] in
+            guard let self, self.isVisible else { return }
+            self.stateModel.probeSingle(.bluetoothHeadphones)
+        }
 
         let distCenter = DistributedNotificationCenter.default()
         let darkObs = distCenter.addObserver(
@@ -384,16 +426,49 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
             }
         }
         observers = [powerObs]
+
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        let wakeObs = wsCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isVisible else { return }
+                self.stateModel.probe(actions: self.app.preferences.resolvedSystemActionsMenuBarActions)
+            }
+        }
+        let termObs = wsCenter.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            let bundle = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
+            MainActor.assumeIsolated {
+                guard let self, self.isVisible else { return }
+                if bundle == "com.apple.Music" {
+                    self.stateModel.probeSingle(.musicPlayback)
+                } else if bundle == "com.spotify.client" {
+                    self.stateModel.probeSingle(.spotifyPlayback)
+                }
+            }
+        }
+        workspaceObservers = [wakeObs, termObs]
     }
 
     private func stopLiveObservation() {
         refreshTimer?.invalidate()
         refreshTimer = nil
+        bluetoothObserver?.stop()
+        bluetoothObserver = nil
         let distCenter = DistributedNotificationCenter.default()
         for obs in distributedObservers { distCenter.removeObserver(obs) }
         distributedObservers.removeAll()
         for obs in observers { NotificationCenter.default.removeObserver(obs) }
         observers.removeAll()
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        for obs in workspaceObservers { wsCenter.removeObserver(obs) }
+        workspaceObservers.removeAll()
     }
 
     // MARK: - Action Execution
@@ -401,23 +476,36 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
     private func trigger(_ action: SystemAction) {
         guard app.preferences.systemActionsEnabled,
               !stateModel.busyIDs.contains(action.id),
-              !stateModel.isConfirming else { return }
+              !stateModel.isConfirming else {
+            stateModel.resyncToggle(action.id)
+            return
+        }
 
         let localizedTitle = L10n.text(action.titleKey, table: .systemActions)
-        let currentState = stateModel.states[action.id]
+        let cachedState = stateModel.states[action.id]
+        let currentState = (cachedState?.known == true) ? cachedState : nil
         let frontPID = capturedFrontAppPID
         let requiresConfirmation = app.preferences.systemActionRequiresConfirmation(action)
         let execOptions = app.preferences.systemActionExecutionOptions()
         let hidesBeforeRun = action.hidesLauncherBeforeExecution
 
+        stateModel.bumpGeneration(action.id)
         if requiresConfirmation {
             stateModel.isConfirming = true
             hide()
+        } else {
+            stateModel.busyIDs.insert(action.id)
         }
 
         Task { @MainActor [weak self] in
             guard let self else { return }
             var closedPanelForExecution = requiresConfirmation
+            var insertedBusy = !requiresConfirmation
+            defer {
+                if insertedBusy {
+                    self.stateModel.busyIDs.remove(action.id)
+                }
+            }
 
             if requiresConfirmation {
                 defer { self.stateModel.isConfirming = false }
@@ -429,7 +517,12 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
                 confirm.hasDestructiveAction = action.isDestructiveConfirmation
                 confirm.keyEquivalent = "\r"
                 alert.addButton(withTitle: L10n.text("取消")).keyEquivalent = "\u{1b}"
-                guard await AppDialog.present(alert) == .alertFirstButtonReturn else { return }
+                guard await AppDialog.present(alert) == .alertFirstButtonReturn else {
+                    self.stateModel.resyncToggle(action.id)
+                    return
+                }
+                self.stateModel.busyIDs.insert(action.id)
+                insertedBusy = true
             }
 
             if hidesBeforeRun {
@@ -440,11 +533,17 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
 
             if action.id == .bluetoothHeadphones {
                 let authorized = await BluetoothActionAuthorization.ensureAccess()
-                guard authorized else { return }
+                guard authorized else {
+                    self.stateModel.resyncToggle(action.id)
+                    return
+                }
+                if self.isVisible && self.bluetoothObserver == nil {
+                    self.bluetoothObserver = ToolService.observeBluetoothAudioChanges { [weak self] in
+                        guard let self, self.isVisible else { return }
+                        self.stateModel.probeSingle(.bluetoothHeadphones)
+                    }
+                }
             }
-
-            self.stateModel.busyIDs.insert(action.id)
-            defer { self.stateModel.busyIDs.remove(action.id) }
 
             do {
                 guard self.app.preferences.systemActionsEnabled else { return }
@@ -455,16 +554,27 @@ final class SystemActionsMenuBarController: NSObject, NSWindowDelegate {
                     localizedTitle: localizedTitle,
                     options: execOptions
                 )
+                self.stateModel.bumpGeneration(action.id)
                 self.stateModel.states[action.id] = execution.state
+                self.stateModel.resyncToggle(action.id)
                 if !action.isToggle {
                     self.stateModel.markCompleted(action.id)
+                } else if self.isVisible {
+                    self.stateModel.probeSingle(action.id, delay: .milliseconds(600))
                 }
                 if closedPanelForExecution && !Self.suppressesCompletionHUD(for: action.id, state: execution.state) {
                     WindowRoomHUD.shared.show(execution.feedbackMessage, kind: .success)
                 }
             } catch {
+                self.stateModel.bumpGeneration(action.id)
                 if let sysError = error as? SystemActionError, sysError.code == .unavailable {
                     self.stateModel.states[action.id] = SystemActionState(enabled: false, available: false, known: true)
+                    self.stateModel.resyncToggle(action.id)
+                } else if action.isToggle {
+                    self.stateModel.resyncToggle(action.id)
+                    if self.isVisible {
+                        self.stateModel.probeSingle(action.id, delay: .milliseconds(150))
+                    }
                 }
                 if !Self.isUserCanceled(error) {
                     WindowRoomHUD.shared.show(error.localizedDescription, kind: .error)
@@ -518,6 +628,7 @@ struct SystemActionsMenuBarView: View {
                             SystemActionsMenuBarRow(
                                 action: action,
                                 state: stateModel.state(for: action.id),
+                                syncRevision: stateModel.syncRevision(for: action.id),
                                 isBusy: stateModel.busyIDs.contains(action.id),
                                 isCompleted: stateModel.completedIDs.contains(action.id),
                                 onTrigger: { onTriggerAction(action) }
@@ -591,6 +702,7 @@ struct SystemActionsMenuBarView: View {
 private struct SystemActionsMenuBarRow: View {
     let action: SystemAction
     let state: SystemActionState
+    let syncRevision: UInt64
     let isBusy: Bool
     let isCompleted: Bool
     let onTrigger: () -> Void
@@ -679,6 +791,7 @@ private struct SystemActionsMenuBarRow: View {
             .tint(brandColor)
             .fixedSize()
             .disabled(isUnavailable)
+            .id(syncRevision)
             .accessibilityLabel(title)
         } else if isCompleted {
             Image(mingCute: "checkmark", size: 14)

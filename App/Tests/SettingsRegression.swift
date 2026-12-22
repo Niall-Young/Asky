@@ -4095,27 +4095,29 @@ enum SettingsRegression {
                        UsageDay(date: date(-7), launcher: 4),
                        UsageDay(date: date(-6), questions: 3),
                        UsageDay(date: now, launcher: 10, questions: 2)]
-        let week = UsageSnapshot(records: records, period: .week, metric: .ai, page: 0, now: now, calendar: calendar)
+        let week = UsageSnapshot(records: records, period: .week, page: 0, now: now, calendar: calendar)
         precondition(week.launches == 10 && week.questions == 5 && week.activeDays == 2)
         precondition(week.days.count == 140 && calendar.component(.weekday, from: week.days[0].date) == 2)
         precondition(week.days.filter { $0.date > week.today }.count == 3)
-        precondition(week.canGoBack && week.metric.count(week.days[136]) == 2)
+        precondition(week.canGoBack)
         let day = week.days[136]
-        let dateLine = day.date.formatted(date: .long, time: .omitted) + "\n"
-        precondition(UsageMetric.all.tooltip(for: day) == dateLine + L10n.text("每日使用量") + " · " + 12.formatted())
-        precondition(UsageMetric.launcher.tooltip(for: day) == dateLine + L10n.text("启动器呼出次数") + " · " + 10.formatted())
-        precondition(UsageMetric.ai.tooltip(for: day) == dateLine + L10n.text("AI 提问次数") + " · " + 2.formatted())
-        precondition(UsageMetric.all.tooltip(for: week.days[135]).hasSuffix(" · " + 0.formatted()))
-        let past = UsageSnapshot(records: records, period: .all, metric: .launcher, page: 1, now: now, calendar: calendar)
+        precondition(day.total == 12 && week.level(day) == 2)
+        precondition(day.usageTooltip == L10n.text("总数") + " · \(12.formatted())\nLauncher · \(10.formatted())\nAI · \(2.formatted())")
+        let idle = week.days[135]
+        precondition(week.level(idle) == 0)
+        let zero = 0.formatted()
+        precondition(idle.usageTooltip == L10n.text("总数") + " · \(zero)\nLauncher · \(zero)\nAI · \(zero)")
+        precondition(week.level(UsageDay(date: now, launcher: 4, questions: 1)) == 2)
+        let past = UsageSnapshot(records: records, period: .all, page: 1, now: now, calendar: calendar)
         precondition(!past.canGoBack && past.launches == 15 && past.questions == 5 && past.activeDays == 4)
         precondition(calendar.date(byAdding: .day, value: 1, to: past.days.last!.date) == week.days.first!.date)
-        let empty = UsageSnapshot(records: [], period: .today, metric: .all, page: 0)
+        let empty = UsageSnapshot(records: [], period: .today, page: 0)
         precondition(empty.activeDays == 0 && empty.launches == 0 && !empty.canGoBack)
         records.removeAll()
         precondition(week.questions == 5)
         let month = UsageSnapshot(records: [UsageDay(date: date(-30), launcher: 2),
                                             UsageDay(date: date(-29), launcher: 1)],
-                                  period: .month, metric: .all, page: 0, now: now, calendar: calendar)
+                                  period: .month, page: 0, now: now, calendar: calendar)
         precondition(month.launches == 1 && month.activeDays == 1)
         let usage = UsageStore(model.store.db)
         let today = Date()
@@ -4130,7 +4132,7 @@ enum SettingsRegression {
                 }
             }
         }
-        let report = UsageSnapshot(records: try usage.days(), period: .all, metric: .all, page: 0, now: today)
+        let report = UsageSnapshot(records: try usage.days(), period: .all, page: 0, now: today)
         precondition(report.questions == 70 && report.launches == 2804 && report.activeDays == 138)
         for appearance in ShareCardAppearance.allCases {
             guard let data = ChatShareCardRenderer.renderPNG(usage: report, appearance: appearance),
@@ -4254,10 +4256,12 @@ enum SettingsRegression {
             var draft = SystemActionsMenuBarDraft(preferences: model.preferences)
             draft.resetToDefault()
             precondition(draft.isDefault && draft.selectedIDs == SettingsPreferences.defaultSystemActionsMenuBarIDs)
-            draft.moveDown(.hideDesktopIcons)
-            precondition(draft.selectedIDs.prefix(2) == [.darkMode, .hideDesktopIcons], "moveDown must swap with next item")
-            draft.moveUp(.hideDesktopIcons)
-            precondition(draft.selectedIDs.prefix(2) == [.hideDesktopIcons, .darkMode], "moveUp must swap with previous item")
+            draft.move(.hideDesktopIcons, to: .keepAwake)
+            precondition(draft.selectedIDs.prefix(3) == [.darkMode, .keepAwake, .hideDesktopIcons],
+                         "drag move forward must place dragged item at destination index")
+            draft.move(.hideDesktopIcons, to: .darkMode)
+            precondition(draft.selectedIDs.prefix(3) == [.hideDesktopIcons, .darkMode, .keepAwake],
+                         "drag move backward must place dragged item at destination index")
             draft.setSelected(.lockScreen, true)
             precondition(draft.contains(.lockScreen) && !draft.isDefault)
             draft.apply(to: &model.preferences)

@@ -15,6 +15,7 @@ struct SystemActionsSettingsView: View {
     @Bindable var app: AppModel
     @State private var query = ""
     @State private var activeDialog: ActiveDialog?
+    @State private var isMenuBarExpanded = false
     @FocusState private var focusedAlias: SystemActionID?
 
     private var enabled: Bool { app.preferences.systemActionsEnabled }
@@ -56,30 +57,12 @@ struct SystemActionsSettingsView: View {
                     )
                     .accessibilityIdentifier("system-actions-enabled")
 
-                    Toggle(
-                        L10n.text("显示菜单栏图标"),
-                        isOn: $app.preferences.showSystemActionsMenuBarIcon
+                    SystemActionsMenuBarSettingsRow(
+                        app: app,
+                        featureEnabled: enabled,
+                        isExpanded: $isMenuBarExpanded,
+                        onCustomize: { activeDialog = .menuBarItems }
                     )
-                    .disabled(!enabled)
-                    .opacity(enabled ? 1 : 0.5)
-                    .accessibilityIdentifier("system-actions-menubar-icon-toggle")
-                    .settingsHighlightTarget("system-actions-menubar-icon", router: app.settingsRouter)
-
-                    LabeledContent(L10n.text("菜单栏开关项", table: .systemActions)) {
-                        HStack(spacing: 12) {
-                            Text(L10n.format("已选 %d 项", table: .systemActions,
-                                             app.preferences.resolvedSystemActionsMenuBarIDs.count))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                                .monospacedDigit()
-                            SettingsButton(L10n.text("自定义…", table: .systemActions)) {
-                                activeDialog = .menuBarItems
-                            }
-                            .accessibilityIdentifier("system-actions-menubar-customize-button")
-                        }
-                    }
-                    .disabled(!enabled || !app.preferences.showSystemActionsMenuBarIcon)
-                    .opacity((enabled && app.preferences.showSystemActionsMenuBarIcon) ? 1 : 0.5)
-                    .settingsHighlightTarget("system-actions-menubar-items", router: app.settingsRouter)
 
                     Toggle(isOn: $app.preferences.systemActionsNowPlayingEnabled) {
                         HStack(spacing: SettingsMetrics.listIconSpacing) {
@@ -140,7 +123,22 @@ struct SystemActionsSettingsView: View {
             }
             .lazyCommandSections(router: app.settingsRouter)
         }
-        .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
+        .onAppear {
+            if app.settingsRouter.highlightTargetID == "system-actions-menubar-items",
+               enabled, app.preferences.showSystemActionsMenuBarIcon {
+                isMenuBarExpanded = true
+            }
+        }
+        .onChange(of: app.settingsRouter.highlightNonce) { _, _ in
+            query = ""
+            if app.settingsRouter.highlightTargetID == "system-actions-menubar-items",
+               enabled, app.preferences.showSystemActionsMenuBarIcon {
+                isMenuBarExpanded = true
+            }
+        }
+        .onChange(of: enabled) { _, isNowEnabled in
+            if !isNowEnabled { isMenuBarExpanded = false }
+        }
         .settingsDialog(isPresented: activeDialog != nil) {
             switch activeDialog {
             case .actionConfig(let action):
@@ -378,6 +376,91 @@ struct SystemActionConfigDialog: View {
 }
 
 
+private struct SystemActionsMenuBarSettingsRow: View {
+    @Bindable var app: AppModel
+    let featureEnabled: Bool
+    @Binding var isExpanded: Bool
+    let onCustomize: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var disclosureAnimation: Animation? {
+        reduceMotion ? nil : .easeInOut(duration: 0.16)
+    }
+
+    private var menuBarEnabled: Bool {
+        app.preferences.showSystemActionsMenuBarIcon
+    }
+
+    private var canExpand: Bool {
+        featureEnabled && menuBarEnabled
+    }
+
+    private var expanded: Bool {
+        canExpand && isExpanded
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SettingsMetrics.sectionSpacing) {
+            HStack(spacing: SettingsMetrics.rowSpacing) {
+                Button {
+                    withAnimation(disclosureAnimation) {
+                        isExpanded.toggle()
+                    }
+                } label: {
+                    HStack(spacing: SettingsMetrics.listIconSpacing) {
+                        Text(L10n.text("显示菜单栏图标"))
+                        if canExpand {
+                            Image(mingCute: "chevron.right", size: 13)
+                                .rotationEffect(.degrees(expanded ? 90 : 0))
+                                .foregroundStyle(ThemeColor.kTextSubtlest)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: SettingsMetrics.rowMinHeight, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressless)
+                .disabled(!canExpand)
+                .accessibilityIdentifier("system-actions-menubar-disclosure")
+
+                Toggle(L10n.text("显示菜单栏图标"), isOn: Binding(
+                    get: { menuBarEnabled },
+                    set: { value in
+                        if value {
+                            app.preferences.showSystemActionsMenuBarIcon = true
+                        } else {
+                            withAnimation(expanded ? disclosureAnimation : nil) {
+                                isExpanded = false
+                                app.preferences.showSystemActionsMenuBarIcon = false
+                            }
+                        }
+                    }
+                ))
+                .toggleStyle(.settingsSwitch(showsLabel: false))
+                .accessibilityIdentifier("system-actions-menubar-icon-toggle")
+            }
+            .settingsHighlightTarget("system-actions-menubar-icon", router: app.settingsRouter)
+
+            if expanded {
+                SettingsNavigationRow(
+                    L10n.text("菜单栏开关项", table: .systemActions),
+                    value: L10n.format("已选 %d 项", table: .systemActions,
+                                       app.preferences.resolvedSystemActionsMenuBarIDs.count),
+                    action: onCustomize
+                )
+                .padding(.leading, 16)
+                .accessibilityIdentifier("system-actions-menubar-customize-button")
+                .settingsHighlightTarget("system-actions-menubar-items", router: app.settingsRouter)
+                .transition(.opacity)
+            }
+        }
+        .clipped()
+        .disabled(!featureEnabled)
+        .opacity(featureEnabled ? 1 : 0.5)
+    }
+}
+
 struct SystemActionsMenuBarDraft: Equatable {
     var selectedIDs: [SystemActionID]
 
@@ -403,14 +486,14 @@ struct SystemActionsMenuBarDraft: Equatable {
         }
     }
 
-    mutating func moveUp(_ id: SystemActionID) {
-        guard let index = selectedIDs.firstIndex(of: id), index > 0 else { return }
-        selectedIDs.swapAt(index, index - 1)
-    }
-
-    mutating func moveDown(_ id: SystemActionID) {
-        guard let index = selectedIDs.firstIndex(of: id), index + 1 < selectedIDs.count else { return }
-        selectedIDs.swapAt(index, index + 1)
+    mutating func move(_ id: SystemActionID, to destinationID: SystemActionID) {
+        guard id != destinationID,
+              let fromIndex = selectedIDs.firstIndex(of: id),
+              let toIndex = selectedIDs.firstIndex(of: destinationID) else { return }
+        selectedIDs.move(
+            fromOffsets: IndexSet(integer: fromIndex),
+            toOffset: toIndex > fromIndex ? toIndex + 1 : toIndex
+        )
     }
 
     mutating func resetToDefault() {
@@ -422,11 +505,36 @@ struct SystemActionsMenuBarDraft: Equatable {
     }
 }
 
+private struct SystemActionsMenuBarReorderDropDelegate: DropDelegate {
+    let targetID: SystemActionID
+    @Binding var draggingID: SystemActionID?
+    @Binding var draft: SystemActionsMenuBarDraft
+    let reduceMotion: Bool
+
+    func dropEntered(info: DropInfo) {
+        guard let dragged = draggingID, dragged != targetID else { return }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.16)) {
+            draft.move(dragged, to: targetID)
+        }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        draggingID = nil
+        return true
+    }
+}
+
 struct SystemActionsMenuBarConfigDialog: View {
     let app: AppModel
     let close: () -> Void
     @State private var draft: SystemActionsMenuBarDraft
     @State private var query = ""
+    @State private var draggingID: SystemActionID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(app: AppModel, close: @escaping () -> Void) {
         self.app = app
@@ -508,7 +616,7 @@ struct SystemActionsMenuBarConfigDialog: View {
                 if !selectedActions.isEmpty {
                     ForEach(Array(selectedActions.enumerated()), id: \.element.id) { index, action in
                         if index > 0 { SettingsCardDivider() }
-                        itemRow(action, selectedIndex: index, selectedCount: selectedActions.count)
+                        draggableSelectedRow(action)
                     }
                 }
                 if !selectedActions.isEmpty && !unselectedActions.isEmpty {
@@ -516,11 +624,16 @@ struct SystemActionsMenuBarConfigDialog: View {
                 }
                 ForEach(Array(unselectedActions.enumerated()), id: \.element.id) { index, action in
                     if index > 0 { SettingsCardDivider() }
-                    itemRow(action, selectedIndex: nil, selectedCount: selectedActions.count)
+                    itemRow(action, showsDragGrip: false, reservesDragGripSpace: !selectedActions.isEmpty)
                 }
             }
         }
         .frame(height: 320)
+        .onHover { hovering in
+            if hovering && NSEvent.pressedMouseButtons == 0 && draggingID != nil {
+                draggingID = nil
+            }
+        }
     }
 
     @ViewBuilder
@@ -536,7 +649,7 @@ struct SystemActionsMenuBarConfigDialog: View {
                 VStack(spacing: 0) {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, action in
                         if index > 0 { SettingsCardDivider() }
-                        itemRow(action, selectedIndex: nil, selectedCount: draft.selectedIDs.count)
+                        itemRow(action, showsDragGrip: false, reservesDragGripSpace: false)
                     }
                 }
             }
@@ -544,33 +657,47 @@ struct SystemActionsMenuBarConfigDialog: View {
         }
     }
 
-    private func itemRow(_ action: SystemAction, selectedIndex: Int?, selectedCount: Int) -> some View {
+    private func draggableSelectedRow(_ action: SystemAction) -> some View {
+        itemRow(action, showsDragGrip: true, reservesDragGripSpace: true)
+            .opacity(draggingID == action.id ? 0.45 : 1)
+            .contentShape(Rectangle())
+            .onDrag {
+                draggingID = action.id
+                return NSItemProvider(object: action.id.rawValue as NSString)
+            }
+            .onDrop(
+                of: [.text],
+                delegate: SystemActionsMenuBarReorderDropDelegate(
+                    targetID: action.id,
+                    draggingID: $draggingID,
+                    draft: $draft,
+                    reduceMotion: reduceMotion
+                )
+            )
+    }
+
+    private func itemRow(_ action: SystemAction, showsDragGrip: Bool, reservesDragGripSpace: Bool) -> some View {
         let title = L10n.text(action.titleKey, table: .systemActions)
         let selected = draft.contains(action.id)
         return HStack(spacing: SettingsMetrics.listIconSpacing) {
+            if reservesDragGripSpace {
+                Group {
+                    if showsDragGrip {
+                        Image(mingCute: "line.2.horizontal", size: 13)
+                            .foregroundStyle(ThemeColor.kTextSubtlest)
+                    } else {
+                        Color.clear
+                    }
+                }
+                .frame(width: 14, height: 14)
+                .accessibilityHidden(true)
+            }
             LauncherFunctionIcon(kind: .systemAction(action))
                 .settingsListIcon()
             Text(title)
                 .foregroundStyle(ThemeColor.kText)
                 .lineLimit(1)
             Spacer(minLength: 8)
-            if let index = selectedIndex {
-                HStack(spacing: 2) {
-                    SettingsIconButton(systemImage: "arrow.up") {
-                        draft.moveUp(action.id)
-                    }
-                    .disabled(index == 0)
-                    .opacity(index == 0 ? 0.35 : 1)
-                    .help(L10n.text("上移", table: .systemActions))
-
-                    SettingsIconButton(systemImage: "arrow.down") {
-                        draft.moveDown(action.id)
-                    }
-                    .disabled(index + 1 >= selectedCount)
-                    .opacity(index + 1 >= selectedCount ? 0.35 : 1)
-                    .help(L10n.text("下移", table: .systemActions))
-                }
-            }
             Toggle(title, isOn: Binding(
                 get: { selected },
                 set: { draft.setSelected(action.id, $0) }
