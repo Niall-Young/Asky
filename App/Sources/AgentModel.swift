@@ -6,6 +6,7 @@ import AgentHost
 import UniformTypeIdentifiers
 import ToolService
 import Scheduler
+import os
 
 struct ChatItem: Identifiable, Hashable {
     enum Kind: Hashable { case user, assistant, tool(ExecutionStatus?), toolNarration, notice, error }
@@ -144,6 +145,8 @@ struct ChatItem: Identifiable, Hashable {
 
 @MainActor @Observable
 final class AgentModel {
+    private static let logger = Logger(subsystem: "app.kulahere.KulaHere", category: "AgentModel")
+
     func openSettings(permissions: Bool = false) { app.openSettings(permissions: permissions) }
 
     var shortcutPreferences: SettingsPreferences { app.preferences }
@@ -817,7 +820,11 @@ final class AgentModel {
         if let cid, let saved = store.message(messageID, conversationID: cid) {
             var presentation = saved.presentation ?? items[index].presentation
             presentation.userReaction = emoji
-            try? store.updateMessage(messageID, conversationID: cid, text: saved.text, presentation: presentation)
+            do {
+                try store.updateMessage(messageID, conversationID: cid, text: saved.text, presentation: presentation)
+            } catch {
+                Self.logger.error("Updating message reaction failed: \(error, privacy: .private)")
+            }
         }
     }
 
@@ -847,7 +854,11 @@ final class AgentModel {
                 updated.removeValue(forKey: cardID)
             }
             presentation.cardReactions = updated.isEmpty ? nil : updated
-            try? store.updateMessage(messageID, conversationID: cid, text: saved.text, presentation: presentation)
+            do {
+                try store.updateMessage(messageID, conversationID: cid, text: saved.text, presentation: presentation)
+            } catch {
+                Self.logger.error("Updating message reaction failed: \(error, privacy: .private)")
+            }
         }
     }
 
@@ -929,9 +940,12 @@ final class AgentModel {
         }
         if item.kind != .user, let cid = conversationID {
             item.conversationID = cid
-            if let saved = try? store.append(conversationID: cid, role: item.storedRole, text: item.text,
-                                             attachments: item.attachments, id: item.id, presentation: item.presentation) {
+            do {
+                let saved = try store.append(conversationID: cid, role: item.storedRole, text: item.text,
+                                             attachments: item.attachments, id: item.id, presentation: item.presentation)
                 item.createdAt = saved.createdAt
+            } catch {
+                Self.logger.error("Appending message failed: \(error, privacy: .private)")
             }
         }
         if item.createdAt == nil { item.createdAt = Date() }
@@ -1181,9 +1195,11 @@ final class AgentModel {
         resumeTimeline()
         let cid: String
         do {
-            guard let created = try? store.create(title: String(text.prefix(40))) else { return false }
-            cid = created
-            conversationID = created
+            cid = try store.create(title: String(text.prefix(40)))
+            conversationID = cid
+        } catch {
+            Self.logger.error("Creating conversation failed: \(error, privacy: .private)")
+            return false
         }
         let built = buildContext(
             text: text,
@@ -1230,7 +1246,11 @@ final class AgentModel {
         let combinedQuotes = followUps.flatMap(\.quotes)
         let combinedPastedTexts = followUps.flatMap(\.pastedTexts)
         let combinedCapabilityTags = followUps.flatMap(\.capabilityTags)
-        guard let cid = try? store.create(title: String(combinedText.prefix(40))) else {
+        let cid: String
+        do {
+            cid = try store.create(title: String(combinedText.prefix(40)))
+        } catch {
+            Self.logger.error("Creating follow-up conversation failed: \(error, privacy: .private)")
             Task { await app.maintainConversationHistory() }
             return
         }
@@ -1413,13 +1433,17 @@ final class AgentModel {
     }
 
     private func savePresentation(_ item: ChatItem, conversationID: String) {
-        try? store.updateMessage(
-            item.id,
-            conversationID: conversationID,
-            text: item.text,
-            presentation: item.presentation,
-            attachments: item.attachments.isEmpty ? nil : item.attachments
-        )
+        do {
+            try store.updateMessage(
+                item.id,
+                conversationID: conversationID,
+                text: item.text,
+                presentation: item.presentation,
+                attachments: item.attachments.isEmpty ? nil : item.attachments
+            )
+        } catch {
+            Self.logger.error("Updating message presentation failed: \(error, privacy: .private)")
+        }
     }
 
     func handle(_ event: AgentEvent, conversationID cid: String) {
@@ -1584,11 +1608,25 @@ final class AgentModel {
         let sources = SourceStore(app.store)
         let sid = "conversation:\(cid)"
         if sources.source(sid) == nil {
-            try? sources.upsert(SourceRecord(id: sid, kind: "conversation", title: conversations.first { $0.id == cid }?.title ?? NSLocalizedString("对话", comment: ""),
-                                             permissions: [.read, .aiUse, .extraction]))
+            do {
+                try sources.upsert(SourceRecord(id: sid, kind: "conversation", title: conversations.first { $0.id == cid }?.title ?? NSLocalizedString("对话", comment: ""),
+                                                 permissions: [.read, .aiUse, .extraction]))
+            } catch {
+                Self.logger.error("Saving conversation source failed: \(error, privacy: .private)")
+            }
         }
-        if !app.settings.memoryExtractionPaused { _ = try? ExtractionQueue(app.store).enqueue(sid) }
-        try? ActivityStore(app.store).append(kind: "conversation", sourceID: sid, text: String(items.last?.text.prefix(200) ?? ""))
+        if !app.settings.memoryExtractionPaused {
+            do {
+                _ = try ExtractionQueue(app.store).enqueue(sid)
+            } catch {
+                Self.logger.error("Queueing memory extraction failed: \(error, privacy: .private)")
+            }
+        }
+        do {
+            try ActivityStore(app.store).append(kind: "conversation", sourceID: sid, text: String(items.last?.text.prefix(200) ?? ""))
+        } catch {
+            Self.logger.error("Appending conversation activity failed: \(error, privacy: .private)")
+        }
         extractMemories()
     }
 

@@ -3,6 +3,31 @@ import Testing
 @testable import ToolService
 
 @Suite struct WebParsingTests {
+    @Test func deepFallbackScoresParagraphsOnceAndKeepsDocumentOrder() {
+        let paragraph = String(repeating: "Visible paragraph with inline text. ", count: 8)
+        let body = String(repeating: "<div>", count: 100)
+            + "<section><p>\(paragraph)</p><p hidden>Hidden text</p></section>"
+            + String(repeating: "</div>", count: 100)
+        let links = String(repeating: "Other links ", count: 200)
+        let html = "<body><div><a href='/other'>\(links)</a></div>\(body)<div><p>Short</p></div></body>"
+        let page = WebHTMLMarkdownExtractor.extract(html: html, baseURL: "https://example.com")
+        #expect(page.markdown == paragraph.trimmingCharacters(in: .whitespaces))
+    }
+
+    @Test func mainSelectorsRankByPriorityThenNormalizedLengthThenDocumentOrder() {
+        let text = String(repeating: "a", count: 220)
+        let html = """
+        <body><main>\(text)\(text)</main><article>\(text)</article>
+        <div id="js_content">WeChat \(text)</div>
+        <div class="ltx_document">First<span> </span>\(text)</div>
+        <div class="ltx_page_main">Other     \(text)<span hidden>\(text)</span></div></body>
+        """
+        let page = WebHTMLMarkdownExtractor.extract(html: html, baseURL: "https://example.com")
+        #expect(page.markdown.contains("First"))
+        #expect(!page.markdown.contains("Other"))
+        #expect(!page.markdown.contains("WeChat"))
+    }
+
     @Test func charsetPrefersBOMThenStrongHeaderThenMetaOverDefaultLatin1() {
         let html = "<meta charset = 'utf-8'><title>文章</title>"
         let utf8 = Data(html.utf8)

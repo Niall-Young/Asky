@@ -456,7 +456,7 @@ public final class LauncherUsageStore: Sendable {
         }
 
         persist(persistSynchronously: persistSynchronously) { db in
-            _ = try? db.run("""
+            Self.write(db, """
                 INSERT INTO launcher_item_usage(item_key, item_kind, target_id, title, decayed_score, last_used_at, pinned, pinned_at)
                 VALUES(?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(item_key) DO UPDATE SET
@@ -474,7 +474,7 @@ public final class LauncherUsageStore: Sendable {
                     updatedItem.pinnedAt
                 ])
             if let (queryNorm, affinity) = updatedAffinity {
-                _ = try? db.run("""
+                Self.write(db, """
                     INSERT INTO launcher_query_affinity(query_norm, item_key, decayed_score, last_used_at)
                     VALUES(?, ?, ?, ?)
                     ON CONFLICT(query_norm, item_key) DO UPDATE SET
@@ -483,7 +483,7 @@ public final class LauncherUsageStore: Sendable {
                     """, [queryNorm, updatedItem.itemKey, affinity.decayedScore, affinity.lastUsedAt])
                 // Periodically cap affinity table size without scanning on every write.
                 if Int(updatedItem.lastUsedAt.timeIntervalSince1970) % 23 == 0 {
-                    _ = try? db.run("""
+                    Self.write(db, """
                         DELETE FROM launcher_query_affinity
                         WHERE rowid NOT IN (
                             SELECT rowid FROM launcher_query_affinity
@@ -532,7 +532,7 @@ public final class LauncherUsageStore: Sendable {
 
         persist(persistSynchronously: persistSynchronously) { db in
             if let updated {
-                _ = try? db.run("""
+                Self.write(db, """
                     INSERT INTO launcher_item_usage(item_key, item_kind, target_id, title, decayed_score, last_used_at, pinned, pinned_at)
                     VALUES(?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(item_key) DO UPDATE SET
@@ -550,7 +550,7 @@ public final class LauncherUsageStore: Sendable {
                         updated.pinnedAt
                     ])
             } else {
-                _ = try? db.run("DELETE FROM launcher_item_usage WHERE item_key = ?", [key])
+                Self.write(db, "DELETE FROM launcher_item_usage WHERE item_key = ?", [key])
             }
         }
     }
@@ -585,16 +585,26 @@ public final class LauncherUsageStore: Sendable {
         }
 
         persist(persistSynchronously: persistSynchronously) { db in
-            _ = try? db.run("DELETE FROM launcher_query_affinity WHERE item_key = ?", [key])
+            Self.write(db, "DELETE FROM launcher_query_affinity WHERE item_key = ?", [key])
             if let remainingPinned {
-                _ = try? db.run("""
+                Self.write(db, """
                     UPDATE launcher_item_usage
                     SET decayed_score = 0, last_used_at = 0
                     WHERE item_key = ?
                     """, [remainingPinned.itemKey])
             } else {
-                _ = try? db.run("DELETE FROM launcher_item_usage WHERE item_key = ?", [key])
+                Self.write(db, "DELETE FROM launcher_item_usage WHERE item_key = ?", [key])
             }
+        }
+    }
+
+    private static let logger = Logger(subsystem: "app.kulahere.KulaHere", category: "LauncherUsageStore")
+
+    private static func write(_ db: Database, _ sql: String, _ args: [SQLBindable?]) {
+        do {
+            _ = try db.run(sql, args)
+        } catch {
+            logger.error("Usage write failed (\(String(sql.prefix(while: { !$0.isWhitespace })), privacy: .public)): \(error, privacy: .private)")
         }
     }
 

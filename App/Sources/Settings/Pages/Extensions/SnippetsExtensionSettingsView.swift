@@ -8,7 +8,13 @@ import ToolService
 struct SnippetsExtensionSettingsView: View {
     @Bindable var app: AppModel
 
+    private struct SearchInput: Equatable {
+        let query: String
+        let snippets: [Snippet]
+    }
+
     @State private var query = ""
+    @State private var filteredSnippets: [Snippet] = []
     @FocusState private var focusedKeyword: String?
 
     private var enabled: Bool {
@@ -17,10 +23,6 @@ struct SnippetsExtensionSettingsView: View {
 
     private var autoExpandEnabled: Bool {
         app.preferences.snippetAutoExpandEnabled
-    }
-
-    private var filteredSnippets: [Snippet] {
-        SnippetSearch.search(query, in: app.snippets, includeDisabled: true, searchFields: SnippetCommand.searchFields).map(\.snippet)
     }
 
     var body: some View {
@@ -83,6 +85,11 @@ struct SnippetsExtensionSettingsView: View {
                 }
                 .disabled(!enabled)
             }
+            .lazyCommandSections(router: app.settingsRouter, lazyRows: true)
+        }
+        .onChange(of: SearchInput(query: query, snippets: app.snippets), initial: true) { _, input in
+            filteredSnippets = SnippetSearch.search(input.query, in: input.snippets, includeDisabled: true,
+                                                     searchFields: SnippetCommand.searchFields).map(\.snippet)
         }
         .onChange(of: app.settingsRouter.highlightNonce) { _, _ in query = "" }
     }
