@@ -730,7 +730,8 @@ final class LocalFileSnapshot: @unchecked Sendable {
             let parent = parents[row]
             guard Int(flagsBuf[row] & 0x3FFF_FFFF) < uniqueNameCount,
                   row < rootCount ? parent == UInt32.max : parent < UInt32(row),
-                  counts[row] == 0 || (starts[row] > UInt32(row) && Int(starts[row]) + Int(counts[row]) <= entryCount)
+                  counts[row] == 0 || (starts[row] >= UInt32(max(rootCount, row + 1))
+                                       && Int(starts[row]) + Int(counts[row]) <= entryCount)
             else {
                 munmap(ptr, fileSize)
                 return nil
@@ -770,12 +771,14 @@ final class LocalFileSnapshot: @unchecked Sendable {
 
     @inline(__always)
     func isDirectory(at index: Int) -> Bool {
-        (nameAndFlags[index] & (1 << 30)) != 0
+        guard nameAndFlags.indices.contains(index) else { return false }
+        return (nameAndFlags[index] & (1 << 30)) != 0
     }
 
     @inline(__always)
     func isTraverseableDirectory(at index: Int) -> Bool {
-        (nameAndFlags[index] & (1 << 31)) != 0
+        guard nameAndFlags.indices.contains(index) else { return false }
+        return (nameAndFlags[index] & (1 << 31)) != 0
     }
 
     @inline(__always)

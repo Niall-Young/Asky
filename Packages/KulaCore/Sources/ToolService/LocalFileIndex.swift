@@ -61,15 +61,18 @@ public final class LocalFileIndex: @unchecked Sendable {
         @inline(__always)
         func isDead(_ index: Int) -> Bool {
             let word = index >> 6
-            guard !deadBits.isEmpty else { return false }
-            return (deadBits[word >> 9][word & 511] & (1 << UInt64(index & 63))) != 0
+            let page = word >> 9
+            guard deadBits.indices.contains(page) else { return true }
+            return (deadBits[page][word & 511] & (1 << UInt64(index & 63))) != 0
         }
 
         mutating func markDeadSingle(_ index: Int, rootCount: Int) {
             let word = index >> 6
+            let page = word >> 9
+            guard deadBits.indices.contains(page) else { return }
             let bit: UInt64 = 1 << UInt64(index & 63)
-            if (deadBits[word >> 9][word & 511] & bit) == 0 {
-                deadBits[word >> 9][word & 511] |= bit
+            if (deadBits[page][word & 511] & bit) == 0 {
+                deadBits[page][word & 511] |= bit
                 if index >= rootCount { deadCount += 1 }
             }
         }
@@ -161,7 +164,8 @@ public final class LocalFileIndex: @unchecked Sendable {
         let results: [SearchResult]
     }
 
-    private static let compactionThreshold = 25_000
+    private let compactionThreshold: Int
+    private let delayForCompaction: @Sendable (Duration) -> Duration
     public static let rootSearchMinimumASCIILength = 3
     private static let recentCacheTTL: Duration = .seconds(10)
 
@@ -177,7 +181,7 @@ public final class LocalFileIndex: @unchecked Sendable {
     private let scanLock = NSLock()
     private let watcherLock = NSLock()
     private var watcher: LocalDirectoryWatcher?
-    private var buildTask: Task<Void, Never>?
+    private var buildTask: (id: UUID, task: Task<Void, Never>)?
     private var lastInstall: ContinuousClock.Instant?
     private let eventQueue = DispatchQueue(label: "com.asky.local-file-index.events", qos: .utility)
     private let changeHandler = OSAllocatedUnfairLock<(@Sendable () -> Void)?>(initialState: nil)
@@ -186,13 +190,21 @@ public final class LocalFileIndex: @unchecked Sendable {
         set { changeHandler.withLock { $0 = newValue } }
     }
 
-    public init(cacheDirectory: URL?, usageStore: LauncherUsageStore? = nil) {
+    public convenience init(cacheDirectory: URL?, usageStore: LauncherUsageStore? = nil) {
+        self.init(cacheDirectory: cacheDirectory, usageStore: usageStore,
+                  compactionThreshold: 25_000, delayForCompaction: Self.compactionDelay)
+    }
+
+    init(cacheDirectory: URL?, usageStore: LauncherUsageStore? = nil, compactionThreshold: Int,
+         delayForCompaction: @escaping @Sendable (Duration) -> Duration) {
         self.cacheDirectory = cacheDirectory
         self.usageStore = usageStore
+        self.compactionThreshold = compactionThreshold
+        self.delayForCompaction = delayForCompaction
     }
 
     deinit {
-        buildTask?.cancel()
+        buildTask?.task.cancel()
     }
 
     private var snapshotURL: URL? {
@@ -249,7 +261,7 @@ public final class LocalFileIndex: @unchecked Sendable {
         }
 
         if newPolicy.roots.isEmpty {
-            stopWatcherAndBuild()
+            guard stopWatcherAndBuild(generation: shouldStart.generation) else { return }
             onChanged?()
             return
         }
@@ -266,6 +278,8 @@ public final class LocalFileIndex: @unchecked Sendable {
             if cached.nameMasks.contains(where: { $0 & LocalFileNameMask.nonASCIIBit != 0 }) {
                 scheduleBuild(policy: newPolicy, generation: shouldStart.generation, cached: cached)
             } else {
+                // A synchronous cache hit bypasses scheduleBuild's cancellation.
+                guard stopWatcherAndBuild(generation: shouldStart.generation) else { return }
                 installSnapshot(cached, policy: newPolicy, generation: shouldStart.generation)
             }
             return
@@ -285,13 +299,15 @@ public final class LocalFileIndex: @unchecked Sendable {
         scheduleBuild(policy: info.policy, generation: info.generation)
     }
 
-    private func stopWatcherAndBuild() {
-        watcherLock.lock()
-        watcher = nil
-        buildTask?.cancel()
-        buildTask = nil
-        lastInstall = nil
-        watcherLock.unlock()
+    private func stopWatcherAndBuild(generation: UInt64) -> Bool {
+        watcherLock.withLock {
+            guard state.withLock({ $0.generation == generation }) else { return false }
+            watcher = nil
+            buildTask?.task.cancel()
+            buildTask = nil
+            lastInstall = nil
+            return true
+        }
     }
 
     static func compactionDelay(sinceInstall elapsed: Duration) -> Duration {
@@ -313,25 +329,26 @@ public final class LocalFileIndex: @unchecked Sendable {
         }
         // Only automatic compaction waits. An explicit rebuild supersedes a
         // sleeping task and cannot itself be cancelled by a busy event stream.
-        let delay = snapshot == nil ? .zero : Self.compactionDelay(sinceInstall: lastInstall?.duration(to: .now) ?? .zero)
-        buildTask?.cancel()
+        let delay = snapshot == nil ? .zero : delayForCompaction(lastInstall?.duration(to: .now) ?? .zero)
+        buildTask?.task.cancel()
         let targetURL = snapshotURL ?? FileManager.default.temporaryDirectory
             .appendingPathComponent("asky-ephemeral-\(UUID().uuidString).bin")
         let isEphemeral = snapshotURL == nil
 
-        buildTask = Task.detached(priority: .utility) { [weak self] in
+        let id = UUID()
+        let task = Task.detached(priority: .utility) { [weak self] in
             if delay > .zero {
                 try? await Task.sleep(for: delay)
             }
-            guard let self, !Task.isCancelled else { return }
-            let stillCurrent = self.state.withLock { $0.generation == generation }
-            guard stillCurrent else { return }
+            guard let self else { return }
             defer {
+                // A cancelled task can finish after its replacement was scheduled.
                 self.watcherLock.withLock {
-                    if !Task.isCancelled { self.buildTask = nil }
+                    if self.buildTask?.id == id { self.buildTask = nil }
                 }
             }
-            if delay > .zero, self.state.withLock({ $0.deltaCount < Self.compactionThreshold }) { return }
+            guard !Task.isCancelled, self.state.withLock({ $0.generation == generation }) else { return }
+            if delay > .zero, self.state.withLock({ $0.deltaCount < self.compactionThreshold }) { return }
 
             if let cached {
                 self.installSnapshot(cached, policy: policy, generation: generation)
@@ -347,6 +364,7 @@ public final class LocalFileIndex: @unchecked Sendable {
             }
             self.installSnapshot(mapped, policy: policy, generation: generation)
         }
+        buildTask = (id, task)
         watcherLock.unlock()
     }
 
@@ -461,7 +479,7 @@ public final class LocalFileIndex: @unchecked Sendable {
                                     includesProtectedFolders: snapshot.includesProtectedFolders,
                                     builtAt: snapshot.builtAt)
             guard publish(working, replacing: snapshot) else { return nil }
-            return (policy, working.generation, working.deltaCount >= Self.compactionThreshold ? snapshot : nil)
+            return (policy, working.generation, working.deltaCount >= compactionThreshold ? snapshot : nil)
         }
         guard let update else { return }
         onChanged?()

@@ -1,5 +1,6 @@
 import CoreServices
 import Foundation
+import os
 import Testing
 @testable import ToolService
 
@@ -35,6 +36,12 @@ import Testing
         #expect(good.nameString(forNameID: 3).isEmpty)
         #expect(good.nameString(at: -1).isEmpty)
         #expect(good.fullPath(at: 3).isEmpty)
+        #expect(good.isDirectory(at: 0))
+        #expect(good.isTraverseableDirectory(at: 0))
+        for invalid in [-1, good.entryCount] {
+            #expect(!good.isDirectory(at: invalid))
+            #expect(!good.isTraverseableDirectory(at: invalid))
+        }
         #expect(try load(offsets: [0, 2, 1, 3]) == nil)
         #expect(try load(offsets: [0, 1, .max, 3]) == nil)
         #expect(try load(nameID: 3) == nil)
@@ -42,6 +49,16 @@ import Testing
         #expect(try load(parent: 3) == nil)
         #expect(try load(parent: 2) == nil)
         #expect(try load(childCount: .max) == nil)
+
+        // Row 1 is a second root. Although it follows row 0, it cannot be its child.
+        let written = LocalFileSnapshot.write(
+            to: file, configFingerprint: 0, allowProtectedFolders: true, eventID: 1, builtAt: 0,
+            roots: ["/a", "/b"], uniqueMasks: [0, 0], nameOffsets: [0, 1, 2], nameBytes: Array("ab".utf8),
+            parentIndex: [.max, .max], nameAndFlags: [0xc0000000, 0xc0000001], mtime: [0, 0],
+            childStart: [1, 0], childCount: [1, 0], tiers: [0, 0]
+        )
+        try #require(written)
+        #expect(LocalFileSnapshot(contentsOf: file) == nil)
     }
 
     @Test func streamExclusionsAndLexicalFilterAgreeWithCrawlPolicy() throws {
@@ -127,6 +144,41 @@ import Testing
         index.rebuild()
         for _ in 0..<100 where before == index.currentStatus { try await Task.sleep(for: .milliseconds(20)) }
         #expect(before != index.currentStatus)
+    }
+
+    @Test func cachedScopeSwitchDoesNotBlockAutomaticCompaction() async throws {
+        let root = try workspace()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appending(path: LocalFileSnapshot.fileName)
+        let scheduled = OSAllocatedUnfairLock(initialState: 0)
+        let index = LocalFileIndex(cacheDirectory: root, compactionThreshold: 1) { _ in
+            scheduled.withLock { count in
+                count += 1
+                return count == 1 ? .seconds(300) : .milliseconds(10)
+            }
+        }
+
+        // Seed both configurations through the synchronous ASCII cache path.
+        // Switching scopes must retire the first sleeping compaction.
+        for (offset, name) in ["First", "Second"].enumerated() {
+            let scope = root.appending(path: name)
+            try FileManager.default.createDirectory(at: scope, withIntermediateDirectories: true)
+            let policy = LocalFileCrawlPolicy(scopes: [scope], excluded: [], allowProtectedFolders: true)
+            try #require(LocalFileCrawler.buildSnapshotFile(policy: policy, outputURL: file))
+            index.configure(scopes: [scope], excluded: [], allowProtectedFolders: true)
+            try #require(index.hasReadySnapshot)
+            try Data().write(to: scope.appending(path: name + ".txt"))
+            index.syncDirectories([scope.path])
+            try #require(scheduled.withLock { $0 } == offset + 1)
+        }
+
+        // Verify the new automatic build actually reached disk without rebuild().
+        for _ in 0..<200 where LocalFileSnapshot(contentsOf: file)?.entryCount != 2 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let compacted = try #require(LocalFileSnapshot(contentsOf: file))
+        try #require(compacted.entryCount == 2)
+        #expect(compacted.nameString(at: 1) == "Second.txt")
     }
 
     @Test func largeChineseSnapshotRejectsAndMatchesOnMainActor() async throws {
