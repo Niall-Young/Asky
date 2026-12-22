@@ -8,9 +8,12 @@ import ToolService
 @MainActor @Observable
 final class PermissionSettingsModel {
     static let permissions = SystemPermission.allCases.filter { $0 != .notifications }
+    // Full Disk Access opens chat.db. Only probe it on appearance, return or manual refresh.
+    static let pollingPermissions = permissions.filter { $0 != .fullDiskAccess }
     var states: [SystemPermission: PermissionState] = [:]
     var requesting: SystemPermission?
     private var revision = 0
+    @ObservationIgnored private var activeReads = 0
     private let readState: (SystemPermission) async -> PermissionState
     private let requestAccess: (SystemPermission) async throws -> PermissionState
 
@@ -34,10 +37,17 @@ final class PermissionSettingsModel {
         }
     }
 
+    func poll() async {
+        guard activeReads == 0 else { return }
+        await refresh(Self.pollingPermissions)
+    }
+
     func refresh(_ permissions: [SystemPermission] = PermissionSettingsModel.permissions) async {
         guard requesting == nil else { return }
         revision += 1
         let currentRevision = revision
+        activeReads += 1
+        defer { activeReads -= 1 }
         for permission in permissions {
             let state = await readState(permission)
             guard revision == currentRevision, requesting == nil, !Task.isCancelled else { return }
@@ -82,7 +92,7 @@ struct PermissionSettingsView: View {
                 }
             }
         }
-        .onPermissionRefresh { await refresh() }
+        .onPermissionRefresh(onPoll: { await model.poll() }) { await refresh() }
     }
 
     private func refresh(userInitiated: Bool = false) async {
@@ -192,21 +202,37 @@ struct PermissionSettingsRow: View {
 
 extension View {
     @MainActor
-    func onPermissionRefresh(poll: Bool = true, _ refresh: @escaping @MainActor () async -> Void) -> some View {
-        // The Settings window is hosted in AppKit, where scenePhase stays `.background`, so the
-        // auto-refresh must not depend on it. Poll while the page is mounted and refresh as soon
-        // as the app becomes active again (for example, after returning from System Settings).
-        self.task {
-            while !Task.isCancelled {
-                await refresh()
-                guard poll else { return }
-                do { try await Task.sleep(for: .seconds(2)) }
-                catch { return }
+    func onPermissionRefresh(poll: Bool = true, onPoll: (@MainActor () async -> Void)? = nil,
+                             _ refresh: @escaping @MainActor () async -> Void) -> some View {
+        modifier(PermissionRefreshModifier(refresh: refresh, periodic: poll ? (onPoll ?? refresh) : nil))
+    }
+}
+
+private struct PermissionRefreshModifier: ViewModifier {
+    let refresh: @MainActor () async -> Void
+    let periodic: (@MainActor () async -> Void)?
+    @State private var windowActive = false
+
+    func body(content: Content) -> some View {
+        content
+            .task { await refresh() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+                .merge(with: NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification))) { _ in
+                Task { await refresh() }
             }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
-            .merge(with: NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification))) { _ in
-            Task { await refresh() }
-        }
+            .background {
+                if periodic != nil {
+                    WindowActivityObserver(isActive: $windowActive)
+                        .task(id: windowActive) {
+                            guard windowActive, let periodic else { return }
+                            while !Task.isCancelled {
+                                do { try await Task.sleep(for: .seconds(2)) }
+                                catch { return }
+                                guard !Task.isCancelled else { return }
+                                await periodic()
+                            }
+                        }
+                }
+            }
     }
 }
