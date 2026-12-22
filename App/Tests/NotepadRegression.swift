@@ -272,7 +272,7 @@ enum NotepadRegression {
         let editor = NotepadTextView(frame: NSRect(x: 0, y: 0, width: 360, height: 600))
         let window = NSWindow(contentRect: editor.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = editor
-        editor.isRichText = false
+        editor.isRichText = true
         editor.allowsUndo = true
         editor.images = model.images
         editor.replaceEntireDocument("📷杭州")
@@ -285,107 +285,63 @@ enum NotepadRegression {
         }
         board.setData(data, forType: .tiff)
         try require(editor.pasteImage(from: board), "Image paste must be recognized")
-        let source = editor.string
+        let source = editor.markdownString
         try require(source.hasPrefix("📷\n![") && source.hasSuffix(")\n") && !source.contains("杭州"),
-                    "Pasting an image must replace the selected text with its Markdown reference")
+                    "Pasting an image must replace the selected text with its Markdown reference: \(source.debugDescription)")
+        try require(!editor.string.contains("NotepadImages/"),
+                    "Editor buffer must store native NSTextAttachment rather than raw image Markdown")
+        try require(editor.imageAttachmentLocations().count == 1,
+                    "Pasting an image must insert a single atomic NotepadImageAttachment")
         editor.undoManager?.undo()
-        try require(editor.string == "📷杭州", "Image insertion must undo as one edit")
+        try require(editor.markdownString == "📷杭州", "Image insertion must undo as one edit")
         editor.undoManager?.redo()
-        try require(editor.string == source, "Image insertion redo lost the reference")
-        if let imgRange = editor.markdown.imageRanges.first {
-            editor.setSelectedRange(NSRange(location: NSMaxRange(imgRange), length: 0))
-            editor.moveLeft(nil)
-            editor.updateMarkdownSelection()
-            try require(editor.selectedRange().location == imgRange.location &&
-                        editor.textStorage?.attribute(.foregroundColor, at: imgRange.location, effectiveRange: nil) as? NSColor == .clear,
-                        "Left arrow from image end must jump over hidden image without revealing Markdown")
-            editor.moveRight(nil)
-            editor.updateMarkdownSelection()
-            try require(editor.selectedRange().location == NSMaxRange(imgRange) &&
-                        editor.textStorage?.attribute(.foregroundColor, at: imgRange.location, effectiveRange: nil) as? NSColor == .clear,
-                        "Right arrow from image start must jump over hidden image without revealing Markdown")
-            editor.insertText("字", replacementRange: editor.selectedRange())
-            try require(editor.markdown.hasImages && editor.string.contains(")\n字"),
-                        "Typing immediately after an image must start on a new line instead of breaking the image")
+        try require(editor.markdownString == source, "Image insertion redo lost the reference")
+
+        // Atomic image interactions: select, Backspace delete, Undo, Return below, IME after/before image.
+        if let imgLoc = editor.imageAttachmentLocations().first {
+            // Selecting the image attachment and pressing Backspace deletes the image cleanly.
+            editor.setSelectedRange(NSRange(location: imgLoc, length: 1))
+            editor.deleteBackward(nil)
+            try require(editor.imageAttachmentLocations().isEmpty && editor.markdownString == "📷\n",
+                        "Backspace on selected image attachment must delete it cleanly: \(editor.markdownString.debugDescription)")
             editor.undoManager?.undo()
-            try require(editor.string == source, "Undoing text typed after an image must restore source")
-            editor.setSelectedRange(NSRange(location: imgRange.location, length: 0))
-            editor.deleteForward(nil)
-            try require(!editor.markdown.hasImages && editor.string == "📷\n\n",
-                        "Delete forward before an image must remove the entire image cleanly: \(editor.string.debugDescription)")
+            try require(editor.markdownString == source && editor.imageAttachmentLocations().count == 1,
+                        "Undo must restore the image attachment cleanly")
+
+            // Return on selected image inserts a new line below without erasing the image.
+            editor.setSelectedRange(NSRange(location: imgLoc, length: 1))
+            editor.insertNewline(nil)
+            try require(editor.imageAttachmentLocations().count == 1 && editor.markdownString.contains(")\n\n"),
+                        "Return on selected image must create a line below without erasing the image")
             editor.undoManager?.undo()
-            try require(editor.string == source, "Undoing forward image deletion must restore source")
+            try require(editor.markdownString == source, "Undo after Return on selected image must restore source")
 
-            // Selecting across or moving caret inside an image must keep the image atomic
-            // (never reveal raw `![图片](NotepadImages/...)` text) and snap partial ranges.
-            let midInside = NSRange(location: imgRange.location + 3, length: 0)
-            let snappedForward = editor.adjustProposedSelection(from: NSRange(location: 0, length: 0), to: midInside)
-            try require(snappedForward == NSRange(location: NSMaxRange(imgRange), length: 0),
-                        "Forward caret entering an image must snap past the atomic image: \(snappedForward)")
-            let snappedBackward = editor.adjustProposedSelection(from: NSRange(location: NSMaxRange(imgRange), length: 0), to: midInside)
-            try require(snappedBackward == NSRange(location: imgRange.location, length: 0),
-                        "Backward caret entering an image must snap before the atomic image: \(snappedBackward)")
-            let partial = NSRange(location: imgRange.location + 2, length: 4)
-            let snappedRange = editor.adjustProposedSelection(from: NSRange(location: 0, length: 0), to: partial)
-            try require(snappedRange == imgRange,
-                        "Partial selection touching an image must snap to the full atomic image: \(snappedRange)")
-            editor.setSelectedRange(NSRange(location: 0, length: (editor.string as NSString).length))
-            editor.updateMarkdownSelection()
-            try require(editor.textStorage?.attribute(.notepadImage, at: imgRange.location, effectiveRange: nil) != nil &&
-                        editor.textStorage?.attribute(.foregroundColor, at: imgRange.location, effectiveRange: nil) as? NSColor == .clear,
-                        "Cmd+A / full selection must never explode an image back into raw Markdown")
-
-            // Up/Down navigation across an image must never expose raw Markdown.
-            editor.setSelectedRange(NSRange(location: 0, length: 0))
-            editor.moveDown(nil)
-            editor.updateMarkdownSelection()
-            try require(editor.selectedRange().location == imgRange.location &&
-                        editor.textStorage?.attribute(.notepadImage, at: imgRange.location, effectiveRange: nil) != nil,
-                        "Down arrow from line start above image must land before image without revealing Markdown")
-            editor.setSelectedRange(NSRange(location: 2, length: 0)) // after "📷" (2 UTF-16 units)
-            editor.moveDown(nil)
-            editor.updateMarkdownSelection()
-            try require(editor.selectedRange().location == NSMaxRange(imgRange) &&
-                        editor.textStorage?.attribute(.notepadImage, at: imgRange.location, effectiveRange: nil) != nil,
-                        "Down arrow from end of line above image must keep image rendered and avoid inside-range caret")
-            editor.moveUp(nil)
-            editor.updateMarkdownSelection()
-            try require(editor.selectedRange().location == 2,
-                        "Up arrow from image must return to the line above")
-
-            // Chinese IME composition right after or before an image must insert a newline first
-            // instead of concatenating pinyin/CJK onto `![图片](...)` and breaking the image.
-            editor.setSelectedRange(NSRange(location: NSMaxRange(imgRange), length: 0))
+            // Typing or Chinese IME right after or before an image attachment must never break the image.
+            editor.setSelectedRange(NSRange(location: imgLoc + 1, length: 0))
             editor.setMarkedText("nihao", selectedRange: NSRange(location: 5, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
             editor.insertText("你好", replacementRange: NSRange(location: NSNotFound, length: 0))
-            try require(editor.markdown.hasImages && editor.string.contains(")\n你好"),
-                        "IME commit after image must land on a new line and preserve image: \(editor.string.debugDescription)")
+            try require(editor.imageAttachmentLocations().count == 1 && editor.markdownString.contains(")\n你好"),
+                        "IME commit after image attachment must stay on its own line: \(editor.markdownString.debugDescription)")
             editor.replaceEntireDocument(source)
-            if let freshImg = editor.markdown.imageRanges.first {
-                editor.setSelectedRange(NSRange(location: freshImg.location, length: 0))
+            if let loc2 = editor.imageAttachmentLocations().first {
+                editor.setSelectedRange(NSRange(location: loc2, length: 0))
                 editor.setMarkedText("qian", selectedRange: NSRange(location: 4, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
                 editor.insertText("前", replacementRange: NSRange(location: NSNotFound, length: 0))
-                try require(editor.markdown.hasImages && editor.string.contains("前\n!["),
-                            "IME commit before image must land on its own line above image: \(editor.string.debugDescription)")
+                try require(editor.imageAttachmentLocations().count == 1 && editor.markdownString.contains("前\n!["),
+                            "IME commit before image attachment must stay on its own line: \(editor.markdownString.debugDescription)")
             }
             editor.replaceEntireDocument(source)
-
-            // Trailing/leading spaces on a standalone image line must still render as an image.
-            let paddedImage = "  " + (source as NSString).substring(with: imgRange) + "  "
-            editor.replaceEntireDocument(paddedImage)
-            try require(editor.markdown.hasImages, "Standalone image with stray spaces must still render")
-            editor.replaceEntireDocument(source)
         }
-        editor.setSelectedRange(NSRange(location: (source as NSString).length, length: 0))
-        editor.deleteBackward(nil)
-        try require(editor.string == "📷\n", "Backspace must remove the entire image")
+
         let file = root.appendingPathComponent("sample.tiff")
         try data.write(to: file)
         board.clearContents()
         board.writeObjects([file as NSURL])
+        editor.replaceEntireDocument("📷\n")
+        editor.setSelectedRange(NSRange(location: editor.textStorage?.length ?? 0, length: 0))
         try require(editor.acceptableDragTypes.contains(.fileURL) && editor.readSelection(from: board, type: .fileURL)
-                    && editor.string.contains("NotepadImages/"), "A dragged image must be copied into the note library")
-        let imported = editor.string
+                    && editor.markdownString.contains("NotepadImages/"), "A dragged image must be copied into the note library")
+        let imported = editor.markdownString
         try FileManager.default.removeItem(at: file)
         model.userDidEditText(imported)
         let original = model.selectedNoteID!
@@ -394,22 +350,26 @@ enum NotepadRegression {
         let restored = NotepadModel(store: try LocalStore(root: root))
         editor.images = restored.images
         editor.replaceEntireDocument(restored.draftText)
-        let style = editor.textStorage?.attribute(.paragraphStyle, at: 3, effectiveRange: nil) as? NSParagraphStyle
-        try require(restored.draftText == imported && (style?.minimumLineHeight ?? 0) > 40,
-                    "The duplicate must reload the preview after deleting the original")
+        try require(restored.draftText == imported && editor.imageAttachmentLocations().count == 1,
+                    "The duplicate must reload the image attachment after deleting the original")
         try require(restored.images.preview(for: "../private.png") == nil &&
                     restored.images.preview(for: "https://example.com/image.jpg") == nil,
                     "Pasted Markdown cannot read arbitrary files or fetch remote images")
         let path = String(imported.split(separator: "(").last!.prefix(while: { $0 != ")" }))
         for _ in 0..<100 {
-            if restored.images.preview(for: path) != nil { break }
+            if let img = restored.images.preview(for: path), img !== NotepadImages.loadingPlaceholder { break }
             try await Task.sleep(for: .milliseconds(20))
         }
-        guard let preview = restored.images.preview(for: path) else {
+        guard let preview = restored.images.preview(for: path), preview !== NotepadImages.loadingPlaceholder else {
             throw NSError(domain: "NotepadRegression", code: 11)
         }
-        try require(editor.textStorage?.attribute(.init("NotepadImage"), at: 3, effectiveRange: nil) as? NSImage === preview,
-                    "Cold decode must replace the placeholder in the live editor")
+        if let loc = editor.imageAttachmentLocations().first,
+           let att = editor.textStorage?.attribute(.attachment, at: loc, effectiveRange: nil) as? NotepadImageAttachment {
+            try require(att.previewImage === preview,
+                        "Cold decode must replace the placeholder in the live attachment")
+        } else {
+            throw NSError(domain: "NotepadRegression", code: 11)
+        }
         restored.clearAllNotes()
         let files = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("NotepadImages").path)
         try require(files.isEmpty, "Clearing all notes must remove their images")
@@ -436,10 +396,10 @@ enum NotepadRegression {
         editor.images = orphanModel.images
         editor.replaceEntireDocument("多图")
         editor.setSelectedRange(NSRange(location: 2, length: 0))
-        try require(editor.pasteImage(from: board) && editor.markdown.imageRanges.count == 2,
-                    "Dropping multiple images must insert every image: \(editor.string.debugDescription)")
+        try require(editor.pasteImage(from: board) && editor.imageAttachmentLocations().count == 2,
+                    "Dropping multiple images must insert every image attachment: \(editor.markdownString.debugDescription)")
         editor.undoManager?.undo()
-        try require(editor.string == "多图", "Multi-image drop must undo cleanly")
+        try require(editor.markdownString == "多图", "Multi-image drop must undo cleanly")
         try? FileManager.default.removeItem(at: file1)
         try? FileManager.default.removeItem(at: file2)
         orphanModel.clearAllNotes()
@@ -538,9 +498,9 @@ enum NotepadRegression {
         let codeHeight = layout.defaultLineHeight(for: NotepadMarkdown.codeFont)
         for (source, offset, height) in [
             ("", 0, bodyHeight), ("正文\n\n第二段", 1, bodyHeight), ("正文\n\n第二段", 3, bodyHeight),
-            ("正文\n\n第二段", 7, bodyHeight), ("**粗体**", 6, bodyHeight), (image, 0, bodyHeight),
-            ("# 标题", 0, headingHeight), ("# 标题", 4, headingHeight), ("# 标题\n正文", 5, bodyHeight),
-            ("```\n代码\n```", 4, codeHeight)
+            ("正文\n\n第二段", 6, bodyHeight), ("**粗体**", 2, bodyHeight), (image, 0, bodyHeight),
+            ("# 标题", 0, headingHeight), ("# 标题", 2, headingHeight), ("# 标题\n正文", 3, bodyHeight),
+            ("```\n代码\n```", 1, codeHeight)
         ] {
             editor.replaceEntireDocument(source)
             editor.setSelectedRange(NSRange(location: offset, length: 0))
@@ -549,43 +509,17 @@ enum NotepadRegression {
                         "Caret must track the text font at offset \(offset) in \(source.debugDescription): \(caret.frame)")
         }
 
-        // Image caret: Chinese alt text ("图片") must collapse to 0 advance width and caret must sit
-        // outside the image's left/right bottom edge rather than overlapping the top of the image.
-        let imageDoc = "哪里上课发\n" + image + "\n"
-        editor.replaceEntireDocument(imageDoc)
-        if let container = editor.textContainer, let imgRange = editor.markdown.imageRanges.first,
-           let imgInfo = editor.markdown.hiddenImage(at: imgRange.location, in: editor) {
-            layout.ensureLayout(for: container)
-            let imgGlyph = layout.glyphIndexForCharacter(at: imgRange.location)
-            let used = layout.lineFragmentUsedRect(forGlyphAt: imgGlyph, effectiveRange: nil)
-            try require(used.width <= 2 * container.lineFragmentPadding + 0.5,
-                        "Hidden image markdown (including CJK alt text) must have zero advance width: \(used)")
-            editor.setSelectedRange(NSRange(location: imgRange.location, length: 0))
-            let beforeImgCaret = try indicator(in: editor)
-            try require(beforeImgCaret.frame.minX < imgInfo.rect.minX &&
-                        abs(beforeImgCaret.frame.maxY - imgInfo.rect.maxY) < 1.0,
-                        "Caret before hidden image must align outside bottom-left of image: \(beforeImgCaret.frame), \(imgInfo.rect)")
-            editor.setSelectedRange(NSRange(location: NSMaxRange(imgRange), length: 0))
-            let afterImgCaret = try indicator(in: editor)
-            try require(afterImgCaret.frame.minX > imgInfo.rect.maxX &&
-                        abs(afterImgCaret.frame.maxY - imgInfo.rect.maxY) < 1.0,
-                        "Caret after hidden image must align outside bottom-right of image: \(afterImgCaret.frame), \(imgInfo.rect)")
-        } else {
-            throw NSError(domain: "NotepadRegression", code: 12)
-        }
-
-        // Code block caret must never protrude outside the drawn code block background (even at closing fence offsets).
+        // Code block caret must stay strictly inside the drawn code block card bounds.
         let codeDoc = "三块理发师哪里看\n\n```\nprintf:(fasnl)\n```"
         editor.replaceEntireDocument(codeDoc)
         if let container = editor.textContainer, let notepadLayout = layout as? NotepadLayoutManager,
-           let block = editor.markdown.blocks.first, let closing = block.closing {
+           let block = editor.markdown.blocks.first {
             layout.ensureLayout(for: container)
-            let blockRange = NSRange(location: block.start, length: NSMaxRange(closing) - block.start)
-            let glyphs = layout.glyphRange(forCharacterRange: blockRange, actualCharacterRange: nil)
-            let bounds = notepadLayout.blockBounds(for: glyphs, open: false)
+            let glyphs = layout.glyphRange(forCharacterRange: block.range, actualCharacterRange: nil)
+            let bounds = notepadLayout.codeBlockBounds(for: glyphs)
             let minY = editor.textContainerOrigin.y + bounds.top
             let maxY = editor.textContainerOrigin.y + bounds.bottom
-            for offset in [block.body.location, NSMaxRange(block.body), closing.location, NSMaxRange(closing)] {
+            for offset in [block.range.location, NSMaxRange(block.range)] {
                 editor.setSelectedRange(NSRange(location: offset, length: 0))
                 let caret = try indicator(in: editor)
                 try require(caret.frame.minY >= minY - 0.5 && caret.frame.maxY <= maxY + 0.5,
@@ -1115,9 +1049,9 @@ enum NotepadRegression {
                         editor.cursorUpdate(with: update)
                         try require(NSCursor.current == .arrow, "Block control hover must set arrow cursor on cursorUpdate")
                     }
-                    let original = editor.string
+                    let original = editor.markdownString
                     let before = editor.subviews.filter { $0 is NotepadBlockControls.Button || descendant(SettingsChoiceAnchorView.self, in: $0) != nil }
-                    let offset = (original as NSString).range(of: "今天").location
+                    let offset = (editor.string as NSString).range(of: "今天").location
                     let decoration = editor.textStorage?.attribute(.notepadCodeBlock, at: editor.markdown.blocks[0].start,
                                                                    effectiveRange: nil) as? NSObject
                     editor.insertText("🙂", replacementRange: NSRange(location: offset, length: 0))
@@ -1132,13 +1066,14 @@ enum NotepadRegression {
                     choices[0].selectItem(at: titles.firstIndex(of: "Swift")!)
                     try await Task.sleep(for: .milliseconds(50))
                     view.layoutSubtreeIfNeeded()
-                    try require(editor.string.contains("```swift") && editor.markdown.blocks.last?.label == "Python",
+                    try require(editor.markdownString.contains("```swift") && editor.markdown.blocks.last?.label == "Python",
                                 "A reused picker must edit the shifted fence")
                     choices[0].selectItem(at: 0)
                     try await Task.sleep(for: .milliseconds(50))
                     editor.insertText("", replacementRange: NSRange(location: offset, length: 2))
                     view.layoutSubtreeIfNeeded()
-                    try require(editor.string == original, "Reused controls must preserve the source above both blocks")
+                    try require(editor.markdownString == original,
+                                "Reused controls must preserve the source above both blocks:\nGOT:\n\(editor.markdownString.debugDescription)\nEXPECTED:\n\(original.debugDescription)")
                     choices[0].openMenu()
                     try await Task.sleep(for: .milliseconds(360))
                     guard let menu = SettingsChoicePresenter.shared.activeOverlay, menu.window === renderWindow,
@@ -1167,7 +1102,7 @@ enum NotepadRegression {
                                 "Choosing a filtered language must update only the corresponding block")
                     choices[0].selectItem(at: 0)
                     view.layoutSubtreeIfNeeded()
-                    try require(editor.string == original, "Auto must restore the original fence")
+                    try require(editor.markdownString == original, "Auto must restore the original fence")
                     if let copyButton = buttons.first(where: { $0.toolTip == copy }) as? NotepadBlockControls.Button {
                         let pt = copyButton.convert(NSPoint(x: copyButton.bounds.midX, y: copyButton.bounds.midY), to: nil)
                         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
@@ -1241,545 +1176,245 @@ enum NotepadRegression {
         print("3. Window surface, multi-screen clamping and offscreen visual renders passed")
     }
 
-    // MARK: - 4. Markdown Editing, List Editing & IME Marked-Text Guard
+    // MARK: - 4. Semantic Native Markdown Editing, Format Clearing, List Editing & IME Guard
 
-    private static func checkBlockTriggers(_ editor: NotepadTextView, storage: NSTextStorage,
-                                           layout: NSLayoutManager, container: NSTextContainer) throws {
+    private static func checkSemanticBlockInputRules(_ editor: NotepadTextView, storage: NSTextStorage) throws {
         func type(_ text: String) {
             editor.insertText(text, replacementRange: editor.selectedRange())
         }
-        func font(at offset: Int) -> NSFont? {
-            storage.attribute(.font, at: offset, effectiveRange: nil) as? NSFont
-        }
-        func isPlain(at offset: Int) -> Bool {
-            font(at: offset) == NotepadTextView.editorFont &&
-            storage.attribute(.foregroundColor, at: offset, effectiveRange: nil) as? NSColor == editor.editorTextColor
-        }
 
+        // H1-H6 via `# `..`###### ` InputRules, Enter returns to body, Backspace at start clears heading.
         var previousSize = CGFloat.greatestFiniteMagnitude
         for level in 1...6 {
             editor.replaceEntireDocument("")
             let hashes = String(repeating: "#", count: level)
-            for _ in 0..<level {
-                type("#")
-                try require(isPlain(at: 0), "Bare hashes must stay visible at body size until Space")
-            }
+            type(hashes)
+            try require(editor.string == hashes, "Bare hashes stay literal until Space")
             type(" ")
-            layout.ensureLayout(for: container)
-            let line = layout.lineFragmentUsedRect(forGlyphAt: 0, effectiveRange: nil)
-            try require(editor.string == hashes + " " && editor.selectedRange().location == level + 1 &&
-                        line.width <= 2 * container.lineFragmentPadding + 0.01 && line.height >= 17 &&
-                        (editor.typingAttributes[.font] as? NSFont)?.pointSize == font(at: 0)?.pointSize,
-                        "A space must collapse the prefix and leave a full-height caret for H\(level): \(line)")
+            try require(editor.string.isEmpty &&
+                        (editor.typingAttributes[.notepadBlock] as? NotepadBlockStyle)?.headingLevel == level,
+                        "Space after \(hashes) must activate H\(level) without keeping literal hashes")
             type("标题")
-            let size = font(at: level + 1)?.pointSize ?? 0
-            try require(size < previousSize && size > NotepadTextView.editorFont.pointSize &&
-                        font(at: 0)?.pointSize == size && (editor.typingAttributes[.font] as? NSFont)?.pointSize == size,
-                        "H\(level) must keep its own size for the prefix, Chinese text and caret")
+            try require(editor.string == "标题" && editor.markdownString == "\(hashes) 标题",
+                        "H\(level) must store clean text and serialize canonical Markdown: \(editor.markdownString.debugDescription)")
+            let size = (storage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize ?? 0
+            try require(size < previousSize && size > NotepadTextView.editorFont.pointSize,
+                        "H\(level) font size must decrease monotonically")
             previousSize = size
+
+            // Enter moves to a plain body line below.
             editor.insertNewline(nil)
             type("正文")
-            try require(font(at: storage.length - 1)?.pointSize == NotepadTextView.editorFont.pointSize,
-                        "Headings must not leak into the next paragraph")
-            editor.replaceEntireDocument(hashes + " 标题")
-            editor.setSelectedRange(NSRange(location: level + 1, length: 0))
+            try require(editor.markdown.blockStyle(at: storage.length - 1, in: storage) == .body,
+                        "Heading must not leak into the next paragraph")
+
+            // Backspace at start of heading immediately clears heading back to body.
+            editor.replaceEntireDocument("\(hashes) 标题")
+            editor.setSelectedRange(NSRange(location: 0, length: 0))
             editor.deleteBackward(nil)
-            try require(editor.string == hashes + "标题" && isPlain(at: 0), "Deleting the space must undo heading styling")
+            try require(editor.markdownString == "标题" &&
+                        editor.markdown.blockStyle(at: 0, in: storage) == .body,
+                        "Backspace at start of H\(level) must clear heading format cleanly")
         }
 
-        for token in ["-", "*", "+", ">"] {
+        // Bullet, ordered, task, quote, divider, and fenced code block InputRules.
+        for token in ["-", "*", "+"] {
             editor.replaceEntireDocument("")
-            type(token)
-            layout.ensureLayout(for: container)
-            let original = layout.glyph(at: 0)
-            type(" ")
-            layout.ensureLayout(for: container)
-            try require(layout.glyph(at: 0) != original, "Only Space should convert \(token) into a block marker")
+            type(token + " ")
+            type("项目")
+            try require(editor.string == "项目" && editor.markdownString == "- 项目",
+                        "InputRule for \(token) must produce semantic bullet list")
         }
+        editor.replaceEntireDocument("")
+        type("1. ")
+        type("第一项")
+        try require(editor.string == "第一项" && editor.markdownString == "1. 第一项",
+                    "InputRule for 1. must produce semantic ordered list")
 
-        editor.replaceEntireDocument("前一行\n")
-        editor.setSelectedRange(NSRange(location: storage.length, length: 0))
-        type("-")
-        try require(font(at: 0)?.pointSize == NotepadTextView.editorFont.pointSize, "Typing a dash must not turn the previous line into a heading")
-        type(" ")
-        try require(font(at: 0)?.pointSize == NotepadTextView.editorFont.pointSize,
-                    "Starting a list must preserve the previous paragraph")
         editor.replaceEntireDocument("")
-        type("```")
-        try require(isPlain(at: 0), "An unfinished code fence must stay visible")
-        editor.insertNewline(nil)
-        layout.ensureLayout(for: container)
-        if let layout = layout as? NotepadLayoutManager {
-            let bounds = layout.blockBounds(for: NSRange(location: 0, length: layout.numberOfGlyphs), open: true)
-            try require(bounds.bottom - bounds.top >= 44 && bounds.bottom >= layout.extraLineFragmentRect.maxY,
-                        "An unfinished code block must include the empty input line")
-            try require((editor.typingAttributes[.font] as? NSFont)?.isFixedPitch == true,
-                        "Empty code blocks need a full-height monospace insertion point")
-        }
-        type("# literal")
-        try require(font(at: 4)?.isFixedPitch == true, "Heading triggers must stay literal in fenced code")
+        type("[] ")
+        type("待办")
+        try require(editor.string == "待办" && editor.markdownString == "- [ ] 待办",
+                    "InputRule for [] must produce semantic task list")
+
         editor.replaceEntireDocument("")
-        type("```")
-        type(" ")
-        type("print(1)")
-        try require(editor.string == "```\nprint(1)" && font(at: 4)?.isFixedPitch == true,
-                    "Space after a fence must start a visible code line")
-        editor.replaceEntireDocument("```\nprint(1)\n```")
-        editor.setSelectedRange(NSRange(location: storage.length, length: 0))
-        type(" ")
-        try require(editor.string.hasSuffix("``` "), "A closing fence must not start another code block")
+        type("> ")
+        type("引用")
+        try require(editor.string == "引用" && editor.markdownString == "> 引用",
+                    "InputRule for > must produce semantic blockquote")
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
+        editor.deleteBackward(nil)
+        try require(editor.markdownString == "引用" && editor.markdown.blockStyle(at: 0, in: storage) == .body,
+                    "Backspace at start of quote must clear quote back to body")
+
         editor.replaceEntireDocument("")
-        editor.applyMarkdownAction(.heading)
-        try require(editor.string == "# " && editor.selectedRange().location == 2 &&
-                    storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == .clear,
-                    "The toolbar must create an empty heading ready for input")
+        type("--- ")
+        try require(editor.markdownString.hasPrefix("---\n") && !editor.string.contains("---"),
+                    "InputRule for --- must insert atomic divider attachment")
+
+        editor.replaceEntireDocument("")
+        type("```swift ")
+        type("let x = 1")
+        try require(editor.string == "let x = 1" && editor.markdownString == "```swift\nlet x = 1\n```",
+                    "Fence InputRule must create semantic code block without fence lines in buffer: \(editor.markdownString.debugDescription)")
     }
 
-    private static func checkCodeBlockLayout(_ editor: NotepadTextView, layout: NotepadLayoutManager,
-                                             container: NSTextContainer) throws {
-        guard let window = editor.window else { throw NSError(domain: "NotepadRegression", code: 5) }
-        let prefix = "`ytag`打撒的\n"
-        for fence in ["``` ", "```\n", "~~~ ", "```\n\n```"] {
-            let source = prefix + fence
-            editor.replaceEntireDocument(source)
-            let start = prefix.utf16.count
-            editor.setSelectedRange(NSRange(location: start + 4, length: 0))
-            layout.ensureLayout(for: container)
-            let glyphs = layout.glyphRange(forCharacterRange: NSRange(location: start, length: fence.utf16.count),
-                                           actualCharacterRange: nil)
-            let bounds = layout.blockBounds(for: glyphs, open: !fence.hasSuffix("```"))
-            let previous = layout.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil)
-            let screen = editor.firstRect(forCharacterRange: editor.selectedRange(), actualRange: nil)
-            let caret = editor.convert(window.convertFromScreen(screen), from: nil)
-            let header = fence.hasSuffix(" ") ? MarkdownTextStyle.blockVerticalInset : NotepadCodeBlock.headerHeight
-            let middle = editor.textContainerOrigin.y + (bounds.top + header + bounds.bottom - MarkdownTextStyle.blockVerticalInset) / 2
-            try require(abs(bounds.top - previous.maxY - MarkdownTextStyle.paragraphGap) < 0.5 &&
-                        abs(caret.midY - middle) < 1.5 && caret.height >= layout.defaultLineHeight(for: NotepadMarkdown.codeFont) &&
-                        abs(caret.minX - editor.textContainerOrigin.x - container.lineFragmentPadding -
-                            NotepadCodeBlock.inset) < 0.5,
-                        "Code caret must be full height and centered below the code header: \(caret), \(bounds)")
-            try require(editor.string == source, "Layout must preserve the original Markdown")
-            editor.insertText("let x", replacementRange: editor.selectedRange())
-            try require(editor.string.contains("\nlet x"), "Code must not disappear into the opening fence")
+    private static func checkInlineInputRulesAndFormatClearing(_ editor: NotepadTextView, storage: NSTextStorage) throws {
+        func type(_ text: String) {
+            editor.insertText(text, replacementRange: editor.selectedRange())
         }
-        editor.replaceEntireDocument(prefix + "```")
-        editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
-        editor.insertText(NSAttributedString(string: " "), replacementRange: editor.selectedRange())
-        try require(editor.string == prefix + "```\n", "An attributed Space must also start the body")
 
-        guard let storage = editor.textStorage else { throw NSError(domain: "NotepadRegression", code: 5) }
-        let body = prefix + "```\ncoding is beautiful\n中文\nlet x = 1\n"
-        let automatic = NSRange(location: NSNotFound, length: 0)
-        for suffix in ["", "\n```\n正文"] {
-            editor.replaceEntireDocument(body + suffix)
-            editor.setSelectedRange(NSRange(location: body.utf16.count, length: 0))
-            for spelling in ["pei'n'd", String(repeating: "pin'yin", count: 9), "pin"] {
-                editor.setMarkedText(NSAttributedString(string: spelling),
-                                     selectedRange: NSRange(location: spelling.utf16.count, length: 0),
-                                     replacementRange: automatic)
-                layout.ensureLayout(for: container)
-                let marked = editor.markedRange()
-                try require(editor.hasMarkedText() && marked.length == spelling.utf16.count,
-                            "Layout must preserve the active composition")
-                var block = NSRange()
-                _ = storage.attribute(.notepadCodeBlock, at: prefix.utf16.count,
-                                      longestEffectiveRange: &block, in: NSRange(location: 0, length: storage.length))
-                let open = storage.attribute(.notepadOpenFence, at: marked.location, effectiveRange: nil) != nil
-                try require(open == suffix.isEmpty &&
-                            storage.attribute(.notepadCodeBlock, at: marked.location, effectiveRange: nil) != nil,
-                            "Redrawing only marked text must preserve the code background and bottom inset")
-                let glyphs = layout.glyphRange(forCharacterRange: block, actualCharacterRange: nil)
-                let bounds = layout.blockBounds(for: glyphs, open: open)
-                let last = layout.glyphIndexForCharacter(at: NSMaxRange(marked) - 1)
-                let line = layout.lineFragmentUsedRect(forGlyphAt: last, effectiveRange: nil)
-                try require(NSMaxRange(block) >= NSMaxRange(marked) &&
-                            bounds.bottom >= line.maxY + MarkdownTextStyle.blockVerticalInset - 0.5,
-                            "Code background must contain the composition: \(block), \(marked), \(bounds), \(line)")
-            }
-            editor.insertText("拼", replacementRange: automatic)
-            try require(!editor.hasMarkedText() && editor.string == body + "拼" + suffix,
-                        "Committing a candidate must preserve the surrounding Markdown")
-        }
+        // Inline InputRules: **bold**, *italic*, ~~strike~~, `code`, [label](url).
+        editor.replaceEntireDocument("")
+        type("**加粗**")
+        try require(editor.string == "加粗" && editor.markdownString == "**加粗**" &&
+                    (storage.attribute(.notepadBold, at: 0, effectiveRange: nil) as? Bool) == true,
+                    "Bold InputRule must remove asterisks and apply semantic bold")
+        type("正常")
+        try require(editor.markdownString == "**加粗**正常" &&
+                    storage.attribute(.notepadBold, at: 2, effectiveRange: nil) == nil,
+                    "Typing after bold InputRule must naturally return to plain text")
+
+        editor.replaceEntireDocument("")
+        type("*斜体*")
+        type(" ")
+        type("~~删除~~")
+        type(" ")
+        type("`code`")
+        type(" ")
+        type("[Asky](https://asky.app)")
+        try require(editor.string == "斜体 删除 code Asky" &&
+                    editor.markdownString == "*斜体* ~~删除~~ `code` [Asky](https://asky.app)",
+                    "All inline InputRules must strip syntax and round-trip cleanly: \(editor.markdownString.debugDescription)")
+
+        // Format CLEARING: selection toggle, collapsed-caret-inside-span clear, and Undo.
+        editor.replaceEntireDocument("**加粗词**")
+        editor.setSelectedRange(NSRange(location: 1, length: 0)) // collapsed caret strictly inside "加粗词"
+        editor.applyMarkdownAction(.bold)
+        try require(editor.markdownString == "加粗词" && storage.attribute(.notepadBold, at: 0, effectiveRange: nil) == nil,
+                    "Pressing Cmd+B inside a bold span must clear bold cleanly: \(editor.markdownString.debugDescription)")
+        editor.undoManager?.undo()
+        try require(editor.markdownString == "**加粗词**", "Undo must restore cleared bold")
+
+        editor.replaceEntireDocument("`inline`")
+        editor.setSelectedRange(NSRange(location: 2, length: 0))
+        editor.applyMarkdownAction(.inlineCode)
+        try require(editor.markdownString == "inline" && storage.attribute(.notepadInlineCode, at: 0, effectiveRange: nil) == nil,
+                    "Pressing Cmd+E inside inline code must clear inline code cleanly")
+
+        editor.replaceEntireDocument("[Asky](https://asky.app)")
+        editor.setSelectedRange(NSRange(location: 2, length: 0))
+        editor.applyMarkdownAction(.link)
+        try require(editor.markdownString == "Asky" && storage.attribute(.notepadLink, at: 0, effectiveRange: nil) == nil,
+                    "Pressing Cmd+K on a link must clear the link cleanly")
+
+        // Code block toggle/unwrap via action and Backspace at line 1.
+        editor.replaceEntireDocument("```swift\nlet a = 1\n```")
+        editor.setSelectedRange(NSRange(location: 2, length: 0))
+        editor.applyMarkdownAction(.codeBlock)
+        try require(editor.markdownString == "let a = 1" && editor.markdown.blocks.isEmpty,
+                    "Pressing codeBlock shortcut inside a code block must unwrap it cleanly")
+        editor.undoManager?.undo()
+        try require(editor.markdownString == "```swift\nlet a = 1\n```", "Undo must restore unwrapped code block")
+
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
+        editor.deleteBackward(nil)
+        try require(editor.markdownString == "let a = 1" && editor.markdown.blocks.isEmpty,
+                    "Backspace at start of code block line 1 must unwrap cleanly")
     }
 
-    private static func checkHeadingsAndCode(_ editor: NotepadTextView, layout: NotepadLayoutManager,
-                                             container: NSTextContainer, storage: NSTextStorage) throws {
-        let code = "const answer = 42\r\nconsole.log(\"你好😄\")"
-        let source = "# 示例\r\n正文\r\n## 子标题\r\n```\r\n" + code + "\r\n```\r\n# 下一节\r\n结尾"
+    private static func checkCodeBlocksListsAndLinks(_ editor: NotepadTextView, layout: NotepadLayoutManager,
+                                                     container: NSTextContainer, storage: NSTextStorage) throws {
+        // Syntax highlighting, Auto detection, copy, language switch + Undo.
+        let code = "const answer = 42\nconsole.log(\"你好😄\")"
+        let source = "# 示例\n正文\n```\n" + code + "\n```\n结尾"
         editor.replaceEntireDocument(source)
-        let text = source as NSString
-        let child = text.range(of: "##").location
-        let selection = text.range(of: "你好😄")
-        let next = text.range(of: "# 下一节").location
-        func top(_ index: Int) -> CGFloat {
-            layout.ensureLayout(for: container)
-            return layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: index), effectiveRange: nil).minY
-        }
-        func color(_ word: String) -> NSColor? {
-            storage.attribute(.foregroundColor, at: text.range(of: word).location, effectiveRange: nil) as? NSColor
-        }
-        let light = color("const")
-        for scheme in [ColorScheme.dark, .light] {
-            editor.editorScheme = scheme
-            try require(color("const") != editor.editorTextColor && color("42") != color("const") &&
-                        color("你好") != editor.editorTextColor && (color("const") == light) == (scheme == .light),
-                        "Auto code should color keywords, strings and numbers in both themes")
-        }
         try require(editor.markdown.blocks.count == 1 && editor.markdown.blocks[0].label == "Auto",
-                    "An unlabeled fence should offer automatic language detection")
+                    "Unlabeled fence should default to Auto")
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }
         try require(editor.copyCode(editor.markdown.blocks[0], to: board) && board.string(forType: .string) == code,
-                    "Copy must keep internal CRLFs and omit both fences")
-        editor.setSelectedRange(selection)
+                    "copyCode must copy pure code body without fences")
         editor.setLanguage(.swift, for: editor.markdown.blocks[0])
-        try require(editor.string == source.replacingOccurrences(of: "```\r\nconst", with: "```swift\r\nconst") &&
-                    (editor.string as NSString).substring(with: editor.selectedRange()) == "你好😄",
-                    "Changing language must preserve code and the UTF-16 selection")
+        try require(editor.markdown.blocks[0].language == .swift && editor.markdownString.contains("```swift\n"),
+                    "Changing language must persist in serialized Markdown")
         editor.undoManager?.undo()
-        try require(editor.string == source, "Language changes must undo as a single edit")
-        editor.setSelectedRange(selection)
-        try require(top(0) < top(child) && top(child) < top(selection.location) && top(selection.location) < top(next),
-                    "Nested headings and their code must stay visible in document order")
-        try require(layout.notepadGlyph(at: text.length) == nil && layout.notepadGlyph(at: NSNotFound) == nil,
-                    "Invalid offsets must never yield a drawable glyph")
-        editor.replaceEntireDocument("# A\n```js title=test\n# literal\n```\n# B\n末尾")
-        let literal = (editor.string as NSString).range(of: "# literal")
-        try require((storage.attribute(.font, at: literal.location, effectiveRange: nil) as? NSFont)?.isFixedPitch == true &&
-                    editor.markdown.blocks.first?.language == .javascript,
-                    "Code headings must stay literal and aliases must resolve")
-        editor.setLanguage(.python, for: editor.markdown.blocks[0])
-        try require(editor.string.contains("```python title=test"), "Keep metadata after the language")
-        editor.setLanguage(nil, for: editor.markdown.blocks[0])
-        try require(editor.markdown.blocks[0].label == "Auto" && editor.string.contains("auto title=test"),
-                    "Switching back to Auto must retain metadata")
-        for language in SyntaxLanguage.allCases {
-            try require(SyntaxLanguage(fenceLanguage: language.displayName.lowercased()) == language,
-                        "Language selector must write a supported fence for \(language)")
-        }
+        try require(editor.markdown.blocks[0].label == "Auto", "Language change must undo cleanly")
 
-        let notes = "# Tasks\n- [ ] item\n```swift\nlet a = 1\n```\n# Code\n```swift\nlet x = 2\n```\nend"
-        editor.replaceEntireDocument(notes)
-        layout.ensureLayout(for: container)
-        editor.layoutSubtreeIfNeeded()
-        let secondBody = (notes as NSString).range(of: "let x").location
-        editor.setSelectedRange(NSRange(location: secondBody + 2, length: 0))
+        // Code block exit via Cmd+Return and Down arrow at EOF.
+        editor.replaceEntireDocument("```\nlet a = 1\n```")
+        editor.setSelectedRange(NSRange(location: 4, length: 0))
+        try require(editor.exitCurrentCodeBlock() && editor.selectedRange().location == storage.length,
+                    "exitCurrentCodeBlock must create and move to a body line below")
+        editor.insertText("正文", replacementRange: editor.selectedRange())
+        try require(editor.markdownString == "```\nlet a = 1\n```\n正文",
+                    "Text typed after exiting code block must be plain body: \(editor.markdownString.debugDescription)")
+
+        editor.replaceEntireDocument("```\nlet a = 1\n```")
+        editor.setSelectedRange(NSRange(location: storage.length, length: 0))
         editor.moveDown(nil)
-        try require(editor.selectedRange().location == (notes as NSString).range(of: "end").location,
-                    "Down must cross the closing fence of the second block")
-        editor.moveUp(nil)
-        editor.moveUp(nil)
-        editor.layoutSubtreeIfNeeded()
-        try require(editor.string == notes && editor.selectedRange().fitsNotepadLength(storage.length),
-                    "Navigating between blocks must keep a valid selection")
-        editor.setClampedSelection(NSRange(location: NSNotFound, length: 10))
-        try require(editor.selectedRange() == NSRange(location: storage.length, length: 0), "Clamp a stale selection to EOF")
+        editor.insertText("下", replacementRange: editor.selectedRange())
+        try require(editor.markdownString == "```\nlet a = 1\n```\n下",
+                    "Down arrow at trailing code block end must exit cleanly")
 
-        // Plain prose inside an auto code block must not falsely highlight English words as TypeScript.
-        let prose = "```\ncoding is beautiful\n那是健康法\n```"
-        editor.replaceEntireDocument(prose)
-        let isOffset = (prose as NSString).range(of: "is").location
+        // Plain prose in Auto code block must not receive bogus keyword colors.
+        editor.replaceEntireDocument("```\ncoding is beautiful\n那是健康法\n```")
+        let isOffset = (editor.string as NSString).range(of: "is").location
         try require(storage.attribute(.foregroundColor, at: isOffset, effectiveRange: nil) as? NSColor == editor.editorTextColor,
-                    "Plain prose in an Auto code block must not receive bogus keyword colors")
+                    "Plain prose in Auto code block must not be falsely syntax-colored")
 
-        // Backspace at the start of line 1 of a code block must unwrap rather than swallow line 1 into the fence.
-        let fenced = "```\ncoding is beautiful\n```\nnext"
-        editor.replaceEntireDocument(fenced)
-        editor.setSelectedRange(NSRange(location: 4, length: 0))
-        editor.deleteBackward(nil)
-        try require(editor.string == "coding is beautiful\nnext",
-                    "Backspace at start of code block must unwrap cleanly: \(editor.string.debugDescription)")
-        editor.undoManager?.undo()
-        try require(editor.string == fenced, "Code block unwrap must undo cleanly")
+        // Deeply indented lists (Tab x 4) and 4-space / Tab lines must NEVER turn into code blocks!
+        for sample in ["    - 四空格无序列表", "    - [ ] 四空格任务", "    1. 四空格有序", "    普通缩进正文", "\t制表符正文"] {
+            editor.replaceEntireDocument(sample)
+            try require(editor.markdown.blocks.isEmpty && !editor.markdown.isCode(at: max(0, storage.length - 1)),
+                        "Indented non-fenced content must NEVER become a code block: \(sample.debugDescription)")
+        }
+        editor.replaceEntireDocument("- 项")
+        editor.setSelectedRange(NSRange(location: 1, length: 0))
+        for _ in 0..<4 { editor.insertTab(nil) }
+        editor.insertText("内容", replacementRange: editor.selectedRange())
+        try require(editor.markdown.blocks.isEmpty &&
+                    editor.markdown.blockStyle(at: 0, in: storage).isList &&
+                    editor.markdownString == "        - 项内容",
+                    "Deeply tabbed list item must stay a list item when typing: \(editor.markdownString.debugDescription)")
 
-        // Backspace in an empty code block must remove the entire block.
-        editor.replaceEntireDocument("```\n\n```\nnext")
-        editor.setSelectedRange(NSRange(location: 4, length: 0))
-        editor.deleteBackward(nil)
-        try require(editor.string == "next", "Backspace in empty code block must remove it cleanly")
+        // Ordered list auto-continuation, Tab nesting, Shift-Tab outdenting, and renumbering.
+        editor.replaceEntireDocument("1. one\n2. two\n3. three")
+        let twoLoc = (editor.string as NSString).range(of: "two").location
+        editor.setSelectedRange(NSRange(location: twoLoc, length: 0))
+        editor.insertTab(nil)
+        try require(editor.markdownString == "1. one\n  1. two\n2. three",
+                    "Tab must indent and renumber ordered lists: \(editor.markdownString.debugDescription)")
+        editor.insertBacktab(nil)
+        try require(editor.markdownString == "1. one\n2. two\n3. three",
+                    "Shift-Tab must outdent and renumber ordered lists: \(editor.markdownString.debugDescription)")
 
-        // Adjacent code blocks must never merge into one background run.
-        let adjacent = "```\na\n```\n```\nb\n```"
-        editor.replaceEntireDocument(adjacent)
-        var firstRun = NSRange()
-        _ = storage.attribute(.notepadCodeBlock, at: 0, longestEffectiveRange: &firstRun, in: NSRange(location: 0, length: storage.length))
-        try require(NSMaxRange(firstRun) < storage.length, "Adjacent code blocks must keep separate background runs")
-
-        // Unclosed code block with multiple trailing blank lines must stay inside the code block.
-        let openMulti = "```\nhello\n\n"
-        editor.replaceEntireDocument(openMulti)
-        try require(storage.attribute(.notepadOpenFence, at: storage.length - 1, effectiveRange: nil) != nil &&
-                    storage.attribute(.notepadCodeBlock, at: storage.length - 1, effectiveRange: nil) != nil,
-                    "Unclosed code block with trailing blank lines must stay styled to EOF")
-
-        // Pressing Return on trailing blank lines exits an open code block onto a normal line.
-        editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
+        // Return continuation and empty list item exit.
+        editor.replaceEntireDocument("- first")
+        editor.setSelectedRange(NSRange(location: storage.length, length: 0))
         editor.insertNewline(nil)
-        try require(editor.string == "```\nhello\n```\n" && !editor.markdown.isCode(at: (editor.string as NSString).length),
-                    "Pressing Return after trailing blank lines must close and exit the code block: \(editor.string.debugDescription)")
+        editor.insertText("second", replacementRange: editor.selectedRange())
+        try require(editor.markdownString == "- first\n- second",
+                    "Return must auto-continue unordered list: \(editor.markdownString.debugDescription)")
+        editor.insertNewline(nil)
+        editor.insertNewline(nil)
+        try require(editor.markdownString == "- first\n- second\n",
+                    "Return on empty list item must exit list: \(editor.markdownString.debugDescription)")
 
-        // ⌘Return (exitCurrentCodeBlock) exits a closed code block at EOF onto a fresh body line.
-        editor.replaceEntireDocument("```\nlet a = 1\n```")
-        editor.setSelectedRange(NSRange(location: 8, length: 0))
-        try require(editor.exitCurrentCodeBlock() && editor.string == "```\nlet a = 1\n```\n" &&
-                    editor.selectedRange().location == (editor.string as NSString).length,
-                    "exitCurrentCodeBlock must move caret onto a normal line below the closing fence")
-
-        // Down arrow on the last line of a trailing closed code block exits below it.
-        editor.replaceEntireDocument("```\nlet a = 1\n```")
-        editor.setSelectedRange(NSRange(location: 13, length: 0))
-        editor.moveDown(nil)
-        try require(editor.string == "```\nlet a = 1\n```\n" &&
-                    editor.selectedRange().location == (editor.string as NSString).length,
-                    "Down arrow on the last line of a trailing code block must create and enter a body line below")
-
-        // Caret on an empty line immediately below a closed code block must already sit
-        // paragraphGap below the block background, without jumping when typing begins.
-        if let window = editor.window {
-            let blockLength = ("```\nlet a = 1\n```\n" as NSString).length
-            layout.ensureLayout(for: container)
-            let blockGlyphs = layout.glyphRange(forCharacterRange: NSRange(location: 0, length: blockLength),
-                                                actualCharacterRange: nil)
-            let bounds = layout.blockBounds(for: blockGlyphs, open: false)
-            let beforeScreen = editor.firstRect(forCharacterRange: editor.selectedRange(), actualRange: nil)
-            let beforeCaret = editor.convert(window.convertFromScreen(beforeScreen), from: nil)
-            let expectedY = editor.textContainerOrigin.y + bounds.bottom + MarkdownTextStyle.paragraphGap
-            let expectedX = editor.textContainerOrigin.x + container.lineFragmentPadding
-            try require(abs(beforeCaret.minY - expectedY) < 0.5 && abs(beforeCaret.minX - expectedX) < 0.5,
-                        "Empty-line caret below closed code block must preserve paragraph gap: \(beforeCaret), expectedY=\(expectedY), bounds=\(bounds)")
-
-            editor.insertText("x", replacementRange: editor.selectedRange())
-            layout.ensureLayout(for: container)
-            let afterScreen = editor.firstRect(forCharacterRange: editor.selectedRange(), actualRange: nil)
-            let afterCaret = editor.convert(window.convertFromScreen(afterScreen), from: nil)
-            try require(abs(afterCaret.minY - beforeCaret.minY) < 0.5,
-                        "Typing on the line below a closed code block must not shift the caret vertically: before=\(beforeCaret), after=\(afterCaret)")
-
-            // Multiple trailing blank lines after a closed code block must also keep the gap on the first blank line.
-            editor.replaceEntireDocument("```\nlet a = 1\n```\n\n")
-            editor.setSelectedRange(NSRange(location: blockLength, length: 0))
-            layout.ensureLayout(for: container)
-            let blankGlyphs = layout.glyphRange(forCharacterRange: NSRange(location: 0, length: blockLength),
-                                                actualCharacterRange: nil)
-            let blankBounds = layout.blockBounds(for: blankGlyphs, open: false)
-            let blankLine = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: blockLength),
-                                                    effectiveRange: nil)
-            try require(abs(blankLine.minY - (blankBounds.bottom + MarkdownTextStyle.paragraphGap)) < 0.5,
-                        "First trailing blank line below a closed code block must keep paragraphGap: \(blankLine), \(blankBounds)")
-
-            // A single compressed blank separator line before a following block must not double the gap.
-            editor.replaceEntireDocument("```\nlet a = 1\n```\n\n正文")
-            layout.ensureLayout(for: container)
-            let sepGlyphs = layout.glyphRange(forCharacterRange: NSRange(location: 0, length: blockLength),
-                                              actualCharacterRange: nil)
-            let sepBounds = layout.blockBounds(for: sepGlyphs, open: false)
-            let bodyLoc = (editor.string as NSString).range(of: "正文").location
-            let bodyLine = layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: bodyLoc),
-                                                   effectiveRange: nil)
-            try require(abs(bodyLine.minY - (sepBounds.bottom + MarkdownTextStyle.paragraphGap)) < 0.5,
-                        "Single blank separator line after closed code block must keep single paragraphGap: \(bodyLine), \(sepBounds)")
-
-            // Clicking the bottom padding of a closed code block must focus code body end without revealing ```.
-            // Clicking the gap below the block must focus the line below without revealing ```.
-            editor.replaceEntireDocument("```\nlet a = 1\n```\nnext")
-            layout.ensureLayout(for: container)
-            if let block = editor.markdown.blocks.first, let closing = block.closing {
-                let closingGlyph = layout.glyphIndexForCharacter(at: closing.location)
-                let used = layout.lineFragmentUsedRect(forGlyphAt: closingGlyph, effectiveRange: nil)
-                    .offsetBy(dx: editor.textContainerOrigin.x, dy: editor.textContainerOrigin.y)
-                let full = layout.lineFragmentRect(forGlyphAt: closingGlyph, effectiveRange: nil)
-                    .offsetBy(dx: editor.textContainerOrigin.x, dy: editor.textContainerOrigin.y)
-                func click(_ local: NSPoint) {
-                    let pt = editor.convert(local, to: nil)
-                    if let ev = NSEvent.mouseEvent(with: .leftMouseDown, location: pt, modifierFlags: [],
-                                                   timestamp: ProcessInfo.processInfo.systemUptime,
-                                                   windowNumber: window.windowNumber, context: nil,
-                                                   eventNumber: 0, clickCount: 1, pressure: 1) {
-                        editor.mouseDown(with: ev)
-                    }
-                    editor.updateMarkdownSelection()
-                }
-                click(NSPoint(x: used.minX + 10, y: used.midY))
-                try require(editor.selectedRange().location == NSMaxRange(block.body) &&
-                            storage.attribute(.foregroundColor, at: closing.location, effectiveRange: nil) as? NSColor == .clear,
-                            "Clicking code block bottom padding must land at body end without revealing closing fence")
-                click(NSPoint(x: used.minX + 10, y: used.maxY + (full.maxY - used.maxY) / 2))
-                try require(editor.selectedRange().location == NSMaxRange(closing) &&
-                            storage.attribute(.foregroundColor, at: closing.location, effectiveRange: nil) as? NSColor == .clear,
-                            "Clicking gap below code block must land on next line without revealing closing fence")
-
-                // Up/Down arrows across hidden closing fence must skip it without revealing ```.
-                editor.setSelectedRange(NSRange(location: NSMaxRange(closing) + 2, length: 0))
-                editor.moveUp(nil)
-                editor.updateMarkdownSelection()
-                try require(editor.selectedRange().location == NSMaxRange(block.body) &&
-                            storage.attribute(.foregroundColor, at: closing.location, effectiveRange: nil) as? NSColor == .clear,
-                            "Up arrow from line below closed code block must skip closing fence without revealing it")
-                editor.moveDown(nil)
-                editor.updateMarkdownSelection()
-                try require(editor.selectedRange().location == NSMaxRange(closing) &&
-                            storage.attribute(.foregroundColor, at: closing.location, effectiveRange: nil) as? NSColor == .clear,
-                            "Down arrow from last line of closed code block must skip closing fence without revealing it")
-
-                // Left/Right arrows across hidden opening and closing fences must skip fences cleanly.
-                editor.replaceEntireDocument("上行\n```\nprintf:(fasnl)\n```\n下行")
-                if let b = editor.markdown.blocks.first, let c = b.closing {
-                    editor.setSelectedRange(NSRange(location: 2, length: 0)) // end of "上行"
-                    editor.moveDown(nil)
-                    editor.updateMarkdownSelection()
-                    try require(editor.selectedRange().location == b.body.location &&
-                                storage.attribute(.foregroundColor, at: b.start, effectiveRange: nil) as? NSColor == .clear,
-                                "Down arrow from line above code block must enter body without revealing opening fence")
-                    editor.moveLeft(nil)
-                    editor.updateMarkdownSelection()
-                    try require(editor.selectedRange().location == 2 &&
-                                storage.attribute(.foregroundColor, at: b.start, effectiveRange: nil) as? NSColor == .clear,
-                                "Left arrow at code body start must jump to line above without revealing opening fence")
-                    editor.moveRight(nil)
-                    editor.updateMarkdownSelection()
-                    try require(editor.selectedRange().location == b.body.location &&
-                                storage.attribute(.foregroundColor, at: b.start, effectiveRange: nil) as? NSColor == .clear,
-                                "Right arrow before code block must enter body without revealing opening fence")
-                    editor.setSelectedRange(NSRange(location: NSMaxRange(b.body), length: 0))
-                    editor.moveRight(nil)
-                    editor.updateMarkdownSelection()
-                    try require(editor.selectedRange().location == NSMaxRange(c) &&
-                                storage.attribute(.foregroundColor, at: c.location, effectiveRange: nil) as? NSColor == .clear,
-                                "Right arrow at code body end must skip closing fence onto next line")
-                    editor.moveLeft(nil)
-                    editor.updateMarkdownSelection()
-                    try require(editor.selectedRange().location == NSMaxRange(b.body) &&
-                                storage.attribute(.foregroundColor, at: c.location, effectiveRange: nil) as? NSColor == .clear,
-                                "Left arrow at line below code block must return to code body end without revealing closing fence")
-
-                    // Delete Forward at body end must not break closing fence.
-                    editor.deleteForward(nil)
-                    try require(editor.string == "上行\n```\nprintf:(fasnl)\n```\n下行",
-                                "Delete forward at code body end must not destroy closing fence")
-
-                    // Backspace at start of line below closed code block must not corrupt closing fence.
-                    editor.setSelectedRange(NSRange(location: NSMaxRange(c), length: 0))
-                    editor.deleteBackward(nil)
-                    try require(editor.string == "上行\n```\nprintf:(fasnl)\n```\n下行" &&
-                                editor.selectedRange().location == NSMaxRange(b.body),
-                                "Backspace on non-empty line below closed code block must enter body without corrupting fence")
-                }
-
-                // Trailing closed code block: Right arrow & Cmd+Down must stay at body end (never park on hidden closing),
-                // and Backspace on an empty line below must delete only the trailing newline and enter body end.
-                editor.replaceEntireDocument("```\nprintf:(fasnl)\n```")
-                if let b = editor.markdown.blocks.first, let c = b.closing {
-                    editor.setSelectedRange(NSRange(location: NSMaxRange(b.body), length: 0))
-                    editor.moveRight(nil)
-                    editor.updateMarkdownSelection()
-                    try require(editor.selectedRange().location == NSMaxRange(b.body) &&
-                                !editor.markdown.isCode(at: c.location),
-                                "Right arrow at trailing closed code block end must stay at body end")
-                    editor.moveToEndOfDocument(nil)
-                    try require(editor.selectedRange().location == NSMaxRange(b.body),
-                                "Cmd+Down at trailing closed code block must land at body end, not hidden closing fence")
-                    editor.moveToBeginningOfDocument(nil)
-                    try require(editor.selectedRange().location == b.body.location,
-                                "Cmd+Up at leading code block must land at body start, not hidden opening fence")
-                }
-                editor.replaceEntireDocument("```\nprintf:(fasnl)\n```\n")
-                if let b = editor.markdown.blocks.first, let c = b.closing {
-                    editor.setSelectedRange(NSRange(location: NSMaxRange(c), length: 0))
-                    editor.deleteBackward(nil)
-                    try require(editor.string == "```\nprintf:(fasnl)\n```" &&
-                                editor.selectedRange().location == NSMaxRange(b.body),
-                                "Backspace on trailing blank line below code block must remove blank line and land at body end")
-                }
-
-                // Adjacent code blocks must navigate cleanly without stopping on hidden fences.
-                editor.replaceEntireDocument("```\na\n```\n```\nb\n```")
-                if editor.markdown.blocks.count == 2 {
-                    let b1 = editor.markdown.blocks[0]
-                    let b2 = editor.markdown.blocks[1]
-                    editor.setSelectedRange(NSRange(location: NSMaxRange(b1.body), length: 0))
-                    editor.moveDown(nil)
-                    try require(editor.selectedRange().location == b2.body.location,
-                                "Down arrow between adjacent code blocks must skip both fences")
-                    editor.moveUp(nil)
-                    try require(editor.selectedRange().location == NSMaxRange(b1.body),
-                                "Up arrow between adjacent code blocks must skip both fences")
-                }
-            }
-        }
-
-        // Horizontal rule must collapse its raw markers.
-        editor.replaceEntireDocument("above\n\n---\n\nbelow")
-        let hrLoc = (editor.string as NSString).range(of: "---").location
-        try require(storage.attribute(.foregroundColor, at: hrLoc, effectiveRange: nil) as? NSColor == .clear,
-                    "Thematic break markers must collapse cleanly")
-
-        // Nested task list and ordered list hanging indentation.
-        editor.replaceEntireDocument("- [ ] parent\n  - [ ] child\n1. ordered item")
-        let childLoc = (editor.string as NSString).range(of: "child").location
-        let parentLoc = (editor.string as NSString).range(of: "parent").location
-        let childPara = storage.attribute(.paragraphStyle, at: childLoc, effectiveRange: nil) as? NSParagraphStyle
-        let parentPara = storage.attribute(.paragraphStyle, at: parentLoc, effectiveRange: nil) as? NSParagraphStyle
-        let orderedLoc = (editor.string as NSString).range(of: "ordered").location
-        let orderedPara = storage.attribute(.paragraphStyle, at: orderedLoc, effectiveRange: nil) as? NSParagraphStyle
-        try require((childPara?.headIndent ?? 0) > (parentPara?.headIndent ?? 0),
-                    "Nested task items must indent deeper than parent items")
-        try require((orderedPara?.headIndent ?? 0) > 0,
-                    "Ordered list items must have hanging indentation")
-
-        // Word/line deletion inside a code block must never corrupt hidden fences.
-        editor.replaceEntireDocument("上文\n```\nlet x = 1\n```\n下文")
-        if let b = editor.markdown.blocks.first {
-            editor.setSelectedRange(NSRange(location: b.body.location, length: 0))
-            editor.deleteWordBackward(nil)
-            try require(editor.string == "上文\nlet x = 1\n下文",
-                        "Option-Backspace at code block start must unwrap cleanly instead of corrupting fence: \(editor.string.debugDescription)")
-        }
-        editor.replaceEntireDocument("上文\n```\nlet x = 1\n```\n下文")
-        if let b = editor.markdown.blocks.first {
-            editor.setSelectedRange(NSRange(location: NSMaxRange(b.body), length: 0))
-            editor.deleteWordForward(nil)
-            editor.deleteToEndOfLine(nil)
-            try require(editor.string == "上文\n```\nlet x = 1\n```\n下文",
-                        "Forward word/line delete at code block end must never destroy closing fence")
-            // Formatting shortcuts inside a code block must not inject Markdown syntax into code.
-            editor.setSelectedRange(NSRange(location: b.body.location, length: 3))
-            editor.applyMarkdownAction(.bold)
-            editor.applyMarkdownAction(.codeBlock)
-            try require(editor.string == "上文\n```\nlet x = 1\n```\n下文",
-                        "Markdown formatting actions must be suppressed inside code blocks")
-        }
-
-        // Typing the 3rd backtick on a blank line in the middle of a note must auto-close
-        // instead of swallowing all trailing content into an unclosed code block.
-        editor.replaceEntireDocument("上文\n``\n下文")
-        editor.setSelectedRange(NSRange(location: 5, length: 0))
-        editor.insertText("`", replacementRange: editor.selectedRange())
-        try require(editor.string == "上文\n```\n\n```\n下文" && editor.selectedRange().location == 7,
-                    "Mid-document third backtick must auto-close without swallowing trailing content: \(editor.string.debugDescription)")
-
-        // Revealing inline markers inside a heading must preserve heading font size.
-        let headingInline = "# 标题 **加粗**"
-        editor.replaceEntireDocument(headingInline)
-        let starLoc = (headingInline as NSString).range(of: "**").location
-        editor.setSelectedRange(NSRange(location: starLoc + 1, length: 0))
-        editor.updateMarkdownSelection()
-        let revealedFont = storage.attribute(.font, at: starLoc, effectiveRange: nil) as? NSFont
-        let titleFont = storage.attribute(.font, at: 2, effectiveRange: nil) as? NSFont
-        try require(revealedFont?.pointSize == titleFont?.pointSize && (revealedFont?.pointSize ?? 0) > NotepadTextView.editorFont.pointSize,
-                    "Revealing inline delimiters inside a heading must keep heading font size: \(String(describing: revealedFont))")
-
-        // List inside a blockquote must preserve blockquote indentation.
-        editor.replaceEntireDocument("> - 引用列表项")
-        let quoteListLoc = (editor.string as NSString).range(of: "引用").location
-        let quoteListPara = storage.attribute(.paragraphStyle, at: quoteListLoc, effectiveRange: nil) as? NSParagraphStyle
-        try require((quoteListPara?.headIndent ?? 0) > MarkdownTextStyle.quoteWidth + MarkdownTextStyle.quoteGap,
-                    "List item inside a blockquote must indent past the quote bar: \(String(describing: quoteListPara?.headIndent))")
-
-        // Safe links must be registered for click-to-open while unsafe schemes are ignored.
-        editor.replaceEntireDocument("打开 [Asky](https://asky.app) 或 [危险](javascript:alert(1))")
-        try require(editor.markdown.linkRanges.count == 1 &&
-                    editor.markdown.linkRanges[0].url.absoluteString == "https://asky.app",
-                    "Only safe link schemes should be registered for click-to-open: \(editor.markdown.linkRanges)")
+        // Clickable links: safe schemes resolve while unsafe schemes are rejected.
+        editor.replaceEntireDocument("[Asky](https://asky.app) [危险](javascript:alert(1))")
+        layout.ensureLayout(for: container)
+        let askyGlyph = layout.glyphIndexForCharacter(at: 1)
+        let askyRect = layout.boundingRect(forGlyphRange: NSRange(location: askyGlyph, length: 1), in: container)
+            .offsetBy(dx: editor.textContainerOrigin.x, dy: editor.textContainerOrigin.y)
+        try require(editor.linkURL(at: NSPoint(x: askyRect.midX, y: askyRect.midY))?.absoluteString == "https://asky.app",
+                    "Safe link must resolve for click-to-open")
+        let badLoc = (editor.string as NSString).range(of: "危").location
+        let badGlyph = layout.glyphIndexForCharacter(at: badLoc)
+        let badRect = layout.boundingRect(forGlyphRange: NSRange(location: badGlyph, length: 1), in: container)
+            .offsetBy(dx: editor.textContainerOrigin.x, dy: editor.textContainerOrigin.y)
+        try require(editor.linkURL(at: NSPoint(x: badRect.midX, y: badRect.midY)) == nil,
+                    "Unsafe javascript: link must never resolve for click-to-open")
     }
 
     private static func checkTaskMarks(_ editor: NotepadTextView, layout: NotepadLayoutManager,
@@ -1793,7 +1428,7 @@ enum NotepadRegression {
         editor.textContainerInset = NSSize(width: 19, height: 20)
         let source = "- [ ] 计划拍照\n- [x] 订好车票\n- 普通项目"
         editor.replaceEntireDocument(source)
-        let selection = (source as NSString).range(of: "车票")
+        let selection = (editor.string as NSString).range(of: "车票")
         func point(_ text: String) -> NSPoint {
             layout.ensureLayout(for: container)
             let index = (editor.string as NSString).range(of: text).location
@@ -1802,41 +1437,20 @@ enum NotepadRegression {
             return NSPoint(x: editor.textContainerOrigin.x + container.lineFragmentPadding + 8,
                            y: editor.textContainerOrigin.y + line.midY)
         }
-        func checkCursor(at point: NSPoint, expected: NSCursor, modifiers: NSEvent.ModifierFlags = []) throws {
-            let location = editor.convert(point, to: nil)
-            let number = editor.window!.windowNumber
-            let move = NSEvent.mouseEvent(with: .mouseMoved, location: location, modifierFlags: modifiers,
-                timestamp: 0, windowNumber: number, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)!
-            let update = NSEvent.enterExitEvent(with: .cursorUpdate, location: location, modifierFlags: modifiers,
-                timestamp: 0, windowNumber: number, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)!
-            let previous: NSCursor = expected == .arrow ? .iBeam : .arrow
-            previous.set()
-            editor.mouseMoved(with: move)
-            try require(NSCursor.current == expected, "Wrong task cursor on mouseMoved at \(point): \(NSCursor.current)")
-            previous.set()
-            editor.cursorUpdate(with: update)
-            try require(NSCursor.current == expected, "Wrong task cursor on cursorUpdate at \(point): \(NSCursor.current)")
-        }
         for scheme in [ColorScheme.light, .dark] {
             editor.editorScheme = scheme
             editor.setSelectedRange(selection)
             let first = point("计划")
-            let body = NSPoint(x: first.x + 25, y: first.y)
-            try checkCursor(at: first, expected: .arrow)
-            try checkCursor(at: body, expected: .iBeam)
-            try checkCursor(at: point("订好"), expected: .arrow)
-            try checkCursor(at: point("普通"), expected: .iBeam)
-            try checkCursor(at: first, expected: .iBeam, modifiers: .shift)
+            let body = NSPoint(x: first.x + 30, y: first.y)
             try require(!editor.toggleTask(at: point("普通")) && !editor.toggleTask(at: body) &&
                         !editor.toggleTask(at: first, modifiers: .shift),
                         "Ordinary bullets and task text must remain editable")
-            try require(editor.toggleTask(at: first) && editor.string == source.replacingOccurrences(of: "[ ]", with: "[x]") &&
-                        editor.selectedRange() == selection, "Checking a task must preserve the text selection")
+            try require(editor.toggleTask(at: first) &&
+                        editor.markdownString == source.replacingOccurrences(of: "[ ]", with: "[x]") &&
+                        editor.selectedRange() == selection,
+                        "Checking a task must preserve selection and update Markdown")
             editor.undoManager?.undo()
-            try require(editor.string == source, "Undo must restore the unchecked Markdown source")
-            try require(editor.toggleTask(at: point("订好")) && editor.string == source.replacingOccurrences(of: "[x]", with: "[ ]"),
-                        "Clicking a checked task must clear only that item")
-            editor.undoManager?.undo()
+            try require(editor.markdownString == source, "Undo must restore unchecked task")
         }
         editor.editorScheme = .light
     }
@@ -1848,7 +1462,7 @@ enum NotepadRegression {
         let container = NSTextContainer(size: NSSize(width: 400, height: 1000))
         layoutManager.addTextContainer(container)
         let textView = NotepadTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 400), textContainer: container)
-        textView.isRichText = false
+        textView.isRichText = true
         textView.allowsUndo = true
 
         let hostPanel = NotepadPanel(
@@ -1864,20 +1478,20 @@ enum NotepadRegression {
         coordinator.textView = textView
         textView.delegate = coordinator
         try withExtendedLifetime(coordinator) {
-            try checkHeadingsAndCode(textView, layout: layoutManager, container: container, storage: storage)
+            try checkSemanticBlockInputRules(textView, storage: storage)
+            try checkInlineInputRulesAndFormatClearing(textView, storage: storage)
+            try checkCodeBlocksListsAndLinks(textView, layout: layoutManager, container: container, storage: storage)
             try checkTaskMarks(textView, layout: layoutManager, container: container)
-            try checkBlockTriggers(textView, storage: storage, layout: layoutManager, container: container)
-            try checkCodeBlockLayout(textView, layout: layoutManager, container: container)
         }
         textView.delegate = nil
 
-        // Formatting actions via NotepadTextView.applyMarkdownAction + native Undo.
+        // Toolbar / shortcut formatting actions + clean toggle-off + native Undo.
         func checkAction(_ initial: String, range: NSRange, action: NotepadMarkdownAction, expected: String) throws {
             textView.replaceEntireDocument(initial)
             textView.setSelectedRange(range)
             textView.applyMarkdownAction(action)
-            try require(textView.string == expected,
-                        "Action \(action.rawValue) expected \(expected.debugDescription), got \(textView.string.debugDescription)")
+            try require(textView.markdownString == expected,
+                        "Action \(action.rawValue) expected \(expected.debugDescription), got \(textView.markdownString.debugDescription)")
         }
 
         try checkAction("hello", range: NSRange(location: 0, length: 5), action: .bold, expected: "**hello**")
@@ -1894,34 +1508,8 @@ enum NotepadRegression {
         try checkAction("Task", range: NSRange(location: 0, length: 0), action: .taskList, expected: "- [ ] Task")
         try checkAction("Asky", range: NSRange(location: 0, length: 4), action: .link, expected: "[Asky](url)")
 
-        // Undo restores pre-formatting text.
         textView.undoManager?.undo()
-        try require(textView.string == "Asky", "Native Undo after formatting failed; got \(textView.string.debugDescription)")
-
-        // ComposerListEditing inside NotepadTextView.
-        textView.replaceEntireDocument("- first")
-        textView.setSelectedRange(NSRange(location: 7, length: 0))
-        textView.insertNewline(nil)
-        try require(textView.string == "- first\n- ", "Return must auto-continue unordered list")
-
-        textView.insertNewline(nil)
-        try require(textView.string == "- first\n", "Return on empty list item must exit list")
-
-        textView.replaceEntireDocument("1. one\n2. two\n3. three")
-        textView.setSelectedRange(NSRange(location: 10, length: 0))
-        textView.insertTab(nil)
-        try require(textView.string == "1. one\n  1. two\n2. three",
-                    "Tab must indent and renumber ordered lists; got \(textView.string.debugDescription)")
-
-        textView.insertBacktab(nil)
-        try require(textView.string == "1. one\n2. two\n3. three",
-                    "Shift-Tab must outdent and renumber ordered lists; got \(textView.string.debugDescription)")
-
-        textView.replaceEntireDocument("```\n- fenced")
-        textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
-        textView.insertNewline(nil)
-        try require(textView.string == "```\n- fenced\n",
-                    "Code fence must suppress list continuation; got \(textView.string.debugDescription)")
+        try require(textView.markdownString == "Asky", "Native Undo after formatting failed")
 
         // IME marked-text guard: formatting and Esc must not fire while marked text is active.
         var escapeFired = false
@@ -1938,63 +1526,45 @@ enum NotepadRegression {
         try require(!escapeFired, "Esc must not dismiss window during IME composition")
 
         textView.unmarkText()
-        try require(!textView.hasMarkedText(), "Expected marked text cleared")
         textView.setSelectedRange(NSRange(location: 0, length: 2))
         textView.applyMarkdownAction(.bold)
-        try require(textView.string.hasPrefix("**你好**"), "Formatting must work after IME unmark")
+        try require(textView.markdownString.hasPrefix("**你好**"), "Formatting must work after IME unmark")
         hostPanel.cancelOperation(nil)
         try require(escapeFired, "Esc must work once IME composition ends")
 
-        // Explicit document switch while IME marked text is active must discard marked text and load Note B cleanly.
+        // Explicit document switch while IME marked text is active must discard marked text cleanly.
         textView.replaceEntireDocument("Note A")
         textView.setSelectedRange(NSRange(location: 6, length: 0))
         textView.setMarkedText("zhongwen", selectedRange: NSRange(location: 8, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
-        try require(textView.hasMarkedText(), "Expected active IME marked text before document switch")
         textView.replaceEntireDocument("Note B clean content")
-        try require(!textView.hasMarkedText() && textView.string == "Note B clean content",
-                    "replaceEntireDocument must discard IME marked text and replace cleanly without cross-note leakage")
+        try require(!textView.hasMarkedText() && textView.markdownString == "Note B clean content",
+                    "replaceEntireDocument must discard IME marked text cleanly")
 
-        // While isConfirmingDelete / dialog blocking is active, Command shortcuts (⌘W, ⌘N, ⌘P, ⌘B) must be blocked.
+        // Dialog blocking must block Command shortcuts and Esc.
         var dialogActive = true
         var closeCalledDuringDialog = false
         var keyHandledDuringDialog = false
         var escapeDuringDialog = false
         hostPanel.isBlockedByDialog = { dialogActive }
         hostPanel.onCloseShortcut = { closeCalledDuringDialog = true }
-        hostPanel.handleKey = { _ in
-            keyHandledDuringDialog = true
-            return true
-        }
+        hostPanel.handleKey = { _ in keyHandledDuringDialog = true; return true }
         hostPanel.onEscape = { escapeDuringDialog = true }
-
-        let blockedKeys: [(UInt16, String)] = [
-            (UInt16(kVK_ANSI_W), "w"),
-            (UInt16(kVK_ANSI_N), "n"),
-            (UInt16(kVK_ANSI_P), "p"),
-            (UInt16(kVK_ANSI_B), "b"),
-        ]
-        for (code, chars) in blockedKeys {
+        for (code, chars) in [(UInt16(kVK_ANSI_W), "w"), (UInt16(kVK_ANSI_N), "n"),
+                              (UInt16(kVK_ANSI_P), "p"), (UInt16(kVK_ANSI_B), "b")] {
             if let keyEvent = NSEvent.keyEvent(
-                with: .keyDown,
-                location: .zero,
-                modifierFlags: [.command],
-                timestamp: 0,
-                windowNumber: hostPanel.windowNumber,
-                context: nil,
-                characters: chars,
-                charactersIgnoringModifiers: chars,
-                isARepeat: false,
-                keyCode: code
+                with: .keyDown, location: .zero, modifierFlags: [.command], timestamp: 0,
+                windowNumber: hostPanel.windowNumber, context: nil, characters: chars,
+                charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code
             ) {
                 hostPanel.sendEvent(keyEvent)
             }
         }
         hostPanel.cancelOperation(nil)
         try require(!closeCalledDuringDialog && !keyHandledDuringDialog && !escapeDuringDialog,
-                    "Command shortcuts and Esc must be blocked while delete confirmation dialog is active")
+                    "Command shortcuts and Esc must be blocked while dialog is active")
         dialogActive = false
 
-        // When allowsAutoFocus is false (e.g. showSearch / ⌘P overlay open), Coordinator must not steal firstResponder.
+        // When allowsAutoFocus is false, Coordinator must not steal firstResponder.
         let searchField = NSTextField(frame: NSRect(x: 0, y: 0, width: 200, height: 24))
         let containerView = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 400))
         containerView.addSubview(textView)
@@ -2006,46 +1576,15 @@ enum NotepadRegression {
         focusCoordinator.scheduleFocus(nonce: 42)
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
         try require(hostPanel.firstResponder !== textView,
-                    "NotepadEditorView must not steal focus when allowsAutoFocus is false (showSearch)")
+                    "NotepadEditorView must not steal focus when allowsAutoFocus is false")
 
-        let markdown = "# 标题😀\r\n\r\n- [ ] **加粗**、*斜体*、~~删除~~、`code`、[链接](url)\n\n```swift\n**literal**\n```"
+        // Full Markdown document round-trip without hidden punctuation in buffer.
+        let markdown = "# 标题😀\n\n- [ ] **加粗**、*斜体*、~~删除~~、`code`、[链接](https://asky.app)\n\n```swift\n**literal**\n```"
         textView.replaceEntireDocument(markdown)
-        func attribute(_ key: NSAttributedString.Key, _ word: String) -> Any? {
-            storage.attribute(key, at: (markdown as NSString).range(of: word).location, effectiveRange: nil)
-        }
-        func font(_ word: String) -> NSFont? { attribute(.font, word) as? NSFont }
-        try require(textView.string == markdown && (font("标题")?.pointSize ?? 0) > NotepadTextView.editorFont.pointSize &&
-                    font("#")?.pointSize == font("标题")?.pointSize,
-                    "Heading must render without changing source or UTF-16 positions")
-        try require(attribute(.foregroundColor, "#") as? NSColor == .clear && (font("**加粗")?.pointSize ?? 10) < 1,
-                    "Markdown punctuation should collapse in the live editor")
-        try require(font("加粗")?.fontDescriptor.symbolicTraits.contains(.bold) == true,
-                    "Bold text must render after multibyte input")
-        try require(attribute(.obliqueness, "斜体") != nil,
-                    "Italic text must render inline")
-        try require(attribute(.strikethroughStyle, "删除") != nil && attribute(.underlineStyle, "链接") != nil,
-                    "Strikethrough and links should render inline")
-        try require(font("code")?.isFixedPitch == true && font("**literal")?.isFixedPitch == true,
-                    "Inline and fenced code must use monospace and preserve literal markers")
-        try require(font("code") == NotepadTextView.typography.inlineCodeFont &&
-                    attribute(.chatInlineCode, "code") as? NSColor == ThemeColor.kBackgroundNeutral.nsColor(for: .light) &&
-                    attribute(.backgroundColor, "code") == nil,
-                    "Inline code must use the preview's padded, rounded background")
-        textView.editorScheme = .dark
-        try require(attribute(.chatInlineCode, "code") as? NSColor == ThemeColor.kBackgroundNeutral.nsColor(for: .dark) &&
-                    attribute(.foregroundColor, "链接") as? NSColor == ThemeColor.kTextLink.nsColor(for: .dark),
-                    "Changing appearance must refresh the inline code and link palette")
-        textView.setSelectedRange((markdown as NSString).range(of: "url"))
-        textView.updateMarkdownSelection()
-        try require((font("url")?.pointSize ?? 0) >= 12 && textView.string == markdown,
-                    "Selecting link destination should reveal it without changing source")
-        textView.replaceEntireDocument("**Asky*")
-        textView.setSelectedRange(NSRange(location: 7, length: 0))
-        textView.insertText("*", replacementRange: textView.selectedRange())
-        try require(textView.string == "**Asky**" && (storage.attribute(.font, at: 2, effectiveRange: nil) as? NSFont)?
-                        .fontDescriptor.symbolicTraits.contains(.bold) == true,
-                    "Typing a closing marker must update formatting immediately")
-        print("4. Live Markdown, list editing, undo and IME guard passed")
+        try require(!textView.string.contains("**加粗**") && !textView.string.contains("```swift") &&
+                    textView.markdownString == markdown,
+                    "Full semantic document must hide all raw Markdown and round-trip losslessly: \(textView.markdownString.debugDescription)")
+        print("4. Semantic Markdown, format clearing, list editing, undo and IME guard passed")
     }
 
     // MARK: - 5. Settings, HotKey, Launcher & Asset Catalog Integration

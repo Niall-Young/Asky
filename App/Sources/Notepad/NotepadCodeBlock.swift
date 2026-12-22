@@ -7,57 +7,29 @@ extension NSRange {
     }
 }
 
-/// Ranges refer to the original Markdown, including any fence metadata after the language.
+/// Describes a semantic code block inside `NSTextStorage`.
+/// Code block paragraphs contain only literal code text — no hidden fence lines exist in storage.
 struct NotepadCodeBlock: Equatable {
     static let headerHeight: CGFloat = 34
     static let inset: CGFloat = 14
-    let start: Int
-    let opening: NSRange
-    let closing: NSRange?
-    let token: NSRange
+
+    let id: String
+    let range: NSRange
+    let rawLanguage: String?
     let language: SyntaxLanguage?
     let label: String
-    let body: NSRange
-    let hasMetadata: Bool
 
-    init(text: NSString, opening: NSRange, content: NSRange, closing: NSRange?) {
-        start = opening.location
-        self.opening = opening
-        self.closing = closing
-        let line = text.substring(with: opening)
-        let fence = line.drop(while: { $0 == " " || $0 == "\t" })
-        let info = fence.drop(while: { $0 == fence.first }).drop(while: { $0 == " " || $0 == "\t" })
-        let name = info.prefix { !$0.isWhitespace && $0 != "{" }
-        token = NSRange(location: start + line.utf16.count - info.utf16.count, length: name.utf16.count)
-        hasMetadata = info.dropFirst(name.count).contains { !$0.isWhitespace }
-        language = SyntaxLanguage(fenceLanguage: String(name))
-        label = language?.displayName ?? (name.isEmpty || name.lowercased() == "auto" ? "Auto" : String(name))
-        // Exclude only the line break required by the closing fence.
-        var end = NSMaxRange(content)
-        if closing != nil {
-            if end > content.location, text.character(at: end - 1) == 10 { end -= 1 }
-            if end > content.location, text.character(at: end - 1) == 13 { end -= 1 }
-        }
-        body = NSRange(location: content.location, length: end - content.location)
-    }
+    var start: Int { range.location }
+    var body: NSRange { range }
 
-    func fits(in text: NSString) -> Bool {
-        opening.fitsNotepadLength(text.length) && body.fitsNotepadLength(text.length)
-            && token.fitsNotepadLength(text.length)
-            && (closing.map { $0.length > 0 && $0.fitsNotepadLength(text.length) } ?? true)
-    }
-
-    /// Full UTF-16 range covering opening fence, body, and closing fence (preserving any line break after a non-empty closing fence).
-    func unwrapRange(in text: NSString) -> NSRange {
-        guard let closing else {
-            return NSRange(location: opening.location, length: max(0, NSMaxRange(body) - opening.location))
-        }
-        var end = NSMaxRange(closing)
-        if body.length > 0 {
-            if end > closing.location, text.character(at: end - 1) == 10 { end -= 1 }
-            if end > closing.location, text.character(at: end - 1) == 13 { end -= 1 }
-        }
-        return NSRange(location: opening.location, length: max(0, end - opening.location))
+    init(id: String, range: NSRange, rawLanguage: String?) {
+        self.id = id
+        self.range = range
+        let cleaned = rawLanguage?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized = (cleaned?.isEmpty == false && cleaned?.lowercased() != "auto") ? cleaned : nil
+        self.rawLanguage = normalized
+        self.language = normalized.flatMap(SyntaxLanguage.init(fenceLanguage:))
+        self.label = language?.displayName ?? normalized ?? "Auto"
     }
 
     /// Inspect a bounded prefix. Plain prose without recognizable syntax stays uncolored.
@@ -113,29 +85,19 @@ struct NotepadCodeBlock: Equatable {
 extension NotepadTextView {
     func setLanguage(_ language: SyntaxLanguage?, for block: NotepadCodeBlock) {
         guard isEditable, !hasMarkedText(),
-              let current = markdown.blocks.first(where: { $0.start == block.start && $0.token == block.token }),
-              current.language != language || (language == nil && current.label != "Auto") else { return }
-        let name = language?.displayName.lowercased() ?? (current.hasMetadata ? "auto" : "")
-        let range = current.token
-        let selection = selectedRange()
-        let text = string as NSString
-        guard current.fits(in: text), selection.fitsNotepadLength(text.length) else { return }
-        func shifted(_ index: Int) -> Int {
-            if index < range.location { return index }
-            return max(index, NSMaxRange(range)) + name.utf16.count - range.length
-        }
-        breakUndoCoalescing()
-        insertText(name, replacementRange: range)
-        breakUndoCoalescing()
-        let start = shifted(selection.location)
-        setClampedSelection(NSRange(location: start, length: shifted(NSMaxRange(selection)) - start))
+              let current = markdown.blocks.first(where: { $0.id == block.id }) else { return }
+        let newRaw = language?.displayName.lowercased()
+        guard current.rawLanguage != newRaw else { return }
+        applyCodeBlockLanguage(newRaw, forBlockID: current.id)
     }
 
     func copyCode(_ block: NotepadCodeBlock, to board: NSPasteboard) -> Bool {
         guard !hasMarkedText(),
-              let current = markdown.blocks.first(where: { $0.start == block.start }),
-              current.body.length > 0, NSMaxRange(current.body) <= string.utf16.count else { return false }
-        let code = (string as NSString).substring(with: current.body)
+              let current = markdown.blocks.first(where: { $0.id == block.id }),
+              let storage = textStorage,
+              current.range.fitsNotepadLength(storage.length) else { return false }
+        let code = (storage.string as NSString).substring(with: current.range)
+        guard !code.isEmpty else { return false }
         board.clearContents()
         return board.setString(code, forType: .string)
     }

@@ -4,16 +4,16 @@ import SwiftUI
 import Theme
 import ToolService
 
-/// Native controls live in the editor's coordinate system, outside the Markdown.
+/// Native controls live in the editor's coordinate system, outside the text buffer.
 @MainActor
 final class NotepadBlockControls {
     private enum Key: Hashable {
-        case language(Int), copy(Int)
+        case language(String), copy(String)
     }
 
     private var controls: [Key: NSView] = [:]
     private struct Header: Equatable {
-        let ordinal: Int
+        let id: String
         let label: String
         let custom: Bool
         let empty: Bool
@@ -27,17 +27,14 @@ final class NotepadBlockControls {
 
     var copyPasteboard: NSPasteboard?
 
-    // Reconcile only after a render, never while AppKit is laying out the view tree.
-    // An ordinal is stable when text before a block grows or shrinks. Actions look
-    // up the current ranges so even an already-open choice menu stays valid.
     func synchronize(in editor: NotepadTextView) {
         guard let storage = editor.textStorage, !editor.hasMarkedText() else { return }
         var next: [Header] = []
-        for (ordinal, block) in editor.markdown.blocks.enumerated() {
-            guard block.start < storage.length,
-                  storage.attribute(.foregroundColor, at: block.start, effectiveRange: nil) as? NSColor == .clear else { continue }
-            next.append(Header(ordinal: ordinal, label: block.label,
-                               custom: block.language == nil && block.label != "Auto", empty: block.body.length == 0))
+        for block in editor.markdown.blocks {
+            guard block.start <= storage.length else { continue }
+            next.append(Header(id: block.id, label: block.label,
+                               custom: block.language == nil && block.label != "Auto",
+                               empty: block.range.length == 0))
         }
         guard next != headers || scheme != editor.editorScheme else { return }
         headers = next
@@ -55,19 +52,19 @@ final class NotepadBlockControls {
         }
 
         for header in headers {
-            let ordinal = header.ordinal
-            let copy = reuse(.copy(ordinal)) { Button() }
+            let id = header.id
+            let copy = reuse(.copy(id)) { Button() }
             copy.updateAppearance(scheme: editor.editorScheme)
             copy.alphaValue = header.empty ? 0.45 : 1
             copy.invoke = { [weak editor] sender in
-                guard let editor, editor.markdown.blocks.indices.contains(ordinal) else { return }
-                if editor.copyCode(editor.markdown.blocks[ordinal], to: editor.blockControls.copyPasteboard ?? .general) {
+                guard let editor, let block = editor.markdown.blocks.first(where: { $0.id == id }) else { return }
+                if editor.copyCode(block, to: editor.blockControls.copyPasteboard ?? .general) {
                     sender.showCopied()
                 }
             }
-            let choice = LanguageChoice(editor: editor, ordinal: ordinal, label: header.label,
+            let choice = LanguageChoice(editor: editor, blockID: id, label: header.label,
                                         custom: header.custom, scheme: editor.editorScheme)
-            let language: LanguageHost = reuse(.language(ordinal)) {
+            let language: LanguageHost = reuse(.language(id)) {
                 let host = LanguageHost(rootView: choice)
                 host.sizingOptions = [.intrinsicContentSize]
                 return host
@@ -97,16 +94,19 @@ final class NotepadBlockControls {
             if view.isHidden != (frame == nil) { view.isHidden = frame == nil }
         }
 
-        for (ordinal, block) in editor.markdown.blocks.enumerated() {
-            guard let copy = controls[.copy(ordinal)], let language = controls[.language(ordinal)] else { continue }
-            guard block.start < storage.length, NSLocationInRange(block.start, visible), let glyph = layout.notepadGlyph(at: block.start) else {
+        for block in editor.markdown.blocks {
+            guard let copy = controls[.copy(block.id)], let language = controls[.language(block.id)] else { continue }
+            guard block.start < storage.length,
+                  NSLocationInRange(block.start, visible) || NSIntersectionRange(block.range, visible).length > 0,
+                  let glyph = layout.notepadGlyph(at: block.start) else {
                 place(copy, nil)
                 place(language, nil)
                 continue
             }
-            let header = layout.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+            let firstUsed = layout.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+            let headerTop = firstUsed.minY - NotepadCodeBlock.headerHeight
             let height = SettingsChoiceTriggerSize.compact.height
-            let y = round(origin.y + header.minY + (NotepadCodeBlock.headerHeight - height) / 2)
+            let y = round(origin.y + headerTop + (NotepadCodeBlock.headerHeight - height) / 2)
             let copyFrame = NSRect(x: right - height - 6, y: y, width: height, height: height)
             place(copy, copyFrame)
             let x = left + NotepadCodeBlock.inset - SettingsChoiceTriggerSize.compact.leadingPadding
@@ -119,7 +119,6 @@ final class NotepadBlockControls {
         private var cursorTrackingArea: NSTrackingArea?
 
         override func hitTest(_ point: NSPoint) -> NSView? {
-            // Don't let the menu search field interrupt an active IME composition.
             guard rootView.editor?.hasMarkedText() == false else { return nil }
             return super.hitTest(point)
         }
@@ -149,7 +148,7 @@ final class NotepadBlockControls {
 
     private struct LanguageChoice: View {
         weak var editor: NotepadTextView?
-        let ordinal: Int
+        let blockID: String
         let label: String
         let custom: Bool
         let scheme: ColorScheme
@@ -157,10 +156,10 @@ final class NotepadBlockControls {
         private static let options = (["Auto"] + SyntaxLanguage.allCases.map(\.displayName).sorted()).map { ($0, $0) }
 
         var body: some View {
-            // Keep an unrecognized Markdown fence visible until the user changes it.
             let selection = Binding(get: { label }, set: { newLabel in
-                guard newLabel != label, let editor, editor.markdown.blocks.indices.contains(ordinal) else { return }
-                editor.setLanguage(SyntaxLanguage(fenceLanguage: newLabel), for: editor.markdown.blocks[ordinal])
+                guard newLabel != label, let editor,
+                      let block = editor.markdown.blocks.first(where: { $0.id == blockID }) else { return }
+                editor.setLanguage(SyntaxLanguage(fenceLanguage: newLabel), for: block)
             })
             SettingsChoice(
                 selection: selection,
@@ -236,9 +235,7 @@ final class NotepadBlockControls {
             CATransaction.commit()
         }
 
-        override func mouseDown(with event: NSEvent) {
-            trackingClick = true
-        }
+        override func mouseDown(with event: NSEvent) { trackingClick = true }
 
         override func mouseUp(with event: NSEvent) {
             defer { trackingClick = false }
@@ -251,9 +248,7 @@ final class NotepadBlockControls {
             addCursorRect(bounds, cursor: .arrow)
         }
 
-        override func cursorUpdate(with event: NSEvent) {
-            NSCursor.arrow.set()
-        }
+        override func cursorUpdate(with event: NSEvent) { NSCursor.arrow.set() }
 
         override func mouseEntered(with event: NSEvent) {
             hovered = true
@@ -261,9 +256,7 @@ final class NotepadBlockControls {
             applyColors()
         }
 
-        override func mouseMoved(with event: NSEvent) {
-            NSCursor.arrow.set()
-        }
+        override func mouseMoved(with event: NSEvent) { NSCursor.arrow.set() }
 
         override func mouseExited(with event: NSEvent) {
             hovered = false

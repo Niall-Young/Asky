@@ -19,7 +19,7 @@ final class NotepadImages {
     private let placeholder = NotepadImages.loadingPlaceholder
     private let unavailable = NotepadImages.brokenPlaceholder
     private var pendingRemoval = Set<String>()
-    private static let prefix = "NotepadImages/"
+    private nonisolated static let prefix = "NotepadImages/"
     private static let reference = /!\[[^\]\n]*\]\((NotepadImages\/[0-9A-F-]{36}\.[a-z0-9]+)\)/
 
     init(root: URL) {
@@ -28,16 +28,25 @@ final class NotepadImages {
         previews.totalCostLimit = 32 * 1024 * 1024
     }
 
-    private func file(for path: String) -> URL? {
-        guard path.hasPrefix(Self.prefix) else { return nil }
+    nonisolated static func isValidManagedPath(_ path: String) -> Bool {
+        guard path.hasPrefix(Self.prefix) else { return false }
         let name = String(path.dropFirst(Self.prefix.count))
         let parts = name.split(separator: ".", omittingEmptySubsequences: false)
-        guard parts.count == 2, UUID(uuidString: String(parts[0])) != nil,
-              !parts[1].isEmpty, parts[1].allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return nil }
+        return parts.count == 2 && UUID(uuidString: String(parts[0])) != nil &&
+            !parts[1].isEmpty && parts[1].allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+    }
+
+    func isManagedPath(_ path: String) -> Bool {
+        file(for: path) != nil
+    }
+
+    private func file(for path: String) -> URL? {
+        guard Self.isValidManagedPath(path) else { return nil }
+        let name = String(path.dropFirst(Self.prefix.count))
         return directory.appendingPathComponent(name)
     }
 
-    func save(_ data: Data) throws -> String {
+    func savePath(_ data: Data) throws -> String {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let identifier = CGImageSourceGetType(source) as String?,
               let type = UTType(identifier), type.conforms(to: .image),
@@ -49,6 +58,11 @@ final class NotepadImages {
         try data.write(to: url, options: .atomic)
         pendingRemoval.insert(path)
         cache(preview, path: path)
+        return path
+    }
+
+    func save(_ data: Data) throws -> String {
+        let path = try savePath(data)
         return "![\(L10n.text("图片"))](\(path))"
     }
 
@@ -69,13 +83,15 @@ final class NotepadImages {
             let image = CGImageSourceCreateWithURL(url as CFURL, nil).flatMap(Self.thumbnail)
             DispatchQueue.main.async { [weak self] in
                 guard let self, let waiting = self.loading.removeValue(forKey: path) else { return }
+                let resolved: NSImage
                 if let image {
-                    self.cache(image, path: path)
+                    resolved = self.cache(image, path: path)
                 } else {
                     self.previews.setObject(self.unavailable, forKey: path as NSString)
+                    resolved = self.unavailable
                 }
-                for view in waiting.allObjects where view.images === self && view.string.contains(path) {
-                    view.applyTypographyToStorage()
+                for view in waiting.allObjects where view.images === self {
+                    view.refreshImageAttachments(for: path, image: resolved)
                 }
             }
         }
