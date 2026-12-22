@@ -209,7 +209,7 @@ enum ChatLinkCardCandidate {
             }
             return firstLink(in: bodyText, skippingCitations: false)
         case .assistant:
-            guard item.id != "streaming" else { return nil }
+            guard !item.isStreaming else { return nil }
             return firstLink(in: item.text, skippingCitations: true)
         default:
             return nil

@@ -496,8 +496,8 @@ struct ChatBubble: View {
             .appDialog(NSLocalizedString("原回复已不可用", comment: ""), isPresented: $replyUnavailable,
                        message: "", buttons: [NSLocalizedString("确定", comment: "")])
         case .assistant:
-            let contextActions = item.id == "streaming" ? nil : assistantContextActions
-            let link = item.id == "streaming"
+            let contextActions = item.isStreaming ? nil : assistantContextActions
+            let link = item.isStreaming
                 ? nil
                 : ChatLinkCardCandidate.firstLink(in: item.text, skippingCitations: true)
             let connectsLinkCard = link != nil
@@ -515,18 +515,18 @@ struct ChatBubble: View {
                 connectsBelow: grouping.connectsBelow && linkCardReaction == nil
             )
             let bubbleShape = textGrouping.shape(for: .leading)
-            let hasForm = ChatReplyContent.resolve(item.text).form != nil
+            let hasForm = !item.isStreaming && ChatReplyContent.resolve(item.text).form != nil
             let linkTopSpacing: CGFloat = item.userReaction == nil
                 ? AgentLayout.linkedBubbleSpacing
                 : AgentLayout.groupInternalSpacing
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .center, spacing: AgentLayout.sideActionSpacing) {
                     MaxWidthLayout(maxWidth: AgentLayout.assistantBubbleMaxWidth) {
-                        ChatReplyView(text: item.text, isStreaming: item.id == "streaming",
+                        ChatReplyView(text: item.text, isStreaming: item.isStreaming,
                             values: hasForm ? Binding(get: { model.formAnswers(item.id) },
                                                       set: { model.setFormAnswers($0, for: item.id) }) : .constant([:]),
                             active: hasForm && !model.isRunning && item.canAnswerForm, submit: { model.submitForm(item.id) })
-                            .environment(\.chatQuoteAction, { model.addQuote($0, sourceMessageID: item.id) })
+                            .environment(\.chatQuoteAction, item.isStreaming ? nil : { model.addQuote($0, sourceMessageID: item.id) })
                             .environment(\.chatCopyFeedbackAction, selectionCopyFeedbackAction)
                             .environment(\.chatBubbleContextActions, contextActions)
                             .environment(\.chatMarkdownInBubble, true)

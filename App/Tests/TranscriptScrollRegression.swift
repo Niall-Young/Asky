@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import LocalStore
+import Contracts
 
 /// Check the actual chat margin, including when macOS normally reserves space for a scrollbar.
 @main @MainActor
@@ -76,6 +77,34 @@ enum TranscriptScrollRegression {
         try await Task.sleep(for: .milliseconds(650))
         let idle = try capture("idle")
         precondition(contrast(idle, y: 590) < 0.02)
+        // Exercise the actual SwiftUI transcript while each provider chunk is paused.
+        let chat = try store.create(title: "Stream")
+        try store.append(conversationID: chat, role: "user", text: "周末想去走走，有什么建议？")
+        model.open(chat)
+        model.beginResponse(taskID: "stream")
+        try await Task.sleep(for: .milliseconds(400))
+        func textViews(_ view: NSView) -> [ChatSelectableTextView] {
+            if let text = view as? ChatSelectableTextView { return [text] }
+            return view.subviews.flatMap(textViews)
+        }
+        let bubbles = ["可以去西湖边走走。", "早上从断桥出发，沿白堤慢慢走。", "傍晚去看日落。"]
+        let marker = AgentMessageSplit.marker
+        let chunks = [bubbles[0] + "<asky-spl", "it/>" + bubbles[1], marker + bubbles[2]]
+        for (index, chunk) in chunks.enumerated() {
+            model.handle(.textDelta(taskID: "stream", chunk), conversationID: chat)
+            try await Task.sleep(for: .milliseconds(550))
+            _ = try capture("stream-\(index + 1)")
+            let texts = textViews(host).map(\.string)
+            precondition(!texts.contains { $0.contains("asky-spl") })
+            precondition(texts.filter(bubbles.contains) == Array(bubbles.prefix(index + 1)), "Unexpected live bubbles: \(texts)")
+        }
+        model.handle(.message(taskID: "stream", bubbles.joined(separator: marker)), conversationID: chat)
+        model.handle(.taskState(taskID: "stream", .completed), conversationID: chat)
+        model.finishTask(conversationID: chat)
+        try await Task.sleep(for: .milliseconds(200))
+        _ = try capture("stream-done")
+        let replies = textViews(host).filter { bubbles.contains($0.string) }
+        precondition(replies.map(\.string) == bubbles && replies.allSatisfy { $0.contextActions?.copyFullTurn != nil })
         print("Transcript scroll passed (\(appearance.rawValue))")
     }
 }

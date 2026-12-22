@@ -13,6 +13,7 @@ struct ChatResponseGroup: Identifiable, Equatable {
     var state: AgentTaskState?
     var longWaitStatus: AgentLongWaitNarration.Status?
     var suppressThinkingIndicator = false
+    var streamingReply: [ChatItem] = []
 
     var tools: [ChatItem] { items.filter { if case .tool = $0.kind { true } else { false } } }
     var steps: [ChatItem] {
@@ -34,13 +35,14 @@ struct ChatResponseGroup: Identifiable, Equatable {
                     primary.append(item)
                 }
             case .assistant:
-                if !isRunning {
+                if !isRunning && streamingReply.isEmpty {
                     primary.append(item)
                 }
             default:
                 primary.append(item)
             }
         }
+        if !streamingReply.isEmpty { return primary + streamingReply }
         return primary + Self.consolidatingMemoryCards(cards)
     }
 
@@ -69,7 +71,7 @@ struct ChatResponseGroup: Identifiable, Equatable {
         return result
     }
     var workSeconds: Int? { items.compactMap(\.workSeconds).last }
-    var showsThinkingIndicator: Bool { isRunning && !suppressThinkingIndicator }
+    var showsThinkingIndicator: Bool { isRunning && !suppressThinkingIndicator && streamingReply.isEmpty }
     var activityLabel: String {
         if state == .running || state == .starting || state == nil {
             if let tool = tools.last(where: { $0.kind == .tool(nil) }) {
@@ -132,7 +134,7 @@ struct ResponseGroupView: View, Equatable {
 
     var body: some View {
         let content = group.content
-        let fullTurnText = ChatShareTurnText.merged(from: content)
+        let fullTurnText = group.streamingReply.isEmpty ? ChatShareTurnText.merged(from: content) : nil
         let replyStartIndex = content.firstIndex(where: { $0.kind != .user && $0.kind != .toolNarration && !$0.isLiveCalendarResult }) ?? content.count
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(content.enumerated().prefix(replyStartIndex)), id: \.element.id) { index, item in

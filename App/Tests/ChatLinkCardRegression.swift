@@ -526,7 +526,7 @@ struct ChatLinkCardRegression {
         precondition(ChatLinkCardCandidate.firstLink(for: userItem)?.absoluteString == "https://example.com/u1")
         let assistantCitation = ChatItem(id: "a1", kind: .assistant, text: "总结如下。[来源](https://example.com/cite)")
         precondition(ChatLinkCardCandidate.firstLink(for: assistantCitation) == nil)
-        let streamingAssistant = ChatItem(id: "streaming", kind: .assistant, text: "https://example.com/live")
+        let streamingAssistant = ChatItem(id: "live", kind: .assistant, text: "https://example.com/live", isStreaming: true)
         precondition(ChatLinkCardCandidate.firstLink(for: streamingAssistant) == nil)
         let assistantDirect = ChatItem(id: "a2", kind: .assistant, text: "官网在这里 https://example.com/direct")
         precondition(ChatLinkCardCandidate.firstLink(for: assistantDirect)?.absoluteString == "https://example.com/direct")

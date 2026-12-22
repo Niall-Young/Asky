@@ -4121,6 +4121,62 @@ enum AgentReplyRegression {
         print("Historical transcript regression passed: tools, failure/permission state, interrupted tool, notices, errors, grouping, timing and pagination")
     }
 
+    private static func streamingBubblesRegression(app: AppModel) async throws {
+        let model = AgentModel(app: app)
+        let store = ConversationStore(app.store)
+        let cid = try store.create(title: "连续回复")
+        model.open(cid)
+        model.beginResponse(taskID: "live")
+        let parts = ["第一条消息", "第二条消息", "第三条消息"]
+        let reply = parts.joined(separator: AgentMessageSplit.marker)
+        for length in 1..<AgentMessageSplit.marker.count {
+            let prefix = parts[0] + AgentMessageSplit.marker.prefix(length)
+            precondition(ReplyBubbleStream.previewParts(String(prefix)) == [parts[0]])
+        }
+        precondition(ReplyBubbleStream.previewParts("<asky-reaction>👍</asky-").isEmpty)
+        precondition(ReplyBubbleStream.previewParts("前言\n<asky-form>\n{") == ["前言"])
+        precondition(ReplyBubbleStream.previewParts("第一条\n```swift\nlet n = 1") == ["第一条", "```swift\nlet n = 1"])
+        model.handle(.textDelta(taskID: "live", "第一"), conversationID: cid)
+        for _ in 0..<100 where model.replyStream.visible.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        let first = model.replyStream.visible
+        precondition(first.map(\.text) == ["第一"] && model.items.isEmpty)
+        let firstGroup = ChatResponseGroup(id: "live", items: [], isRunning: true, streamingReply: first)
+        precondition(!firstGroup.showsThinkingIndicator && firstGroup.content == first)
+        model.handle(.textDelta(taskID: "live", "条消息<asky-spl"), conversationID: cid)
+        model.handle(.textDelta(taskID: "live", "it/>第二条消息<asky-split/>第三条消息"), conversationID: cid)
+        model.handle(.message(taskID: "live", reply), conversationID: cid)
+        model.handle(.taskState(taskID: "live", .completed), conversationID: cid)
+        model.finishTask(conversationID: cid)
+        let saved = model.items.filter { $0.kind == .assistant }
+        precondition(saved.map(\.text) == parts && saved.first?.id == first.first?.id)
+        var partials = Set<Int>()
+        for _ in 0..<250 {
+            let preview = model.replyStream.visible
+            guard let last = preview.last else { break }
+            let group = ChatResponseGroup(id: "live", items: saved, streamingReply: preview)
+            precondition(group.content == preview && preview.allSatisfy(\.isStreaming))
+            precondition(preview.map(\.id) == Array(saved.prefix(preview.count)).map(\.id))
+            let index = preview.count - 1
+            precondition(preview.dropLast().map(\.text) == Array(parts.prefix(index)))
+            precondition(!last.text.isEmpty && parts[index].hasPrefix(last.text))
+            if last.text != parts[index] { partials.insert(index) }
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            precondition(partials == [0, 1, 2], "Each bubble must have its own partial frame")
+        }
+        precondition(model.replyStream.visible.isEmpty)
+        precondition(ChatShareTurnText.merged(from: saved) == parts.joined(separator: "\n\n"))
+        model.beginResponse(taskID: "cancel")
+        model.handle(.textDelta(taskID: "cancel", "未完成的内容"), conversationID: cid)
+        model.handle(.taskState(taskID: "cancel", .cancelled), conversationID: cid)
+        model.finishTask(conversationID: cid)
+        model.open(cid)
+        try await Task.sleep(for: .milliseconds(80))
+        precondition(model.replyStream.visible.isEmpty && model.items.filter { $0.kind == .assistant }.map(\.text) == parts)
+        print("Streaming reply regression passed: live prefixes, stable IDs, ordered bubbles, cancellation and history")
+    }
+
     static func toolRepliesRegression(app: AppModel, capture: Bool = false) async throws {
         let model = AgentModel(app: app)
         let store = ConversationStore(app.store)
@@ -4132,7 +4188,8 @@ enum AgentReplyRegression {
         let controller = capture ? AgentWindowController(model: model, presentation: WindowPresentation()) : nil
         if let controller { controller.show() }
         func group() -> ChatResponseGroup {
-            ChatResponseGroup(id: "complete-reply", items: model.items.filter { $0.responseID == "complete-reply" }, isRunning: model.isRunning, state: model.state)
+            ChatResponseGroup(id: "complete-reply", items: model.items.filter { $0.responseID == "complete-reply" },
+                              isRunning: model.isRunning, state: model.state, streamingReply: model.replyStream.visible)
         }
         func snapshot(_ name: String, delay: Duration = .milliseconds(300)) async throws {
             guard capture else { return }
@@ -4180,12 +4237,14 @@ enum AgentReplyRegression {
         let prefix = "### 已启动 Claude Code\n\n- 项目：**Asky**\n"
         model.handle(.textDelta(taskID: "complete-reply", prefix), conversationID: cid)
         precondition(model.streaming == prefix && model.isRunning, "Partial final text must be available before the response finishes")
+        for _ in 0..<100 where model.replyStream.visible.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(!group().showsThinkingIndicator && group().content.last?.isStreaming == true)
         try await snapshot("streaming-start")
         model.handle(.textDelta(taskID: "complete-reply", String(final.dropFirst(prefix.count))), conversationID: cid)
         model.handle(.message(taskID: "complete-reply", final), conversationID: cid)
         precondition(!model.items.contains { $0.kind == .assistant })
         precondition(model.streaming == final, "The complete answer remains buffered until completion")
-        precondition(group().showsThinkingIndicator && group().content.map(\.text) == narration,
+        precondition(!group().showsThinkingIndicator && group().content.dropLast().map(\.text) == narration,
                      "Pre-tool bubbles stay visible while the final reply streams")
         try await snapshot("streaming-result")
         model.handle(.taskState(taskID: "complete-reply", .completed), conversationID: cid)
@@ -4193,8 +4252,9 @@ enum AgentReplyRegression {
         precondition(!model.isRunning)
         precondition(model.items.filter { $0.kind == .assistant }.count == 1)
         precondition(model.items.last?.text == final)
-        precondition(!group().showsThinkingIndicator && group().content.map(\.text) == narration + [final])
         try await snapshot("transition", delay: .milliseconds(70))
+        for _ in 0..<250 where !model.replyStream.visible.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(!group().showsThinkingIndicator && group().content.map(\.text) == narration + [final])
         try await snapshot("completed")
         model.open(cid)
         precondition(model.items.filter { $0.kind == .assistant }.count == 1, "Only the final answer is an assistant reply")
@@ -4203,7 +4263,7 @@ enum AgentReplyRegression {
         let dialogue = store.messages(conversationID: cid, limit: 30, dialogueOnly: true)
         precondition(!dialogue.contains { $0.role == "tool_narration" }, "Progress notes must not enter dialogue-only memory extraction")
         if capture { NSApplication.shared.windows.first { $0.title == "Asky AI" }?.close() }
-        print("Bubble reply regression passed: hidden tools and partial text, typing placeholder, complete answer and history")
+        print("Bubble reply regression passed: hidden tools, live reply text, complete answer and history")
     }
 
     static func longWaitNarrationRegression(app: AppModel) async throws {
@@ -6684,6 +6744,7 @@ enum AgentReplyRegression {
             turnSelectionRegression(app: app, scheme: .light)
             turnSelectionRegression(app: app, scheme: .dark)
             try await reactionRegression(app: app, capture: false)
+            try await streamingBubblesRegression(app: app)
             try await toolRepliesRegression(app: app)
             try await longWaitNarrationRegression(app: app)
             try await formLifecycleRegression(app: app)
@@ -8480,6 +8541,7 @@ enum AgentReplyRegression {
         try writeSnapshot(arrivedRep, suffix: "arrived")
 
         try await Task.sleep(for: .milliseconds(360))
+        for _ in 0..<250 where !model.replyStream.visible.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         let settledRep = snapshot()
         try writeSnapshot(settledRep, suffix: "settled")
 

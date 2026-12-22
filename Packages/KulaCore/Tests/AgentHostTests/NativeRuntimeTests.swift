@@ -86,6 +86,43 @@ private func host(root: URL, script: ModelScript, tools: [ToolDefinition] = [],
         #expect(PromptCacheUsage(["input_tokens": 200, "cache_creation_input_tokens": 100, "cache_read_input_tokens": 700]) == PromptCacheUsage(hit: 700, miss: 300))
     }
 
+    @Test func toolFreeProseStreamsBeforeCompletionAndImagesWaitForValidation() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (resume, signal) = AsyncStream<Void>.makeStream()
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(3))
+            signal.finish()
+        }
+        defer { timeout.cancel() }
+        let reply = "第一条<asky-split/>第二条"
+        let client = NativeModelClient(transport: { _, delta in
+            delta("第一条")
+            // A buffered implementation cannot pass this gate.
+            for await _ in resume { break }
+            delta("<asky-split/>第二条!")
+            delta("[图](https://example.com/invalid.jpg)")
+            return NativeCompletion(text: reply + "![图](https://example.com/invalid.jpg)")
+        })
+        let agent = AgentHost(launcher: { NativeRuntime(storage: AgentSessionStorage(root: root), client: client) },
+            configProvider: { RuntimeLaunchConfig(baseURL: "https://example.test/v1", model: "mock", apiKey: "test") },
+            toolsProvider: { [] }, toolHandler: { _ in preconditionFailure("Unexpected tool") })
+        var chunks: [String] = []
+        var final: String?
+        for await event in await agent.submit(AgentRequest(sessionID: "s", taskID: "t", text: "分条")) {
+            switch event {
+            case .textDelta(_, let part):
+                chunks.append(part)
+                signal.yield(())
+            case .message(_, let text): final = text
+            default: break
+            }
+        }
+        await agent.shutdown()
+        #expect(chunks == ["第一条", "<asky-split/>第二条"])
+        #expect(final == reply)
+    }
+
     @Test func inventedImageDraftIsCorrectedOnceBeforePublication() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

@@ -140,7 +140,7 @@ private actor NativeAgentEngine {
     func send(_ frame: JSONValue) {
         var data = frame.canonicalData(); data.append(10); events.yield(data)
     }
-    private func checkedFrame(_ frame: JSONValue) throws -> Data {
+    private nonisolated func checkedFrame(_ frame: JSONValue) throws -> Data {
         var data = frame.canonicalData()
         guard data.count <= WireProtocol.maxFrameBytes else { throw FrameError.oversized(data.count) }
         data.append(10)
@@ -366,8 +366,9 @@ private actor NativeAgentEngine {
                 let isInitialRound = (phase == .initial)
                 // Keep the tool catalogue frozen within a turn so prompt prefix caching stays intact.
                 // Runtime guards below still block any further web calls once cooled down or finalized.
-                // The UI publishes at completion already. Keep unverified drafts out of both
-                // the final reply and the tool-narration timeline while checking illustrations.
+                // Tool-capable rounds can end in suppressed narration or a rejected draft.
+                // Only tool-free completions can publish prose before those decisions.
+                let preview = OSAllocatedUnfairLock(initialState: (text: "", held: false))
                 let response: NativeCompletion
                 var reactiveCompacted = false
                 while true {
@@ -412,7 +413,21 @@ private actor NativeAgentEngine {
                             }
                         }
                         let completed = try await client.complete(config: config, messages: completionMessages,
-                            tools: available, phase: phase, delta: { _ in },
+                            tools: available, phase: phase, delta: { [self] part in
+                                guard catalogue.isEmpty, !part.isEmpty, !Task.isCancelled else { return }
+                                preview.withLock { state in
+                                    guard !state.held else { return }
+                                    // Keep Markdown images and links behind validation/restoration,
+                                    // including an image opener split between callbacks.
+                                    let prefix = String(part.prefix { $0 != "[" && $0 != "!" })
+                                    state.held = prefix != part
+                                    guard !prefix.isEmpty, let frame = try? checkedFrame([
+                                        "type": "textDelta", "taskID": .string(id), "text": .string(prefix)
+                                    ]) else { return }
+                                    state.text += prefix
+                                    eventsContinuation.yield(frame)
+                                }
+                            },
                             onActivity: { heartbeat.pulse() })
                         lastPromptTokens = completed.promptTokens
                         response = completed
@@ -491,11 +506,13 @@ private actor NativeAgentEngine {
                     guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                         throw NativeModelError.failure(.emptyResponse)
                     }
-                    let delta = try checkedFrame(["type": "textDelta", "taskID": .string(id), "text": .string(text)])
+                    let published = preview.withLock { $0.text }
+                    let remaining = text.hasPrefix(published) ? String(text.dropFirst(published.count)) : ""
+                    let delta = try checkedFrame(["type": "textDelta", "taskID": .string(id), "text": .string(remaining)])
                     let message = try checkedFrame(["type": "message", "taskID": .string(id), "text": .string(text)])
                     messages.append(NativeCompletion(text: text).message)
                     file = try await storage.save(sessionID: request.sessionID, messages: messages)
-                    events.yield(delta)
+                    if !remaining.isEmpty { events.yield(delta) }
                     events.yield(message)
                     state(id, .completed, file: file); return
                 }

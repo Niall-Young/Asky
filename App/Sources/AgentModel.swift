@@ -13,6 +13,7 @@ struct ChatItem: Identifiable, Hashable {
     let id: String
     var kind: Kind
     var text: String
+    var isStreaming = false
     var needsPermissionSettings = false
     var toolName: String? = nil
     var toolError: String? = nil
@@ -234,6 +235,7 @@ final class AgentModel {
     private(set) var conversations: [ConversationSummary] = []
     private(set) var conversationID: String?
     private(set) var items: [ChatItem] = []
+    let replyStream = ReplyBubbleStream()
     @ObservationIgnored private var pendingReply: String?
     @ObservationIgnored var onReplyCompleted: ((String) -> Void)?
     @ObservationIgnored private(set) var streaming = ""
@@ -370,6 +372,7 @@ final class AgentModel {
             prefetchLinkCards(for: prioritized, newestFirst: false, olderCursor: hasOlder ? older.first : nil)
             pruneFormValues()
         }
+        if !isRunning { replyStream.reset() }
         replyNavigation = ReplyNavigation(messageID: id, targetID: Self.cardTargetID(messageID: id, cardID: cardID))
         return true
     }
@@ -650,6 +653,7 @@ final class AgentModel {
 
     func resumeTimeline() {
         guard !isRunning else { return }
+        replyStream.reset()
         replyNavigation = nil
         pendingDeleteMessage = nil
         timelineMode = true
@@ -668,6 +672,7 @@ final class AgentModel {
 
     func open(_ id: String?) {
         guard !isRunning else { return }
+        replyStream.reset()
         replyNavigation = nil
         cancelLinkPrefetch()
         pendingDeleteMessage = nil
@@ -1312,6 +1317,7 @@ final class AgentModel {
         guard let id = taskID, let agent = app.agent else { return }
         // An explicit Stop must also win while keyword recall is still running, before the request is submitted.
         stoppedTaskID = id
+        replyStream.reset()
         clearLongWaitStatus()
         Task { await agent.cancel(taskID: id) }
     }
@@ -1324,6 +1330,7 @@ final class AgentModel {
     }
 
     func beginResponse(taskID: String, now: Date = Date(), reactionTarget overrideTarget: (id: String, conversationID: String)? = nil) {
+        replyStream.reset()
         self.taskID = taskID
         if let conversationID { app.activeConversationIDs.insert(conversationID) }
         taskStartedAt = now
@@ -1493,8 +1500,8 @@ final class AgentModel {
         }
         let bubbles = AgentMessageSplit.split(body, autoSplitLongProse: app.settings.agentPromptStyle == .friendly)
         var firstBubbleID: String?
-        for bubble in bubbles {
-            let item = ChatItem(id: UUID().uuidString, kind: .assistant, text: bubble)
+        for (index, bubble) in bubbles.enumerated() {
+            let item = ChatItem(id: replyStream.bubbleID(at: index), kind: .assistant, text: bubble)
             appendTrimmed(item)
             if firstBubbleID == nil { firstBubbleID = item.id }
         }
@@ -1538,13 +1545,18 @@ final class AgentModel {
         case .heartbeat(let id):
             recordBackendActivity(for: id)
         case .textDelta(let id, let text):
+            guard id == taskID, stoppedTaskID != id else { return }
             streaming += text
+            replyStream.receive(streaming, responseID: id)
             recordBackendActivity(for: id)
-        case .message(_, let text):
+        case .message(let id, let text):
+            guard id == taskID, stoppedTaskID != id else { return }
+            replyStream.receive(text, responseID: id)
             pendingReply = text
             streaming = text
             clearLongWaitStatus()
         case .toolCall(_, let req):
+            replyStream.reset()
             // Retain text already shown to the user as a visible pre-tool bubble.
             let narration = AgentMessageSplit.strippingMarkers(streaming)
             let emittedNarration = !narration.isEmpty
@@ -1587,6 +1599,7 @@ final class AgentModel {
                 refreshLongWaitStatusIfActivityChanged(for: activeTaskID)
             }
         case .clarification(_, let q):
+            replyStream.reset()
             pendingReply = q
             streaming = ""
             clearLongWaitStatus()
@@ -1594,9 +1607,11 @@ final class AgentModel {
             state = .awaitingConfirmation
             clearLongWaitStatus()
         case .error(_, let msg):
+            replyStream.reset()
             clearLongWaitStatus()
             appendTrimmed(ChatItem(id: UUID().uuidString, kind: .error, text: msg))
         case .runtimeExited:
+            replyStream.reset()
             clearLongWaitStatus()
             if taskID != nil { appendTrimmed(ChatItem(id: UUID().uuidString, kind: .error, text: NSLocalizedString("AI 服务意外中断，未能完成回复，请重试", comment: ""))) }
         }
@@ -1668,6 +1683,12 @@ final class AgentModel {
         }
         for item in items where item.responseID == taskID {
             savePresentation(item, conversationID: cid)
+        }
+        if completed, let taskID, replyID != nil {
+            let bubbles = items.filter { $0.responseID == taskID && $0.kind == .assistant }
+            replyStream.finish(bubbles)
+        } else {
+            replyStream.reset()
         }
         app.activeConversationIDs.remove(cid)
         pendingToolRequests.removeAll()

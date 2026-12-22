@@ -140,6 +140,7 @@ brew install --cask niall-young/asky/asky
 | 快速搜索 | `⌥Space`（可自定义）呼出，`Return` 执行；无本地匹配时默认选中「询问 AI」，按 `↓` 选择搜索指令 |
 | 剪贴板历史 | `⌃⇧C` 或 `cb` 后按空格；`Return` 粘贴，`⌥Return` 粘贴并保持开启，`⌘Return` 仅复制 |
 | AI 对话 | `⌃⇧A` 打开；在启动器输入 `@` 关联能力，或直接输入 `@snippets 问题` 等带标签提问；在二级页面按 `⇧⌘↵` 可携带当前上下文跳入对话 |
+| 阅读 AI 回复 | 新回复的文字在气泡内逐步显示。分成多条时，上一条写完才出现下一条。重新打开对话时，历史回复直接完整显示 |
 | 复制 AI 回复 | 同一轮回复可以跨气泡拖选，再按 `⌘C` 复制。点击回复正文后按 `⌘A` 可全选。多气泡回复也可在任一正文气泡的「更多」或右键菜单中选择「复制整轮回复」 |
 | 快速操作 | 选中文字后按操作的全局快捷键，或在启动器搜索操作名；`Return` 置入，`⌘C` 复制，`⌘R` 重试，`⌘D` 查看改动 |
 | 快速预览 | 选中文件或剪贴板项按 `⌃Space`；`⌃⌘F` 全屏，`⌘K` 打开「更多」（含 `⌘S` 另存为、`⌘O` 打开、`⇧⌘C` 复制全部文本） |
@@ -354,6 +355,7 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Quick Search | Press `⌥Space` (customizable) to open and `Return` to run; with no local matches Asky selects Ask AI, and `↓` picks a search command |
 | Clipboard History | `⌃⇧C` or type `cb` then Space; `Return` paste, `⌥Return` paste & stay open, `⌘Return` copy |
 | AI Conversation | `⌃⇧A` opens chat; type `@` in the launcher to attach capabilities, or `@snippets prompt` directly; press `⇧⌘↵` on secondary pages to jump into chat with the current context |
+| Read an AI reply | Text appears progressively inside each bubble. When a reply spans several bubbles, each one finishes before the next appears. Reopened conversations show past replies in full. |
 | Copy an AI reply | Drag across bubbles in the same reply and press `⌘C` to copy. Click the reply text and press `⌘A` to select it all. For replies split across bubbles, choose **Copy Full Reply** from any reply bubble’s More menu or context menu. |
 | Quick Actions | Press an action’s global shortcut over selected text, or search for it; `Return` inserts, `⌘C` copies, `⌘R` retries, `⌘D` toggles changes |
 | Quick Preview | Press `⌃Space` on a supported file or clipboard item; `⌃⌘F` toggles fullscreen, `⌘K` opens More (`⌘S` save copy, `⌘O` open, `⇧⌘C` copy all text) |

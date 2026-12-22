@@ -423,6 +423,11 @@ struct Transcript: View {
             result[result.count - 1].state = state
             result[result.count - 1].longWaitStatus = longWaitStatus
         }
+        let preview = model.replyStream.visible
+        if let first = preview.first, let last = result.indices.last,
+           (isRunning && taskID == first.responseID) || result[last].items.contains(where: { $0.id == first.id }) {
+            result[last].streamingReply = preview
+        }
         return result.filter { $0.showsThinkingIndicator || !$0.content.isEmpty }
     }
 
