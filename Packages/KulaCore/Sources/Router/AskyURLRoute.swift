@@ -82,6 +82,7 @@ public enum AskyURLRoute: Sendable, Equatable {
     case windows(query: String?)
     case chat(prompt: String?, startNewConversation: Bool)
     case settings(tab: AskyURLSettingsTab?)
+    case onboarding
     case colorPicker
     case command(AskyCommandLink)
     case note(id: String)
@@ -279,6 +280,11 @@ public enum AskyURLRoute: Sendable, Equatable {
                 return .failure(.unknownSettingsTab(segment))
             }
             return .success(.settings(tab: tab))
+
+        case "onboarding":
+            guard components.query == nil, components.fragment == nil,
+                  pathSegments.isEmpty else { return .failure(.malformedURL) }
+            return .success(.onboarding)
 
         case "color-picker":
             guard pathSegments.isEmpty else {

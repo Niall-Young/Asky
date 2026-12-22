@@ -65,6 +65,8 @@ struct HotKeyRecorder: View {
     var onRecordingChange: ((Bool) -> Void)? = nil
     let apply: (UInt32, UInt32, String) -> HotKeyApplyResult
 
+    var prominent = false
+
     @Environment(\.shortcutLayout) private var layout
     @State private var recording = false
     @State private var rejected = false
@@ -72,7 +74,7 @@ struct HotKeyRecorder: View {
 
     var body: some View {
         let tokens = HotKeyRecorderField.keyCaps(for: label)
-        HStack(spacing: 2) {
+        HStack(spacing: prominent ? 6 : 2) {
             if tokens.isEmpty {
                 Text(L10n.text("录制快捷键"))
                     .font(.system(size: 13))
@@ -80,17 +82,18 @@ struct HotKeyRecorder: View {
             } else {
                 ForEach(Array(tokens.enumerated()), id: \.offset) { _, token in
                     Text(token)
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.system(size: prominent ? 22 : 11.5, weight: .medium))
                         .foregroundStyle(ThemeColor.kText)
-                        .padding(.horizontal, token.count > 1 ? 5 : 2)
-                        .frame(minWidth: 18, minHeight: 18)
+                        .padding(.horizontal, prominent ? 12 : (token.count > 1 ? 5 : 2))
+                        .frame(minWidth: prominent ? 46 : 18, minHeight: prominent ? 46 : 18)
                         .background(scheme == .dark ? Color.white.opacity(0.13) : Color.black.opacity(0.09),
-                                    in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    in: RoundedRectangle(cornerRadius: prominent ? 12 : 6, style: .continuous))
                 }
             }
         }
         .fixedSize()
-        .padding(.horizontal, SettingsMetrics.hotkeyHorizontalPadding)
+        .padding(.vertical, prominent ? 14 : 0)
+        .padding(.horizontal, prominent ? 22 : SettingsMetrics.hotkeyHorizontalPadding)
         .frame(minWidth: SettingsMetrics.controlHeight, minHeight: SettingsMetrics.controlHeight,
                alignment: layout == .trailing ? .trailing : .leading)
         .accessibilityHidden(true)
@@ -107,9 +110,9 @@ struct HotKeyRecorder: View {
         }
         .settingsInputChrome(scheme: scheme, focused: recording, error: recording && rejected)
         .environment(\.settingsInputStyle, .inline)
-        .frame(minWidth: layout == .column ? SettingsMetrics.hotkeyColumnMinWidth : nil, alignment: .leading)
+        .frame(minWidth: !prominent && layout == .column ? SettingsMetrics.hotkeyColumnMinWidth : nil, alignment: .leading)
         // Align the last keycap to the card inset without shrinking the recording target.
-        .padding(.trailing, layout == .trailing ? -SettingsMetrics.hotkeyHorizontalPadding : 0)
+        .padding(.trailing, !prominent && layout == .trailing ? -SettingsMetrics.hotkeyHorizontalPadding : 0)
     }
 }
 

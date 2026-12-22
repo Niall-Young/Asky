@@ -19,6 +19,7 @@ extension NSWindow {
 @MainActor
 final class SettingsEditingWindow: NSWindow {
     var onFocusSearch: (() -> Void)?
+    var onReturn: (() -> Void)?
 
     override var canBecomeKey: Bool {
         super.canBecomeKey && WindowPresentation.allowsAutomaticKeyPromotion(for: self)
@@ -52,6 +53,13 @@ final class SettingsEditingWindow: NSWindow {
            event.charactersIgnoringModifiers?.lowercased() == "f",
            contentView?.subviews.contains(where: { $0 is SettingsDialogOverlay }) != true {
             onFocusSearch?()
+            return
+        }
+        if let onReturn, event.type == .keyDown, [36, 76].contains(event.keyCode),
+           event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+           attachedSheet == nil, NSApp.modalWindow == nil,
+           contentView?.subviews.contains(where: { $0 is SettingsDialogOverlay }) != true {
+            if !event.isARepeat { onReturn() }
             return
         }
         if event.type == .keyDown, event.keyCode == 48,

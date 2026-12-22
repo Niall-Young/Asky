@@ -20,6 +20,14 @@ import Testing
         }
     }
 
+    @Test func onboardingOnlyOpensTheWelcomeWindow() throws {
+        #expect(try parse("asky://onboarding") == .success(.onboarding))
+        #expect(try parse("ASKY://ONBOARDING/") == .success(.onboarding))
+        for suffix in ["/ready", "?step=permissions", "#import"] {
+            #expect(try parse("asky://onboarding" + suffix) == .failure(.malformedURL))
+        }
+    }
+
     @Test func validSearchRoutes() throws {
         #expect(try parse("asky://search") == .success(.search(query: nil)))
         #expect(try parse("asky://search/") == .success(.search(query: nil)))

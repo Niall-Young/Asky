@@ -32,6 +32,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var showMenuBarIcon = true
     var showDockIcon = false
     var hasInitializedLoginItem = false
+    var hasCompletedOnboarding = false
     var liquidGlass = true
     var automaticUpdates = true
     var language = ApplicationLanguage.system
@@ -341,7 +342,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         case defaultCurrencyCode, defaultTimeZoneIdentifier, useNumberGroupingSeparator
         case searchCommandHotKeys, terminalHotKey, systemActionHotKeys, quicklinkHotKeys, calculationHotKeys
         case brandColor, agentAvatar, customAgentAvatar, appearance, showMenuBarIcon, showDockIcon
-        case hasInitializedLoginItem, liquidGlass, automaticUpdates, language, provider
+        case hasInitializedLoginItem, hasCompletedOnboarding, liquidGlass, automaticUpdates, language, provider
         case hotKeyCode, hotKeyModifiers, hotKeyLabel
         case windowSearchHotKeyCode, windowSearchHotKeyModifiers, windowSearchHotKeyLabel
         case clipboardHotKeyCode, clipboardHotKeyModifiers, clipboardHotKeyLabel
@@ -395,8 +396,9 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         appearance = try c.decodeIfPresent(String.self, forKey: .appearance) ?? d.appearance
         showMenuBarIcon = try c.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon) ?? d.showMenuBarIcon
         showDockIcon = try c.decodeIfPresent(Bool.self, forKey: .showDockIcon) ?? d.showDockIcon
-        // Existing installations retain their system login-item choice.
+        // Existing installations keep their login-item choice and skip first-run setup.
         hasInitializedLoginItem = try c.decodeIfPresent(Bool.self, forKey: .hasInitializedLoginItem) ?? true
+        hasCompletedOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? true
         liquidGlass = try c.decodeIfPresent(Bool.self, forKey: .liquidGlass) ?? d.liquidGlass
         automaticUpdates = try c.decodeIfPresent(Bool.self, forKey: .automaticUpdates) ?? d.automaticUpdates
         let savedLanguage = try c.decodeIfPresent(String.self, forKey: .language)
@@ -517,6 +519,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         try c.encode(showMenuBarIcon, forKey: .showMenuBarIcon)
         try c.encode(showDockIcon, forKey: .showDockIcon)
         try c.encode(hasInitializedLoginItem, forKey: .hasInitializedLoginItem)
+        try c.encode(hasCompletedOnboarding, forKey: .hasCompletedOnboarding)
         try c.encode(liquidGlass, forKey: .liquidGlass)
         try c.encode(automaticUpdates, forKey: .automaticUpdates)
         try c.encode(language, forKey: .language)

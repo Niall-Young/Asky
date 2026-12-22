@@ -1436,3 +1436,26 @@
 "断开连接" = "Disconnect";
 "选择外部 Agent，Asky 将自动写入对应 MCP 配置并完成连接" = "Choose an external agent and Asky will write its MCP configuration automatically";
 "重新连接" = "Reconnect";
+
+// Onboarding
+"欢迎引导" = "Welcome Tour";
+"欢迎使用 Asky" = "Welcome to Asky";
+"本地搜索与剪贴板完全在本地运行，离线可用，数据不上传服务器" = "Local search and clipboard work offline. Your data stays on this Mac.";
+"从备份导入" = "Import from Backup";
+"开始设置" = "Get Started";
+"跳过引导" = "Skip Tour";
+"上一步" = "Back";
+"跳过" = "Skip";
+"稍后设置" = "Set Up Later";
+"稍后再说" = "Maybe Later";
+"设置呼出快捷键" = "Set Your Launcher Shortcut";
+"保留 ⌥Space，或点击上方录制新快捷键。要使用 ⌘Space，请先在系统设置中停用 Spotlight 快捷键" = "Keep ⌥Space or click above to record a new shortcut. To use ⌘Space, first disable the Spotlight shortcut in System Settings.";
+"授予核心权限" = "Grant Core Permissions";
+"剪贴板自动粘贴、窗口分屏与窗口搜索、文本片段展开、快速操作自动替换" = "Paste from clipboard history, tile and find windows, expand snippets, and replace text with Quick Actions.";
+"索引桌面、文稿与下载目录中的本地文件" = "Index local files in Desktop, Documents, and Downloads.";
+"连接 AI（可选）" = "Connect AI (Optional)";
+"无需配置 AI，也能使用本地搜索与剪贴板" = "Local search and clipboard work without AI.";
+"准备就绪" = "You’re All Set";
+"现在试试快捷键" = "Try your shortcut now";
+"快速搜索" = "Quick Search";
+"打开 Asky" = "Open Asky";

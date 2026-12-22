@@ -10,8 +10,6 @@ private enum LaunchAtLoginStatusCache {
 
 struct GeneralSettingsView: View {
     @Bindable var app: AppModel
-    @State private var loginStatus: LaunchAtLoginStatus = LaunchAtLoginStatusCache.latest ?? .enabled
-    @State private var loginRefreshTask: Task<Void, Never>?
     var body: some View {
         SettingsPageScaffold {
             SettingsTitlebarDragArea()
@@ -25,28 +23,8 @@ struct GeneralSettingsView: View {
                     .settingsHighlightTarget("general-menu-bar", router: app.settingsRouter)
                     Toggle(NSLocalizedString("在 Dock 栏显示", comment: ""), isOn: $app.preferences.showDockIcon)
                     .settingsHighlightTarget("general-dock", router: app.settingsRouter)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Toggle(isOn: Binding(
-                            get: { loginStatus == .enabled },
-                            set: { on in
-                                do { try ToolService.setLaunchAtLogin(on) }
-                                catch { app.settingsToast.showError(error.localizedDescription) }
-                                loginStatus = ToolService.launchAtLoginStatus
-                            }
-                        )) {
-                            SettingsRowLabel(
-                                title: NSLocalizedString("登录时启动", comment: ""),
-                                subtitle: loginStatusSubtitle?.text,
-                                subtitleColor: loginStatusSubtitle?.color ?? .kTextSubtlest
-                            )
-                        }
-                        if showsLoginItemSettingsButton {
-                            SettingsButton(NSLocalizedString("打开登录项设置…", comment: "")) {
-                                ToolService.openLoginItemSettings()
-                            }
-                        }
-                    }
-                    .settingsHighlightTarget("general-launch", router: app.settingsRouter)
+                    LaunchAtLoginRow(app: app)
+                        .settingsHighlightTarget("general-launch", router: app.settingsRouter)
                 }
 
                 Section(NSLocalizedString("外观", comment: "")) {
@@ -104,6 +82,37 @@ struct GeneralSettingsView: View {
                 }
             }
         }
+    }
+}
+
+struct LaunchAtLoginRow: View {
+    let app: AppModel
+    @State private var loginStatus: LaunchAtLoginStatus = LaunchAtLoginStatusCache.latest ?? .enabled
+    @State private var loginRefreshTask: Task<Void, Never>?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: Binding(
+                get: { loginStatus == .enabled },
+                set: { on in
+                    do { try ToolService.setLaunchAtLogin(on) }
+                    catch { app.settingsToast.showError(error.localizedDescription) }
+                    loginStatus = ToolService.launchAtLoginStatus
+                }
+            )) {
+                SettingsRowLabel(
+                    title: NSLocalizedString("登录时启动", comment: ""),
+                    subtitle: loginStatusSubtitle?.text,
+                    subtitleColor: loginStatusSubtitle?.color ?? .kTextSubtlest
+                )
+            }
+            if showsLoginItemSettingsButton {
+                SettingsButton(NSLocalizedString("打开登录项设置…", comment: "")) {
+                    ToolService.openLoginItemSettings()
+                }
+            }
+        }
+        .toggleStyle(.settingsSwitch)
         .onAppear { refreshLoginStatus() }
         .onDisappear { loginRefreshTask?.cancel(); loginRefreshTask = nil }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in

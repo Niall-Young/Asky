@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var notepadStatusItem: NSStatusItem?
     private var systemActionsStatusItem: NSStatusItem?
+    private var onboardingWindow: OnboardingWindowController!
     private var settingsWindow: SettingsWindowController!
     private var pressure: MemoryPressureMonitor?
     private var appearanceObserver: AppAppearanceObserver?
@@ -141,6 +142,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsWindow = SettingsWindowController(app: model)
         settingsWindow.onOpenChange = { [weak self] open in
             self?.dockVisibility.settingsOpen = open
+        }
+        onboardingWindow = OnboardingWindowController(app: model, dock: dockVisibility) { [weak self] in
+            self?.openLauncher()
         }
         dockVisibility.onDowngradeToAccessory = { [weak self] in
             self?.windowPresentation.notePolicyDowngradeToAccessory()
@@ -377,10 +381,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             reminders.start()
         }
         let queuedURLs = pendingExternalURLs.markReadyAndDrain()
+        var showWelcome = !model.preferences.hasCompletedOnboarding
+        #if DEBUG
+        showWelcome = CommandLine.arguments.contains("--show-onboarding")
+            || (showWelcome && !CommandLine.arguments.contains("--test-clipboard"))
+        #endif
         if !queuedURLs.isEmpty {
             Task { @MainActor [weak self] in
                 self?.handleExternalURLs(queuedURLs)
             }
+        } else if showWelcome {
+            openOnboarding()
         }
     }
 
@@ -449,7 +460,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         !launcher.isVisible
             && !agentWindow.isVisible && !agentWindow.model.isRunning
             && !model.quickActionRunner.isActive
-            && settingsWindow?.isVisible != true
+            && settingsWindow?.isVisible != true && onboardingWindow?.isOpen != true
             && model.confirmations.queue.isEmpty
             && !ContentPreviewWindow.shared.isVisible && !ContentPreviewWindow.quick.isVisible
             && PermissionAuthorizationWindow.shared.window?.isVisible != true
@@ -468,7 +479,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ("hasVisible", flag ? "1" : "0"),
             ("settingsVisible", settingsWindow?.isVisible == true ? "1" : "0"),
         ])
-        if let settingsWindow, settingsWindow.isOpen {
+        if onboardingWindow?.isOpen == true {
+            openOnboarding()
+        } else if let settingsWindow, settingsWindow.isOpen {
             settingsWindow.show(presentation: windowPresentation)
         } else {
             openLauncher()
@@ -482,6 +495,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
         guard let model else { return .terminateNow }
         return termination.request { [self] in
+            onboardingWindow?.close()
             settingsWindow?.close()
             appearanceObserver?.stop()
             appearanceObserver = nil
@@ -510,7 +524,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func performHotKey(_ id: ShortcutBindingID) {
         switch id {
-        case .global(.launcher): launcher.toggle()
+        case .global(.launcher):
+            if !onboardingWindow.handleLauncherHotKey() { launcher.toggle() }
         case .global(.windowSearch): launcher.toggleWindowSearch()
         case .global(.clipboard): launcher.toggleClipboard()
         case .global(.agent): openNewAgentConversation()
@@ -580,7 +595,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let expander = SnippetExpansionService()
             expander.shouldSkipFrontmostContext = { [weak self] in
                 self?.launcher.isVisible == true ||
-                    (NSApp.isActive && self?.settingsWindow?.isVisible == true)
+                    (NSApp.isActive && (self?.settingsWindow?.isVisible == true || self?.onboardingWindow?.isOpen == true))
             }
             expander.makeContext = { [weak self] snippet, library in
                 self?.model.snippetContext(snippet, library: library) ?? SnippetRenderContext()
@@ -962,6 +977,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #endif
         menu.addItem(.separator())
         add(menu, "设置…", #selector(openSettings), key: ",")
+        add(menu, "欢迎引导", #selector(openOnboarding))
         menu.addItem(.separator())
         let quit = menu.addItem(withTitle: NSLocalizedString("退出 Asky", comment: ""), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         hideAutomaticImage(quit)
@@ -1040,6 +1056,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         agentWindow.showNewConversation()
     }
 
+    @objc private func openOnboarding() {
+        launcher.hide()
+        onboardingWindow.show(presentation: windowPresentation)
+    }
+
     @objc private func openSettings() {
         launcher.hide()
         settingsWindow.show(presentation: windowPresentation)
@@ -1077,6 +1098,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func performExternalURLRoute(_ route: AskyURLRoute) {
         guard !handlingCommandLink else { return }
         switch route {
+        case .onboarding:
+            openOnboarding()
+
         case .note(let id):
             notepadWindow.showNote(id: id)
 

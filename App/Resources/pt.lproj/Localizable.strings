@@ -1436,3 +1436,26 @@
 "断开连接" = "Desconectar";
 "选择外部 Agent，Asky 将自动写入对应 MCP 配置并完成连接" = "Escolha um agente externo e o Asky gravará automaticamente a configuração MCP";
 "重新连接" = "Reconectar";
+
+// Onboarding
+"欢迎引导" = "Guia de boas-vindas";
+"欢迎使用 Asky" = "Boas-vindas ao Asky";
+"本地搜索与剪贴板完全在本地运行，离线可用，数据不上传服务器" = "A busca local e a área de transferência funcionam offline. Os dados ficam no Mac.";
+"从备份导入" = "Importar backup";
+"开始设置" = "Começar";
+"跳过引导" = "Pular guia";
+"上一步" = "Voltar";
+"跳过" = "Pular";
+"稍后设置" = "Configurar depois";
+"稍后再说" = "Mais tarde";
+"设置呼出快捷键" = "Defina o atalho do iniciador";
+"保留 ⌥Space，或点击上方录制新快捷键。要使用 ⌘Space，请先在系统设置中停用 Spotlight 快捷键" = "Mantenha ⌥Space ou clique acima para gravar outro atalho. Para usar ⌘Space, desative primeiro o atalho do Spotlight nos Ajustes do Sistema.";
+"授予核心权限" = "Conceda as permissões principais";
+"剪贴板自动粘贴、窗口分屏与窗口搜索、文本片段展开、快速操作自动替换" = "Cole da área de transferência, organize e busque janelas, expanda trechos e substitua texto com ações rápidas.";
+"索引桌面、文稿与下载目录中的本地文件" = "Indexe arquivos locais da Mesa, Documentos e Downloads.";
+"连接 AI（可选）" = "Conecte uma IA (opcional)";
+"无需配置 AI，也能使用本地搜索与剪贴板" = "A busca local e a área de transferência funcionam sem IA.";
+"准备就绪" = "Tudo pronto";
+"现在试试快捷键" = "Experimente o atalho agora";
+"快速搜索" = "Busca rápida";
+"打开 Asky" = "Abrir Asky";

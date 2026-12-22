@@ -6,9 +6,6 @@ import UniformTypeIdentifiers
 struct BackupSettingsView: View {
     @Bindable var app: AppModel
     @State private var exportSections = BackupSection.all
-    @State private var importSections = Set<BackupSection>()
-    @State private var pendingImportPreview: ConfigurationImportPreview?
-    @State private var importMode: ConfigurationImportMode = .replace
     @State private var backupErrorTitle = ""
     @State private var backupErrorMessage = ""
     @State private var showingBackupError = false
@@ -45,7 +42,7 @@ struct BackupSettingsView: View {
                     HStack {
                         SettingsRowLabel(title: L10n.text("导入备份"), subtitle: L10n.text("选择 Asky 备份文件，预览并选择要恢复的项目"))
                         Spacer()
-                        SettingsButton(L10n.text("选择文件…"), action: beginImportConfiguration)
+                        BackupImportButton(app: app, title: L10n.text("选择文件…"))
                             .accessibilityIdentifier("general-import-configuration")
                     }
                 }
@@ -73,17 +70,6 @@ struct BackupSettingsView: View {
             }
         }
         .backupExclusionDetailTooltip()
-        .settingsDialog(isPresented: pendingImportPreview != nil) {
-            if let preview = pendingImportPreview {
-                ConfigurationImportConfirmDialog(
-                    preview: preview,
-                    mode: $importMode,
-                    selection: $importSections,
-                    onConfirm: { confirmImportConfiguration(preview) },
-                    close: { pendingImportPreview = nil }
-                )
-            }
-        }
         .appDialog(
             backupErrorTitle,
             isPresented: $showingBackupError,
@@ -125,6 +111,44 @@ struct BackupSettingsView: View {
         } else if panel.runModal() == .OK, let url = panel.url {
             handleURL(url)
         }
+    }
+
+    private func presentBackupError(title: String, message: String) {
+        backupErrorTitle = title
+        backupErrorMessage = message
+        showingBackupError = true
+    }
+}
+
+struct BackupImportButton: View {
+    let app: AppModel
+    let title: String
+    @State private var importSections = Set<BackupSection>()
+    @State private var pendingImportPreview: ConfigurationImportPreview?
+    @State private var importMode: ConfigurationImportMode = .replace
+    @State private var backupErrorTitle = ""
+    @State private var backupErrorMessage = ""
+    @State private var showingBackupError = false
+
+    var body: some View {
+        SettingsButton(title, action: beginImportConfiguration)
+            .settingsDialog(isPresented: pendingImportPreview != nil) {
+                if let preview = pendingImportPreview {
+                    ConfigurationImportConfirmDialog(
+                        preview: preview,
+                        mode: $importMode,
+                        selection: $importSections,
+                        onConfirm: { confirmImportConfiguration(preview) },
+                        close: { pendingImportPreview = nil }
+                    )
+                }
+            }
+            .appDialog(
+                backupErrorTitle,
+                isPresented: $showingBackupError,
+                message: backupErrorMessage,
+                buttons: [NSLocalizedString("好", comment: "")]
+            ) { _ in }
     }
 
     private func beginImportConfiguration() {

@@ -1240,6 +1240,7 @@ enum ConfigurationBackupService {
             targetPreferences.notepadHotKey = currentPreferences.notepadHotKey
         }
         targetPreferences.hasInitializedLoginItem = currentPreferences.hasInitializedLoginItem
+        targetPreferences.hasCompletedOnboarding = currentPreferences.hasCompletedOnboarding
 
         let targetSnippets: [Snippet]
         let targetCatalog: ModelProfileCatalog

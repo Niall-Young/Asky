@@ -131,7 +131,36 @@ enum ConfigurationBackupRegression {
         try require(reopened.preferences.snippetsEnabled && !reopened.preferences.systemActionsEnabled, "New selective import")
     }
 
+    private static func checkOnboarding() throws {
+        let fresh = SettingsPreferences()
+        try require(!fresh.hasCompletedOnboarding, "Fresh installs should show onboarding")
+        let decoder = JSONDecoder()
+        let legacy = try decoder.decode(SettingsPreferences.self, from: Data("{}".utf8))
+        try require(legacy.hasCompletedOnboarding, "Upgrades should never interrupt existing users")
+        for value in [false, true] {
+            var prefs = fresh
+            prefs.hasCompletedOnboarding = value
+            let restored = try decoder.decode(SettingsPreferences.self, from: JSONEncoder().encode(prefs))
+            try require(restored.hasCompletedOnboarding == value, "Onboarding flag must survive restart")
+        }
+
+        let flow = OnboardingFlow()
+        try require(flow.step == .welcome && flow.handle(.back) == .stay && flow.step == .welcome, "Welcome boundary")
+        try require(flow.handle(.skip) == .dismiss, "Skipping welcome should not open the launcher")
+        for step in [OnboardingFlow.Step.shortcut, .permissions, .ai, .ready] {
+            try require(flow.handle(.launcherHotKey) == .stay, "Only the ready step may consume the launcher shortcut")
+            let previous = flow.step
+            try require(flow.handle(.next) == .stay && flow.step == step, "Advance to \(step)")
+            try require(flow.handle(.back) == .stay && flow.step == previous, "Back from \(step)")
+            try require(flow.handle(previous == .welcome ? .next : .skip) == .stay && flow.step == step,
+                        "Skipping setup should advance one step")
+        }
+        try require(flow.handle(.launcherHotKey) == .openLauncher, "Try it now must finish and launch")
+        try require(flow.handle(.next) == .openLauncher, "Return on ready must finish and launch")
+    }
+
     private static func run() async throws {
+        try checkOnboarding()
         let baseTemp = FileManager.default.temporaryDirectory.appendingPathComponent("Asky-backup-\(UUID().uuidString)", isDirectory: true)
         let sourceRoot = baseTemp.appendingPathComponent("source", isDirectory: true)
         let targetRoot = baseTemp.appendingPathComponent("target", isDirectory: true)
@@ -194,6 +223,7 @@ enum ConfigurationBackupRegression {
         srcPrefs.showMenuBarIcon = false
         srcPrefs.showDockIcon = true
         srcPrefs.hasInitializedLoginItem = true
+        srcPrefs.hasCompletedOnboarding = true
         srcPrefs.liquidGlass = false
         srcPrefs.automaticUpdates = false
         srcPrefs.language = .english
@@ -315,7 +345,10 @@ enum ConfigurationBackupRegression {
         let targetApp = try AppModel(root: targetRoot)
         let localBookmarkSentinel = Data("TARGET-LOCAL-BOOKMARK-DO-NOT-CLEAR".utf8)
         targetApp.settings.chromeBookmarkFolderAccess = localBookmarkSentinel
+        targetApp.settings.mcpEnabled = false
+        targetApp.settings.mcpCapabilities = [.notepad]
         targetApp.preferences.hasInitializedLoginItem = false
+        targetApp.preferences.hasCompletedOnboarding = false
         targetApp.modelProfileCatalog = ModelProfileCatalog(
             profiles: [
                 ModelProfile(
@@ -374,6 +407,9 @@ enum ConfigurationBackupRegression {
                     "local chromeBookmarkFolderAccess must be preserved on import")
         try require(targetApp.preferences.hasInitializedLoginItem == false,
                     "local hasInitializedLoginItem must be preserved on import")
+        try require(targetApp.settings.mcpEnabled == false && targetApp.settings.mcpCapabilities == [.notepad],
+                    "Restoring during setup must keep local MCP authorization")
+        try require(!targetApp.preferences.hasCompletedOnboarding, "Import must preserve local onboarding progress")
         try require(targetApp.settings.enabledSources == srcSettings.enabledSources, "enabledSources mismatch")
         try require(targetApp.settings.terminalKeyword == "$", "terminalKeyword mismatch")
         try require(targetApp.settings.agentPromptStyle == .rigorous, "agentPromptStyle mismatch")
@@ -682,12 +718,15 @@ enum ConfigurationBackupRegression {
             try require(keys.isDisjoint(with: machineBoundKeys) && stored == keys.union(machineBoundKeys),
                         "backup field ownership mismatch: \(stored.symmetricDifference(keys.union(machineBoundKeys)))")
         }
-        try checkCoverage(AppSettings(), keys: projectedSettings, machineBoundKeys: ["chromeBookmarkFolderAccess"])
-        try checkCoverage(SettingsPreferences(), keys: projectedPreferences, machineBoundKeys: ["hasInitializedLoginItem"])
+        try checkCoverage(AppSettings(), keys: projectedSettings,
+                          machineBoundKeys: ["chromeBookmarkFolderAccess", "mcpEnabled", "mcpCapabilities"])
+        let localFlags: Set<String> = ["hasInitializedLoginItem", "hasCompletedOnboarding"]
+        try checkCoverage(SettingsPreferences(), keys: projectedPreferences, machineBoundKeys: localFlags)
         try require(partialApp.preferences.pluginHotKeys == srcPrefs.pluginHotKeys, "v2 commands lost plugin bindings")
         let full = try JSONSerialization.jsonObject(with: exportedData) as! [String: Any]
         try require(Set((full["appSettings"] as! [String: Any]).keys).isSubset(of: projectedSettings), "unassigned settings")
-        try require(Set((full["preferences"] as! [String: Any]).keys).subtracting(["hasInitializedLoginItem"])
+        // Full v1 files encode all preferences, but only portable fields can be restored.
+        try require(Set((full["preferences"] as! [String: Any]).keys).subtracting(localFlags)
             .isSubset(of: projectedPreferences), "unassigned preferences")
         try require(partialApp.settings.chromeBookmarkFolderAccess == localBookmarkSentinel, "local access changed")
         try require(partialApp.preferences.quicklinks == srcPrefs.quicklinks, "partial quicklinks mismatch")
