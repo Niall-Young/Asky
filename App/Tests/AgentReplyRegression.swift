@@ -6077,6 +6077,38 @@ enum AgentReplyRegression {
         precondition(scheme == .light ? difference > 0.7 : difference < -0.7)
     }
 
+    private static func checkSourceBadgeSelection(_ view: ChatSelectableTextView, scheme: ColorScheme) {
+        // Exercise the real attachment drawing path without loading a link preview.
+        let badge = ChatSourceTextView.badgeAttachment(name: "博客", count: 2,
+            foreground: ThemeColor("text").nsColor(for: scheme),
+            background: ThemeColor.kBackgroundNeutral.nsColor(for: scheme))
+        let fragment = NSMutableAttributedString(attachment: badge)
+        let range = NSRange(location: 0, length: fragment.length)
+        fragment.addAttribute(.link, value: URL(string: "https://example.com")!, range: range)
+        view.setFrameSize(badge.attachmentCell!.cellSize())
+        view.textStorage!.setAttributedString(fragment)
+        func render(selected: Bool) -> NSBitmapImageRep {
+            view.setSelectedRange(selected ? range : NSRange(location: 0, length: 0))
+            view.layoutManager!.ensureLayout(for: view.textContainer!)
+            let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            return bitmap
+        }
+        let original = render(selected: false)
+        let selected = render(selected: true)
+        let ink = NSColor(SolidWindowPalette.actionForeground(scheme)).usingColorSpace(.sRGB)!.redComponent
+        var inkPixels = 0
+        for y in 0..<selected.pixelsHigh {
+            for x in 0..<selected.pixelsWide {
+                guard let pixel = selected.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if pixel.alphaComponent > 0.9 && abs(pixel.redComponent - ink) < 0.15 { inkPixels += 1 }
+            }
+        }
+        precondition(inkPixels > 20, "Selected source label and count must use the selection foreground")
+        precondition(render(selected: false).tiffRepresentation == original.tiffRepresentation,
+                     "Clearing the selection must restore the original badge")
+    }
+
     private static func turnSelectionRegression(app: AppModel, scheme: ColorScheme) {
         let model = AgentModel(app: app)
         let replies = [
@@ -6133,6 +6165,7 @@ enum AgentReplyRegression {
         group.clear()
         precondition(last.localSelectedContent == "Omega Last" && first.selectedContent.isEmpty)
         precondition(first.layoutManager?.temporaryAttribute(.foregroundColor, atCharacterIndex: 6, effectiveRange: nil) == nil)
+        checkSourceBadgeSelection(first, scheme: scheme)
         precondition(!window.isVisible)
         print("Turn selection passed: partial drags in both directions, select all, copy scopes and view reuse")
     }

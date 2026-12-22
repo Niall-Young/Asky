@@ -13,12 +13,14 @@ extension NSAttributedString.Key {
 /// stay aligned to physical pixels across 1x and Retina displays instead of resampling an NSImage.
 private final class ChatSourceBadgeAttachmentCell: NSTextAttachmentCell {
     private let line: CTLine
+    private let foreground: NSColor
     private let background: NSColor
     private let badgeSize: NSSize
     private let baseline: CGFloat
 
-    init(line: CTLine, background: NSColor, size: NSSize, baseline: CGFloat) {
+    init(line: CTLine, foreground: NSColor, background: NSColor, size: NSSize, baseline: CGFloat) {
         self.line = line
+        self.foreground = foreground
         self.background = background
         self.badgeSize = size
         self.baseline = baseline
@@ -33,6 +35,19 @@ private final class ChatSourceBadgeAttachmentCell: NSTextAttachmentCell {
     override func cellBaselineOffset() -> NSPoint { NSPoint(x: 0, y: -baseline) }
 
     override func draw(withFrame cellFrame: NSRect, in controlView: NSView?) {
+        drawBadge(in: cellFrame, selectionInk: nil)
+    }
+
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView?, characterIndex charIndex: Int,
+                       layoutManager: NSLayoutManager) {
+        // Cached attachments can appear in multiple views with different selections.
+        let view = controlView as? ChatSelectableTextView
+        let ink = view?.selectedRange().contains(charIndex) == true
+            ? view?.selectedTextAttributes[.foregroundColor] as? NSColor : nil
+        drawBadge(in: cellFrame, selectionInk: ink)
+    }
+
+    private func drawBadge(in cellFrame: NSRect, selectionInk: NSColor?) {
         guard let graphics = NSGraphicsContext.current else { return }
         let context = graphics.cgContext
         let deviceUnit = context.convertToDeviceSpace(CGSize(width: 1, height: 1))
@@ -43,8 +58,9 @@ private final class ChatSourceBadgeAttachmentCell: NSTextAttachmentCell {
         let alignedBaseline = round(baseline * scaleY) / scaleY
 
         context.saveGState()
-        background.setFill()
+        (selectionInk?.withAlphaComponent(background.alphaComponent) ?? background).setFill()
         NSBezierPath(roundedRect: alignedFrame, xRadius: 12, yRadius: 12).fill()
+        (selectionInk ?? foreground).setFill()
         if graphics.isFlipped {
             context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
             context.textPosition = CGPoint(x: alignedFrame.minX + 10, y: alignedFrame.maxY - alignedBaseline)
@@ -204,7 +220,8 @@ final class ChatSourceTextView: ChatSelectableTextView, NSTextViewDelegate {
 
     static func badgeAttachment(name: String, count: Int, foreground: NSColor, background: NSColor) -> NSTextAttachment {
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 13), .foregroundColor: foreground.withAlphaComponent(0.75)
+            .font: NSFont.systemFont(ofSize: 13),
+            NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true
         ]
         var name = name
         var shortened = false
@@ -223,6 +240,7 @@ final class ChatSourceTextView: ChatSelectableTextView, NSTextViewDelegate {
         let attachment = NSTextAttachment()
         attachment.attachmentCell = ChatSourceBadgeAttachmentCell(
             line: line,
+            foreground: foreground.withAlphaComponent(0.75),
             background: background,
             size: NSSize(width: ceil(width) + 20, height: 24),
             baseline: baseline
