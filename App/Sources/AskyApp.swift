@@ -143,9 +143,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsWindow.onOpenChange = { [weak self] open in
             self?.dockVisibility.settingsOpen = open
         }
-        onboardingWindow = OnboardingWindowController(app: model, dock: dockVisibility) { [weak self] in
-            self?.openLauncher()
-        }
         dockVisibility.onDowngradeToAccessory = { [weak self] in
             self?.windowPresentation.notePolicyDowngradeToAccessory()
         }
@@ -165,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         launcherModel.onOpenNotepad = { [weak self] command in self?.openNotepad(command) }
         launcherModel.onOpenNotepadNote = { [weak self] id in self?.notepadWindow.showNote(id: id) }
         launcher = LauncherController(model: launcherModel)
+        onboardingWindow = OnboardingWindowController(app: model, dock: dockVisibility, launcher: launcher)
         launcher.onOpenSettings = { [weak self] in self?.openSettings() }
         launcherModel.onOpenNewChat = { [weak self] in self?.openNewAgentConversation() }
         agentWindow = AgentWindowController(model: AgentModel(app: model), presentation: windowPresentation)

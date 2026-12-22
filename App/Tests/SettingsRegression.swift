@@ -897,6 +897,7 @@ enum SettingsRegression {
                     precondition(application.activationPolicy() == .accessory)
                     let disabled = try AppModel(root: root).preferences.showDockIcon
                     precondition(!disabled)
+                    try await assertOnboardingLauncherHandoff(model, dock: dock, presentation: presentation)
                     // Simulate launch with the saved enabled preference and no windows.
                     model.preferences.showDockIcon = true
                     let relaunched = DockVisibilityController()
@@ -3713,6 +3714,26 @@ enum SettingsRegression {
         precondition(model.modelProfileCatalog.profiles.map(\.id) == [first.id],
                      "Confirming delete dialog must remove the targeted model profile (remaining: \(model.modelProfileCatalog.profiles.map(\.configuration.modelName)))")
         print("Settings model profile delete confirmation dialog regression passed")
+    }
+
+    private static func assertOnboardingLauncherHandoff(_ model: AppModel, dock: DockVisibilityController,
+                                                        presentation: WindowPresentation) async throws {
+        let launcher = LauncherController(model: LauncherModel(app: model, searchProviders: []))
+        let onboarding = OnboardingWindowController(app: model, dock: dock, launcher: launcher)
+        onboarding.show(presentation: presentation, preview: true)
+        for _ in 0..<50 where !(NSApp.keyWindow is SettingsEditingWindow) {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        guard let window = NSApp.keyWindow as? SettingsEditingWindow,
+              let advance = window.onReturn else { preconditionFailure("Missing onboarding window") }
+        for _ in OnboardingFlow.Step.allCases { advance() }
+        precondition(!onboarding.isOpen && launcher.isVisible)
+        // A policy downgrade used to dismiss the panel just after it became key.
+        try await Task.sleep(for: .milliseconds(350))
+        precondition(launcher.isVisible && NSApp.keyWindow is LauncherPanel)
+        precondition(NSApp.activationPolicy() == .regular)
+        launcher.hide()
+        precondition(NSApp.activationPolicy() == .accessory)
     }
 
     private static func assertOutsideClickDismissal(_ model: AppModel) async throws {

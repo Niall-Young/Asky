@@ -129,6 +129,7 @@ final class LauncherController {
     let clipboard: ClipboardController
     private var hosting: NSHostingView<AnyView>?
     private let presentation = LauncherPresentationState()
+    private var onSessionDismiss: (() -> Void)?
     private let inputSource = LauncherInputSourceSession()
     private weak var searchField: NSTextField?
     private weak var clipboardSearchField: NSTextField?
@@ -344,6 +345,12 @@ final class LauncherController {
         } else {
             showWindowSearch()
         }
+    }
+
+    func showSearch(onDismiss: @escaping () -> Void) {
+        showSearch()
+        guard isVisible else { return onDismiss() }
+        onSessionDismiss = onDismiss
     }
 
     func showSearch(query: String? = nil, on targetScreen: NSScreen? = nil) {
@@ -928,5 +935,8 @@ final class LauncherController {
             hosting?.layoutSubtreeIfNeeded()
         }
         LauncherPresentationTrace.record("session-unmounted", panel: panel)
+        let dismiss = onSessionDismiss
+        onSessionDismiss = nil
+        dismiss?()
     }
 }

@@ -42,15 +42,15 @@ final class OnboardingFlow {
 final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private let app: AppModel
     private let dock: DockVisibilityController
-    private let openLauncher: () -> Void
+    private let launcher: LauncherController
     private var window: SettingsEditingWindow?
     private var flow = OnboardingFlow()
     private let entrance = OnboardingEntrance()
 
-    init(app: AppModel, dock: DockVisibilityController, openLauncher: @escaping () -> Void) {
+    init(app: AppModel, dock: DockVisibilityController, launcher: LauncherController) {
         self.app = app
         self.dock = dock
-        self.openLauncher = openLauncher
+        self.launcher = launcher
     }
 
     var isOpen: Bool { window != nil }
@@ -145,8 +145,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     }
 
     private func finish() {
-        close()
-        openLauncher()
+        dock.handOffToLauncher(closeOnboarding: close, showLauncher: launcher.showSearch(onDismiss:))
     }
 }
 
