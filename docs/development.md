@@ -126,6 +126,9 @@ App 界面资源位于 `App/Resources`；核心错误、工具说明及确定性
 先运行本指南中的测试，使用 `xcodebuild` 的 `Release` 配置构建到 `build/Release010DerivedData`。Agent 随原生应用编译，不再准备 Node 或 npm 依赖目录。提交源码后，在干净工作区运行：
 
 ```sh
+python3 -m venv build/release-venv
+. build/release-venv/bin/activate
+python3 -m pip install -r scripts/dmg/requirements.txt
 python3 scripts/package-release.py --version 0.1.0 --build 24 \
   --derived-data build/Release010DerivedData
 ```
@@ -141,7 +144,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun notarytool store-
 
 凭据保存在钥匙串，不写入源码。随后使用 `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer python3 scripts/package-release.py ...` 执行上面的打包参数。可通过 `--signing-identity` 指定其他 Developer ID Application 证书名称或 SHA-1，通过 `--notary-profile` 指定其他钥匙串配置。缺少有效证书、私钥或公证凭据时直接失败；发布不再接受自签名或 ad-hoc 身份。
 
-脚本检查应用包不含旧 Node / Pi 资源后，先签署 MCP Bridge、OCR 工具和插件运行时，再签署主应用，每次签名都附安全时间戳。插件运行时使用独立的 `PluginService/Runtime.entitlements`。若运行时缺失、未启用沙盒，或运行时和主应用中任一方带有 `get-task-allow` 调试权限，打包会在提交公证前停止。应用 ZIP 公证结果为 Accepted 后，脚本为应用装订并验证票据，然后生成更新 ZIP。DMG 完成 Finder 布局后单独签名、公证、装订并验证；两种产物的 SHA-256 都在最终内容完成后计算。公证回执与详细日志保存在 `build/release-<version>-{app,dmg}-notarization*.json`。输出位于 `build/releases/<version>/`；不执行 GitHub 发布或本机安装，每次打包需要新的 staging 目录。DMG 使用 `scripts/dmg/background.tiff` 的 Retina 背景与 `scripts/dmg/layout.applescript` 的固定图标布局，终端需获准自动化 Finder。
+脚本检查应用包不含旧 Node / Pi 资源后，先签署 MCP Bridge、OCR 工具和插件运行时，再签署主应用，每次签名都附安全时间戳。插件运行时使用独立的 `PluginService/Runtime.entitlements`。若运行时缺失、未启用沙盒，或运行时和主应用中任一方带有 `get-task-allow` 调试权限，打包会在提交公证前停止。应用 ZIP 公证结果为 Accepted 后，脚本为应用装订并验证票据，然后生成更新 ZIP。DMG 完成 Finder 布局后单独签名、公证、装订并验证；两种产物的 SHA-256 都在最终内容完成后计算。公证回执与详细日志保存在 `build/release-<version>-{app,dmg}-notarization*.json`。输出位于 `build/releases/<version>/`；不执行 GitHub 发布或本机安装，每次打包需要新的 staging 目录。`scripts/dmg_layout.py` 在挂载的 DMG 中直接写入并回读 Finder 布局，将 Asky 和「应用程序」图标对齐到 `scripts/dmg/background.tiff` 的上下两个位置，无需打开 Finder 窗口。
 
 ### Homebrew 安装源
 
@@ -284,6 +287,9 @@ The paths below are packaging examples for version 0.1.0; replace the version, b
 Run the tests in this guide and build with the `Release` configuration of `xcodebuild` into `build/Release010DerivedData`. The Agent is compiled into the native app; no Node distribution or npm dependency directory is required. Commit the source changes, then run from a clean working tree:
 
 ```sh
+python3 -m venv build/release-venv
+. build/release-venv/bin/activate
+python3 -m pip install -r scripts/dmg/requirements.txt
 python3 scripts/package-release.py --version 0.1.0 --build 24 \
   --derived-data build/Release010DerivedData
 ```
@@ -299,7 +305,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun notarytool store-
 
 Credentials stay in Keychain, outside source control. Then run the packaging arguments above with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer python3 scripts/package-release.py ...`. Override the Developer ID Application certificate name or SHA-1 with `--signing-identity`, and the Keychain profile with `--notary-profile`. Missing certificates, private keys, or notarization credentials fail immediately. Release packaging no longer accepts self-signed or ad-hoc identities.
 
-The script rejects retired Node / Pi resources. It signs the MCP Bridge, OCR helper and plugin runtime before the host app, using secure timestamps throughout. The plugin runtime uses its own `PluginService/Runtime.entitlements`. Packaging stops before notarization if the runtime is missing or unsandboxed, or if either the runtime or the host allows debugging via `get-task-allow`. Once Apple accepts the app ZIP for notarization, the script staples and validates the app ticket, then creates the updater ZIP. After the Finder layout, it separately signs, notarizes, staples, and validates the DMG. Both SHA-256 checksums are computed from the final artifacts. Receipts and detailed logs are saved as `build/release-<version>-{app,dmg}-notarization*.json`. Outputs go to `build/releases/<version>/`. The script does not publish to GitHub or install locally, and each run needs a new staging directory. DMGs use the Retina background in `scripts/dmg/background.tiff` and fixed icon layout in `scripts/dmg/layout.applescript`; allow terminal automation of Finder.
+The script rejects retired Node / Pi resources. It signs the MCP Bridge, OCR helper and plugin runtime before the host app, using secure timestamps throughout. The plugin runtime uses its own `PluginService/Runtime.entitlements`. Packaging stops before notarization if the runtime is missing or unsandboxed, or if either the runtime or the host allows debugging via `get-task-allow`. Once Apple accepts the app ZIP for notarization, the script staples and validates the app ticket, then creates the updater ZIP. After the Finder layout, it separately signs, notarizes, staples, and validates the DMG. Both SHA-256 checksums are computed from the final artifacts. Receipts and detailed logs are saved as `build/release-<version>-{app,dmg}-notarization*.json`. Outputs go to `build/releases/<version>/`. The script does not publish to GitHub or install locally, and each run needs a new staging directory. `scripts/dmg_layout.py` writes and checks the Finder layout on the mounted image. It aligns Asky above Applications on the Retina artwork in `scripts/dmg/background.tiff` without opening a Finder window.
 
 ### Homebrew Tap
 

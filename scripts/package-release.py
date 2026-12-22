@@ -14,6 +14,11 @@ parser.add_argument('--derived-data', required=True, type=Path)
 parser.add_argument('--signing-identity', default=RELEASE_IDENTITY)
 parser.add_argument('--notary-profile', default=DEFAULT_PROFILE)
 args = parser.parse_args()
+try:
+    from dmg_layout import write_layout
+except ModuleNotFoundError as exc:
+    raise SystemExit(f'{exc}. Install DMG dependencies with python3 -m pip install -r scripts/dmg/requirements.txt') from exc
+
 if not check_identity(args.signing_identity).startswith('Developer ID Application:'):
     raise SystemExit('Release packaging requires a Developer ID Application certificate.')
 repo = Path(__file__).resolve().parent.parent
@@ -87,10 +92,7 @@ with tempfile.TemporaryDirectory(prefix='asky-dmg-') as temp:
     subprocess.run(['hdiutil', 'attach', '-nobrowse', '-noautoopen', '-mountpoint', str(mount),
                     str(writable)], check=True)
     try:
-        subprocess.run(['osascript', str(repo / 'scripts/dmg/layout.applescript'), str(mount)],
-                       check=True, timeout=60)
-        if not (mount / '.DS_Store').is_file():
-            raise RuntimeError('Finder did not persist the installer layout')
+        write_layout(mount)
         subprocess.run(['sync'], check=True)
     finally:
         if subprocess.run(['hdiutil', 'detach', str(mount)]).returncode:

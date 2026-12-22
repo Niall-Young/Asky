@@ -118,7 +118,7 @@ brew tap niall-young/asky https://github.com/Niall-Young/Asky.git
 brew install --cask niall-young/asky/asky
 ```
 
-也可从 [Releases](https://github.com/Niall-Young/Asky/releases) 下载 DMG 拖入「应用程序」。应用内置自动更新，安装前会校验 SHA-256 与开发者签名，可在「设置 › 关于 › 软件更新」中管理。
+也可从 [Releases](https://github.com/Niall-Young/Asky/releases) 下载并打开 DMG，将 `Asky.app` 拖到「应用程序」文件夹图标上。应用内置自动更新，安装前会校验 SHA-256 与开发者签名，可在「设置 › 关于 › 软件更新」中管理。
 
 首次启动后常驻菜单栏，按需完成以下配置：
 
@@ -211,7 +211,7 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 ./scripts/open-debug.sh
 ```
 
-Debug 和 Release 均使用 Developer ID Application 签名，Release 分发前会完成公证。`./scripts/open-debug.sh --verify` 只核对签名；未签名或临时签名的测试构建请使用独立的 DerivedData 目录。
+Debug 和 Release 均使用 Developer ID Application 签名，Release 分发前会完成公证。打包 DMG 时，请按[发布打包指南](docs/development.md#发布打包)安装 Python 依赖。`./scripts/open-debug.sh --verify` 只核对签名；未签名或临时签名的测试构建请使用独立的 DerivedData 目录。
 
 运行仓库规则检查与单元测试（加 `--app` 同时构建 Debug 应用并验证签名；若网络拉取依赖失败，可在 `xcodebuild` 后加 `-skipPackageUpdates`）：
 
@@ -333,7 +333,7 @@ brew tap niall-young/asky https://github.com/Niall-Young/Asky.git
 brew install --cask niall-young/asky/asky
 ```
 
-Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases) and drag `Asky.app` into Applications. In-app automatic updates verify SHA-256 checksums and developer signatures, and can be managed in **Settings › About › Software Update**.
+Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases), open it, and drag `Asky.app` onto the Applications folder icon. In-app automatic updates verify SHA-256 checksums and developer signatures, and can be managed in **Settings › About › Software Update**.
 
 Once launched, Asky lives in the menu bar. Set up what you need:
 
@@ -426,7 +426,7 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 ./scripts/open-debug.sh
 ```
 
-Both Debug and Release use Developer ID Application signing; releases are notarized before distribution. `./scripts/open-debug.sh --verify` checks the signature without launching. Use a separate DerivedData directory for unsigned or ad-hoc test builds.
+Both Debug and Release use Developer ID Application signing; releases are notarized before distribution. To build a DMG, install the Python dependencies in the [release packaging guide](docs/development.md#release-packaging). `./scripts/open-debug.sh --verify` checks the signature without launching. Use a separate DerivedData directory for unsigned or ad-hoc test builds.
 
 Run repository rule checks and unit tests (pass `--app` to also build the Debug app and verify its signature; add `-skipPackageUpdates` to `xcodebuild` if package resolution fails):
 
