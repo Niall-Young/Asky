@@ -74,6 +74,7 @@ table_case_map = {
     "notepad": "Notepad",
     "quickActions": "QuickActions",
     "commands": "Commands",
+    "onboarding": "Onboarding",
 }
 literal = re.compile(r'"((?:[^"\\]|\\.)*)"')
 sources = list((root / "App/Sources").rglob("*.swift"))

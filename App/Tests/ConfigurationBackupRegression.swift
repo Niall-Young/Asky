@@ -5,6 +5,7 @@ import Contracts
 import DirectActions
 import Foundation
 import LocalStore
+import SwiftUI
 import ToolService
 
 @main @MainActor
@@ -129,6 +130,29 @@ enum ConfigurationBackupRegression {
                     && !reopened.preferences.snippetsEnabled, "Legacy flags must not override current built-ins")
         try ConfigurationBackupService.applyImport(ConfigurationBackupCodec.decodeAndValidate(data), mode: .replace, into: reopened)
         try require(reopened.preferences.snippetsEnabled && !reopened.preferences.systemActionsEnabled, "New selective import")
+    }
+
+    private static func checkOnboardingPreview(_ preview: ConfigurationImportPreview) throws {
+        let flow = OnboardingFlow()
+        try require(flow.step == .welcome && flow.handle(.skip) == .dismiss, "Skip must close the welcome screen")
+        for step in [OnboardingFlow.Step.shortcut, .permissions, .ai, .ready] {
+            let previous = flow.step
+            try require(flow.handle(.launcherHotKey) == .stay, "Only the final step handles the launcher shortcut")
+            try require(flow.handle(.next) == .stay && flow.step == step, "Wrong next step")
+            try require(flow.handle(.back) == .stay && flow.step == previous, "Wrong previous step")
+            try require(flow.handle(previous == .welcome ? .next : .skip) == .stay && flow.step == step,
+                        "Skipping setup should advance one step")
+        }
+        try require(flow.handle(.launcherHotKey) == .openLauncher && flow.handle(.next) == .openLauncher,
+                    "Both actions should finish the tour")
+        try require(OnboardingFlow().step == .welcome, "Reopening the preview should start a new tour")
+
+        let host = NSHostingView(rootView: ConfigurationImportConfirmDialog(
+            preview: preview, mode: .constant(.replace), selection: .constant(preview.backup.availableSections),
+            listMaxHeight: OnboardingView.importListMaxHeight, onConfirm: {}, close: {}
+        ))
+        host.layoutSubtreeIfNeeded()
+        try require(host.fittingSize.height <= 500, "Backup import must fit in the 520 pt preview window")
     }
 
     private static func run() async throws {
@@ -316,6 +340,8 @@ enum ConfigurationBackupRegression {
         let targetApp = try AppModel(root: targetRoot)
         let localBookmarkSentinel = Data("TARGET-LOCAL-BOOKMARK-DO-NOT-CLEAR".utf8)
         targetApp.settings.chromeBookmarkFolderAccess = localBookmarkSentinel
+        targetApp.settings.mcpEnabled = false
+        targetApp.settings.mcpCapabilities = [.notepad]
         targetApp.preferences.hasInitializedLoginItem = false
         targetApp.modelProfileCatalog = ModelProfileCatalog(
             profiles: [
@@ -350,6 +376,7 @@ enum ConfigurationBackupRegression {
         )
         try require(preview.summaryItems.count == BackupSection.all.count, "preview must list all configuration categories")
         try require(preview.languageWillChange, "preview must detect language change from system to english")
+        try checkOnboardingPreview(preview)
 
         let replaceResult = try ConfigurationBackupService.applyImport(preview.backup, mode: .replace, into: targetApp)
         try require(replaceResult.mode == .replace, "result must report replace mode")
@@ -375,6 +402,8 @@ enum ConfigurationBackupRegression {
                     "local chromeBookmarkFolderAccess must be preserved on import")
         try require(targetApp.preferences.hasInitializedLoginItem == false,
                     "local hasInitializedLoginItem must be preserved on import")
+        try require(targetApp.settings.mcpEnabled == false && targetApp.settings.mcpCapabilities == [.notepad],
+                    "Importing a backup during setup must preserve local MCP access")
         try require(targetApp.settings.enabledSources == srcSettings.enabledSources, "enabledSources mismatch")
         try require(targetApp.settings.terminalKeyword == "$", "terminalKeyword mismatch")
         try require(targetApp.settings.agentPromptStyle == .rigorous, "agentPromptStyle mismatch")
@@ -684,7 +713,8 @@ enum ConfigurationBackupRegression {
             try require(keys.isDisjoint(with: machineBoundKeys) && stored == keys.union(machineBoundKeys),
                         "backup field ownership mismatch: \(stored.symmetricDifference(keys.union(machineBoundKeys)))")
         }
-        try checkCoverage(AppSettings(), keys: projectedSettings, machineBoundKeys: ["chromeBookmarkFolderAccess"])
+        try checkCoverage(AppSettings(), keys: projectedSettings,
+                          machineBoundKeys: ["chromeBookmarkFolderAccess", "mcpEnabled", "mcpCapabilities"])
         try checkCoverage(SettingsPreferences(), keys: projectedPreferences, machineBoundKeys: ["hasInitializedLoginItem"])
         try require(partialApp.preferences.pluginHotKeys == srcPrefs.pluginHotKeys, "v2 commands lost plugin bindings")
         let full = try JSONSerialization.jsonObject(with: exportedData) as! [String: Any]

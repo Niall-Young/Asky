@@ -15,6 +15,9 @@ enum AppStringsTable: String, CaseIterable, Sendable {
     case notepad = "Notepad"
     case quickActions = "QuickActions"
     case commands = "Commands"
+    #if DEBUG
+    case onboarding = "Onboarding"
+    #endif
 
     var tableName: String? {
         self == .localizable ? nil : rawValue

@@ -37,6 +37,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var notepadStatusItem: NSStatusItem?
     private var systemActionsStatusItem: NSStatusItem?
+    #if DEBUG
+    private var onboardingWindow: OnboardingWindowController?
+    #endif
     private var settingsWindow: SettingsWindowController!
     private var pressure: MemoryPressureMonitor?
     private var appearanceObserver: AppAppearanceObserver?
@@ -468,7 +471,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Silent relaunch only when nothing is open, running or waiting for the user.
     private var isQuietForUpdate: Bool {
-        !launcher.isVisible
+        #if DEBUG
+        if onboardingWindow?.isOpen == true { return false }
+        #endif
+        return !launcher.isVisible
             && !agentWindow.isVisible && !agentWindow.model.isRunning
             && !model.quickActionRunner.isActive
             && settingsWindow?.isVisible != true
@@ -490,6 +496,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ("hasVisible", flag ? "1" : "0"),
             ("settingsVisible", settingsWindow?.isVisible == true ? "1" : "0"),
         ])
+        #if DEBUG
+        if let onboardingWindow, onboardingWindow.isOpen {
+            onboardingWindow.show(presentation: windowPresentation)
+            return true
+        }
+        #endif
         if let settingsWindow, settingsWindow.isOpen {
             settingsWindow.show(presentation: windowPresentation)
         } else {
@@ -532,7 +544,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func performHotKey(_ id: ShortcutBindingID) {
         switch id {
-        case .global(.launcher): launcher.toggle()
+        case .global(.launcher):
+            #if DEBUG
+            if onboardingWindow?.handleLauncherHotKey() == true { return }
+            #endif
+            launcher.toggle()
         case .global(.windowSearch): launcher.toggleWindowSearch()
         case .global(.clipboard): launcher.toggleClipboard()
         case .global(.agent): openNewAgentConversation()
@@ -601,7 +617,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if snippetExpander == nil {
             let expander = SnippetExpansionService()
             expander.shouldSkipFrontmostContext = { [weak self] in
-                self?.launcher.isVisible == true ||
+                #if DEBUG
+                if NSApp.isActive && self?.onboardingWindow?.isOpen == true { return true }
+                #endif
+                return self?.launcher.isVisible == true ||
                     (NSApp.isActive && self?.settingsWindow?.isVisible == true)
             }
             expander.makeContext = { [weak self] snippet, library in
@@ -981,6 +1000,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(menu, "登录时启动", #selector(toggleLaunchAtLogin), on: ToolService.launchAtLoginEnabled)
         #if DEBUG
         add(menu, "预览提醒卡片", #selector(previewReminderBanner))
+        add(menu, "预览欢迎引导", #selector(previewOnboarding), table: .onboarding)
         #endif
         menu.addItem(.separator())
         add(menu, "设置…", #selector(openSettings), key: ",")
@@ -996,8 +1016,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @discardableResult
     private func add(_ menu: NSMenu, _ title: String, _ action: Selector, key: String = "",
-                     modifiers: NSEvent.ModifierFlags? = nil, on: Bool? = nil) -> NSMenuItem {
-        let item = menu.addItem(withTitle: NSLocalizedString(title, comment: ""), action: action, keyEquivalent: key)
+                     modifiers: NSEvent.ModifierFlags? = nil, on: Bool? = nil,
+                     table: AppStringsTable = .localizable) -> NSMenuItem {
+        let item = menu.addItem(withTitle: L10n.text(title, table: table), action: action, keyEquivalent: key)
         if let modifiers { item.keyEquivalentModifierMask = modifiers }
         item.target = self
         if let on { item.state = on ? .on : .off }
@@ -1024,6 +1045,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleProactiveReminders() { model.settings.proactiveReminders.toggle() }
     #if DEBUG
     @objc private func previewReminderBanner() { ReminderBannerCenter.shared.showPreview() }
+
+    @objc private func previewOnboarding() {
+        launcher.hide()
+        if onboardingWindow == nil {
+            onboardingWindow = OnboardingWindowController(app: model, launcher: launcher)
+        }
+        onboardingWindow?.show(presentation: windowPresentation)
+    }
     #endif
     @objc private func selectApprovalMode(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let mode = ApprovalMode(rawValue: raw) else { return }

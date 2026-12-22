@@ -757,6 +757,78 @@ enum SolidWindowPalette {
         scheme == .dark ? gray(0x2A) : gray(0xFF)
     }
 
+    #if DEBUG
+    static func onboardingCanvas(_ scheme: ColorScheme) -> LinearGradient {
+        let colors = scheme == .dark ? [gray(0x19), gray(0x0F)] : [srgb(0xEEECE8), srgb(0xF6F5F3)]
+        return LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    static func onboardingTitle(_ scheme: ColorScheme, contrast: ColorSchemeContrast) -> LinearGradient {
+        let primary = scheme == .dark ? Color.white : gray(0x10)
+        let accent = scheme == .dark ? srgb(0xD5BEA6) : srgb(0x785642)
+        return LinearGradient(colors: [primary, primary, contrast == .increased ? primary : accent],
+                              startPoint: .leading, endPoint: .trailing)
+    }
+
+    static func onboardingDetail(_ scheme: ColorScheme, contrast: ColorSchemeContrast) -> Color {
+        if contrast == .increased { return ThemeColor.kText.color(for: scheme) }
+        return scheme == .dark ? srgb(0xA6A29F) : srgb(0x66615E)
+    }
+
+    static func onboardingSpark(_ index: Int) -> Color {
+        switch index % 5 {
+        case 0: srgb(0xFFCE93)
+        case 1: srgb(0xD9D5FF)
+        default: srgb(0xFFFAED)
+        }
+    }
+
+    static func onboardingMark(_ scheme: ColorScheme) -> LinearGradient {
+        let colors = scheme == .dark
+            ? [srgb(0xB5ACA2), .white, gray(0xAA), srgb(0xFFF4DF), .white]
+            : [gray(0x12), gray(0x50), gray(0x08), srgb(0x594335), gray(0x18)]
+        return LinearGradient(colors: colors, startPoint: UnitPoint(x: 0.43, y: 0.2),
+                              endPoint: UnitPoint(x: 0.58, y: 0.8))
+    }
+
+    static func onboardingPanel(_ scheme: ColorScheme, opaque: Bool) -> LinearGradient {
+        let colors: [Color]
+        if opaque {
+            colors = scheme == .dark ? [gray(0x41), gray(0x2B)] : [.white, gray(0xF7)]
+        } else if scheme == .dark {
+            colors = [gray(0x62, alpha: 0.52), gray(0x48, alpha: 0.36), gray(0x52, alpha: 0.40)]
+        } else {
+            colors = [.white.opacity(0.94), .white.opacity(0.48), .white.opacity(0.82)]
+        }
+        return LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    static func onboardingRim(_ scheme: ColorScheme, contrast: ColorSchemeContrast) -> LinearGradient {
+        let colors = scheme == .dark
+            ? [Color.white.opacity(0.38), .white.opacity(0.07), .white.opacity(0.20)]
+            : [Color.white, .black.opacity(0.07), .white.opacity(0.9)]
+        let strong = ThemeColor.kText.color(for: scheme).opacity(0.55)
+        return LinearGradient(colors: contrast == .increased ? [strong, strong] : colors,
+                              startPoint: .topLeading, endPoint: .bottomTrailing)
+    }
+
+    static func onboardingButton(light: Bool, prominent: Bool) -> LinearGradient {
+        let start = light ? Color.white : gray(prominent ? 0x38 : 0x42)
+        let end = light ? gray(prominent ? 0xDE : 0xF5) : gray(prominent ? 0x11 : 0x2B)
+        return LinearGradient(colors: [start, end], startPoint: .top, endPoint: .bottom)
+    }
+
+    static func keycapFace(_ scheme: ColorScheme) -> LinearGradient {
+        LinearGradient(colors: scheme == .dark ? [gray(0x52), gray(0x3B)] : [.white, gray(0xED)],
+                       startPoint: .top, endPoint: .bottom)
+    }
+
+    static func keycapSide(_ scheme: ColorScheme) -> LinearGradient {
+        LinearGradient(colors: scheme == .dark ? [gray(0x40), gray(0x24)] : [gray(0xE0), gray(0xBA)],
+                       startPoint: .top, endPoint: .bottom)
+    }
+    #endif
+
     static func settingsDialogBorder(_ scheme: ColorScheme, contrast: ColorSchemeContrast) -> Color {
         if scheme == .dark && contrast == .standard { return gray(0x45) }
         return windowBorder(scheme, contrast: contrast)

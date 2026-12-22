@@ -548,6 +548,7 @@ APP_STRINGS_TABLE_MAP = {
     'notepad': 'Notepad',
     'quickActions': 'QuickActions',
     'commands': 'Commands',
+    'onboarding': 'Onboarding',
 }
 L10N_TABLE_CALL = re.compile(
     r'\bL10n\.(?:text|format)\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*table:\s*\.([A-Za-z0-9_]+)\b'

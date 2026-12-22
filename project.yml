@@ -54,6 +54,7 @@ targets:
     sources:
       - path: App/Sources
       - path: App/Assets.xcassets
+      - path: App/Onboarding.xcassets
       - path: App/Branding/AskyNative.icon
         type: file
         buildPhase: resources
@@ -109,6 +110,7 @@ targets:
       configs:
         Release:
           OTHER_CODE_SIGN_FLAGS: "$(inherited) --timestamp"
+          EXCLUDED_SOURCE_FILE_NAMES: "$(inherited) Onboarding.xcassets Onboarding.strings"
         Debug:
           # Keep the existing single-executable Debug layout.
           ENABLE_DEBUG_DYLIB: NO

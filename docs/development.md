@@ -157,6 +157,10 @@ brew audit --cask niall-young/asky/asky
 
 `audit` 使用已添加的 tap 中的文件；验证未推送改动时，先将待验证版本放入独立的本地 tap。应用有内置更新，因此 Cask 声明 `auto_updates true`，主动通过 brew 升级需使用 `--greedy`。普通卸载仅移除应用，不清除用户数据。
 
+### 欢迎引导预览
+
+在 Debug 版中，点击菜单栏的 Asky 图标，选择「预览欢迎引导」。关闭后再打开会从欢迎页开始。引导不会随启动自动弹出。修改快捷键、登录项、AI 配置或导入备份会影响实际设置。Release 不包含此入口。
+
 ### 通知预览
 
 Debug 参数 `--test-notification` 现在是 `--test-banner` 的兼容别名，均预览 Asky 自绘卡片，不再发送系统通知或请求通知权限；Release 不响应这两个参数。
@@ -317,6 +321,10 @@ brew audit --cask niall-young/asky/asky
 ```
 
 `audit` reads the file in the installed tap. To validate unpublished changes, first place the candidate in a separate local tap. Since the app has a built-in updater, the cask declares `auto_updates true`; explicit brew upgrades require `--greedy`. Normal uninstall removes the app and preserves user data.
+
+### Welcome Tour Preview
+
+In Debug, click the Asky menu bar icon and choose **Preview Welcome Tour**. Closing and reopening the tour starts it from the welcome screen. It never opens automatically at launch. Changes to shortcuts, login items and AI connections, as well as backup imports, affect your actual settings. Release builds omit this menu item.
 
 ### Notification Preview
 

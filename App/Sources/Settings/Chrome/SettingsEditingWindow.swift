@@ -19,6 +19,9 @@ extension NSWindow {
 @MainActor
 final class SettingsEditingWindow: NSWindow {
     var onFocusSearch: (() -> Void)?
+    #if DEBUG
+    var onReturn: (() -> Void)?
+    #endif
 
     override var canBecomeKey: Bool {
         super.canBecomeKey && WindowPresentation.allowsAutomaticKeyPromotion(for: self)
@@ -27,6 +30,33 @@ final class SettingsEditingWindow: NSWindow {
     override var canBecomeMain: Bool {
         super.canBecomeMain && WindowPresentation.allowsAutomaticKeyPromotion(for: self)
     }
+
+    #if DEBUG
+    private static let interactiveAccessibilityRoles: Set<NSAccessibility.Role> = [
+        .button, .checkBox, .popUpButton, .radioButton, .textField, .textArea, .comboBox, .slider, .menuButton,
+    ]
+
+    private var hasFocusedInteractiveResponder: Bool {
+        guard let responder = firstResponder, responder !== self else { return false }
+        if responder is NSControl || responder is HotKeyRecorderField { return true }
+        if let text = responder as? NSTextView, text.isEditable { return true }
+        if let view = responder as? NSView,
+           let role = view.accessibilityRole(),
+           Self.interactiveAccessibilityRoles.contains(role) {
+            return true
+        }
+        return false
+    }
+
+    func canDispatchReturn(for event: NSEvent) -> Bool {
+        guard onReturn != nil, event.type == .keyDown, [36, 76].contains(event.keyCode),
+              event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+              attachedSheet == nil, NSApp.modalWindow == nil,
+              contentView?.subviews.contains(where: { $0 is SettingsDialogOverlay }) != true,
+              !hasFocusedInteractiveResponder else { return false }
+        return true
+    }
+    #endif
 
     override func performClose(_ sender: Any?) {
         if delegate?.windowShouldClose?(self) ?? true {
@@ -54,6 +84,12 @@ final class SettingsEditingWindow: NSWindow {
             onFocusSearch?()
             return
         }
+        #if DEBUG
+        if canDispatchReturn(for: event) {
+            if !event.isARepeat { onReturn?() }
+            return
+        }
+        #endif
         if event.type == .keyDown, event.keyCode == 48,
            event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
            let dialog = contentView?.subviews.compactMap({ $0 as? SettingsDialogOverlay }).first {

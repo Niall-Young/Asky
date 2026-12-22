@@ -113,7 +113,7 @@ struct HotKeyRecorder: View {
     }
 }
 
-private struct HotKeyRecorderControl: NSViewRepresentable {
+struct HotKeyRecorderControl: NSViewRepresentable {
     let label: String
     let allowsPlainKey: Bool
     let allowsDoubleTapModifier: Bool

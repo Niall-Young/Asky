@@ -6,9 +6,6 @@ import UniformTypeIdentifiers
 struct BackupSettingsView: View {
     @Bindable var app: AppModel
     @State private var exportSections = BackupSection.all
-    @State private var importSections = Set<BackupSection>()
-    @State private var pendingImportPreview: ConfigurationImportPreview?
-    @State private var importMode: ConfigurationImportMode = .replace
     @State private var backupErrorTitle = ""
     @State private var backupErrorMessage = ""
     @State private var showingBackupError = false
@@ -45,8 +42,10 @@ struct BackupSettingsView: View {
                     HStack {
                         SettingsRowLabel(title: L10n.text("导入备份"), subtitle: L10n.text("选择 Asky 备份文件，预览并选择要恢复的项目"))
                         Spacer()
-                        SettingsButton(L10n.text("选择文件…"), action: beginImportConfiguration)
-                            .accessibilityIdentifier("general-import-configuration")
+                        BackupImportButton(app: app) { beginImport in
+                            SettingsButton(L10n.text("选择文件…"), action: beginImport)
+                        }
+                        .accessibilityIdentifier("general-import-configuration")
                     }
                 }
 
@@ -73,17 +72,6 @@ struct BackupSettingsView: View {
             }
         }
         .backupExclusionDetailTooltip()
-        .settingsDialog(isPresented: pendingImportPreview != nil) {
-            if let preview = pendingImportPreview {
-                ConfigurationImportConfirmDialog(
-                    preview: preview,
-                    mode: $importMode,
-                    selection: $importSections,
-                    onConfirm: { confirmImportConfiguration(preview) },
-                    close: { pendingImportPreview = nil }
-                )
-            }
-        }
         .appDialog(
             backupErrorTitle,
             isPresented: $showingBackupError,
@@ -125,6 +113,46 @@ struct BackupSettingsView: View {
         } else if panel.runModal() == .OK, let url = panel.url {
             handleURL(url)
         }
+    }
+
+    private func presentBackupError(title: String, message: String) {
+        backupErrorTitle = title
+        backupErrorMessage = message
+        showingBackupError = true
+    }
+}
+
+struct BackupImportButton<Label: View>: View {
+    let app: AppModel
+    var listMaxHeight: CGFloat = ConfigurationImportConfirmDialog.defaultListMaxHeight
+    @ViewBuilder let label: (@escaping () -> Void) -> Label
+    @State private var importSections = Set<BackupSection>()
+    @State private var pendingImportPreview: ConfigurationImportPreview?
+    @State private var importMode: ConfigurationImportMode = .replace
+    @State private var backupErrorTitle = ""
+    @State private var backupErrorMessage = ""
+    @State private var showingBackupError = false
+
+    var body: some View {
+        label(beginImportConfiguration)
+            .settingsDialog(isPresented: pendingImportPreview != nil) {
+                if let preview = pendingImportPreview {
+                    ConfigurationImportConfirmDialog(
+                        preview: preview,
+                        mode: $importMode,
+                        selection: $importSections,
+                        listMaxHeight: listMaxHeight,
+                        onConfirm: { confirmImportConfiguration(preview) },
+                        close: { pendingImportPreview = nil }
+                    )
+                }
+            }
+            .appDialog(
+                backupErrorTitle,
+                isPresented: $showingBackupError,
+                message: backupErrorMessage,
+                buttons: [NSLocalizedString("好", comment: "")]
+            ) { _ in }
     }
 
     private func beginImportConfiguration() {
@@ -199,9 +227,12 @@ struct BackupSettingsView: View {
 }
 
 struct ConfigurationImportConfirmDialog: View {
+    static let defaultListMaxHeight: CGFloat = 196
+
     let preview: ConfigurationImportPreview
     @Binding var mode: ConfigurationImportMode
     @Binding var selection: Set<BackupSection>
+    var listMaxHeight: CGFloat = Self.defaultListMaxHeight
     let onConfirm: () -> Void
     let close: () -> Void
 
@@ -267,7 +298,7 @@ struct ConfigurationImportConfirmDialog: View {
                         }
                     }
                 }
-                .frame(maxHeight: 196)
+                .frame(maxHeight: listMaxHeight)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text(NSLocalizedString("不会影响已保存的 API Key 与系统权限", comment: ""))

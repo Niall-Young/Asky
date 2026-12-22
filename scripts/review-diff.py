@@ -47,6 +47,7 @@ TABLE_CASE_MAP = {
     'notepad': 'Notepad',
     'quickActions': 'QuickActions',
     'commands': 'Commands',
+    'onboarding': 'Onboarding',
 }
 
 
