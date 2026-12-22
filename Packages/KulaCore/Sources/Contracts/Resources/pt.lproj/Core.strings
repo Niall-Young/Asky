@@ -566,7 +566,7 @@
 "未找到匹配的多窗口场景" = "Nenhuma cena multijanela correspondente encontrada";
 "恢复多窗口场景失败" = "Falha ao restaurar a cena multijanela";
 "列出可用的 macOS 系统动作与当前开关状态" = "Listar ações do sistema macOS disponíveis e seu estado atual";
-"执行需要用户确认的 macOS 高影响系统动作（如锁屏、清空废纸篓、退出其他应用、推出磁盘等）" = "Executar ações do sistema macOS de alto impacto que exigem confirmação (bloquear tela, esvaziar Lixo, encerrar apps, ejetar discos)";
+"执行需要用户确认的 macOS 高影响系统动作（如重新启动、关机、注销）" = "Executar ações do sistema macOS de alto impacto que exigem confirmação (reiniciar, desligar, finalizar sessão)";
 "执行无需破坏性确认的 macOS 系统动作或开关（如切换深色模式、防休眠、夜览、静音麦克风等）" = "Executar alternâncias ou ações não destrutivas do macOS (Modo Escuro, Manter Ativo, Night Shift, Silenciar Microfone)";
 "未知的系统动作：%@" = "Ação do sistema desconhecida: %@";
 "系统动作未启用：%@" = "A ação do sistema está desativada: %@";

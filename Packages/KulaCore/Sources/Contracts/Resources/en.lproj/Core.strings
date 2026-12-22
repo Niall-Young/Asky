@@ -566,7 +566,7 @@
 "未找到匹配的多窗口场景" = "No matching Window Room found";
 "恢复多窗口场景失败" = "Failed to restore Window Room";
 "列出可用的 macOS 系统动作与当前开关状态" = "List available macOS system actions and their live toggle states";
-"执行需要用户确认的 macOS 高影响系统动作（如锁屏、清空废纸篓、退出其他应用、推出磁盘等）" = "Run high-impact macOS system actions requiring confirmation (lock screen, empty Trash, quit other apps, eject disks)";
+"执行需要用户确认的 macOS 高影响系统动作（如重新启动、关机、注销）" = "Run high-impact macOS system actions requiring confirmation (restart, shut down, log out)";
 "执行无需破坏性确认的 macOS 系统动作或开关（如切换深色模式、防休眠、夜览、静音麦克风等）" = "Run non-destructive macOS system toggles or actions (Dark Mode, Keep Awake, Night Shift, Mute Microphone)";
 "未知的系统动作：%@" = "Unknown system action: %@";
 "系统动作未启用：%@" = "System action is disabled: %@";

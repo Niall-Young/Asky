@@ -129,12 +129,18 @@ private enum PluginLauncherRegression {
             try require(model.inputText == "设置音量 ", "Executing Set Volume without argument must prefill inline prompt")
         }
 
+        let restartAction = SystemActionCatalog.action(for: .restart)
         let emptyTrash = SystemActionCatalog.action(for: .emptyTrash)
         let sleepAction = SystemActionCatalog.action(for: .sleep)
-        try require(app.preferences.systemActionRequiresConfirmation(emptyTrash) == true, "Empty Trash confirms by default")
-        app.preferences.systemActionConfirmationOverrides[SystemActionID.emptyTrash.rawValue] = false
-        try require(app.preferences.systemActionRequiresConfirmation(emptyTrash) == false, "Confirmation override can disable confirmation")
-        try require(app.preferences.systemActionRequiresConfirmation(sleepAction) == false, "Sleep skips confirmation by default")
+        try require(app.preferences.systemActionRequiresConfirmation(restartAction) == true, "Restart confirms by default")
+        app.preferences.systemActionConfirmationOverrides[SystemActionID.restart.rawValue] = false
+        try require(app.preferences.systemActionRequiresConfirmation(restartAction) == false, "Confirmation override can disable confirmation")
+        for id: SystemActionID in [.emptyTrash, .clearDownloads, .cleanXcodeCache, .ejectDisks, .quitOtherApps, .quitAllApps, .sleep] {
+            let action = SystemActionCatalog.action(for: id)
+            try require(app.preferences.systemActionRequiresConfirmation(action) == false, "\(id.rawValue) skips confirmation by default")
+        }
+        app.preferences.systemActionConfirmationOverrides[SystemActionID.emptyTrash.rawValue] = true
+        try require(app.preferences.systemActionRequiresConfirmation(emptyTrash) == true, "Confirmation override can enable confirmation for Empty Trash")
         app.preferences.systemActionConfirmationOverrides[SystemActionID.sleep.rawValue] = true
         try require(app.preferences.systemActionRequiresConfirmation(sleepAction) == true, "Confirmation override can enable confirmation")
         print("System action alias, partial match, title, built-in keywords and disabled fallback passed")

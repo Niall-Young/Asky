@@ -929,7 +929,7 @@ public struct SystemActionsRunTool: ToolAdapter {
         if requiresConfirmationActionsOnly {
             return ToolDefinition(
                 name: "system_actions_confirm_run",
-                summary: CoreLocalization.text("执行需要用户确认的 macOS 高影响系统动作（如锁屏、清空废纸篓、退出其他应用、推出磁盘等）"),
+                summary: CoreLocalization.text("执行需要用户确认的 macOS 高影响系统动作（如重新启动、关机、注销）"),
                 inputSchema: Args.schema(["id": Args.stringProp], required: ["id"]),
                 source: .systemActions,
                 effect: .write,

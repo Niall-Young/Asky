@@ -108,12 +108,6 @@ struct SystemActionsTests {
 
     @Test func highRiskActionsRequireExplicitConfirmationAndDestructiveMetadata() {
         let expectedConfirmed: Set<SystemActionID> = [
-            .emptyTrash,
-            .clearDownloads,
-            .cleanXcodeCache,
-            .ejectDisks,
-            .quitOtherApps,
-            .quitAllApps,
             .restart,
             .shutDown,
             .logOut,
@@ -124,7 +118,33 @@ struct SystemActionsTests {
         for id in expectedConfirmed {
             let action = SystemActionCatalog.action(for: id)
             #expect(action.kind == .action)
+            #expect(action.supportsConfirmationToggle)
             #expect(action.isDestructiveConfirmation)
+            #expect(action.confirmTitleKey?.isEmpty == false)
+            #expect(action.confirmMessageKey?.isEmpty == false)
+            #expect(action.confirmActionKey?.isEmpty == false)
+        }
+
+        let expectedOptInConfirmable: Set<SystemActionID> = [
+            .sleep,
+            .restartFrontmostApp,
+            .ejectDisks,
+            .quitOtherApps,
+            .quitAllApps,
+            .emptyTrash,
+            .clearDownloads,
+            .cleanXcodeCache,
+        ]
+        let actualOptInConfirmable = Set(
+            SystemActionCatalog.all
+                .filter { !$0.needsConfirmation && $0.supportsConfirmationToggle }
+                .map(\.id)
+        )
+        #expect(actualOptInConfirmable == expectedOptInConfirmable)
+
+        for id in expectedOptInConfirmable {
+            let action = SystemActionCatalog.action(for: id)
+            #expect(action.kind == .action)
             #expect(action.confirmTitleKey?.isEmpty == false)
             #expect(action.confirmMessageKey?.isEmpty == false)
             #expect(action.confirmActionKey?.isEmpty == false)

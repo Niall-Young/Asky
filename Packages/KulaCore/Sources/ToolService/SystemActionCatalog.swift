@@ -620,11 +620,11 @@ public enum SystemActionCatalog {
             sfSymbol: "eject",
             group: .audioAndDevices,
             kind: .action,
-            needsConfirmation: true,
             confirmTitleKey: "推出所有外置磁盘？",
             confirmMessageKey: "将安全推出当前挂载的所有可移除外置磁盘，未保存的文件可能会受影响",
             confirmActionKey: "推出磁盘",
-            isDestructiveConfirmation: true
+            isDestructiveConfirmation: true,
+            supportsConfirmationToggle: true
         ),
         SystemAction(
             id: .playPause,
@@ -747,11 +747,11 @@ public enum SystemActionCatalog {
             sfSymbol: "rectangle.stack.badge.minus",
             group: .sessionAndCleanup,
             kind: .action,
-            needsConfirmation: true,
             confirmTitleKey: "关闭其他应用？",
             confirmMessageKey: "将退出除当前应用、Asky、访达及排除名单外的其他已打开应用",
             confirmActionKey: "关闭其他应用",
-            isDestructiveConfirmation: true
+            isDestructiveConfirmation: true,
+            supportsConfirmationToggle: true
         ),
         SystemAction(
             id: .quitAllApps,
@@ -762,11 +762,11 @@ public enum SystemActionCatalog {
             sfSymbol: "rectangle.stack.badge.minus",
             group: .sessionAndCleanup,
             kind: .action,
-            needsConfirmation: true,
             confirmTitleKey: "退出所有应用？",
             confirmMessageKey: "将退出除 Asky、访达及排除名单外的所有已打开应用",
             confirmActionKey: "退出所有应用",
-            isDestructiveConfirmation: true
+            isDestructiveConfirmation: true,
+            supportsConfirmationToggle: true
         ),
         SystemAction(
             id: .openTrash,
@@ -788,11 +788,11 @@ public enum SystemActionCatalog {
             sfSymbol: "trash",
             group: .sessionAndCleanup,
             kind: .action,
-            needsConfirmation: true,
             confirmTitleKey: "清空废纸篓？",
             confirmMessageKey: "此操作将永久删除废纸篓中的全部文件，且无法撤销",
             confirmActionKey: "清空废纸篓",
-            isDestructiveConfirmation: true
+            isDestructiveConfirmation: true,
+            supportsConfirmationToggle: true
         ),
         SystemAction(
             id: .clearDownloads,
@@ -803,11 +803,11 @@ public enum SystemActionCatalog {
             sfSymbol: "folder.badge.minus",
             group: .sessionAndCleanup,
             kind: .action,
-            needsConfirmation: true,
             confirmTitleKey: "清理下载文件夹？",
             confirmMessageKey: "将把下载文件夹中的所有内容移入废纸篓",
             confirmActionKey: "移入废纸篓",
-            isDestructiveConfirmation: true
+            isDestructiveConfirmation: true,
+            supportsConfirmationToggle: true
         ),
         SystemAction(
             id: .cleanXcodeCache,
@@ -818,11 +818,11 @@ public enum SystemActionCatalog {
             sfSymbol: "paintbrush",
             group: .sessionAndCleanup,
             kind: .action,
-            needsConfirmation: true,
             confirmTitleKey: "清理 Xcode 缓存？",
             confirmMessageKey: "将把 ~/Library/Developer/Xcode/DerivedData 中的内容移入废纸篓",
             confirmActionKey: "清理缓存",
-            isDestructiveConfirmation: true
+            isDestructiveConfirmation: true,
+            supportsConfirmationToggle: true
         ),
     ]
 
