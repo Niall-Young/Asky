@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <defs>
+    <linearGradient id="tile" x2="0" y2="1">
+      <stop stop-color="#54D6FF"/>
+      <stop offset=".46" stop-color="#258BFF"/>
+      <stop offset="1" stop-color="#2341CB"/>
+    </linearGradient>
+    <linearGradient id="glass" x2="0" y2="1">
+      <stop stop-color="#1D5ACF"/>
+      <stop offset="1" stop-color="#279CFF"/>
+    </linearGradient>
+    <linearGradient id="rim" x2=".45" y2="1">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset=".53" stop-color="#8AD7FF"/>
+      <stop offset="1" stop-color="#DEFBFF"/>
+    </linearGradient>
+    <linearGradient id="figure" x2="0" y2="1">
+      <stop stop-color="#FFFFFF"/>
+      <stop offset=".5" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#C4E9FF"/>
+    </linearGradient>
+  </defs>
+  <rect width="48" height="48" rx="14" fill="url(#tile)"/>
+  <circle cx="24" cy="25.3" r="19" fill="#103193" opacity=".44"/>
+  <circle cx="24" cy="24" r="18.8" fill="url(#rim)"/>
+  <circle cx="24" cy="24" r="16.7" fill="url(#glass)"/>
+  <path d="M8 19a16.76 16.76 0 0 1 32 0Q24 26 8 19Z" fill="#81E3FF" opacity=".24"/>
+  <circle cx="24" cy="16.2" r="3.8" fill="#1549B5"/>
+  <circle cx="24" cy="15.2" r="3.7" fill="url(#figure)"/>
+  <path d="M14 21.2Q24 24.4 34 21.2M24 23V28L19.7 35M24 28L28.3 35" stroke="#143FAA" stroke-opacity=".62" stroke-width="4.7" stroke-linecap="round" fill="none"/>
+  <path d="M14.6 18C22 20 26 20 33.4 18C36.2 17.2 37.3 21.2 34.6 22L28.3 23.6Q27 24 27 25.5V26.5L30.2 33C31.6 35.9 27.8 37.5 26.3 35L24 30.5L21.7 35C20.2 37.5 16.4 35.9 17.8 33L21 26.5V25.5Q21 24 19.7 23.6L13.4 22C10.7 21.2 11.8 17.2 14.6 18Z" fill="url(#figure)"/>
+</svg>

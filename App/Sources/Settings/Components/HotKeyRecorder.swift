@@ -130,13 +130,13 @@ struct HotKeyRecorder: View {
             .padding(.horizontal, 11)
             .frame(minWidth: token == "Space" ? 164 : 66, minHeight: 58)
             .background {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(face.shadow(.inner(color: .white.opacity(dark ? 0.28 : 0.95), radius: 1, y: 1)))
             }
             .padding(.horizontal, 2)
             .padding(.bottom, 6)
             .background {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .fill(SolidWindowPalette.keycapSide(scheme))
                     .shadow(color: .black.opacity(dark ? 0.55 : 0.19), radius: 1, y: 1)
                     .shadow(color: .black.opacity(dark ? 0.35 : 0.12), radius: 5, y: 5)

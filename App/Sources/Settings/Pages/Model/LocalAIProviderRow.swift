@@ -124,34 +124,43 @@ struct LocalAIProviderRow: View {
     }
 
     @ViewBuilder private var onboardingContent: some View {
-        HStack(spacing: 11) {
+        HStack(spacing: 9) {
             ModelProviderIcon(image: provider.providerIcon, size: 26)
                 .foregroundStyle(provider == .claude ? BrandColor.orange.color(for: scheme) : ThemeColor.kText.color(for: scheme))
                 .onboardingIcon(accent: provider == .claude ? .orange : nil)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(provider.title).font(.system(size: 14, weight: .medium))
-                if !installed {
-                    Text(L10n.text("未安装")).foregroundStyle(ThemeColor.kTextSubtle)
-                } else if let result, !saved.isEmpty, error == nil {
-                    HStack(spacing: 5) {
-                        Circle().fill(ThemeColor.kTextPositive).frame(width: 6, height: 6)
-                        Text(L10n.text("已连接")).foregroundStyle(ThemeColor.kTextSubtle)
-                    }
-                    .help(result.plan ?? L10n.text("已连接"))
-                }
-            }
-            .font(.system(size: 12))
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(provider.title)
+                .font(.system(size: 14, weight: .medium))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if installed && saved.isEmpty {
                 OnboardingAction(title: L10n.text("连接"), busy: busy) { perform(.connect) }
                     .fixedSize()
             } else {
-                refreshButton.help(L10n.text("刷新"))
+                HStack(spacing: 4) {
+                    if !installed {
+                        onboardingStatus(connected: false)
+                    } else if let result, error == nil {
+                        onboardingStatus(connected: true)
+                            .help(result.plan ?? L10n.text("已连接"))
+                    }
+                    refreshButton.help(L10n.text("刷新"))
+                }
             }
         }
         if let error {
             Text(error).foregroundStyle(ThemeColor.kTextNegative).font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private func onboardingStatus(connected: Bool) -> some View {
+        Text(connected ? L10n.text("已连接") : L10n.text("未安装"))
+            .font(.system(size: 11.5, weight: .medium))
+            .foregroundStyle(connected ? ThemeColor.kTextPositive : ThemeColor.kTextSubtle)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(connected ? ThemeColor.kBackgroundPositiveSubtle : .kBackgroundNeutral, in: Capsule())
+            .fixedSize()
     }
 }

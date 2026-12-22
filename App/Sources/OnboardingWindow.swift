@@ -165,7 +165,7 @@ struct OnboardingView: View {
                 VStack(spacing: 0) {
                     OnboardingPermissionRow(permission: .accessibility,
                         detail: L10n.text("自动粘贴、窗口分屏与搜索、片段展开和快速替换"), toast: app.settingsToast)
-                    Divider().padding(.leading, 56)
+                    Divider().padding(.leading, 58)
                     OnboardingPermissionRow(permission: .fullDiskAccess,
                         detail: L10n.text("索引桌面、文稿和下载文件夹，方便本地搜索"), toast: app.settingsToast)
                 }
@@ -220,12 +220,9 @@ struct OnboardingView: View {
                 BackupImportButton(app: app, title: L10n.text("从备份导入"), onboarding: true)
             } else {
                 Button { navigate(.back) } label: {
-                    HStack(spacing: 6) {
-                        Image(mingCute: "arrow.left", size: 16).accessibilityHidden(true)
-                        Text(L10n.text("上一步"))
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(height: 38)
+                    Text(L10n.text("上一步"))
+                        .padding(.horizontal, 18)
+                        .frame(minWidth: 88, minHeight: 38)
                 }
                 .buttonStyle(OnboardingButtonStyle())
             }
@@ -237,13 +234,10 @@ struct OnboardingView: View {
                 .foregroundStyle(ThemeColor.kTextSubtle)
             }
             Button { navigate(.next) } label: {
-                HStack(spacing: 12) {
-                    Text(primaryTitle)
-                    Image(mingCute: "return", size: 16).opacity(0.75).accessibilityHidden(true)
-                }
-                .font(.system(size: 14, weight: .semibold))
-                .padding(.horizontal, 18)
-                .frame(minWidth: 114, minHeight: 40)
+                Text(primaryTitle)
+                    .font(.system(size: 14, weight: .semibold))
+                    .padding(.horizontal, 18)
+                    .frame(minWidth: 114, minHeight: 40)
             }
             .buttonStyle(OnboardingButtonStyle(prominent: true))
         }
@@ -298,7 +292,7 @@ struct OnboardingView: View {
                 .padding(.horizontal, 18)
                 .padding(.vertical, 10)
                 .frame(minHeight: 54)
-                .onboardingCard(radius: 12)
+                .onboardingCard(radius: 17)
         }
     }
 
@@ -355,10 +349,11 @@ private struct OnboardingPermissionRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            let accent = permission == .accessibility ? BrandColor.green : BrandColor.orange
-            Image(mingCute: permission == .accessibility ? "person.crop.circle" : "folder", size: 23)
-                .foregroundStyle(accent.color(for: scheme))
-                .onboardingIcon(accent: accent)
+            Image(permission == .accessibility ? "OnboardingAccessibility" : "OnboardingFullDiskAccess")
+                .renderingMode(.original)
+                .resizable()
+                .frame(width: 44, height: 44)
+                .shadow(color: .black.opacity(0.16), radius: 2, y: 2)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(permission.title).font(.system(size: 15, weight: .semibold))
@@ -407,13 +402,13 @@ private struct OnboardingAIView: View {
                             .padding(.horizontal, 14)
                             .padding(.vertical, 10)
                             .frame(minHeight: 82)
-                            .onboardingCard(radius: 14)
+                            .onboardingCard()
                     }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 14)
             }
-            .frame(width: 552, height: 204)
+            .frame(width: 656, height: 204)
             Button { editing = true } label: {
                 HStack(spacing: 6) {
                     Image(mingCute: "plus", size: 15)
@@ -462,13 +457,12 @@ struct OnboardingTitle: View {
 
 struct OnboardingButtonStyle: ButtonStyle {
     var prominent = false
-    var radius: CGFloat = 11
     @Environment(\.colorScheme) private var scheme
     @State private var hovered = false
 
     func makeBody(configuration: Configuration) -> some View {
         let light = prominent == (scheme == .dark)
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         return configuration.label
             .foregroundStyle(light ? Color.black : .white)
             .background {
@@ -488,16 +482,25 @@ struct OnboardingAction: View {
     let title: String
     var busy = false
     let action: () -> Void
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var hovered = false
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
         Button(action: action) {
             Text(title).font(.system(size: 12, weight: .medium))
+                .foregroundStyle(ThemeColor.kText)
                 .opacity(busy ? 0 : 1)
                 .overlay { if busy { SettingsActivityIndicator() } }
-                .padding(.horizontal, 10)
-                .frame(minWidth: 62, minHeight: 28)
+                .padding(.horizontal, 12)
+                .frame(minWidth: 58, minHeight: 28)
+                .background(ThemeColor.kInteractionHover.opacity(hovered && !busy ? 1 : 0), in: shape)
+                .background(ThemeColor.kBackgroundNeutralHover, in: shape)
+                .overlay(shape.strokeBorder(contrast == .increased ? ThemeColor.kTextSubtle : .kBorderIntense, lineWidth: 1))
+                .contentShape(shape)
         }
-        .buttonStyle(OnboardingButtonStyle(radius: 8))
+        .buttonStyle(.pressless)
+        .onHover { hovered = $0 }
         .disabled(busy)
     }
 }
@@ -525,13 +528,13 @@ private struct OnboardingCard: ViewModifier {
 }
 
 extension View {
-    func onboardingCard(radius: CGFloat = 16) -> some View {
+    func onboardingCard(radius: CGFloat = 21) -> some View {
         modifier(OnboardingCard(radius: radius))
     }
 
     func onboardingIcon(accent: BrandColor? = nil) -> some View {
         let tint = accent?.tint ?? Color.primary
-        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         return frame(width: 42, height: 42)
             .background {
                 shape.fill(LinearGradient(colors: [tint.opacity(0.15), tint.opacity(0.04)],
