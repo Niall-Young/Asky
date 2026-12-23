@@ -13,6 +13,7 @@ final class ScreenshotCoordinator {
     private let agentWindow: AgentWindowController
     private let hideLauncher: () -> Void
     private var activeOverlay: ScreenshotSelectionOverlaySession?
+    private weak var overlayEditor: ScreenshotEditorWindow?
     private var previewTray: ScreenshotPreviewTrayController!
     private var editors: [UUID: ScreenshotEditorWindow] = [:]
     private var pinManager: ScreenshotPinManager!
@@ -57,9 +58,12 @@ final class ScreenshotCoordinator {
         }
     }
 
-    private func edit(_ image: CGImage, label: String?, artwork: ScreenshotArtwork?, beautify: Bool) {
-        weak var editorRef: ScreenshotEditorWindow?
-        let editor = ScreenshotEditorWindow(image: image, artwork: artwork, showBeautify: beautify) { [weak self] action, output, source in
+    private func edit(_ image: CGImage, label: String?, artwork: ScreenshotArtwork?, beautify: Bool,
+                      originScreenRect: CGRect? = nil, onReturnToSelection: (@MainActor (ScreenshotArtwork) -> Void)? = nil) {
+        let editor = ScreenshotEditorWindow(
+            image: image, artwork: artwork, showBeautify: beautify,
+            originScreenRect: originScreenRect, onReturnToSelection: onReturnToSelection
+        ) { [weak self] action, output, source in
             guard let self else { return }
             switch action {
             case .copy:
@@ -69,16 +73,23 @@ final class ScreenshotCoordinator {
                 if let url = self.saveImageToDisk(output, label: label, showHUD: true) {
                     self.presentPreviewTrayIfEnabled(image: output, existingURL: url, label: label, isSaved: true, artwork: source)
                 }
-                return
-            case .pin: self.pinManager.pin(image: output, label: label, artwork: source)
+            case .pin:
+                self.pinManager.pin(image: output, initialScreenRect: source.beautify.isActive ? nil : originScreenRect,
+                                    label: label, artwork: source)
             case .ocr: self.runOCR(on: output)
             case .askAI: self.sendToAIChat(image: output, label: label)
             }
-            editorRef?.close()
-        } onClose: { [weak self] id in
-            self?.editors.removeValue(forKey: id)
+        } onClose: { [weak self] id, returnedToSelection in
+            guard let self else { return }
+            self.editors.removeValue(forKey: id)
+            guard self.overlayEditor?.id == id else { return }
+            self.overlayEditor = nil
+            if !returnedToSelection {
+                self.activeOverlay?.dismiss()
+                self.activeOverlay = nil
+            }
         }
-        editorRef = editor
+        if onReturnToSelection != nil { overlayEditor = editor }
         editors[editor.id] = editor
         WindowPresentation.shared.show(editor)
     }
@@ -152,16 +163,20 @@ final class ScreenshotCoordinator {
     }
 
     func dismissTransientUI() {
+        dismissSelection()
+        previewTray.dismissAll()
+    }
+
+    private func dismissSelection() {
+        overlayEditor?.close()
         activeOverlay?.dismiss()
         activeOverlay = nil
-        previewTray.dismissAll()
     }
 
     // MARK: - Selection Overlay & Full Screen
 
     private func startSelectionOverlay(mode: ScreenshotOverlayMode) async {
-        activeOverlay?.dismiss()
-        activeOverlay = nil
+        dismissSelection()
 
         do {
             let frames = try await ScreenshotCaptureEngine.captureAllDisplays(
@@ -172,7 +187,12 @@ final class ScreenshotCoordinator {
                 mode: mode,
                 colorFormat: app.preferences.screenColorFormat,
                 includeWindowShadow: app.preferences.screenshotIncludeWindowShadow,
-                includeCursor: app.preferences.screenshotIncludeCursor
+                includeCursor: app.preferences.screenshotIncludeCursor,
+                onEnterBeautify: { [weak self] image, rect, label, artwork in
+                    self?.edit(image, label: label, artwork: artwork, beautify: true, originScreenRect: rect) { [weak self] updated in
+                        self?.activeOverlay?.resumeFromBeautify(with: updated)
+                    }
+                }
             ) { [weak self] outcome in
                 self?.activeOverlay = nil
                 self?.handleOverlayOutcome(outcome)
@@ -213,8 +233,6 @@ final class ScreenshotCoordinator {
             }
         case .pin(let image, let screenRect, let label, let artwork):
             pinManager.pin(image: image, initialScreenRect: screenRect, label: label, artwork: artwork)
-        case .beautify(let image, let label, let artwork):
-            edit(image, label: label, artwork: artwork, beautify: true)
         case .ocr(let image):
             runOCR(on: image)
         case .askAI(let image, let label):

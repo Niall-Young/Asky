@@ -11,22 +11,31 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
     private let beauty: ScreenshotBeautifySession
     private var monitor: Any?
     private let onAction: (Action, CGImage, ScreenshotArtwork) -> Void
-    private let onClose: (UUID) -> Void
+    private let onReturnToSelection: (@MainActor (ScreenshotArtwork) -> Void)?
+    private let onClose: (UUID, Bool) -> Void
+    private var returnedToSelection = false
+    private var isClosed = false
 
     init(image: CGImage, artwork: ScreenshotArtwork?, showBeautify: Bool,
+         originScreenRect: CGRect? = nil, onReturnToSelection: (@MainActor (ScreenshotArtwork) -> Void)? = nil,
          onAction: @escaping (Action, CGImage, ScreenshotArtwork) -> Void,
-         onClose: @escaping (UUID) -> Void) {
-        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
+         onClose: @escaping (UUID, Bool) -> Void) {
+        let originScreen = originScreenRect.flatMap { rect in
+            NSScreen.screens.first { $0.frame.contains(CGPoint(x: rect.midX, y: rect.midY)) }
+        }
+        let screen = originScreen ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
         let scale = screen?.backingScaleFactor ?? 2
         let viewport = CGRect(x: 0, y: 0, width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
         let source = artwork ?? ScreenshotArtwork(image: image, viewport: viewport, document: .init())
         canvas = ScreenshotAnnotationCanvasView(artwork: source, inOverlay: false)
         beauty = ScreenshotBeautifySession(source: source, showBeautify: showBeautify)
+        self.onReturnToSelection = onReturnToSelection
         self.onAction = onAction
         self.onClose = onClose
         let frame = screen?.frame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
         super.init(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         isReleasedWhenClosed = false
+        animationBehavior = .none
         title = L10n.text("编辑标注")
         isOpaque = false
         backgroundColor = .clear
@@ -36,7 +45,8 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         acceptsMouseMovedEvents = true
         delegate = self
         let host = NSHostingView(rootView: ScreenshotEditorContent(
-            canvas: canvas, beauty: beauty,
+            canvas: canvas, beauty: beauty, originScreenRect: originScreenRect, screenFrame: frame,
+            onBeautify: { [weak self] in self?.toggleBeautify() },
             onExport: { [weak self] in self?.export($0) },
             onCancel: { [weak self] in self?.close() }
         ))
@@ -48,6 +58,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.isKeyWindow, self.attachedSheet == nil, !self.canvas.isEditingText else { return event }
+            if self.beauty.isReturning { return nil }
             if self.canvas.handleKey(event) { return nil }
             if event.keyCode == 53 { self.close(); return nil }
             if event.keyCode == 36 || event.keyCode == 76 { self.export(.copy); return nil }
@@ -84,17 +95,19 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         guard let screen, let host = contentView as? NSHostingView<ScreenshotEditorContent> else { return }
         let frame = screen.frame
         let visible = screen.visibleFrame
+        host.rootView.screenFrame = frame
         host.rootView.safeInsets = EdgeInsets(top: frame.maxY - visible.maxY, leading: visible.minX - frame.minX,
                                               bottom: visible.minY - frame.minY, trailing: frame.maxX - visible.maxX)
         if self.frame != frame { setFrame(frame, display: false) }
     }
 
     func windowWillClose(_ notification: Notification) {
+        isClosed = true
         NotificationCenter.default.removeObserver(self, name: NSApplication.didChangeScreenParametersNotification, object: nil)
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         ScreenshotTooltipPresenter.shared.hide()
-        onClose(id)
+        onClose(id, returnedToSelection)
     }
 
     func windowDidChangeScreen(_ notification: Notification) {
@@ -105,11 +118,39 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         beauty.refreshDesktop()
     }
 
-    private func export(_ action: Action) {
-        canvas.commitText()
+    private var currentArtwork: ScreenshotArtwork {
         var source = canvas.artwork
         source.beautify = beauty.settings
-        Task { [source, onAction, screen] in
+        return source
+    }
+
+    private func toggleBeautify() {
+        guard !isClosed, !beauty.isReturning else { return }
+        canvas.commitText()
+        guard let onReturnToSelection else {
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+                beauty.settings.isEnabled.toggle()
+            }
+            return
+        }
+
+        beauty.isReturning = true
+        ScreenshotTooltipPresenter.shared.hide()
+        withAnimation(.easeInOut(duration: 0.22), completionCriteria: .removed) {
+            beauty.isPresented = false
+        } completion: { [weak self] in
+            guard let self, !self.isClosed else { return }
+            self.returnedToSelection = true
+            // Raise the frozen panels above this window before removing its last frame.
+            onReturnToSelection(self.currentArtwork)
+            self.close()
+        }
+    }
+
+    private func export(_ action: Action) {
+        guard !isClosed, !beauty.isReturning else { return }
+        canvas.commitText()
+        Task { [weak self, source = currentArtwork, screen] in
             let wallpaper = source.beautify.isActive
                 ? await ScreenshotBackdropStore.shared.image(for: source.beautify.backdrop, screen: screen) : nil
             let output = await Task.detached(priority: .userInitiated) {
@@ -117,11 +158,14 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
                                                     settings: source.beautify, backdropImage: wallpaper,
                                                     viewport: source.viewport)
             }.value
+            guard let self, !self.isClosed, !self.beauty.isReturning else { return }
             guard let output else {
                 WindowRoomHUD.shared.show(L10n.text("截图合成失败"), kind: .error)
                 return
             }
-            onAction(action, output, source)
+            // Closing also releases any suspended selection before dispatching the result.
+            if action != .save { self.close() }
+            self.onAction(action, output, source)
         }
     }
 }
@@ -129,6 +173,8 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
 @MainActor @Observable
 final class ScreenshotBeautifySession {
     var settings: ScreenshotBeautifySettings
+    var isPresented = false
+    var isReturning = false
     var desktopRevision = 0
     let image: CGImage
     let store = ScreenshotBackdropStore.shared
@@ -154,6 +200,9 @@ final class ScreenshotBeautifySession {
 private struct ScreenshotEditorContent: View {
     let canvas: ScreenshotAnnotationCanvasView
     let beauty: ScreenshotBeautifySession
+    let originScreenRect: CGRect?
+    var screenFrame: CGRect
+    let onBeautify: () -> Void
     let onExport: (ScreenshotEditorWindow.Action) -> Void
     let onCancel: () -> Void
     var safeInsets = EdgeInsets()
@@ -167,11 +216,14 @@ private struct ScreenshotEditorContent: View {
                     AskyScrollView(.horizontal) { tools.fixedSize() }
                         .frame(height: 44)
                 }
-                BeautifyStage(canvas: canvas, beauty: beauty)
+                .opacity(beauty.isPresented ? 1 : 0)
+                .offset(y: beauty.isPresented ? 0 : -10)
+                BeautifyStage(canvas: canvas, beauty: beauty, originScreenRect: originScreenRect, screenFrame: screenFrame)
                 // Reserve the inspector height even for tools with no options.
                 ScreenshotAnnotationInspector(session: canvas.session)
                     .nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
-                    .opacity(canvas.session.showsInspector ? 1 : 0)
+                    .opacity(beauty.isPresented && canvas.session.showsInspector ? 1 : 0)
+                    .offset(y: beauty.isPresented ? 0 : 10)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             if beauty.settings.isEnabled {
@@ -179,11 +231,21 @@ private struct ScreenshotEditorContent: View {
                     .frame(width: 312)
                     .frame(maxHeight: .infinity)
                     .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 16), followsLiquidGlassSetting: true)
+                    .offset(x: beauty.isPresented ? 0 : 340)
+                    .opacity(beauty.isPresented ? 1 : 0)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
         .padding(16)
         .padding(safeInsets)
-        .background(Color.black.opacity(0.48))
+        .background(Color.black.opacity(beauty.isPresented ? 0.48 : 0))
+        .allowsHitTesting(!beauty.isReturning)
+        .onAppear {
+            guard !beauty.isReturning else { return }
+            withAnimation(.spring(response: 0.30, dampingFraction: 0.88)) {
+                beauty.isPresented = true
+            }
+        }
         .onChange(of: beauty.store.ids) { beauty.restoreMissingBackdrop() }
     }
 
@@ -191,10 +253,7 @@ private struct ScreenshotEditorContent: View {
         ScreenshotAnnotationToolbar(
             session: canvas.session,
             isBeautifyActive: beauty.settings.isEnabled,
-            onBeautify: {
-                canvas.commitText()
-                beauty.settings.isEnabled.toggle()
-            },
+            onBeautify: onBeautify,
             onOCR: { onExport(.ocr) },
             onPin: { onExport(.pin) },
             onAskAI: { onExport(.askAI) },
@@ -213,9 +272,29 @@ private actor DecorationRenderer {
     }
 }
 
+/// Map the selection to the actual image inside the stage, excluding padding and backdrop.
+struct BeautifyStageTransitionMetrics {
+    let offset: CGSize
+    let scale: CGFloat
+
+    init(originScreenRect: CGRect?, screenFrame: CGRect, imageFrame: CGRect) {
+        guard let origin = originScreenRect, !origin.isEmpty, !screenFrame.isEmpty, !imageFrame.isEmpty,
+              !origin.isInfinite, !screenFrame.isInfinite, !imageFrame.isInfinite else {
+            offset = .zero
+            scale = 1
+            return
+        }
+        offset = CGSize(width: origin.midX - screenFrame.minX - imageFrame.midX,
+                        height: screenFrame.maxY - origin.midY - imageFrame.midY)
+        scale = min(origin.width / imageFrame.width, origin.height / imageFrame.height)
+    }
+}
+
 private struct BeautifyStage: View {
     let canvas: ScreenshotAnnotationCanvasView
     let beauty: ScreenshotBeautifySession
+    let originScreenRect: CGRect?
+    let screenFrame: CGRect
     @State private var renderer = DecorationRenderer()
     @State private var background: CGImage?
     @State private var loaded: (style: ScreenshotBackdropStyle, revision: Int, image: CGImage)?
@@ -231,13 +310,26 @@ private struct BeautifyStage: View {
         let request = Request(settings: settings, revision: beauty.desktopRevision)
         GeometryReader { proxy in
             let scale = max(0, min(proxy.size.width / layout.canvas.width, proxy.size.height / layout.canvas.height))
-            BeautifyPreview(layout: layout, scale: scale, background: settings.isActive ? background : nil) {
+            let stage = proxy.frame(in: .global)
+            let imageFrame = CGRect(
+                x: stage.midX + (layout.frame.minX - layout.canvas.midX) * scale,
+                y: stage.midY + (layout.canvas.midY - layout.frame.maxY) * scale,
+                width: layout.frame.width * scale, height: layout.frame.height * scale
+            )
+            let collapsed = BeautifyStageTransitionMetrics(originScreenRect: originScreenRect, screenFrame: screenFrame,
+                                                           imageFrame: imageFrame)
+            let anchor = UnitPoint(x: layout.frame.midX / layout.canvas.width,
+                                   y: 1 - layout.frame.midY / layout.canvas.height)
+            BeautifyPreview(layout: layout, scale: scale, background: settings.isActive ? background : nil,
+                            decorationOpacity: beauty.isPresented ? 1 : 0) {
                 EditorCanvas(canvas: canvas)
             }
             .overlay {
                 if !settings.isActive { Rectangle().strokeBorder(.white.opacity(0.3)) }
             }
             .shadow(color: .black.opacity(settings.isActive ? 0 : 0.28), radius: 12, y: 4)
+            .scaleEffect(beauty.isPresented ? 1 : collapsed.scale, anchor: anchor)
+            .offset(beauty.isPresented ? .zero : collapsed.offset)
             .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
         }
         .task(id: request) {
@@ -256,7 +348,13 @@ private struct BeautifyStage: View {
                 loaded = photo.map { (style, request.revision, $0) }
             }
             let output = await renderer.render(beauty.image, settings: settings, wallpaper: loaded?.image)
-            if !Task.isCancelled { background = output }
+            guard !Task.isCancelled else { return }
+            // A wallpaper may finish decoding after the entrance animation has begun.
+            if background == nil {
+                withAnimation(.easeOut(duration: 0.16)) { background = output }
+            } else {
+                background = output
+            }
         }
     }
 }
@@ -267,10 +365,12 @@ struct BeautifyPreview<Content: View>: View {
     let layout: ScreenshotBeautifyLayout
     let scale: CGFloat
     let background: CGImage?
+    var decorationOpacity: CGFloat = 1
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         let radii = layout.cornerRadii
+        let radiusScale = scale * decorationOpacity
         let width = layout.canvas.width * scale
         let height = layout.canvas.height * scale
         ZStack(alignment: .topLeading) {
@@ -278,13 +378,14 @@ struct BeautifyPreview<Content: View>: View {
                 Image(decorative: background, scale: 1)
                     .resizable()
                     .frame(width: width, height: height)
+                    .opacity(decorationOpacity)
                     .allowsHitTesting(false)
             }
             content()
                 .frame(width: layout.frame.width * scale, height: layout.frame.height * scale)
                 .clipShape(UnevenRoundedRectangle(
-                    topLeadingRadius: radii.topLeft * scale, bottomLeadingRadius: radii.bottomLeft * scale,
-                    bottomTrailingRadius: radii.bottomRight * scale, topTrailingRadius: radii.topRight * scale,
+                    topLeadingRadius: radii.topLeft * radiusScale, bottomLeadingRadius: radii.bottomLeft * radiusScale,
+                    bottomTrailingRadius: radii.bottomRight * radiusScale, topTrailingRadius: radii.topRight * radiusScale,
                     style: .circular
                 ))
                 .offset(x: layout.frame.minX * scale, y: (layout.canvas.height - layout.frame.maxY) * scale)
