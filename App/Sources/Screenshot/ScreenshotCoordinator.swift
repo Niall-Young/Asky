@@ -33,8 +33,11 @@ final class ScreenshotCoordinator {
         try? FileManager.default.createDirectory(at: tempStagingDirectory, withIntermediateDirectories: true)
 
         self.pinManager = ScreenshotPinManager(callbacks: ScreenshotPinCallbacks(
-            onEdit: { [weak self] image, label, artwork, mode, finish in
-                self?.edit(image, label: label, artwork: artwork, initialPanel: mode, onPinEditorClose: finish)
+            onEdit: { [weak self] image, label, artwork, mode, originScreenRect, finish in
+                self?.edit(image, label: label, artwork: artwork, initialPanel: mode,
+                           originScreenRect: originScreenRect,
+                           returnSource: .pin(wasBeautified: artwork?.beautify.isEnabled == true),
+                           onPinEditorClose: finish)
             },
             onCopy: { [weak self] image in self?.copyImageToPasteboard(image, showHUD: true) },
             onSave: { [weak self] image, label in _ = self?.saveImageToDisk(image, label: label, showHUD: true) },
@@ -68,12 +71,15 @@ final class ScreenshotCoordinator {
 
     private func edit(_ image: CGImage, label: String?, artwork: ScreenshotArtwork?, initialPanel: ScreenshotEditorPanelMode,
                       originScreenRect: CGRect? = nil,
+                      returnSource: ScreenshotEditorReturnSource = .standalone,
                       onPinEditorClose: (@MainActor (ScreenshotEditorWindow.CloseReason) -> Void)? = nil,
                       onReturnToSelection: (@MainActor (ScreenshotArtwork) -> Void)? = nil) {
         // Editing an existing decorated preview restores its inspector. Explicit OCR always wins.
         let panel = initialPanel == .none && artwork?.beautify.isEnabled == true ? .beautify : initialPanel
+        let source = onReturnToSelection != nil ? .selection : returnSource
         let editor = ScreenshotEditorWindow(
-            image: image, artwork: artwork, initialPanel: panel,
+            image: image, artwork: artwork, initialPanel: panel, entryPanel: initialPanel,
+            returnSource: source,
             defaultBeautifySettings: app.preferences.screenshotBeautifySettings,
             onBeautifySettingsChange: { [weak self] in self?.saveBeautifySettings($0) },
             originScreenRect: originScreenRect, onReturnToSelection: onReturnToSelection

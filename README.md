@@ -62,8 +62,8 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
   - 在选区直接画形状、尾部渐细的直箭头、笔迹（`B`）和荧光线，也可添加文字、步骤序号、马赛克、模糊、聚光灯和放大镜。选中标注后可拖移或缩放。圆角矩形可选预设圆角，也可拖动左上角内侧的圆点微调。主工具栏支持撤销（`⌘Z`）、重做（`⇧⌘Z`）和贴图置顶（`P`）。
   - 按 `T` 后点击输入文字，或拖出文本框。文字会自动换行，按 `Shift + Return` 手动换行，按 `Return` 确认。双击文字可重新编辑，拖动四角可调整文本框大小。
   - 从选区、预览卡或贴图进入「编辑标注」或「美化」可继续调整原图上的标注和背景，并在工具栏直接开关美化（从选区进入美化时，关闭美化会带动画返回原选区并保留标注与参数）。下次打开「美化」会沿用上次的样式，普通截图默认不启用美化。重新编辑已美化的预览卡或贴图时，会保留原来的样式。
-  - 将指针移到贴图上，点底栏的「更多」展开菜单，可调整透明度、重置大小或折叠贴图。菜单可伸出贴图边缘，小贴图也能显示完整操作列表。
-  - 从贴图打开「编辑标注」「美化」或「提取文字」时，原贴图会暂时隐藏。关闭编辑器后，贴图会回到原位。在编辑器里再次按 `P` 置顶，会用编辑后的图片替换原贴图。
+  - 将指针移到贴图上，点底栏的「更多」展开菜单，仅收纳当前未露出的工具栏溢出项以及折叠贴图、关闭全部贴图（完整操作保留在右键菜单中）；菜单可伸出贴图边缘，小贴图也能访问所有操作。
+  - 从贴图打开「编辑标注」「美化」或「提取文字」时，原贴图会暂时隐藏；在工具栏直接关闭刚进入的「美化」或「提取文字」（以及关闭编辑器）会带动画回到原贴图位置。在编辑器里再次按 `P` 置顶，会用编辑后的图片替换原贴图。
   - 可选 25 套渐变、纯色、亮暗网格、6 张内置图片、10 款艺术壁纸、当前桌面壁纸和本机已有的 macOS 系统壁纸。在「自定义」中可一次导入多张 PNG、JPEG、HEIC、WebP 或 TIFF 图片，保存在本机。
   - 调整位置、内边距、圆角、阴影和背景柔焦。画布可自动适配或选用 16:9、4:3、1:1、3:2、4:5、9:16，按原图像素向外扩展。复制、保存和「问 Asky」使用合成图。可编辑状态仅随编辑窗口、预览卡和贴图保留。
 - **浏览器搜索**：搜索 Chrome、Safari、Dia 与 ego(lite) 的标签页、书签和浏览历史
@@ -292,8 +292,8 @@ New installations start with four tools turned off. Enable Notepad and Window Ma
   - Draw shapes, straight arrows with tapered tails, pen strokes (`B`), and highlights directly on the selection. Add text, step numbers, pixelation, blur, spotlights, or magnifiers. Select an annotation to move or resize it. For rounded rectangles, choose a radius preset or drag the dot inside the top-left corner. The main toolbar includes Undo (`⌘Z`), Redo (`⇧⌘Z`), and Pin (`P`).
   - Press `T`, then click to type or drag to draw a text box. Text wraps automatically. Press `Shift + Return` for a new line and `Return` to finish. Double-click text to edit it or drag a corner to resize the box.
   - Open **Edit annotations** or **Beautify** from the selection, a preview card, or a pin to keep editing the original screenshot and toggle Beautify directly from the toolbar (turning Beautify off after entering from a selection animates back to the original selection while preserving annotations and settings). Beautify remembers your last style and stays off for ordinary captures. Reopening a beautified preview or pin preserves its own style.
-  - Hover over a pin and click **More** in the bottom toolbar to adjust opacity, reset the size, or collapse the pin. The menu can extend beyond the pin so all actions stay visible even on small images.
-  - Opening **Edit annotations**, **Beautify**, or **Extract Text** from a pin hides that pin until you close the editor. It returns to its original position unless you press `P` in the editor to replace it with the edited image.
+  - Hover over a pin and click **More** in the bottom toolbar to access actions not already shown on the hover HUD—such as collapsing the pin, closing all pins, and overflow actions on narrow pins (the full list stays in the right-click menu). The menu can extend beyond the pin so narrow pins keep every action reachable.
+  - Opening **Edit annotations**, **Beautify**, or **Extract Text** from a pin hides that pin until you close the editor. Turning off **Beautify** or **Extract Text** from the toolbar after entering that mode (or closing the editor) animates back to the pin’s original position, unless you press `P` in the editor to replace it with the edited image.
   - Choose from 25 gradients, solid colors, light and dark grids, six built-in images, ten artistic wallpapers, your current desktop, and macOS wallpapers available on your Mac. Under **Custom**, import multiple PNG, JPEG, HEIC, WebP, or TIFF images at once and keep them locally.
   - Adjust position, padding, corner radius, shadow, and background blur. The canvas expands around the original pixels using Auto, 16:9, 4:3, 1:1, 3:2, 4:5, or 9:16. Copy, Save, and **Ask Asky** use a flattened image. Editable layers stay with the editor, preview card, and pin.
 - **Browser Search**: find tabs, bookmarks, and browsing history in Chrome, Safari, Dia, and ego(lite)

@@ -62,8 +62,9 @@ private enum ScreenshotAnnotationRegression {
             var finish: (@MainActor (ScreenshotEditorWindow.CloseReason) -> Void)?
             var closed: [UUID] = []
             let id = UUID()
-            let callbacks = ScreenshotPinCallbacks(onEdit: { input, _, source, requested, completion in
+            let callbacks = ScreenshotPinCallbacks(onEdit: { input, _, source, requested, originRect, completion in
                 precondition(input === image && source?.image === image && requested == mode)
+                precondition(originRect == rect)
                 precondition(panel.orders.last == false, "Hide the pin before opening the editor")
                 finish = completion
             }, onCopy: { _ in }, onSave: { _, _ in }, onAskAI: { _, _ in })
@@ -89,7 +90,71 @@ private enum ScreenshotAnnotationRegression {
             }
             precondition(closed == [id] && panel.orders.filter { $0 }.count == 2)
         }
-        print("PASS pin suspension, restoration, replacement and dismissal for annotation, beautify and OCR")
+
+        // Beautified pin maps originScreenRect to its inner screenshot frame.
+        let beautySettings = ScreenshotBeautifySettings(isEnabled: true, backdrop: .gradient(.aurora), padding: 72,
+                                                        cornerRadius: 18, aspectRatio: .ratio1x1, position: .center)
+        let beautifiedArtwork = ScreenshotArtwork(image: image, viewport: rect, document: .init(), beautify: beautySettings)
+        let beautyLayout = ScreenshotBeautifyLayout(image: image, settings: beautySettings)
+        let beautyFrame = CGRect(x: 100, y: 120, width: 320, height: 320)
+        var capturedOrigin: CGRect?
+        let beautyPanel = OffscreenPin(contentRect: beautyFrame)
+        let beautyPin = ScreenshotPinWindowController(
+            id: UUID(), image: image, artwork: beautifiedArtwork, label: nil, initialScreenRect: beautyFrame,
+            callbacks: ScreenshotPinCallbacks(onEdit: { _, _, _, _, originRect, completion in
+                capturedOrigin = originRect
+                completion(.dismiss)
+            }, onCopy: { _ in }, onSave: { _, _ in }, onAskAI: { _, _ in }),
+            makePanel: { _ in beautyPanel }, onClose: { _ in }, onCloseAll: {}
+        )
+        beautyPin.show()
+        beautyPin.edit(.ocr)
+        let expectedInner = CGRect(
+            x: beautyFrame.minX + beautyLayout.frame.minX * (beautyFrame.width / beautyLayout.canvas.width),
+            y: beautyFrame.minY + beautyLayout.frame.minY * (beautyFrame.height / beautyLayout.canvas.height),
+            width: beautyLayout.frame.width * (beautyFrame.width / beautyLayout.canvas.width),
+            height: beautyLayout.frame.height * (beautyFrame.height / beautyLayout.canvas.height)
+        )
+        precondition(capturedOrigin != nil && abs(capturedOrigin!.minX - expectedInner.minX) < 0.01 &&
+                     abs(capturedOrigin!.minY - expectedInner.minY) < 0.01 &&
+                     abs(capturedOrigin!.width - expectedInner.width) < 0.01 &&
+                     abs(capturedOrigin!.height - expectedInner.height) < 0.01)
+
+        // Turning off Beautify or OCR returns to the pin/selection unless the user entered annotation mode or edited.
+        var pinBeautify = ScreenshotEditorReturnState(source: .pin(wasBeautified: false), entryPanel: .beautify, initialPanel: .beautify)
+        precondition(pinBeautify.actionForToggleBeautify(currentPanel: .beautify, hasAnnotationEdits: false) == .returnToSource)
+        precondition(pinBeautify.actionForToggleBeautify(currentPanel: .beautify, hasAnnotationEdits: true) == .setPanel(.none))
+        precondition(pinBeautify.actionForToggleOCR(currentPanel: .beautify, isBeautifyActive: true, hasAnnotationEdits: false) == .setPanel(.ocr))
+        precondition(pinBeautify.actionForToggleOCR(currentPanel: .ocr, isBeautifyActive: true, hasAnnotationEdits: false) == .dismissOCR)
+
+        var pinOCR = ScreenshotEditorReturnState(source: .pin(wasBeautified: false), entryPanel: .ocr, initialPanel: .ocr)
+        precondition(pinOCR.actionForToggleOCR(currentPanel: .ocr, isBeautifyActive: false, hasAnnotationEdits: false) == .returnToSource)
+        pinOCR.exitOCRForAnnotation()
+        precondition(pinOCR.actionForToggleOCR(currentPanel: .ocr, isBeautifyActive: false, hasAnnotationEdits: false) == .dismissOCR)
+
+        var beautifiedPinOCR = ScreenshotEditorReturnState(source: .pin(wasBeautified: true), entryPanel: .ocr, initialPanel: .ocr)
+        precondition(beautifiedPinOCR.actionForToggleOCR(currentPanel: .ocr, isBeautifyActive: true, hasAnnotationEdits: false) == .returnToSource)
+        precondition(beautifiedPinOCR.actionForToggleBeautify(currentPanel: .ocr, hasAnnotationEdits: false) == .setPanel(.beautify))
+        precondition(beautifiedPinOCR.actionForToggleOCR(currentPanel: .ocr, isBeautifyActive: true, hasAnnotationEdits: false) == .dismissOCR)
+
+        var beautifiedPinBeautify = ScreenshotEditorReturnState(source: .pin(wasBeautified: true), entryPanel: .beautify, initialPanel: .beautify)
+        precondition(beautifiedPinBeautify.actionForToggleBeautify(currentPanel: .beautify, hasAnnotationEdits: false) == .setPanel(.none))
+
+        var pinAnnotate = ScreenshotEditorReturnState(source: .pin(wasBeautified: false), entryPanel: .none, initialPanel: .none)
+        precondition(pinAnnotate.actionForToggleBeautify(currentPanel: .beautify, hasAnnotationEdits: false) == .setPanel(.none))
+        precondition(pinAnnotate.actionForToggleOCR(currentPanel: .ocr, isBeautifyActive: false, hasAnnotationEdits: false) == .dismissOCR)
+
+        var selectionOCR = ScreenshotEditorReturnState(source: .selection, entryPanel: .ocr, initialPanel: .ocr)
+        precondition(selectionOCR.actionForToggleOCR(currentPanel: .ocr, isBeautifyActive: false, hasAnnotationEdits: false) == .returnToSource)
+        var selectionBeautify = ScreenshotEditorReturnState(source: .selection, entryPanel: .beautify, initialPanel: .beautify)
+        precondition(selectionBeautify.actionForToggleBeautify(currentPanel: .beautify, hasAnnotationEdits: true) == .returnToSource)
+        precondition(selectionBeautify.actionForToggleOCR(currentPanel: .ocr, isBeautifyActive: true, hasAnnotationEdits: false) == .dismissOCR)
+
+        var standalone = ScreenshotEditorReturnState(source: .standalone, entryPanel: .beautify, initialPanel: .beautify)
+        precondition(standalone.actionForToggleBeautify(currentPanel: .beautify, hasAnnotationEdits: false) == .setPanel(.none))
+        precondition(standalone.actionForToggleOCR(currentPanel: .ocr, isBeautifyActive: false, hasAnnotationEdits: false) == .dismissOCR)
+
+        print("PASS pin suspension, restoration, replacement, return transitions and dismissal for annotation, beautify and OCR")
     }
 
     private static func checkPinMenu() async throws {
@@ -111,12 +176,20 @@ private enum ScreenshotAnnotationRegression {
 
         let context = CGContext(data: nil, width: 400, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        for width: CGFloat in [170, 220, 480] {
+        let expectations: [(width: CGFloat, titles: [String])] = [
+            (170, [L10n.text("保存图片"), L10n.text("提取文字"), L10n.text("问 Asky"),
+                   L10n.text("透明度"), L10n.text("重置大小"), L10n.text("折叠贴图"), L10n.text("关闭全部贴图")]),
+            (220, [L10n.text("保存图片"), L10n.text("提取文字"),
+                   L10n.text("透明度"), L10n.text("重置大小"), L10n.text("折叠贴图"), L10n.text("关闭全部贴图")]),
+            (340, [L10n.text("提取文字"), L10n.text("折叠贴图"), L10n.text("关闭全部贴图")]),
+            (480, [L10n.text("折叠贴图"), L10n.text("关闭全部贴图")]),
+        ]
+        for (width, expectedTitles) in expectations {
             let rect = CGRect(x: 100, y: 80, width: width, height: 100)
             let panel = ScreenshotPinPanel(contentRect: rect)
             let pin = ScreenshotPinWindowController(
                 id: UUID(), image: context.makeImage()!, artwork: nil, label: nil, initialScreenRect: rect,
-                callbacks: ScreenshotPinCallbacks(onEdit: { _, _, _, _, _ in }, onCopy: { _ in },
+                callbacks: ScreenshotPinCallbacks(onEdit: { _, _, _, _, _, _ in }, onCopy: { _ in },
                                                   onSave: { _, _ in }, onAskAI: { _, _ in }),
                 makePanel: { _ in panel }, onClose: { _ in }, onCloseAll: {}
             )
@@ -126,6 +199,11 @@ private enum ScreenshotAnnotationRegression {
                                                             timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0,
                                                             trackingNumber: 0, userData: nil)!)
             canvas.layoutSubtreeIfNeeded()
+            if let contextMenu = canvas.menu(for: NSEvent()) {
+                precondition(contextMenu.items.filter { !$0.isSeparatorItem }.count == 11)
+            } else {
+                preconditionFailure("Missing pin right-click context menu")
+            }
             func anchor(in view: NSView) -> SettingsMoreMenuAnchorView? {
                 if let anchor = view as? SettingsMoreMenuAnchorView { return anchor }
                 for child in view.subviews where !child.isHidden {
@@ -147,24 +225,27 @@ private enum ScreenshotAnnotationRegression {
             precondition(model.triggerRect.size == CGSize(width: 32, height: 28))
             precondition(window.frame.minX + model.triggerRect.minX == origin.minX)
             precondition(window.frame.maxY - model.triggerRect.maxY == origin.minY)
-            precondition(model.entries.filter(\.isSelectable).count == 11)
+            precondition(model.entries.filter(\.isSelectable).compactMap(\.title) == expectedTitles,
+                         "Width \(width) got \(model.entries.filter(\.isSelectable).compactMap(\.title))")
             precondition(model.entries.filter(\.isSelectable).allSatisfy { $0.resolvedActionIcon != nil })
             let root = model.placement.menuRect
             precondition(root.size == SettingsMoreMenuPlacement.contentSize(entries: model.entries))
-            precondition(root.height > rect.height)
-            let opacity = model.entries.first { $0.title == L10n.text("透明度") }!
-            model.onInvoke(opacity.id)
-            precondition(model.entries.compactMap(\.title).suffix(4) == ["100%", "80%", "60%", "40%"])
-            precondition(model.entries.first { $0.title == "100%" }?.trailingIcon == "checkmark")
-            model.onInvoke(model.entries[0].id)
-            precondition(model.placement.menuRect == root)
-            model.onInvoke(opacity.id)
-            model.onInvoke(model.entries.first { $0.title == "60%" }!.id)
-            precondition(abs(panel.alphaValue - 0.6) < 0.001 && (model.isClosing || presenter.activeOverlay == nil))
+            if let opacity = model.entries.first(where: { $0.title == L10n.text("透明度") }) {
+                model.onInvoke(opacity.id)
+                precondition(model.entries.compactMap(\.title).suffix(4) == ["100%", "80%", "60%", "40%"])
+                precondition(model.entries.first { $0.title == "100%" }?.trailingIcon == "checkmark")
+                model.onInvoke(model.entries[0].id)
+                precondition(model.placement.menuRect == root)
+                model.onInvoke(opacity.id)
+                model.onInvoke(model.entries.first { $0.title == "60%" }!.id)
+                precondition(abs(panel.alphaValue - 0.6) < 0.001 && (model.isClosing || presenter.activeOverlay == nil))
+            } else {
+                model.onRequestClose()
+            }
             try await Task.sleep(for: .milliseconds(180))
             precondition(presenter.activeOverlay == nil)
         }
-        print("PASS pin More menu anchors, shared glass surface, all actions, opacity and dismissal")
+        print("PASS pin More menu anchors, shared glass surface, overflow-only actions, opacity and dismissal")
     }
 
     private static func checkOCR() {

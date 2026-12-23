@@ -6,6 +6,68 @@ enum ScreenshotEditorPanelMode: Equatable {
     case none, beautify, ocr
 }
 
+enum ScreenshotEditorReturnSource: Equatable {
+    case standalone
+    case selection
+    case pin(wasBeautified: Bool)
+}
+
+enum ScreenshotEditorPanelAction: Equatable {
+    case setPanel(ScreenshotEditorPanelMode)
+    case dismissOCR
+    case returnToSource
+}
+
+struct ScreenshotEditorReturnState: Equatable {
+    let source: ScreenshotEditorReturnSource
+    var hasEnteredAnnotationMode: Bool
+    var hasOpenedBeautifyInSession: Bool
+
+    init(source: ScreenshotEditorReturnSource, entryPanel: ScreenshotEditorPanelMode, initialPanel: ScreenshotEditorPanelMode) {
+        self.source = source
+        self.hasEnteredAnnotationMode = entryPanel == .none
+        self.hasOpenedBeautifyInSession = initialPanel == .beautify
+    }
+
+    mutating func actionForToggleBeautify(currentPanel: ScreenshotEditorPanelMode,
+                                          hasAnnotationEdits: Bool) -> ScreenshotEditorPanelAction {
+        guard currentPanel == .beautify else {
+            hasOpenedBeautifyInSession = true
+            return .setPanel(.beautify)
+        }
+        switch source {
+        case .selection:
+            return .returnToSource
+        case .pin(let wasBeautified) where !wasBeautified && !hasEnteredAnnotationMode && !hasAnnotationEdits:
+            return .returnToSource
+        case .pin, .standalone:
+            return .setPanel(.none)
+        }
+    }
+
+    mutating func actionForToggleOCR(currentPanel: ScreenshotEditorPanelMode, isBeautifyActive: Bool,
+                                     hasAnnotationEdits: Bool) -> ScreenshotEditorPanelAction {
+        guard currentPanel == .ocr else {
+            return .setPanel(.ocr)
+        }
+        if isBeautifyActive && hasOpenedBeautifyInSession {
+            return .dismissOCR
+        }
+        switch source {
+        case .selection where !hasEnteredAnnotationMode:
+            return .returnToSource
+        case .pin where !hasEnteredAnnotationMode && !hasAnnotationEdits:
+            return .returnToSource
+        case .selection, .pin, .standalone:
+            return .dismissOCR
+        }
+    }
+
+    mutating func exitOCRForAnnotation() {
+        hasEnteredAnnotationMode = true
+    }
+}
+
 private struct ScreenshotEditorScrim: View {
     let beauty: ScreenshotBeautifySession
 
@@ -64,10 +126,14 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
     private let onAction: (Action, CGImage, ScreenshotArtwork) -> Void
     private let onReturnToSelection: (@MainActor (ScreenshotArtwork) -> Void)?
     private let onClose: (UUID, CloseReason) -> Void
+    private let initialAnnotations: [ScreenshotAnnotation]
+    private var returnState: ScreenshotEditorReturnState
     private var closeReason: CloseReason = .dismiss
     private var isClosed = false
 
     init(image: CGImage, artwork: ScreenshotArtwork?, initialPanel: ScreenshotEditorPanelMode,
+         entryPanel: ScreenshotEditorPanelMode? = nil,
+         returnSource: ScreenshotEditorReturnSource = .standalone,
          defaultBeautifySettings: ScreenshotBeautifySettings = .init(),
          onBeautifySettingsChange: ((ScreenshotBeautifySettings) -> Void)? = nil,
          originScreenRect: CGRect? = nil, onReturnToSelection: (@MainActor (ScreenshotArtwork) -> Void)? = nil,
@@ -85,6 +151,12 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
                                            defaultBeautifySettings: defaultBeautifySettings, screen: screen,
                                            onBeautifySettingsChange: onBeautifySettingsChange)
         menuBarScrim = ScreenshotMenuBarScrim(beauty: beauty)
+        initialAnnotations = source.document.annotations
+        returnState = ScreenshotEditorReturnState(
+            source: onReturnToSelection != nil ? .selection : returnSource,
+            entryPanel: entryPanel ?? initialPanel,
+            initialPanel: initialPanel
+        )
         self.onReturnToSelection = onReturnToSelection
         self.onAction = onAction
         self.onClose = onClose
@@ -104,6 +176,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
             canvas: canvas, beauty: beauty, ocr: ocr, originScreenRect: originScreenRect, screenFrame: frame,
             onBeautify: { [weak self] in self?.toggleBeautify() },
             onOCR: { [weak self] in self?.toggleOCR() },
+            onExitOCRForAnnotation: { [weak self] in self?.exitOCRForAnnotation() },
             onExport: { [weak self] in self?.export($0) },
             onCancel: { [weak self] in self?.close() }
         ))
@@ -218,37 +291,68 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         ocr.recognize(canvas.artwork)
     }
 
+    private var hasAnnotationEdits: Bool {
+        canvas.session.document.annotations != initialAnnotations
+    }
+
     private func toggleOCR() {
         guard !isClosed, !beauty.isReturning else { return }
-        if beauty.panelMode == .ocr {
-            ocr.clearSelection()
-            beauty.dismissOCR()
-        } else {
+        switch returnState.actionForToggleOCR(currentPanel: beauty.panelMode,
+                                              isBeautifyActive: beauty.settings.isActive,
+                                              hasAnnotationEdits: hasAnnotationEdits) {
+        case .setPanel(.ocr):
             startOCR()
             beauty.setPanel(.ocr)
+        case .dismissOCR:
+            ocr.clearSelection()
+            beauty.dismissOCR()
+        case .returnToSource:
+            ocr.clearSelection()
+            returnToSource()
+        case .setPanel(let panel):
+            ocr.clearSelection()
+            beauty.setPanel(panel)
         }
+    }
+
+    private func exitOCRForAnnotation() {
+        guard !isClosed, !beauty.isReturning, beauty.panelMode == .ocr else { return }
+        ocr.clearSelection()
+        returnState.exitOCRForAnnotation()
+        beauty.dismissOCR()
     }
 
     private func toggleBeautify() {
         guard !isClosed, !beauty.isReturning else { return }
         canvas.commitText()
         if beauty.panelMode == .ocr { ocr.clearSelection() }
-        guard beauty.panelMode == .beautify, let onReturnToSelection else {
+        switch returnState.actionForToggleBeautify(currentPanel: beauty.panelMode,
+                                                   hasAnnotationEdits: hasAnnotationEdits) {
+        case .returnToSource:
+            returnToSource()
+        case .setPanel(let panel):
             withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
-                beauty.setPanel(beauty.panelMode == .beautify ? .none : .beautify)
+                beauty.setPanel(panel)
             }
-            return
+        case .dismissOCR:
+            beauty.dismissOCR()
         }
+    }
 
+    private func returnToSource() {
         beauty.isReturning = true
         ScreenshotTooltipPresenter.shared.hide()
         withAnimation(.easeInOut(duration: 0.22), completionCriteria: .removed) {
             beauty.isPresented = false
         } completion: { [weak self] in
             guard let self, !self.isClosed else { return }
-            self.closeReason = .returnToSelection
-            // Raise the frozen panels above this window before removing its last frame.
-            onReturnToSelection(self.currentArtwork)
+            if let onReturnToSelection = self.onReturnToSelection {
+                self.closeReason = .returnToSelection
+                // Raise the frozen panels above this window before removing its last frame.
+                onReturnToSelection(self.currentArtwork)
+            } else {
+                self.closeReason = .dismiss
+            }
             self.close()
         }
     }
@@ -412,6 +516,7 @@ private struct ScreenshotEditorContent: View {
     var screenFrame: CGRect
     let onBeautify: () -> Void
     let onOCR: () -> Void
+    let onExitOCRForAnnotation: () -> Void
     let onExport: (ScreenshotEditorWindow.Action) -> Void
     let onCancel: () -> Void
     var safeInsets = EdgeInsets()
@@ -471,6 +576,7 @@ private struct ScreenshotEditorContent: View {
             isOCRActive: beauty.panelMode == .ocr,
             onBeautify: onBeautify,
             onOCR: onOCR,
+            onExitOCRForAnnotation: onExitOCRForAnnotation,
             onPin: { onExport(.pin) },
             onAskAI: { onExport(.askAI) },
             onSave: { onExport(.save) },

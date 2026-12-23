@@ -156,6 +156,7 @@ struct ScreenshotAnnotationToolbar: View {
     var isOCRActive = false
     var onBeautify: (() -> Void)? = nil
     let onOCR: () -> Void
+    var onExitOCRForAnnotation: (() -> Void)? = nil
     let onPin: () -> Void
     let onAskAI: () -> Void
     let onSave: () -> Void
@@ -166,19 +167,19 @@ struct ScreenshotAnnotationToolbar: View {
         HStack(spacing: 2) {
             ForEach(ScreenshotAnnotationTool.allCases, id: \.self) { tool in
                 ToolbarIconButton(symbol: tool.symbol, tooltip: tool.title, shortcut: tool.shortcut, selected: !isOCRActive && session.tool == tool) {
-                    if isOCRActive { onOCR() }
+                    if isOCRActive { (onExitOCRForAnnotation ?? onOCR)() }
                     if session.tool != tool || !isOCRActive { session.activate(tool) }
                 }
             }
             ToolbarDivider()
             ToolbarIconButton(symbol: "corner-up-left", tooltip: L10n.text("撤销"), shortcut: "⌘Z", action: {
-                if isOCRActive { onOCR() }
+                if isOCRActive { (onExitOCRForAnnotation ?? onOCR)() }
                 session.undo()
             })
                 .disabled(!session.document.canUndo)
                 .opacity(session.document.canUndo ? 1 : 0.4)
             ToolbarIconButton(symbol: "corner-up-right", tooltip: L10n.text("重做"), shortcut: "⇧⌘Z", action: {
-                if isOCRActive { onOCR() }
+                if isOCRActive { (onExitOCRForAnnotation ?? onOCR)() }
                 session.redo()
             })
                 .disabled(!session.document.canRedo)
