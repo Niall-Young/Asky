@@ -92,14 +92,14 @@ public enum ScreenshotBeautifyRenderer {
             source = baseImage
         }
         guard settings.isActive else { return source }
-        return compose(baseImage, source: source, settings: settings, wallpaper: backdropImage)
+        return compose(baseImage, source: source, settings: settings, wallpaper: backdropImage, limit: nil)
     }
 
     /// Preview only the decoration. The editable vector canvas sits above it at layout.content.
     public static func previewBackground(baseImage: CGImage, settings: ScreenshotBeautifySettings,
                                          backdropImage: CGImage?) -> CGImage? {
         guard settings.isActive else { return nil }
-        return compose(baseImage, source: nil, settings: settings, wallpaper: backdropImage)
+        return compose(baseImage, source: nil, settings: settings, wallpaper: backdropImage, limit: 1600)
     }
 
     private static func framePath(_ rect: CGRect, radii: ScreenshotCornerRadii) -> CGPath {
@@ -125,17 +125,21 @@ public enum ScreenshotBeautifyRenderer {
     }
 
     private static func compose(_ base: CGImage, source: CGImage?, settings: ScreenshotBeautifySettings,
-                                wallpaper: CGImage?) -> CGImage? {
+                                wallpaper: CGImage?, limit: CGFloat?) -> CGImage? {
         let layout = ScreenshotBeautifyLayout(image: base, settings: settings)
         let rect = layout.canvas
+        let factor = limit.map { min(1, $0 / max(rect.width, rect.height)) } ?? 1
+        let width = max(1, Int((rect.width * factor).rounded()))
+        let height = max(1, Int((rect.height * factor).rounded()))
         let space = base.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? sRGB
-        guard let ctx = bitmap(Int(rect.width), Int(rect.height), space: space) else { return nil }
+        guard let ctx = bitmap(width, height, space: space) else { return nil }
+        ctx.scaleBy(x: CGFloat(width) / rect.width, y: CGFloat(height) / rect.height)
         if layout.outerRadius > 0 {
             ctx.addPath(CGPath(roundedRect: rect, cornerWidth: layout.outerRadius,
                                cornerHeight: layout.outerRadius, transform: nil))
             ctx.clip()
         }
-        drawBackdrop(settings, base: base, wallpaper: wallpaper, in: ctx, rect: rect)
+        drawBackdrop(settings, base: base, wallpaper: wallpaper, in: ctx, rect: rect, scale: factor)
         let path = framePath(layout.frame, radii: layout.cornerRadii)
         let strength = min(1, max(0, settings.shadowIntensity))
         let edge = layout.frame == layout.content ? ScreenshotRGBColor(hex: 0xffffff)
@@ -148,7 +152,7 @@ public enum ScreenshotBeautifyRenderer {
             let contact = min(6, max(1, blur * 3 / 34))
             for (offset, softness, opacity) in [(ambient, blur, 0.50), (contact, blur * 0.24, 0.29)] {
                 ctx.saveGState()
-                ctx.setShadow(offset: CGSize(width: 0, height: -offset), blur: softness,
+                ctx.setShadow(offset: CGSize(width: 0, height: -offset * factor), blur: softness * factor,
                               color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: strength * opacity))
                 ctx.addPath(path)
                 ctx.fillPath()
@@ -166,7 +170,7 @@ public enum ScreenshotBeautifyRenderer {
     }
 
     private static func drawBackdrop(_ settings: ScreenshotBeautifySettings, base: CGImage, wallpaper: CGImage?,
-                                     in ctx: CGContext, rect: CGRect) {
+                                     in ctx: CGContext, rect: CGRect, scale: CGFloat) {
         switch settings.backdrop {
         case .none: return
         case .solid(let color):
@@ -197,10 +201,10 @@ public enum ScreenshotBeautifyRenderer {
             let destination = CGRect(x: rect.midX - w / 2, y: rect.midY - h / 2, width: w, height: h)
             ctx.interpolationQuality = .high
             if blur > 0 {
-                let transform = CGAffineTransform(a: fit, b: 0, c: 0, d: fit,
-                                                  tx: destination.minX, ty: destination.minY)
+                let transform = CGAffineTransform(a: fit * scale, b: 0, c: 0, d: fit * scale,
+                                                  tx: destination.minX * scale, ty: destination.minY * scale)
                 let soft = CIImage(cgImage: wallpaper).clampedToExtent().transformed(by: transform)
-                    .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: blur])
+                    .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: blur * scale])
                 if let result = filters.createCGImage(soft, from: CGRect(x: 0, y: 0, width: ctx.width, height: ctx.height)) {
                     ctx.draw(result, in: rect)
                     break

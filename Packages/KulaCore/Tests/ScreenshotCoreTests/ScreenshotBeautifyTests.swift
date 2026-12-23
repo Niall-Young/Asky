@@ -172,22 +172,28 @@ struct ScreenshotBeautifyTests {
     }
 
     @Test func outerClipAndLargePreviewMatchExport() throws {
-        let base = try image(width: 1610)
+        let base = try image(width: 4096)
         var settings = ScreenshotBeautifySettings(isEnabled: true, backdrop: .solid(red), padding: 40,
-            shadowIntensity: 1, inset: 5, outerCornerRadius: 24, shadowBlur: 60, position: .topLeft)
+            shadowIntensity: 1, inset: 20, outerCornerRadius: 24, shadowBlur: 60, position: .topLeft)
         let preview = try #require(ScreenshotBeautifyRenderer.previewBackground(baseImage: base,
             settings: settings, backdropImage: nil))
         let output = try #require(ScreenshotBeautifyRenderer.render(baseImage: base, annotations: nil,
             settings: settings, backdropImage: nil))
+        #expect(output.width == 4156 && output.height == 160)
+        #expect(max(preview.width, preview.height) == 1600)
+        let scale = Double(preview.width) / Double(output.width)
+        #expect(abs(Double(preview.height) - Double(output.height) * scale) <= 0.5)
         for result in [preview, output] {
-            #expect(result.width == 1655 && result.height == 145)
             #expect(try alpha(result, 0, 0) == 0)
             #expect(try alpha(result, result.width - 1, result.height - 1) == 0)
-            #expect(try alpha(result, 800, 130) == 255)
-            #expect(try pixel(result, 1612, 50) == blue)
-        }
-        for (x, y) in [(800, 120), (1620, 50), (1630, 120)] {
-            #expect(try pixel(preview, x, y) == pixel(output, x, y))
+            // Sample both sides of the right and bottom frame edges in export coordinates.
+            func x(_ px: Int) -> Int { px * result.width / output.width }
+            func y(_ px: Int) -> Int { px * result.height / output.height }
+            #expect(try pixel(result, x(base.width + 10), y(50)) == blue)
+            #expect(try pixel(result, x(base.width + 30), y(50)).blue == 0)
+            #expect(try pixel(result, result.width / 2, y(base.height + 10)) == blue)
+            #expect(try pixel(result, result.width / 2, y(base.height + 30)).red > 0)
+            #expect(try alpha(result, result.width / 2, y(base.height + 30)) == 255)
         }
         settings.outerCornerRadius = 0
         let square = try #require(ScreenshotBeautifyRenderer.render(baseImage: base, annotations: nil,
