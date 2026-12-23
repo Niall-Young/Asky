@@ -139,4 +139,41 @@ struct ScreenshotCoreTests {
         )
         #expect(url.lastPathComponent == "shot-3.png")
     }
+
+    @Test func trimsOuterTransparentShadowPadding() throws {
+        let width = 80
+        let height = 60
+        let bytesPerRow = width * 4
+        var buffer = [UInt8](repeating: 0, count: height * bytesPerRow)
+        // Outer soft shadow (alpha = 10) around a 40x30 opaque window body at (20, 15).
+        for y in 10..<50 {
+            for x in 12..<68 {
+                let offset = y * bytesPerRow + x * 4
+                let inBody = (20..<60).contains(x) && (15..<45).contains(y)
+                buffer[offset] = inBody ? 240 : 0
+                buffer[offset + 1] = inBody ? 240 : 0
+                buffer[offset + 2] = inBody ? 240 : 0
+                buffer[offset + 3] = inBody ? 255 : 10
+            }
+        }
+        let colorSpace = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let provider = try #require(CGDataProvider(data: Data(buffer) as CFData))
+        let image = try #require(CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: bytesPerRow,
+            space: colorSpace,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent
+        ))
+
+        let trimmed = ScreenshotImageEncoder.trimmingTransparentPadding(image)
+        #expect(trimmed.width == 40)
+        #expect(trimmed.height == 30)
+    }
 }

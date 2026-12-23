@@ -101,4 +101,61 @@ public enum ScreenshotImageEncoder {
         context.draw(oneByOne, in: CGRect(x: 0, y: 0, width: 1, height: 1))
         return SampledRGB(red: rgba[0], green: rgba[1], blue: rgba[2])
     }
+
+    /// Trims outer transparent or low-alpha shadow padding (e.g. from ScreenCaptureKit single-window captures)
+    /// so floating Pin windows wrap tightly around the visible window body without a hollow margin frame.
+    public static func trimmingTransparentPadding(_ image: CGImage, alphaThreshold: UInt8 = 24) -> CGImage {
+        let width = image.width
+        let height = image.height
+        guard width > 2, height > 2 else { return image }
+
+        let alphaInfo = image.alphaInfo
+        let hasAlpha = alphaInfo != .none && alphaInfo != .noneSkipFirst && alphaInfo != .noneSkipLast
+        guard hasAlpha else { return image }
+
+        let bytesPerRow = width * 4
+        var buffer = [UInt8](repeating: 0, count: height * bytesPerRow)
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                data: &buffer,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: bytesPerRow,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else {
+            return image
+        }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        var minX = width
+        var minY = height
+        var maxX = -1
+        var maxY = -1
+
+        for y in 0..<height {
+            let rowOffset = y * bytesPerRow
+            for x in 0..<width {
+                let alpha = buffer[rowOffset + x * 4 + 3]
+                if alpha >= alphaThreshold {
+                    if x < minX { minX = x }
+                    if x > maxX { maxX = x }
+                    if y < minY { minY = y }
+                    if y > maxY { maxY = y }
+                }
+            }
+        }
+
+        guard maxX >= minX, maxY >= minY else { return image }
+        let trimmedWidth = maxX - minX + 1
+        let trimmedHeight = maxY - minY + 1
+        // Skip cropping when already tight (no meaningful transparent border).
+        if minX == 0, minY == 0, trimmedWidth == width, trimmedHeight == height {
+            return image
+        }
+        guard trimmedWidth >= 16, trimmedHeight >= 16 else { return image }
+        let cropRect = CGRect(x: minX, y: minY, width: trimmedWidth, height: trimmedHeight)
+        return image.cropping(to: cropRect) ?? image
+    }
 }

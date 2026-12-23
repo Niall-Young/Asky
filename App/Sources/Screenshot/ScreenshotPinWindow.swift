@@ -21,10 +21,11 @@ final class ScreenshotPinManager {
     }
 
     func pin(image: CGImage, initialScreenRect: CGRect? = nil, label: String? = nil) {
+        let trimmed = ScreenshotImageEncoder.trimmingTransparentPadding(image)
         let id = UUID()
         let controller = ScreenshotPinWindowController(
             id: id,
-            image: image,
+            image: trimmed,
             label: label,
             initialScreenRect: initialScreenRect,
             callbacks: callbacks,
@@ -121,10 +122,12 @@ private final class ScreenshotPinWindowController {
             self?.dismiss()
         }
         panel.contentView = contentView
+        panel.invalidateShadow()
     }
 
     func show() {
         panel.orderFrontRegardless()
+        panel.invalidateShadow()
     }
 
     func dismiss() {
@@ -149,6 +152,7 @@ private final class ScreenshotPinWindowController {
             y: current.midY - newSize.height / 2
         )
         panel.setFrame(CGRect(origin: newOrigin, size: newSize), display: true)
+        panel.invalidateShadow()
     }
 
     private func resetZoom() {
@@ -157,6 +161,7 @@ private final class ScreenshotPinWindowController {
         let current = panel.frame
         let origin = CGPoint(x: current.midX - baseLogicalSize.width / 2, y: current.midY - baseLogicalSize.height / 2)
         panel.setFrame(CGRect(origin: origin, size: baseLogicalSize), display: true)
+        panel.invalidateShadow()
     }
 
     private func toggleCollapse() {
@@ -170,10 +175,11 @@ private final class ScreenshotPinWindowController {
             expandedFrame = panel.frame
             isCollapsed = true
             contentViewRef.isCollapsed = true
-            let collapsedSize = CGSize(width: 120, height: 32)
+            let collapsedSize = CGSize(width: 148, height: 34)
             let origin = CGPoint(x: panel.frame.minX, y: panel.frame.maxY - collapsedSize.height)
             panel.setFrame(CGRect(origin: origin, size: collapsedSize), display: true)
         }
+        panel.invalidateShadow()
     }
 
     private func setOpacity(_ alpha: CGFloat) {
@@ -259,9 +265,16 @@ private final class ScreenshotPinPanel: NSPanel {
 }
 
 private final class ScreenshotPinContentView: NSView {
+    private static let closeButtonSize: CGFloat = 24
+    private static let closeButtonInset: CGFloat = 8
+
     private let cgImage: CGImage
+    private let closeIconImage: NSImage
     private var trackingAreaRef: NSTrackingArea?
     private var isHovered = false
+    private var isCloseHovered = false
+    private var trackingClosePress = false
+
     var isCollapsed = false {
         didSet { needsDisplay = true }
     }
@@ -273,6 +286,7 @@ private final class ScreenshotPinContentView: NSView {
 
     init(frame: CGRect, image: CGImage) {
         self.cgImage = image
+        self.closeIconImage = MingCute.image("xmark", size: 11)
         super.init(frame: frame)
         wantsLayer = true
     }
@@ -281,13 +295,29 @@ private final class ScreenshotPinContentView: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override var acceptsFirstResponder: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { !(showsCloseButton && isCloseHovered) }
+
+    private var closeButtonRect: CGRect {
+        let size = Self.closeButtonSize
+        let inset = isCollapsed ? (bounds.height - size) / 2 : Self.closeButtonInset
+        return CGRect(
+            x: max(4, bounds.maxX - inset - size),
+            y: max(4, bounds.maxY - inset - size),
+            width: size,
+            height: size
+        )
+    }
+
+    private var showsCloseButton: Bool {
+        isHovered || isCollapsed
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let existing = trackingAreaRef { removeTrackingArea(existing) }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
@@ -297,20 +327,51 @@ private final class ScreenshotPinContentView: NSView {
 
     override func mouseEntered(with event: NSEvent) {
         isHovered = true
+        let point = convert(event.locationInWindow, from: nil)
+        isCloseHovered = closeButtonRect.contains(point)
         needsDisplay = true
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        let overClose = showsCloseButton && closeButtonRect.contains(point)
+        if overClose != isCloseHovered {
+            isCloseHovered = overClose
+            needsDisplay = true
+        }
     }
 
     override func mouseExited(with event: NSEvent) {
         isHovered = false
+        isCloseHovered = false
+        trackingClosePress = false
         needsDisplay = true
     }
 
     override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if showsCloseButton && closeButtonRect.contains(point) {
+            trackingClosePress = true
+            return
+        }
+        trackingClosePress = false
         if event.clickCount == 2 {
             onDoubleClick?()
             return
         }
         super.mouseDown(with: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if trackingClosePress {
+            trackingClosePress = false
+            let point = convert(event.locationInWindow, from: nil)
+            if closeButtonRect.contains(point) {
+                onRequestClose?()
+            }
+            return
+        }
+        super.mouseUp(with: event)
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -334,7 +395,9 @@ private final class ScreenshotPinContentView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let path = CGPath(roundedRect: bounds, cornerWidth: 8, cornerHeight: 8, transform: nil)
+        let cornerRadius: CGFloat = isCollapsed ? 10 : 8
+        let path = CGPath(roundedRect: bounds, cornerWidth: cornerRadius, cornerHeight: cornerRadius, transform: nil)
+
         ctx.saveGState()
         ctx.addPath(path)
         ctx.clip()
@@ -348,18 +411,44 @@ private final class ScreenshotPinContentView: NSView {
                 .foregroundColor: NSColor.white.withAlphaComponent(0.92),
             ]
             let size = label.size(withAttributes: attrs)
-            label.draw(at: CGPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2), withAttributes: attrs)
+            label.draw(at: CGPoint(x: 12, y: (bounds.height - size.height) / 2), withAttributes: attrs)
         } else {
             ctx.interpolationQuality = .high
             ctx.draw(cgImage, in: bounds)
         }
         ctx.restoreGState()
 
+        if showsCloseButton {
+            drawCloseButton(ctx: ctx)
+        }
+    }
+
+    private func drawCloseButton(ctx: CGContext) {
+        let rect = closeButtonRect
         ctx.saveGState()
-        ctx.addPath(path)
-        ctx.setStrokeColor(NSColor.white.withAlphaComponent(isHovered ? 0.55 : 0.22).cgColor)
-        ctx.setLineWidth(isHovered ? 1.5 : 0.75)
-        ctx.strokePath()
+        let fillAlpha: CGFloat = isCloseHovered ? 0.86 : 0.64
+        ctx.setFillColor(CGColor(srgbRed: 0.08, green: 0.08, blue: 0.08, alpha: fillAlpha))
+        ctx.fillEllipse(in: rect)
+
+        ctx.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: isCloseHovered ? 0.42 : 0.22))
+        ctx.setLineWidth(0.75)
+        ctx.strokeEllipse(in: rect.insetBy(dx: 0.375, dy: 0.375))
         ctx.restoreGState()
+
+        let iconSize = closeIconImage.size
+        let iconRect = CGRect(
+            x: rect.midX - iconSize.width / 2,
+            y: rect.midY - iconSize.height / 2,
+            width: iconSize.width,
+            height: iconSize.height
+        )
+        // Render white xmark glyph cleanly centered inside the circular pill.
+        let tinted = NSImage(size: iconSize, flipped: false) { drawRect in
+            self.closeIconImage.draw(in: drawRect)
+            NSColor.white.set()
+            drawRect.fill(using: .sourceAtop)
+            return true
+        }
+        tinted.draw(in: iconRect)
     }
 }

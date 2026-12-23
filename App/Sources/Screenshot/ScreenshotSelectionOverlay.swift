@@ -248,7 +248,11 @@ final class ScreenshotSelectionOverlaySession {
         // When user selected an exact window without dragging a custom crop, try transparent window capture.
         if shouldCaptureCleanWindow, let windowCandidate = candidate {
             let label = windowCandidate.ownerName.isEmpty ? nil : windowCandidate.ownerName
-            let shadow = includeWindowShadow
+            // Pin windows already render a native NSPanel drop shadow; baking window shadow padding into
+            // the image creates a hollow transparent margin ring around the pinned window.
+            let isPinAction: Bool
+            if case .pin = action { isPinAction = true } else { isPinAction = false }
+            let shadow = isPinAction ? false : includeWindowShadow
             let cursor = includeCursor
             Task { @MainActor [weak self] in
                 guard let self else { return }
