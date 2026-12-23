@@ -14,7 +14,7 @@ extension ScreenshotAnnotationTool {
         case .arrow: ("arrow.up.right", L10n.text("箭头"), "A")
         case .pen: ("pencil", L10n.text("画笔"), "P")
         case .highlighter: ("paintbrush", L10n.text("荧光笔"), "H")
-        case .text: ("text.cursor", L10n.text("文本"), "T")
+        case .text: ("text-2", L10n.text("文本"), "T")
         case .stepNumber: ("hashtag", L10n.text("步骤序号"), "N")
         case .mosaic: ("square.grid.3x3", L10n.text("马赛克"), "M")
         case .spotlight: ("sun.max", L10n.text("聚光灯"), "S")
@@ -63,7 +63,7 @@ struct ScreenshotAnnotationInspector: View {
 
     var body: some View {
         HStack(spacing: 3) {
-            if tool != .select && tool != .magnifier {
+            if session.showsInspector {
                 if tool != .mosaic {
                     ForEach(ScreenshotAnnotationColor.allCases, id: \.self) { color in
                         Button {
@@ -124,14 +124,7 @@ struct ScreenshotAnnotationInspector: View {
                         }
                     }
                 }
-                ToolbarDivider()
             }
-            ToolbarIconButton(symbol: "arrow.counterclockwise", tooltip: L10n.text("撤销"), shortcut: "⌘Z", action: session.undo)
-                .disabled(!session.document.canUndo)
-                .opacity(session.document.canUndo ? 1 : 0.4)
-            ToolbarIconButton(symbol: "arrow.clockwise", tooltip: L10n.text("重做"), shortcut: "⇧⌘Z", action: session.redo)
-                .disabled(!session.document.canRedo)
-                .opacity(session.document.canRedo ? 1 : 0.4)
         }
         .fixedSize()
         .padding(.horizontal, 9)
@@ -187,6 +180,14 @@ struct ScreenshotAnnotationToolbar: View {
                 }
             }
             ToolbarDivider()
+            ToolbarIconButton(symbol: "corner-up-left", tooltip: L10n.text("撤销"), shortcut: "⌘Z", action: session.undo)
+                .disabled(!session.document.canUndo)
+                .opacity(session.document.canUndo ? 1 : 0.4)
+            ToolbarIconButton(symbol: "corner-up-right", tooltip: L10n.text("重做"), shortcut: "⇧⌘Z", action: session.redo)
+                .disabled(!session.document.canRedo)
+                .opacity(session.document.canRedo ? 1 : 0.4)
+
+            ToolbarDivider()
             ToolbarIconButton(symbol: "text.cursor", tooltip: L10n.text("提取文字"), action: onOCR)
             ToolbarIconButton(symbol: "pin", tooltip: L10n.text("贴图置顶"), action: onPin)
             ToolbarIconButton(symbol: "sparkles", tooltip: L10n.text("问 Asky"), action: onAskAI)
@@ -234,7 +235,7 @@ private struct ToolbarIconButton: View {
         Button(action: action) {
             Image(mingCute: symbol, size: iconSize)
                 .foregroundStyle(emphasized ? AnyShapeStyle(SolidWindowPalette.actionForeground(scheme)) : AnyShapeStyle(ThemeColor.kText))
-                .frame(width: 32, height: 32)
+                .frame(minWidth: 28, idealWidth: 32, maxWidth: 32, minHeight: 32, maxHeight: 32)
                 .background(
                     Capsule()
                         .fill(backgroundStyle)

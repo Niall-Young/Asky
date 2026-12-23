@@ -27,7 +27,7 @@ final class ScreenshotAnnotationSession {
 
     var editingTool: ScreenshotAnnotationTool { document.selected?.tool ?? tool }
     var style: ScreenshotAnnotationStyle { document.selected?.style ?? presets[tool] ?? .init() }
-    var showsInspector: Bool { editingTool != .select || document.canUndo || document.canRedo }
+    var showsInspector: Bool { editingTool != .select && editingTool != .magnifier }
 
     func activate(_ newTool: ScreenshotAnnotationTool) {
         canvas?.commitText()
@@ -307,7 +307,8 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
         layoutTextField()
         window?.makeKey()
         window?.makeFirstResponder(input)
-        input.selectText(nil)
+        // Asking the field to selectText again ends the editor we just opened.
+        input.currentEditor()?.selectAll(nil)
         needsDisplay = true
     }
 

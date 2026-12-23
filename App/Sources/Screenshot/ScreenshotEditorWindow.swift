@@ -90,6 +90,9 @@ private struct ScreenshotEditorContent: View {
                 .clipped()
             ScreenshotAnnotationInspector(session: canvas.session)
                 .nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
+                .opacity(canvas.session.showsInspector ? 1 : 0)
+                // Keep the image stationary when selecting an annotation reveals its controls.
+                .frame(height: 42)
             toolbar.nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
         }
         .padding(12)

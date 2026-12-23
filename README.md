@@ -57,7 +57,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 - **系统动作**可控制音量、外观与媒体播放，支持单独配置快捷键与确认选项。在「设置 › 启动器 › 系统动作」开启「显示菜单栏图标」后，下方会出现「菜单栏开关项」，可选择开关并调整顺序。点击菜单栏图标即可打开原生液态玻璃开关浮层。
 - **屏幕取色**：按所选格式复制色值，保留最近 200 种颜色
 - **截图**：支持区域与智能窗口吸附截图、多显示器冻结选区、像素放大镜（按 `C` 复制色值）、全屏截图、贴图置顶、OCR 取字、左下角可拖拽预览浮窗（支持 PNG / JPEG / HEIC），以及与 AI 对话的双向联动（选区/预览卡「问 Asky」与对话 `+` 号菜单「链接 {应用名}」静默直截上一活跃窗口）；在「设置 › 功能 › 截图」统一配置导出格式、保存位置、浮窗与各命令快捷键
-  - 在选区直接画形状、箭头、笔迹和荧光线，也可添加文字、步骤序号、马赛克、模糊、聚光灯和放大镜。按 `V` 选中标注，双击文字可修改，`⌘Z` 撤销，`⇧⌘Z` 重做。
+  - 在选区直接画形状、箭头、笔迹和荧光线，也可添加文字、步骤序号、马赛克、模糊、聚光灯和放大镜。按 `T` 后点击选区输入文字，回车确认，双击文字可修改。按 `V` 选择标注。主工具栏可撤销（`⌘Z`）和重做（`⇧⌘Z`）。
   - 从预览卡或贴图选择「编辑标注」可在独立窗口继续修改。复制和保存时按原图像素尺寸合成，导出的图片不含可编辑图层。
 - **浏览器搜索**：搜索 Chrome、Safari、Dia 与 ego(lite) 的标签页、书签和浏览历史
 
@@ -280,7 +280,7 @@ New installations start with four tools turned off. Enable Notepad and Window Ma
 - **System Actions** let you control volume, appearance, and media playback, each with its own shortcut and confirmation options. Turn on **Show menu bar icon** in **Settings › Launcher › System Actions**. Use **Menu Bar Switches** directly below it to choose and reorder switches. Click the menu bar icon to open the native Liquid Glass popover.
 - **Pick Screen Color**: copy colors in your preferred format and keep the last 200 distinct colors
 - **Screenshot**: multi-display frozen area and smart window capture with a live pixel loupe (press `C` to copy color), full-screen capture, floating pin windows, OCR text extraction, draggable bottom-left preview cards (PNG / JPEG / HEIC), and two-way AI chat integration (**Ask Asky** actions plus **Link {App}** in the chat `+` menu to silently capture the previous active app window); configure export format, folder, overlay, and shortcuts in **Settings › Features › Screenshot**
-  - Draw shapes, arrows, pen strokes and highlights directly on the selection. Add text, step numbers, pixelation, blur, spotlights or magnifiers. Press `V` to select annotations, double-click text to edit, and use `⌘Z` to undo or `⇧⌘Z` to redo.
+  - Draw shapes, arrows, pen strokes and highlights directly on the selection. Add text, step numbers, pixelation, blur, spotlights or magnifiers. Press `T`, click inside the selection, and type. Press Return to finish or double-click existing text to edit it. Press `V` to select annotations. The main toolbar includes Undo (`⌘Z`) and Redo (`⇧⌘Z`).
   - Choose **Edit annotations** on a preview card or pin to continue in a separate window. Copying or saving flattens the layers at the original pixel dimensions.
 - **Browser Search**: find tabs, bookmarks, and browsing history in Chrome, Safari, Dia, and ego(lite)
 
