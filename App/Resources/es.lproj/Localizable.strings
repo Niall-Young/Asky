@@ -1615,3 +1615,15 @@
 "粉晶" = "Cuarzo rosa";
 "翠绿流光" = "Flujo esmeralda";
 "黑白光影" = "Luz monocromática";
+
+/* Screenshot OCR Panel */
+"清除框选" = "Borrar selección";
+"重新识别" = "Volver a reconocer";
+"正在识别文字…" = "Reconociendo texto";
+"已框选 %d 处文字" = "Zonas de texto seleccionadas: %d";
+"拖动左侧图片框选，或在下方划选文字" = "Arrastra sobre la imagen de la izquierda o selecciona texto abajo";
+"复制选中" = "Copiar selección";
+"复制框选" = "Copiar zonas";
+"复制全部" = "Copiar todo";
+"已复制选中文字" = "Texto seleccionado copiado";
+"已复制全部文字" = "Todo el texto copiado";

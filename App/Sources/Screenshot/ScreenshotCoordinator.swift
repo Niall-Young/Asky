@@ -34,22 +34,26 @@ final class ScreenshotCoordinator {
 
         self.pinManager = ScreenshotPinManager(callbacks: ScreenshotPinCallbacks(
             onEdit: { [weak self] image, label, artwork, beautify in
-                self?.edit(image, label: label, artwork: artwork, beautify: beautify)
+                self?.edit(image, label: label, artwork: artwork, initialPanel: beautify ? .beautify : .none)
             },
             onCopy: { [weak self] image in self?.copyImageToPasteboard(image, showHUD: true) },
             onSave: { [weak self] image, label in _ = self?.saveImageToDisk(image, label: label, showHUD: true) },
-            onOCR: { [weak self] image in self?.runOCR(on: image) },
+            onOCR: { [weak self] image, label, artwork in
+                self?.edit(image, label: label, artwork: artwork, initialPanel: .ocr)
+            },
             onAskAI: { [weak self] image, label in self?.sendToAIChat(image: image, label: label) }
         ))
 
         self.previewTray = ScreenshotPreviewTrayController(callbacks: ScreenshotPreviewCallbacks(
             onEdit: { [weak self] item, beautify in
-                self?.edit(item.cgImage, label: item.label, artwork: item.artwork, beautify: beautify)
+                self?.edit(item.cgImage, label: item.label, artwork: item.artwork, initialPanel: beautify ? .beautify : .none)
             },
             onCopy: { [weak self] item in self?.copyImageToPasteboard(item.cgImage, showHUD: true) },
             onSave: { [weak self] item in _ = self?.saveImageToDisk(item.cgImage, label: item.label, showHUD: true) },
             onPin: { [weak self] item in self?.pinManager.pin(image: item.cgImage, label: item.label, artwork: item.artwork) },
-            onOCR: { [weak self] item in self?.runOCR(on: item.cgImage) },
+            onOCR: { [weak self] item in
+                self?.edit(item.cgImage, label: item.label, artwork: item.artwork, initialPanel: .ocr)
+            },
             onAskAI: { [weak self] item in self?.sendToAIChat(image: item.cgImage, label: item.label) },
             onDismiss: { _ in }
         ))
@@ -65,10 +69,12 @@ final class ScreenshotCoordinator {
         }
     }
 
-    private func edit(_ image: CGImage, label: String?, artwork: ScreenshotArtwork?, beautify: Bool,
+    private func edit(_ image: CGImage, label: String?, artwork: ScreenshotArtwork?, initialPanel: ScreenshotEditorPanelMode,
                       originScreenRect: CGRect? = nil, onReturnToSelection: (@MainActor (ScreenshotArtwork) -> Void)? = nil) {
+        // Editing an existing decorated preview restores its inspector. Explicit OCR always wins.
+        let panel = initialPanel == .none && artwork?.beautify.isEnabled == true ? .beautify : initialPanel
         let editor = ScreenshotEditorWindow(
-            image: image, artwork: artwork, showBeautify: beautify,
+            image: image, artwork: artwork, initialPanel: panel,
             defaultBeautifySettings: app.preferences.screenshotBeautifySettings,
             onBeautifySettingsChange: { [weak self] in self?.saveBeautifySettings($0) },
             originScreenRect: originScreenRect, onReturnToSelection: onReturnToSelection
@@ -85,7 +91,6 @@ final class ScreenshotCoordinator {
             case .pin:
                 self.pinManager.pin(image: output, initialScreenRect: source.beautify.isActive ? nil : originScreenRect,
                                     label: label, artwork: source)
-            case .ocr: self.runOCR(on: output)
             case .askAI: self.sendToAIChat(image: output, label: label)
             }
         } onClose: { [weak self] id, returnedToSelection in
@@ -218,9 +223,9 @@ final class ScreenshotCoordinator {
                 includeCursor: app.preferences.screenshotIncludeCursor,
                 defaultBeautifySettings: app.preferences.screenshotBeautifySettings,
                 onBeautifySettingsChange: { [weak self] in self?.saveBeautifySettings($0) },
-                onEnterBeautify: { [weak self] image, rect, label, artwork in
-                    self?.edit(image, label: label, artwork: artwork, beautify: true, originScreenRect: rect) { [weak self] updated in
-                        self?.activeOverlay?.resumeFromBeautify(with: updated)
+                onEnterEditor: { [weak self] panel, rect, label, artwork in
+                    self?.edit(artwork.image, label: label, artwork: artwork, initialPanel: panel, originScreenRect: rect) { [weak self] updated in
+                        self?.activeOverlay?.resumeFromEditor(with: updated)
                     }
                 }
             ) { [weak self] outcome in
@@ -265,8 +270,8 @@ final class ScreenshotCoordinator {
             }
         case .pin(let image, let screenRect, let label, let artwork):
             pinManager.pin(image: image, initialScreenRect: screenRect, label: label, artwork: artwork)
-        case .ocr(let image):
-            runOCR(on: image)
+        case .ocr(let image, let rect, let label):
+            edit(image, label: label, artwork: nil, initialPanel: .ocr, originScreenRect: rect)
         case .askAI(let image, let label):
             sendToAIChat(image: image, label: label)
         case .copyColor(let sampled):
@@ -325,7 +330,7 @@ final class ScreenshotCoordinator {
         previewTray.show(item: item, position: position, autoDismissSeconds: app.preferences.screenshotPreviewAutoDismissSeconds)
     }
 
-    // MARK: - Copy, Save, OCR, Ask AI
+    // MARK: - Copy, Save, Ask AI
 
     private func copyImageToPasteboard(_ image: CGImage, showHUD: Bool) {
         guard let pngData = try? ScreenshotImageEncoder.encode(image, format: .png) else {
@@ -365,26 +370,6 @@ final class ScreenshotCoordinator {
                 WindowRoomHUD.shared.show(L10n.text("保存截图失败"), kind: .error)
             }
             return nil
-        }
-    }
-
-    private func runOCR(on image: CGImage) {
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            guard let tempURL = try? self.writeStagingFile(image: image, format: .png, label: "ocr") else {
-                WindowRoomHUD.shared.show(L10n.text("文字识别失败"), kind: .error)
-                return
-            }
-            defer { try? FileManager.default.removeItem(at: tempURL) }
-            let recognized = await self.recognizeText(at: tempURL)
-            guard let text = recognized?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
-                WindowRoomHUD.shared.show(L10n.text("未识别到文字"), kind: .warning)
-                return
-            }
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            pasteboard.setString(text, forType: .string)
-            WindowRoomHUD.shared.show(L10n.text("已复制识别文字"), kind: .success)
         }
     }
 

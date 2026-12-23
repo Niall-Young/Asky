@@ -33,9 +33,36 @@ public enum OCRHelperClient {
     /// Images missing from the result failed (or the helper crashed or timed out before reaching them).
     public nonisolated static func recognize(paths: [String], executable: URL) async -> [String: String]? {
         guard !paths.isEmpty else { return [:] }
+        let arguments = fastEnglishOCR ? [OCRHelperProtocol.fastFlag] + paths : paths
+        guard let output = await run(executable, arguments: arguments, imageCount: paths.count) else { return nil }
+        // Preserve complete earlier results even when a later image crashed the helper.
+        let results = OCRHelperProtocol.decode(output.data)
+        var texts: [String: String] = [:]
+        for result in results {
+            if let text = result.text, texts[result.path] == nil { texts[result.path] = text }
+        }
+        return texts
+    }
+
+    public nonisolated static func recognizeBlocks(at url: URL) async -> [OCRHelperProtocol.TextBlock]? {
+        guard let helper = bundledExecutableURL else {
+            return await Task.detached(priority: .userInitiated) {
+                ImageTextRecognizer.recognizeBlocks(at: url)
+            }.value
+        }
+        return await recognizeBlocks(at: url, executable: helper)
+    }
+
+    static func recognizeBlocks(at url: URL, executable: URL) async -> [OCRHelperProtocol.TextBlock]? {
+        guard let output = await run(executable, arguments: [OCRHelperProtocol.blocksFlag, url.path], imageCount: 1),
+              output.status == 0 else { return nil }
+        return OCRHelperProtocol.decodeBlocks(output.data)
+    }
+
+    private static func run(_ executable: URL, arguments: [String], imageCount: Int) async -> (data: Data, status: Int32)? {
         let process = Process(), output = Pipe()
         process.executableURL = executable
-        process.arguments = fastEnglishOCR ? [OCRHelperProtocol.fastFlag] + paths : paths
+        process.arguments = arguments
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
@@ -45,25 +72,19 @@ public enum OCRHelperClient {
         let deadline = DispatchWorkItem { [weak process] in
             if let process { terminateWithEscalation(process) }
         }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeoutSeconds(for: paths.count), execute: deadline)
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeoutSeconds(for: imageCount), execute: deadline)
         defer { deadline.cancel() }
-        let results = await withTaskCancellationHandler {
-            await withCheckedContinuation { (continuation: CheckedContinuation<[OCRHelperProtocol.Result], Never>) in
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<(data: Data, status: Int32), Never>) in
                 DispatchQueue.global(qos: .utility).async {
                     let data = (try? output.fileHandleForReading.readToEnd()) ?? Data()
                     process.waitUntilExit()
-                    continuation.resume(returning: OCRHelperProtocol.decode(data))
+                    continuation.resume(returning: (data, process.terminationStatus))
                 }
             }
         } onCancel: {
             terminateWithEscalation(process)
         }
-
-        var texts: [String: String] = [:]
-        for result in results {
-            if let text = result.text, texts[result.path] == nil { texts[result.path] = text }
-        }
-        return texts
     }
 
     /// Locates selected text inside a window snapshot using the short-lived `asky-ocr` helper,
