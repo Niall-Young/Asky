@@ -31,8 +31,8 @@ struct ScreenshotPreviewCallbacks {
 @MainActor
 final class ScreenshotPreviewTrayController {
     private static let maxVisibleCards = 4
-    private static let cardWidth: CGFloat = 236
-    private static let cardHeight: CGFloat = 152
+    private static let cardWidth: CGFloat = 280
+    private static let cardHeight: CGFloat = 168
     private static let cardSpacing: CGFloat = 10
     private static let screenMargin: CGFloat = 18
 
@@ -219,7 +219,7 @@ private struct ScreenshotPreviewCardView: View {
             // Bottom quick action strip
             HStack(spacing: 3) {
                 PreviewCardActionButton(symbol: "edit-3", tooltip: L10n.text("编辑标注")) { onEdit(false) }
-                PreviewCardActionButton(symbol: "paintbrush", tooltip: L10n.text("美化")) { onEdit(true) }
+                PreviewCardActionButton(symbol: "magic-3", tooltip: L10n.text("美化")) { onEdit(true) }
                 PreviewCardActionButton(symbol: "copy", tooltip: L10n.text("复制"), action: onCopy)
                 PreviewCardActionButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存"), action: onSave)
                 PreviewCardActionButton(symbol: "pin", tooltip: L10n.text("贴图"), action: onPin)

@@ -92,6 +92,7 @@ enum MingCute {
         "social-x": "MingCute-social_x",
         "brain": "MingCute-brain",
         "sparkles": "MingCute-sparkles",
+        "magic-3": "MingCute-magic_3",
         "calendar": "MingCute-calendar",
         "message": "MingCute-message_1",
         "bubble.left": "MingCute-chat_2",

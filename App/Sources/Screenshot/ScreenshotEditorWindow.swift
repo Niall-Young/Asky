@@ -144,7 +144,7 @@ private struct ScreenshotEditorContent: View {
                     if beauty.expanded { beauty.settings.isEnabled = true }
                 } label: {
                     HStack(spacing: 6) {
-                        Image(mingCute: "paintbrush", size: 16)
+                        Image(mingCute: "magic-3", size: 16)
                         Text(L10n.text("美化")).font(.system(size: 13, weight: .medium))
                     }
                     .padding(.horizontal, 14)

@@ -16,6 +16,7 @@ enum ScreenshotOverlayOutcome {
     case copyDefault(CGImage, label: String?, artwork: ScreenshotArtwork?)
     case save(CGImage, label: String?, artwork: ScreenshotArtwork?)
     case pin(CGImage, screenRect: CGRect, label: String?, artwork: ScreenshotArtwork?)
+    case beautify(CGImage, label: String?, artwork: ScreenshotArtwork?)
     case ocr(CGImage)
     case askAI(CGImage, label: String?)
     case copyColor(SampledRGB)
@@ -246,6 +247,7 @@ final class ScreenshotSelectionOverlaySession {
         canvas.isHidden = false
         let toolbarContent = ScreenshotAnnotationToolbar(
             session: canvas.session,
+            onBeautify: { [weak self] in self?.performAction(.beautify) },
             onOCR: { [weak self] in self?.performAction(.ocr) },
             onPin: { [weak self] in self?.performAction(.pin) },
             onAskAI: { [weak self] in self?.performAction(.askAI) },
@@ -320,7 +322,7 @@ final class ScreenshotSelectionOverlaySession {
     }
 
     private enum ToolbarAction {
-        case copy, save, pin, ocr, askAI
+        case copy, save, pin, beautify, ocr, askAI
     }
 
     private func confirmDefault() {
@@ -357,11 +359,14 @@ final class ScreenshotSelectionOverlaySession {
         // When user selected an exact window without dragging a custom crop, try transparent window capture.
         if shouldCaptureCleanWindow, let windowCandidate = candidate {
             let label = windowCandidate.ownerName.isEmpty ? nil : windowCandidate.ownerName
-            // Pin windows already render a native NSPanel drop shadow; baking window shadow padding into
-            // the image creates a hollow transparent margin ring around the pinned window.
-            let isPinAction: Bool
-            if case .pin = action { isPinAction = true } else { isPinAction = false }
-            let shadow = isPinAction ? false : includeWindowShadow
+            // Pin windows and beautify canvases render their own drop shadows; baking window shadow padding
+            // into the image creates an unwanted transparent margin ring.
+            let stripsWindowShadow: Bool
+            switch action {
+            case .pin, .beautify: stripsWindowShadow = true
+            default: stripsWindowShadow = false
+            }
+            let shadow = stripsWindowShadow ? false : includeWindowShadow
             let cursor = includeCursor
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -404,6 +409,7 @@ final class ScreenshotSelectionOverlaySession {
         case .copy: finish(.copyDefault(image, label: label, artwork: artwork))
         case .save: finish(.save(image, label: label, artwork: artwork))
         case .pin: finish(.pin(image, screenRect: screenRect, label: label, artwork: artwork))
+        case .beautify: finish(.beautify(image, label: label, artwork: artwork))
         case .ocr: finish(.ocr(image))
         case .askAI: finish(.askAI(image, label: label))
         }

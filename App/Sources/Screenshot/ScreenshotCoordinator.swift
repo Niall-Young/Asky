@@ -206,6 +206,8 @@ final class ScreenshotCoordinator {
             }
         case .pin(let image, let screenRect, let label, let artwork):
             pinManager.pin(image: image, initialScreenRect: screenRect, label: label, artwork: artwork)
+        case .beautify(let image, let label, let artwork):
+            edit(image, label: label, artwork: artwork, beautify: true)
         case .ocr(let image):
             runOCR(on: image)
         case .askAI(let image, let label):

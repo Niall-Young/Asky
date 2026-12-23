@@ -145,6 +145,7 @@ struct ScreenshotAnnotationInspector: View {
 struct ScreenshotAnnotationToolbar: View {
     let session: ScreenshotAnnotationSession
     var isEditor = false
+    var onBeautify: (() -> Void)? = nil
     let onOCR: () -> Void
     let onPin: () -> Void
     let onAskAI: () -> Void
@@ -168,6 +169,9 @@ struct ScreenshotAnnotationToolbar: View {
                 .opacity(session.document.canRedo ? 1 : 0.4)
 
             ToolbarDivider()
+            if let onBeautify {
+                ToolbarIconButton(symbol: "magic-3", tooltip: L10n.text("美化"), action: onBeautify)
+            }
             ToolbarIconButton(symbol: LauncherFunctionIcon.Kind.screenshotOCR.symbol, tooltip: L10n.text("提取文字"), action: onOCR)
             ToolbarIconButton(symbol: "pin", tooltip: L10n.text("贴图置顶"), action: onPin)
             ToolbarIconButton(symbol: "sparkles", tooltip: L10n.text("问 Asky"), action: onAskAI)
