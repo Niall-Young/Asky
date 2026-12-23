@@ -120,7 +120,7 @@ brew tap niall-young/asky https://github.com/Niall-Young/Asky.git
 brew install --cask niall-young/asky/asky
 ```
 
-也可从 [Releases](https://github.com/Niall-Young/Asky/releases) 下载并打开 DMG，将 `Asky.app` 拖到「应用程序」文件夹图标上。应用内置自动更新，安装前会校验 SHA-256 与开发者签名，可在「设置 › 关于 › 软件更新」中管理。
+也可从 [Releases](https://github.com/Niall-Young/Asky/releases) 下载并打开 DMG，将 `Asky.app` 拖到「应用程序」文件夹图标上。应用内置自动更新，安装前会校验 SHA-256 与开发者签名，可在「设置 › 关于 › 软件更新」中管理；版本更新后，空搜索栏右侧会显示新版本更新日志提示，直接按回车即可在启动器内阅读，也可随时从启动器左下角应用菜单打开。
 
 首次启动后常驻菜单栏，按需完成以下配置：
 
@@ -223,7 +223,7 @@ Debug 和 Release 均使用 Developer ID Application 签名，Release 分发前�
 ./scripts/check.sh
 ```
 
-Debug 构建后可用 `python3 App/Tests/run-launcher-window-regression.py --command-artwork` 离屏检查图标，`--forms` 检查表单，`--calendar` 检查日程筛选、操作菜单和深浅色日程列表，`--pop-to-root` 检查失焦状态保留与自动返回首页，`--snippets --commands-only` 检查片段指令，`--window-snap` 检查窗口拖动、吸附与脱离。
+Debug 构建后可用 `python3 App/Tests/run-launcher-window-regression.py --command-artwork` 离屏检查图标，`--forms` 检查表单，`--calendar` 检查日程筛选、操作菜单和深浅色日程列表，`--changelog` 检查版本更新提示条与启动器内更新日志视图，`--pop-to-root` 检查失焦状态保留与自动返回首页，`--snippets --commands-only` 检查片段指令，`--window-snap` 检查窗口拖动、吸附与脱离。
 
 | 目录 | 职责 |
 | --- | --- |
@@ -339,7 +339,7 @@ brew tap niall-young/asky https://github.com/Niall-Young/Asky.git
 brew install --cask niall-young/asky/asky
 ```
 
-Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases), open it, and drag `Asky.app` onto the Applications folder icon. In-app automatic updates verify SHA-256 checksums and developer signatures, and can be managed in **Settings › About › Software Update**.
+Or download the DMG from [Releases](https://github.com/Niall-Young/Asky/releases), open it, and drag `Asky.app` onto the Applications folder icon. In-app automatic updates verify SHA-256 checksums and developer signatures, and can be managed in **Settings › About › Software Update**; after updating, an inline release notes pill appears in the empty Launcher bar so pressing Return opens the changelog inside the Launcher (also accessible anytime from the Launcher app menu).
 
 Once launched, Asky lives in the menu bar. Set up what you need:
 
@@ -442,7 +442,7 @@ Run repository rule checks and unit tests (pass `--app` to also build the Debug 
 ./scripts/check.sh
 ```
 
-After a Debug build, use `python3 App/Tests/run-launcher-window-regression.py --command-artwork` to check icons offscreen. The flag `--forms` checks forms, `--calendar` checks calendar filters, actions and schedule views in light and dark modes, `--pop-to-root` checks blur state retention and pop-to-root timeouts, `--snippets --commands-only` checks snippet commands, and `--window-snap` checks window dragging, snapping, and release.
+After a Debug build, use `python3 App/Tests/run-launcher-window-regression.py --command-artwork` to check icons offscreen. The flag `--forms` checks forms, `--calendar` checks calendar filters, actions and schedule views in light and dark modes, `--changelog` checks the post-update badge and in-Launcher release notes viewer, `--pop-to-root` checks blur state retention and pop-to-root timeouts, `--snippets --commands-only` checks snippet commands, and `--window-snap` checks window dragging, snapping, and release.
 
 | Directory | Responsibility |
 | --- | --- |

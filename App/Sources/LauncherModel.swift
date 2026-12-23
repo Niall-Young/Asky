@@ -1477,6 +1477,56 @@ final class LauncherModel {
         }
     }
 
+    var updateChangelogBadgeVersion: String? {
+        app.changelog.pendingBadgeVersion
+    }
+
+    var showsUpdateChangelogBadge: Bool {
+        updateChangelogBadgeVersion != nil
+            && !hasScope
+            && inputText.isEmpty
+            && terminal == nil
+            && activeForm == nil
+            && pluginUI == nil
+            && !showsFileTypeFilter
+            && !showsTagFilter
+    }
+
+    var canOpenUpdateChangelogWithReturn: Bool {
+        showsUpdateChangelogBadge && results.isEmpty && !hasStaleResults
+    }
+
+    func openUpdateChangelog() {
+        let version = app.changelog.pendingBadgeVersion
+        app.changelog.markBadgeSeen()
+        openChangelog(version: version, fallbackToLatest: true, direct: false)
+    }
+
+    func dismissUpdateChangelogBadge() {
+        app.changelog.markBadgeSeen()
+    }
+
+    func openChangelog(version: String? = nil, fallbackToLatest: Bool = true, direct: Bool = false) {
+        closeAppMenu()
+        closeActionsMenu()
+        typeMenu.close()
+        tagMenu.close()
+        let targetVersion = version ?? app.changelog.pendingBadgeVersion ?? ToolService.currentAppVersion
+        if let pending = app.changelog.pendingBadgeVersion,
+           AppUpdate.normalizedVersion(targetVersion) == pending {
+            app.changelog.markBadgeSeen()
+        }
+        let cached = app.changelog.cachedNotes(forVersion: targetVersion)
+        activeForm = .changelog(
+            LauncherChangelogViewer(
+                version: targetVersion,
+                fallbackToLatest: fallbackToLatest,
+                direct: direct,
+                initialNotes: cached
+            )
+        )
+    }
+
     /// Return executes the selection; ⌘Return explicitly submits to AI.
     func submit(_ kind: SubmitKind) {
         if isActionsMenuPresented { performHighlightedAction(); return }
@@ -1492,6 +1542,10 @@ final class LauncherModel {
             onAskAI(text)
         case .executeSelection:
             if let pluginUI { pluginUI.invoke(0); return }
+            if canOpenUpdateChangelogWithReturn {
+                openUpdateChangelog()
+                return
+            }
             if (filter == .quickLinks || filter == .notepadSearch), results.isEmpty, !hasStaleResults, let action = primaryLauncherAction {
                 performLauncherAction(action)
                 return

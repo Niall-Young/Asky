@@ -279,6 +279,8 @@ final class AppModel {
     let exchange: ExchangeRateService
     let terminal: TerminalRunner
     private(set) var updater = AppUpdater()
+    private(set) var changelog = AppChangelogController()
+    @ObservationIgnored var onOpenChangelog: (@MainActor () -> Void)?
     private(set) var agent: AgentHost?
 
     #if DEBUG
@@ -288,6 +290,10 @@ final class AppModel {
 
     func replaceUpdaterForTesting(_ updater: AppUpdater) {
         self.updater = updater
+    }
+
+    func replaceChangelogForTesting(_ changelog: AppChangelogController) {
+        self.changelog = changelog
     }
     #endif
     private var mcpServer: MCPLinkServer?
@@ -464,7 +470,11 @@ final class AppModel {
                 BrandTheme.shared.color = brandColor
             }
             if preferences.automaticUpdates != oldValue.automaticUpdates {
-                updater.setAutomatic(preferences.automaticUpdates)
+                updater.onWillInstallRelease = { [weak self] release in
+            self?.changelog.recordInstalledUpdate(release)
+        }
+        changelog.evaluateLaunch()
+        updater.setAutomatic(preferences.automaticUpdates)
             }
             if preferences.language != oldValue.language {
                 ToolService.setApplicationLanguage(preferences.language)
@@ -1249,6 +1259,10 @@ final class AppModel {
                 do { try await Task.sleep(for: .seconds(300), tolerance: .seconds(30)) } catch { return }
             }
         }
+        updater.onWillInstallRelease = { [weak self] release in
+            self?.changelog.recordInstalledUpdate(release)
+        }
+        changelog.evaluateLaunch()
         updater.setAutomatic(preferences.automaticUpdates)
     }
 

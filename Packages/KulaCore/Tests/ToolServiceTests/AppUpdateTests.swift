@@ -134,4 +134,107 @@ import Testing
             try await AppReleaseLookup().latest(fetch: { _ in throw CancellationError() })
         }
     }
+
+    @Test func parsesReleaseNotesBodyAndPublishedDate() throws {
+        let json = """
+        {"tag_name":"v0.4.3","name":"Asky 0.4.3","html_url":"https://github.com/Niall-Young/Asky/releases/tag/v0.4.3",
+         "body":"## 新功能\\n\\n- **记事本** 支持 Markdown 预览",
+         "published_at":"2026-12-22T15:07:49Z",
+         "assets":[
+          {"name":"Asky-0.4.3-macos-arm64.zip","browser_download_url":"https://example.com/Asky-0.4.3-macos-arm64.zip"}]}
+        """
+        let release = try AppUpdate.parseRelease(Data(json.utf8))
+        let notes = try #require(release.releaseNotes)
+        #expect(notes.version == "0.4.3")
+        #expect(notes.title == "Asky 0.4.3")
+        #expect(notes.body.contains("记事本"))
+        #expect(notes.publishedAt != nil)
+
+        let notesOnlyJSON = """
+        {"tag_name":"v0.4.3","name":"","html_url":"https://github.com/Niall-Young/Asky/releases/tag/v0.4.3",
+         "body":"  Hello release  ","published_at":"2026-12-22T15:07:49Z"}
+        """
+        let parsed = try AppUpdate.parseReleaseNotes(Data(notesOnlyJSON.utf8))
+        #expect(parsed.title == "Asky 0.4.3")
+        #expect(parsed.body == "Hello release")
+    }
+
+    @Test func parsesWebReleaseNotesHTMLFallback() throws {
+        let pageURL = URL(string: "https://github.com/Niall-Young/Asky/releases/tag/v0.4.3")!
+        let html = """
+        <html><body>
+        <h1 class="d-inline mr-3">Asky 0.4.3</h1>
+        <relative-time datetime="2026-12-22T15:07:49Z">Dec 22, 2026</relative-time>
+        <div class="markdown-body my-3">
+          <h2>新功能</h2>
+          <ul>
+            <li><strong>记事本</strong> 按 <code>⌥N</code> 打开 &amp; 编辑</li>
+          </ul>
+          <p><a href="https://github.com/Niall-Young/Asky/compare/v0.4.2...v0.4.3">查看完整变更</a></p>
+        </div>
+        </body></html>
+        """
+        let notes = try AppUpdate.parseWebReleaseNotes(pageURL: pageURL, html: Data(html.utf8))
+        #expect(notes.version == "0.4.3")
+        #expect(notes.title == "Asky 0.4.3")
+        #expect(notes.publishedAt != nil)
+        #expect(notes.body.contains("## 新功能"))
+        #expect(notes.body.contains("- **记事本** 按 `⌥N` 打开 & 编辑"))
+        #expect(notes.body.contains("[查看完整变更](https://github.com/Niall-Young/Asky/compare/v0.4.2...v0.4.3)"))
+    }
+
+    @Test func releaseNotesLookupFallsBackFromMissingTagAndRateLimit() async throws {
+        let lookup = AppReleaseLookup()
+        let latestJSON = Data("""
+        {"tag_name":"v0.4.3","name":"Asky 0.4.3","html_url":"https://github.com/Niall-Young/Asky/releases/tag/v0.4.3",
+         "body":"Latest notes","published_at":"2026-12-22T15:07:49Z"}
+        """.utf8)
+        let notes = try await lookup.releaseNotes(forVersion: "0.1.0", fallbackToLatest: true) { request in
+            let url = try #require(request.url)
+            if url == AppUpdate.releaseAPIURL(forVersion: "0.1.0") {
+                return (Data(), HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!)
+            }
+            #expect(url == AppUpdate.latestReleaseURL)
+            return (latestJSON, HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        #expect(notes.version == "0.4.3")
+        #expect(notes.body == "Latest notes")
+
+        await #expect(throws: AppUpdateError.noRelease) {
+            try await AppReleaseLookup().releaseNotes(forVersion: "0.1.0", fallbackToLatest: false) { request in
+                let url = try #require(request.url)
+                return (Data(), HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!)
+            }
+        }
+
+        let webHTML = Data("""
+        <h1 class="d-inline">Asky 0.4.3</h1>
+        <div class="markdown-body"><p>Fallback body</p></div>
+        """.utf8)
+        let webNotes = try await AppReleaseLookup().releaseNotes(forVersion: "0.4.3", fallbackToLatest: false) { request in
+            let url = try #require(request.url)
+            if url.host == "api.github.com" {
+                return (Data(), HTTPURLResponse(url: url, statusCode: 403, httpVersion: nil, headerFields: nil)!)
+            }
+            return (webHTML, HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        #expect(webNotes.version == "0.4.3")
+        #expect(webNotes.body == "Fallback body")
+    }
+
+    @Test func cachesAndLoadsReleaseNotesOnDisk() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "asky-release-notes-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let sample = AppReleaseNotes(
+            version: "0.4.3",
+            title: "Asky 0.4.3",
+            body: "## 新功能\n\n- 更新日志",
+            publishedAt: Date(timeIntervalSince1970: 1_797_952_069),
+            pageURL: URL(string: "https://github.com/Niall-Young/Asky/releases/tag/v0.4.3")!
+        )
+        #expect(AppUpdate.loadCachedReleaseNotes(forVersion: "0.4.3", baseDirectory: dir) == nil)
+        AppUpdate.saveCachedReleaseNotes(sample, baseDirectory: dir)
+        let loaded = AppUpdate.loadCachedReleaseNotes(forVersion: "v0.4.3", baseDirectory: dir)
+        #expect(loaded == sample)
+    }
 }

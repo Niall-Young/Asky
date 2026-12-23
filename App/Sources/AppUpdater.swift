@@ -28,6 +28,8 @@ final class AppUpdater {
     }
     /// Set by the app delegate: true only when restarting cannot interrupt anything the user sees.
     @ObservationIgnored var isQuiet: () -> Bool = { false }
+    /// Called immediately before installing a staged release so the relaunched app can show its changelog.
+    @ObservationIgnored var onWillInstallRelease: (AppRelease) -> Void = { _ in }
     @ObservationIgnored private let checkOperation: CheckOperation
     @ObservationIgnored private let stageOperation: StageOperation
     @ObservationIgnored private var nextCheck: Date?
@@ -289,6 +291,7 @@ final class AppUpdater {
     func restartToInstall() {
         guard case .ready(let staged) = status else { return }
         do {
+            onWillInstallRelease(staged.release)
             try ToolService.installStagedAppUpdate(staged, relaunch: true)
             status = .installing
             NSApp.terminate(nil)
@@ -301,6 +304,7 @@ final class AppUpdater {
     /// Called while quitting: a downloaded update replaces the app after exit without reopening it.
     func installOnQuit() {
         guard case .ready(let staged) = status else { return }
+        onWillInstallRelease(staged.release)
         status = .installing
         if (try? ToolService.installStagedAppUpdate(staged, relaunch: false)) == nil {
             ToolService.discardStagedAppUpdate(staged)

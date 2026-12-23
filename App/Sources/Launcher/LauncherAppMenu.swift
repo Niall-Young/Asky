@@ -30,11 +30,32 @@ struct LauncherAppMenuActions {
     let settingsShortcut: String
     let openSettings: @MainActor () -> Void
     let openAbout: @MainActor () -> Void
+    let openChangelog: @MainActor () -> Void
     let openURL: @MainActor (URL) -> Void
     let quit: @MainActor () -> Void
 
+    init(
+        settingsShortcut: String,
+        openSettings: @escaping @MainActor () -> Void,
+        openAbout: @escaping @MainActor () -> Void,
+        openChangelog: (@MainActor () -> Void)? = nil,
+        openURL: @escaping @MainActor (URL) -> Void,
+        quit: @escaping @MainActor () -> Void
+    ) {
+        self.settingsShortcut = settingsShortcut
+        self.openSettings = openSettings
+        self.openAbout = openAbout
+        self.openChangelog = openChangelog ?? { openURL(LauncherAppMenuCatalog.changelogURL) }
+        self.openURL = openURL
+        self.quit = quit
+    }
+
     @MainActor
-    static func standard(app: AppModel, beforeOpen: @escaping @MainActor () -> Void = {}) -> Self {
+    static func standard(
+        app: AppModel,
+        beforeOpen: @escaping @MainActor () -> Void = {},
+        openChangelog: (@MainActor () -> Void)? = nil
+    ) -> Self {
         Self(
             settingsShortcut: app.preferences.shortcut(.settings).label,
             openSettings: {
@@ -44,6 +65,17 @@ struct LauncherAppMenuActions {
             openAbout: {
                 beforeOpen()
                 app.openSettings(.tab(.about))
+            },
+            openChangelog: {
+                if let openChangelog {
+                    openChangelog()
+                } else if let appOpenChangelog = app.onOpenChangelog {
+                    beforeOpen()
+                    appOpenChangelog()
+                } else {
+                    beforeOpen()
+                    _ = ToolService.openLauncherURL(LauncherAppMenuCatalog.changelogURL)
+                }
             },
             openURL: { url in
                 beforeOpen()
@@ -106,7 +138,7 @@ enum LauncherAppMenuCatalog {
                 icon: .glyph("doc.text"),
                 group: .app,
                 searchKeywords: ["changelog", "releases", "release notes", "更新"]
-            ) { actions.openURL(Self.changelogURL) },
+            ) { actions.openChangelog() },
             LauncherAppMenuItem(
                 id: "about",
                 title: NSLocalizedString("关于 Asky", comment: ""),

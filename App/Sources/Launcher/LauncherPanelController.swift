@@ -381,6 +381,16 @@ final class LauncherController {
         present(mode: .command(query: query))
     }
 
+    func showChangelog(version: String? = nil) {
+        let direct = !isVisible || presentation.isClipboard
+        if presentation.isClipboard {
+            leaveClipboardState()
+            searchInitializedInSession = true
+        }
+        model.openChangelog(version: version, fallbackToLatest: true, direct: direct)
+        showCommand()
+    }
+
     func showClipboard(query: String? = nil,
                        scope: ClipboardAccess.SearchScope = .all,
                        openedDirectly: Bool = true,

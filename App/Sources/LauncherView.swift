@@ -118,7 +118,11 @@ struct LauncherView: View {
                     LauncherAppMenuOverlay(
                         anchor: anchor,
                         isPresented: $model.isAppMenuPresented,
-                        actions: .standard(app: model.app, beforeOpen: { model.onHide() }),
+                        actions: .standard(
+                            app: model.app,
+                            beforeOpen: { model.onHide() },
+                            openChangelog: { model.openChangelog() }
+                        ),
                         onWillOpen: {
                             model.closeActionsMenu()
                             model.typeMenu.close()
@@ -145,6 +149,7 @@ struct LauncherView: View {
                 case .quicklink(let form): QuicklinkEditor(model: model, form: form).id(ObjectIdentifier(form))
                 case .capture(let form): WindowRoomCaptureView(model: model, form: form).id(ObjectIdentifier(form))
                 case .pluginItem(let form): PluginItemEditor(model: model, form: form).id(ObjectIdentifier(form))
+                case .changelog(let viewer): LauncherChangelogView(model: model, viewer: viewer).id(ObjectIdentifier(viewer))
                 }
             } else if let session = model.pluginUI, let page = session.page, page.type == "form" {
                 PluginFormView(model: model, session: session, page: page)
@@ -219,6 +224,14 @@ struct LauncherView: View {
                 )
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
+                if let version = model.updateChangelogBadgeVersion, model.showsUpdateChangelogBadge {
+                    LauncherUpdateChangelogBadge(
+                        version: version,
+                        opensWithReturn: model.canOpenUpdateChangelogWithReturn,
+                        open: model.openUpdateChangelog,
+                        dismiss: model.dismissUpdateChangelogBadge
+                    )
+                }
                 if model.showsFileTypeFilter {
                     LauncherTypeButton(type: model.fileType.typeLabel, isPresented: model.typeMenu.isPresented,
                         shortcut: model.actionPreferences.shortcut(.typeFilter).label, toggle: model.toggleTypeMenu)

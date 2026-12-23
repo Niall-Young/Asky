@@ -221,3 +221,12 @@
 "询问记事本" = "Perguntar ao Bloco de Notas";
 "询问对话历史" = "Perguntar ao histórico";
 "询问启动器" = "Perguntar ao iniciador";
+"v%@ 更新日志" = "Novidades da v%@";
+"查看更新日志" = "Ver notas da versão";
+"不再提示此版本" = "Dispensar para esta versão";
+"按回车查看更新日志" = "Pressione Return para ver as notas da versão";
+"当前版本暂无更新说明" = "Nenhuma nota de versão disponível para esta versão";
+"正在加载更新日志" = "Carregando notas da versão";
+"无法加载更新日志" = "Não foi possível carregar as notas da versão";
+"在 GitHub 查看" = "Ver no GitHub";
+"无法打开链接，请检查默认浏览器设置" = "Não foi possível abrir o link; verifique seu navegador padrão";
