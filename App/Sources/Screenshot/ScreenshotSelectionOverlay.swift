@@ -16,10 +16,24 @@ enum ScreenshotOverlayOutcome {
     case copyDefault(CGImage, label: String?, artwork: ScreenshotArtwork?)
     case save(CGImage, label: String?, artwork: ScreenshotArtwork?)
     case pin(CGImage, screenRect: CGRect, label: String?, artwork: ScreenshotArtwork?)
-    case beautify(CGImage, label: String?, artwork: ScreenshotArtwork?)
     case ocr(CGImage)
     case askAI(CGImage, label: String?)
     case copyColor(SampledRGB)
+}
+
+extension ScreenshotArtwork {
+    // A shadowless window capture replaces only the pixels. Vectors stay in display-local points.
+    func forBeautify(settings: ScreenshotBeautifySettings, cleanImage: CGImage? = nil) -> ScreenshotArtwork {
+        var enabled = settings
+        enabled.isEnabled = true
+        return ScreenshotArtwork(image: cleanImage ?? image, viewport: viewport, document: document, beautify: enabled)
+    }
+
+    var selectionSettings: ScreenshotBeautifySettings {
+        var settings = beautify
+        settings.isEnabled = false
+        return settings
+    }
 }
 
 /// Manages one borderless frozen capture panel per connected display so selection,
@@ -44,12 +58,16 @@ final class ScreenshotSelectionOverlaySession {
     private var selectedWindowCandidate: ScreenshotWindowCandidate?
     private var isPresented = false
     private var isCompleted = false
+    private var isSuspendedForBeautify = false
+    private var savedBeautifySettings = ScreenshotBeautifySettings()
+    private var pendingCapture: Task<Void, Never>?
 
     private let frames: [CapturedDisplayFrame]
     private let mode: ScreenshotOverlayMode
     private let colorFormat: ScreenColorFormat
     private let includeWindowShadow: Bool
     private let includeCursor: Bool
+    private let onEnterBeautify: @MainActor (CGImage, CGRect, String?, ScreenshotArtwork) -> Void
     private let onComplete: @MainActor (ScreenshotOverlayOutcome) -> Void
 
     init(
@@ -58,6 +76,7 @@ final class ScreenshotSelectionOverlaySession {
         colorFormat: ScreenColorFormat,
         includeWindowShadow: Bool,
         includeCursor: Bool,
+        onEnterBeautify: @escaping @MainActor (CGImage, CGRect, String?, ScreenshotArtwork) -> Void,
         onComplete: @escaping @MainActor (ScreenshotOverlayOutcome) -> Void
     ) {
         self.frames = frames
@@ -65,11 +84,12 @@ final class ScreenshotSelectionOverlaySession {
         self.colorFormat = colorFormat
         self.includeWindowShadow = includeWindowShadow
         self.includeCursor = includeCursor
+        self.onEnterBeautify = onEnterBeautify
         self.onComplete = onComplete
     }
 
     func present() {
-        guard !isPresented else { return }
+        guard !isPresented, !isCompleted else { return }
         isPresented = true
         Self.activeSessionCount += 1
         let pointer = NSEvent.mouseLocation
@@ -117,22 +137,58 @@ final class ScreenshotSelectionOverlaySession {
             panels.first?.makeKey()
         }
         NSCursor.crosshair.set()
+        installKeyMonitor()
+    }
 
+    private func installKeyMonitor() {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
             return self.handleKeyDown(event) ? nil : event
         }
     }
 
+    private func removeKeyMonitor() {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
+    }
+
+    private func suspendForBeautify() {
+        isSuspendedForBeautify = true
+        removeKeyMonitor()
+        ScreenshotTooltipPresenter.shared.hide()
+        toolbarPanel?.orderOut(nil)
+        inspectorPanel?.orderOut(nil)
+        annotationCanvas?.isHidden = true
+        for canvas in canvasViews.values { canvas.deactivate() }
+        for panel in panels { panel.orderOut(nil) }
+        // This session still owns its panels and remains counted until dismissal.
+        NSCursor.arrow.set()
+    }
+
+    func resumeFromBeautify(with artwork: ScreenshotArtwork) {
+        guard isSuspendedForBeautify, !isCompleted, let displayID = activeDisplayID,
+              let selection = activeSelection, let canvas = annotationCanvas else { return }
+        isSuspendedForBeautify = false
+        savedBeautifySettings = artwork.selectionSettings
+        canvas.session.document = artwork.document
+        canvas.session.changed()
+        canvas.isHidden = false
+        for view in canvasViews.values { view.reactivate() }
+        for panel in panels { panel.orderFrontRegardless() }
+        canvasViews[displayID]?.window?.makeKey()
+        installKeyMonitor()
+        presentToolbar(for: selection, onDisplayID: displayID)
+    }
+
     func dismiss() {
-        if isPresented {
-            isPresented = false
-            Self.activeSessionCount = max(0, Self.activeSessionCount - 1)
-        }
-        if let keyMonitor {
-            NSEvent.removeMonitor(keyMonitor)
-            self.keyMonitor = nil
-        }
+        guard isPresented else { return }
+        isPresented = false
+        isCompleted = true
+        isSuspendedForBeautify = false
+        Self.activeSessionCount -= 1
+        pendingCapture?.cancel()
+        pendingCapture = nil
+        removeKeyMonitor()
         for canvas in canvasViews.values {
             canvas.deactivate()
         }
@@ -170,7 +226,6 @@ final class ScreenshotSelectionOverlaySession {
 
     private func finish(_ outcome: ScreenshotOverlayOutcome) {
         guard !isCompleted else { return }
-        isCompleted = true
         dismiss()
         onComplete(outcome)
     }
@@ -187,6 +242,8 @@ final class ScreenshotSelectionOverlaySession {
         windowCandidate: ScreenshotWindowCandidate?,
         isDragging: Bool
     ) {
+        pendingCapture?.cancel()
+        pendingCapture = nil
         for (id, canvas) in canvasViews where id != displayID {
             canvas.clearSelection()
         }
@@ -334,30 +391,34 @@ final class ScreenshotSelectionOverlaySession {
     }
 
     private func performAction(_ action: ToolbarAction) {
-        guard let displayID = activeDisplayID,
+        guard !isCompleted, !isSuspendedForBeautify, pendingCapture == nil,
+              let displayID = activeDisplayID,
               let rectInScreen = activeSelection,
               let displayFrame = frames.first(where: { $0.displayID == displayID }) else {
             return
         }
         let candidate = selectedWindowCandidate
-        if let canvas = annotationCanvas {
-            canvas.commitText()
-            if !canvas.session.document.annotations.isEmpty {
-                // Keep the frozen pixels under the vectors. A fresh window capture can
-                // change content and add transparent padding around the original bounds.
-                guard let image = canvas.output() else {
-                    WindowRoomHUD.shared.show(L10n.text("截图合成失败"), kind: .error)
-                    return
-                }
-                dispatchAction(action, image: image, screenRect: rectInScreen, label: candidate?.ownerName,
-                               artwork: canvas.artwork)
+        annotationCanvas?.commitText()
+        let cleanWindow = candidate.flatMap { rectInScreen.equalTo($0.frame) ? $0 : nil }
+        let hasAnnotations = annotationCanvas?.session.document.annotations.isEmpty == false
+        if action == .beautify, cleanWindow == nil || hasAnnotations {
+            enterBeautify(screenRect: rectInScreen, label: candidate?.ownerName)
+            return
+        }
+        if let canvas = annotationCanvas, hasAnnotations {
+            // Keep the frozen pixels under the vectors. A fresh window capture can
+            // change content and add transparent padding around the original bounds.
+            guard let image = canvas.output() else {
+                WindowRoomHUD.shared.show(L10n.text("截图合成失败"), kind: .error)
                 return
             }
+            dispatchAction(action, image: image, screenRect: rectInScreen, label: candidate?.ownerName,
+                           artwork: canvas.artwork)
+            return
         }
-        let shouldCaptureCleanWindow = candidate != nil && rectInScreen.equalTo(candidate!.frame)
 
         // When user selected an exact window without dragging a custom crop, try transparent window capture.
-        if shouldCaptureCleanWindow, let windowCandidate = candidate {
+        if let windowCandidate = cleanWindow {
             let label = windowCandidate.ownerName.isEmpty ? nil : windowCandidate.ownerName
             // Pin windows and beautify canvases render their own drop shadows; baking window shadow padding
             // into the image creates an unwanted transparent margin ring.
@@ -368,8 +429,7 @@ final class ScreenshotSelectionOverlaySession {
             }
             let shadow = stripsWindowShadow ? false : includeWindowShadow
             let cursor = includeCursor
-            Task { @MainActor [weak self] in
-                guard let self else { return }
+            pendingCapture = Task { @MainActor [weak self] in
                 let captured: CGImage?
                 if let clean = try? await ScreenshotCaptureEngine.captureWindow(
                     windowID: CGWindowID(windowCandidate.windowID),
@@ -384,6 +444,8 @@ final class ScreenshotSelectionOverlaySession {
                         screenFrame: displayFrame.screenFrame
                     )
                 }
+                guard let self, !Task.isCancelled else { return }
+                self.pendingCapture = nil
                 guard let image = captured else {
                     self.finish(.cancel)
                     return
@@ -404,12 +466,20 @@ final class ScreenshotSelectionOverlaySession {
         dispatchAction(action, image: cropped, screenRect: rectInScreen, label: nil)
     }
 
+    private func enterBeautify(screenRect: CGRect, label: String?, cleanImage: CGImage? = nil) {
+        guard let canvas = annotationCanvas else { return }
+        canvas.commitText()
+        let source = canvas.artwork.forBeautify(settings: savedBeautifySettings, cleanImage: cleanImage)
+        suspendForBeautify()
+        onEnterBeautify(source.image, screenRect, label, source)
+    }
+
     private func dispatchAction(_ action: ToolbarAction, image: CGImage, screenRect: CGRect, label: String?, artwork: ScreenshotArtwork? = nil) {
         switch action {
         case .copy: finish(.copyDefault(image, label: label, artwork: artwork))
         case .save: finish(.save(image, label: label, artwork: artwork))
         case .pin: finish(.pin(image, screenRect: screenRect, label: label, artwork: artwork))
-        case .beautify: finish(.beautify(image, label: label, artwork: artwork))
+        case .beautify: enterBeautify(screenRect: screenRect, label: label, cleanImage: image)
         case .ocr: finish(.ocr(image))
         case .askAI: finish(.askAI(image, label: label))
         }
@@ -576,6 +646,12 @@ private final class ScreenshotOverlayCanvasView: NSView {
         )
         addTrackingArea(area)
         trackingAreaRef = area
+    }
+
+    func reactivate() {
+        isActive = true
+        updateTrackingAreas()
+        needsDisplay = true
     }
 
     func deactivate() {

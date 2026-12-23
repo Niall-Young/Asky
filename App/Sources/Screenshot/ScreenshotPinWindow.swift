@@ -68,6 +68,27 @@ private final class ScreenshotPinState {
     var opacityPercent: Int { Int((opacityValue * 100).rounded()) }
 }
 
+struct ScreenshotPinPlacement {
+    let baseSize: CGSize
+    let zoom: CGFloat
+    let frame: CGRect
+
+    init(naturalSize: CGSize, initialScreenRect: CGRect?, visibleFrame: CGRect) {
+        if let initial = initialScreenRect, !initial.isEmpty {
+            baseSize = initial.size
+            zoom = 1
+            frame = initial
+            return
+        }
+        // Scale both dimensions together. Independent minimums stretch panoramic captures.
+        baseSize = naturalSize
+        zoom = min(1, visibleFrame.width * 0.92 / naturalSize.width, visibleFrame.height * 0.92 / naturalSize.height)
+        let size = CGSize(width: naturalSize.width * zoom, height: naturalSize.height * zoom)
+        frame = CGRect(x: (visibleFrame.midX - size.width / 2).rounded(),
+                       y: (visibleFrame.midY - size.height / 2).rounded(), width: size.width, height: size.height)
+    }
+}
+
 @MainActor
 private final class ScreenshotPinWindowController {
     let id: UUID
@@ -109,34 +130,13 @@ private final class ScreenshotPinWindowController {
         let scale = targetScreen?.backingScaleFactor ?? 2.0
         let visible = targetScreen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
 
-        // Default to true 1:1 logical size so users can overlay and compare pixel-for-pixel.
-        // Only downscale if the image exceeds 92% of the visible screen area.
-        let natural = CGSize(
-            width: max(60, (CGFloat(image.width) / scale).rounded()),
-            height: max(48, (CGFloat(image.height) / scale).rounded())
+        let placement = ScreenshotPinPlacement(
+            naturalSize: CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale),
+            initialScreenRect: initialScreenRect, visibleFrame: visible
         )
-        let targetRect: CGRect
-        if let initial = initialScreenRect, initial.width >= 40, initial.height >= 40 {
-            self.baseLogicalSize = initial.size
-            targetRect = initial
-        } else {
-            let maxW = visible.width * 0.92
-            let maxH = visible.height * 0.92
-            let fit = min(1.0, min(maxW / natural.width, maxH / natural.height))
-            let size = CGSize(
-                width: max(60, (natural.width * fit).rounded()),
-                height: max(48, (natural.height * fit).rounded())
-            )
-            self.baseLogicalSize = natural
-            self.state.zoomScale = fit
-            targetRect = CGRect(
-                x: (visible.midX - size.width / 2).rounded(),
-                y: (visible.midY - size.height / 2).rounded(),
-                width: size.width,
-                height: size.height
-            )
-        }
-
+        baseLogicalSize = placement.baseSize
+        state.zoomScale = placement.zoom
+        let targetRect = placement.frame
         let panel = ScreenshotPinPanel(contentRect: targetRect)
         let canvas = ScreenshotPinCanvasView(frame: CGRect(origin: .zero, size: targetRect.size), image: image, state: state)
         self.panel = panel
@@ -489,7 +489,7 @@ private final class ScreenshotPinCanvasView: NSView {
             if hasBadge {
                 statusHost.layoutSubtreeIfNeeded()
                 let fit = statusHost.fittingSize
-                let width = min(bounds.width - 20, max(100, fit.width + 8))
+                let width = min(max(0, bounds.width - 20), max(100, fit.width + 8))
                 let height = max(32, fit.height + 6)
                 statusHost.frame = CGRect(
                     x: ((bounds.width - width) / 2).rounded(),

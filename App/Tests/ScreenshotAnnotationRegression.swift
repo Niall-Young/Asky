@@ -29,6 +29,7 @@ private enum ScreenshotAnnotationRegression {
         }
         checkInspectorHeight()
         checkBeautifyPreview()
+        checkBeautifyTransition()
         for overlay in [true, false] { checkText(inOverlay: overlay) }
         print("PASS screenshot icons, inspector heights, text input, re-editing, export and history in overlay and editor")
     }
@@ -172,5 +173,61 @@ private enum ScreenshotAnnotationRegression {
         session.redo()
         precondition(session.document.selected == original)
         precondition(!panel.isVisible)
+    }
+
+    private static func checkBeautifyTransition() {
+        let primary = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let centered = CGRect(x: 520, y: 350, width: 400, height: 200)
+        let center = BeautifyStageTransitionMetrics(originScreenRect: centered, screenFrame: primary, imageFrame: centered)
+        precondition(center.offset == .zero && center.scale == 1)
+
+        // The second display is to the left and above. The sidebar and asymmetric padding
+        // shift the image center to (500, 360) in the editor's top-leading coordinates.
+        let secondary = CGRect(x: -1600, y: 300, width: 1600, height: 1000)
+        let imageFrame = CGRect(x: 100, y: 160, width: 800, height: 400)
+        let topLeft = CGRect(x: -1600, y: 1100, width: 400, height: 200)
+        let bottomRight = CGRect(x: -400, y: 300, width: 400, height: 200)
+        for (origin, expected) in [(topLeft, CGSize(width: -300, height: -260)),
+                                   (bottomRight, CGSize(width: 900, height: 540))] {
+            let metrics = BeautifyStageTransitionMetrics(originScreenRect: origin, screenFrame: secondary, imageFrame: imageFrame)
+            precondition(metrics.offset == expected && metrics.scale == 0.5)
+        }
+        for (origin, image) in [(nil, imageFrame), (CGRect.zero, imageFrame), (topLeft, CGRect.zero)] as [(CGRect?, CGRect)] {
+            let metrics = BeautifyStageTransitionMetrics(originScreenRect: origin, screenFrame: secondary, imageFrame: image)
+            precondition(metrics.offset == .zero && metrics.scale == 1)
+        }
+
+        let context = CGContext(data: nil, width: 800, height: 400, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let viewport = CGRect(x: 132.5, y: 225, width: 400, height: 200)
+        let frozen = ScreenshotArtwork(image: context.makeImage()!, viewport: viewport, document: .init())
+        let overlay = ScreenshotAnnotationCanvasView(artwork: frozen, inOverlay: true)
+        let clean = context.makeImage()!
+        let entry = overlay.artwork.forBeautify(settings: .init(), cleanImage: clean)
+        precondition(entry.image === clean && entry.viewport == viewport && entry.document.annotations.isEmpty)
+        precondition(entry.beautify.isEnabled)
+        let editor = ScreenshotAnnotationCanvasView(artwork: entry, inOverlay: false)
+        let arrow = ScreenshotAnnotation(tool: .arrow, start: CGPoint(x: 140, y: 260), end: CGPoint(x: 225, y: 360))
+        editor.session.document.put(arrow)
+        editor.session.document.translate(id: arrow.id, delta: CGSize(width: 40, height: 20))
+        var result = editor.artwork
+        result.beautify = .init(isEnabled: true, padding: 82, aspectRatio: .ratio1x1, position: .bottomRight)
+        overlay.session.document = result.document
+        overlay.session.changed()
+        let kept = result.selectionSettings
+        precondition(!kept.isEnabled && overlay.artwork.image === frozen.image)
+        let reopened = overlay.artwork.forBeautify(settings: kept)
+        precondition(reopened.viewport == viewport && reopened.document == editor.session.document)
+        precondition(reopened.beautify == result.beautify)
+        overlay.session.undo()
+        precondition(overlay.session.document.selected == arrow)
+        let originalPin = ScreenshotPinPlacement(naturalSize: viewport.size, initialScreenRect: topLeft, visibleFrame: secondary)
+        precondition(originalPin.frame == topLeft && originalPin.zoom == 1)
+        let smallPin = ScreenshotPinPlacement(naturalSize: viewport.size, initialScreenRect: nil, visibleFrame: secondary)
+        precondition(smallPin.frame.size == viewport.size && smallPin.zoom == 1)
+        let panorama = ScreenshotPinPlacement(naturalSize: CGSize(width: 3200, height: 50),
+                                              initialScreenRect: nil, visibleFrame: secondary)
+        precondition(panorama.frame.size == CGSize(width: 1472, height: 23) && secondary.contains(panorama.frame))
+        print("PASS screenshot beautify transition geometry, clean capture viewport, annotations, history, settings and pin sizing")
     }
 }
