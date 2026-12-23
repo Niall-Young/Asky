@@ -335,9 +335,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         case .returnToSource:
             returnToSource()
         case .setPanel(let panel):
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
-                beauty.setPanel(panel)
-            }
+            beauty.setPanel(panel)
         case .dismissOCR:
             beauty.dismissOCR()
         }
@@ -567,6 +565,7 @@ private struct ScreenshotEditorContent: View {
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
+        .animation(.spring(response: 0.28, dampingFraction: 0.88), value: beauty.panelMode)
         .padding(16)
         .padding(safeInsets)
         .background(ScreenshotEditorScrim(beauty: beauty))
