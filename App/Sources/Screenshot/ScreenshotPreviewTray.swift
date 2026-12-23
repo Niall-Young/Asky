@@ -267,7 +267,7 @@ private struct PreviewCardActionButton: View {
         .buttonStyle(.pressless)
         .actionArrowCursor()
         .onHover { hovered = $0 }
-        .help(tooltip)
+        .screenshotTooltip(tooltip)
     }
 }
 
@@ -297,7 +297,7 @@ private struct PreviewCardCircleButton: View {
         .buttonStyle(.pressless)
         .actionArrowCursor()
         .onHover { hovered = $0 }
-        .help(tooltip)
+        .screenshotTooltip(tooltip)
     }
 }
 

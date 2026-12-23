@@ -204,6 +204,7 @@ private final class ScreenshotPinWindowController {
     func dismiss() {
         statusBadgeTimer?.invalidate()
         statusBadgeTimer = nil
+        ScreenshotTooltipPresenter.shared.hide()
         panel.orderOut(nil)
         onClose(id)
     }
@@ -640,7 +641,7 @@ private struct PinCloseButtonHUD: View {
     let onClose: () -> Void
 
     var body: some View {
-        PinGlassCircleButton(symbol: "xmark", iconSize: 12.5, diameter: 28, tooltip: L10n.text("关闭贴图"), action: onClose)
+        PinGlassCircleButton(symbol: "xmark", iconSize: 12.5, diameter: 28, tooltip: L10n.text("关闭贴图"), shortcut: "Esc", action: onClose)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -710,6 +711,7 @@ private struct PinGlassCircleButton: View {
     let iconSize: CGFloat
     let diameter: CGFloat
     let tooltip: String
+    var shortcut: String? = nil
     let action: () -> Void
     @State private var hovered = false
 
@@ -734,7 +736,7 @@ private struct PinGlassCircleButton: View {
         .buttonStyle(.pressless)
         .actionArrowCursor()
         .onHover { hovered = $0 }
-        .help(tooltip)
+        .screenshotTooltip(tooltip, shortcut: shortcut)
     }
 }
 
@@ -758,7 +760,7 @@ private struct PinGlassPillButton: View {
         .buttonStyle(.pressless)
         .actionArrowCursor()
         .onHover { hovered = $0 }
-        .help(tooltip)
+        .screenshotTooltip(tooltip)
     }
 }
 
@@ -783,6 +785,6 @@ private struct PinZoomPercentButton: View {
         .buttonStyle(.pressless)
         .actionArrowCursor()
         .onHover { hovered = $0 }
-        .help(L10n.text("点击重置为 100%"))
+        .screenshotTooltip(L10n.text("点击重置为 100%"))
     }
 }

@@ -128,6 +128,7 @@ final class ScreenshotSelectionOverlaySession {
         for canvas in canvasViews.values {
             canvas.deactivate()
         }
+        ScreenshotTooltipPresenter.shared.hide()
         toolbarPanel?.orderOut(nil)
         toolbarPanel = nil
         for panel in panels {
@@ -990,9 +991,9 @@ private struct ScreenshotOverlayToolbarView: View {
 
             ToolbarDivider()
 
-            ToolbarIconButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存到文件夹"), action: onSave)
-            ToolbarIconButton(symbol: "xmark", tooltip: L10n.text("取消"), action: onCancel)
-            ToolbarIconButton(symbol: "checkmark", tooltip: L10n.text("完成并复制"), emphasized: true, action: onCopy)
+            ToolbarIconButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存到文件夹"), shortcut: "⌘S", action: onSave)
+            ToolbarIconButton(symbol: "xmark", tooltip: L10n.text("取消"), shortcut: "Esc", action: onCancel)
+            ToolbarIconButton(symbol: "checkmark", tooltip: L10n.text("完成并复制"), shortcut: "↵", emphasized: true, action: onCopy)
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 6)
@@ -1018,6 +1019,7 @@ private struct ToolbarIconButton: View {
     let symbol: String
     var iconSize: CGFloat = 18
     let tooltip: String
+    var shortcut: String? = nil
     var emphasized = false
     let action: () -> Void
 
@@ -1037,7 +1039,7 @@ private struct ToolbarIconButton: View {
         }
         .buttonStyle(.pressless)
         .onHover { hovered = $0 }
-        .help(tooltip)
+        .screenshotTooltip(tooltip, shortcut: shortcut)
     }
 
     private var backgroundStyle: AnyShapeStyle {
