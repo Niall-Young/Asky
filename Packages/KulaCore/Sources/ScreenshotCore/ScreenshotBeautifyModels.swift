@@ -16,6 +16,7 @@ public extension ScreenshotRGBColor {
 public enum ScreenshotGradientPreset: String, CaseIterable, Codable, Sendable {
     case aurora, sunset, ocean, mint, blossom, clay, midnight, amber
     case lilac, glacier, berry, citrus, lagoon, dusk, graphite
+    case cobalt, coral, emerald, flamingo, indigo, meadow, obsidian, peach, sage, twilight
 
     public var colors: [ScreenshotRGBColor] {
         let stops: [Int] = switch self {
@@ -34,9 +35,24 @@ public enum ScreenshotGradientPreset: String, CaseIterable, Codable, Sendable {
         case .lagoon: [0x074453, 0x54d7bf, 0x147e94, 0x93edbc]
         case .dusk: [0x493674, 0xffac98, 0x9663bf, 0xf292be]
         case .graphite: [0x171921, 0x737988, 0x404451, 0x989faf]
+        case .cobalt: [0x102894, 0x83ddff, 0x3666ef, 0x7065fb]
+        case .coral: [0xc63b52, 0xffdfac, 0xff8960, 0xff9fbc]
+        case .emerald: [0x053b36, 0x9aebcb, 0x059677, 0x55b997]
+        case .flamingo: [0x96387c, 0xffd8bd, 0xf468ae, 0xfe8091]
+        case .indigo: [0x18134c, 0xa597ff, 0x5359cd, 0x6598fc]
+        case .meadow: [0x38734c, 0xf8f7a9, 0x98cc65, 0x79daca]
+        case .obsidian: [0x090912, 0x515165, 0x212335, 0x403749]
+        case .peach: [0xeb8660, 0xfff2d8, 0xffbd99, 0xf5a4ab]
+        case .sage: [0x60776f, 0xeceacb, 0xa3be9e, 0xb9d7cf]
+        case .twilight: [0x32265d, 0xf9bb88, 0x9058a3, 0x5b80bf]
         }
         return stops.map(ScreenshotRGBColor.init(hex:))
     }
+}
+
+public enum ScreenshotArtisticWallpaper: String, CaseIterable, Codable, Sendable {
+    case silkViolet, silkSunset, prismFrost, auroraMist, oceanWave
+    case sandDunes, cosmicNight, roseQuartz, emeraldFlow, studioMono
 }
 
 public enum ScreenshotBackdropStyle: Hashable, Codable, Sendable {
@@ -46,15 +62,17 @@ public enum ScreenshotBackdropStyle: Hashable, Codable, Sendable {
     case grid(dark: Bool)
     case bundledWallpaper(id: String)
     case desktopWallpaper(blurred: Bool)
+    case systemWallpaper(path: String)
+    case artisticWallpaper(ScreenshotArtisticWallpaper)
     case customImage(id: String)
 
     public init(from decoder: Decoder) throws {
         // Keep Swift's synthesized enum representation, including the retired adaptive backdrop.
         enum StyleKey: String, CodingKey {
-            case none, adaptive, gradient, solid, grid, bundledWallpaper, desktopWallpaper, customImage
+            case none, adaptive, gradient, solid, grid, bundledWallpaper, desktopWallpaper, systemWallpaper, artisticWallpaper, customImage
         }
         enum PayloadKey: String, CodingKey {
-            case value = "_0", dark, id, blurred
+            case value = "_0", dark, id, blurred, path
         }
 
         let container = try decoder.container(keyedBy: StyleKey.self)
@@ -71,13 +89,20 @@ public enum ScreenshotBackdropStyle: Hashable, Codable, Sendable {
         case .grid: self = .grid(dark: try payload.decode(Bool.self, forKey: .dark))
         case .bundledWallpaper: self = .bundledWallpaper(id: try payload.decode(String.self, forKey: .id))
         case .desktopWallpaper: self = .desktopWallpaper(blurred: try payload.decode(Bool.self, forKey: .blurred))
+        case .systemWallpaper: self = .systemWallpaper(path: try payload.decode(String.self, forKey: .path))
+        case .artisticWallpaper: self = .artisticWallpaper(try payload.decode(ScreenshotArtisticWallpaper.self, forKey: .value))
         case .customImage: self = .customImage(id: try payload.decode(String.self, forKey: .id))
         }
     }
 
+    public var supportsBlur: Bool {
+        if case .artisticWallpaper = self { return true }
+        return usesImage
+    }
+
     public var usesImage: Bool {
         switch self {
-        case .bundledWallpaper, .desktopWallpaper, .customImage: true
+        case .bundledWallpaper, .desktopWallpaper, .systemWallpaper, .customImage: true
         default: false
         }
     }

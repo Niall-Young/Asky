@@ -17,6 +17,8 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
     private var isClosed = false
 
     init(image: CGImage, artwork: ScreenshotArtwork?, showBeautify: Bool,
+         defaultBeautifySettings: ScreenshotBeautifySettings = .init(),
+         onBeautifySettingsChange: ((ScreenshotBeautifySettings) -> Void)? = nil,
          originScreenRect: CGRect? = nil, onReturnToSelection: (@MainActor (ScreenshotArtwork) -> Void)? = nil,
          onAction: @escaping (Action, CGImage, ScreenshotArtwork) -> Void,
          onClose: @escaping (UUID, Bool) -> Void) {
@@ -28,7 +30,9 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         let viewport = CGRect(x: 0, y: 0, width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
         let source = artwork ?? ScreenshotArtwork(image: image, viewport: viewport, document: .init())
         canvas = ScreenshotAnnotationCanvasView(artwork: source, inOverlay: false)
-        beauty = ScreenshotBeautifySession(source: source, showBeautify: showBeautify)
+        beauty = ScreenshotBeautifySession(source: source, showBeautify: showBeautify,
+                                           defaultBeautifySettings: defaultBeautifySettings,
+                                           onBeautifySettingsChange: onBeautifySettingsChange)
         self.onReturnToSelection = onReturnToSelection
         self.onAction = onAction
         self.onClose = onClose
@@ -172,23 +176,50 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
 
 @MainActor @Observable
 final class ScreenshotBeautifySession {
-    var settings: ScreenshotBeautifySettings
+    var settings: ScreenshotBeautifySettings {
+        didSet {
+            if settings.preferredStyle != oldValue.preferredStyle {
+                onBeautifySettingsChange?(settings.preferredStyle)
+            }
+        }
+    }
+    private var onBeautifySettingsChange: ((ScreenshotBeautifySettings) -> Void)?
     var isPresented = false
     var isReturning = false
     var desktopRevision = 0
     let image: CGImage
     let store = ScreenshotBackdropStore.shared
 
-    init(source: ScreenshotArtwork, showBeautify: Bool) {
+    init(source: ScreenshotArtwork, showBeautify: Bool,
+         defaultBeautifySettings: ScreenshotBeautifySettings = .init(),
+         onBeautifySettingsChange: ((ScreenshotBeautifySettings) -> Void)? = nil) {
         image = source.image
-        settings = source.beautify
-        if showBeautify { settings.isEnabled = true }
+        var initial = source.beautify
+        if !initial.isActive {
+            initial = defaultBeautifySettings
+            initial.isEnabled = showBeautify
+        }
+        settings = initial
+        // Opening an old pin, even one with a missing file, must not replace the user's defaults.
         restoreMissingBackdrop()
+        self.onBeautifySettingsChange = onBeautifySettingsChange
+    }
+
+    func reset() {
+        let defaults = ScreenshotBeautifySettings(isEnabled: true)
+        if settings == defaults {
+            onBeautifySettingsChange?(defaults.preferredStyle)
+        } else {
+            settings = defaults
+        }
     }
 
     func restoreMissingBackdrop() {
-        if case .customImage(let id) = settings.backdrop, !store.ids.contains(id) {
+        switch settings.backdrop {
+        case .customImage(let id) where !store.isAvailableCustomImage(id: id),
+             .systemWallpaper(let id) where !store.isAvailableSystemWallpaper(path: id):
             settings.backdrop = .gradient(.aurora)
+        default: break
         }
     }
 

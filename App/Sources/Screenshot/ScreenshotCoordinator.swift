@@ -58,10 +58,19 @@ final class ScreenshotCoordinator {
         }
     }
 
+    private func saveBeautifySettings(_ settings: ScreenshotBeautifySettings) {
+        let style = settings.preferredStyle
+        if style != app.preferences.screenshotBeautifySettings {
+            app.preferences.screenshotBeautifySettings = style
+        }
+    }
+
     private func edit(_ image: CGImage, label: String?, artwork: ScreenshotArtwork?, beautify: Bool,
                       originScreenRect: CGRect? = nil, onReturnToSelection: (@MainActor (ScreenshotArtwork) -> Void)? = nil) {
         let editor = ScreenshotEditorWindow(
             image: image, artwork: artwork, showBeautify: beautify,
+            defaultBeautifySettings: app.preferences.screenshotBeautifySettings,
+            onBeautifySettingsChange: { [weak self] in self?.saveBeautifySettings($0) },
             originScreenRect: originScreenRect, onReturnToSelection: onReturnToSelection
         ) { [weak self] action, output, source in
             guard let self else { return }
@@ -207,6 +216,8 @@ final class ScreenshotCoordinator {
                 colorFormat: app.preferences.screenColorFormat,
                 includeWindowShadow: app.preferences.screenshotIncludeWindowShadow,
                 includeCursor: app.preferences.screenshotIncludeCursor,
+                defaultBeautifySettings: app.preferences.screenshotBeautifySettings,
+                onBeautifySettingsChange: { [weak self] in self?.saveBeautifySettings($0) },
                 onEnterBeautify: { [weak self] image, rect, label, artwork in
                     self?.edit(image, label: label, artwork: artwork, beautify: true, originScreenRect: rect) { [weak self] updated in
                         self?.activeOverlay?.resumeFromBeautify(with: updated)

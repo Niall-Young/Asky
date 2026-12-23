@@ -1591,3 +1591,27 @@
 "潟湖" = "Lagoa";
 "暮色" = "Anoitecer";
 "石墨" = "Grafite";
+
+/* Screenshot beautification — wallpaper sections and presets */
+"桌面与系统壁纸" = "Papéis de parede da mesa e do sistema";
+"内置精选" = "Seleção integrada";
+"钴蓝" = "Azul-cobalto";
+"珊瑚" = "Coral";
+"翡翠" = "Esmeralda";
+"火烈鸟" = "Flamingo";
+"靛蓝" = "Índigo";
+"草甸" = "Prado";
+"黑曜石" = "Obsidiana";
+"蜜桃" = "Pêssego";
+"鼠尾草" = "Sálvia";
+"薄暮" = "Crepúsculo";
+"紫罗兰丝绸" = "Seda violeta";
+"落日绸缎" = "Cetim ao pôr do sol";
+"冰霜棱镜" = "Prisma de gelo";
+"极光薄雾" = "Névoa boreal";
+"海浪" = "Ondas do mar";
+"沙丘" = "Dunas de areia";
+"星夜" = "Noite estrelada";
+"粉晶" = "Quartzo rosa";
+"翠绿流光" = "Fluxo esmeralda";
+"黑白光影" = "Luz monocromática";

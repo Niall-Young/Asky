@@ -30,9 +30,7 @@ extension ScreenshotArtwork {
     }
 
     var selectionSettings: ScreenshotBeautifySettings {
-        var settings = beautify
-        settings.isEnabled = false
-        return settings
+        beautify.preferredStyle
     }
 }
 
@@ -65,7 +63,8 @@ final class ScreenshotSelectionOverlaySession {
     private var isPresented = false
     private var isCompleted = false
     private var isSuspendedForBeautify = false
-    private var savedBeautifySettings = ScreenshotBeautifySettings()
+    private var savedBeautifySettings: ScreenshotBeautifySettings
+    private let onBeautifySettingsChange: ((ScreenshotBeautifySettings) -> Void)?
     private var pendingCapture: Task<Void, Never>?
 
     private let frames: [CapturedDisplayFrame]
@@ -82,6 +81,8 @@ final class ScreenshotSelectionOverlaySession {
         colorFormat: ScreenColorFormat,
         includeWindowShadow: Bool,
         includeCursor: Bool,
+        defaultBeautifySettings: ScreenshotBeautifySettings = .init(),
+        onBeautifySettingsChange: ((ScreenshotBeautifySettings) -> Void)? = nil,
         onEnterBeautify: @escaping @MainActor (CGImage, CGRect, String?, ScreenshotArtwork) -> Void,
         onComplete: @escaping @MainActor (ScreenshotOverlayOutcome) -> Void
     ) {
@@ -90,6 +91,8 @@ final class ScreenshotSelectionOverlaySession {
         self.colorFormat = colorFormat
         self.includeWindowShadow = includeWindowShadow
         self.includeCursor = includeCursor
+        savedBeautifySettings = defaultBeautifySettings.preferredStyle
+        self.onBeautifySettingsChange = onBeautifySettingsChange
         self.onEnterBeautify = onEnterBeautify
         self.onComplete = onComplete
     }
@@ -196,7 +199,10 @@ final class ScreenshotSelectionOverlaySession {
               let selection = activeSelection, let canvas = annotationCanvas else { return }
         isSuspendedForBeautify = false
         Self.visibleOverlaySessionCount += 1
-        savedBeautifySettings = artwork.selectionSettings
+        if savedBeautifySettings != artwork.selectionSettings {
+            savedBeautifySettings = artwork.selectionSettings
+            onBeautifySettingsChange?(savedBeautifySettings)
+        }
         canvas.session.document = artwork.document
         canvas.session.changed()
         canvas.isHidden = false
