@@ -70,17 +70,17 @@ struct ScreenshotAnnotationInspector: View {
                     ToolbarDivider()
                 }
                 if tool == .mosaic {
-                    ToolbarIconButton(symbol: "mosaic", tooltip: L10n.text("马赛克"), emphasized: style.privacy == .pixelate) {
+                    ToolbarIconButton(symbol: "mosaic", tooltip: L10n.text("马赛克"), selected: style.privacy == .pixelate) {
                         session.modify { $0.privacy = .pixelate }
                     }
-                    ToolbarIconButton(symbol: "eye.slash", tooltip: L10n.text("高斯模糊"), emphasized: style.privacy == .blur) {
+                    ToolbarIconButton(symbol: "eye.slash", tooltip: L10n.text("高斯模糊"), selected: style.privacy == .blur) {
                         session.modify { $0.privacy = .blur }
                     }
                     ToolbarDivider()
-                    ToolbarIconButton(symbol: "rectangle", tooltip: L10n.text("框选"), emphasized: !style.brush) {
+                    ToolbarIconButton(symbol: "rectangle", tooltip: L10n.text("框选"), selected: !style.brush) {
                         session.modify { $0.brush = false }
                     }
-                    ToolbarIconButton(symbol: "paintbrush", tooltip: L10n.text("笔刷"), emphasized: style.brush) {
+                    ToolbarIconButton(symbol: "paintbrush", tooltip: L10n.text("笔刷"), selected: style.brush) {
                         session.modify { $0.brush = true }
                     }
                     valueButtons([6, 12, 20, 32], key: \.strength, title: L10n.text("强度"))
@@ -89,7 +89,7 @@ struct ScreenshotAnnotationInspector: View {
                     valueButtons([1, 3, 5, 8], key: \.lineWidth, title: L10n.text("粗细"))
                 }
                 if tool == .rectangle || tool == .roundedRectangle || tool == .ellipse {
-                    ToolbarIconButton(symbol: "stop.fill", tooltip: L10n.text("填充"), emphasized: style.filled) {
+                    ToolbarIconButton(symbol: "stop.fill", tooltip: L10n.text("填充"), selected: style.filled) {
                         session.modify { $0.filled.toggle() }
                     }
                 }
@@ -100,7 +100,7 @@ struct ScreenshotAnnotationInspector: View {
                 if tool == .text || tool == .stepNumber {
                     valueButtons([14, 20, 28, 40], key: \.fontSize, title: L10n.text("字号"))
                     if tool != .stepNumber {
-                        ToolbarIconButton(symbol: "rectangle.inset.filled", tooltip: L10n.text("文字背景"), emphasized: style.textBackground) {
+                        ToolbarIconButton(symbol: "rectangle.inset.filled", tooltip: L10n.text("文字背景"), selected: style.textBackground) {
                             session.modify { $0.textBackground.toggle() }
                         }
                     }
@@ -119,6 +119,7 @@ struct ScreenshotAnnotationInspector: View {
                               title: String) -> some View {
         HStack(spacing: 1) {
             ForEach(values, id: \.self) { value in
+                let selected = style[keyPath: key] == value
                 let tooltip = "\(title) \(Int(value))"
                 Button {
                     session.modify { $0[keyPath: key] = value }
@@ -133,7 +134,11 @@ struct ScreenshotAnnotationInspector: View {
                         }
                     }
                     .frame(width: 26, height: 26)
-                    .background(Circle().fill(ThemeColor.kInteractionHover).opacity(style[keyPath: key] == value ? 1 : (hoveredValue == tooltip ? 0.55 : 0)))
+                    .background {
+                        Circle()
+                            .fill(selected ? ThemeColor.kBackgroundTagSelected : ThemeColor.kInteractionHover)
+                            .opacity(selected ? 1 : (hoveredValue == tooltip ? 0.55 : 0))
+                    }
                     .contentShape(Circle())
                 }
                 .buttonStyle(.pressless)
@@ -160,7 +165,7 @@ struct ScreenshotAnnotationToolbar: View {
     var body: some View {
         HStack(spacing: 2) {
             ForEach(ScreenshotAnnotationTool.allCases, id: \.self) { tool in
-                ToolbarIconButton(symbol: tool.symbol, tooltip: tool.title, shortcut: tool.shortcut, emphasized: !isOCRActive && session.tool == tool) {
+                ToolbarIconButton(symbol: tool.symbol, tooltip: tool.title, shortcut: tool.shortcut, selected: !isOCRActive && session.tool == tool) {
                     if isOCRActive { onOCR() }
                     if session.tool != tool || !isOCRActive { session.activate(tool) }
                 }
@@ -181,9 +186,9 @@ struct ScreenshotAnnotationToolbar: View {
 
             ToolbarDivider()
             if let onBeautify {
-                ToolbarIconButton(symbol: "magic-3", tooltip: L10n.text("美化"), emphasized: isBeautifyActive, action: onBeautify)
+                ToolbarIconButton(symbol: "magic-3", tooltip: L10n.text("美化"), selected: isBeautifyActive, action: onBeautify)
             }
-            ToolbarIconButton(symbol: LauncherFunctionIcon.Kind.screenshotOCR.symbol, tooltip: L10n.text("提取文字"), emphasized: isOCRActive, action: onOCR)
+            ToolbarIconButton(symbol: LauncherFunctionIcon.Kind.screenshotOCR.symbol, tooltip: L10n.text("提取文字"), selected: isOCRActive, action: onOCR)
             ToolbarIconButton(symbol: "pin", tooltip: L10n.text("贴图置顶"), shortcut: "P", action: onPin)
             ToolbarIconButton(symbol: "sparkles", tooltip: L10n.text("问 Asky"), action: onAskAI)
 
@@ -191,7 +196,7 @@ struct ScreenshotAnnotationToolbar: View {
 
             ToolbarIconButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存到文件夹"), shortcut: "⌘S", action: onSave)
             ToolbarIconButton(symbol: "xmark", tooltip: L10n.text("取消"), shortcut: "Esc", action: onCancel)
-            ToolbarIconButton(symbol: "checkmark", tooltip: L10n.text("完成并复制"), shortcut: isOCRActive ? nil : "↵", emphasized: true, action: onCopy)
+            ToolbarIconButton(symbol: "checkmark", tooltip: L10n.text("完成并复制"), shortcut: isOCRActive ? nil : "↵", isPrimary: true, action: onCopy)
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 6)
@@ -218,7 +223,8 @@ private struct ToolbarIconButton: View {
     var iconSize: CGFloat = 18
     let tooltip: String
     var shortcut: String? = nil
-    var emphasized = false
+    var selected = false
+    var isPrimary = false
     let action: () -> Void
 
     @Environment(\.colorScheme) private var scheme
@@ -227,7 +233,7 @@ private struct ToolbarIconButton: View {
     var body: some View {
         Button(action: action) {
             Image(mingCute: symbol, size: iconSize)
-                .foregroundStyle(emphasized ? AnyShapeStyle(SolidWindowPalette.actionForeground(scheme)) : AnyShapeStyle(ThemeColor.kText))
+                .foregroundStyle(isPrimary ? AnyShapeStyle(SolidWindowPalette.actionForeground(scheme)) : AnyShapeStyle(ThemeColor.kText))
                 .frame(minWidth: 28, idealWidth: 32, maxWidth: 32, minHeight: 32, maxHeight: 32)
                 .background(
                     Capsule()
@@ -241,10 +247,11 @@ private struct ToolbarIconButton: View {
     }
 
     private var backgroundStyle: AnyShapeStyle {
-        if emphasized {
+        if isPrimary {
             let fill = SolidWindowPalette.actionFill(scheme)
             return AnyShapeStyle(hovered ? fill.opacity(0.90) : fill)
         }
+        if selected { return AnyShapeStyle(ThemeColor.kBackgroundTagSelected) }
         return hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear)
     }
 }

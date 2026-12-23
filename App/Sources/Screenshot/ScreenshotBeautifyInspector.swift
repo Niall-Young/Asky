@@ -301,7 +301,7 @@ private struct BeautifyPositionPicker: View {
     private let columns = Array(repeating: GridItem(.fixed(32), spacing: 2), count: 3)
 
     var body: some View {
-        let brand = BrandTheme.shared.color
+        let selectionFill = ThemeColor.kBackgroundTagSelected.color(for: scheme)
         let neutral = ThemeColor.kText.color(for: scheme)
         HStack(alignment: .top) {
             Text(L10n.text("位置")).fontWeight(.medium)
@@ -314,12 +314,12 @@ private struct BeautifyPositionPicker: View {
                         selection = position
                     } label: {
                         RoundedRectangle(cornerRadius: 2)
-                            .fill(selected ? brand.foreground(for: scheme) : neutral.opacity(0.55))
+                            .fill(selected ? neutral : neutral.opacity(0.55))
                             .frame(width: 11, height: 7)
                             .frame(width: 22, height: 13, alignment: position.anchor)
                             .frame(width: 32, height: 20)
                             .background(RoundedRectangle(cornerRadius: 5).fill(
-                                selected ? brand.color(for: scheme) : neutral.opacity(hovered == position ? 0.1 : 0.035)
+                                selected ? selectionFill : neutral.opacity(hovered == position ? 0.1 : 0.035)
                             ))
                             .contentShape(Rectangle())
                     }
@@ -453,7 +453,7 @@ private struct InspectorButton: View {
             .frame(height: symbol == nil ? 23 : 28)
             .background {
                 RoundedRectangle(cornerRadius: 6)
-                    .fill(selected ? ThemeColor("backgroundNeutralIntense") : ThemeColor.kInteractionHover)
+                    .fill(selected ? ThemeColor.kBackgroundTagSelected : ThemeColor.kInteractionHover)
                     .opacity(selected || hovered ? 1 : symbol != nil ? 0.75 : 0)
             }
             .contentShape(Rectangle())
