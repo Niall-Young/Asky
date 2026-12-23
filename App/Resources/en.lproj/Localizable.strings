@@ -1499,7 +1499,7 @@
 "选择" = "Choose";
 "选择文件夹" = "Choose Folder";
 "透明度" = "Opacity";
-"重置大小" = "Reset Size";
+"缩放比例" = "Zoom";
 "链接 %@" = "Link %@";
 "问 Asky" = "Ask Asky";
 "需要开启屏幕录制权限才能截图" = "Screen Recording permission is required to capture screenshots";

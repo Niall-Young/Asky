@@ -244,6 +244,7 @@ final class SettingsMenuSessionController<Overlay: NSView> {
         let isScrollable: () -> Bool
         let shouldIgnoreKeyDown: () -> Bool
         let onMoveHighlight: (Int) -> Void
+        var onSubmenuKey: ((UInt16) -> Bool)?
         let onConfirm: (Bool) -> Bool
         let onDismissed: () -> Void
         var monitor: Any?
@@ -407,6 +408,7 @@ final class SettingsMenuSessionController<Overlay: NSView> {
                 case .keyDown:
                     guard sameWindow || event.window == nil else { return false }
                     if current.shouldIgnoreKeyDown() { return false }
+                    if current.onSubmenuKey?(event.keyCode) == true { return true }
                     switch event.keyCode {
                     case 53, 48: // Escape, Tab
                         self.dismiss(sessionID: sessionID, animated: true)

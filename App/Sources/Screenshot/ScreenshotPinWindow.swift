@@ -54,18 +54,6 @@ final class ScreenshotPinManager {
     }
 }
 
-enum ScreenshotPinBottomPillTier: Equatable {
-    case full, medium, compact
-
-    static let fullWidth: CGFloat = 306
-
-    static func forAvailableWidth(_ availableWidth: CGFloat) -> Self {
-        if availableWidth >= fullWidth { return .full }
-        if availableWidth >= 186 { return .medium }
-        return .compact
-    }
-}
-
 struct ScreenshotPinBorderStyle {
     let color: NSColor
     let lineWidth: CGFloat
@@ -93,7 +81,6 @@ struct ScreenshotPinBorderStyle {
 struct ScreenshotPinHUDLayout: Equatable {
     static let minimumInternalSize = CGSize(width: 170, height: 84)
     static let closeButtonSize = CGSize(width: 32, height: 32)
-    static let ocrButtonSize = CGSize(width: 38, height: 38)
     static let toolbarGap: CGFloat = 6
     static let closeGap: CGFloat = 6
     static let statusGap: CGFloat = 8
@@ -286,22 +273,9 @@ private final class ScreenshotPinState {
     var isHovered = false
     var isMenuOpen = false
     var isFocused = false
-    var pillWidthLimit: CGFloat = .infinity
-    var pillTier: ScreenshotPinBottomPillTier = .full
-    var showsOCRButton = false
     var zoomScale: CGFloat = 1.0
     var opacityValue: CGFloat = 1.0
     var statusBadgeText: String?
-
-    func configureToolbar(availableWidth: CGFloat, external: Bool) {
-        let tier = ScreenshotPinBottomPillTier.forAvailableWidth(availableWidth)
-        // Decide before measuring the pill so moving OCR inside it cannot change the decision.
-        let sideSpace = 2 * (ScreenshotPinHUDLayout.ocrButtonSize.width + 6)
-        let separateOCR = !external && availableWidth >= ScreenshotPinBottomPillTier.fullWidth + sideSpace
-        if pillTier != tier { pillTier = tier }
-        if pillWidthLimit != availableWidth { pillWidthLimit = availableWidth }
-        if showsOCRButton != separateOCR { showsOCRButton = separateOCR }
-    }
 
     var zoomPercent: Int { Int((zoomScale * 100).rounded()) }
     var opacityPercent: Int { Int((opacityValue * 100).rounded()) }
@@ -420,12 +394,10 @@ final class ScreenshotPinWindowController {
         let closeView = makeCloseButtonHUD(showsLegacyShadow: true)
         let statusView = makeStatusBadgeHUD(showsLegacyShadow: true)
         let bottomPillView = makeBottomPillHUD(showsLegacyShadow: true)
-        let ocrView = PinOCRButtonHUD(state: state) { [weak self] in self?.edit(.ocr) }
         canvas.installHUDControls(
             closeView: closeView,
             statusView: statusView,
-            bottomPillView: bottomPillView,
-            ocrView: ocrView
+            bottomPillView: bottomPillView
         )
 
         panel.contentView = canvas
@@ -444,8 +416,6 @@ final class ScreenshotPinWindowController {
         PinBottomPillHUD(
             state: state,
             showsLegacyShadow: showsLegacyShadow,
-            onCycleOpacity: { [weak self] in self?.cycleOpacity() },
-            onEdit: { [weak self] in self?.edit($0) },
             onCopy: { [weak self] in
                 guard let self else { return }
                 self.callbacks.onCopy(self.cgImage)
@@ -454,14 +424,9 @@ final class ScreenshotPinWindowController {
                 guard let self else { return }
                 self.callbacks.onSave(self.cgImage, self.label)
             },
-            onAskAI: { [weak self] in
-                guard let self else { return }
-                self.callbacks.onAskAI(self.cgImage, self.label)
-            },
-            onCloseAll: onCloseAll,
             onShowMoreMenu: { [weak self] anchor in
                 guard let self else { return }
-                self.moreMenu.show(from: anchor, items: self.moreMenuItems) { [weak self] open in
+                self.moreMenu.show(from: anchor, items: self.menuItems(contextMenu: false)) { [weak self] open in
                     guard let self else { return }
                     self.state.isMenuOpen = open
                     self.canvasView.needsLayout = true
@@ -472,10 +437,7 @@ final class ScreenshotPinWindowController {
                     }
                 }
             },
-            onHideMoreMenu: { [weak self] in self?.moreMenu.dismiss() },
-            onResetZoom: { [weak self] in
-                self?.resetZoom()
-            }
+            onHideMoreMenu: { [weak self] in self?.moreMenu.dismiss() }
         )
     }
 
@@ -625,10 +587,9 @@ final class ScreenshotPinWindowController {
 
         if showControls || showStatus {
             let visible = targetVisibleFrame()
-            state.configureToolbar(availableWidth: visible.width - 32, external: true)
 
             ensureExternalHUDPanels()
-            let toolbarSize = measuredExternalToolbarSize(maxWidth: max(152, visible.width - 16))
+            let toolbarSize = measuredExternalToolbarSize(maxWidth: visible.width - 16)
             let layout = ScreenshotPinHUDLayout(
                 pinFrame: panel.frame,
                 visibleFrame: visible,
@@ -676,7 +637,7 @@ final class ScreenshotPinWindowController {
             of: makeBottomPillHUD(showsLegacyShadow: false),
             maxWidth: maxWidth
         )
-        return CGSize(width: max(152, ceil(fit.width) + 8), height: max(40, ceil(fit.height) + 6))
+        return CGSize(width: ceil(fit.width) + 8, height: max(40, ceil(fit.height) + 6))
     }
 
     private func presentExternalPanel(_ child: NSPanel, frame: CGRect) {
@@ -749,19 +710,15 @@ final class ScreenshotPinWindowController {
         let factor: CGFloat = deltaY > 0 ? 1.06 : 0.94
         let nextScale = min(max(0.25, state.zoomScale * factor), 4.0)
         guard abs(nextScale - state.zoomScale) > 0.001 else { return }
-        state.zoomScale = nextScale
+        setZoom(nextScale)
+    }
 
+    private func setZoom(_ scale: CGFloat) {
+        state.zoomScale = scale
         let current = panel.frame
-        let minWidth = min(80, max(16, baseLogicalSize.width))
-        let minHeight = min(56, max(16, baseLogicalSize.height))
-        let newSize = CGSize(
-            width: max(minWidth, (baseLogicalSize.width * nextScale).rounded()),
-            height: max(minHeight, (baseLogicalSize.height * nextScale).rounded())
-        )
-        let newOrigin = CGPoint(
-            x: (current.midX - newSize.width / 2).rounded(),
-            y: (current.midY - newSize.height / 2).rounded()
-        )
+        // Always scale from the original dimensions, including after a switch to the external toolbar.
+        let newSize = CGSize(width: max(1, baseLogicalSize.width * scale), height: max(1, baseLogicalSize.height * scale))
+        let newOrigin = CGPoint(x: current.midX - newSize.width / 2, y: current.midY - newSize.height / 2)
         panel.setFrame(CGRect(origin: newOrigin, size: newSize), display: true)
         panel.invalidateShadow()
         canvasView.needsLayout = true
@@ -769,30 +726,9 @@ final class ScreenshotPinWindowController {
         showStatusBadge(L10n.format("缩放: %d%%", state.zoomPercent))
     }
 
-    private func resetZoom() {
-        state.zoomScale = 1.0
-        let current = panel.frame
-        let origin = CGPoint(
-            x: (current.midX - baseLogicalSize.width / 2).rounded(),
-            y: (current.midY - baseLogicalSize.height / 2).rounded()
-        )
-        panel.setFrame(CGRect(origin: origin, size: baseLogicalSize), display: true)
-        panel.invalidateShadow()
-        canvasView.needsLayout = true
-        syncExternalHUD()
-        showStatusBadge(L10n.format("缩放: %d%%", 100))
-    }
-
     private func adjustOpacity(deltaY: CGFloat) {
         let step: CGFloat = deltaY > 0 ? 0.05 : -0.05
         setOpacity(min(max(0.2, state.opacityValue + step), 1.0))
-    }
-
-    private func cycleOpacity() {
-        let levels = ScreenshotPinMenu.opacityLevels.map { CGFloat($0) / 100 }
-        let current = state.opacityValue
-        let next = levels.first(where: { $0 < current - 0.04 }) ?? 1.0
-        setOpacity(next)
     }
 
     private func setOpacity(_ alpha: CGFloat) {
@@ -847,76 +783,60 @@ final class ScreenshotPinWindowController {
         }
     }
 
-    /// Actions not already exposed as visible buttons on the hover HUD.
-    private var moreMenuItems: [ScreenshotPinMenu.Item] {
-        guard state.pillTier != .full else { return [] }
-        var overflow: [ScreenshotPinMenu.Item] = [
-            .action(L10n.text("保存图片"), "arrow.down.to.line") { [weak self] in
-                guard let self else { return }
-                self.callbacks.onSave(self.cgImage, self.label)
-            },
-            .action(L10n.text("提取文字"), LauncherFunctionIcon.Kind.screenshotOCR.symbol) { [weak self] in self?.edit(.ocr) },
-        ]
-        if state.pillTier == .compact {
-            overflow.append(.action(L10n.text("问 Asky"), "sparkles") { [weak self] in
-                guard let self else { return }
-                self.callbacks.onAskAI(self.cgImage, self.label)
-            })
-        }
-
-        overflow.append(.divider)
-        overflow.append(.opacity(state.opacityValue) { [weak self] in self?.setOpacity($0) })
-        overflow.append(.action(L10n.text("重置大小"), "arrow.counterclockwise") { [weak self] in self?.resetZoom() })
-        return overflow
-    }
-
-    private var contextMenuItems: [ScreenshotPinMenu.Item] {
-        [
+    private func menuItems(contextMenu: Bool) -> [ScreenshotPinMenu.Item] {
+        var items: [ScreenshotPinMenu.Item] = [
             .action(L10n.text("编辑标注"), "line-squiggle") { [weak self] in self?.edit(.none) },
             .action(L10n.text("美化"), "magic-3") { [weak self] in self?.edit(.beautify) },
-            .action(L10n.text("复制图片"), "copy") { [weak self] in
+        ]
+        if contextMenu {
+            items.append(.action(L10n.text("复制图片"), "copy") { [weak self] in
                 guard let self else { return }
                 self.callbacks.onCopy(self.cgImage)
-            },
-            .action(L10n.text("保存图片"), "arrow.down.to.line") { [weak self] in
+            })
+            items.append(.action(L10n.text("保存图片"), "arrow.down.to.line") { [weak self] in
                 guard let self else { return }
                 self.callbacks.onSave(self.cgImage, self.label)
-            },
+            })
+        }
+        items += [
             .action(L10n.text("提取文字"), LauncherFunctionIcon.Kind.screenshotOCR.symbol) { [weak self] in self?.edit(.ocr) },
             .action(L10n.text("问 Asky"), "sparkles") { [weak self] in
                 guard let self else { return }
                 self.callbacks.onAskAI(self.cgImage, self.label)
             },
             .divider,
-            .opacity(state.opacityValue) { [weak self] in self?.setOpacity($0) },
-            .action(L10n.text("重置大小"), "arrow.counterclockwise") { [weak self] in self?.resetZoom() },
+            .presets(.opacity, state.opacityPercent) { [weak self] in self?.setOpacity($0) },
+            .presets(.zoom, state.zoomPercent) { [weak self] in self?.setZoom($0) },
             .divider,
-            .action(L10n.text("关闭贴图"), "xmark", destructive: true) { [weak self] in self?.dismiss() },
-            .action(L10n.text("关闭全部贴图"), "xmark.circle", onCloseAll),
         ]
+        if contextMenu {
+            items.append(.action(L10n.text("关闭贴图"), "xmark") { [weak self] in self?.dismiss() })
+        }
+        items.append(.action(L10n.text("关闭全部贴图"), "xmark.circle", onCloseAll))
+        return items
     }
 
     private func makeContextMenu() -> NSMenu {
         let menu = NSMenu()
-        for item in contextMenuItems {
+        for item in menuItems(contextMenu: true) {
             switch item {
-            case .action(let title, let icon, _, let handler):
+            case .action(let title, let icon, let handler):
                 let action = menuItem(title) { handler() }
                 action.image = MingCute.image(icon)
                 menu.addItem(action)
             case .divider:
                 menu.addItem(.separator())
-            case .opacity(let value, let apply):
-                let opacity = NSMenuItem(title: L10n.text("透明度"), action: nil, keyEquivalent: "")
+            case .presets(let preset, let current, let apply):
+                let parent = NSMenuItem(title: preset.title, action: nil, keyEquivalent: "")
+                parent.image = MingCute.image(preset.icon)
                 let submenu = NSMenu()
-                for percent in ScreenshotPinMenu.opacityLevels {
-                    let level = CGFloat(percent) / 100
-                    let entry = menuItem("\(percent)%") { apply(level) }
-                    if abs(value - level) < 0.05 { entry.state = .on }
+                for percent in preset.levels {
+                    let entry = menuItem("\(percent)%") { apply(CGFloat(percent) / 100) }
+                    if current == percent { entry.state = .on }
                     submenu.addItem(entry)
                 }
-                opacity.submenu = submenu
-                menu.addItem(opacity)
+                parent.submenu = submenu
+                menu.addItem(parent)
             }
         }
         return menu
@@ -1013,7 +933,6 @@ private final class ScreenshotPinCanvasView: NSView {
     private var closeHost: PinInteractiveHostView<PinCloseButtonHUD>?
     private var statusHost: PinPassthroughBadgeHostView<PinStatusBadgeHUD>?
     private var bottomPillHost: PinInteractiveHostView<PinBottomPillHUD>?
-    private var ocrHost: PinInteractiveHostView<PinOCRButtonHUD>?
 
     var onHoverChanged: ((Bool) -> Void)?
     var onZoomDelta: ((CGFloat) -> Void)?
@@ -1049,28 +968,23 @@ private final class ScreenshotPinCanvasView: NSView {
     func installHUDControls(
         closeView: PinCloseButtonHUD,
         statusView: PinStatusBadgeHUD,
-        bottomPillView: PinBottomPillHUD,
-        ocrView: PinOCRButtonHUD
+        bottomPillView: PinBottomPillHUD
     ) {
         closeHost?.removeFromSuperview()
         statusHost?.removeFromSuperview()
         bottomPillHost?.removeFromSuperview()
-        ocrHost?.removeFromSuperview()
 
         let close = PinInteractiveHostView(rootView: closeView)
         let status = PinPassthroughBadgeHostView(rootView: statusView)
         let bottom = PinInteractiveHostView(rootView: bottomPillView)
-        let ocr = PinInteractiveHostView(rootView: ocrView)
 
         addSubview(status)
         addSubview(bottom)
-        addSubview(ocr)
         addSubview(close)
 
         closeHost = close
         statusHost = status
         bottomPillHost = bottom
-        ocrHost = ocr
         needsLayout = true
     }
 
@@ -1111,7 +1025,6 @@ private final class ScreenshotPinCanvasView: NSView {
         if let bottomPillHost {
             bottomPillHost.isHidden = !showControls
             if showControls {
-                state.configureToolbar(availableWidth: bounds.width - 16, external: false)
                 bottomPillHost.layoutSubtreeIfNeeded()
                 let fit = bottomPillHost.fittingSize
                 let width = min(bounds.width - 16, ceil(fit.width) + 8)
@@ -1121,19 +1034,6 @@ private final class ScreenshotPinCanvasView: NSView {
                     y: 8,
                     width: width,
                     height: height
-                )
-            }
-        }
-
-        if let ocrHost {
-            ocrHost.isHidden = !showControls || !state.showsOCRButton
-            if !ocrHost.isHidden {
-                let ocrSize = ScreenshotPinHUDLayout.ocrButtonSize
-                ocrHost.frame = CGRect(
-                    x: max(6, bounds.maxX - 8 - ocrSize.width),
-                    y: 9,
-                    width: ocrSize.width,
-                    height: ocrSize.height
                 )
             }
         }
@@ -1237,7 +1137,7 @@ private final class ScreenshotPinCanvasView: NSView {
     }
 }
 
-/// Hosts an individual compact HUD control (close button, bottom pill, or OCR button)
+/// Hosts an individual compact HUD control (close button or bottom pill)
 /// without covering the rest of the image, so window dragging stays native everywhere else.
 private final class PinInteractiveHostView<Content: View>: NSHostingView<Content> {
     override var mouseDownCanMoveWindow: Bool { false }
@@ -1338,45 +1238,19 @@ private struct PinStatusBadgeHUD: View {
 private struct PinBottomPillHUD: View {
     @Bindable var state: ScreenshotPinState
     var showsLegacyShadow: Bool = true
-    let onCycleOpacity: () -> Void
-    let onEdit: (ScreenshotEditorPanelMode) -> Void
     let onCopy: () -> Void
     let onSave: () -> Void
-    let onAskAI: () -> Void
-    let onCloseAll: () -> Void
     let onShowMoreMenu: (SettingsMoreMenuAnchorView) -> Void
     let onHideMoreMenu: () -> Void
-    let onResetZoom: () -> Void
 
     var body: some View {
         HStack(spacing: 2) {
-            if state.pillTier == .full {
-                PinGlassPillButton(symbol: "eye", tooltip: L10n.text("透明度"), action: onCycleOpacity)
-            }
-            PinGlassPillButton(symbol: "line-squiggle", tooltip: L10n.text("编辑标注")) { onEdit(.none) }
-            PinGlassPillButton(symbol: "magic-3", tooltip: L10n.text("美化")) { onEdit(.beautify) }
             PinGlassPillButton(symbol: "copy", tooltip: L10n.text("复制"), action: onCopy)
-            if state.pillTier == .full {
-                PinGlassPillButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存"), action: onSave)
-            }
-            if state.pillTier != .compact {
-                PinGlassPillButton(symbol: "sparkles", tooltip: L10n.text("问 Asky"), action: onAskAI)
-            }
-            if state.pillTier == .full {
-                if !state.showsOCRButton {
-                    PinGlassPillButton(symbol: LauncherFunctionIcon.Kind.screenshotOCR.symbol,
-                                       tooltip: L10n.text("提取文字")) { onEdit(.ocr) }
-                }
-                PinZoomPercentButton(percent: state.zoomPercent, action: onResetZoom)
-            } else {
-                PinMoreButton(isOpen: state.isMenuOpen, onOpen: onShowMoreMenu, onClose: onHideMoreMenu)
-                    .frame(width: 32)
-            }
-            PinGlassPillButton(symbol: "xmark.circle", tooltip: L10n.text("关闭全部贴图"), action: onCloseAll)
+            PinGlassPillButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存"), action: onSave)
+            PinMoreButton(isOpen: state.isMenuOpen, onOpen: onShowMoreMenu, onClose: onHideMoreMenu)
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
-        .frame(maxWidth: state.pillWidthLimit)
         .fixedSize()
         .nativeGlassBackground(
             in: Capsule(),
@@ -1407,17 +1281,6 @@ private struct PinMoreButton: View {
 
     private func open() {
         if let view = anchor.view { onOpen(view) }
-    }
-}
-
-private struct PinOCRButtonHUD: View {
-    @Bindable var state: ScreenshotPinState
-    let onOCR: () -> Void
-
-    var body: some View {
-        PinGlassCircleButton(symbol: LauncherFunctionIcon.Kind.screenshotOCR.symbol, iconSize: 16, diameter: 34,
-                             tooltip: L10n.text("提取文字"), action: onOCR)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -1480,7 +1343,7 @@ private struct PinGlassPillButton: View {
         Button(action: action) {
             Image(mingCute: symbol, size: 16.5)
                 .foregroundStyle(ThemeColor.kText)
-                .frame(minWidth: 25, idealWidth: 32, maxWidth: 32, minHeight: 28, maxHeight: 28)
+                .frame(width: 32, height: 28)
                 .background(
                     Capsule()
                         .fill(hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear))
@@ -1492,30 +1355,5 @@ private struct PinGlassPillButton: View {
         .onHover { hovered = $0 }
         .accessibilityLabel(tooltip)
         .screenshotTooltip(tooltip)
-    }
-}
-
-private struct PinZoomPercentButton: View {
-    let percent: Int
-    let action: () -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        Button(action: action) {
-            Text("\(percent)%")
-                .font(.system(size: 12, weight: .medium, design: .monospaced))
-                .foregroundStyle(ThemeColor.kText)
-                .padding(.horizontal, 7)
-                .frame(height: 28)
-                .background(
-                    Capsule()
-                        .fill(hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear))
-                )
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.pressless)
-        .actionArrowCursor()
-        .onHover { hovered = $0 }
-        .screenshotTooltip(L10n.text("点击重置为 100%"))
     }
 }

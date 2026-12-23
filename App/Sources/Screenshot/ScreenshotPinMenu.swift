@@ -7,8 +7,9 @@ struct ScreenshotPinMenuLayout {
     let frame: CGRect
     let trigger: CGRect
     let placement: SettingsMoreMenuPlacement
+    let submenuRects: [Int: CGRect]
 
-    init(anchor: CGRect, visibleFrame: CGRect, size: CGSize) {
+    init(anchor: CGRect, visibleFrame: CGRect, size: CGSize, entries: [SettingsMoreMenuEntry] = []) {
         let margin = SettingsChoiceLayout.edgeMargin
         let safe = visibleFrame.insetBy(dx: margin, dy: margin)
         let gap: CGFloat = 8
@@ -18,14 +19,42 @@ struct ScreenshotPinMenuLayout {
         let trailing = anchor.maxX - size.width >= safe.minX
         let x = trailing ? anchor.maxX - size.width : anchor.minX
         let y = upward ? anchor.maxY + gap : anchor.minY - gap - size.height
-        let menu = CGRect(x: max(safe.minX, min(x, safe.maxX - size.width)),
+        var menu = CGRect(x: max(safe.minX, min(x, safe.maxX - size.width)),
                           y: max(safe.minY, min(y, safe.maxY - size.height)),
                           width: size.width, height: size.height)
-        let panel = menu.union(anchor).insetBy(dx: -margin, dy: -margin).integral
+
+        // Reserve the child surfaces up front so opening a submenu never moves the parent.
+        var childSizes: [Int: CGSize] = [:]
+        for entry in entries where !entry.children.isEmpty {
+            childSizes[entry.id] = SettingsMoreMenuPlacement.contentSize(entries: entry.children)
+        }
+        let sideGap: CGFloat = 4
+        let needed = (childSizes.values.map(\.width).max() ?? 0) + sideGap
+        let right = safe.maxX - menu.maxX
+        let left = menu.minX - safe.minX
+        let opensRight = right >= needed || right >= left
+        if !childSizes.isEmpty {
+            menu.origin.x = opensRight ? max(safe.minX, min(menu.minX, safe.maxX - needed - menu.width))
+                                       : min(safe.maxX - menu.width, max(menu.minX, safe.minX + needed))
+        }
+        var children: [Int: CGRect] = [:]
+        var top = menu.maxY
+        for entry in entries {
+            if let child = childSizes[entry.id] {
+                let x = opensRight ? menu.maxX + sideGap : menu.minX - sideGap - child.width
+                let y = max(safe.minY, top - child.height)
+                children[entry.id] = CGRect(origin: CGPoint(x: x, y: y), size: child)
+            }
+            top -= (entry.title == nil ? SettingsMoreMenuLayout.dividerRowHeight : MenuRowMetrics.settings.height)
+                + SettingsChoiceLayout.rowSpacing
+        }
+        let panel = children.values.reduce(menu.union(anchor)) { $0.union($1) }
+            .insetBy(dx: -margin, dy: -margin).integral
         func local(_ rect: CGRect) -> CGRect {
             CGRect(x: rect.minX - panel.minX, y: panel.maxY - rect.maxY, width: rect.width, height: rect.height)
         }
         frame = panel
+        submenuRects = children.mapValues(local)
         trigger = local(anchor)
         placement = SettingsMoreMenuPlacement(
             menuRect: local(menu),
@@ -37,13 +66,32 @@ struct ScreenshotPinMenuLayout {
 
 @MainActor
 final class ScreenshotPinMenu {
+    enum Preset {
+        case opacity, zoom
+
+        var title: String {
+            switch self {
+            case .opacity: L10n.text("透明度")
+            case .zoom: L10n.text("缩放比例")
+            }
+        }
+
+        var icon: String { self == .opacity ? "eye" : "plus.magnifyingglass" }
+
+        var levels: [Int] {
+            switch self {
+            case .opacity: [100, 80, 60, 40]
+            case .zoom: [25, 50, 75, 100, 125, 150, 200, 300, 400]
+            }
+        }
+    }
+
     enum Item {
-        case action(String, String, destructive: Bool = false, () -> Void)
-        case opacity(CGFloat, (CGFloat) -> Void)
+        case action(String, String, () -> Void)
+        case presets(Preset, Int, (CGFloat) -> Void)
         case divider
     }
 
-    static let opacityLevels = [100, 80, 60, 40]
     private var sessionID: UUID?
 
     func dismiss(animated: Bool = true) {
@@ -59,7 +107,7 @@ final class ScreenshotPinMenu {
         ScreenshotTooltipPresenter.shared.hide()
         let entries = entries(for: items)
         let layout = ScreenshotPinMenuLayout(anchor: rect, visibleFrame: screen.visibleFrame,
-                                             size: SettingsMoreMenuPlacement.contentSize(entries: entries))
+                                             size: SettingsMoreMenuPlacement.contentSize(entries: entries), entries: entries)
         let panel = NSPanel(contentRect: layout.frame, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: true)
         panel.isOpaque = false
@@ -75,7 +123,7 @@ final class ScreenshotPinMenu {
         let model = SettingsMoreMenuOverlayModel(
             id: id, entries: entries, triggerRect: layout.trigger, containerSize: layout.frame.size,
             topInset: 0, motion: .quick, aboveTriggerGap: 8,
-            placement: layout.placement,
+            placement: layout.placement, submenuRects: layout.submenuRects,
             onInvoke: { presenter.invoke(entryID: $0, sessionID: id) },
             onRequestClose: { presenter.dismiss(sessionID: id, animated: true) }
         )
@@ -95,52 +143,29 @@ final class ScreenshotPinMenu {
     }
 
     private func entries(for items: [Item]) -> [SettingsMoreMenuEntry] {
-        items.enumerated().map { index, item in
+        // Root and child entries share the presenter's action ID space.
+        var nextID = items.count
+        return items.enumerated().map { index, item in
             switch item {
             case .divider:
                 return SettingsMoreMenuEntry(id: index, kind: .divider)
-            case .action(let title, let icon, let destructive, let handler):
+            case .action(let title, let icon, let handler):
                 return SettingsMoreMenuEntry(id: index, kind: .action(title: title, disabled: false,
-                                                                     destructive: destructive, handler: handler), icon: icon)
-            case .opacity(let value, let apply):
+                                                                     destructive: false, handler: handler), icon: icon)
+            case .presets(let preset, let current, let apply):
+                let levels = preset.levels.map { percent in
+                    defer { nextID += 1 }
+                    return SettingsMoreMenuEntry(
+                        id: nextID, kind: .action(title: "\(percent)%", disabled: false, destructive: false) {
+                            apply(CGFloat(percent) / 100)
+                        }, trailingIcon: current == percent ? "checkmark" : nil
+                    )
+                }
                 return SettingsMoreMenuEntry(
-                    id: index, kind: .action(title: L10n.text("透明度"), disabled: false, destructive: false) { [weak self] in
-                        self?.showOpacity(value, apply: apply, parent: items)
-                    }, icon: "eye", trailingIcon: "chevron.right", keepsMenuOpen: true
+                    id: index, kind: .submenu(title: preset.title, value: "\(current)%", entries: levels),
+                    icon: preset.icon, trailingIcon: "chevron.right"
                 )
             }
         }
-    }
-
-    private func showOpacity(_ value: CGFloat, apply: @escaping (CGFloat) -> Void, parent: [Item]) {
-        let back = SettingsMoreMenuEntry(
-            id: -1, kind: .action(title: L10n.text("透明度"), disabled: false, destructive: false) { [weak self] in
-                guard let self else { return }
-                self.replaceEntries(self.entries(for: parent))
-            }, icon: "chevron.left", keepsMenuOpen: true
-        )
-        let levels = Self.opacityLevels.map { percent in
-            let level = CGFloat(percent) / 100
-            return SettingsMoreMenuEntry(
-                id: percent, kind: .action(title: "\(percent)%", disabled: false, destructive: false) { apply(level) },
-                icon: "eye", trailingIcon: abs(value - level) < 0.05 ? "checkmark" : nil
-            )
-        }
-        replaceEntries([back, SettingsMoreMenuEntry(id: -2, kind: .divider)] + levels)
-    }
-
-    private func replaceEntries(_ entries: [SettingsMoreMenuEntry]) {
-        guard let model = SettingsMoreMenuPresenter.shared.activeOverlay?.model, model.id == sessionID else { return }
-        let placement = model.placement
-        var rect = placement.menuRect
-        let height = SettingsMoreMenuPlacement.contentSize(entries: entries).height
-        if placement.expandsUpward { rect.origin.y += rect.height - height }
-        rect.size.height = height
-        model.highlightedID = nil
-        model.lastHoveredID = nil
-        model.keyboardNavigationActive = false
-        model.entries = entries
-        model.placement = SettingsMoreMenuPlacement(menuRect: rect, alignment: placement.alignment,
-                                                    expandsUpward: placement.expandsUpward)
     }
 }

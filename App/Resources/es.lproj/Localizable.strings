@@ -1499,7 +1499,7 @@
 "选择" = "Elegir";
 "选择文件夹" = "Elegir carpeta";
 "透明度" = "Opacidad";
-"重置大小" = "Restablecer tamaño";
+"缩放比例" = "Zoom";
 "链接 %@" = "Vincular %@";
 "问 Asky" = "Preguntar a Asky";
 "需要开启屏幕录制权限才能截图" = "Se requiere permiso de grabación de pantalla para capturar";
