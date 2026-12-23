@@ -14,13 +14,15 @@ private enum ScreenshotAnnotationRegression {
     static func main() {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let symbols: [ScreenshotAnnotationTool: String] = [
-            .pen: "screenshot-pencil", .highlighter: "mark-pen", .text: "text-area",
+            .pen: "screenshot-pencil", .highlighter: "mark-pen", .text: "text-2",
             .stepNumber: "numbers-09-sort-ascending", .mosaic: "mosaic",
             .spotlight: "focus", .magnifier: "image-upscale",
         ]
         for (tool, name) in symbols {
             precondition(tool.symbol == name && MingCute.image(name).isValid)
         }
+        precondition(ScreenshotAnnotationTool.pen.shortcut == "B")
+        precondition(ScreenshotAnnotationTool.allCases.allSatisfy { $0.shortcut != "P" })
         precondition(LauncherFunctionIcon.Kind.screenshotOCR.symbol == "scan-text")
         for name in [LauncherFunctionIcon.Kind.screenshotOCR.symbol, "corner-up-left", "corner-up-right"] {
             precondition(MingCute.image(name).isValid)
@@ -41,33 +43,29 @@ private enum ScreenshotAnnotationRegression {
         context.fill(CGRect(x: 0, y: 0, width: 160, height: 100))
         let image = context.makeImage()!
         for position in ScreenshotBeautifyPosition.allCases {
-            for inset in [0.0, 8.0] {
-                let settings = ScreenshotBeautifySettings(isEnabled: true, backdrop: .solid(red), padding: 24,
-                    cornerRadius: 16, shadowIntensity: 0, inset: inset, aspectRatio: .ratio1x1, position: position)
-                let layout = ScreenshotBeautifyLayout(image: image, settings: settings)
-                // Stand in for the AppKit canvas with a solid SwiftUI layer so ImageRenderer
-                // exercises the live preview's offsets and clip at half size without a window.
-                let renderer = ImageRenderer(content: BeautifyPreview(layout: layout, scale: 0.5, background: nil) {
-                    Color(cgColor: blue.cgColor)
-                }.background(Color(cgColor: red.cgColor)))
-                renderer.scale = 2
-                let preview = renderer.cgImage!
-                let export = ScreenshotBeautifyRenderer.render(baseImage: image, annotations: nil,
-                                                               settings: settings, backdropImage: nil)!
-                precondition(preview.width == export.width && preview.height == export.height)
-                let x = Int(layout.content.minX), y = Int(layout.canvas.height - layout.content.maxY)
-                let right = x + image.width - 1, bottom = y + image.height - 1
-                let midX = x + image.width / 2, midY = y + image.height / 2
-                for (px, py) in [(x, midY), (right, midY), (midX, y), (midX, bottom)] {
-                    precondition(ScreenshotImageEncoder.samplePixel(in: preview, x: px, y: py) == blue)
-                }
-                if inset == 0 {
-                    for (px, py) in [(x, y), (right, y), (x, bottom), (right, bottom)] {
-                        let pixel = ScreenshotImageEncoder.samplePixel(in: preview, x: px, y: py)
-                        precondition(pixel == ScreenshotImageEncoder.samplePixel(in: export, x: px, y: py),
-                                     "Mismatched preview corner at \(position), \(px), \(py)")
-                    }
-                }
+            let settings = ScreenshotBeautifySettings(isEnabled: true, backdrop: .solid(red), padding: 24,
+                cornerRadius: 16, shadowIntensity: 0, aspectRatio: .ratio1x1, position: position)
+            let layout = ScreenshotBeautifyLayout(image: image, settings: settings)
+            // Stand in for the AppKit canvas with a solid SwiftUI layer so ImageRenderer
+            // exercises the live preview's offsets and clip at half size without a window.
+            let renderer = ImageRenderer(content: BeautifyPreview(layout: layout, scale: 0.5, background: nil) {
+                Color(cgColor: blue.cgColor)
+            }.background(Color(cgColor: red.cgColor)))
+            renderer.scale = 2
+            let preview = renderer.cgImage!
+            let export = ScreenshotBeautifyRenderer.render(baseImage: image, annotations: nil,
+                                                           settings: settings, backdropImage: nil)!
+            precondition(preview.width == export.width && preview.height == export.height)
+            let x = Int(layout.content.minX), y = Int(layout.canvas.height - layout.content.maxY)
+            let right = x + image.width - 1, bottom = y + image.height - 1
+            let midX = x + image.width / 2, midY = y + image.height / 2
+            for (px, py) in [(x, midY), (right, midY), (midX, y), (midX, bottom)] {
+                precondition(ScreenshotImageEncoder.samplePixel(in: preview, x: px, y: py) == blue)
+            }
+            for (px, py) in [(x, y), (right, y), (x, bottom), (right, bottom)] {
+                let pixel = ScreenshotImageEncoder.samplePixel(in: preview, x: px, y: py)
+                precondition(pixel == ScreenshotImageEncoder.samplePixel(in: export, x: px, y: py),
+                             "Mismatched preview corner at \(position), \(px), \(py)")
             }
         }
         print("PASS screenshot beautify preview placement and exported corners at all nine positions")
@@ -82,7 +80,7 @@ private enum ScreenshotAnnotationRegression {
                 .nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
                 .opacity(session.showsInspector ? 1 : 0))
             precondition(overlay.fittingSize.height == 42 && editor.fittingSize.height == 42,
-                         "Unexpected inspector height for \(session.tool)")
+                         "Unexpected inspector height for \(String(describing: session.tool))")
         }
         for tool in ScreenshotAnnotationTool.allCases {
             session.activate(tool)
@@ -105,42 +103,74 @@ private enum ScreenshotAnnotationRegression {
         canvas.frame = inOverlay ? viewport : CGRect(x: 0, y: 0, width: 200, height: 150)
         panel.contentView!.addSubview(canvas)
         let session = canvas.session
-        let toolbar = ScreenshotAnnotationToolbar(session: session, isEditor: !inOverlay,
+        let toolbar = ScreenshotAnnotationToolbar(session: session, onBeautify: {},
                                                  onOCR: {}, onPin: {}, onAskAI: {}, onSave: {}, onCancel: {}, onCopy: {})
         let width = NSHostingView(rootView: toolbar).fittingSize.width
         precondition(width > 0 && width <= 800 - 24, "Toolbar must fit an 800 pt editor")
 
-        func edit(clicks: Int) -> NSTextView {
-            let point = canvas.convert(CGPoint(x: 60, y: 60), to: nil)
-            let event = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0,
-                                           windowNumber: 0, context: nil, eventNumber: 1, clickCount: clicks, pressure: 1)!
-            canvas.mouseDown(with: event)
-            guard canvas.isEditingText, let editor = panel.firstResponder as? NSTextView else {
+        func click(_ point: CGPoint, count: Int = 1) {
+            let location = canvas.convert(point, to: nil)
+            func event(_ type: NSEvent.EventType) -> NSEvent {
+                NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: 0,
+                                   windowNumber: 0, context: nil, eventNumber: 1, clickCount: count, pressure: 1)!
+            }
+            canvas.mouseDown(with: event(.leftMouseDown))
+            canvas.mouseUp(with: event(.leftMouseUp))
+        }
+
+        func activeEditor() -> NSTextView {
+            guard canvas.isEditingText, let field = canvas.subviews.compactMap({ $0 as? NSTextField }).first,
+                  let editor = field.currentEditor() as? NSTextView, panel.firstResponder === editor else {
                 preconditionFailure("Click must leave the text editor ready for input")
             }
+            precondition(!field.isBezeled && !field.isBordered && !field.drawsBackground)
             return editor
         }
 
-        session.activate(.text)
-        let editor = edit(clicks: 1)
+        let textPoint = CGPoint(x: 72, y: 60)
+        let emptyPoint = CGPoint(x: 30, y: 110)
         let selection = NSRange(location: NSNotFound, length: 0)
-        editor.insertText("截图 Asky", replacementRange: selection)
-        editor.insertNewline(nil)
-        precondition(!canvas.isEditingText && session.document.selected?.text == "截图 Asky")
-        session.activate(.select)
-        let replacement = edit(clicks: 2)
-        precondition(replacement.selectedRange().length == ("截图 Asky" as NSString).length)
+        precondition(session.tool == nil && session.document.selected == nil && !session.showsInspector)
+        session.activate(.text)
+        click(CGPoint(x: 60, y: 60))
+        activeEditor().insertText("截图 Asky", replacementRange: selection)
+        click(emptyPoint)
+        precondition(!canvas.isEditingText && session.document.annotations.count == 1)
+        let original = session.document.annotations[0]
+        precondition(original.text == "截图 Asky" && session.document.selected == nil)
+
+        precondition(session.tool == .text)
+        click(textPoint)
+        precondition(!canvas.isEditingText && session.document.selectedID == original.id)
+        click(textPoint, count: 2)
+        let replacement = activeEditor()
+        precondition(replacement.selectedRange() == NSRange(location: 0, length: (original.text as NSString).length))
         replacement.insertText("修改", replacementRange: selection)
-        precondition(canvas.output() != nil && session.document.selected?.text == "修改")
+        replacement.insertNewline(nil)
+        precondition(!canvas.isEditingText && session.document.selected?.text == "修改")
+        precondition(session.document.selectedID == original.id && session.document.annotations.count == 1)
+        precondition(canvas.output() != nil)
+
+        precondition(session.tool == .text)
+        click(emptyPoint)
+        precondition(!canvas.isEditingText && session.document.selected == nil)
+        click(emptyPoint)
+        precondition(activeEditor().string.isEmpty)
+        session.activate(.text)
+        precondition(session.tool == nil && !canvas.isEditingText && !session.showsInspector)
+        precondition(session.document.annotations.count == 1)
+        click(textPoint)
+        precondition(session.tool == nil && session.document.selectedID == original.id && session.showsInspector)
+
         session.activate(.magnifier)
         precondition(!session.showsInspector && session.document.canUndo)
         session.undo()
-        precondition(session.document.selected?.text == "截图 Asky")
+        precondition(session.document.selected == original)
         session.undo()
-        session.activate(.select)
+        session.activate(nil)
         precondition(!session.showsInspector && session.document.annotations.isEmpty && session.document.canRedo)
         session.redo()
-        precondition(session.document.selected?.text == "截图 Asky")
+        precondition(session.document.selected == original)
         precondition(!panel.isVisible)
     }
 }

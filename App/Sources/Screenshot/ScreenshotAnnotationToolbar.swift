@@ -6,15 +6,14 @@ import Theme
 extension ScreenshotAnnotationTool {
     private var presentation: (symbol: String, title: String, shortcut: String) {
         switch self {
-        case .select: ("cursor_3", L10n.text("选择标注"), "V")
         case .rectangle: ("rectangle", L10n.text("矩形"), "R")
         case .roundedRectangle: ("square", L10n.text("圆角矩形"), "U")
         case .ellipse: ("round", L10n.text("椭圆"), "O")
         case .line: ("line", L10n.text("直线"), "L")
         case .arrow: ("arrow.up.right", L10n.text("箭头"), "A")
-        case .pen: ("screenshot-pencil", L10n.text("画笔"), "P")
+        case .pen: ("screenshot-pencil", L10n.text("画笔"), "B")
         case .highlighter: ("mark-pen", L10n.text("荧光笔"), "H")
-        case .text: ("text-area", L10n.text("文本"), "T")
+        case .text: ("text-2", L10n.text("文本"), "T")
         case .stepNumber: ("numbers-09-sort-ascending", L10n.text("步骤序号"), "N")
         case .mosaic: ("mosaic", L10n.text("马赛克"), "M")
         case .spotlight: ("focus", L10n.text("聚光灯"), "S")
@@ -46,12 +45,11 @@ struct ScreenshotAnnotationInspector: View {
     let session: ScreenshotAnnotationSession
     @State private var hoveredColor: ScreenshotAnnotationColor?
     @State private var hoveredValue: String?
-    private var tool: ScreenshotAnnotationTool { session.editingTool }
     private var style: ScreenshotAnnotationStyle { session.style }
 
     var body: some View {
         HStack(spacing: 3) {
-            if session.showsInspector {
+            if let tool = session.editingTool, session.showsInspector {
                 if tool != .mosaic {
                     ForEach(ScreenshotAnnotationColor.allCases, id: \.self) { color in
                         Button {
@@ -144,7 +142,7 @@ struct ScreenshotAnnotationInspector: View {
 
 struct ScreenshotAnnotationToolbar: View {
     let session: ScreenshotAnnotationSession
-    var isEditor = false
+    var isBeautifyActive = false
     var onBeautify: (() -> Void)? = nil
     let onOCR: () -> Void
     let onPin: () -> Void
@@ -170,19 +168,17 @@ struct ScreenshotAnnotationToolbar: View {
 
             ToolbarDivider()
             if let onBeautify {
-                ToolbarIconButton(symbol: "magic-3", tooltip: L10n.text("美化"), action: onBeautify)
+                ToolbarIconButton(symbol: "magic-3", tooltip: L10n.text("美化"), emphasized: isBeautifyActive, action: onBeautify)
             }
             ToolbarIconButton(symbol: LauncherFunctionIcon.Kind.screenshotOCR.symbol, tooltip: L10n.text("提取文字"), action: onOCR)
-            ToolbarIconButton(symbol: "pin", tooltip: L10n.text("贴图置顶"), action: onPin)
+            ToolbarIconButton(symbol: "pin", tooltip: L10n.text("贴图置顶"), shortcut: "P", action: onPin)
             ToolbarIconButton(symbol: "sparkles", tooltip: L10n.text("问 Asky"), action: onAskAI)
 
             ToolbarDivider()
 
             ToolbarIconButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存到文件夹"), shortcut: "⌘S", action: onSave)
             ToolbarIconButton(symbol: "xmark", tooltip: L10n.text("取消"), shortcut: "Esc", action: onCancel)
-            ToolbarIconButton(symbol: isEditor ? "copy" : "checkmark",
-                              tooltip: isEditor ? L10n.text("复制") : L10n.text("完成并复制"),
-                              shortcut: isEditor ? "⌘C" : "↵", emphasized: true, action: onCopy)
+            ToolbarIconButton(symbol: "checkmark", tooltip: L10n.text("完成并复制"), shortcut: "↵", emphasized: true, action: onCopy)
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 6)

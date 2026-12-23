@@ -33,7 +33,7 @@ final class ScreenshotSelectionOverlaySession {
     private var toolbarPanel: SurfacePanel?
     private var inspectorPanel: SurfacePanel?
     private struct InspectorLayout: Equatable {
-        let tool: ScreenshotAnnotationTool
+        let tool: ScreenshotAnnotationTool?
         let brush: Bool
     }
     private var inspectorLayout: InspectorLayout?
@@ -420,6 +420,12 @@ final class ScreenshotSelectionOverlaySession {
             if canvas.isEditingText { return false }
             if canvas.handleKey(event) { return true }
         }
+        if activeSelection != nil,
+           event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+           event.charactersIgnoringModifiers?.lowercased() == "p" {
+            performAction(.pin)
+            return true
+        }
         let keyCode = Int(event.keyCode)
         // Escape
         if keyCode == 53 {
@@ -794,7 +800,7 @@ private final class ScreenshotOverlayCanvasView: NSView {
             let isConfirmedSelection = selectionLocal != nil
             drawSelectionFrame(ctx: ctx, rect: cutout, isSelection: isConfirmedSelection)
             drawDimensionBadge(ctx: ctx, rect: cutout, windowName: isConfirmedSelection ? selectedWindow?.ownerName : hoveredWindow?.ownerName)
-            if isConfirmedSelection, case .none = dragMode, (annotations?.session.tool ?? .select) == .select {
+            if isConfirmedSelection, case .none = dragMode, annotations?.session.tool == nil {
                 drawResizeHandles(ctx: ctx, rect: cutout)
             }
         }
@@ -1006,8 +1012,8 @@ private final class ScreenshotOverlayCanvasView: NSView {
             NSCursor.crosshair.set()
             return
         }
-        if let annotations, !annotations.isHidden, selectionLocal.contains(point), annotations.session.tool != .select {
-            if annotations.session.tool == .text { NSCursor.iBeam.set() } else { NSCursor.crosshair.set() }
+        if let annotations, !annotations.isHidden, selectionLocal.contains(point), let tool = annotations.session.tool {
+            (tool == .text ? NSCursor.iBeam : NSCursor.crosshair).set()
         } else if let handle = hitHandle(at: point, in: selectionLocal) {
             switch handle {
             case .left, .right: NSCursor.resizeLeftRight.set()

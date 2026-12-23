@@ -1,7 +1,6 @@
 import AppKit
 import ScreenshotCore
 import SwiftUI
-import Theme
 
 @MainActor
 final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
@@ -22,7 +21,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         let viewport = CGRect(x: 0, y: 0, width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
         let source = artwork ?? ScreenshotArtwork(image: image, viewport: viewport, document: .init())
         canvas = ScreenshotAnnotationCanvasView(artwork: source, inOverlay: false)
-        beauty = ScreenshotBeautifySession(source: source, expanded: showBeautify)
+        beauty = ScreenshotBeautifySession(source: source, showBeautify: showBeautify)
         self.onAction = onAction
         self.onClose = onClose
         let frame = screen?.frame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
@@ -36,16 +35,11 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         acceptsMouseMovedEvents = true
         delegate = self
-        let toolbar = ScreenshotAnnotationToolbar(
-            session: canvas.session, isEditor: true,
-            onOCR: { [weak self] in self?.export(.ocr) },
-            onPin: { [weak self] in self?.export(.pin) },
-            onAskAI: { [weak self] in self?.export(.askAI) },
-            onSave: { [weak self] in self?.export(.save) },
-            onCancel: { [weak self] in self?.close() },
-            onCopy: { [weak self] in self?.export(.copy) }
-        )
-        let host = NSHostingView(rootView: ScreenshotEditorContent(canvas: canvas, toolbar: toolbar, beauty: beauty))
+        let host = NSHostingView(rootView: ScreenshotEditorContent(
+            canvas: canvas, beauty: beauty,
+            onExport: { [weak self] in self?.export($0) },
+            onCancel: { [weak self] in self?.close() }
+        ))
         host.safeAreaRegions = []
         host.sizingOptions = []
         contentView = host
@@ -56,6 +50,12 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
             guard let self, self.isKeyWindow, self.attachedSheet == nil, !self.canvas.isEditingText else { return event }
             if self.canvas.handleKey(event) { return nil }
             if event.keyCode == 53 { self.close(); return nil }
+            if event.keyCode == 36 || event.keyCode == 76 { self.export(.copy); return nil }
+            if event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+               event.charactersIgnoringModifiers?.lowercased() == "p" {
+                self.export(.pin)
+                return nil
+            }
             if event.modifierFlags.contains(.command) {
                 switch event.charactersIgnoringModifiers?.lowercased() {
                 case "c": self.export(.copy); return nil
@@ -129,16 +129,14 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
 @MainActor @Observable
 final class ScreenshotBeautifySession {
     var settings: ScreenshotBeautifySettings
-    var expanded: Bool
     var desktopRevision = 0
     let image: CGImage
     let store = ScreenshotBackdropStore.shared
 
-    init(source: ScreenshotArtwork, expanded: Bool) {
+    init(source: ScreenshotArtwork, showBeautify: Bool) {
         image = source.image
         settings = source.beautify
-        self.expanded = expanded
-        if expanded { settings.isEnabled = true }
+        if showBeautify { settings.isEnabled = true }
         restoreMissingBackdrop()
     }
 
@@ -155,10 +153,10 @@ final class ScreenshotBeautifySession {
 
 private struct ScreenshotEditorContent: View {
     let canvas: ScreenshotAnnotationCanvasView
-    let toolbar: ScreenshotAnnotationToolbar
     let beauty: ScreenshotBeautifySession
+    let onExport: (ScreenshotEditorWindow.Action) -> Void
+    let onCancel: () -> Void
     var safeInsets = EdgeInsets()
-    @State private var hovered = false
 
     var body: some View {
         HStack(spacing: 16) {
@@ -176,7 +174,7 @@ private struct ScreenshotEditorContent: View {
                     .opacity(canvas.session.showsInspector ? 1 : 0)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if beauty.expanded {
+            if beauty.settings.isEnabled {
                 ScreenshotBeautifyInspector(beauty: beauty, canvas: canvas)
                     .frame(width: 312)
                     .frame(maxHeight: .infinity)
@@ -190,28 +188,21 @@ private struct ScreenshotEditorContent: View {
     }
 
     private var tools: some View {
-        HStack(spacing: 8) {
-            toolbar.nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
-            Button {
+        ScreenshotAnnotationToolbar(
+            session: canvas.session,
+            isBeautifyActive: beauty.settings.isEnabled,
+            onBeautify: {
                 canvas.commitText()
-                beauty.expanded.toggle()
-                if beauty.expanded { beauty.settings.isEnabled = true }
-            } label: {
-                HStack(spacing: 6) {
-                    Image(mingCute: "magic-3", size: 16)
-                    Text(L10n.text("美化")).font(.system(size: 13, weight: .medium))
-                }
-                .padding(.horizontal, 14)
-                .frame(height: 44)
-                .foregroundStyle(ThemeColor.kText)
-                .background(Capsule().fill(ThemeColor.kInteractionHover).opacity(hovered ? 1 : beauty.expanded ? 0.65 : 0))
-                .nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.pressless)
-            .onHover { hovered = $0 }
-            .screenshotTooltip(L10n.text("美化"))
-        }
+                beauty.settings.isEnabled.toggle()
+            },
+            onOCR: { onExport(.ocr) },
+            onPin: { onExport(.pin) },
+            onAskAI: { onExport(.askAI) },
+            onSave: { onExport(.save) },
+            onCancel: onCancel,
+            onCopy: { onExport(.copy) }
+        )
+        .nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
     }
 }
 
@@ -290,10 +281,7 @@ struct BeautifyPreview<Content: View>: View {
                     .allowsHitTesting(false)
             }
             content()
-                .frame(width: layout.content.width * scale, height: layout.content.height * scale)
-                .offset(x: (layout.content.minX - layout.frame.minX) * scale,
-                        y: (layout.frame.maxY - layout.content.maxY) * scale)
-                .frame(width: layout.frame.width * scale, height: layout.frame.height * scale, alignment: .topLeading)
+                .frame(width: layout.frame.width * scale, height: layout.frame.height * scale)
                 .clipShape(UnevenRoundedRectangle(
                     topLeadingRadius: radii.topLeft * scale, bottomLeadingRadius: radii.bottomLeft * scale,
                     bottomTrailingRadius: radii.bottomRight * scale, topTrailingRadius: radii.topRight * scale,
@@ -302,7 +290,6 @@ struct BeautifyPreview<Content: View>: View {
                 .offset(x: layout.frame.minX * scale, y: (layout.canvas.height - layout.frame.maxY) * scale)
         }
         .frame(width: width, height: height, alignment: .topLeading)
-        .clipShape(RoundedRectangle(cornerRadius: layout.outerRadius * scale, style: .circular))
     }
 }
 

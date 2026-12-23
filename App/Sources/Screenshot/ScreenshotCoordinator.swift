@@ -58,6 +58,7 @@ final class ScreenshotCoordinator {
     }
 
     private func edit(_ image: CGImage, label: String?, artwork: ScreenshotArtwork?, beautify: Bool) {
+        weak var editorRef: ScreenshotEditorWindow?
         let editor = ScreenshotEditorWindow(image: image, artwork: artwork, showBeautify: beautify) { [weak self] action, output, source in
             guard let self else { return }
             switch action {
@@ -68,13 +69,16 @@ final class ScreenshotCoordinator {
                 if let url = self.saveImageToDisk(output, label: label, showHUD: true) {
                     self.presentPreviewTrayIfEnabled(image: output, existingURL: url, label: label, isSaved: true, artwork: source)
                 }
+                return
             case .pin: self.pinManager.pin(image: output, label: label, artwork: source)
             case .ocr: self.runOCR(on: output)
             case .askAI: self.sendToAIChat(image: output, label: label)
             }
+            editorRef?.close()
         } onClose: { [weak self] id in
             self?.editors.removeValue(forKey: id)
         }
+        editorRef = editor
         editors[editor.id] = editor
         WindowPresentation.shared.show(editor)
     }
