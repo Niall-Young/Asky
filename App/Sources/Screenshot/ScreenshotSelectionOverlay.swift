@@ -75,6 +75,7 @@ final class ScreenshotSelectionOverlaySession {
     private let colorFormat: ScreenColorFormat
     private let includeWindowShadow: Bool
     private let includeCursor: Bool
+    private let makePanel: @MainActor (CGRect) -> ScreenshotOverlayPanel
     private let onEnterEditor: @MainActor (ScreenshotEditorPanelMode, CGRect, String?, ScreenshotArtwork) -> Void
     private let onComplete: @MainActor (ScreenshotOverlayOutcome) -> Void
 
@@ -85,6 +86,7 @@ final class ScreenshotSelectionOverlaySession {
         includeWindowShadow: Bool,
         includeCursor: Bool,
         defaultBeautifySettings: ScreenshotBeautifySettings = .init(),
+        makePanel: @escaping @MainActor (CGRect) -> ScreenshotOverlayPanel = ScreenshotOverlayPanel.init(contentRect:),
         onBeautifySettingsChange: ((ScreenshotBeautifySettings) -> Void)? = nil,
         onEnterEditor: @escaping @MainActor (ScreenshotEditorPanelMode, CGRect, String?, ScreenshotArtwork) -> Void,
         onComplete: @escaping @MainActor (ScreenshotOverlayOutcome) -> Void
@@ -95,9 +97,14 @@ final class ScreenshotSelectionOverlaySession {
         self.includeWindowShadow = includeWindowShadow
         self.includeCursor = includeCursor
         savedBeautifySettings = defaultBeautifySettings.preferredStyle
+        self.makePanel = makePanel
         self.onBeautifySettingsChange = onBeautifySettingsChange
         self.onEnterEditor = onEnterEditor
         self.onComplete = onComplete
+    }
+
+    isolated deinit {
+        dismiss(restoreFocus: false)
     }
 
     var windowIDs: Set<CGWindowID> {
@@ -125,7 +132,7 @@ final class ScreenshotSelectionOverlaySession {
         let pointer = NSEvent.mouseLocation
 
         for frame in frames {
-            let panel = ScreenshotOverlayPanel(contentRect: frame.screenFrame)
+            let panel = makePanel(frame.screenFrame)
             let canvas = ScreenshotOverlayCanvasView(
                 frame: CGRect(origin: .zero, size: frame.screenFrame.size),
                 displayFrame: frame,
@@ -152,8 +159,13 @@ final class ScreenshotSelectionOverlaySession {
             canvas.onConfirmDefault = { [weak self] in
                 self?.confirmDefault()
             }
-            canvas.onCancel = { [weak self] in
-                self?.finish(.cancel)
+            canvas.onCancel = { [weak self, weak panel] in
+                if let self {
+                    self.finish(.cancel)
+                } else {
+                    panel?.orderOut(nil)
+                    panel?.close()
+                }
             }
             canvas.onCopyColor = { [weak self] sampled in
                 self?.finish(.copyColor(sampled))
@@ -177,6 +189,7 @@ final class ScreenshotSelectionOverlaySession {
     }
 
     private func installKeyMonitor() {
+        removeKeyMonitor()
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
             return self.handleKeyDown(event) ? nil : event
@@ -226,6 +239,11 @@ final class ScreenshotSelectionOverlaySession {
     }
 
     func dismiss(restoreFocus: Bool = true) {
+        snappedWindow?.cancel()
+        snappedWindow = nil
+        pendingCapture?.cancel()
+        pendingCapture = nil
+        removeKeyMonitor()
         guard isPresented else { return }
         let wasSuspended = isSuspendedForEditor
         let focusTarget = restoreFocus ? previousKeyWindow : nil
@@ -233,24 +251,23 @@ final class ScreenshotSelectionOverlaySession {
         isPresented = false
         isCompleted = true
         isSuspendedForEditor = false
-        snappedWindow?.cancel()
-        snappedWindow = nil
-        pendingCapture?.cancel()
-        pendingCapture = nil
-        removeKeyMonitor()
         for canvas in canvasViews.values {
             canvas.deactivate()
         }
         ScreenshotTooltipPresenter.shared.hide()
         toolbarPanel?.orderOut(nil)
+        toolbarPanel?.close()
         toolbarPanel = nil
         inspectorPanel?.orderOut(nil)
+        inspectorPanel?.close()
         inspectorPanel = nil
         annotationCanvas?.removeFromSuperview()
         annotationCanvas = nil
         for panel in panels {
             panel.discardCursorRects()
             panel.orderOut(nil)
+            panel.close()
+            panel.contentView = nil
         }
         panels.removeAll()
         canvasViews.removeAll()
@@ -618,7 +635,7 @@ final class ScreenshotSelectionOverlaySession {
 
 // MARK: - Borderless Frozen Overlay Panel
 
-private final class ScreenshotOverlayPanel: NSPanel {
+class ScreenshotOverlayPanel: NSPanel {
     init(contentRect: CGRect) {
         super.init(
             contentRect: contentRect,
@@ -632,6 +649,7 @@ private final class ScreenshotOverlayPanel: NSPanel {
         hasShadow = false
         animationBehavior = .none
         hidesOnDeactivate = false
+        isReleasedWhenClosed = false
         ignoresMouseEvents = false
         acceptsMouseMovedEvents = true
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
@@ -641,6 +659,10 @@ private final class ScreenshotOverlayPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    override func cancelOperation(_ sender: Any?) {
+        (contentView as? ScreenshotOverlayCanvasView)?.cancelOperation(sender)
+    }
 
     // Prevent AppKit from constraining the frozen full-screen panel below the menu bar,
     // which otherwise compresses the captured display image vertically on appearance.
@@ -807,6 +829,18 @@ private final class ScreenshotOverlayCanvasView: NSView {
         } else {
             onCancel?()
         }
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        onCancel?()
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if Int(event.keyCode) == 53 {
+            cancelOperation(nil)
+            return
+        }
+        super.keyDown(with: event)
     }
 
     override func mouseDown(with event: NSEvent) {

@@ -14,19 +14,31 @@ final class ScreenshotCoordinator {
     private let hideLauncher: () -> Void
     private var activeOverlay: ScreenshotSelectionOverlaySession?
     private weak var overlayEditor: ScreenshotEditorWindow?
+    private var pendingCommandTask: Task<Void, Never>?
+    private var pendingLaunchCommand: ScreenshotCommand?
+    private var overlayLaunchGeneration: UInt64 = 0
     private var previewTray: ScreenshotPreviewTrayController!
     private var editors: [UUID: ScreenshotEditorWindow] = [:]
     private var pinManager: ScreenshotPinManager!
+    private let checkScreenRecordingPermission: (@MainActor () async -> Bool)?
+    private let captureDisplays: (@MainActor (Bool, Set<CGWindowID>) async throws -> [CapturedDisplayFrame])?
+    private let makeOverlayPanel: @MainActor (CGRect) -> ScreenshotOverlayPanel
 
     private let tempStagingDirectory: URL
 
     init(
         app: AppModel,
         agentWindow: AgentWindowController,
+        checkScreenRecordingPermission: (@MainActor () async -> Bool)? = nil,
+        captureDisplays: (@MainActor (Bool, Set<CGWindowID>) async throws -> [CapturedDisplayFrame])? = nil,
+        makeOverlayPanel: @escaping @MainActor (CGRect) -> ScreenshotOverlayPanel = ScreenshotOverlayPanel.init(contentRect:),
         hideLauncher: @escaping () -> Void
     ) {
         self.app = app
         self.agentWindow = agentWindow
+        self.checkScreenRecordingPermission = checkScreenRecordingPermission
+        self.captureDisplays = captureDisplays
+        self.makeOverlayPanel = makeOverlayPanel
         self.hideLauncher = hideLauncher
         self.tempStagingDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AskyScreenshots", isDirectory: true)
@@ -60,6 +72,10 @@ final class ScreenshotCoordinator {
         app.onScreenshotPreviewPositionChange = { [weak self] position in
             self?.previewTray.updatePosition(position)
         }
+    }
+
+    isolated deinit {
+        dismissSelection()
     }
 
     private func saveBeautifySettings(_ settings: ScreenshotBeautifySettings) {
@@ -121,6 +137,7 @@ final class ScreenshotCoordinator {
               app.isSearchCommandEnabled(command.rawValue) else { return }
 
         if command == .pin, let pastedImage = readImageFromPasteboard() {
+            cancelPendingLaunch()
             pinManager.pin(image: pastedImage, label: nil)
             WindowRoomHUD.shared.show(L10n.text("已贴图置顶"), kind: .success)
             return
@@ -131,22 +148,37 @@ final class ScreenshotCoordinator {
             return
         }
 
-        Task { @MainActor [weak self] in
+        if pendingCommandTask != nil, pendingLaunchCommand == command {
+            return
+        }
+
+        cancelPendingLaunch()
+        let generation = overlayLaunchGeneration
+        pendingLaunchCommand = command
+        pendingCommandTask = Task { @MainActor [weak self] in
             guard let self else { return }
+            defer {
+                if self.overlayLaunchGeneration == generation {
+                    self.pendingCommandTask = nil
+                    self.pendingLaunchCommand = nil
+                }
+            }
             if afterHidingLauncher {
                 try? await Task.sleep(for: .milliseconds(160))
             }
+            guard !Task.isCancelled, self.overlayLaunchGeneration == generation else { return }
             guard await self.ensureScreenRecordingPermission() else { return }
+            guard !Task.isCancelled, self.overlayLaunchGeneration == generation else { return }
 
             switch command {
             case .area:
-                await self.startSelectionOverlay(mode: .standard)
+                await self.startSelectionOverlay(mode: .standard, generation: generation)
             case .ocr:
-                await self.startSelectionOverlay(mode: .ocrOnly)
+                await self.startSelectionOverlay(mode: .ocrOnly, generation: generation)
             case .pin:
-                await self.startSelectionOverlay(mode: .pinOnly)
+                await self.startSelectionOverlay(mode: .pinOnly, generation: generation)
             case .fullScreen:
-                await self.captureCurrentFullScreen()
+                await self.captureCurrentFullScreen(generation: generation)
             case .scroll:
                 break
             }
@@ -187,10 +219,25 @@ final class ScreenshotCoordinator {
         previewTray.dismissAll()
     }
 
-    private func dismissSelection() {
-        overlayEditor?.close()
-        activeOverlay?.dismiss()
+    private func cancelPendingLaunch() {
+        overlayLaunchGeneration &+= 1
+        pendingCommandTask?.cancel()
+        pendingCommandTask = nil
+        pendingLaunchCommand = nil
+    }
+
+    private func dismissActiveOverlay() {
+        let editor = overlayEditor
+        overlayEditor = nil
+        editor?.close()
+        let overlay = activeOverlay
         activeOverlay = nil
+        overlay?.dismiss()
+    }
+
+    private func dismissSelection() {
+        cancelPendingLaunch()
+        dismissActiveOverlay()
     }
 
     // MARK: - Selection Overlay & Full Screen
@@ -211,16 +258,25 @@ final class ScreenshotCoordinator {
         return ids
     }
 
-    private func startSelectionOverlay(mode: ScreenshotOverlayMode) async {
+    private func startSelectionOverlay(mode: ScreenshotOverlayMode, generation: UInt64) async {
         let previousOverlayIDs = activeOverlay?.windowIDs ?? []
-        dismissSelection()
+        dismissActiveOverlay()
         let excludedWindowIDs = screenshotInternalWindowIDs(extra: previousOverlayIDs)
 
         do {
-            let frames = try await ScreenshotCaptureEngine.captureAllDisplays(
-                includeCursor: app.preferences.screenshotIncludeCursor,
-                excludingWindowIDs: excludedWindowIDs
-            )
+            let frames: [CapturedDisplayFrame]
+            if let captureDisplays {
+                frames = try await captureDisplays(app.preferences.screenshotIncludeCursor, excludedWindowIDs)
+            } else {
+                frames = try await ScreenshotCaptureEngine.captureAllDisplays(
+                    includeCursor: app.preferences.screenshotIncludeCursor,
+                    excludingWindowIDs: excludedWindowIDs
+                )
+            }
+            guard !Task.isCancelled, overlayLaunchGeneration == generation else { return }
+            // Never overwrite a live overlay without dismissing it first.
+            dismissActiveOverlay()
+            weak var createdSession: ScreenshotSelectionOverlaySession?
             let session = ScreenshotSelectionOverlaySession(
                 frames: frames,
                 mode: mode,
@@ -228,6 +284,7 @@ final class ScreenshotCoordinator {
                 includeWindowShadow: app.preferences.screenshotIncludeWindowShadow,
                 includeCursor: app.preferences.screenshotIncludeCursor,
                 defaultBeautifySettings: app.preferences.screenshotBeautifySettings,
+                makePanel: makeOverlayPanel,
                 onBeautifySettingsChange: { [weak self] in self?.saveBeautifySettings($0) },
                 onEnterEditor: { [weak self] panel, rect, label, artwork in
                     self?.edit(artwork.image, label: label, artwork: artwork, initialPanel: panel,
@@ -236,17 +293,22 @@ final class ScreenshotCoordinator {
                     })
                 }
             ) { [weak self] outcome in
-                self?.activeOverlay = nil
-                self?.handleOverlayOutcome(outcome)
+                guard let self else { return }
+                if self.activeOverlay === createdSession {
+                    self.activeOverlay = nil
+                }
+                self.handleOverlayOutcome(outcome)
             }
+            createdSession = session
             activeOverlay = session
             session.present()
         } catch {
+            guard !Task.isCancelled, overlayLaunchGeneration == generation else { return }
             WindowRoomHUD.shared.show(error.localizedDescription, kind: .error)
         }
     }
 
-    private func captureCurrentFullScreen() async {
+    private func captureCurrentFullScreen(generation: UInt64) async {
         let pointer = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }) ?? NSScreen.main ?? NSScreen.screens.first else {
             WindowRoomHUD.shared.show(L10n.text("未检测到可用显示器"), kind: .error)
@@ -259,8 +321,10 @@ final class ScreenshotCoordinator {
                 includeCursor: app.preferences.screenshotIncludeCursor,
                 excludingWindowIDs: excludedWindowIDs
             )
+            guard !Task.isCancelled, overlayLaunchGeneration == generation else { return }
             handleConfirmedScreenshot(frame.image, label: L10n.text("全屏"))
         } catch {
+            guard !Task.isCancelled, overlayLaunchGeneration == generation else { return }
             WindowRoomHUD.shared.show(error.localizedDescription, kind: .error)
         }
     }
@@ -407,6 +471,9 @@ final class ScreenshotCoordinator {
     // MARK: - Helpers
 
     private func ensureScreenRecordingPermission() async -> Bool {
+        if let checkScreenRecordingPermission {
+            return await checkScreenRecordingPermission()
+        }
         let state = await SystemPermissions.state(.screenRecording)
         if state == .authorized { return true }
         let colorScheme: ColorScheme = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light

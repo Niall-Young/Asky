@@ -38,6 +38,7 @@ private enum ScreenshotAnnotationRegression {
         checkSelection()
         checkBeautifyTransition()
         checkPinEditing()
+        try await checkOverlayConcurrencyAndCleanup()
         try await checkBeautifyPreferences()
         try await checkWallpaperPreview()
         checkOCR()
@@ -1322,5 +1323,165 @@ private enum ScreenshotAnnotationRegression {
                                               initialScreenRect: nil, visibleFrame: secondary)
         precondition(panorama.frame.size == CGSize(width: 1472, height: 23) && secondary.contains(panorama.frame))
         print("PASS screenshot beautify transition geometry, clean capture viewport, annotations, history, settings and pin sizing")
+    }
+
+    private static func checkOverlayConcurrencyAndCleanup() async throws {
+        final class OffscreenOverlayPanel: ScreenshotOverlayPanel {
+            var isOffscreenVisible = false
+            var closedCount = 0
+            override var canBecomeKey: Bool { false }
+            override func makeKey() {}
+            override func orderFrontRegardless() { isOffscreenVisible = true }
+            override func orderOut(_ sender: Any?) { isOffscreenVisible = false }
+            override func close() {
+                isOffscreenVisible = false
+                closedCount += 1
+            }
+            override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {}
+        }
+
+        let context = CGContext(data: nil, width: 400, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let image = context.makeImage()!
+        let dualFrames = [
+            CapturedDisplayFrame(displayID: 1, screenFrame: CGRect(x: 0, y: 0, width: 1470, height: 956),
+                                 scaleFactor: 2, image: image, windows: []),
+            CapturedDisplayFrame(displayID: 2, screenFrame: CGRect(x: -2560, y: 0, width: 2560, height: 1440),
+                                 scaleFactor: 2, image: image, windows: []),
+        ]
+
+        // 1. Deallocating an undismissed overlay session must still close its panels and reset visibility.
+        var orphanPanels: [OffscreenOverlayPanel] = []
+        do {
+            var session: ScreenshotSelectionOverlaySession? = ScreenshotSelectionOverlaySession(
+                frames: dualFrames,
+                mode: .standard,
+                colorFormat: .hex,
+                includeWindowShadow: false,
+                includeCursor: false,
+                makePanel: { rect in
+                    let panel = OffscreenOverlayPanel(contentRect: rect)
+                    orphanPanels.append(panel)
+                    return panel
+                },
+                onEnterEditor: { _, _, _, _ in },
+                onComplete: { _ in }
+            )
+            session?.present()
+            precondition(orphanPanels.count == 2 && orphanPanels.allSatisfy(\.isOffscreenVisible))
+            precondition(ScreenshotSelectionOverlaySession.isOverlayVisible)
+            session = nil
+        }
+        precondition(orphanPanels.allSatisfy { !$0.isOffscreenVisible && $0.closedCount == 1 && $0.contentView == nil },
+                     "Deallocated overlay session must never leave live panels on screen")
+        precondition(!ScreenshotSelectionOverlaySession.isOverlayVisible,
+                     "Deallocated overlay session must decrement visibleOverlaySessionCount")
+
+        // 2. Concurrent execute(.area) triggers must cancel stale captures and only present the latest session.
+        let root = FileManager.default.temporaryDirectory
+            .appending(path: "asky-screenshot-concurrency-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = try AppModel(root: root)
+        let agent = AgentWindowController(model: AgentModel(app: app), presentation: WindowPresentation())
+        var createdPanels: [OffscreenOverlayPanel] = []
+        var captureContinuations: [CheckedContinuation<[CapturedDisplayFrame], Error>] = []
+
+        let coordinator = ScreenshotCoordinator(
+            app: app,
+            agentWindow: agent,
+            checkScreenRecordingPermission: { true },
+            captureDisplays: { _, _ in
+                try await withCheckedThrowingContinuation { continuation in
+                    captureContinuations.append(continuation)
+                }
+            },
+            makeOverlayPanel: { rect in
+                let panel = OffscreenOverlayPanel(contentRect: rect)
+                createdPanels.append(panel)
+                return panel
+            },
+            hideLauncher: {}
+        )
+
+        func pumpMainRunLoop() async {
+            for _ in 0..<8 {
+                await Task.yield()
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+        }
+
+        // 2a. Repeated triggers of the same command while capture is in flight deduplicate to a single capture.
+        coordinator.execute(.area, afterHidingLauncher: false)
+        await pumpMainRunLoop()
+        coordinator.execute(.area, afterHidingLauncher: false)
+        coordinator.execute(.area, afterHidingLauncher: false)
+        await pumpMainRunLoop()
+        precondition(captureContinuations.count == 1,
+                     "Duplicate in-flight triggers of the same command must deduplicate, got \(captureContinuations.count)")
+
+        // 2b. Switching commands mid-capture cancels stale captures and only presents the latest session.
+        coordinator.execute(.ocr, afterHidingLauncher: false)
+        await pumpMainRunLoop()
+        coordinator.execute(.area, afterHidingLauncher: false)
+        await pumpMainRunLoop()
+        precondition(captureContinuations.count == 3, "Expected 3 distinct overlapping captures, got \(captureContinuations.count)")
+
+        // Stale capture #1 and #2 finish first — neither may present any panel.
+        captureContinuations[0].resume(returning: dualFrames)
+        await pumpMainRunLoop()
+        precondition(createdPanels.isEmpty && !ScreenshotSelectionOverlaySession.isOverlayVisible,
+                     "Stale capture #1 must not present an overlay")
+
+        captureContinuations[1].resume(returning: dualFrames)
+        await pumpMainRunLoop()
+        precondition(createdPanels.isEmpty && !ScreenshotSelectionOverlaySession.isOverlayVisible,
+                     "Stale capture #2 must not present an overlay")
+
+        // Latest capture #3 finishes — exactly one dual-display session (2 panels) appears.
+        captureContinuations[2].resume(returning: dualFrames)
+        await pumpMainRunLoop()
+        precondition(createdPanels.count == 2 && createdPanels.allSatisfy(\.isOffscreenVisible),
+                     "Latest capture must present exactly 2 panels")
+        precondition(ScreenshotSelectionOverlaySession.isOverlayVisible)
+
+        // Pressing Escape (cancelOperation) on a panel dismisses both panels cleanly.
+        createdPanels[0].cancelOperation(nil)
+        precondition(createdPanels.allSatisfy { !$0.isOffscreenVisible && $0.closedCount == 1 && $0.contentView == nil })
+        precondition(!ScreenshotSelectionOverlaySession.isOverlayVisible)
+
+        // 3. Dismissing while a capture is still in flight cancels it so no late overlay appears.
+        captureContinuations.removeAll()
+        createdPanels.removeAll()
+        coordinator.execute(.area, afterHidingLauncher: false)
+        await pumpMainRunLoop()
+        precondition(captureContinuations.count == 1)
+        coordinator.dismissTransientUI()
+        captureContinuations[0].resume(returning: dualFrames)
+        await pumpMainRunLoop()
+        precondition(createdPanels.isEmpty && !ScreenshotSelectionOverlaySession.isOverlayVisible,
+                     "Dismissing mid-capture must suppress late overlay presentation")
+
+        // 4. Re-triggering while an overlay is already active dismisses the old session before showing the new one.
+        captureContinuations.removeAll()
+        createdPanels.removeAll()
+        coordinator.execute(.area, afterHidingLauncher: false)
+        await pumpMainRunLoop()
+        captureContinuations[0].resume(returning: dualFrames)
+        await pumpMainRunLoop()
+        precondition(createdPanels.count == 2 && createdPanels.allSatisfy(\.isOffscreenVisible))
+
+        coordinator.execute(.area, afterHidingLauncher: false)
+        await pumpMainRunLoop()
+        precondition(createdPanels.count == 2 && createdPanels.allSatisfy { !$0.isOffscreenVisible && $0.closedCount == 1 },
+                     "Re-triggering must dismiss the active overlay before capturing again")
+        captureContinuations[1].resume(returning: dualFrames)
+        await pumpMainRunLoop()
+        precondition(createdPanels.count == 4)
+        precondition(createdPanels[0...1].allSatisfy { !$0.isOffscreenVisible && $0.closedCount == 1 })
+        precondition(createdPanels[2...3].allSatisfy(\.isOffscreenVisible))
+        coordinator.dismissTransientUI()
+        precondition(createdPanels.allSatisfy { !$0.isOffscreenVisible && $0.closedCount == 1 && $0.contentView == nil })
+        precondition(!ScreenshotSelectionOverlaySession.isOverlayVisible)
+        print("PASS screenshot overlay concurrency, cancellation, re-trigger and deinit cleanup")
     }
 }
