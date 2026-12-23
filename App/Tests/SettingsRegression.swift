@@ -1046,6 +1046,10 @@ enum SettingsRegression {
                     controller.hide()
                 }
                 print("Tab search entry, isolated provider, custom token, persistence and exit passed")
+                model.preferences.notepadEnabled = true
+                model.preferences.windowManagementEnabled = true
+                model.preferences.systemActionsEnabled = true
+                model.preferences.systemSettingsEnabled = true
                 let searchLauncher = LauncherModel(app: model, searchProviders: [
                     TabCommandProvider(source: .chromeTab), TabCommandProvider(source: .bookmark),
                     TabCommandProvider(source: .app, count: 8), TabCommandProvider(source: .shortcut, count: 3)
@@ -2183,6 +2187,7 @@ enum SettingsRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        app.preferences.systemSettingsEnabled = true
         let groups = SystemSettingCatalog.grouped()
         let first = groups.first!.panes.first!.id.rawValue
         let last = groups.last!.panes.last!.id.rawValue
@@ -2586,6 +2591,10 @@ enum SettingsRegression {
     }
 
     private static func assertCommandPages(_ app: AppModel) async throws {
+        app.preferences.notepadEnabled = true
+        app.preferences.windowManagementEnabled = true
+        app.preferences.systemActionsEnabled = true
+        app.preferences.systemSettingsEnabled = true
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
         app.preferences.quicklinks = [
             Quicklink(name: "Gemini", template: "https://gemini.google.com/app", keyword: "gm"),
@@ -4078,6 +4087,8 @@ enum SettingsRegression {
         let pane = SystemSettingID.trackpad.rawValue
         let path = "/Applications/Hidden.app"
         var p = SettingsPreferences()
+        p.systemSettingsEnabled = true
+        p.windowManagementEnabled = true
         p.pluginHotKeys["missing/main"] = key
         p.snippetHotKeys["missing"] = key
         p.quickActions.actions[0].shortcut = key

@@ -80,7 +80,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var disabledBuiltInCommands = Self.defaultDisabledBuiltInCommands
     /// Search commands (screen picker, tabs, categories…) stay enabled by default.
     var disabledSearchCommands: Set<String> = []
-    var windowManagementEnabled = true
+    var windowManagementEnabled = false
     var windowManagementShowInLauncher = true
     var windowGap = 0
     var windowCycleMode: WindowCycleMode = .off
@@ -97,7 +97,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var pluginsHotKey: LauncherActionShortcut? = nil
     var contactsEnabled = true
     var snippetsEnabled = true
-    var notepadEnabled = true
+    var notepadEnabled = false
     var showNotepadMenuBarIcon = false
     var notepadHotKey: LauncherActionShortcut? = .defaultNotepad
     var snippetPreviewEnabled: Bool {
@@ -109,7 +109,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     /// Global keyword auto-expansion for Snippets (default OFF; never installs CGEventTap while OFF).
     var snippetAutoExpandEnabled = false
     var windowRooms: [WindowRoom] = []
-    var systemActionsEnabled = true
+    var systemActionsEnabled = false
     var showSystemActionsMenuBarIcon = false
     /// Ordered `SystemActionID.rawValue` entries shown in the System Actions menu bar popover.
     /// `nil` means the user has not customized the list yet and uses `defaultSystemActionsMenuBarIDs`.
@@ -121,7 +121,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var systemActionExcludedApps: Set<String> = []
     var systemActionEjectScope: SystemActionEjectScope = .allRemovable
     var systemActionsNowPlayingEnabled = true
-    var systemSettingsEnabled = true
+    var systemSettingsEnabled = false
     var disabledSystemSettings: Set<String> = []
     var systemSettingAliases: [String: String] = [:]
     var systemSettingHotKeys: [String: LauncherActionShortcut] = [:]

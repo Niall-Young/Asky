@@ -420,6 +420,9 @@ private enum PluginSettingsRegression {
                 try require(SettingsPageCommands.allTabs.contains(tab), "Missing settings page: \(tab)")
             }
         }
+        try await verify([.snippets])
+        app.preferences.windowManagementEnabled = true
+        app.preferences.systemActionsEnabled = true
         try await verify(sources)
         app.preferences.snippetsEnabled = false
         app.preferences.windowManagementEnabled = false

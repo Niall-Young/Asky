@@ -91,6 +91,7 @@ private enum PluginLauncherRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-action-search-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        app.preferences.systemActionsEnabled = true
         let model = LauncherModel(app: app, searchProviders: [])
         try await checkBluetoothEnabling(app)
         let id = SystemActionID.lockScreen.rawValue

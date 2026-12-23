@@ -44,6 +44,8 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 
 #### 内置工具
 
+新安装时，记事本、窗口管理、系统动作和系统设置默认关闭。可在「设置 › 功能」中开启记事本和窗口管理，在「设置 › 启动器」中开启系统动作和系统设置。记事本和系统动作的菜单栏图标需分别开启。
+
 - **[文本片段](docs/snippets.md)**：居中等宽的双栏编辑器，左侧编辑富文本，右侧填写属性并勾选是否启用。支持分类搜索、标签多选筛选、动态占位符和全局关键词展开
 - **[记事本](docs/notepad.md)** 用 `⌥N` 呼出浮窗，边写边看 Markdown 排版。行首输入 1 至 6 个 `#` 再按空格，标题字号随级别逐级减小。
   - 代码块自动高亮语法。点击左上角的 `Auto` 可搜索并选择语言，右上角按钮可单独复制代码。
@@ -52,7 +54,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
   - 可在「设置 › 功能 › 记事本」开启专属菜单栏图标（点击直接切换浮窗，右键可快速新建或搜索笔记）；启动器中的「搜索笔记」（`ns`）会进入双栏二级页，左侧按置顶与时间分组展示笔记，右侧实时渲染 Markdown 预览与元信息
 - **日历** 仅显示和搜索今天及以后的日程。今天已结束的日程显示为灰色，下一项会显示开始时间和倒计时。滚动或使用方向键可加载更多日程。可按关键词搜索，也可同时筛选多个日历；主动提醒卡片的「创建日程」也直接复用启动器新建日程表单。启动器失焦或快捷键收起后会保留当前搜索和未提交表单状态（可在「设置 › 通用 › 自动返回首页」配置立即 / 1 分钟 / 5 分钟 / 10 分钟 / 永不，默认 5 分钟），按 `Esc`、取消或提交完成后立即重置。在「设置 › 功能 › 日历」授予完全访问权限，启用开关与「数据来源」同步
 - **窗口管理**：分屏、快捷键预设与多窗口场景
-- **系统动作**可控制音量、外观与媒体播放，支持单独配置快捷键与确认选项。在「设置 › 功能 › 系统动作」开启「显示菜单栏图标」后，下方会出现「菜单栏开关项」，可选择开关并调整顺序。点击菜单栏图标即可打开原生液态玻璃开关浮层。
+- **系统动作**可控制音量、外观与媒体播放，支持单独配置快捷键与确认选项。在「设置 › 启动器 › 系统动作」开启「显示菜单栏图标」后，下方会出现「菜单栏开关项」，可选择开关并调整顺序。点击菜单栏图标即可打开原生液态玻璃开关浮层。
 - **屏幕取色**：按所选格式复制色值，保留最近 200 种颜色
 - **浏览器搜索**：搜索 Chrome、Safari、Dia 与 ego(lite) 的标签页、书签和浏览历史
 
@@ -261,6 +263,8 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search, clipboard
 
 #### Built-in tools
 
+New installations start with four tools turned off. Enable Notepad and Window Management under **Settings › Features**, and System Actions and System Settings under **Settings › Launcher**. The menu bar icons for Notepad and System Actions each have a separate switch and are off by default.
+
 - **[Snippets](docs/snippets.md)**: edit rich text on the left and set properties or enable the snippet on the right in a centered layout with equal columns. Includes category search, multi-select tag filtering, dynamic placeholders, and global keyword expansion
 - **[Notepad](docs/notepad.md)** opens with `⌥N` and renders Markdown as you type in a floating window. Start a line with one to six `#` characters followed by a space. Each heading level has a distinct size, with H1 the largest.
   - Code blocks highlight syntax automatically. Click `Auto` in the top left to search for and select a language, or the copy button in the top right to copy just the code.
@@ -269,7 +273,7 @@ Asky is a native macOS launcher built with SwiftUI and AppKit. Search, clipboard
   - Enable an optional dedicated Notepad menu bar icon in **Settings › Features › Notepad** (click to toggle the panel, right-click for quick actions). **Search Notes** (`ns`) opens a split Launcher view with pinned/date-grouped notes on the left and a live Markdown preview with metadata on the right.
 - **Calendar** shows and searches events from today onward. Events that ended today appear dimmed. The next event shows its start time and a countdown. Scroll or use the arrow keys to load more events. Search by keyword and filter by one or more calendars; proactive reminder cards also reuse the Launcher event creation form. Dismissing the Launcher by blurring or toggling retains your active search or in-progress form until the **Settings › General › Pop to root search** timeout (Immediately / 1 min / 5 min / 10 min / Never; defaults to 5 minutes), while Escape, Cancel, or submission resets immediately. Grant full access in **Settings › Features › Calendar**. Its switch is shared with **Data Sources**
 - **Window Management**: tiling, shortcut presets, and multi-window scenes
-- **System Actions** let you control volume, appearance, and media playback, each with its own shortcut and confirmation options. Turn on **Show menu bar icon** in **Settings › Features › System Actions**. Use **Menu Bar Switches** directly below it to choose and reorder switches. Click the menu bar icon to open the native Liquid Glass popover.
+- **System Actions** let you control volume, appearance, and media playback, each with its own shortcut and confirmation options. Turn on **Show menu bar icon** in **Settings › Launcher › System Actions**. Use **Menu Bar Switches** directly below it to choose and reorder switches. Click the menu bar icon to open the native Liquid Glass popover.
 - **Pick Screen Color**: copy colors in your preferred format and keep the last 200 distinct colors
 - **Browser Search**: find tabs, bookmarks, and browsing history in Chrome, Safari, Dia, and ego(lite)
 

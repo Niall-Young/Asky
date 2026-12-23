@@ -171,6 +171,7 @@ enum LocalShortcutsRegression {
         }
 
         app.preferences = SettingsPreferences()
+        app.preferences.windowManagementEnabled = true
         let old = LauncherActionShortcut(code: 38, modifiers: 4096, label: "⌃ J")
         app.preferences.windowCommandHotKeys[WindowTilingCommandID.center.rawValue] = old
         let spectacle = coordinator.windowPresetPlan(.spectacle)
@@ -182,6 +183,8 @@ enum LocalShortcutsRegression {
         precondition(repeatPlan.assignments.isEmpty && repeatPlan.skipped == [.center])
 
         app.preferences = SettingsPreferences()
+        app.preferences.windowManagementEnabled = true
+        app.preferences.systemActionsEnabled = true
         let bindings = WindowShortcutPreset.rectangle.bindings
         func shortcut(_ command: WindowTilingCommandID) -> LauncherActionShortcut {
             let spec = bindings[command]!
@@ -255,14 +258,16 @@ enum LocalShortcutsRegression {
         precondition(GlobalHotKeySlot.launcher.commandID == nil && !ids.contains("launcher"))
         precondition(GlobalHotKeySlot.agent.commandID == "newChat")
         app.preferences.disabledBuiltInCommands = []
+        app.preferences.notepadEnabled = true
+        app.preferences.systemActionsEnabled = true
         for (index, panel) in PanelCommand.keywordCommands.enumerated() {
             let code = UInt32(index)
             let label = "⌃⌥⇧ \(index + 1)"
             precondition(coordinator.applyPanelHotKey(panel, code: code, modifiers: modifiers, label: label) == .accepted)
             precondition(panel.hotKey(in: app.preferences)?.label == label)
             precondition(coordinator.conflictMessage(for: .panel(panel), code: code, modifiers: modifiers) == nil)
-            if ["bookmark", "browserHistory"].contains(panel.id) && !panel.isAvailable(in: app) {
-                // Enabling browser search alone grants no access to bookmarks or history.
+            if BuiltInSearchFeature.owner(of: panel.id) == .browserSearch && !panel.isAvailable(in: app) {
+                // Browser commands without an active source must leave shortcuts available.
                 precondition(coordinator.conflictMessage(for: .panel(.calculator), code: code, modifiers: modifiers) == nil)
             } else {
                 guard case .rejected = coordinator.applyPanelHotKey(.calculator, code: code, modifiers: modifiers, label: label)
@@ -295,7 +300,7 @@ enum LocalShortcutsRegression {
         app.preferences.aliases = [alias]
         let others: [PanelCommand] = [.terminal, .quicklink(link.id), .shortcutAlias(alias.id, alias.target), .systemAction(.darkMode)]
         for (index, panel) in others.enumerated() {
-            let code = UInt32(35 + index)
+            let code = UInt32(PanelCommand.keywordCommands.count + index)
             precondition(coordinator.applyPanelHotKey(panel, code: code, modifiers: modifiers, label: "Test \(index)") == .accepted)
             precondition(PanelCommand.bindings(in: app.preferences).contains(panel))
             precondition(ShortcutCoordinator.conflictingTitle(in: app.preferences, for: .menuSearch,
@@ -482,7 +487,8 @@ enum LocalShortcutsRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-root-commands-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
-        precondition(app.preferences.windowManagementEnabled)
+        app.preferences.windowManagementEnabled = true
+        app.preferences.systemSettingsEnabled = true
         precondition(app.setSettingsPageAlias("askyquick", for: .shortcuts) == nil)
         app.preferences.systemSettingAliases[SystemSettingID.trackpad.rawValue] = "mytrackpad"
         app.preferences.windowCommandAliases[WindowTilingCommandID.leftHalf.rawValue] = "tileleft"
@@ -542,6 +548,7 @@ enum LocalShortcutsRegression {
         let root = FileManager.default.temporaryDirectory.appending(path: "Asky-system-settings-\(UUID())")
         defer { try? FileManager.default.removeItem(at: root) }
         let app = try AppModel(root: root)
+        app.preferences.systemSettingsEnabled = true
         let binding = LauncherActionShortcut(code: UInt32(kVK_ANSI_T), modifiers: UInt32(controlKey | optionKey), label: "⌃⌥ T")
         precondition(app.shortcutCoordinator.applySystemSettingHotKey(.trackpad, code: binding.code,
                                                                       modifiers: binding.modifiers, label: binding.label) == .accepted)

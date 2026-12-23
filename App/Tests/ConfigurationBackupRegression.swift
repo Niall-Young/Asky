@@ -40,9 +40,21 @@ enum ConfigurationBackupRegression {
 
     private static func checkBuiltInMigration(_ root: URL) throws {
         let sources: Set<DataSourceID> = [.snippets, .windowManagement, .systemActions, .chrome]
-        let fresh = try AppModel(root: root.appending(path: "fresh"))
-        try require(fresh.preferences.activeSources(in: sources) == sources
+        let freshRoot = root.appending(path: "fresh")
+        let fresh = try AppModel(root: freshRoot)
+        let optionalCommands = ["notepad", "notepad-create", "notepad-search", "windowManagement", "systemActions", "systemSettings"]
+        try require(optionalCommands.allSatisfy { !fresh.isCommandAvailable($0) }
+                    && fresh.preferences.activeSources(in: sources) == [.snippets, .chrome]
                     && fresh.preferences.colorPickerEnabled && !fresh.preferences.snippetAutoExpandEnabled, "New installation defaults")
+        fresh.preferences.notepadEnabled = true
+        fresh.preferences.windowManagementEnabled = true
+        fresh.preferences.systemActionsEnabled = true
+        fresh.preferences.systemSettingsEnabled = true
+        let optedIn = try AppModel(root: freshRoot)
+        try require(optionalCommands.allSatisfy { optedIn.isCommandAvailable($0) }
+                    && optedIn.preferences.activeSources(in: sources) == sources, "Explicit feature choices must survive restart")
+        try require(!optedIn.isNotepadMenuBarIconVisible && !optedIn.isSystemActionsMenuBarIconVisible,
+                    "Enabling features must leave their menu bar icons off by default")
         let old = root.appending(path: "existing")
         let store = try LocalStore(root: old)
         var prefs = SettingsPreferences()
@@ -80,6 +92,7 @@ enum ConfigurationBackupRegression {
         let intermediate = root.appending(path: "already-migrated")
         let previous = try LocalStore(root: intermediate)
         previous.setSetting("migration.builtInFeatures.v1", "1")
+        prefs.windowManagementEnabled = true
         prefs.systemActionsEnabled = false
         prefs.screenColorFormat = .rgba
         prefs.commandKeywords["bookmark"] = "mybm"

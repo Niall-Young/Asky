@@ -2145,8 +2145,11 @@ enum NotepadRegression {
         defer { Task { @MainActor in await app.shutdown() } }
 
         // Default ⌥ N registered when enabled, omitted when disabled.
-        try require(app.preferences.notepadEnabled, "Notepad must be enabled by default")
+        try require(!app.preferences.notepadEnabled, "Notepad must be disabled by default")
         try require(app.preferences.notepadHotKey == .defaultNotepad, "Default Notepad hotkey must be ⌥ N")
+        try require(HotKeyManager.bindings(in: app.preferences)[.panel(.notepad)] == nil,
+                    "A fresh installation must leave ⌥ N available")
+        app.preferences.notepadEnabled = true
 
         let createKey = LauncherActionShortcut(code: UInt32(kVK_ANSI_J), modifiers: UInt32(optionKey | shiftKey), label: "⌥⇧ J")
         let searchKey = LauncherActionShortcut(code: UInt32(kVK_ANSI_K), modifiers: UInt32(optionKey | shiftKey), label: "⌥⇧ K")
@@ -2209,8 +2212,8 @@ enum NotepadRegression {
         try require(decodedCleared.notepadHotKey == nil, "Explicitly cleared nil notepadHotKey must survive Codable round-trip")
 
         let legacyDecoded = try JSONDecoder().decode(SettingsPreferences.self, from: Data("{}".utf8))
-        try require(legacyDecoded.notepadHotKey == .defaultNotepad && legacyDecoded.notepadEnabled,
-                    "Missing keys in legacy JSON must default to notepadEnabled=true and ⌥ N")
+        try require(legacyDecoded.notepadHotKey == .defaultNotepad && !legacyDecoded.notepadEnabled,
+                    "Missing keys must leave Notepad off with ⌥ N ready for opt-in")
 
         // Launcher aliases.
         try require(NotepadCommand.open.matchesAlias("note")

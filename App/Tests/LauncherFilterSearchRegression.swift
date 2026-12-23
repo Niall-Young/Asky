@@ -229,6 +229,8 @@ private enum LauncherFilterSearchRegression {
         controller: LauncherController,
         panel: LauncherPanel
     ) async throws {
+        app.preferences.windowManagementEnabled = true
+        app.preferences.systemActionsEnabled = true
         app.preferences.systemActionAliases["dark-mode"] = "dm"
         // Dedicated Window Management panel works even when scattered root items are hidden.
         app.preferences.windowManagementShowInLauncher = false
