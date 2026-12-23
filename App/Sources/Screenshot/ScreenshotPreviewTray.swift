@@ -255,9 +255,9 @@ private struct PreviewCardActionButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(mingCute: symbol, size: 14)
+            Image(mingCute: symbol, size: 16.5)
                 .foregroundStyle(ThemeColor.kText)
-                .frame(width: 28, height: 24)
+                .frame(width: 32, height: 28)
                 .background(
                     Capsule()
                         .fill(hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear))
@@ -279,9 +279,9 @@ private struct PreviewCardCircleButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(mingCute: symbol, size: 10.5)
+            Image(mingCute: symbol, size: 12)
                 .foregroundStyle(ThemeColor.kText)
-                .frame(width: 22, height: 22)
+                .frame(width: 24, height: 24)
                 .background(
                     Circle()
                         .fill(hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear))

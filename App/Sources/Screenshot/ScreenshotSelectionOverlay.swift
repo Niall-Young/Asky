@@ -223,7 +223,7 @@ final class ScreenshotSelectionOverlaySession {
         let probe = NSHostingView(rootView: toolbarContent)
         probe.layoutSubtreeIfNeeded()
         let fitting = probe.fittingSize
-        let size = CGSize(width: max(260, ceil(fitting.width)), height: max(40, ceil(fitting.height)))
+        let size = CGSize(width: max(320, ceil(fitting.width)), height: max(46, ceil(fitting.height)))
         let origin = ScreenshotCropGeometry.toolbarOrigin(
             for: selectionInScreen,
             toolbarSize: size,
@@ -382,14 +382,23 @@ private final class ScreenshotOverlayPanel: NSPanel {
         isOpaque = true
         backgroundColor = .clear
         hasShadow = false
+        animationBehavior = .none
         hidesOnDeactivate = false
         ignoresMouseEvents = false
         acceptsMouseMovedEvents = true
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        // Re-apply the exact full-display frame after init so macOS never pushes the panel below the menu bar.
+        setFrame(contentRect, display: false)
     }
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    // Prevent AppKit from constraining the frozen full-screen panel below the menu bar,
+    // which otherwise compresses the captured display image vertically on appearance.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
 }
 
 // MARK: - High-FPS CoreGraphics Selection Canvas + Pixel Loupe
@@ -955,59 +964,37 @@ private struct ScreenshotOverlayToolbarView: View {
     let onCancel: () -> Void
     let onCopy: () -> Void
 
-    @State private var showingAskAIMenu = false
-
     var body: some View {
         HStack(spacing: 4) {
             ToolbarIconButton(symbol: "text.cursor", tooltip: L10n.text("提取文字"), action: onOCR)
             ToolbarIconButton(symbol: "pin", tooltip: L10n.text("贴图置顶"), action: onPin)
 
-            HStack(spacing: 0) {
-                ToolbarIconButton(symbol: "sparkles", label: L10n.text("问 Asky"), tooltip: L10n.text("发送截图到 AI 对话")) {
-                    onAskAI(.askCurrent)
-                }
-                ToolbarIconButton(symbol: "chevron.down", iconSize: 11, width: 22, tooltip: L10n.text("更多 AI 动作")) {
-                    showingAskAIMenu.toggle()
-                }
-                .popover(isPresented: $showingAskAIMenu, arrowEdge: .bottom) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        AskAIMenuRow(title: L10n.text("问 Asky（当前对话）")) {
-                            showingAskAIMenu = false
-                            onAskAI(.askCurrent)
-                        }
-                        AskAIMenuRow(title: L10n.text("新开对话并询问")) {
-                            showingAskAIMenu = false
-                            onAskAI(.askNewChat)
-                        }
-                        Divider().padding(.vertical, 3)
-                        AskAIMenuRow(title: L10n.text("翻译图中内容")) {
-                            showingAskAIMenu = false
-                            onAskAI(.translate)
-                        }
-                        AskAIMenuRow(title: L10n.text("解释 / 排查问题")) {
-                            showingAskAIMenu = false
-                            onAskAI(.explain)
-                        }
-                        AskAIMenuRow(title: L10n.text("提取为 Markdown")) {
-                            showingAskAIMenu = false
-                            onAskAI(.extractMarkdown)
-                        }
-                    }
-                    .padding(6)
-                    .frame(width: 176)
-                }
+            ToolbarDivider()
+
+            // Flat icon buttons for direct one-click AI actions
+            ToolbarIconButton(symbol: "sparkles", tooltip: L10n.text("问 Asky（当前对话）")) {
+                onAskAI(.askCurrent)
+            }
+            ToolbarIconButton(symbol: "bubble.left", tooltip: L10n.text("新开对话并询问")) {
+                onAskAI(.askNewChat)
+            }
+            ToolbarIconButton(symbol: "globe", tooltip: L10n.text("翻译图中内容")) {
+                onAskAI(.translate)
+            }
+            ToolbarIconButton(symbol: "brain", tooltip: L10n.text("解释 / 排查问题")) {
+                onAskAI(.explain)
+            }
+            ToolbarIconButton(symbol: "text.document", tooltip: L10n.text("提取为 Markdown")) {
+                onAskAI(.extractMarkdown)
             }
 
-            Rectangle()
-                .fill(ThemeColor.kBorder)
-                .frame(width: 1, height: 18)
-                .padding(.horizontal, 4)
+            ToolbarDivider()
 
             ToolbarIconButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存到文件夹"), action: onSave)
             ToolbarIconButton(symbol: "xmark", tooltip: L10n.text("取消"), action: onCancel)
             ToolbarIconButton(symbol: "checkmark", tooltip: L10n.text("完成并复制"), emphasized: true, action: onCopy)
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 9)
         .padding(.vertical, 6)
         .actionArrowCursor()
         .onHover { hovering in
@@ -1018,11 +1005,18 @@ private struct ScreenshotOverlayToolbarView: View {
     }
 }
 
+private struct ToolbarDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(ThemeColor.kBorder)
+            .frame(width: 1, height: 20)
+            .padding(.horizontal, 4)
+    }
+}
+
 private struct ToolbarIconButton: View {
     let symbol: String
-    var label: String? = nil
-    var iconSize: CGFloat = 15
-    var width: CGFloat? = nil
+    var iconSize: CGFloat = 18
     let tooltip: String
     var emphasized = false
     let action: () -> Void
@@ -1032,22 +1026,14 @@ private struct ToolbarIconButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                Image(mingCute: symbol, size: iconSize)
-                if let label {
-                    Text(label)
-                        .font(.system(size: 12, weight: .medium))
-                }
-            }
-            .foregroundStyle(emphasized ? AnyShapeStyle(SolidWindowPalette.actionForeground(scheme)) : AnyShapeStyle(ThemeColor.kText))
-            .padding(.horizontal, label != nil ? 8 : 0)
-            .frame(minWidth: width ?? (label != nil ? 0 : 30))
-            .frame(height: 28)
-            .background(
-                Capsule()
-                    .fill(backgroundStyle)
-            )
-            .contentShape(Capsule())
+            Image(mingCute: symbol, size: iconSize)
+                .foregroundStyle(emphasized ? AnyShapeStyle(SolidWindowPalette.actionForeground(scheme)) : AnyShapeStyle(ThemeColor.kText))
+                .frame(width: 36, height: 34)
+                .background(
+                    Capsule()
+                        .fill(backgroundStyle)
+                )
+                .contentShape(Capsule())
         }
         .buttonStyle(.pressless)
         .onHover { hovered = $0 }
@@ -1060,29 +1046,5 @@ private struct ToolbarIconButton: View {
             return AnyShapeStyle(hovered ? fill.opacity(0.90) : fill)
         }
         return hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear)
-    }
-}
-
-private struct AskAIMenuRow: View {
-    let title: String
-    let action: () -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 12.5))
-                .foregroundStyle(ThemeColor.kText)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear))
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.pressless)
-        .onHover { hovered = $0 }
     }
 }

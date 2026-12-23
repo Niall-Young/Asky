@@ -370,6 +370,7 @@ private final class ScreenshotPinPanel: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
+        animationBehavior = .none
         hidesOnDeactivate = false
         isMovableByWindowBackground = true
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
@@ -454,7 +455,7 @@ private final class ScreenshotPinCanvasView: NSView {
 
         if let closeHost {
             closeHost.isHidden = !showClose
-            let size = CGSize(width: 28, height: 28)
+            let size = CGSize(width: 32, height: 32)
             let insetY: CGFloat = state.isCollapsed ? (bounds.height - size.height) / 2 : 7
             let insetX: CGFloat = 7
             closeHost.frame = CGRect(
@@ -482,16 +483,16 @@ private final class ScreenshotPinCanvasView: NSView {
             }
         }
 
-        let ocrSize = CGSize(width: 34, height: 34)
+        let ocrSize = CGSize(width: 38, height: 38)
         var bottomPillWidth: CGFloat = 0
 
         if let bottomPillHost {
-            bottomPillHost.isHidden = !showBottom || bounds.width < 150 || bounds.height < 80
+            bottomPillHost.isHidden = !showBottom || bounds.width < 170 || bounds.height < 84
             if !bottomPillHost.isHidden {
                 bottomPillHost.layoutSubtreeIfNeeded()
                 let fit = bottomPillHost.fittingSize
-                let width = min(bounds.width - 16, max(196, fit.width + 8))
-                let height = max(36, fit.height + 6)
+                let width = min(bounds.width - 16, max(236, fit.width + 8))
+                let height = max(40, fit.height + 6)
                 bottomPillWidth = width
                 bottomPillHost.frame = CGRect(
                     x: ((bounds.width - width) / 2).rounded(),
@@ -639,7 +640,7 @@ private struct PinCloseButtonHUD: View {
     let onClose: () -> Void
 
     var body: some View {
-        PinGlassCircleButton(symbol: "xmark", iconSize: 10.5, diameter: 24, tooltip: L10n.text("关闭贴图"), action: onClose)
+        PinGlassCircleButton(symbol: "xmark", iconSize: 12.5, diameter: 28, tooltip: L10n.text("关闭贴图"), action: onClose)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -699,7 +700,7 @@ private struct PinOCRButtonHUD: View {
     let onOCR: () -> Void
 
     var body: some View {
-        PinGlassCircleButton(symbol: "text.cursor", iconSize: 13.5, diameter: 30, tooltip: L10n.text("提取文字"), action: onOCR)
+        PinGlassCircleButton(symbol: "text.cursor", iconSize: 16, diameter: 34, tooltip: L10n.text("提取文字"), action: onOCR)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -745,14 +746,14 @@ private struct PinGlassPillButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(mingCute: symbol, size: 13.5)
+            Image(mingCute: symbol, size: 16.5)
                 .foregroundStyle(ThemeColor.kText)
-                .frame(width: 26, height: 24)
+                .frame(width: 32, height: 28)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    Capsule()
                         .fill(hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear))
                 )
-                .contentShape(Rectangle())
+                .contentShape(Capsule())
         }
         .buttonStyle(.pressless)
         .actionArrowCursor()
@@ -769,15 +770,15 @@ private struct PinZoomPercentButton: View {
     var body: some View {
         Button(action: action) {
             Text("\(percent)%")
-                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                .font(.system(size: 12, weight: .medium, design: .monospaced))
                 .foregroundStyle(ThemeColor.kText)
-                .padding(.horizontal, 6)
-                .frame(height: 24)
+                .padding(.horizontal, 7)
+                .frame(height: 28)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    Capsule()
                         .fill(hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear))
                 )
-                .contentShape(Rectangle())
+                .contentShape(Capsule())
         }
         .buttonStyle(.pressless)
         .actionArrowCursor()
