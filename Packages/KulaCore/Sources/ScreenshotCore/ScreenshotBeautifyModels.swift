@@ -81,6 +81,33 @@ public enum ScreenshotCanvasAspectRatio: String, CaseIterable, Codable, Sendable
     }
 }
 
+public enum ScreenshotBeautifyPosition: String, CaseIterable, Codable, Sendable {
+    case topLeft, topCenter, topRight
+    case middleLeft, center, middleRight
+    case bottomLeft, bottomCenter, bottomRight
+
+    public var touchesTop: Bool { self == .topLeft || self == .topCenter || self == .topRight }
+    public var touchesBottom: Bool { self == .bottomLeft || self == .bottomCenter || self == .bottomRight }
+    public var touchesLeft: Bool { self == .topLeft || self == .middleLeft || self == .bottomLeft }
+    public var touchesRight: Bool { self == .topRight || self == .middleRight || self == .bottomRight }
+}
+
+public struct ScreenshotCornerRadii: Equatable, Sendable {
+    public let topLeft: CGFloat
+    public let topRight: CGFloat
+    public let bottomLeft: CGFloat
+    public let bottomRight: CGFloat
+
+    public static let zero = Self(topLeft: 0, topRight: 0, bottomLeft: 0, bottomRight: 0)
+
+    public init(topLeft: CGFloat, topRight: CGFloat, bottomLeft: CGFloat, bottomRight: CGFloat) {
+        self.topLeft = topLeft
+        self.topRight = topRight
+        self.bottomLeft = bottomLeft
+        self.bottomRight = bottomRight
+    }
+}
+
 public struct ScreenshotBeautifySettings: Equatable, Codable, Sendable {
     public var isEnabled: Bool
     public var backdrop: ScreenshotBackdropStyle
@@ -91,11 +118,15 @@ public struct ScreenshotBeautifySettings: Equatable, Codable, Sendable {
     public var aspectRatio: ScreenshotCanvasAspectRatio
     public var wallpaperBlur: Double
     public var noiseAmount: Double
+    public var outerCornerRadius: Double
+    public var shadowBlur: Double
+    public var position: ScreenshotBeautifyPosition
 
     public init(isEnabled: Bool = false, backdrop: ScreenshotBackdropStyle = .gradient(.aurora),
                 padding: Double = 64, cornerRadius: Double = 14, shadowIntensity: Double = 0.55,
                 inset: Double = 0, aspectRatio: ScreenshotCanvasAspectRatio = .auto,
-                wallpaperBlur: Double = 0, noiseAmount: Double = 0.025) {
+                wallpaperBlur: Double = 0, noiseAmount: Double = 0.025,
+                outerCornerRadius: Double = 0, shadowBlur: Double = 34, position: ScreenshotBeautifyPosition = .center) {
         self.isEnabled = isEnabled
         self.backdrop = backdrop
         self.padding = padding
@@ -105,6 +136,26 @@ public struct ScreenshotBeautifySettings: Equatable, Codable, Sendable {
         self.aspectRatio = aspectRatio
         self.wallpaperBlur = wallpaperBlur
         self.noiseAmount = noiseAmount
+        self.outerCornerRadius = outerCornerRadius
+        self.shadowBlur = shadowBlur
+        self.position = position
+    }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        isEnabled = try values.decode(Bool.self, forKey: .isEnabled)
+        backdrop = try values.decode(ScreenshotBackdropStyle.self, forKey: .backdrop)
+        padding = try values.decode(Double.self, forKey: .padding)
+        cornerRadius = try values.decode(Double.self, forKey: .cornerRadius)
+        shadowIntensity = try values.decode(Double.self, forKey: .shadowIntensity)
+        inset = try values.decode(Double.self, forKey: .inset)
+        aspectRatio = try values.decode(ScreenshotCanvasAspectRatio.self, forKey: .aspectRatio)
+        wallpaperBlur = try values.decode(Double.self, forKey: .wallpaperBlur)
+        noiseAmount = try values.decode(Double.self, forKey: .noiseAmount)
+        outerCornerRadius = try values.decodeIfPresent(Double.self, forKey: .outerCornerRadius) ?? outerCornerRadius
+        shadowBlur = try values.decodeIfPresent(Double.self, forKey: .shadowBlur) ?? shadowBlur
+        position = try values.decodeIfPresent(ScreenshotBeautifyPosition.self, forKey: .position) ?? position
     }
 
     public var isActive: Bool { isEnabled && backdrop != .none }
@@ -116,20 +167,39 @@ public struct ScreenshotBeautifyLayout: Sendable {
     public let content: CGRect
     public let frame: CGRect
     public let radius: CGFloat
+    public let cornerRadii: ScreenshotCornerRadii
+    public let outerRadius: CGFloat
 
     public init(image: CGImage, settings: ScreenshotBeautifySettings) {
-        let inset = settings.isActive ? Int(min(32, max(0, settings.inset)).rounded()) : 0
-        let margin = settings.isActive ? Int(min(160, max(0, settings.padding)).rounded()) + inset : 0
-        var w = image.width + margin * 2
-        var h = image.height + margin * 2
-        if settings.isActive, let (x, y) = settings.aspectRatio.units {
+        let active = settings.isActive
+        let pos = active ? settings.position : .center
+        let baseInset = active ? Int(min(32, max(0, settings.inset)).rounded()) : 0
+        let basePadding = active ? Int(min(160, max(0, settings.padding)).rounded()) : 0
+        let leftInset = pos.touchesLeft ? 0 : baseInset
+        let rightInset = pos.touchesRight ? 0 : baseInset
+        let topInset = pos.touchesTop ? 0 : baseInset
+        let bottomInset = pos.touchesBottom ? 0 : baseInset
+        let frameW = image.width + leftInset + rightInset
+        let frameH = image.height + topInset + bottomInset
+        var w = frameW + (pos.touchesLeft ? 0 : basePadding) + (pos.touchesRight ? 0 : basePadding)
+        var h = frameH + (pos.touchesTop ? 0 : basePadding) + (pos.touchesBottom ? 0 : basePadding)
+        if active, let (x, y) = settings.aspectRatio.units {
             let multiple = max((w + x - 1) / x, (h + y - 1) / y)
             w = x * multiple
             h = y * multiple
         }
         canvas = CGRect(x: 0, y: 0, width: w, height: h)
-        content = CGRect(x: (w - image.width) / 2, y: (h - image.height) / 2, width: image.width, height: image.height)
-        frame = content.insetBy(dx: -CGFloat(inset), dy: -CGFloat(inset))
-        radius = settings.isActive ? min(36, max(0, settings.cornerRadius), min(frame.width, frame.height) / 2) : 0
+        let frameX = pos.touchesLeft ? 0 : pos.touchesRight ? w - frameW : (w - frameW) / 2
+        let frameY = pos.touchesBottom ? 0 : pos.touchesTop ? h - frameH : (h - frameH) / 2
+        frame = CGRect(x: frameX, y: frameY, width: frameW, height: frameH)
+        content = CGRect(x: frameX + leftInset, y: frameY + bottomInset, width: image.width, height: image.height)
+        radius = active ? min(48, max(0, settings.cornerRadius), min(frame.width, frame.height) / 2) : 0
+        cornerRadii = ScreenshotCornerRadii(
+            topLeft: pos.touchesTop || pos.touchesLeft ? 0 : radius,
+            topRight: pos.touchesTop || pos.touchesRight ? 0 : radius,
+            bottomLeft: pos.touchesBottom || pos.touchesLeft ? 0 : radius,
+            bottomRight: pos.touchesBottom || pos.touchesRight ? 0 : radius
+        )
+        outerRadius = active ? min(48, max(0, settings.outerCornerRadius), min(canvas.width, canvas.height) / 2) : 0
     }
 }
