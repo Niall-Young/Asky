@@ -58,6 +58,7 @@ final class ScreenshotPinManager {
 @Observable
 private final class ScreenshotPinState {
     var isHovered = false
+    var isMenuOpen = false
     var isFocused = false
     var isCollapsed = false
     var zoomScale: CGFloat = 1.0
@@ -100,6 +101,7 @@ final class ScreenshotPinWindowController {
     private var statusBadgeTimer: Timer?
     private var isEditing = false
     private let state = ScreenshotPinState()
+    private let moreMenu = ScreenshotPinMenu()
     private let panel: ScreenshotPinPanel
     private let canvasView: ScreenshotPinCanvasView
     private let callbacks: ScreenshotPinCallbacks
@@ -182,9 +184,14 @@ final class ScreenshotPinWindowController {
                 guard let self else { return }
                 self.callbacks.onAskAI(self.cgImage, self.label)
             },
-            onShowMoreMenu: { [weak self] in
-                self?.presentMoreMenuFromHUD()
+            onShowMoreMenu: { [weak self] anchor in
+                guard let self else { return }
+                self.moreMenu.show(from: anchor, items: self.menuItems) { [weak self] open in
+                    self?.state.isMenuOpen = open
+                    self?.canvasView.needsLayout = true
+                }
             },
+            onHideMoreMenu: { [weak self] in self?.moreMenu.dismiss() },
             onResetZoom: { [weak self] in
                 self?.resetZoom()
             }
@@ -213,6 +220,7 @@ final class ScreenshotPinWindowController {
     }
 
     private func hide() {
+        moreMenu.dismiss(animated: false)
         statusBadgeTimer?.invalidate()
         statusBadgeTimer = nil
         state.statusBadgeText = nil
@@ -262,7 +270,7 @@ final class ScreenshotPinWindowController {
     }
 
     private func cycleOpacity() {
-        let levels: [CGFloat] = [1.0, 0.8, 0.6, 0.4]
+        let levels = ScreenshotPinMenu.opacityLevels.map { CGFloat($0) / 100 }
         let current = state.opacityValue
         let next = levels.first(where: { $0 < current - 0.04 }) ?? 1.0
         setOpacity(next)
@@ -307,12 +315,6 @@ final class ScreenshotPinWindowController {
         panel.invalidateShadow()
     }
 
-    private func presentMoreMenuFromHUD() {
-        let menu = makeContextMenu()
-        let location = canvasView.convert(panel.mouseLocationOutsideOfEventStream, from: nil)
-        menu.popUp(positioning: nil, at: location, in: canvasView)
-    }
-
     func edit(_ mode: ScreenshotEditorPanelMode) {
         guard !isEditing else { return }
         isEditing = true
@@ -328,48 +330,59 @@ final class ScreenshotPinWindowController {
         }
     }
 
+    private var menuItems: [ScreenshotPinMenu.Item] {
+        [
+            .action(L10n.text("编辑标注"), "edit-3") { [weak self] in self?.edit(.none) },
+            .action(L10n.text("美化"), "magic-3") { [weak self] in self?.edit(.beautify) },
+            .action(L10n.text("复制图片"), "copy") { [weak self] in
+                guard let self else { return }
+                self.callbacks.onCopy(self.cgImage)
+            },
+            .action(L10n.text("保存图片"), "arrow.down.to.line") { [weak self] in
+                guard let self else { return }
+                self.callbacks.onSave(self.cgImage, self.label)
+            },
+            .action(L10n.text("提取文字"), LauncherFunctionIcon.Kind.screenshotOCR.symbol) { [weak self] in self?.edit(.ocr) },
+            .action(L10n.text("问 Asky"), "sparkles") { [weak self] in
+                guard let self else { return }
+                self.callbacks.onAskAI(self.cgImage, self.label)
+            },
+            .divider,
+            .opacity(state.opacityValue) { [weak self] in self?.setOpacity($0) },
+            .action(L10n.text("重置大小"), "arrow.counterclockwise") { [weak self] in self?.resetZoom() },
+            .action(state.isCollapsed ? L10n.text("展开贴图") : L10n.text("折叠贴图"),
+                    state.isCollapsed ? "arrow.up.left.and.arrow.down.right" : "fullscreen.exit") { [weak self] in
+                self?.toggleCollapse()
+            },
+            .divider,
+            .action(L10n.text("关闭贴图"), "xmark", destructive: true) { [weak self] in self?.dismiss() },
+            .action(L10n.text("关闭全部贴图"), "rectangle.stack.badge.minus", destructive: true) { [weak self] in self?.onCloseAll() },
+        ]
+    }
+
     private func makeContextMenu() -> NSMenu {
         let menu = NSMenu()
-        let editItem = menuItem(L10n.text("编辑标注")) { [weak self] in self?.edit(.none) }
-        editItem.image = MingCute.image("edit-3")
-        menu.addItem(editItem)
-        let beautifyItem = menuItem(L10n.text("美化")) { [weak self] in self?.edit(.beautify) }
-        beautifyItem.image = MingCute.image("magic-3")
-        menu.addItem(beautifyItem)
-        menu.addItem(menuItem(L10n.text("复制图片")) { [weak self] in
-            guard let self else { return }
-            self.callbacks.onCopy(self.cgImage)
-        })
-        menu.addItem(menuItem(L10n.text("保存图片")) { [weak self] in
-            guard let self else { return }
-            self.callbacks.onSave(self.cgImage, self.label)
-        })
-        menu.addItem(menuItem(L10n.text("提取文字")) { [weak self] in self?.edit(.ocr) })
-        menu.addItem(menuItem(L10n.text("问 Asky")) { [weak self] in
-            guard let self else { return }
-            self.callbacks.onAskAI(self.cgImage, self.label)
-        })
-        menu.addItem(.separator())
-
-        let opacityItem = NSMenuItem(title: L10n.text("透明度"), action: nil, keyEquivalent: "")
-        let opacityMenu = NSMenu()
-        for value in [100, 80, 60, 40] {
-            let item = menuItem("\(value)%") { [weak self] in
-                self?.setOpacity(CGFloat(value) / 100.0)
+        for item in menuItems {
+            switch item {
+            case .action(let title, let icon, _, let handler):
+                let action = menuItem(title) { handler() }
+                action.image = MingCute.image(icon)
+                menu.addItem(action)
+            case .divider:
+                menu.addItem(.separator())
+            case .opacity(let value, let apply):
+                let opacity = NSMenuItem(title: L10n.text("透明度"), action: nil, keyEquivalent: "")
+                let submenu = NSMenu()
+                for percent in ScreenshotPinMenu.opacityLevels {
+                    let level = CGFloat(percent) / 100
+                    let entry = menuItem("\(percent)%") { apply(level) }
+                    if abs(value - level) < 0.05 { entry.state = .on }
+                    submenu.addItem(entry)
+                }
+                opacity.submenu = submenu
+                menu.addItem(opacity)
             }
-            if abs(state.opacityValue - CGFloat(value) / 100.0) < 0.05 {
-                item.state = .on
-            }
-            opacityMenu.addItem(item)
         }
-        opacityItem.submenu = opacityMenu
-        menu.addItem(opacityItem)
-
-        menu.addItem(menuItem(L10n.text("重置大小")) { [weak self] in self?.resetZoom() })
-        menu.addItem(menuItem(state.isCollapsed ? L10n.text("展开贴图") : L10n.text("折叠贴图")) { [weak self] in self?.toggleCollapse() })
-        menu.addItem(.separator())
-        menu.addItem(menuItem(L10n.text("关闭贴图")) { [weak self] in self?.dismiss() })
-        menu.addItem(menuItem(L10n.text("关闭全部贴图")) { [weak self] in self?.onCloseAll() })
         return menu
     }
 
@@ -481,7 +494,7 @@ private final class ScreenshotPinCanvasView: NSView {
 
     override func layout() {
         super.layout()
-        let showControls = state.isHovered
+        let showControls = state.isHovered || state.isMenuOpen
         let showClose = showControls || state.isCollapsed
         let showBottom = showControls && !state.isCollapsed
 
@@ -704,8 +717,13 @@ private struct PinBottomPillHUD: View {
     let onCopy: () -> Void
     let onSave: () -> Void
     let onAskAI: () -> Void
-    let onShowMoreMenu: () -> Void
+    let onShowMoreMenu: (SettingsMoreMenuAnchorView) -> Void
+    let onHideMoreMenu: () -> Void
     let onResetZoom: () -> Void
+
+    private var moreButton: some View {
+        PinMoreButton(isOpen: state.isMenuOpen, onOpen: onShowMoreMenu, onClose: onHideMoreMenu)
+    }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -716,7 +734,7 @@ private struct PinBottomPillHUD: View {
                 PinGlassPillButton(symbol: "copy", tooltip: L10n.text("复制"), action: onCopy)
                 PinGlassPillButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存"), action: onSave)
                 PinGlassPillButton(symbol: "sparkles", tooltip: L10n.text("问 Asky"), action: onAskAI)
-                PinGlassPillButton(symbol: "ellipsis.vertical", tooltip: L10n.text("更多"), action: onShowMoreMenu)
+                moreButton
                 PinZoomPercentButton(percent: state.zoomPercent, action: onResetZoom)
             }
             HStack(spacing: 2) {
@@ -724,13 +742,13 @@ private struct PinBottomPillHUD: View {
                 PinGlassPillButton(symbol: "magic-3", tooltip: L10n.text("美化")) { onEdit(.beautify) }
                 PinGlassPillButton(symbol: "copy", tooltip: L10n.text("复制"), action: onCopy)
                 PinGlassPillButton(symbol: "sparkles", tooltip: L10n.text("问 Asky"), action: onAskAI)
-                PinGlassPillButton(symbol: "ellipsis.vertical", tooltip: L10n.text("更多"), action: onShowMoreMenu)
+                moreButton
             }
             HStack(spacing: 2) {
                 PinGlassPillButton(symbol: "edit-3", tooltip: L10n.text("编辑标注")) { onEdit(.none) }
                 PinGlassPillButton(symbol: "magic-3", tooltip: L10n.text("美化")) { onEdit(.beautify) }
                 PinGlassPillButton(symbol: "copy", tooltip: L10n.text("复制"), action: onCopy)
-                PinGlassPillButton(symbol: "ellipsis.vertical", tooltip: L10n.text("更多"), action: onShowMoreMenu)
+                moreButton
             }
         }
         .padding(.horizontal, 6)
@@ -742,6 +760,28 @@ private struct PinBottomPillHUD: View {
             matchesActiveAppearance: true
         )
         .legacyFloatingShadow(radius: 12, y: 4)
+    }
+}
+
+private struct PinMoreButton: View {
+    let isOpen: Bool
+    let onOpen: (SettingsMoreMenuAnchorView) -> Void
+    let onClose: () -> Void
+    @State private var anchor = SettingsMoreMenuAnchorBox()
+
+    var body: some View {
+        PinGlassPillButton(symbol: "ellipsis.vertical", tooltip: L10n.text("更多"), action: open)
+            .opacity(isOpen ? 0 : 1)
+            .allowsHitTesting(!isOpen)
+            .background {
+                SettingsMoreMenuAnchorReader(box: anchor, titles: [], isMenuOpen: isOpen,
+                                             onOpen: open, onClose: onClose, onHover: { _ in })
+                    .allowsHitTesting(false)
+            }
+    }
+
+    private func open() {
+        if let view = anchor.view { onOpen(view) }
     }
 }
 

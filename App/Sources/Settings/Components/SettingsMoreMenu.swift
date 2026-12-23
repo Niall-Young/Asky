@@ -36,6 +36,8 @@ struct SettingsMoreMenuEntry: Identifiable {
     var icon: String?
     var actionIcon: LauncherActionIcon?
     var shortcut: String? = nil
+    var trailingIcon: String? = nil
+    var keepsMenuOpen = false
 
     var resolvedActionIcon: LauncherActionIcon? {
         actionIcon ?? icon.map { .glyph($0) }
@@ -61,18 +63,12 @@ struct SettingsMoreMenuPlacement: Equatable {
     let alignment: Alignment
     let expandsUpward: Bool
 
-    static func compute(
-        triggerRect: CGRect,
-        containerSize: CGSize,
-        topInset: CGFloat,
-        entries: [SettingsMoreMenuEntry],
-        menuRows: MenuRowMetrics = .settings
-    ) -> SettingsMoreMenuPlacement {
-        let margin = SettingsChoiceLayout.edgeMargin
+    static func contentSize(entries: [SettingsMoreMenuEntry], menuRows: MenuRowMetrics = .settings) -> CGSize {
         let rowFont = menuRows.measurementFont
         let widestRow = entries.map { entry -> CGFloat in
             guard let title = entry.title else { return 0 }
             let titleWidth = ceil((title as NSString).size(withAttributes: [.font: rowFont]).width)
+            if entry.trailingIcon != nil { return titleWidth + SettingsChoiceLayout.iconSpacing + SettingsChoiceLayout.iconSize }
             guard let shortcut = entry.shortcut, !shortcut.isEmpty else { return titleWidth }
             let tokens = LauncherActionKeyCap.tokens(for: shortcut)
             let capsWidth = tokens.reduce(CGFloat(0)) { partial, token in
@@ -96,15 +92,6 @@ struct SettingsMoreMenuPlacement: Equatable {
             + 8
 
         let minimumWidth = max(SettingsMoreMenuLayout.minMenuWidth, menuRows.minimumWidth)
-        let maxAllowedWidth = max(
-            minimumWidth,
-            min(SettingsChoiceLayout.maxMenuWidth, containerSize.width - margin * 2)
-        )
-        let menuWidth = min(
-            maxAllowedWidth,
-            max(triggerRect.width, minimumWidth, idealWidth)
-        )
-
         let itemHeights: CGFloat = entries.reduce(0) { partial, entry in
             switch entry.kind {
             case .action:
@@ -116,12 +103,34 @@ struct SettingsMoreMenuPlacement: Equatable {
         let spacingTotal = CGFloat(max(0, entries.count - 1)) * SettingsChoiceLayout.rowSpacing
         let naturalHeight = SettingsChoiceLayout.menuPadding * 2 + itemHeights + spacingTotal
 
+        return CGSize(width: max(minimumWidth, idealWidth), height: naturalHeight)
+    }
+
+    static func compute(
+        triggerRect: CGRect,
+        containerSize: CGSize,
+        topInset: CGFloat,
+        entries: [SettingsMoreMenuEntry],
+        menuRows: MenuRowMetrics = .settings
+    ) -> SettingsMoreMenuPlacement {
+        let margin = SettingsChoiceLayout.edgeMargin
+        let size = contentSize(entries: entries, menuRows: menuRows)
+        let minimumWidth = max(SettingsMoreMenuLayout.minMenuWidth, menuRows.minimumWidth)
+        let maxAllowedWidth = max(
+            minimumWidth,
+            min(SettingsChoiceLayout.maxMenuWidth, containerSize.width - margin * 2)
+        )
+        let menuWidth = min(
+            maxAllowedWidth,
+            max(triggerRect.width, size.width)
+        )
+
         let geometry = SettingsMenuGeometry.resolve(
             triggerRect: triggerRect,
             containerSize: containerSize,
             topInset: topInset,
             menuWidth: menuWidth,
-            naturalHeight: naturalHeight
+            naturalHeight: size.height
         )
         return SettingsMoreMenuPlacement(
             menuRect: geometry.menuRect,
@@ -163,7 +172,7 @@ final class SettingsMoreMenuAnchorBox {
     weak var view: SettingsMoreMenuAnchorView?
 }
 
-private struct SettingsMoreMenuAnchorReader: NSViewRepresentable {
+struct SettingsMoreMenuAnchorReader: NSViewRepresentable {
     let box: SettingsMoreMenuAnchorBox
     let titles: [String]
     let isMenuOpen: Bool
@@ -341,12 +350,12 @@ struct SettingsMoreMenu: View {
 @MainActor @Observable
 final class SettingsMoreMenuOverlayModel {
     let id: UUID
-    let entries: [SettingsMoreMenuEntry]
+    var entries: [SettingsMoreMenuEntry]
     let motion: SettingsMenuMotion
     let aboveTriggerGap: CGFloat?
     let menuRows: MenuRowMetrics
     let triggerRect: CGRect
-    let placement: SettingsMoreMenuPlacement
+    var placement: SettingsMoreMenuPlacement
     var highlightedID: Int?
     var keyboardNavigationActive: Bool = false
     var isExpanded: Bool = false
@@ -364,6 +373,7 @@ final class SettingsMoreMenuOverlayModel {
         menuRows: MenuRowMetrics = .settings,
         motion: SettingsMenuMotion = .standard,
         aboveTriggerGap: CGFloat? = nil,
+        placement: SettingsMoreMenuPlacement? = nil,
         onInvoke: @escaping (Int) -> Void,
         onRequestClose: @escaping () -> Void
     ) {
@@ -375,7 +385,7 @@ final class SettingsMoreMenuOverlayModel {
         self.triggerRect = triggerRect
         // A bottom toolbar stays visible while its choices unfold above it.
         let anchor = aboveTriggerGap.map { triggerRect.offsetBy(dx: 0, dy: -triggerRect.height - $0) } ?? triggerRect
-        self.placement = SettingsMoreMenuPlacement.compute(
+        self.placement = placement ?? SettingsMoreMenuPlacement.compute(
             triggerRect: anchor,
             containerSize: containerSize,
             topInset: topInset,
@@ -417,6 +427,7 @@ private struct SettingsMoreMenuRowView: View {
     let id: Int
     let title: String
     let shortcut: String?
+    let trailingIcon: String?
     let actionIcon: LauncherActionIcon?
     let menuRows: MenuRowMetrics
     let disabled: Bool
@@ -451,7 +462,10 @@ private struct SettingsMoreMenuRowView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: shortcut == nil ? 0 : 12)
-                if let shortcut, !shortcut.isEmpty {
+                if let trailingIcon {
+                    Image(mingCute: trailingIcon, size: SettingsChoiceLayout.checkmarkSize)
+                        .foregroundStyle(ThemeColor.kIconSubtle)
+                } else if let shortcut, !shortcut.isEmpty {
                     LauncherActionKeyCap(value: shortcut)
                         .fixedSize()
                         .opacity(disabled ? 0.45 : 1)
@@ -493,12 +507,19 @@ private struct SettingsMoreMenuOverlayView: View {
                 menuContainer(placement: placement)
             }
             .position(x: placement.menuRect.midX, y: placement.menuRect.midY)
-            .offset(y: model.aboveTriggerGap != nil && !model.isExpanded
-                    ? model.triggerRect.maxY - placement.menuRect.maxY : 0)
+            .offset(model.aboveTriggerGap != nil && !model.isExpanded ? collapsedOffset : .zero)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .ignoresSafeArea()
         .allowsHitTesting(!model.isClosing)
+    }
+
+    private var collapsedOffset: CGSize {
+        let menu = model.placement.menuRect
+        let trigger = model.triggerRect
+        let trailing = model.placement.alignment.horizontal == .trailing
+        return CGSize(width: trailing ? trigger.maxX - menu.maxX : trigger.minX - menu.minX,
+                      height: model.placement.expandsUpward ? trigger.maxY - menu.maxY : trigger.minY - menu.minY)
     }
 
     private var collapsedTrigger: some View {
@@ -524,6 +545,7 @@ private struct SettingsMoreMenuOverlayView: View {
                         id: entry.id,
                         title: title,
                         shortcut: entry.shortcut,
+                        trailingIcon: entry.trailingIcon,
                         actionIcon: entry.resolvedActionIcon,
                         menuRows: model.menuRows,
                         disabled: disabled,
@@ -617,9 +639,6 @@ final class SettingsMoreMenuPresenter {
         guard !entries.isEmpty,
               let resolved = anchor.resolveWindowPlacement() else { return nil }
 
-        sessions.teardownImmediately()
-        SettingsChoicePresenter.shared.dismiss(animated: false)
-
         let sessionID = UUID()
         let model = SettingsMoreMenuOverlayModel(
             id: sessionID,
@@ -638,29 +657,6 @@ final class SettingsMoreMenuPresenter {
             }
         )
 
-        let overlay = SettingsMoreMenuOverlay(model: model, triggerIcon: triggerIcon)
-        let session = SettingsMenuSessionController<SettingsMoreMenuOverlay>.Session(
-            id: sessionID,
-            window: resolved.window,
-            overlay: overlay,
-            motion: motion,
-            isClosing: { model.isClosing },
-            setClosing: { model.isClosing = $0 },
-            setExpanded: { model.isExpanded = $0 },
-            containsWindowPoint: { overlay.containsWindowPoint($0) },
-            isScrollable: { false },
-            shouldIgnoreKeyDown: { false },
-            onMoveHighlight: { model.moveHighlight(delta: $0) },
-            onConfirm: { [weak self] _ in
-                if let highlightedID = model.highlightedID, model.keyboardNavigationActive {
-                    self?.invoke(entryID: highlightedID, sessionID: sessionID)
-                } else {
-                    self?.dismiss(sessionID: sessionID, animated: true)
-                }
-                return true
-            },
-            onDismissed: { onOpenChanged(false) }
-        )
         // NSGlassEffectView composites only children of its content holder.
         let container: NSView
         if #available(macOS 26, *), let glass = resolved.contentView as? GlassSurfaceView {
@@ -668,21 +664,51 @@ final class SettingsMoreMenuPresenter {
         } else {
             container = resolved.contentView
         }
-        sessions.mount(session: session, in: container, onOpenChanged: onOpenChanged)
+        mount(model: model, triggerIcon: triggerIcon, window: resolved.window, in: container, onOpenChanged: onOpenChanged)
         return sessionID
+    }
+
+    func mount(model: SettingsMoreMenuOverlayModel, triggerIcon: Image, window: NSWindow,
+               in container: NSView, onOpenChanged: @escaping (Bool) -> Void) {
+        sessions.teardownImmediately()
+        SettingsChoicePresenter.shared.dismiss(animated: false)
+        let overlay = SettingsMoreMenuOverlay(model: model, triggerIcon: triggerIcon)
+        let session = SettingsMenuSessionController<SettingsMoreMenuOverlay>.Session(
+            id: model.id,
+            window: window,
+            overlay: overlay,
+            motion: model.motion,
+            isClosing: { model.isClosing },
+            setClosing: { model.isClosing = $0 },
+            setExpanded: { model.isExpanded = $0 },
+            containsWindowPoint: { overlay.containsWindowPoint($0) },
+            isScrollable: { false },
+            shouldIgnoreKeyDown: { false },
+            onMoveHighlight: { model.moveHighlight(delta: $0) },
+            onConfirm: { _ in
+                if let highlightedID = model.highlightedID, model.keyboardNavigationActive {
+                    model.onInvoke(highlightedID)
+                } else {
+                    model.onRequestClose()
+                }
+                return true
+            },
+            onDismissed: { onOpenChanged(false) }
+        )
+        sessions.mount(session: session, in: container, onOpenChanged: onOpenChanged)
     }
 
     func dismiss(sessionID: UUID? = nil, animated: Bool) {
         sessions.dismiss(sessionID: sessionID, animated: animated)
     }
 
-    private func invoke(entryID: Int, sessionID: UUID) {
+    func invoke(entryID: Int, sessionID: UUID) {
         guard let overlay = activeOverlay, sessions.isActive(sessionID: sessionID),
               !overlay.model.isClosing,
               let entry = overlay.model.entries.first(where: { $0.id == entryID }),
               case .action(_, let disabled, _, let handler) = entry.kind,
               !disabled else { return }
-        dismiss(sessionID: sessionID, animated: true)
+        if !entry.keepsMenuOpen { dismiss(sessionID: sessionID, animated: true) }
         handler()
     }
 }

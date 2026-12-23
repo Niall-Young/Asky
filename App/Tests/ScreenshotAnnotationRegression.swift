@@ -29,6 +29,7 @@ private enum ScreenshotAnnotationRegression {
         for name in [LauncherFunctionIcon.Kind.screenshotOCR.symbol, "corner-up-left", "corner-up-right"] {
             precondition(MingCute.image(name).isValid)
         }
+        try await checkPinMenu()
         checkInspectorHeight()
         checkBeautifyPreview()
         checkTransparentWindow()
@@ -89,6 +90,81 @@ private enum ScreenshotAnnotationRegression {
             precondition(closed == [id] && panel.orders.filter { $0 }.count == 2)
         }
         print("PASS pin suspension, restoration, replacement and dismissal for annotation, beautify and OCR")
+    }
+
+    private static func checkPinMenu() async throws {
+        let visible = CGRect(x: -1440, y: 160, width: 1440, height: 860)
+        for y in [visible.minY + 20, visible.midY, visible.maxY - 48] {
+            for x in [visible.minX + 12, visible.maxX - 44] {
+                let anchor = CGRect(x: x, y: y, width: 32, height: 28)
+                let layout = ScreenshotPinMenuLayout(anchor: anchor, visibleFrame: visible,
+                                                     size: CGSize(width: 168, height: 406))
+                func screenRect(_ rect: CGRect) -> CGRect {
+                    CGRect(x: layout.frame.minX + rect.minX, y: layout.frame.maxY - rect.maxY,
+                           width: rect.width, height: rect.height)
+                }
+                precondition(screenRect(layout.trigger) == anchor)
+                precondition(visible.contains(screenRect(layout.placement.menuRect)))
+                if y != visible.midY { precondition(layout.placement.expandsUpward == (y < visible.midY)) }
+            }
+        }
+
+        let context = CGContext(data: nil, width: 400, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        for width: CGFloat in [170, 220, 480] {
+            let rect = CGRect(x: 100, y: 80, width: width, height: 100)
+            let panel = ScreenshotPinPanel(contentRect: rect)
+            let pin = ScreenshotPinWindowController(
+                id: UUID(), image: context.makeImage()!, artwork: nil, label: nil, initialScreenRect: rect,
+                callbacks: ScreenshotPinCallbacks(onEdit: { _, _, _, _, _ in }, onCopy: { _ in },
+                                                  onSave: { _, _ in }, onAskAI: { _, _ in }),
+                makePanel: { _ in panel }, onClose: { _ in }, onCloseAll: {}
+            )
+            defer { pin.dismiss() }
+            let canvas = panel.contentView!
+            canvas.mouseEntered(with: NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [],
+                                                            timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0,
+                                                            trackingNumber: 0, userData: nil)!)
+            canvas.layoutSubtreeIfNeeded()
+            func anchor(in view: NSView) -> SettingsMoreMenuAnchorView? {
+                if let anchor = view as? SettingsMoreMenuAnchorView { return anchor }
+                for child in view.subviews where !child.isHidden {
+                    if let result = anchor(in: child) { return result }
+                }
+                return nil
+            }
+            guard let button = anchor(in: canvas) else { preconditionFailure("Missing pin menu trigger") }
+            let origin = panel.convertToScreen(button.convert(button.bounds, to: nil))
+            button.openMenu()
+            try await Task.sleep(for: .milliseconds(200))
+            let presenter = SettingsMoreMenuPresenter.shared
+            guard let overlay = presenter.activeOverlay, let window = overlay.window else {
+                preconditionFailure("Pin did not open the shared menu")
+            }
+            let model = overlay.model
+            precondition(!window.isVisible && !panel.isVisible && window !== panel)
+            precondition(model.motion == .quick && model.isExpanded && model.menuRows == .settings)
+            precondition(model.triggerRect.size == CGSize(width: 32, height: 28))
+            precondition(window.frame.minX + model.triggerRect.minX == origin.minX)
+            precondition(window.frame.maxY - model.triggerRect.maxY == origin.minY)
+            precondition(model.entries.filter(\.isSelectable).count == 11)
+            precondition(model.entries.filter(\.isSelectable).allSatisfy { $0.resolvedActionIcon != nil })
+            let root = model.placement.menuRect
+            precondition(root.size == SettingsMoreMenuPlacement.contentSize(entries: model.entries))
+            precondition(root.height > rect.height)
+            let opacity = model.entries.first { $0.title == L10n.text("透明度") }!
+            model.onInvoke(opacity.id)
+            precondition(model.entries.compactMap(\.title).suffix(4) == ["100%", "80%", "60%", "40%"])
+            precondition(model.entries.first { $0.title == "100%" }?.trailingIcon == "checkmark")
+            model.onInvoke(model.entries[0].id)
+            precondition(model.placement.menuRect == root)
+            model.onInvoke(opacity.id)
+            model.onInvoke(model.entries.first { $0.title == "60%" }!.id)
+            precondition(abs(panel.alphaValue - 0.6) < 0.001 && (model.isClosing || presenter.activeOverlay == nil))
+            try await Task.sleep(for: .milliseconds(180))
+            precondition(presenter.activeOverlay == nil)
+        }
+        print("PASS pin More menu anchors, shared glass surface, all actions, opacity and dismissal")
     }
 
     private static func checkOCR() {

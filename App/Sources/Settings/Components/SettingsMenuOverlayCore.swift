@@ -387,16 +387,18 @@ final class SettingsMenuSessionController<Overlay: NSView> {
                 guard let self, let current = self.activeSession, current.id == sessionID,
                       !current.isClosing(),
                       !ScreenshotSelectionOverlaySession.isOverlayVisible else { return false }
+                // A nonactivating child panel can host the menu while its parent keeps keyboard focus.
                 let sameWindow = event.window != nil && event.window === current.window
+                let inOverlayWindow = event.window != nil && event.window === current.overlay.window
 
                 switch event.type {
                 case .leftMouseDown, .rightMouseDown:
-                    if sameWindow && current.containsWindowPoint(event.locationInWindow) { return false }
+                    if inOverlayWindow && current.containsWindowPoint(event.locationInWindow) { return false }
                     self.dismiss(sessionID: sessionID, animated: true)
-                    return sameWindow
+                    return sameWindow || inOverlayWindow
 
                 case .scrollWheel:
-                    if sameWindow && current.containsWindowPoint(event.locationInWindow) {
+                    if inOverlayWindow && current.containsWindowPoint(event.locationInWindow) {
                         return !current.isScrollable()
                     }
                     self.dismiss(sessionID: sessionID, animated: true)
