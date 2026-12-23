@@ -12,13 +12,13 @@ extension ScreenshotAnnotationTool {
         case .ellipse: ("round", L10n.text("椭圆"), "O")
         case .line: ("line", L10n.text("直线"), "L")
         case .arrow: ("arrow.up.right", L10n.text("箭头"), "A")
-        case .pen: ("pencil", L10n.text("画笔"), "P")
-        case .highlighter: ("paintbrush", L10n.text("荧光笔"), "H")
-        case .text: ("text-2", L10n.text("文本"), "T")
-        case .stepNumber: ("hashtag", L10n.text("步骤序号"), "N")
-        case .mosaic: ("square.grid.3x3", L10n.text("马赛克"), "M")
-        case .spotlight: ("sun.max", L10n.text("聚光灯"), "S")
-        case .magnifier: ("plus.magnifyingglass", L10n.text("放大镜"), "G")
+        case .pen: ("screenshot-pencil", L10n.text("画笔"), "P")
+        case .highlighter: ("mark-pen", L10n.text("荧光笔"), "H")
+        case .text: ("text-area", L10n.text("文本"), "T")
+        case .stepNumber: ("numbers-09-sort-ascending", L10n.text("步骤序号"), "N")
+        case .mosaic: ("mosaic", L10n.text("马赛克"), "M")
+        case .spotlight: ("focus", L10n.text("聚光灯"), "S")
+        case .magnifier: ("image-upscale", L10n.text("放大镜"), "G")
         }
     }
 
@@ -38,18 +38,6 @@ private extension ScreenshotAnnotationColor {
         case .violet: L10n.text("紫色")
         case .white: L10n.text("白色")
         case .black: L10n.text("黑色")
-        }
-    }
-}
-
-private extension ScreenshotAnnotationStyle.Arrow {
-    var presentation: (symbol: String, title: String) {
-        switch self {
-        case .solid: ("arrow.right", L10n.text("实心箭头"))
-        case .hollow: ("shift", L10n.text("空心箭头"))
-        case .curve: ("share_forward", L10n.text("曲线箭头"))
-        case .elbow: ("return", L10n.text("折线箭头"))
-        case .callout: ("bubble.left", L10n.text("文字引导线"))
         }
     }
 }
@@ -84,7 +72,7 @@ struct ScreenshotAnnotationInspector: View {
                     ToolbarDivider()
                 }
                 if tool == .mosaic {
-                    ToolbarIconButton(symbol: "square.grid.3x3", tooltip: L10n.text("马赛克"), emphasized: style.privacy == .pixelate) {
+                    ToolbarIconButton(symbol: "mosaic", tooltip: L10n.text("马赛克"), emphasized: style.privacy == .pixelate) {
                         session.modify { $0.privacy = .pixelate }
                     }
                     ToolbarIconButton(symbol: "eye.slash", tooltip: L10n.text("高斯模糊"), emphasized: style.privacy == .blur) {
@@ -107,16 +95,7 @@ struct ScreenshotAnnotationInspector: View {
                         session.modify { $0.filled.toggle() }
                     }
                 }
-                if tool == .arrow {
-                    ToolbarDivider()
-                    ForEach(ScreenshotAnnotationStyle.Arrow.allCases, id: \.self) { arrow in
-                        ToolbarIconButton(symbol: arrow.presentation.symbol, tooltip: arrow.presentation.title,
-                                          emphasized: arrow == style.arrow) {
-                            session.modify { $0.arrow = arrow }
-                        }
-                    }
-                }
-                if tool == .text || tool == .stepNumber || (tool == .arrow && style.arrow == .callout) {
+                if tool == .text || tool == .stepNumber {
                     valueButtons([14, 20, 28, 40], key: \.fontSize, title: L10n.text("字号"))
                     if tool != .stepNumber {
                         ToolbarIconButton(symbol: "rectangle.inset.filled", tooltip: L10n.text("文字背景"), emphasized: style.textBackground) {
@@ -128,7 +107,8 @@ struct ScreenshotAnnotationInspector: View {
         }
         .fixedSize()
         .padding(.horizontal, 9)
-        .padding(.vertical, 5)
+        // Keep the panel and its glass background stable for both 26 pt and 32 pt controls.
+        .frame(height: 42)
         .actionArrowCursor()
         .onHover { if $0 { NSCursor.arrow.set() } }
     }
@@ -188,7 +168,7 @@ struct ScreenshotAnnotationToolbar: View {
                 .opacity(session.document.canRedo ? 1 : 0.4)
 
             ToolbarDivider()
-            ToolbarIconButton(symbol: "text.cursor", tooltip: L10n.text("提取文字"), action: onOCR)
+            ToolbarIconButton(symbol: LauncherFunctionIcon.Kind.screenshotOCR.symbol, tooltip: L10n.text("提取文字"), action: onOCR)
             ToolbarIconButton(symbol: "pin", tooltip: L10n.text("贴图置顶"), action: onPin)
             ToolbarIconButton(symbol: "sparkles", tooltip: L10n.text("问 Asky"), action: onAskAI)
 

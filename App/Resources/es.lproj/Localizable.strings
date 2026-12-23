@@ -1522,11 +1522,6 @@
 "放大镜" = "Lupa";
 "白色" = "Blanco";
 "黑色" = "Negro";
-"实心箭头" = "Flecha sólida";
-"空心箭头" = "Flecha hueca";
-"曲线箭头" = "Flecha curva";
-"折线箭头" = "Flecha angular";
-"文字引导线" = "Llamada con flecha";
 "高斯模糊" = "Desenfoque gaussiano";
 "框选" = "Selección rectangular";
 "笔刷" = "Pincel";

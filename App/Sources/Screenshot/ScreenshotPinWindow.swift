@@ -735,7 +735,8 @@ private struct PinOCRButtonHUD: View {
     let onOCR: () -> Void
 
     var body: some View {
-        PinGlassCircleButton(symbol: "text.cursor", iconSize: 16, diameter: 34, tooltip: L10n.text("提取文字"), action: onOCR)
+        PinGlassCircleButton(symbol: LauncherFunctionIcon.Kind.screenshotOCR.symbol, iconSize: 16, diameter: 34,
+                             tooltip: L10n.text("提取文字"), action: onOCR)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

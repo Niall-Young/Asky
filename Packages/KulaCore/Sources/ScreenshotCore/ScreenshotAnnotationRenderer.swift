@@ -96,17 +96,8 @@ public final class ScreenshotAnnotationRenderer {
             ctx.addPath(item.path)
             ctx.strokePath()
         case .arrow:
-            let head = item.arrowHead
-            ctx.saveGState()
-            ctx.addRect(viewport)
-            ctx.addPath(head)
-            ctx.clip(using: .evenOdd)
-            ctx.addPath(item.path)
-            ctx.strokePath()
-            ctx.restoreGState()
-            ctx.addPath(head)
-            ctx.drawPath(using: style.arrow == .hollow ? .stroke : .fillStroke)
-            if item.hasText { drawLabel(item, in: ctx) }
+            ctx.addPath(item.arrowPath)
+            ctx.fillPath()
         case .text:
             drawLabel(item, in: ctx)
         case .stepNumber:

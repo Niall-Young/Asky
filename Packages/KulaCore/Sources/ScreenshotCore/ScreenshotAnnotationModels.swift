@@ -34,7 +34,6 @@ public enum ScreenshotAnnotationColor: CaseIterable, Sendable {
 }
 
 public struct ScreenshotAnnotationStyle: Equatable, Sendable {
-    public enum Arrow: CaseIterable, Sendable { case solid, hollow, curve, elbow, callout }
     public enum Privacy: Sendable { case pixelate, blur }
 
     public var color: ScreenshotAnnotationColor = .red
@@ -43,7 +42,6 @@ public struct ScreenshotAnnotationStyle: Equatable, Sendable {
     public var strength: CGFloat = 12
     public var filled = false
     public var textBackground = false
-    public var arrow: Arrow = .solid
     public var privacy: Privacy = .pixelate
     public var brush = false
 
@@ -58,7 +56,6 @@ public struct ScreenshotAnnotation: Identifiable, Equatable, Sendable {
     public var style: ScreenshotAnnotationStyle
     public var start: CGPoint
     public var end: CGPoint
-    public var bend: CGPoint?
     public var samples: [CGPoint] = []
     public var text = ""
     public fileprivate(set) var number = 0
@@ -75,8 +72,6 @@ public struct ScreenshotAnnotation: Identifiable, Equatable, Sendable {
     public var isStroke: Bool {
         tool == .pen || tool == .highlighter || (tool == .mosaic && style.brush)
     }
-
-    public var hasText: Bool { tool == .text || (tool == .arrow && style.arrow == .callout) }
 
     public var strokeWidth: CGFloat {
         switch tool {
@@ -103,15 +98,7 @@ public struct ScreenshotAnnotation: Identifiable, Equatable, Sendable {
         var descent: CGFloat = 0
         let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
         let size = CGSize(width: ceil(width) + 12, height: ceil(ascent + descent) + 6)
-        let x = tool == .arrow && end.x > start.x ? start.x - size.width : start.x
-        return CGRect(x: x, y: start.y - size.height / 2, width: size.width, height: size.height)
-    }
-
-    public var control: CGPoint {
-        if let bend { return bend }
-        if style.arrow == .elbow { return CGPoint(x: start.x, y: end.y) }
-        return CGPoint(x: (start.x + end.x) / 2 - (end.y - start.y) / 3,
-                       y: (start.y + end.y) / 2 + (end.x - start.x) / 3)
+        return CGRect(x: start.x, y: start.y - size.height / 2, width: size.width, height: size.height)
     }
 
     var path: CGPath {
@@ -119,31 +106,32 @@ public struct ScreenshotAnnotation: Identifiable, Equatable, Sendable {
         p.move(to: start)
         if isStroke {
             for sample in samples { p.addLine(to: sample) }
-        } else if tool == .arrow {
-            switch style.arrow {
-            case .curve:
-                p.addQuadCurve(to: end, control: control)
-                return p
-            case .elbow: p.addLine(to: control)
-            default: break
-            }
         }
         p.addLine(to: end)
         return p
     }
 
-    var arrowHead: CGPath {
-        let from = style.arrow == .curve || style.arrow == .elbow ? control : start
-        let base = from == end ? start : from
-        let angle = atan2(end.y - base.y, end.x - base.x)
-        let length = min(max(10, style.lineWidth * 4.5), hypot(end.x - start.x, end.y - start.y) * 0.7)
-        let head = CGMutablePath()
-        head.move(to: end)
-        for a in [angle - 0.48, angle + 0.48] {
-            head.addLine(to: CGPoint(x: end.x - cos(a) * length, y: end.y - sin(a) * length))
+    /// A single filled outline keeps the tapered shaft and head seamless at any scale.
+    var arrowPath: CGPath {
+        let dx = end.x - start.x
+        let dy = end.y - start.y
+        let length = hypot(dx, dy)
+        let outline = CGMutablePath()
+        outline.move(to: start)
+        guard length > 0 else { return outline }
+        let head = min(max(10, strokeWidth * 5.5), length * 0.6)
+        let ux = dx / length
+        let uy = dy / length
+        func point(back: CGFloat, side: CGFloat) -> CGPoint {
+            CGPoint(x: end.x - ux * back - uy * side, y: end.y - uy * back + ux * side)
         }
-        head.closeSubpath()
-        return head
+        outline.addLine(to: point(back: head * 0.78, side: head * 0.17))
+        outline.addLine(to: point(back: head, side: head * 0.48))
+        outline.addLine(to: end)
+        outline.addLine(to: point(back: head, side: -head * 0.48))
+        outline.addLine(to: point(back: head * 0.78, side: -head * 0.17))
+        outline.closeSubpath()
+        return outline
     }
 
     public var bounds: CGRect {
@@ -152,7 +140,8 @@ public struct ScreenshotAnnotation: Identifiable, Equatable, Sendable {
         case .stepNumber:
             let r = max(style.fontSize * 0.84, textRect.width / 2)
             return CGRect(x: start.x - r, y: start.y - r, width: r * 2, height: r * 2)
-        case .line, .arrow, .pen, .highlighter: return path.boundingBoxOfPath
+        case .arrow: return arrowPath.boundingBoxOfPath
+        case .line, .pen, .highlighter: return path.boundingBoxOfPath
         case .mosaic where style.brush: return path.boundingBoxOfPath
         case .magnifier:
             let r = hypot(end.x - start.x, end.y - start.y)
@@ -167,9 +156,7 @@ public struct ScreenshotAnnotation: Identifiable, Equatable, Sendable {
         switch tool {
         case .text, .stepNumber, .select: return []
         case .magnifier: return [end]
-        case .line: return [start, end]
-        case .arrow:
-            return style.arrow == .curve || style.arrow == .elbow ? [start, end, control] : [start, end]
+        case .line, .arrow: return [start, end]
         default:
             let r = bounds
             return [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY),
@@ -184,7 +171,6 @@ public struct ScreenshotAnnotation: Identifiable, Equatable, Sendable {
     private mutating func transformPoints(_ transform: (CGPoint) -> CGPoint) {
         start = transform(start)
         end = transform(end)
-        bend = bend.map(transform)
         samples = samples.map(transform)
     }
 
@@ -206,7 +192,6 @@ public struct ScreenshotAnnotation: Identifiable, Equatable, Sendable {
         guard corners.indices.contains(handle) else { return }
         if tool == .magnifier { end = point; return }
         if tool == .line || tool == .arrow {
-            if handle == 2 { bend = point; return }
             let target = constrained ? Self.constrained(point, from: corners[1 - handle], angle: true) : point
             if handle == 0 { start = target } else { end = target }
             return
@@ -222,9 +207,13 @@ public struct ScreenshotAnnotation: Identifiable, Equatable, Sendable {
     }
 
     func contains(_ point: CGPoint, tolerance: CGFloat) -> Bool {
-        if hasText && textRect.contains(point) { return true }
-        if tool == .arrow && arrowHead.contains(point) { return true }
-        if isStroke || tool == .line || tool == .arrow {
+        if tool == .arrow {
+            let outline = arrowPath
+            return outline.contains(point) || (tolerance > 0 && outline.copy(
+                strokingWithWidth: 2 * tolerance, lineCap: .round, lineJoin: .round, miterLimit: 1
+            ).contains(point))
+        }
+        if isStroke || tool == .line {
             return path.copy(strokingWithWidth: strokeWidth + 2 * tolerance, lineCap: .round,
                              lineJoin: .round, miterLimit: 1).contains(point)
         }

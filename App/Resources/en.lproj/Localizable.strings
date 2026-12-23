@@ -1522,11 +1522,6 @@
 "放大镜" = "Magnifier";
 "白色" = "White";
 "黑色" = "Black";
-"实心箭头" = "Solid arrow";
-"空心箭头" = "Hollow arrow";
-"曲线箭头" = "Curved arrow";
-"折线箭头" = "Elbow arrow";
-"文字引导线" = "Callout";
 "高斯模糊" = "Gaussian blur";
 "框选" = "Rectangular selection";
 "笔刷" = "Brush";

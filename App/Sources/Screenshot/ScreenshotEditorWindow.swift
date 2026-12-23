@@ -166,11 +166,10 @@ private struct ScreenshotEditorContent: View {
                         .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 16), followsLiquidGlassSetting: true)
                 }
             }
+            // Keep the inspector in the layout when hidden so the image stays stationary.
             ScreenshotAnnotationInspector(session: canvas.session)
                 .nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
                 .opacity(canvas.session.showsInspector ? 1 : 0)
-                // Keep the image stationary when selecting an annotation reveals its controls.
-                .frame(height: 42)
         }
         .padding(12)
         .onChange(of: beauty.store.ids) { beauty.restoreMissingBackdrop() }

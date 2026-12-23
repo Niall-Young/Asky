@@ -13,12 +13,42 @@ private enum ScreenshotAnnotationRegression {
 
     static func main() {
         NSApplication.shared.setActivationPolicy(.prohibited)
-        precondition(ScreenshotAnnotationTool.text.symbol == "text-2")
-        for name in ["text-2", "corner-up-left", "corner-up-right"] {
+        let symbols: [ScreenshotAnnotationTool: String] = [
+            .pen: "screenshot-pencil", .highlighter: "mark-pen", .text: "text-area",
+            .stepNumber: "numbers-09-sort-ascending", .mosaic: "mosaic",
+            .spotlight: "focus", .magnifier: "image-upscale",
+        ]
+        for (tool, name) in symbols {
+            precondition(tool.symbol == name && MingCute.image(name).isValid)
+        }
+        precondition(LauncherFunctionIcon.Kind.screenshotOCR.symbol == "scan-text")
+        for name in [LauncherFunctionIcon.Kind.screenshotOCR.symbol, "corner-up-left", "corner-up-right"] {
             precondition(MingCute.image(name).isValid)
         }
+        checkInspectorHeight()
         for overlay in [true, false] { checkText(inOverlay: overlay) }
-        print("PASS screenshot text input, re-editing, export and history in overlay and editor")
+        print("PASS screenshot icons, inspector heights, text input, re-editing, export and history in overlay and editor")
+    }
+
+    private static func checkInspectorHeight() {
+        let session = ScreenshotAnnotationSession(document: .init())
+        func check() {
+            let inspector = ScreenshotAnnotationInspector(session: session)
+            let overlay = NSHostingView(rootView: inspector)
+            let editor = NSHostingView(rootView: inspector
+                .nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
+                .opacity(session.showsInspector ? 1 : 0))
+            precondition(overlay.fittingSize.height == 42 && editor.fittingSize.height == 42,
+                         "Unexpected inspector height for \(session.tool)")
+        }
+        for tool in ScreenshotAnnotationTool.allCases {
+            session.activate(tool)
+            check()
+            if tool == .mosaic {
+                session.modify { $0.brush = true }
+                check()
+            }
+        }
     }
 
     private static func checkText(inOverlay: Bool) {

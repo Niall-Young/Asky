@@ -119,7 +119,7 @@ struct LauncherFunctionIcon: View {
         static let screenshotArea = Kind("screenshotArea", "photo", ToolIconPalette.blue)
         static let screenshotFullScreen = Kind("screenshotFullScreen", "display", ToolIconPalette.blue)
         static let screenshotScroll = Kind("screenshotScroll", "arrow.up.and.down", ToolIconPalette.indigo)
-        static let screenshotOCR = Kind("screenshotOCR", "text.cursor", ToolIconPalette.teal)
+        static let screenshotOCR = Kind("screenshotOCR", "scan-text", ToolIconPalette.teal)
         static let screenshotPin = Kind("screenshotPin", "pin", ToolIconPalette.orange)
         static let calculator = Kind("calculator", "equal.square", ToolIconPalette.cyan)
         static let calculatorHistory = Kind("calculatorHistory", "equal.square", ToolIconPalette.cyan)

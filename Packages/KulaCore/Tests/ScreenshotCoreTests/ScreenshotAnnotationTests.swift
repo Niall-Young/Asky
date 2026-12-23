@@ -37,7 +37,7 @@ struct ScreenshotAnnotationTests {
         #expect(doc.annotations.map(\.number) == [1, 2])
     }
 
-    @Test func hitMoveResizeAndAdjustCurve() throws {
+    @Test func hitMoveResizeAndConstrainArrow() throws {
         var doc = ScreenshotAnnotationDocument()
         let box = ScreenshotAnnotation(tool: .rectangle, start: a, end: b)
         doc.put(box)
@@ -45,11 +45,10 @@ struct ScreenshotAnnotationTests {
         #expect(doc.hitTest(at: a) == nil)
         doc.adjust(id: box.id, handle: 2, to: b, constrained: true)
         #expect(doc.selected?.bounds.size == CGSize(width: 45, height: 45))
-        var arrow = ScreenshotAnnotation(tool: .arrow, start: a, end: b)
-        arrow.style.arrow = .curve
+        let arrow = ScreenshotAnnotation(tool: .arrow, start: a, end: b)
         doc.put(arrow)
-        doc.adjust(id: arrow.id, handle: 2, to: CGPoint(x: 60, y: 80))
-        #expect(doc.hitTest(at: CGPoint(x: 68.75, y: 63.75)) == arrow.id)
+        #expect(arrow.handles == [a, b])
+        #expect(doc.hitTest(at: CGPoint(x: 77.5, y: 47.5)) == arrow.id)
         doc.adjust(id: arrow.id, handle: 1, to: CGPoint(x: 90, y: 31), constrained: true)
         #expect(doc.selected?.end.y == a.y)
         doc.undo()
@@ -73,21 +72,38 @@ struct ScreenshotAnnotationTests {
     }
 
     @Test(arguments: [1, 2])
+    func taperedArrowMatchesHitTestingAndExport(scale: Int) throws {
+        var doc = ScreenshotAnnotationDocument()
+        var arrow = ScreenshotAnnotation(tool: .arrow, start: CGPoint(x: 40, y: 60), end: CGPoint(x: 140, y: 60))
+        arrow.style.lineWidth = 5
+        doc.put(arrow)
+        let base = try source(scale: scale)
+        let rendered = try #require(ScreenshotAnnotationRenderer(image: base, viewport: viewport).render(doc))
+        // Sample below the centerline at the tail, shaft, and outer wing of the head.
+        for (x, y, filled) in [(20, 52, false), (72, 52, true), (86, 59, true), (109, 56, false)] {
+            let point = CGPoint(x: viewport.minX + CGFloat(x), y: viewport.maxY - CGFloat(y))
+            #expect((doc.hitTest(at: point, tolerance: 0) == arrow.id) == filled)
+            let pixel = try #require(ScreenshotImageEncoder.samplePixel(in: rendered, x: x * scale, y: y * scale))
+            #expect((pixel.red == 255 && pixel.green == 53) == filled)
+        }
+        arrow.end = CGPoint(x: 37, y: 60)
+        #expect(arrow.bounds.minX == 37 && arrow.bounds.maxX == 40)
+        arrow.end = arrow.start
+        #expect(arrow.bounds.width == 0 && arrow.bounds.height == 0)
+    }
+
+    @Test(arguments: [1, 2])
     func nativePixelsAndAllTools(scale: Int) throws {
         let base = try source(scale: scale)
         let renderer = ScreenshotAnnotationRenderer(image: base, viewport: viewport)
         for tool in ScreenshotAnnotationTool.allCases {
-            let variants: [ScreenshotAnnotationStyle.Arrow] = tool == .arrow ? ScreenshotAnnotationStyle.Arrow.allCases : [.solid]
-            for variant in variants {
-                var item = ScreenshotAnnotation(tool: tool, start: a, end: b)
-                item.style.arrow = variant
-                item.text = "Asky 文字"
-                var doc = ScreenshotAnnotationDocument()
-                doc.put(item)
-                let result = try #require(renderer.render(doc))
-                #expect(result.width == base.width && result.height == base.height)
-                if tool == .select { #expect(result === base) }
-            }
+            var item = ScreenshotAnnotation(tool: tool, start: a, end: b)
+            item.text = "Asky 文字"
+            var doc = ScreenshotAnnotationDocument()
+            doc.put(item)
+            let result = try #require(renderer.render(doc))
+            #expect(result.width == base.width && result.height == base.height)
+            if tool == .select { #expect(result === base) }
         }
         var doc = ScreenshotAnnotationDocument()
         var box = ScreenshotAnnotation(tool: .rectangle, start: a, end: b)

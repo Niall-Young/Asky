@@ -33,7 +33,6 @@ final class ScreenshotSelectionOverlaySession {
     private var inspectorPanel: SurfacePanel?
     private struct InspectorLayout: Equatable {
         let tool: ScreenshotAnnotationTool
-        let hasFont: Bool
         let brush: Bool
     }
     private var inspectorLayout: InspectorLayout?
@@ -290,8 +289,7 @@ final class ScreenshotSelectionOverlaySession {
             inspectorPanel?.orderOut(nil)
             return
         }
-        let layout = InspectorLayout(tool: session.editingTool, hasFont: session.style.arrow == .callout,
-                                     brush: session.style.brush)
+        let layout = InspectorLayout(tool: session.editingTool, brush: session.style.brush)
         // Observation updates values in place. Re-measure only when controls change.
         if inspectorPanel?.isVisible == true, inspectorLayout == layout { return }
         inspectorLayout = layout

@@ -223,7 +223,7 @@ private struct ScreenshotPreviewCardView: View {
                 PreviewCardActionButton(symbol: "copy", tooltip: L10n.text("复制"), action: onCopy)
                 PreviewCardActionButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存"), action: onSave)
                 PreviewCardActionButton(symbol: "pin", tooltip: L10n.text("贴图"), action: onPin)
-                PreviewCardActionButton(symbol: "text.cursor", tooltip: L10n.text("提取文字"), action: onOCR)
+                PreviewCardActionButton(symbol: LauncherFunctionIcon.Kind.screenshotOCR.symbol, tooltip: L10n.text("提取文字"), action: onOCR)
                 PreviewCardActionButton(symbol: "sparkles", tooltip: L10n.text("问 Asky"), action: onAskAI)
             }
             .padding(.horizontal, 6)

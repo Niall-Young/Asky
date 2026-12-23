@@ -1522,11 +1522,6 @@
 "放大镜" = "Loupe";
 "白色" = "Blanc";
 "黑色" = "Noir";
-"实心箭头" = "Flèche pleine";
-"空心箭头" = "Flèche creuse";
-"曲线箭头" = "Flèche courbe";
-"折线箭头" = "Flèche coudée";
-"文字引导线" = "Légende avec flèche";
 "高斯模糊" = "Flou gaussien";
 "框选" = "Sélection rectangulaire";
 "笔刷" = "Pinceau";

@@ -165,11 +165,6 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
         }
         if let editing {
             items.removeAll { $0.id == editing.id }
-            if editing.tool == .arrow {
-                var leader = editing
-                leader.text = ""
-                items.append(leader)
-            }
         }
         renderer.draw(items, in: ctx)
         guard session.tool == .select, editing == nil, let item = draft ?? session.document.selected else { return }
@@ -179,12 +174,9 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
         ctx.setStrokeColor(border)
         ctx.setFillColor(ScreenshotAnnotationColor.white.cgColor)
         ctx.setLineDash(phase: 0, lengths: [4 * unit, 3 * unit])
-        if item.tool == .arrow || item.tool == .line {
-            if item.handles.count == 3 { ctx.strokeLineSegments(between: [item.start, item.control, item.control, item.end]) }
-        } else {
+        if item.tool != .arrow && item.tool != .line {
             ctx.stroke(item.bounds.insetBy(dx: -2 * unit, dy: -2 * unit))
         }
-        if item.tool == .arrow && item.hasText { ctx.stroke(item.textRect) }
         ctx.setLineDash(phase: 0, lengths: [])
         for point in item.handles {
             let dot = CGRect(x: point.x - 4 * unit, y: point.y - 4 * unit, width: 8 * unit, height: 8 * unit)
@@ -198,8 +190,8 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
         window?.makeFirstResponder(self)
         anchor = logical(convert(event.locationInWindow, from: nil))
         let hit = session.document.hitTest(at: anchor, tolerance: 5 / scale)
-        if event.clickCount == 2, session.tool == .select || session.tool == .text || session.tool == .arrow, let hit,
-           let item = session.document.annotations.first(where: { $0.id == hit }), item.hasText {
+        if event.clickCount == 2, session.tool == .select || session.tool == .text, let hit,
+           let item = session.document.annotations.first(where: { $0.id == hit }), item.tool == .text {
             session.document.select(hit)
             beginText(item)
             return
@@ -266,7 +258,6 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
             if item.isStroke && item.start == item.end && item.samples.isEmpty { item.end.x += 0.01 }
             if item.tool == .magnifier && item.bounds.width < 4 { item.end.x += 36 }
             if !item.isStroke && max(item.bounds.width, item.bounds.height) * scale < 2 { return }
-            if item.hasText { beginText(item); return }
         }
         session.document.put(item)
     }
@@ -324,7 +315,7 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
         let size = field.fittingSize
         let width = min(bounds.width, max(140, size.width + 32))
         let height = max(24, size.height)
-        let x = (item.start.x - viewport.minX) * scale - (item.tool == .arrow && item.end.x > item.start.x ? width : 0)
+        let x = (item.start.x - viewport.minX) * scale
         let y = (item.start.y - viewport.minY) * scale - height / 2
         field.frame = CGRect(x: max(0, min(x, bounds.width - width)), y: max(0, min(y, bounds.height - height)),
                              width: width, height: height)
@@ -340,13 +331,11 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
         editing = nil
         field.delegate = nil
         field.removeFromSuperview()
-        if item.tool == .text {
+        if !item.text.trimmingCharacters(in: .whitespaces).isEmpty {
             let rect = item.textRect
             let x = max(viewport.minX, min(rect.minX, viewport.maxX - rect.width))
             let y = max(viewport.minY, min(rect.minY, viewport.maxY - rect.height))
             item.translate(by: CGSize(width: x - rect.minX, height: y - rect.minY))
-        }
-        if !item.text.trimmingCharacters(in: .whitespaces).isEmpty || item.tool == .arrow {
             session.document.put(item)
         } else {
             session.document.delete(id: item.id)

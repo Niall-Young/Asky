@@ -1522,11 +1522,6 @@
 "放大镜" = "Lupa";
 "白色" = "Branco";
 "黑色" = "Preto";
-"实心箭头" = "Seta preenchida";
-"空心箭头" = "Seta vazada";
-"曲线箭头" = "Seta curva";
-"折线箭头" = "Seta angular";
-"文字引导线" = "Legenda com seta";
 "高斯模糊" = "Desfoque gaussiano";
 "框选" = "Seleção retangular";
 "笔刷" = "Pincel";
