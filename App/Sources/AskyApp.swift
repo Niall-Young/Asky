@@ -6,6 +6,7 @@ import Carbon.HIToolbox
 import ToolService
 import Contracts
 import Router
+import ScreenshotCore
 
 @main
 @MainActor
@@ -672,6 +673,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func openPanel(_ panel: PanelCommand) {
+        if case .command(let id, _) = panel,
+           let screenshotCommand = ScreenshotCommand(rawValue: id) {
+            screenshotCoordinator.execute(screenshotCommand, afterHidingLauncher: false)
+            return
+        }
         guard panel.isAvailable(in: model), launcherModel.activeForm == nil else { return }
         guard !launcherModel.isConfirmingPluginCommand else { return }
         switch panel {

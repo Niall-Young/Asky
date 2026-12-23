@@ -477,13 +477,15 @@ final class ChatSourcePopover {
         let localMask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel, .keyDown]
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: localMask) { [weak self] event in
             let consumed = MainActor.assumeIsolated {
-                self?.handleLocalEvent(event) ?? false
+                guard !ScreenshotSelectionOverlaySession.isOverlayVisible else { return false }
+                return self?.handleLocalEvent(event) ?? false
             }
             return consumed ? nil : event
         }
         let globalMask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: globalMask) { [weak self] _ in
             MainActor.assumeIsolated {
+                guard !ScreenshotSelectionOverlaySession.isOverlayVisible else { return }
                 self?.close()
             }
         }
@@ -491,7 +493,10 @@ final class ChatSourcePopover {
         observers.append(center.addObserver(
             forName: NSWindow.didResignKeyNotification, object: parent, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.close() }
+            MainActor.assumeIsolated {
+                guard !ScreenshotSelectionOverlaySession.isOverlayVisible else { return }
+                self?.close()
+            }
         })
         observers.append(center.addObserver(
             forName: NSWindow.willCloseNotification, object: parent, queue: .main

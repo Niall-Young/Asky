@@ -41,11 +41,17 @@ extension ScreenshotArtwork {
 @MainActor
 final class ScreenshotSelectionOverlaySession {
     private static var activeSessionCount = 0
+    private static var visibleOverlaySessionCount = 0
+
+    /// True while a full-screen screenshot selection overlay is visibly covering the screen.
+    /// Transient overlays check this so presenting or clicking the capture UI does not dismiss them.
+    static var isOverlayVisible: Bool { visibleOverlaySessionCount > 0 }
 
     private var panels: [ScreenshotOverlayPanel] = []
     private var canvasViews: [CGDirectDisplayID: ScreenshotOverlayCanvasView] = [:]
     private var toolbarPanel: SurfacePanel?
     private var inspectorPanel: SurfacePanel?
+    private weak var previousKeyWindow: NSWindow?
     private struct InspectorLayout: Equatable {
         let tool: ScreenshotAnnotationTool?
         let brush: Bool
@@ -88,10 +94,28 @@ final class ScreenshotSelectionOverlaySession {
         self.onComplete = onComplete
     }
 
+    var windowIDs: Set<CGWindowID> {
+        var ids: Set<CGWindowID> = []
+        for panel in panels where panel.windowNumber > 0 {
+            ids.insert(CGWindowID(panel.windowNumber))
+        }
+        if let number = toolbarPanel?.windowNumber, number > 0 {
+            ids.insert(CGWindowID(number))
+        }
+        if let number = inspectorPanel?.windowNumber, number > 0 {
+            ids.insert(CGWindowID(number))
+        }
+        return ids
+    }
+
     func present() {
         guard !isPresented, !isCompleted else { return }
+        if let currentKey = NSApp.keyWindow, !(currentKey is ScreenshotOverlayPanel) {
+            previousKeyWindow = currentKey
+        }
         isPresented = true
         Self.activeSessionCount += 1
+        Self.visibleOverlaySessionCount += 1
         let pointer = NSEvent.mouseLocation
 
         for frame in frames {
@@ -153,7 +177,9 @@ final class ScreenshotSelectionOverlaySession {
     }
 
     private func suspendForBeautify() {
+        guard !isSuspendedForBeautify else { return }
         isSuspendedForBeautify = true
+        Self.visibleOverlaySessionCount = max(0, Self.visibleOverlaySessionCount - 1)
         removeKeyMonitor()
         ScreenshotTooltipPresenter.shared.hide()
         toolbarPanel?.orderOut(nil)
@@ -169,6 +195,7 @@ final class ScreenshotSelectionOverlaySession {
         guard isSuspendedForBeautify, !isCompleted, let displayID = activeDisplayID,
               let selection = activeSelection, let canvas = annotationCanvas else { return }
         isSuspendedForBeautify = false
+        Self.visibleOverlaySessionCount += 1
         savedBeautifySettings = artwork.selectionSettings
         canvas.session.document = artwork.document
         canvas.session.changed()
@@ -180,12 +207,14 @@ final class ScreenshotSelectionOverlaySession {
         presentToolbar(for: selection, onDisplayID: displayID)
     }
 
-    func dismiss() {
+    func dismiss(restoreFocus: Bool = true) {
         guard isPresented else { return }
+        let wasSuspended = isSuspendedForBeautify
+        let focusTarget = restoreFocus ? previousKeyWindow : nil
+        previousKeyWindow = nil
         isPresented = false
         isCompleted = true
         isSuspendedForBeautify = false
-        Self.activeSessionCount -= 1
         pendingCapture?.cancel()
         pendingCapture = nil
         removeKeyMonitor()
@@ -205,6 +234,13 @@ final class ScreenshotSelectionOverlaySession {
         }
         panels.removeAll()
         canvasViews.removeAll()
+        if let focusTarget, focusTarget.isVisible {
+            focusTarget.makeKey()
+        }
+        if !wasSuspended {
+            Self.visibleOverlaySessionCount = max(0, Self.visibleOverlaySessionCount - 1)
+        }
+        Self.activeSessionCount = max(0, Self.activeSessionCount - 1)
         restoreStandardCursor()
     }
 
@@ -226,7 +262,14 @@ final class ScreenshotSelectionOverlaySession {
 
     private func finish(_ outcome: ScreenshotOverlayOutcome) {
         guard !isCompleted else { return }
-        dismiss()
+        let shouldRestoreFocus: Bool
+        switch outcome {
+        case .askAI:
+            shouldRestoreFocus = false
+        default:
+            shouldRestoreFocus = true
+        }
+        dismiss(restoreFocus: shouldRestoreFocus)
         onComplete(outcome)
     }
 
@@ -399,7 +442,7 @@ final class ScreenshotSelectionOverlaySession {
         }
         let candidate = selectedWindowCandidate
         annotationCanvas?.commitText()
-        let cleanWindow = candidate.flatMap { rectInScreen.equalTo($0.frame) ? $0 : nil }
+        let cleanWindow = candidate.flatMap { $0.layer == 0 && rectInScreen.equalTo($0.frame) ? $0 : nil }
         let hasAnnotations = annotationCanvas?.session.document.annotations.isEmpty == false
         if action == .beautify, cleanWindow == nil || hasAnnotations {
             enterBeautify(screenRect: rectInScreen, label: candidate?.ownerName)
@@ -463,7 +506,10 @@ final class ScreenshotSelectionOverlaySession {
             finish(.cancel)
             return
         }
-        dispatchAction(action, image: cropped, screenRect: rectInScreen, label: nil)
+        let fallbackLabel = candidate.flatMap {
+            rectInScreen.equalTo($0.frame) && !$0.ownerName.isEmpty ? $0.ownerName : nil
+        }
+        dispatchAction(action, image: cropped, screenRect: rectInScreen, label: fallbackLabel)
     }
 
     private func enterBeautify(screenRect: CGRect, label: String?, cleanImage: CGImage? = nil) {

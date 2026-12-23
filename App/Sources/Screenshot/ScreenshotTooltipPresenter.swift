@@ -13,6 +13,11 @@ final class ScreenshotTooltipPresenter {
     private var activeToken: UUID?
     private var lastHideTime: TimeInterval = 0
 
+    var windowID: CGWindowID? {
+        let number = panel.windowNumber
+        return number > 0 ? CGWindowID(number) : nil
+    }
+
     private init() {
         let p = SurfacePanel()
         p.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 10)

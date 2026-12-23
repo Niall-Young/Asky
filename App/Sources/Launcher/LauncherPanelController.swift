@@ -191,6 +191,7 @@ final class LauncherController {
         }
         panel.onBlur = { [weak self] in
             guard let self else { return }
+            guard !ScreenshotSelectionOverlaySession.isOverlayVisible else { return }
             #if DEBUG
             if self.suppressAutoDismiss { return }
             #endif

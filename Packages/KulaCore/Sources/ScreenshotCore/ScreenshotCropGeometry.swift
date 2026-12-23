@@ -145,8 +145,17 @@ public enum ScreenshotCropGeometry {
         movedRect(from: initial, delta: CGSize(width: dx, height: dy), bounds: bounds)
     }
 
-    /// Returns the frontmost normal content window containing `point` in AppKit global coordinates.
-    /// `candidates` must be ordered front-to-back (matching `CGWindowListCopyWindowInfo` order).
+    /// Highest CGWindowLayer eligible for smart window snapping (covers normal, floating,
+    /// modal, status, and pop-up menu overlays such as Launcher, Spotlight, and popovers).
+    public static let maxSelectableWindowLayer = 101
+    private static let nonSelectableSystemLayers: Set<Int> = [20, 24]
+
+    public static func isSelectableWindowLayer(_ layer: Int) -> Bool {
+        layer >= 0 && layer <= maxSelectableWindowLayer && !nonSelectableSystemLayers.contains(layer)
+    }
+
+    /// Returns the frontmost selectable window (normal or floating overlay) containing `point`
+    /// in AppKit global coordinates. `candidates` must be ordered front-to-back.
     public static func bestWindow(
         at point: CGPoint,
         candidates: [ScreenshotWindowCandidate],
@@ -156,7 +165,7 @@ public enum ScreenshotCropGeometry {
         candidates.first { candidate in
             guard !excludingWindowIDs.contains(candidate.windowID),
                   !excludingPIDs.contains(candidate.ownerPID),
-                  candidate.layer == 0,
+                  isSelectableWindowLayer(candidate.layer),
                   candidate.alpha > 0.01,
                   candidate.frame.width >= 40,
                   candidate.frame.height >= 40,

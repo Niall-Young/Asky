@@ -135,6 +135,45 @@ struct ScreenshotCoreTests {
         #expect(hit?.windowID == 3)
     }
 
+    @Test func bestWindowSelectsFloatingOverlaysAndSkipsSystemLayers() {
+        let dock = ScreenshotWindowCandidate(
+            windowID: 10, ownerPID: 1, ownerName: "Dock", title: "",
+            frame: CGRect(x: 0, y: 0, width: 800, height: 600), layer: 20, alpha: 1
+        )
+        let mainMenu = ScreenshotWindowCandidate(
+            windowID: 11, ownerPID: 1, ownerName: "Window Server", title: "",
+            frame: CGRect(x: 0, y: 0, width: 800, height: 600), layer: 24, alpha: 1
+        )
+        let screenSaver = ScreenshotWindowCandidate(
+            windowID: 12, ownerPID: 2, ownerName: "Overlay", title: "",
+            frame: CGRect(x: 0, y: 0, width: 800, height: 600), layer: 1000, alpha: 1
+        )
+        let launcher = ScreenshotWindowCandidate(
+            windowID: 13, ownerPID: 50, ownerName: "Asky", title: "",
+            frame: CGRect(x: 200, y: 200, width: 500, height: 320), layer: 3, alpha: 1
+        )
+        let popupMenu = ScreenshotWindowCandidate(
+            windowID: 14, ownerPID: 50, ownerName: "Asky", title: "",
+            frame: CGRect(x: 220, y: 220, width: 200, height: 180), layer: 101, alpha: 1
+        )
+        let safari = ScreenshotWindowCandidate(
+            windowID: 15, ownerPID: 20, ownerName: "Safari", title: "Docs",
+            frame: CGRect(x: 50, y: 50, width: 700, height: 500), layer: 0, alpha: 1
+        )
+        let candidates = [screenSaver, mainMenu, dock, popupMenu, launcher, safari]
+
+        #expect(ScreenshotCropGeometry.bestWindow(at: CGPoint(x: 260, y: 260), candidates: candidates)?.windowID == 14)
+        #expect(ScreenshotCropGeometry.bestWindow(at: CGPoint(x: 500, y: 300), candidates: candidates)?.windowID == 13)
+        #expect(ScreenshotCropGeometry.bestWindow(at: CGPoint(x: 100, y: 100), candidates: candidates)?.windowID == 15)
+        #expect(!ScreenshotCropGeometry.isSelectableWindowLayer(-1))
+        #expect(!ScreenshotCropGeometry.isSelectableWindowLayer(20))
+        #expect(!ScreenshotCropGeometry.isSelectableWindowLayer(24))
+        #expect(!ScreenshotCropGeometry.isSelectableWindowLayer(102))
+        #expect(ScreenshotCropGeometry.isSelectableWindowLayer(0))
+        #expect(ScreenshotCropGeometry.isSelectableWindowLayer(3))
+        #expect(ScreenshotCropGeometry.isSelectableWindowLayer(101))
+    }
+
     @Test func toolbarFlipsAboveWhenSelectionTouchesBottomEdge() {
         let bounds = CGRect(x: 0, y: 0, width: 1200, height: 800)
         let lowSelection = CGRect(x: 300, y: 10, width: 400, height: 200)

@@ -58,7 +58,6 @@ enum ScreenshotCaptureEngine {
         guard !screens.isEmpty else { throw ScreenshotCaptureError.noDisplaysAvailable }
 
         let primaryMaxY = primaryScreenMaxY(from: screens)
-        let ownPID = ProcessInfo.processInfo.processIdentifier
         let screenEntries: [(displayID: CGDirectDisplayID, frame: CGRect, scale: CGFloat)] = screens.compactMap { screen in
             guard let id = displayID(for: screen) else { return nil }
             return (id, screen.frame, screen.backingScaleFactor)
@@ -66,14 +65,15 @@ enum ScreenshotCaptureEngine {
 
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         let excludedSCWindows = content.windows.filter { window in
-            excludingWindowIDs.contains(window.windowID) || window.owningApplication?.processID == ownPID
+            excludingWindowIDs.contains(window.windowID)
         }
         let displayByID = Dictionary(uniqueKeysWithValues: content.displays.map { ($0.displayID, $0) })
 
         let allWindowCandidates = currentWindowCandidates(
             primaryMaxY: primaryMaxY,
-            excludingPIDs: [ownPID],
-            excludingWindowIDs: excludingWindowIDs
+            excludingPIDs: [],
+            excludingWindowIDs: excludingWindowIDs,
+            includeFloatingOverlays: true
         )
 
         var frames: [CapturedDisplayFrame] = []
@@ -116,13 +116,12 @@ enum ScreenshotCaptureEngine {
         guard let targetID = displayID(for: screen) else {
             throw ScreenshotCaptureError.noDisplaysAvailable
         }
-        let ownPID = ProcessInfo.processInfo.processIdentifier
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let scDisplay = content.displays.first(where: { $0.displayID == targetID }) else {
             throw ScreenshotCaptureError.noDisplaysAvailable
         }
         let excludedSCWindows = content.windows.filter { window in
-            excludingWindowIDs.contains(window.windowID) || window.owningApplication?.processID == ownPID
+            excludingWindowIDs.contains(window.windowID)
         }
         let filter = SCContentFilter(display: scDisplay, excludingWindows: excludedSCWindows)
         let config = SCStreamConfiguration()
@@ -249,10 +248,17 @@ enum ScreenshotCaptureEngine {
         return NSScreen.main?.backingScaleFactor ?? 2.0
     }
 
+    private static let nonContentOverlayOwners: Set<String> = [
+        "Window Server",
+        "Dock",
+        "Wallpaper",
+    ]
+
     static func currentWindowCandidates(
         primaryMaxY: CGFloat,
         excludingPIDs: Set<Int32>,
-        excludingWindowIDs: Set<UInt32>
+        excludingWindowIDs: Set<UInt32>,
+        includeFloatingOverlays: Bool = false
     ) -> [ScreenshotWindowCandidate] {
         guard let rawList = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],
@@ -276,7 +282,10 @@ enum ScreenshotCaptureEngine {
             let pid = pidNumber.int32Value
             let layer = layerNumber.intValue
             let alpha = (entry[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1.0
-            guard layer == 0,
+            let layerEligible = includeFloatingOverlays
+                ? ScreenshotCropGeometry.isSelectableWindowLayer(layer)
+                : layer == 0
+            guard layerEligible,
                   alpha > 0.01,
                   !excludingPIDs.contains(pid),
                   !excludingWindowIDs.contains(windowID),
@@ -285,6 +294,9 @@ enum ScreenshotCaptureEngine {
                 continue
             }
             let ownerName = (entry[kCGWindowOwnerName as String] as? String) ?? ""
+            if layer > 0 && (ownerName.isEmpty || nonContentOverlayOwners.contains(ownerName)) {
+                continue
+            }
             let title = (entry[kCGWindowName as String] as? String) ?? ""
             let appKitFrame = ScreenshotCropGeometry.cgToAppKitRect(cgBounds, primaryScreenMaxY: primaryMaxY)
             results.append(ScreenshotWindowCandidate(

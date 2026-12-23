@@ -36,6 +36,7 @@ final class OutsideClickDismissal {
     }
 
     private func observe(_ event: NSEvent) {
+        guard !ScreenshotSelectionOverlaySession.isOverlayVisible else { return }
         let point = event.window?.convertPoint(toScreen: event.locationInWindow) ?? NSEvent.mouseLocation
         guard !contains(point) else { return }
         dismiss()
@@ -60,6 +61,9 @@ final class LocalPopoverDismissMonitor {
         var mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .keyDown]
         if dismissOnScroll { mask.insert(.scrollWheel) }
         monitor = NSEvent.addLocalMonitorForEvents(matching: mask) { event in
+            if MainActor.assumeIsolated({ ScreenshotSelectionOverlaySession.isOverlayVisible }) {
+                return event
+            }
             let point = event.locationInWindow
             let window = event.window
             if event.type == .scrollWheel {

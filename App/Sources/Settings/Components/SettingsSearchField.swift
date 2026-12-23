@@ -165,6 +165,7 @@ struct SettingsPageSearch: View {
                             .onExitCommand(perform: collapse)
                             // AppKit keeps the editor as first responder when its window resigns key.
                             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in
+                                guard !ScreenshotSelectionOverlaySession.isOverlayVisible else { return }
                                 if let window = owner.view?.window, event.object as? NSWindow === window, !hasFilter {
                                     collapse()
                                 }

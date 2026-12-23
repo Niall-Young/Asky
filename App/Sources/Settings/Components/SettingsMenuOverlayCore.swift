@@ -369,7 +369,13 @@ final class SettingsMenuSessionController<Overlay: NSView> {
             ]
             session.observers = names.map { name in
                 center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.dismiss(sessionID: sessionID, animated: false) }
+                    MainActor.assumeIsolated {
+                        if name == NSWindow.didResignKeyNotification,
+                           ScreenshotSelectionOverlaySession.isOverlayVisible {
+                            return
+                        }
+                        self?.dismiss(sessionID: sessionID, animated: false)
+                    }
                 }
             }
         }
@@ -379,7 +385,8 @@ final class SettingsMenuSessionController<Overlay: NSView> {
         ) { [weak self] event in
             let consumed: Bool = MainActor.assumeIsolated {
                 guard let self, let current = self.activeSession, current.id == sessionID,
-                      !current.isClosing() else { return false }
+                      !current.isClosing(),
+                      !ScreenshotSelectionOverlaySession.isOverlayVisible else { return false }
                 let sameWindow = event.window != nil && event.window === current.window
 
                 switch event.type {

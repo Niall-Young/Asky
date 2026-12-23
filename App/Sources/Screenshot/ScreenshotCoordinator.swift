@@ -175,12 +175,31 @@ final class ScreenshotCoordinator {
 
     // MARK: - Selection Overlay & Full Screen
 
+    private func screenshotInternalWindowIDs(extra: Set<CGWindowID> = []) -> Set<CGWindowID> {
+        var ids = extra
+        if let overlay = activeOverlay {
+            ids.formUnion(overlay.windowIDs)
+        }
+        ids.formUnion(previewTray.windowIDs)
+        if let tooltipID = ScreenshotTooltipPresenter.shared.windowID {
+            ids.insert(tooltipID)
+        }
+        let hudNumber = WindowRoomHUD.shared.toastWindow.windowNumber
+        if hudNumber > 0 {
+            ids.insert(CGWindowID(hudNumber))
+        }
+        return ids
+    }
+
     private func startSelectionOverlay(mode: ScreenshotOverlayMode) async {
+        let previousOverlayIDs = activeOverlay?.windowIDs ?? []
         dismissSelection()
+        let excludedWindowIDs = screenshotInternalWindowIDs(extra: previousOverlayIDs)
 
         do {
             let frames = try await ScreenshotCaptureEngine.captureAllDisplays(
-                includeCursor: app.preferences.screenshotIncludeCursor
+                includeCursor: app.preferences.screenshotIncludeCursor,
+                excludingWindowIDs: excludedWindowIDs
             )
             let session = ScreenshotSelectionOverlaySession(
                 frames: frames,
@@ -210,10 +229,12 @@ final class ScreenshotCoordinator {
             WindowRoomHUD.shared.show(L10n.text("未检测到可用显示器"), kind: .error)
             return
         }
+        let excludedWindowIDs = screenshotInternalWindowIDs()
         do {
             let frame = try await ScreenshotCaptureEngine.captureDisplay(
                 screen,
-                includeCursor: app.preferences.screenshotIncludeCursor
+                includeCursor: app.preferences.screenshotIncludeCursor,
+                excludingWindowIDs: excludedWindowIDs
             )
             handleConfirmedScreenshot(frame.image, label: L10n.text("全屏"))
         } catch {

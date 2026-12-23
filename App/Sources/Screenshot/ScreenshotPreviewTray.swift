@@ -57,6 +57,13 @@ final class ScreenshotPreviewTrayController {
         self.callbacks = callbacks
     }
 
+    var windowIDs: Set<CGWindowID> {
+        Set(entries.compactMap { entry in
+            let number = entry.panel.windowNumber
+            return number > 0 ? CGWindowID(number) : nil
+        })
+    }
+
     func updatePosition(_ position: ScreenshotPreviewPosition) {
         currentPosition = position
         if position.isEnabled {
