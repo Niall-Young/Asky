@@ -495,19 +495,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         WindowDiagnostics.shared.record("app-reopen", window: settingsWindow?.window, extra: [
             ("hasVisible", flag ? "1" : "0"),
             ("settingsVisible", settingsWindow?.isVisible == true ? "1" : "0"),
+            ("agentVisible", agentWindow?.isVisible == true ? "1" : "0"),
         ])
         #if DEBUG
         if let onboardingWindow, onboardingWindow.isOpen {
-            onboardingWindow.show(presentation: windowPresentation)
-            return true
+            windowPresentation.reopenWindow {
+                onboardingWindow.show(presentation: windowPresentation)
+            }
+            return false
         }
         #endif
         if let settingsWindow, settingsWindow.isOpen {
-            settingsWindow.show(presentation: windowPresentation)
+            windowPresentation.reopenWindow {
+                settingsWindow.show(presentation: windowPresentation)
+            }
         } else {
-            openLauncher()
+            windowPresentation.reopenNonActivatingSurface { [weak self] in
+                self?.openLauncher()
+            }
         }
-        return true
+        return false
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

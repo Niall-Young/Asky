@@ -39,6 +39,7 @@ enum SettingsRegression {
             || keywordFocus || dialogSurfaces || buttonStates || cardInsets || permissionRows
             || CommandLine.arguments.contains("--window-mode") || CommandLine.arguments.contains("--model-check-only")
             || CommandLine.arguments.contains("--architecture") || CommandLine.arguments.contains("--toast")
+            || CommandLine.arguments.contains("--reopen-anchors")
         application.setActivationPolicy(offscreen ? .prohibited : (preview ? .regular : .accessory))
         Task { @MainActor in
             do {
@@ -49,6 +50,10 @@ enum SettingsRegression {
                 }
                 if CommandLine.arguments.contains("--usage") {
                     try await assertUsage()
+                    exit(0)
+                }
+                if CommandLine.arguments.contains("--reopen-anchors") {
+                    assertReopenBackgroundAnchorsOffscreen()
                     exit(0)
                 }
                 if lazyCommands {
@@ -3863,6 +3868,8 @@ enum SettingsRegression {
         )
         precondition(frontmostExternal == externalPID,
                      "Dismissal handoff must pick the frontmost visible layer-0 regular external app")
+
+        assertReopenBackgroundAnchors(agent: agent, presentation: presentation, externalRect: externalRect, otherDisplayRect: otherDisplayRect)
         agent.close()
 
         // Closing Settings and then opening AI window must still survive the `.regular -> .accessory` policy downgrade.
@@ -3880,6 +3887,106 @@ enum SettingsRegression {
         precondition(NSApp.activationPolicy() == .regular, "The Dock preference keeps the icon after Settings closes")
         dock.showDockIcon = false
         print("Settings Dock presence regression passed")
+    }
+
+    private static func assertReopenBackgroundAnchorsOffscreen() {
+        let presentation = WindowPresentation()
+        let agent = AgentWindow(
+            contentRect: NSRect(x: -10_000, y: -10_000, width: 320, height: 240),
+            styleMask: [.borderless, .miniaturizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        agent.isReleasedWhenClosed = false
+        agent.alphaValue = 0
+        agent.orderBack(nil)
+        defer { agent.close() }
+        assertReopenBackgroundAnchors(
+            agent: agent,
+            presentation: presentation,
+            externalRect: CGRect(x: 0, y: 0, width: 800, height: 600),
+            otherDisplayRect: CGRect(x: -2560, y: -362, width: 2560, height: 1318)
+        )
+        print("WindowPresentation reopen background anchors regression passed")
+    }
+
+    private static func assertReopenBackgroundAnchors(
+        agent: NSWindow,
+        presentation: WindowPresentation,
+        externalRect: CGRect,
+        otherDisplayRect: CGRect
+    ) {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let externalPID: pid_t = ownPID + 1
+        let otherExternalPID: pid_t = ownPID + 3
+
+        let dockRaisedListing: [WindowPresentation.WindowListEntry] = [
+            .init(windowNumber: agent.windowNumber, ownerPID: ownPID, layer: 0, alpha: 1, bounds: externalRect),
+            .init(windowNumber: 9201, ownerPID: externalPID, layer: 0, alpha: 1, bounds: externalRect),
+            .init(windowNumber: 9202, ownerPID: otherExternalPID, layer: 0, alpha: 1, bounds: externalRect),
+        ]
+        let reopenWithCachedAnchor = WindowPresentation.reopenBackgroundWindowAnchors(
+            for: [agent],
+            excluding: nil,
+            in: dockRaisedListing,
+            inactiveAnchors: [(agent, 9202)],
+            previousExternalPID: externalPID,
+            currentPID: ownPID
+        )
+        precondition(reopenWithCachedAnchor.count == 1
+                     && reopenWithCachedAnchor[0].window === agent
+                     && reopenWithCachedAnchor[0].anchorWindowNumber == 9202,
+                     "Reopen must honor a still-intersecting cached inactive anchor (including non-frontmost external windows)")
+
+        let reopenFromPreviousApp = WindowPresentation.reopenBackgroundWindowAnchors(
+            for: [agent],
+            excluding: nil,
+            in: dockRaisedListing,
+            inactiveAnchors: [],
+            previousExternalPID: externalPID,
+            currentPID: ownPID
+        )
+        precondition(reopenFromPreviousApp.count == 1
+                     && reopenFromPreviousApp[0].window === agent
+                     && reopenFromPreviousApp[0].anchorWindowNumber == 9201,
+                     "Reopen must fall back to the covering window of the previously active external app")
+
+        let movedAwayListing: [WindowPresentation.WindowListEntry] = [
+            .init(windowNumber: agent.windowNumber, ownerPID: ownPID, layer: 0, alpha: 1, bounds: externalRect),
+            .init(windowNumber: 9201, ownerPID: externalPID, layer: 0, alpha: 1, bounds: otherDisplayRect),
+            .init(windowNumber: 9202, ownerPID: otherExternalPID, layer: 0, alpha: 1, bounds: otherDisplayRect),
+        ]
+        let reopenMovedAway = WindowPresentation.reopenBackgroundWindowAnchors(
+            for: [agent],
+            excluding: nil,
+            in: movedAwayListing,
+            inactiveAnchors: [(agent, 9202)],
+            previousExternalPID: externalPID,
+            currentPID: ownPID
+        )
+        precondition(reopenMovedAway.isEmpty,
+                     "Reopen must not demote AI window when the cached external window moved away or sits on another display")
+
+        let previousLevel = agent.level
+        agent.level = .floating
+        let reopenPinned = WindowPresentation.reopenBackgroundWindowAnchors(
+            for: [agent],
+            excluding: nil,
+            in: dockRaisedListing,
+            inactiveAnchors: [(agent, 9201)],
+            previousExternalPID: externalPID,
+            currentPID: ownPID
+        )
+        agent.level = previousLevel
+        precondition(reopenPinned.isEmpty,
+                     "Pinned floating AI windows must never be demoted on Dock reopen")
+
+        var reopenOpened = false
+        presentation.reopenNonActivatingSurface {
+            reopenOpened = true
+        }
+        precondition(reopenOpened,
+                     "Dock reopen without a fresh external activation must open the floating launcher synchronously")
     }
 
     private static func assertSubpageStackTransitions(_ model: AppModel) async throws {

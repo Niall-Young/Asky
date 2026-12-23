@@ -19,7 +19,32 @@ final class WindowPresentation: NSObject {
         let anchorWindowNumber: Int
     }
 
+    private struct ExternalActivationContext {
+        let activatedAt: TimeInterval
+        weak var previousExternalApp: NSRunningApplication?
+        let inactiveAnchors: [BackgroundWindowAnchor]
+    }
+
+    private struct PendingReopen {
+        let generation: Int
+        let open: @MainActor () -> Void
+        let anchors: [BackgroundWindowAnchor]
+        let suppressedIDs: [ObjectIdentifier]
+        var watchdog: Task<Void, Never>?
+    }
+
+    private struct PreActivationReopen {
+        let armedAt: TimeInterval
+        let generation: Int
+        weak var previousExternalApp: NSRunningApplication?
+        let anchors: [BackgroundWindowAnchor]
+        let open: @MainActor () -> Void
+    }
+
     private static let policyDowngradeGrace: TimeInterval = 1.5
+    private static let reopenActivationGrace: TimeInterval = 0.6
+    private static let preActivationReopenGrace: TimeInterval = 0.2
+    private static let reopenYieldTimeout: Duration = .milliseconds(150)
 
     private weak var pendingWindow: NSWindow?
     private var pendingAlpha: CGFloat?
@@ -29,6 +54,17 @@ final class WindowPresentation: NSObject {
     private weak var presentedFromExternalAppWindow: NSWindow?
     /// The external app that was frontmost right before `presentedFromExternalAppWindow` activated Asky.
     private weak var previousExternalApp: NSRunningApplication?
+    /// Tracks the latest external app active while Asky is inactive, together with a snapshot of
+    /// which normal Asky windows were covered by external windows before an external activation
+    /// (such as a Dock click) pulls them to the front.
+    private weak var lastActiveExternalApp: NSRunningApplication?
+    private var inactiveBackgroundAnchors: [BackgroundWindowAnchor] = []
+    private var inactiveSnapshotTask: Task<Void, Never>?
+    private var externalActivationContext: ExternalActivationContext?
+    private var consumingExternalActivationForReopen = false
+    private var pendingReopen: PendingReopen?
+    private var pendingPreActivationReopen: PreActivationReopen?
+    private var reopenGeneration = 0
     /// Windows temporarily barred from AppKit's automatic key/main promotion while another
     /// window is dismissing, so background windows stay where they are instead of jumping front.
     private static var suppressedPromotionWindowIDs: Set<ObjectIdentifier> = []
@@ -56,11 +92,29 @@ final class WindowPresentation: NSObject {
         }
         NotificationCenter.default.addObserver(self, selector: #selector(windowDidBecomeKey(_:)),
                                                name: NSWindow.didBecomeKeyNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(workspaceDidActivateApplication(_:)),
+            name: NSWorkspace.didActivateApplicationNotification,
+            object: nil
+        )
+        if !NSApp.isActive {
+            recordCurrentExternalFrontmostApp()
+            captureInactiveBackgroundAnchors()
+        }
     }
 
     isolated deinit {
         NotificationCenter.default.removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         activationWatchdog?.cancel()
+        inactiveSnapshotTask?.cancel()
+        if let pendingReopen {
+            pendingReopen.watchdog?.cancel()
+            for id in pendingReopen.suppressedIDs {
+                Self.suppressedPromotionWindowIDs.remove(id)
+            }
+        }
         if let pendingAlpha { pendingWindow?.alphaValue = pendingAlpha }
     }
 
@@ -75,12 +129,14 @@ final class WindowPresentation: NSObject {
     }
 
     func show(_ window: NSWindow, level: NSWindow.Level = .normal, reveal: ((NSWindow, CGFloat) -> Void)? = nil) {
+        cancelPendingReopen()
         let windowID = ObjectIdentifier(window)
         managedWindows.add(window)
         Self.suppressedPromotionWindowIDs.remove(windowID)
         if pendingWindow !== window { cancelPending() }
         // Only snapshot background windows when transitioning from another app; when Asky is
-        // already active, ordering `window` front does not pull background windows up.
+        // already active, ordering `window` front does not pull background windows up —
+        // except when a Dock reopen just activated Asky before presenting `window`.
         if !NSApp.isActive {
             if pendingBackgroundAnchors.isEmpty {
                 pendingBackgroundAnchors = captureBackgroundWindowAnchors(excluding: window)
@@ -90,6 +146,20 @@ final class WindowPresentation: NSObject {
                frontmost.processIdentifier != currentPID {
                 previousExternalApp = frontmost
             }
+            presentedFromExternalAppWindow = window
+        } else if consumingExternalActivationForReopen, let context = consumeFreshExternalActivationContext() {
+            let listing = Self.currentWindowList()
+            let targetApp = resolveExternalTargetApp(preferred: context.previousExternalApp, in: listing)
+            pendingBackgroundAnchors = Self.reopenBackgroundWindowAnchors(
+                for: NSApp.windows,
+                excluding: window,
+                in: listing,
+                inactiveAnchors: context.inactiveAnchors.compactMap { entry in
+                    entry.window.map { ($0, entry.anchorWindowNumber) }
+                },
+                previousExternalPID: targetApp?.processIdentifier
+            ).map { BackgroundWindowAnchor(window: $0.window, anchorWindowNumber: $0.anchorWindowNumber) }
+            previousExternalApp = targetApp
             presentedFromExternalAppWindow = window
         } else if window !== presentedFromExternalAppWindow {
             presentedFromExternalAppWindow = nil
@@ -147,16 +217,61 @@ final class WindowPresentation: NSObject {
         }
     }
 
+    /// Marks an explicit window presentation triggered by `applicationShouldHandleReopen` so
+    /// unrelated background windows raised by the Dock activation return below external windows.
+    func reopenWindow(_ present: () -> Void) {
+        cancelPendingReopen()
+        consumingExternalActivationForReopen = true
+        defer { consumingExternalActivationForReopen = false }
+        present()
+    }
+
+    /// Handles `applicationShouldHandleReopen` when opening a non-activating floating surface
+    /// such as Launcher. If the Dock click just activated Asky from an external app, tucked
+    /// normal windows (like AI chat) are returned below their covering external windows and
+    /// activation yields back to the previous app before presenting the floating panel.
+    func reopenNonActivatingSurface(open: @escaping @MainActor () -> Void) {
+        cancelPendingReopen()
+        guard NSApp.isActive else {
+            let listing = Self.currentWindowList()
+            let anchors = Self.backgroundWindowAnchors(for: NSApp.windows, excluding: nil, in: listing)
+                .map { BackgroundWindowAnchor(window: $0.window, anchorWindowNumber: $0.anchorWindowNumber) }
+            let previousApp = currentExternalFrontmostApp() ?? lastActiveExternalApp
+            reopenGeneration &+= 1
+            pendingPreActivationReopen = PreActivationReopen(
+                armedAt: ProcessInfo.processInfo.systemUptime,
+                generation: reopenGeneration,
+                previousExternalApp: previousApp,
+                anchors: anchors,
+                open: open
+            )
+            open()
+            return
+        }
+        guard let context = consumeFreshExternalActivationContext() else {
+            open()
+            return
+        }
+        reopenFromExternalActivation(
+            previousExternalApp: context.previousExternalApp,
+            inactiveAnchors: context.inactiveAnchors,
+            open: open
+        )
+    }
+
     func yieldToAuthentication() {
         // A late activation notification must not take key focus from the
         // system password dialog once credential interaction has begun.
         clearPolicyReassertion()
         presentedFromExternalAppWindow = nil
         previousExternalApp = nil
+        cancelPendingReopen()
         cancelPending()
     }
 
     @objc private func didBecomeActive() {
+        inactiveSnapshotTask?.cancel()
+        inactiveSnapshotTask = nil
         let window = pendingWindow
         let alpha = pendingAlpha
         let reveal = pendingReveal
@@ -167,7 +282,24 @@ final class WindowPresentation: NSObject {
         pendingAlpha = nil
         pendingReveal = nil
         pendingBackgroundAnchors = []
-        guard let window else { return }
+        guard let window else {
+            if let pre = consumeFreshPreActivationReopen() {
+                reopenFromExternalActivation(
+                    previousExternalApp: pre.previousExternalApp,
+                    inactiveAnchors: pre.anchors,
+                    open: pre.open
+                )
+                return
+            }
+            externalActivationContext = ExternalActivationContext(
+                activatedAt: ProcessInfo.processInfo.systemUptime,
+                previousExternalApp: lastActiveExternalApp,
+                inactiveAnchors: inactiveBackgroundAnchors
+            )
+            return
+        }
+        externalActivationContext = nil
+        pendingPreActivationReopen = nil
         WindowDiagnostics.shared.record("wp-did-become-active", window: window, extra: [
             ("hadAlpha", alpha != nil ? "1" : "0"),
             ("restoredBg", "\(anchors.count)"),
@@ -192,6 +324,35 @@ final class WindowPresentation: NSObject {
     }
 
     @objc private func didResignActive() {
+        if let pending = pendingReopen {
+            pending.watchdog?.cancel()
+            pendingReopen = nil
+            externalActivationContext = nil
+            clearPolicyReassertion()
+            presentedFromExternalAppWindow = nil
+            previousExternalApp = nil
+            cancelPending()
+            recordCurrentExternalFrontmostApp()
+            WindowDiagnostics.shared.record("wp-reopen-resigned", extra: [
+                ("anchors", "\(pending.anchors.count)"),
+            ])
+            restoreBackgroundWindows(pending.anchors)
+            let generation = pending.generation
+            DispatchQueue.main.async { [weak self] in
+                for id in pending.suppressedIDs {
+                    Self.suppressedPromotionWindowIDs.remove(id)
+                }
+                guard let self else { return }
+                self.restoreBackgroundWindows(pending.anchors)
+                if !NSApp.isActive {
+                    self.captureInactiveBackgroundAnchors()
+                    self.scheduleInactiveBackgroundSnapshot()
+                }
+                guard self.reopenGeneration == generation else { return }
+                pending.open()
+            }
+            return
+        }
         let now = ProcessInfo.processInfo.systemUptime
         if let window = reassertWindow, now < reassertDeadline,
            window.isVisible, !window.isMiniaturized,
@@ -207,10 +368,23 @@ final class WindowPresentation: NSObject {
             if NSApp.isActive { didBecomeActive() }
             return
         }
+        externalActivationContext = nil
         clearPolicyReassertion()
         presentedFromExternalAppWindow = nil
         previousExternalApp = nil
         cancelPending()
+        recordCurrentExternalFrontmostApp()
+        captureInactiveBackgroundAnchors()
+        scheduleInactiveBackgroundSnapshot()
+    }
+
+    @objc private func workspaceDidActivateApplication(_ notification: Notification) {
+        guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        lastActiveExternalApp = app
+        guard !NSApp.isActive else { return }
+        captureInactiveBackgroundAnchors()
+        scheduleInactiveBackgroundSnapshot()
     }
 
     private func cancelPending(orderOut: Bool = true) {
@@ -358,10 +532,147 @@ final class WindowPresentation: NSObject {
         policyDowngradeDeadline = 0
     }
 
+    private func reopenFromExternalActivation(
+        previousExternalApp: NSRunningApplication?,
+        inactiveAnchors: [BackgroundWindowAnchor],
+        open: @escaping @MainActor () -> Void
+    ) {
+        let listing = Self.currentWindowList()
+        let targetApp = resolveExternalTargetApp(preferred: previousExternalApp, in: listing)
+        let visibleNormalWindows = Self.normalLevelWindows(in: NSApp.windows, excluding: nil)
+        let anchors = Self.reopenBackgroundWindowAnchors(
+            for: visibleNormalWindows,
+            excluding: nil,
+            in: listing,
+            inactiveAnchors: inactiveAnchors.compactMap { entry in
+                entry.window.map { ($0, entry.anchorWindowNumber) }
+            },
+            previousExternalPID: targetApp?.processIdentifier
+        ).map { BackgroundWindowAnchor(window: $0.window, anchorWindowNumber: $0.anchorWindowNumber) }
+
+        WindowDiagnostics.shared.record("wp-reopen-nonactivating", extra: [
+            ("normalWins", "\(visibleNormalWindows.count)"),
+            ("anchors", "\(anchors.count)"),
+            ("yieldPID", targetApp.map { "\($0.processIdentifier)" } ?? "none"),
+        ])
+
+        guard let targetApp else {
+            open()
+            restoreBackgroundWindows(anchors)
+            return
+        }
+
+        reopenGeneration &+= 1
+        let generation = reopenGeneration
+        let suppressedIDs = visibleNormalWindows.map(ObjectIdentifier.init)
+        Self.suppressedPromotionWindowIDs.formUnion(suppressedIDs)
+        restoreBackgroundWindows(anchors, allowKeyWindow: true)
+
+        let watchdog = Task { [weak self] in
+            do { try await Task.sleep(for: Self.reopenYieldTimeout) } catch { return }
+            guard let self, let pending = self.pendingReopen, pending.generation == generation else { return }
+            self.finishPendingReopenFallback(pending)
+        }
+        pendingReopen = PendingReopen(
+            generation: generation,
+            open: open,
+            anchors: anchors,
+            suppressedIDs: suppressedIDs,
+            watchdog: watchdog
+        )
+        NSApp.yieldActivation(to: targetApp)
+        if !targetApp.activate(), let pending = pendingReopen, pending.generation == generation {
+            finishPendingReopenFallback(pending)
+        }
+    }
+
+    private func finishPendingReopenFallback(_ pending: PendingReopen) {
+        pending.watchdog?.cancel()
+        pendingReopen = nil
+        for id in pending.suppressedIDs {
+            Self.suppressedPromotionWindowIDs.remove(id)
+        }
+        pending.open()
+        restoreBackgroundWindows(pending.anchors)
+    }
+
+    private func cancelPendingReopen() {
+        reopenGeneration &+= 1
+        pendingPreActivationReopen = nil
+        if let pending = pendingReopen {
+            pending.watchdog?.cancel()
+            pendingReopen = nil
+            for id in pending.suppressedIDs {
+                Self.suppressedPromotionWindowIDs.remove(id)
+            }
+        }
+    }
+
+    private func consumeFreshExternalActivationContext() -> ExternalActivationContext? {
+        guard let context = externalActivationContext else { return nil }
+        externalActivationContext = nil
+        let age = ProcessInfo.processInfo.systemUptime - context.activatedAt
+        guard age >= 0, age <= Self.reopenActivationGrace else { return nil }
+        return context
+    }
+
+    private func consumeFreshPreActivationReopen() -> PreActivationReopen? {
+        guard let pending = pendingPreActivationReopen else { return nil }
+        pendingPreActivationReopen = nil
+        let age = ProcessInfo.processInfo.systemUptime - pending.armedAt
+        guard age >= 0,
+              age <= Self.preActivationReopenGrace,
+              pending.generation == reopenGeneration,
+              NSApp.currentEvent?.type != .leftMouseDown else {
+            return nil
+        }
+        return pending
+    }
+
+    private func currentExternalFrontmostApp() -> NSRunningApplication? {
+        let currentPID = ProcessInfo.processInfo.processIdentifier
+        guard let frontmost = NSWorkspace.shared.frontmostApplication,
+              frontmost.processIdentifier != currentPID else { return nil }
+        return frontmost
+    }
+
+    private func recordCurrentExternalFrontmostApp() {
+        if let frontmost = currentExternalFrontmostApp() {
+            lastActiveExternalApp = frontmost
+        }
+    }
+
+    private func resolveExternalTargetApp(
+        preferred: NSRunningApplication?,
+        in listing: [WindowListEntry]
+    ) -> NSRunningApplication? {
+        if let preferred, !preferred.isTerminated {
+            return preferred
+        }
+        guard let pid = Self.frontmostExternalOwnerPID(
+            in: listing,
+            isEligibleApp: { NSRunningApplication(processIdentifier: $0)?.activationPolicy == .regular }
+        ) else { return nil }
+        return NSRunningApplication(processIdentifier: pid)
+    }
+
+    private func captureInactiveBackgroundAnchors() {
+        inactiveBackgroundAnchors = captureBackgroundWindowAnchors(excluding: nil)
+    }
+
+    private func scheduleInactiveBackgroundSnapshot() {
+        inactiveSnapshotTask?.cancel()
+        inactiveSnapshotTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+            guard let self, !NSApp.isActive else { return }
+            self.captureInactiveBackgroundAnchors()
+        }
+    }
+
     /// Snapshots other visible normal-level windows of this app that are currently tucked
     /// behind an external app's window so activating the app for `target` does not pull
     /// unrelated background windows (such as Settings) up right beneath `target`.
-    private func captureBackgroundWindowAnchors(excluding target: NSWindow) -> [BackgroundWindowAnchor] {
+    private func captureBackgroundWindowAnchors(excluding target: NSWindow?) -> [BackgroundWindowAnchor] {
         Self.backgroundWindowAnchors(
             for: NSApp.windows,
             excluding: target,
@@ -369,29 +680,35 @@ final class WindowPresentation: NSObject {
         ).map { BackgroundWindowAnchor(window: $0.window, anchorWindowNumber: $0.anchorWindowNumber) }
     }
 
-    private func restoreBackgroundWindows(_ anchors: [BackgroundWindowAnchor]) {
+    private func restoreBackgroundWindows(_ anchors: [BackgroundWindowAnchor], allowKeyWindow: Bool = false) {
         for entry in anchors.reversed() {
             guard let other = entry.window,
                   other.isVisible,
                   !other.isMiniaturized,
-                  !other.isKeyWindow else { continue }
+                  (allowKeyWindow || !other.isKeyWindow) else { continue }
             other.order(.below, relativeTo: entry.anchorWindowNumber)
+        }
+    }
+
+    private static func normalLevelWindows(in candidates: [NSWindow], excluding target: NSWindow?) -> [NSWindow] {
+        candidates.filter { other in
+            other !== target
+                && other.isVisible
+                && !other.isMiniaturized
+                && other.level == .normal
+                && other.parent == nil
+                && !other.isSheet
         }
     }
 
     static func backgroundWindowAnchors(
         for candidates: [NSWindow],
-        excluding target: NSWindow,
+        excluding target: NSWindow? = nil,
         in listing: [WindowListEntry],
         currentPID: pid_t = ProcessInfo.processInfo.processIdentifier
     ) -> [(window: NSWindow, anchorWindowNumber: Int)] {
         var candidatesByNumber: [Int: NSWindow] = [:]
-        for other in candidates where other !== target
-            && other.isVisible
-            && !other.isMiniaturized
-            && other.level == .normal
-            && other.parent == nil
-            && !other.isSheet {
+        for other in normalLevelWindows(in: candidates, excluding: target) {
             candidatesByNumber[other.windowNumber] = other
         }
         guard !candidatesByNumber.isEmpty else { return [] }
@@ -412,6 +729,73 @@ final class WindowPresentation: NSObject {
             }
         }
         return anchors
+    }
+
+    /// Resolves background anchors after an external Dock/Finder activation may have already
+    /// raised normal windows above the previous external app's windows in WindowServer.
+    static func reopenBackgroundWindowAnchors(
+        for candidates: [NSWindow],
+        excluding target: NSWindow? = nil,
+        in listing: [WindowListEntry],
+        inactiveAnchors: [(window: NSWindow, anchorWindowNumber: Int)],
+        previousExternalPID: pid_t?,
+        currentPID: pid_t = ProcessInfo.processInfo.processIdentifier
+    ) -> [(window: NSWindow, anchorWindowNumber: Int)] {
+        let normalCandidates = normalLevelWindows(in: candidates, excluding: target)
+        guard !normalCandidates.isEmpty else { return [] }
+
+        let liveAnchors = backgroundWindowAnchors(
+            for: normalCandidates,
+            excluding: target,
+            in: listing,
+            currentPID: currentPID
+        )
+        let resolvedByNumber: [Int: Int] = Dictionary(
+            uniqueKeysWithValues: liveAnchors.map { ($0.window.windowNumber, $0.anchorWindowNumber) }
+        )
+
+        var candidateBoundsByNumber: [Int: CGRect] = [:]
+        var externalEntriesByNumber: [Int: WindowListEntry] = [:]
+        var previousExternalEntries: [WindowListEntry] = []
+        let candidateNumbers = Set(normalCandidates.map(\.windowNumber))
+        for entry in listing where entry.layer == 0 {
+            if candidateNumbers.contains(entry.windowNumber) {
+                candidateBoundsByNumber[entry.windowNumber] = entry.bounds
+            } else if entry.ownerPID != currentPID,
+                      entry.alpha > 0,
+                      entry.bounds.width > 0,
+                      entry.bounds.height > 0 {
+                externalEntriesByNumber[entry.windowNumber] = entry
+                if let previousExternalPID, entry.ownerPID == previousExternalPID {
+                    previousExternalEntries.append(entry)
+                }
+            }
+        }
+
+        let inactiveAnchorByWindowNumber: [Int: Int] = Dictionary(
+            inactiveAnchors.map { ($0.window.windowNumber, $0.anchorWindowNumber) },
+            uniquingKeysWith: { first, _ in first }
+        )
+
+        var result: [(window: NSWindow, anchorWindowNumber: Int)] = []
+        for candidate in normalCandidates {
+            let number = candidate.windowNumber
+            if let liveAnchor = resolvedByNumber[number] {
+                result.append((candidate, liveAnchor))
+                continue
+            }
+            guard let bounds = candidateBoundsByNumber[number] else { continue }
+            if let cachedAnchorNumber = inactiveAnchorByWindowNumber[number],
+               let anchorEntry = externalEntriesByNumber[cachedAnchorNumber],
+               anchorEntry.bounds.intersects(bounds) {
+                result.append((candidate, cachedAnchorNumber))
+                continue
+            }
+            if let coveringPrevious = previousExternalEntries.first(where: { $0.bounds.intersects(bounds) }) {
+                result.append((candidate, coveringPrevious.windowNumber))
+            }
+        }
+        return result
     }
 
     private static func currentWindowList() -> [WindowListEntry] {
