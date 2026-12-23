@@ -246,7 +246,7 @@ private struct ScreenshotPreviewPositionCard: View {
     }
 
     var body: some View {
-        SettingsIllustrationCard(assetName: assetName, title: title, selected: selected, showsCaption: true, action: action)
+        SettingsIllustrationCard(assetName: assetName, title: title, selected: selected, action: action)
             .accessibilityIdentifier("screenshot-preview-position-\(position.rawValue)")
     }
 }
