@@ -13,9 +13,9 @@ enum ScreenshotOverlayMode: Equatable, Sendable {
 
 enum ScreenshotOverlayOutcome {
     case cancel
-    case copyDefault(CGImage, label: String?)
-    case save(CGImage, label: String?)
-    case pin(CGImage, screenRect: CGRect, label: String?)
+    case copyDefault(CGImage, label: String?, artwork: ScreenshotArtwork?)
+    case save(CGImage, label: String?, artwork: ScreenshotArtwork?)
+    case pin(CGImage, screenRect: CGRect, label: String?, artwork: ScreenshotArtwork?)
     case ocr(CGImage)
     case askAI(CGImage, label: String?)
     case copyColor(SampledRGB)
@@ -30,6 +30,14 @@ final class ScreenshotSelectionOverlaySession {
     private var panels: [ScreenshotOverlayPanel] = []
     private var canvasViews: [CGDirectDisplayID: ScreenshotOverlayCanvasView] = [:]
     private var toolbarPanel: SurfacePanel?
+    private var inspectorPanel: SurfacePanel?
+    private struct InspectorLayout: Equatable {
+        let tool: ScreenshotAnnotationTool
+        let hasFont: Bool
+        let brush: Bool
+    }
+    private var inspectorLayout: InspectorLayout?
+    private var annotationCanvas: ScreenshotAnnotationCanvasView?
     private var keyMonitor: Any?
     private var activeDisplayID: CGDirectDisplayID?
     private var activeSelection: CGRect?
@@ -131,6 +139,10 @@ final class ScreenshotSelectionOverlaySession {
         ScreenshotTooltipPresenter.shared.hide()
         toolbarPanel?.orderOut(nil)
         toolbarPanel = nil
+        inspectorPanel?.orderOut(nil)
+        inspectorPanel = nil
+        annotationCanvas?.removeFromSuperview()
+        annotationCanvas = nil
         for panel in panels {
             panel.discardCursorRects()
             panel.orderOut(nil)
@@ -178,12 +190,18 @@ final class ScreenshotSelectionOverlaySession {
         for (id, canvas) in canvasViews where id != displayID {
             canvas.clearSelection()
         }
+        if displayID != activeDisplayID || rectInScreen == nil {
+            annotationCanvas?.removeFromSuperview()
+            annotationCanvas = nil
+        }
         activeDisplayID = rectInScreen != nil ? displayID : nil
         activeSelection = rectInScreen
         selectedWindowCandidate = windowCandidate
 
         if isDragging || rectInScreen == nil {
             toolbarPanel?.orderOut(nil)
+            inspectorPanel?.orderOut(nil)
+            annotationCanvas?.isHidden = true
             return
         }
 
@@ -200,7 +218,35 @@ final class ScreenshotSelectionOverlaySession {
 
     private func presentToolbar(for selectionInScreen: CGRect, onDisplayID displayID: CGDirectDisplayID) {
         guard let displayFrame = frames.first(where: { $0.displayID == displayID }) else { return }
-        let toolbarContent = ScreenshotOverlayToolbarView(
+        guard let parent = canvasViews[displayID],
+              let crop = ScreenshotImageEncoder.crop(displayFrame.image, selectionInScreen: selectionInScreen,
+                                                     screenFrame: displayFrame.screenFrame) else { return }
+        // Use the same pixel edges as CGImage.cropping even for fractional window frames.
+        let scaleX = CGFloat(displayFrame.image.width) / displayFrame.screenFrame.width
+        let scaleY = CGFloat(displayFrame.image.height) / displayFrame.screenFrame.height
+        let left = floor((selectionInScreen.minX - displayFrame.screenFrame.minX) * scaleX)
+        let top = floor((displayFrame.screenFrame.maxY - selectionInScreen.maxY) * scaleY)
+        let viewport = CGRect(x: left / scaleX, y: (CGFloat(displayFrame.image.height - crop.height) - top) / scaleY,
+                              width: CGFloat(crop.width) / scaleX, height: CGFloat(crop.height) / scaleY)
+        let canvas: ScreenshotAnnotationCanvasView
+        if let existing = annotationCanvas {
+            canvas = existing
+            canvas.recrop(image: crop, viewport: viewport)
+        } else {
+            let source = ScreenshotArtwork(image: crop, viewport: viewport, document: .init())
+            canvas = ScreenshotAnnotationCanvasView(artwork: source, inOverlay: true)
+            annotationCanvas = canvas
+            parent.addSubview(canvas)
+            parent.annotations = canvas
+            canvas.session.onChange = { [weak self, weak parent] in
+                parent?.needsDisplay = true
+                self?.presentInspector()
+            }
+        }
+        canvas.frame = viewport
+        canvas.isHidden = false
+        let toolbarContent = ScreenshotAnnotationToolbar(
+            session: canvas.session,
             onOCR: { [weak self] in self?.performAction(.ocr) },
             onPin: { [weak self] in self?.performAction(.pin) },
             onAskAI: { [weak self] in self?.performAction(.askAI) },
@@ -233,6 +279,46 @@ final class ScreenshotSelectionOverlaySession {
         panel.setSurface(toolbarContent, size: size, cornerRadius: size.height / 2, glass: true)
         panel.setFrameOrigin(origin)
         panel.orderFrontRegardless()
+        inspectorLayout = nil
+        presentInspector()
+    }
+
+    private func presentInspector() {
+        guard let session = annotationCanvas?.session, session.showsInspector,
+              let toolbar = toolbarPanel, toolbar.isVisible,
+              let display = frames.first(where: { $0.displayID == activeDisplayID }) else {
+            inspectorPanel?.orderOut(nil)
+            return
+        }
+        let layout = InspectorLayout(tool: session.editingTool, hasFont: session.style.arrow == .callout,
+                                     brush: session.style.brush)
+        // Observation updates values in place. Re-measure only when controls change.
+        if inspectorPanel?.isVisible == true, inspectorLayout == layout { return }
+        inspectorLayout = layout
+        let view = ScreenshotAnnotationInspector(session: session)
+        let probe = NSHostingView(rootView: view)
+        probe.layoutSubtreeIfNeeded()
+        let size = probe.fittingSize
+        let panel = inspectorPanel ?? SurfacePanel()
+        if inspectorPanel == nil {
+            panel.level = toolbar.level
+            panel.collectionBehavior = toolbar.collectionBehavior
+            panel.locksKeyAppearance = true
+            panel.animationBehavior = .none
+            inspectorPanel = panel
+        }
+        let bar = toolbar.frame
+        let screen = display.screenFrame
+        let below = bar.minY - size.height - 6
+        let above = bar.maxY + 6
+        let preferBelow = bar.maxY <= (activeSelection?.minY ?? 0)
+        let placeBelow = below >= screen.minY + 6 && (preferBelow || above + size.height > screen.maxY - 6)
+        let x = min(max(screen.minX + 6, bar.minX), screen.maxX - size.width - 6)
+        if !panel.isVisible || panel.frame.size != size {
+            panel.setSurface(view, size: size, cornerRadius: size.height / 2, glass: true)
+        }
+        panel.setFrameOrigin(CGPoint(x: x, y: placeBelow ? below : above))
+        panel.orderFrontRegardless()
     }
 
     private enum ToolbarAction {
@@ -254,6 +340,20 @@ final class ScreenshotSelectionOverlaySession {
             return
         }
         let candidate = selectedWindowCandidate
+        if let canvas = annotationCanvas {
+            canvas.commitText()
+            if !canvas.session.document.annotations.isEmpty {
+                // Keep the frozen pixels under the vectors. A fresh window capture can
+                // change content and add transparent padding around the original bounds.
+                guard let image = canvas.output() else {
+                    WindowRoomHUD.shared.show(L10n.text("截图合成失败"), kind: .error)
+                    return
+                }
+                dispatchAction(action, image: image, screenRect: rectInScreen, label: candidate?.ownerName,
+                               artwork: canvas.artwork)
+                return
+            }
+        }
         let shouldCaptureCleanWindow = candidate != nil && rectInScreen.equalTo(candidate!.frame)
 
         // When user selected an exact window without dragging a custom crop, try transparent window capture.
@@ -301,17 +401,21 @@ final class ScreenshotSelectionOverlaySession {
         dispatchAction(action, image: cropped, screenRect: rectInScreen, label: nil)
     }
 
-    private func dispatchAction(_ action: ToolbarAction, image: CGImage, screenRect: CGRect, label: String?) {
+    private func dispatchAction(_ action: ToolbarAction, image: CGImage, screenRect: CGRect, label: String?, artwork: ScreenshotArtwork? = nil) {
         switch action {
-        case .copy: finish(.copyDefault(image, label: label))
-        case .save: finish(.save(image, label: label))
-        case .pin: finish(.pin(image, screenRect: screenRect, label: label))
+        case .copy: finish(.copyDefault(image, label: label, artwork: artwork))
+        case .save: finish(.save(image, label: label, artwork: artwork))
+        case .pin: finish(.pin(image, screenRect: screenRect, label: label, artwork: artwork))
         case .ocr: finish(.ocr(image))
         case .askAI: finish(.askAI(image, label: label))
         }
     }
 
     private func handleKeyDown(_ event: NSEvent) -> Bool {
+        if let canvas = annotationCanvas, !canvas.isHidden {
+            if canvas.isEditingText { return false }
+            if canvas.handleKey(event) { return true }
+        }
         let keyCode = Int(event.keyCode)
         // Escape
         if keyCode == 53 {
@@ -422,6 +526,7 @@ private final class ScreenshotOverlayCanvasView: NSView {
     private var pointerLocal: CGPoint?
     private var hoveredWindow: ScreenshotWindowCandidate?
     private(set) var hoveredColor: SampledRGB?
+    weak var annotations: ScreenshotAnnotationCanvasView?
     private var selectionLocal: CGRect?
     private var selectedWindow: ScreenshotWindowCandidate?
     private var dragMode: DragMode = .none
@@ -564,6 +669,8 @@ private final class ScreenshotOverlayCanvasView: NSView {
         }
 
         if let selectionLocal {
+            annotations?.commitText()
+            annotations?.session.document.select(nil)
             if let handle = hitHandle(at: point, in: selectionLocal) {
                 dragMode = .resizing(initialRect: selectionLocal, handle: handle, startPoint: point)
                 onSelectionChanged?(displayFrame.displayID, toScreenRect(selectionLocal), nil, true)
@@ -683,7 +790,7 @@ private final class ScreenshotOverlayCanvasView: NSView {
             let isConfirmedSelection = selectionLocal != nil
             drawSelectionFrame(ctx: ctx, rect: cutout, isSelection: isConfirmedSelection)
             drawDimensionBadge(ctx: ctx, rect: cutout, windowName: isConfirmedSelection ? selectedWindow?.ownerName : hoveredWindow?.ownerName)
-            if isConfirmedSelection, case .none = dragMode {
+            if isConfirmedSelection, case .none = dragMode, (annotations?.session.tool ?? .select) == .select {
                 drawResizeHandles(ctx: ctx, rect: cutout)
             }
         }
@@ -895,7 +1002,9 @@ private final class ScreenshotOverlayCanvasView: NSView {
             NSCursor.crosshair.set()
             return
         }
-        if let handle = hitHandle(at: point, in: selectionLocal) {
+        if let annotations, !annotations.isHidden, selectionLocal.contains(point), annotations.session.tool != .select {
+            if annotations.session.tool == .text { NSCursor.iBeam.set() } else { NSCursor.crosshair.set() }
+        } else if let handle = hitHandle(at: point, in: selectionLocal) {
             switch handle {
             case .left, .right: NSCursor.resizeLeftRight.set()
             case .top, .bottom: NSCursor.resizeUpDown.set()
@@ -952,83 +1061,5 @@ private final class ScreenshotOverlayCanvasView: NSView {
 
     private func formatSampledColor(_ sampled: SampledRGB) -> String {
         ScreenColor(red: sampled.red, green: sampled.green, blue: sampled.blue).formatted(colorFormat)
-    }
-}
-
-// MARK: - Floating Action Toolbar
-
-private struct ScreenshotOverlayToolbarView: View {
-    let onOCR: () -> Void
-    let onPin: () -> Void
-    let onAskAI: () -> Void
-    let onSave: () -> Void
-    let onCancel: () -> Void
-    let onCopy: () -> Void
-
-    var body: some View {
-        HStack(spacing: 4) {
-            ToolbarIconButton(symbol: "text.cursor", tooltip: L10n.text("提取文字"), action: onOCR)
-            ToolbarIconButton(symbol: "pin", tooltip: L10n.text("贴图置顶"), action: onPin)
-            ToolbarIconButton(symbol: "sparkles", tooltip: L10n.text("问 Asky"), action: onAskAI)
-
-            ToolbarDivider()
-
-            ToolbarIconButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存到文件夹"), shortcut: "⌘S", action: onSave)
-            ToolbarIconButton(symbol: "xmark", tooltip: L10n.text("取消"), shortcut: "Esc", action: onCancel)
-            ToolbarIconButton(symbol: "checkmark", tooltip: L10n.text("完成并复制"), shortcut: "↵", emphasized: true, action: onCopy)
-        }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 6)
-        .actionArrowCursor()
-        .onHover { hovering in
-            if hovering {
-                NSCursor.arrow.set()
-            }
-        }
-    }
-}
-
-private struct ToolbarDivider: View {
-    var body: some View {
-        Rectangle()
-            .fill(ThemeColor.kBorder)
-            .frame(width: 1, height: 20)
-            .padding(.horizontal, 4)
-    }
-}
-
-private struct ToolbarIconButton: View {
-    let symbol: String
-    var iconSize: CGFloat = 18
-    let tooltip: String
-    var shortcut: String? = nil
-    var emphasized = false
-    let action: () -> Void
-
-    @Environment(\.colorScheme) private var scheme
-    @State private var hovered = false
-
-    var body: some View {
-        Button(action: action) {
-            Image(mingCute: symbol, size: iconSize)
-                .foregroundStyle(emphasized ? AnyShapeStyle(SolidWindowPalette.actionForeground(scheme)) : AnyShapeStyle(ThemeColor.kText))
-                .frame(width: 36, height: 34)
-                .background(
-                    Capsule()
-                        .fill(backgroundStyle)
-                )
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.pressless)
-        .onHover { hovered = $0 }
-        .screenshotTooltip(tooltip, shortcut: shortcut)
-    }
-
-    private var backgroundStyle: AnyShapeStyle {
-        if emphasized {
-            let fill = SolidWindowPalette.actionFill(scheme)
-            return AnyShapeStyle(hovered ? fill.opacity(0.90) : fill)
-        }
-        return hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear)
     }
 }

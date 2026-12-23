@@ -7,6 +7,7 @@ import Theme
 struct ScreenshotPreviewItem: Identifiable {
     let id = UUID()
     let cgImage: CGImage
+    let artwork: ScreenshotArtwork?
     let nsImage: NSImage
     let fileURL: URL
     let label: String?
@@ -16,6 +17,7 @@ struct ScreenshotPreviewItem: Identifiable {
 }
 
 struct ScreenshotPreviewCallbacks {
+    let onEdit: (ScreenshotPreviewItem) -> Void
     let onCopy: (ScreenshotPreviewItem) -> Void
     let onSave: (ScreenshotPreviewItem) -> Void
     let onPin: (ScreenshotPreviewItem) -> Void
@@ -74,6 +76,10 @@ final class ScreenshotPreviewTrayController {
                 } else {
                     self.scheduleAutoDismiss(for: entry)
                 }
+            },
+            onEdit: { [weak self] in
+                self?.callbacks.onEdit(item)
+                self?.dismiss(id: item.id)
             },
             onCopy: { [weak self] in self?.callbacks.onCopy(item) },
             onSave: { [weak self] in self?.callbacks.onSave(item) },
@@ -171,6 +177,7 @@ private final class ScreenshotPreviewPanel: NSPanel {
 private struct ScreenshotPreviewCardView: View {
     let item: ScreenshotPreviewItem
     let onHoverChange: (Bool) -> Void
+    let onEdit: () -> Void
     let onCopy: () -> Void
     let onSave: () -> Void
     let onPin: () -> Void
@@ -211,6 +218,7 @@ private struct ScreenshotPreviewCardView: View {
 
             // Bottom quick action strip
             HStack(spacing: 3) {
+                PreviewCardActionButton(symbol: "edit-3", tooltip: L10n.text("编辑标注"), action: onEdit)
                 PreviewCardActionButton(symbol: "copy", tooltip: L10n.text("复制"), action: onCopy)
                 PreviewCardActionButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存"), action: onSave)
                 PreviewCardActionButton(symbol: "pin", tooltip: L10n.text("贴图"), action: onPin)

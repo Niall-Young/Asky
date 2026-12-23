@@ -14,6 +14,7 @@ final class ScreenshotCoordinator {
     private let hideLauncher: () -> Void
     private var activeOverlay: ScreenshotSelectionOverlaySession?
     private var previewTray: ScreenshotPreviewTrayController!
+    private var editors: [UUID: ScreenshotEditorWindow] = [:]
     private var pinManager: ScreenshotPinManager!
 
     private let tempStagingDirectory: URL
@@ -31,6 +32,7 @@ final class ScreenshotCoordinator {
         try? FileManager.default.createDirectory(at: tempStagingDirectory, withIntermediateDirectories: true)
 
         self.pinManager = ScreenshotPinManager(callbacks: ScreenshotPinCallbacks(
+            onEdit: { [weak self] image, label, artwork in self?.edit(image, label: label, artwork: artwork) },
             onCopy: { [weak self] image in self?.copyImageToPasteboard(image, showHUD: true) },
             onSave: { [weak self] image, label in _ = self?.saveImageToDisk(image, label: label, showHUD: true) },
             onOCR: { [weak self] image in self?.runOCR(on: image) },
@@ -38,13 +40,31 @@ final class ScreenshotCoordinator {
         ))
 
         self.previewTray = ScreenshotPreviewTrayController(callbacks: ScreenshotPreviewCallbacks(
+            onEdit: { [weak self] item in self?.edit(item.cgImage, label: item.label, artwork: item.artwork) },
             onCopy: { [weak self] item in self?.copyImageToPasteboard(item.cgImage, showHUD: true) },
             onSave: { [weak self] item in _ = self?.saveImageToDisk(item.cgImage, label: item.label, showHUD: true) },
-            onPin: { [weak self] item in self?.pinManager.pin(image: item.cgImage, label: item.label) },
+            onPin: { [weak self] item in self?.pinManager.pin(image: item.cgImage, label: item.label, artwork: item.artwork) },
             onOCR: { [weak self] item in self?.runOCR(on: item.cgImage) },
             onAskAI: { [weak self] item in self?.sendToAIChat(image: item.cgImage, label: item.label) },
             onDismiss: { _ in }
         ))
+    }
+
+    private func edit(_ image: CGImage, label: String?, artwork: ScreenshotArtwork?) {
+        let editor = ScreenshotEditorWindow(image: image, artwork: artwork) { [weak self] action, output, source in
+            guard let self else { return }
+            switch action {
+            case .copy: self.copyImageToPasteboard(output, showHUD: true)
+            case .save: _ = self.saveImageToDisk(output, label: label, showHUD: true)
+            case .pin: self.pinManager.pin(image: output, label: label, artwork: source)
+            case .ocr: self.runOCR(on: output)
+            case .askAI: self.sendToAIChat(image: output, label: label)
+            }
+        } onClose: { [weak self] id in
+            self?.editors.removeValue(forKey: id)
+        }
+        editors[editor.id] = editor
+        WindowPresentation.shared.show(editor)
     }
 
     // MARK: - Command Dispatch
@@ -169,14 +189,14 @@ final class ScreenshotCoordinator {
         switch outcome {
         case .cancel:
             break
-        case .copyDefault(let image, let label):
-            handleConfirmedScreenshot(image, label: label)
-        case .save(let image, let label):
+        case .copyDefault(let image, let label, let artwork):
+            handleConfirmedScreenshot(image, label: label, artwork: artwork)
+        case .save(let image, let label, let artwork):
             if let savedURL = saveImageToDisk(image, label: label, showHUD: true) {
-                presentPreviewTrayIfEnabled(image: image, existingURL: savedURL, label: label, isSaved: true)
+                presentPreviewTrayIfEnabled(image: image, existingURL: savedURL, label: label, isSaved: true, artwork: artwork)
             }
-        case .pin(let image, let screenRect, let label):
-            pinManager.pin(image: image, initialScreenRect: screenRect, label: label)
+        case .pin(let image, let screenRect, let label, let artwork):
+            pinManager.pin(image: image, initialScreenRect: screenRect, label: label, artwork: artwork)
         case .ocr(let image):
             runOCR(on: image)
         case .askAI(let image, let label):
@@ -192,7 +212,7 @@ final class ScreenshotCoordinator {
         }
     }
 
-    private func handleConfirmedScreenshot(_ image: CGImage, label: String?) {
+    private func handleConfirmedScreenshot(_ image: CGImage, label: String?, artwork: ScreenshotArtwork? = nil) {
         var savedURL: URL?
         switch app.preferences.screenshotDefaultAction {
         case .copyOnly:
@@ -204,10 +224,10 @@ final class ScreenshotCoordinator {
             savedURL = saveImageToDisk(image, label: label, showHUD: false)
             WindowRoomHUD.shared.show(L10n.text("已复制并保存截图"), kind: .success)
         }
-        presentPreviewTrayIfEnabled(image: image, existingURL: savedURL, label: label, isSaved: savedURL != nil)
+        presentPreviewTrayIfEnabled(image: image, existingURL: savedURL, label: label, isSaved: savedURL != nil, artwork: artwork)
     }
 
-    private func presentPreviewTrayIfEnabled(image: CGImage, existingURL: URL?, label: String?, isSaved: Bool) {
+    private func presentPreviewTrayIfEnabled(image: CGImage, existingURL: URL?, label: String?, isSaved: Bool, artwork: ScreenshotArtwork?) {
         guard app.preferences.screenshotShowPreviewOverlay else { return }
         let dragURL: URL
         if let existingURL {
@@ -225,6 +245,7 @@ final class ScreenshotCoordinator {
         )
         let item = ScreenshotPreviewItem(
             cgImage: image,
+            artwork: artwork,
             nsImage: nsImage,
             fileURL: dragURL,
             label: label,
