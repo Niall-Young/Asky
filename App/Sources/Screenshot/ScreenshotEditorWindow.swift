@@ -167,7 +167,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         guard !isClosed, !beauty.isReturning else { return }
         if beauty.panelMode == .ocr {
             ocr.clearSelection()
-            beauty.setPanel(.none)
+            beauty.dismissOCR()
         } else {
             startOCR()
             beauty.setPanel(.ocr)
@@ -303,6 +303,11 @@ final class ScreenshotBeautifySession {
             settings.isEnabled = false
         }
         panelMode = mode
+    }
+
+    func dismissOCR() {
+        guard panelMode == .ocr else { return }
+        panelMode = settings.isActive ? .beautify : .none
     }
 
     func restoreMissingBackdrop() {

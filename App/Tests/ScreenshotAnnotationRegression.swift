@@ -50,17 +50,27 @@ private enum ScreenshotAnnotationRegression {
                                        document: .init(), beautify: settings)
         let beauty = ScreenshotBeautifySession(source: source, initialPanel: .ocr)
         let layout = ScreenshotBeautifyLayout(image: source.image, settings: settings)
-        precondition(beauty.panelMode == .ocr && beauty.settings == settings)
-        for mode: ScreenshotEditorPanelMode in [.none, .beautify, .ocr, .none, .ocr] {
-            beauty.setPanel(mode)
+        func checkPanel(_ mode: ScreenshotEditorPanelMode) {
             precondition(beauty.panelMode == mode && beauty.settings == settings)
             let output = ScreenshotBeautifyRenderer.render(baseImage: source.image, annotations: source.document,
                                                            settings: beauty.settings, backdropImage: nil)!
             precondition(output.width == Int(layout.canvas.width) && output.height == Int(layout.canvas.height))
         }
+        checkPanel(.ocr)
+        beauty.dismissOCR()
+        checkPanel(.beautify)
+        beauty.setPanel(.ocr)
+        checkPanel(.ocr)
+        beauty.dismissOCR()
+        checkPanel(.beautify)
+        beauty.setPanel(.ocr)
+        checkPanel(.ocr)
         let raw = source.forEditor(.ocr, settings: .init(backdrop: .none))
         let fromOCR = ScreenshotBeautifySession(source: raw, initialPanel: .ocr, defaultBeautifySettings: raw.beautify)
         precondition(!fromOCR.settings.isActive)
+        fromOCR.dismissOCR()
+        precondition(fromOCR.panelMode == .none && fromOCR.settings == raw.beautify)
+        fromOCR.setPanel(.ocr)
         fromOCR.setPanel(.beautify)
         precondition(fromOCR.settings.isActive && fromOCR.settings.backdrop == .gradient(.aurora))
         fromOCR.setPanel(.none)
