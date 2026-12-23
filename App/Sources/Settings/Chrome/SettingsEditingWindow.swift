@@ -21,6 +21,7 @@ final class SettingsEditingWindow: NSWindow {
     var onFocusSearch: (() -> Void)?
     #if DEBUG
     var onReturn: (() -> Void)?
+    var routesRecorderClicks = false
     #endif
 
     override var canBecomeKey: Bool {
@@ -97,6 +98,14 @@ final class SettingsEditingWindow: NSWindow {
             return
         }
         if event.type == .leftMouseDown {
+            #if DEBUG
+            // Deliver the tour's first click directly, just like recorder key events.
+            if routesRecorderClicks, let contentView, let parent = contentView.superview,
+               let recorder = contentView.hitTest(parent.convert(event.locationInWindow, from: nil)) as? HotKeyRecorderField {
+                recorder.mouseDown(with: event)
+                return
+            }
+            #endif
             if let recorder = firstResponder as? HotKeyRecorderField,
                !recorder.bounds.contains(recorder.convert(event.locationInWindow, from: nil)) {
                 makeFirstResponder(nil)

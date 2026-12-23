@@ -3,11 +3,7 @@
 "欢迎使用 Asky" = "Welcome to Asky";
 "从备份导入" = "Import from Backup";
 "开始设置" = "Get Started";
-"跳过引导" = "Skip Tour";
 "上一步" = "Back";
-"跳过" = "Skip";
-"稍后设置" = "Set Up Later";
-"稍后再说" = "Maybe Later";
 "设置呼出快捷键" = "Set Your Launcher Shortcut";
 "保留默认组合，或点击按键录制新快捷键" = "Keep the default or click the keys to record a new shortcut";
 "如要使用 ⌘ Space，请先在系统设置中停用 Spotlight 快捷键" = "To use ⌘ Space, first turn off the Spotlight shortcut in System Settings";

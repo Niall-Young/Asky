@@ -215,7 +215,7 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 ./scripts/open-debug.sh
 ```
 
-仅在 Debug 版中，点击菜单栏的 Asky 图标，选择[「预览欢迎引导」](docs/development.md#欢迎引导预览)。预览中的设置更改会保存。
+仅在 Debug 版中，点击菜单栏的 Asky 图标，选择[「预览欢迎引导」](docs/development.md#欢迎引导预览)。点击右上角的关闭按钮可随时退出引导，已更改的设置会保留。
 
 Debug 和 Release 均使用 Developer ID Application 签名，Release 分发前会完成公证。打包 DMG 时，请按[发布打包指南](docs/development.md#发布打包)安装 Python 依赖。`./scripts/open-debug.sh --verify` 只核对签名；未签名或临时签名的测试构建请使用独立的 DerivedData 目录。
 
@@ -436,7 +436,7 @@ xcodebuild -project Asky.xcodeproj -scheme Asky -configuration Debug \
 ./scripts/open-debug.sh
 ```
 
-In Debug only, click the Asky menu bar icon and choose [Preview Welcome Tour](docs/development.md#welcome-tour-preview). Changes to settings in the preview are saved.
+In Debug only, click the Asky menu bar icon and choose [Preview Welcome Tour](docs/development.md#welcome-tour-preview). Use the close button in the top-right corner to exit the tour at any time. Asky keeps any settings you changed.
 
 Both Debug and Release use Developer ID Application signing; releases are notarized before distribution. To build a DMG, install the Python dependencies in the [release packaging guide](docs/development.md#release-packaging). `./scripts/open-debug.sh --verify` checks the signature without launching. Use a separate DerivedData directory for unsigned or ad-hoc test builds.
 

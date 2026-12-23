@@ -3,9 +3,57 @@ import SwiftUI
 import Theme
 import ToolService
 
-@MainActor
-private enum LaunchAtLoginStatusCache {
-    static var latest: LaunchAtLoginStatus?
+/// Both windows and the menu control the same system item. Keep the latest
+/// intent visible while a previous ServiceManagement call finishes.
+@MainActor @Observable
+final class LaunchAtLoginModel {
+    static let shared = LaunchAtLoginModel()
+    private(set) var status: LaunchAtLoginStatus = .enabled
+    private(set) var pending: Bool?
+    var isEnabled: Bool { pending ?? (status == .enabled) }
+    private var refreshTask: Task<Void, Never>?
+    private var completion: ((LaunchAtLoginStatus, String?) -> Void)?
+    private let query: @Sendable () -> LaunchAtLoginStatus
+    private let write: @Sendable (Bool) throws -> LaunchAtLoginStatus
+
+    init(query: @escaping @Sendable () -> LaunchAtLoginStatus = ToolService.queryLaunchAtLoginStatus,
+         write: @escaping @Sendable (Bool) throws -> LaunchAtLoginStatus = ToolService.setLaunchAtLogin) {
+        self.query = query
+        self.write = write
+    }
+
+    func refresh() {
+        guard pending == nil else { return }
+        refreshTask?.cancel()
+        refreshTask = Task { [query] in
+            let current = await Task.detached(priority: .userInitiated, operation: query).value
+            guard !Task.isCancelled else { return }
+            status = current
+        }
+    }
+
+    func setEnabled(_ enabled: Bool, completion: @escaping (LaunchAtLoginStatus, String?) -> Void) {
+        refreshTask?.cancel()
+        let writing = pending != nil
+        pending = enabled
+        self.completion = completion
+        guard !writing else { return }
+        Task { [write, query] in
+            while let requested = pending {
+                let (actual, message) = await Task.detached(priority: .userInitiated) {
+                    do { return (try write(requested), nil as String?) }
+                    catch { return (query(), error.localizedDescription) }
+                }.value
+                guard pending == requested else { continue }
+                status = actual
+                pending = nil
+                let notify = self.completion
+                self.completion = nil
+                notify?(actual, message)
+                return
+            }
+        }
+    }
 }
 
 struct GeneralSettingsView: View {
@@ -89,17 +137,17 @@ struct GeneralSettingsView: View {
 
 struct LaunchAtLoginRow: View {
     let app: AppModel
-    @State private var loginStatus: LaunchAtLoginStatus = LaunchAtLoginStatusCache.latest ?? .enabled
-    @State private var loginRefreshTask: Task<Void, Never>?
+    private let login = LaunchAtLoginModel.shared
+    private var loginStatus: LaunchAtLoginStatus { login.status }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle(isOn: Binding(
-                get: { loginStatus == .enabled },
+                get: { login.isEnabled },
                 set: { on in
-                    do { try ToolService.setLaunchAtLogin(on) }
-                    catch { app.settingsToast.showError(error.localizedDescription) }
-                    loginStatus = ToolService.launchAtLoginStatus
+                    login.setEnabled(on) { _, error in
+                        if let error { app.settingsToast.showError(error) }
+                    }
                 }
             )) {
                 SettingsRowLabel(
@@ -115,13 +163,12 @@ struct LaunchAtLoginRow: View {
             }
         }
         .toggleStyle(.settingsSwitch)
-        .onAppear { refreshLoginStatus() }
-        .onDisappear { loginRefreshTask?.cancel(); loginRefreshTask = nil }
+        .onAppear { login.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            refreshLoginStatus()
+            login.refresh()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-            refreshLoginStatus()
+            login.refresh()
         }
     }
 
@@ -139,19 +186,6 @@ struct LaunchAtLoginRow: View {
     private var showsLoginItemSettingsButton: Bool {
         loginStatus == .requiresApproval || loginStatus == .notFound || loginStatus == .unknown
     }
-
-    private func refreshLoginStatus() {
-        loginRefreshTask?.cancel()
-        loginRefreshTask = Task { @MainActor in
-            let current = await Task.detached(priority: .userInitiated) {
-                ToolService.queryLaunchAtLoginStatus()
-            }.value
-            guard !Task.isCancelled else { return }
-            LaunchAtLoginStatusCache.latest = current
-            loginStatus = current
-        }
-    }
-
 }
 
 private struct LauncherInputSourceSetting: View {
