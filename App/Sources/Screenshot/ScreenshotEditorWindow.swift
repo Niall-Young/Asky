@@ -25,16 +25,16 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         beauty = ScreenshotBeautifySession(source: source, expanded: showBeautify)
         self.onAction = onAction
         self.onClose = onClose
-        let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
-        let size = CGSize(width: min(visible.width, max(880, source.viewport.width + (showBeautify ? 366 : 40))),
-                          height: min(visible.height - 40, max(620, source.viewport.height + 150)))
-        let rect = CGRect(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2,
-                          width: size.width, height: size.height)
-        super.init(contentRect: rect, styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                   backing: .buffered, defer: false)
+        let frame = screen?.frame ?? CGRect(x: 0, y: 0, width: 1280, height: 800)
+        super.init(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         isReleasedWhenClosed = false
         title = L10n.text("编辑标注")
-        contentMinSize = CGSize(width: 840, height: 360)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        level = .normal
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        acceptsMouseMovedEvents = true
         delegate = self
         let toolbar = ScreenshotAnnotationToolbar(
             session: canvas.session, isEditor: true,
@@ -45,9 +45,15 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
             onCancel: { [weak self] in self?.close() },
             onCopy: { [weak self] in self?.export(.copy) }
         )
-        contentView = NSHostingView(rootView: ScreenshotEditorContent(canvas: canvas, toolbar: toolbar, beauty: beauty))
+        let host = NSHostingView(rootView: ScreenshotEditorContent(canvas: canvas, toolbar: toolbar, beauty: beauty))
+        host.safeAreaRegions = []
+        host.sizingOptions = []
+        contentView = host
+        fitScreen(screen)
+        NotificationCenter.default.addObserver(self, selector: #selector(screenParametersChanged(_:)),
+                                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, self.isKeyWindow, !self.canvas.isEditingText else { return event }
+            guard let self, self.isKeyWindow, self.attachedSheet == nil, !self.canvas.isEditingText else { return event }
             if self.canvas.handleKey(event) { return nil }
             if event.keyCode == 53 { self.close(); return nil }
             if event.modifierFlags.contains(.command) {
@@ -64,7 +70,27 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+
+    // The scrim covers the whole screen. Only the controls avoid the menu bar and Dock.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+    @objc private func screenParametersChanged(_ notification: Notification) {
+        fitScreen(screen ?? NSScreen.main)
+    }
+
+    private func fitScreen(_ screen: NSScreen?) {
+        guard let screen, let host = contentView as? NSHostingView<ScreenshotEditorContent> else { return }
+        let frame = screen.frame
+        let visible = screen.visibleFrame
+        host.rootView.safeInsets = EdgeInsets(top: frame.maxY - visible.maxY, leading: visible.minX - frame.minX,
+                                              bottom: visible.minY - frame.minY, trailing: frame.maxX - visible.maxX)
+        if self.frame != frame { setFrame(frame, display: false) }
+    }
+
     func windowWillClose(_ notification: Notification) {
+        NotificationCenter.default.removeObserver(self, name: NSApplication.didChangeScreenParametersNotification, object: nil)
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         ScreenshotTooltipPresenter.shared.hide()
@@ -131,48 +157,61 @@ private struct ScreenshotEditorContent: View {
     let canvas: ScreenshotAnnotationCanvasView
     let toolbar: ScreenshotAnnotationToolbar
     let beauty: ScreenshotBeautifySession
+    var safeInsets = EdgeInsets()
     @State private var hovered = false
 
     var body: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                toolbar.nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
-                Spacer(minLength: 0)
-                Button {
-                    canvas.commitText()
-                    beauty.expanded.toggle()
-                    if beauty.expanded { beauty.settings.isEnabled = true }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(mingCute: "magic-3", size: 16)
-                        Text(L10n.text("美化")).font(.system(size: 13, weight: .medium))
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(height: 36)
-                    .foregroundStyle(ThemeColor.kText)
-                    .background(Capsule().fill(ThemeColor.kInteractionHover).opacity(hovered ? 1 : beauty.expanded ? 0.65 : 0))
-                    .nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
-                    .contentShape(Capsule())
+        HStack(spacing: 16) {
+            VStack(spacing: 12) {
+                // Leave the controls reachable on narrow displays with the sidebar open.
+                ViewThatFits(in: .horizontal) {
+                    tools
+                    AskyScrollView(.horizontal) { tools.fixedSize() }
+                        .frame(height: 44)
                 }
-                .buttonStyle(.pressless)
-                .onHover { hovered = $0 }
-                .screenshotTooltip(L10n.text("美化"))
-            }
-            HStack(spacing: 12) {
                 BeautifyStage(canvas: canvas, beauty: beauty)
-                if beauty.expanded {
-                    ScreenshotBeautifyInspector(beauty: beauty, canvas: canvas)
-                        .frame(width: 314)
-                        .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 16), followsLiquidGlassSetting: true)
-                }
+                // Reserve the inspector height even for tools with no options.
+                ScreenshotAnnotationInspector(session: canvas.session)
+                    .nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
+                    .opacity(canvas.session.showsInspector ? 1 : 0)
             }
-            // Keep the inspector in the layout when hidden so the image stays stationary.
-            ScreenshotAnnotationInspector(session: canvas.session)
-                .nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
-                .opacity(canvas.session.showsInspector ? 1 : 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if beauty.expanded {
+                ScreenshotBeautifyInspector(beauty: beauty, canvas: canvas)
+                    .frame(width: 312)
+                    .frame(maxHeight: .infinity)
+                    .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 16), followsLiquidGlassSetting: true)
+            }
         }
-        .padding(12)
+        .padding(16)
+        .padding(safeInsets)
+        .background(Color.black.opacity(0.48))
         .onChange(of: beauty.store.ids) { beauty.restoreMissingBackdrop() }
+    }
+
+    private var tools: some View {
+        HStack(spacing: 8) {
+            toolbar.nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
+            Button {
+                canvas.commitText()
+                beauty.expanded.toggle()
+                if beauty.expanded { beauty.settings.isEnabled = true }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(mingCute: "magic-3", size: 16)
+                    Text(L10n.text("美化")).font(.system(size: 13, weight: .medium))
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 44)
+                .foregroundStyle(ThemeColor.kText)
+                .background(Capsule().fill(ThemeColor.kInteractionHover).opacity(hovered ? 1 : beauty.expanded ? 0.65 : 0))
+                .nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.pressless)
+            .onHover { hovered = $0 }
+            .screenshotTooltip(L10n.text("美化"))
+        }
     }
 }
 
@@ -200,21 +239,14 @@ private struct BeautifyStage: View {
         let layout = ScreenshotBeautifyLayout(image: beauty.image, settings: settings)
         let request = Request(settings: settings, revision: beauty.desktopRevision)
         GeometryReader { proxy in
-            let scale = min(proxy.size.width / layout.canvas.width, proxy.size.height / layout.canvas.height)
-            ZStack(alignment: .topLeading) {
-                if settings.isActive, let background {
-                    Image(decorative: background, scale: 1)
-                        .resizable()
-                        .allowsHitTesting(false)
-                }
-                // Keep the live AppKit canvas at the content rect so edits use the original viewport.
+            let scale = max(0, min(proxy.size.width / layout.canvas.width, proxy.size.height / layout.canvas.height))
+            BeautifyPreview(layout: layout, scale: scale, background: settings.isActive ? background : nil) {
                 EditorCanvas(canvas: canvas)
-                    .frame(width: layout.content.width * scale, height: layout.content.height * scale)
-                    .frame(width: layout.frame.width * scale, height: layout.frame.height * scale)
-                    .clipShape(RoundedRectangle(cornerRadius: layout.radius * scale, style: .circular))
-                    .offset(x: layout.frame.minX * scale, y: (layout.canvas.height - layout.frame.maxY) * scale)
             }
-            .frame(width: layout.canvas.width * scale, height: layout.canvas.height * scale, alignment: .topLeading)
+            .overlay {
+                if !settings.isActive { Rectangle().strokeBorder(.white.opacity(0.3)) }
+            }
+            .shadow(color: .black.opacity(settings.isActive ? 0 : 0.28), radius: 12, y: 4)
             .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
         }
         .task(id: request) {
@@ -235,6 +267,42 @@ private struct BeautifyStage: View {
             let output = await renderer.render(beauty.image, settings: settings, wallpaper: loaded?.image)
             if !Task.isCancelled { background = output }
         }
+    }
+}
+
+/// Convert the renderer’s bottom-left pixel coordinates to top-leading SwiftUI points.
+/// Keep the editable view at the content size so AppKit hit testing follows the image.
+struct BeautifyPreview<Content: View>: View {
+    let layout: ScreenshotBeautifyLayout
+    let scale: CGFloat
+    let background: CGImage?
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let radii = layout.cornerRadii
+        let width = layout.canvas.width * scale
+        let height = layout.canvas.height * scale
+        ZStack(alignment: .topLeading) {
+            if let background {
+                Image(decorative: background, scale: 1)
+                    .resizable()
+                    .frame(width: width, height: height)
+                    .allowsHitTesting(false)
+            }
+            content()
+                .frame(width: layout.content.width * scale, height: layout.content.height * scale)
+                .offset(x: (layout.content.minX - layout.frame.minX) * scale,
+                        y: (layout.frame.maxY - layout.content.maxY) * scale)
+                .frame(width: layout.frame.width * scale, height: layout.frame.height * scale, alignment: .topLeading)
+                .clipShape(UnevenRoundedRectangle(
+                    topLeadingRadius: radii.topLeft * scale, bottomLeadingRadius: radii.bottomLeft * scale,
+                    bottomTrailingRadius: radii.bottomRight * scale, topTrailingRadius: radii.topRight * scale,
+                    style: .circular
+                ))
+                .offset(x: layout.frame.minX * scale, y: (layout.canvas.height - layout.frame.maxY) * scale)
+        }
+        .frame(width: width, height: height, alignment: .topLeading)
+        .clipShape(RoundedRectangle(cornerRadius: layout.outerRadius * scale, style: .circular))
     }
 }
 

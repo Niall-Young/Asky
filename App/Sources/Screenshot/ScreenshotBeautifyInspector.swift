@@ -9,7 +9,7 @@ struct ScreenshotBeautifyInspector: View {
     @State private var group: Group = .gradients
     @State private var hovered: ScreenshotBackdropStyle?
     @State private var adaptive: [ScreenshotRGBColor] = []
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 3), count: 5)
 
     private enum Group: CaseIterable {
         case gradients, wallpapers, colors, custom
@@ -29,15 +29,18 @@ struct ScreenshotBeautifyInspector: View {
             HStack(spacing: 12) {
                 Toggle(L10n.text("启用美化"), isOn: $beauty.settings.isEnabled)
                     .toggleStyle(.settingsSwitch)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 InspectorButton(title: L10n.text("重置"), symbol: "arrow.counterclockwise") {
                     beauty.settings = .init(isEnabled: true)
                     group = .gradients
                 }
             }
-            .padding(14)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
             Divider()
             AskyScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 9) {
                     segments(Group.allCases, selection: $group) { $0.title }
                     library
                     Divider()
@@ -45,15 +48,21 @@ struct ScreenshotBeautifyInspector: View {
                     segments(ScreenshotCanvasAspectRatio.allCases, selection: $beauty.settings.aspectRatio) {
                         $0 == .auto ? L10n.text("自动") : $0.rawValue
                     }
-                    slider(L10n.text("内边距"), $beauty.settings.padding, 160)
-                    slider(L10n.text("圆角"), $beauty.settings.cornerRadius, 36)
-                    slider(L10n.text("阴影强度"), $beauty.settings.shadowIntensity, 1, step: 0.01)
-                    slider(L10n.text("内衬边距"), $beauty.settings.inset, 32)
-                    if beauty.settings.backdrop.usesImage {
-                        slider(L10n.text("背景柔焦"), blur, 30)
-                    }
-                    if beauty.settings.backdrop.supportsGrain {
-                        slider(L10n.text("颗粒"), $beauty.settings.noiseAmount, 0.08, step: 0.005)
+                    BeautifyPositionPicker(selection: $beauty.settings.position)
+                    Divider()
+                    VStack(spacing: 6) {
+                        BeautifySlider(L10n.text("内边距"), $beauty.settings.padding, 160)
+                        BeautifySlider(L10n.text("内圆角"), $beauty.settings.cornerRadius, 48)
+                        BeautifySlider(L10n.text("外圆角"), $beauty.settings.outerCornerRadius, 48)
+                        BeautifySlider(L10n.text("阴影强度"), $beauty.settings.shadowIntensity, 1, step: 0.01)
+                        BeautifySlider(L10n.text("阴影模糊"), $beauty.settings.shadowBlur, 80)
+                        BeautifySlider(L10n.text("内衬边距"), $beauty.settings.inset, 32)
+                        if beauty.settings.backdrop.usesImage {
+                            BeautifySlider(L10n.text("背景柔焦"), blur, 30)
+                        }
+                        if beauty.settings.backdrop.supportsGrain {
+                            BeautifySlider(L10n.text("颗粒"), $beauty.settings.noiseAmount, 0.08, step: 0.005)
+                        }
                     }
                 }
                 .padding(14)
@@ -92,18 +101,26 @@ struct ScreenshotBeautifyInspector: View {
     @ViewBuilder private var library: some View {
         switch group {
         case .gradients:
-            LazyVGrid(columns: columns, spacing: 8) {
+            VStack(spacing: 3) {
                 swatch(.adaptive, title: L10n.text("自适应主色")) {
                     gradient(adaptive).overlay {
-                        Image(mingCute: "sparkles", size: 17).foregroundStyle(ThemeColor.kText)
+                        HStack(spacing: 4) {
+                            Image(mingCute: "sparkles", size: 14)
+                            Text(L10n.text("自适应主色")).lineLimit(1)
+                        }
+                        .padding(.horizontal, 8)
+                        .frame(height: 22)
+                        .background(.regularMaterial, in: Capsule())
                     }
                 }
-                ForEach(ScreenshotGradientPreset.allCases, id: \.self) { preset in
-                    swatch(.gradient(preset), title: preset.title) { gradient(preset.colors) }
+                LazyVGrid(columns: columns, spacing: 3) {
+                    ForEach(ScreenshotGradientPreset.allCases, id: \.self) { preset in
+                        swatch(.gradient(preset), title: preset.title) { gradient(preset.colors) }
+                    }
                 }
             }
         case .wallpapers:
-            LazyVGrid(columns: columns, spacing: 8) {
+            LazyVGrid(columns: columns, spacing: 3) {
                 photo(.desktopWallpaper(blurred: false), title: L10n.text("桌面壁纸"))
                 photo(.desktopWallpaper(blurred: true), title: L10n.text("柔焦桌面壁纸"))
                 ForEach(ScreenshotBackdropStore.bundled, id: \.self) { id in
@@ -111,7 +128,7 @@ struct ScreenshotBeautifyInspector: View {
                 }
             }
         case .colors:
-            LazyVGrid(columns: columns, spacing: 8) {
+            LazyVGrid(columns: columns, spacing: 3) {
                 ForEach([0xffffff, 0xf2f3f5, 0xd7dbe4, 0x22242c, 0xf8d9cc, 0xffedbb, 0xc9eadd, 0xc9e4ff, 0xdcd4ff, 0xf7d1e3], id: \.self) { hex in
                     let color = ScreenshotRGBColor(hex: hex)
                     swatch(.solid(color), title: color.hexString) { Color(cgColor: color.cgColor) }
@@ -135,7 +152,7 @@ struct ScreenshotBeautifyInspector: View {
             ColorPicker(L10n.text("自定义颜色"), selection: customColor, supportsOpacity: false)
         case .custom:
             InspectorButton(title: L10n.text("上传图片"), symbol: "plus", expands: true, action: chooseImage)
-            LazyVGrid(columns: columns, spacing: 8) {
+            LazyVGrid(columns: columns, spacing: 3) {
                 ForEach(beauty.store.ids, id: \.self) { id in
                     photo(.customImage(id: id), title: L10n.text("图片"))
                 }
@@ -211,7 +228,7 @@ struct ScreenshotBeautifyInspector: View {
         } label: {
             content()
                 .frame(maxWidth: .infinity)
-                .frame(height: 38)
+                .frame(height: 30)
                 .clipShape(shape)
                 .overlay(shape.strokeBorder(ThemeColor.kBorder))
                 .padding(3)
@@ -239,21 +256,6 @@ struct ScreenshotBeautifyInspector: View {
         .onHover { hovered = $0 ? style : nil }
     }
 
-    private func slider(_ title: String, _ value: Binding<Double>, _ maximum: Double, step: Double = 1) -> some View {
-        VStack(spacing: 4) {
-            HStack {
-                Text(title)
-                Spacer()
-                let percent = value.wrappedValue.formatted(.percent.precision(.fractionLength(0...1)))
-                Text(step == 1 ? String(Int(value.wrappedValue)) : percent)
-                    .monospacedDigit().foregroundStyle(ThemeColor.kTextSubtle)
-            }
-            Slider(value: value, in: 0...maximum, step: step)
-                .controlSize(.small)
-                .accessibilityLabel(title)
-        }
-    }
-
     private func wallpaperTitle(_ id: String) -> String {
         switch id {
         case "ShareCardBackdropLight": L10n.text("浅色")
@@ -262,6 +264,137 @@ struct ScreenshotBeautifyInspector: View {
         case "ScreenshotEmber": L10n.text("余晖")
         case "ScreenshotTide": L10n.text("潮汐")
         default: L10n.text("珍珠")
+        }
+    }
+}
+
+private extension ScreenshotBeautifyPosition {
+    var title: String {
+        switch self {
+        case .topLeft: L10n.text("左上")
+        case .topCenter: L10n.text("上中")
+        case .topRight: L10n.text("右上")
+        case .middleLeft: L10n.text("左中")
+        case .center: L10n.text("居中")
+        case .middleRight: L10n.text("右中")
+        case .bottomLeft: L10n.text("左下")
+        case .bottomCenter: L10n.text("下中")
+        case .bottomRight: L10n.text("右下")
+        }
+    }
+
+    var anchor: Alignment {
+        Alignment(horizontal: touchesLeft ? .leading : touchesRight ? .trailing : .center,
+                  vertical: touchesTop ? .top : touchesBottom ? .bottom : .center)
+    }
+}
+
+private struct BeautifyPositionPicker: View {
+    @Binding var selection: ScreenshotBeautifyPosition
+    @State private var hovered: ScreenshotBeautifyPosition?
+    private let columns = Array(repeating: GridItem(.fixed(32), spacing: 2), count: 3)
+
+    var body: some View {
+        HStack {
+            Text(L10n.text("位置")).fontWeight(.medium)
+            Spacer()
+            Text(selection.title).foregroundStyle(ThemeColor.kTextSubtle)
+            LazyVGrid(columns: columns, spacing: 2) {
+                ForEach(ScreenshotBeautifyPosition.allCases, id: \.self) { position in
+                    let selected = selection == position
+                    Button {
+                        selection = position
+                    } label: {
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(ThemeColor.kText.opacity(selected ? 1 : 0.55))
+                            .frame(width: 11, height: 7)
+                            .frame(width: 22, height: 13, alignment: position.anchor)
+                            .frame(width: 32, height: 20)
+                            .background(RoundedRectangle(cornerRadius: 5).fill(ThemeColor.kText.opacity(
+                                selected ? 0.16 : hovered == position ? 0.1 : 0.035
+                            )))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.pressless)
+                    .onHover { hovered = $0 ? position : nil }
+                    .screenshotTooltip(position.title)
+                    .accessibilityLabel(position.title)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .frame(width: 100)
+            .padding(4)
+            .background(RoundedRectangle(cornerRadius: 9).fill(ThemeColor.kInteractionHover.opacity(0.45)))
+        }
+    }
+}
+
+private struct BeautifySlider: View {
+    let title: String
+    @Binding var value: Double
+    let maximum: Double
+    let step: Double
+    @State private var hovered = false
+    @Environment(\.isEnabled) private var isEnabled
+    private let diameter: CGFloat = 13
+
+    init(_ title: String, _ value: Binding<Double>, _ maximum: Double, step: Double = 1) {
+        self.title = title
+        self._value = value
+        self.maximum = maximum
+        self.step = step
+    }
+
+    private var displayValue: String {
+        step == 1 ? String(Int(value.rounded())) : value.formatted(.percent.precision(.fractionLength(0...1)))
+    }
+
+    private func update(_ proposed: Double) {
+        guard isEnabled else { return }
+        let snapped = min(maximum, max(0, (proposed / step).rounded() * step))
+        if snapped != value { value = snapped }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(displayValue).monospacedDigit().foregroundStyle(ThemeColor.kTextSubtle)
+            }
+            GeometryReader { proxy in
+                let travel = max(1, proxy.size.width - diameter)
+                let offset = travel * min(1, max(0, value / maximum))
+                ZStack(alignment: .leading) {
+                    Capsule().fill(ThemeColor.kBorder).frame(height: 4)
+                    Capsule().fill(ThemeColor.kText.opacity(0.85))
+                        .frame(width: offset + diameter / 2, height: 4)
+                    Circle()
+                        .fill(.white)
+                        .overlay(Circle().strokeBorder(ThemeColor.kBorder, lineWidth: 1))
+                        .shadow(color: .black.opacity(0.22), radius: 1.5, y: 1)
+                        .frame(width: diameter, height: diameter)
+                        .overlay(Circle().inset(by: -1.5).stroke(ThemeColor.kText.opacity(hovered ? 0.15 : 0), lineWidth: 2))
+                        .offset(x: offset)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onHover { hovered = $0 && isEnabled }
+                .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                    update((drag.location.x - diameter / 2) / travel * maximum)
+                })
+            }
+            .frame(height: 18)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(displayValue)
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: update(value + step)
+            case .decrement: update(value - step)
+            @unknown default: break
+            }
         }
     }
 }
@@ -303,7 +436,7 @@ private struct InspectorButton: View {
             .font(.system(size: symbol == nil ? 11 : 12, weight: .medium))
             .padding(.horizontal, symbol == nil ? 1 : 6)
             .frame(maxWidth: expands ? .infinity : nil)
-            .frame(height: symbol == nil ? 26 : 30)
+            .frame(height: symbol == nil ? 23 : 28)
             .background(RoundedRectangle(cornerRadius: 6).fill(ThemeColor.kInteractionHover)
                 .opacity(hovered ? 1 : selected || symbol != nil ? 0.75 : 0))
             .contentShape(Rectangle())

@@ -26,8 +26,51 @@ private enum ScreenshotAnnotationRegression {
             precondition(MingCute.image(name).isValid)
         }
         checkInspectorHeight()
+        checkBeautifyPreview()
         for overlay in [true, false] { checkText(inOverlay: overlay) }
         print("PASS screenshot icons, inspector heights, text input, re-editing, export and history in overlay and editor")
+    }
+
+    private static func checkBeautifyPreview() {
+        let blue = ScreenshotRGBColor(hex: 0x0000ff)
+        let red = ScreenshotRGBColor(hex: 0xff0000)
+        let context = CGContext(data: nil, width: 160, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.setFillColor(blue.cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: 160, height: 100))
+        let image = context.makeImage()!
+        for position in ScreenshotBeautifyPosition.allCases {
+            for inset in [0.0, 8.0] {
+                let settings = ScreenshotBeautifySettings(isEnabled: true, backdrop: .solid(red), padding: 24,
+                    cornerRadius: 16, shadowIntensity: 0, inset: inset, aspectRatio: .ratio1x1, position: position)
+                let layout = ScreenshotBeautifyLayout(image: image, settings: settings)
+                // Stand in for the AppKit canvas with a solid SwiftUI layer so ImageRenderer
+                // exercises the live preview's offsets and clip at half size without a window.
+                let renderer = ImageRenderer(content: BeautifyPreview(layout: layout, scale: 0.5, background: nil) {
+                    Color(cgColor: blue.cgColor)
+                }.background(Color(cgColor: red.cgColor)))
+                renderer.scale = 2
+                let preview = renderer.cgImage!
+                let export = ScreenshotBeautifyRenderer.render(baseImage: image, annotations: nil,
+                                                               settings: settings, backdropImage: nil)!
+                precondition(preview.width == export.width && preview.height == export.height)
+                let x = Int(layout.content.minX), y = Int(layout.canvas.height - layout.content.maxY)
+                let right = x + image.width - 1, bottom = y + image.height - 1
+                let midX = x + image.width / 2, midY = y + image.height / 2
+                for (px, py) in [(x, midY), (right, midY), (midX, y), (midX, bottom)] {
+                    precondition(ScreenshotImageEncoder.samplePixel(in: preview, x: px, y: py) == blue)
+                }
+                if inset == 0 {
+                    for (px, py) in [(x, y), (right, y), (x, bottom), (right, bottom)] {
+                        let pixel = ScreenshotImageEncoder.samplePixel(in: preview, x: px, y: py)
+                        precondition(pixel == ScreenshotImageEncoder.samplePixel(in: export, x: px, y: py),
+                                     "Mismatched preview corner at \(position), \(px), \(py)")
+                    }
+                }
+            }
+        }
+        print("PASS screenshot beautify preview placement and exported corners at all nine positions")
     }
 
     private static func checkInspectorHeight() {
