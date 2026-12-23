@@ -205,19 +205,19 @@ struct ScreenshotBeautifyInspector: View {
     }
 
     private func artwork(_ draw: @escaping (CGContext, CGRect) -> Void) -> some View {
-        Canvas { context, size in
+        Canvas(opaque: true) { context, size in
             context.withCGContext { ctx in
                 ctx.translateBy(x: 0, y: size.height)
                 ctx.scaleBy(x: 1, y: -1)
-                draw(ctx, CGRect(origin: .zero, size: size))
+                draw(ctx, CGRect(origin: .zero, size: size).insetBy(dx: -1, dy: -1))
             }
         }
     }
 
     private func photo(_ style: ScreenshotBackdropStyle, title: String) -> some View {
-        swatch(style, title: title) {
-            WallpaperThumbnail(style: style, screen: canvas.window?.screen)
-                .id(beauty.desktopRevision)
+        let revision: Int = if case .desktopWallpaper = style { beauty.desktopRevision } else { 0 }
+        return swatch(style, title: title) {
+            WallpaperThumbnail(style: style, screen: canvas.window?.screen, revision: revision)
         }
     }
 
@@ -410,7 +410,13 @@ private struct BeautifySlider: View {
 private struct WallpaperThumbnail: View {
     let style: ScreenshotBackdropStyle
     let screen: NSScreen?
+    let revision: Int
     @State private var image: CGImage?
+
+    private struct Request: Equatable {
+        let style: ScreenshotBackdropStyle
+        let revision: Int
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -421,7 +427,7 @@ private struct WallpaperThumbnail: View {
                     .blur(radius: style == .desktopWallpaper(blurred: true) ? 4 : 0, opaque: true)
             }
         }
-        .task(id: style) {
+        .task(id: Request(style: style, revision: revision)) {
             image = await ScreenshotBackdropStore.shared.image(for: style, screen: screen, thumbnail: true)
         }
     }

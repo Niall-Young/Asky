@@ -93,6 +93,30 @@ struct ScreenshotBeautifyTests {
         }
     }
 
+    @Test func artisticWallpaperEdgesDoNotHaveFoldStrokeArtifacts() throws {
+        let width = 200, height = 120
+        func render(_ preset: ScreenshotArtisticWallpaper) throws -> CGImage {
+            let ctx = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                             space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            ScreenshotBeautifyRenderer.drawArtisticWallpaper(preset, in: ctx, rect: CGRect(x: 0, y: 0, width: width, height: height))
+            return try #require(ctx.makeImage())
+        }
+        func maxChannelDiff(_ lhs: SampledRGB, _ rhs: SampledRGB) -> Int {
+            max(abs(Int(lhs.red) - Int(rhs.red)),
+                max(abs(Int(lhs.green) - Int(rhs.green)), abs(Int(lhs.blue) - Int(rhs.blue))))
+        }
+        // Closed-path stroking used to paint bright vertical lines on x=0/x=1 (and y=0/y=1 on rotated emeraldFlow).
+        for preset in [ScreenshotArtisticWallpaper.studioMono, .oceanWave, .silkViolet] {
+            let img = try render(preset)
+            #expect(maxChannelDiff(try pixel(img, 0, height / 2), try pixel(img, 4, height / 2)) < 12)
+            #expect(maxChannelDiff(try pixel(img, width - 1, height / 2), try pixel(img, width - 5, height / 2)) < 12)
+        }
+        let emerald = try render(.emeraldFlow)
+        #expect(maxChannelDiff(try pixel(emerald, width / 2, 0), try pixel(emerald, width / 2, 4)) < 12)
+        #expect(maxChannelDiff(try pixel(emerald, width / 2, height - 1), try pixel(emerald, width / 2, height - 5)) < 12)
+    }
+
     @Test func missingSystemWallpaperUsesAurora() throws {
         let base = try image()
         func render(_ style: ScreenshotBackdropStyle) throws -> Data {

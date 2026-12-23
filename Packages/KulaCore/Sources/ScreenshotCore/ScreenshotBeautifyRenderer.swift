@@ -177,10 +177,11 @@ public enum ScreenshotBeautifyRenderer {
         // Each fold has a luminous rim, a shaded face and a transparent trailing edge.
         func fold(_ start: CGFloat, _ first: CGFloat, _ second: CGFloat, _ end: CGFloat,
                   _ light: Int, _ shade: Int, _ alpha: CGFloat = 0.85) {
-            let path = CGMutablePath()
-            path.move(to: CGPoint(x: 0, y: start))
-            path.addCurve(to: CGPoint(x: 1, y: end), control1: CGPoint(x: 0.36, y: first),
-                          control2: CGPoint(x: 0.66, y: second))
+            let rim = CGMutablePath()
+            rim.move(to: CGPoint(x: 0, y: start))
+            rim.addCurve(to: CGPoint(x: 1, y: end), control1: CGPoint(x: 0.36, y: first),
+                         control2: CGPoint(x: 0.66, y: second))
+            let path = rim.mutableCopy() ?? CGMutablePath()
             path.addLine(to: CGPoint(x: 1, y: -0.1))
             path.addLine(to: CGPoint(x: 0, y: -0.1))
             path.closeSubpath()
@@ -194,7 +195,7 @@ public enum ScreenshotBeautifyRenderer {
                 let bottom = CGPoint(x: 0.5 + (end - start) * 0.55, y: top.y - 0.63)
                 ctx.drawLinearGradient(gradient, start: top, end: bottom, options: .drawsBeforeStartLocation)
             }
-            ctx.addPath(path)
+            ctx.addPath(rim)
             ctx.setLineWidth(0.003)
             ctx.setStrokeColor(color(light, alpha))
             ctx.strokePath()
