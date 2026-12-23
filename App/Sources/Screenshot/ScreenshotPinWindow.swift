@@ -426,7 +426,7 @@ final class ScreenshotPinWindowController {
             },
             onShowMoreMenu: { [weak self] anchor in
                 guard let self else { return }
-                self.moreMenu.show(from: anchor, items: self.menuItems(contextMenu: false)) { [weak self] open in
+                self.moreMenu.show(from: anchor, in: self.panel, items: self.menuItems(contextMenu: false)) { [weak self] open in
                     guard let self else { return }
                     self.state.isMenuOpen = open
                     self.canvasView.needsLayout = true
@@ -575,14 +575,10 @@ final class ScreenshotPinWindowController {
 
         if !showControls {
             hideExternalPanel(externalToolbarPanel)
-            isExternalToolbarHovered = false
-            lastExternalLayout = nil
-        }
-        // The close panel is a sibling of the toolbar and can cover its child menu.
-        let showClose = showControls && !state.isMenuOpen
-        if !showClose {
-            isExternalCloseHovered = false
             hideExternalPanel(externalClosePanel)
+            isExternalToolbarHovered = false
+            isExternalCloseHovered = false
+            lastExternalLayout = nil
         }
 
         if showControls || showStatus {
@@ -604,7 +600,7 @@ final class ScreenshotPinWindowController {
                     toolbarPanel.contentView?.layoutSubtreeIfNeeded()
                     toolbarHost.layoutSubtreeIfNeeded()
                 }
-                if showClose, let closePanel = externalClosePanel, let closeHost = externalCloseHost {
+                if let closePanel = externalClosePanel, let closeHost = externalCloseHost {
                     presentExternalPanel(closePanel, frame: layout.closeFrame)
                     closePanel.contentView?.layoutSubtreeIfNeeded()
                     closeHost.layoutSubtreeIfNeeded()
@@ -994,7 +990,7 @@ private final class ScreenshotPinCanvasView: NSView {
         let showControls = !externalHUD && (state.isHovered || state.isMenuOpen)
 
         if let closeHost {
-            closeHost.isHidden = !showControls || state.isMenuOpen
+            closeHost.isHidden = !showControls
             let size = ScreenshotPinHUDLayout.closeButtonSize
             let inset: CGFloat = 8
             closeHost.frame = CGRect(
@@ -1244,33 +1240,39 @@ private struct PinBottomPillHUD: View {
     let onHideMoreMenu: () -> Void
 
     var body: some View {
-        HStack(spacing: 2) {
-            PinGlassPillButton(symbol: "copy", tooltip: L10n.text("复制"), action: onCopy)
-            PinGlassPillButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存"), action: onSave)
-            PinMoreButton(isOpen: state.isMenuOpen, onOpen: onShowMoreMenu, onClose: onHideMoreMenu)
+        HStack(spacing: 6) {
+            HStack(spacing: 2) {
+                PinGlassPillButton(symbol: "copy", tooltip: L10n.text("复制"), action: onCopy)
+                PinGlassPillButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存"), action: onSave)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .nativeGlassBackground(
+                in: Capsule(),
+                interactive: true,
+                followsLiquidGlassSetting: true,
+                matchesActiveAppearance: true
+            )
+            .modifier(ConditionalLegacyFloatingShadow(enabled: showsLegacyShadow, radius: 12, y: 4))
+
+            PinMoreButton(isOpen: state.isMenuOpen, showsLegacyShadow: showsLegacyShadow,
+                          onOpen: onShowMoreMenu, onClose: onHideMoreMenu)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 4)
         .fixedSize()
-        .nativeGlassBackground(
-            in: Capsule(),
-            interactive: true,
-            followsLiquidGlassSetting: true,
-            matchesActiveAppearance: true
-        )
-        .modifier(ConditionalLegacyFloatingShadow(enabled: showsLegacyShadow, radius: 12, y: 4))
     }
 }
 
 private struct PinMoreButton: View {
     let isOpen: Bool
+    let showsLegacyShadow: Bool
     let onOpen: (SettingsMoreMenuAnchorView) -> Void
     let onClose: () -> Void
     @State private var anchor = SettingsMoreMenuAnchorBox()
 
     var body: some View {
-        PinGlassPillButton(symbol: "ellipsis.vertical", tooltip: L10n.text("更多"), action: open)
-            .opacity(isOpen ? 0 : 1)
+        PinGlassCircleButton(symbol: "ellipsis.vertical", iconSize: 16.5, diameter: 36,
+                             tooltip: L10n.text("更多"), showsLegacyShadow: showsLegacyShadow, action: open)
+            .accessibilityLabel(L10n.text("更多"))
             .allowsHitTesting(!isOpen)
             .background {
                 SettingsMoreMenuAnchorReader(box: anchor, titles: [], isMenuOpen: isOpen,

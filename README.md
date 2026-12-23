@@ -62,7 +62,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
   - 在选区直接画形状、尾部渐细的直箭头、笔迹（`B`）和荧光线，也可添加文字、步骤序号、马赛克、模糊、聚光灯和放大镜。选中标注后可拖移或缩放。圆角矩形可选预设圆角，也可拖动左上角内侧的圆点微调。主工具栏支持撤销（`⌘Z`）、重做（`⇧⌘Z`）和贴图置顶（`P`）。
   - 按 `T` 后点击输入文字，或拖出文本框。文字会自动换行，按 `Shift + Return` 手动换行，按 `Return` 确认。双击文字可重新编辑，拖动四角可调整文本框大小。
   - 从选区、预览卡或贴图进入「编辑标注」或「美化」可继续调整原图上的标注和背景，并在工具栏直接开关美化（从选区进入美化时，关闭美化会带动画返回原选区并保留标注与参数）。下次打开「美化」会沿用上次的样式，普通截图默认不启用美化。重新编辑已美化的预览卡或贴图时，会保留原来的样式。
-  - 贴图默认带有品牌色边框。将指针移到贴图上，工具栏会显示「复制」「保存」和「更多」。小贴图的工具栏会浮在图外。点右上角的 × 关闭当前贴图，或在「更多」中选择「关闭全部贴图」。
+  - 贴图默认带有品牌色边框。将指针移到贴图上，可直接复制或保存图片。点击右侧独立的「更多」按钮，菜单会从按钮处展开并覆盖工具栏。小贴图的工具栏会浮在图外。点右上角的 × 关闭当前贴图，或在「更多」中选择「关闭全部贴图」。
   - 在「更多」中点击或悬停在「透明度」或「缩放比例」上，即可从侧边子菜单选择预设值。缩放选回 100% 可恢复原始大小。右键菜单也提供全部操作。
   - 从贴图打开「编辑标注」「美化」或「提取文字」时，原贴图会暂时隐藏；在工具栏直接关闭刚进入的「美化」或「提取文字」（以及关闭编辑器）会带动画回到原贴图位置。在编辑器里再次按 `P` 置顶，会用编辑后的图片替换原贴图。
   - 可选 25 套渐变、纯色、亮暗网格、6 张内置图片、10 款艺术壁纸、当前桌面壁纸和本机已有的 macOS 系统壁纸。在「自定义」中可一次导入多张 PNG、JPEG、HEIC、WebP 或 TIFF 图片，保存在本机。
@@ -293,7 +293,7 @@ New installations start with four tools turned off. Enable Notepad and Window Ma
   - Draw shapes, straight arrows with tapered tails, pen strokes (`B`), and highlights directly on the selection. Add text, step numbers, pixelation, blur, spotlights, or magnifiers. Select an annotation to move or resize it. For rounded rectangles, choose a radius preset or drag the dot inside the top-left corner. The main toolbar includes Undo (`⌘Z`), Redo (`⇧⌘Z`), and Pin (`P`).
   - Press `T`, then click to type or drag to draw a text box. Text wraps automatically. Press `Shift + Return` for a new line and `Return` to finish. Double-click text to edit it or drag a corner to resize the box.
   - Open **Edit annotations** or **Beautify** from the selection, a preview card, or a pin to keep editing the original screenshot and toggle Beautify directly from the toolbar (turning Beautify off after entering from a selection animates back to the original selection while preserving annotations and settings). Beautify remembers your last style and stays off for ordinary captures. Reopening a beautified preview or pin preserves its own style.
-  - Pinned screenshots have a brand-colored border. Hover over a pin to show **Copy**, **Save**, and **More**. The toolbar floats outside small pins. Click × in the top-right corner to close the current pin, or choose **Close All Pins** under **More**.
+  - Pinned screenshots have a brand-colored border. Hover over a pin to copy or save the image. Click the separate **More** button on the right to expand the menu over the toolbar. The toolbar floats outside small pins. Click × in the top-right corner to close the current pin, or choose **Close All Pins** under **More**.
   - Under **More**, click or hover over **Opacity** or **Zoom** to choose a preset from a submenu that opens alongside it. Choose **100%** under **Zoom** to restore the original size. Right-click a pin for the full list of actions.
   - Opening **Edit annotations**, **Beautify**, or **Extract Text** from a pin hides that pin until you close the editor. Turning off **Beautify** or **Extract Text** from the toolbar after entering that mode (or closing the editor) animates back to the pin’s original position, unless you press `P` in the editor to replace it with the edited image.
   - Choose from 25 gradients, solid colors, light and dark grids, six built-in images, ten artistic wallpapers, your current desktop, and macOS wallpapers available on your Mac. Under **Custom**, import multiple PNG, JPEG, HEIC, WebP, or TIFF images at once and keep them locally.

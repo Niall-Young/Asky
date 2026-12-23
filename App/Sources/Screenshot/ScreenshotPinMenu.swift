@@ -11,14 +11,13 @@ struct ScreenshotPinMenuLayout {
 
     init(anchor: CGRect, visibleFrame: CGRect, size: CGSize, entries: [SettingsMoreMenuEntry] = []) {
         let margin = SettingsChoiceLayout.edgeMargin
-        let safe = visibleFrame.insetBy(dx: margin, dy: margin)
-        let gap: CGFloat = 8
-        let above = safe.maxY - anchor.maxY - gap
-        let below = anchor.minY - safe.minY - gap
+        let safe = visibleFrame.insetBy(dx: margin, dy: margin).union(anchor.intersection(visibleFrame))
+        // Expand from the trailing button across the toolbar, including the trigger itself.
+        let above = safe.maxY - anchor.minY
+        let below = anchor.maxY - safe.minY
         let upward = above >= size.height || above >= below
-        let trailing = anchor.maxX - size.width >= safe.minX
-        let x = trailing ? anchor.maxX - size.width : anchor.minX
-        let y = upward ? anchor.maxY + gap : anchor.minY - gap - size.height
+        let x = anchor.maxX - size.width
+        let y = upward ? anchor.minY : anchor.maxY - size.height
         var menu = CGRect(x: max(safe.minX, min(x, safe.maxX - size.width)),
                           y: max(safe.minY, min(y, safe.maxY - size.height)),
                           width: size.width, height: size.height)
@@ -58,7 +57,7 @@ struct ScreenshotPinMenuLayout {
         trigger = local(anchor)
         placement = SettingsMoreMenuPlacement(
             menuRect: local(menu),
-            alignment: Alignment(horizontal: trailing ? .trailing : .leading, vertical: upward ? .bottom : .top),
+            alignment: upward ? .bottomTrailing : .topTrailing,
             expandsUpward: upward
         )
     }
@@ -99,11 +98,12 @@ final class ScreenshotPinMenu {
         SettingsMoreMenuPresenter.shared.dismiss(sessionID: sessionID, animated: animated)
     }
 
-    func show(from anchor: SettingsMoreMenuAnchorView, items: [Item], onOpenChanged: @escaping (Bool) -> Void) {
-        guard let parent = anchor.window else { return }
-        let rect = parent.convertToScreen(anchor.convert(anchor.bounds, to: nil))
+    func show(from anchor: SettingsMoreMenuAnchorView, in pin: ScreenshotPinPanel,
+              items: [Item], onOpenChanged: @escaping (Bool) -> Void) {
+        guard let toolbarWindow = anchor.window else { return }
+        let rect = toolbarWindow.convertToScreen(anchor.convert(anchor.bounds, to: nil))
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: rect.midX, y: rect.midY)) })
-                ?? parent.screen else { return }
+                ?? toolbarWindow.screen else { return }
         ScreenshotTooltipPresenter.shared.hide()
         let entries = entries(for: items)
         let layout = ScreenshotPinMenuLayout(anchor: rect, visibleFrame: screen.visibleFrame,
@@ -114,25 +114,26 @@ final class ScreenshotPinMenu {
         panel.backgroundColor = .clear
         panel.animationBehavior = .none
         panel.hidesOnDeactivate = false
-        panel.level = parent.level
-        panel.appearance = parent.effectiveAppearance
+        panel.appearance = pin.effectiveAppearance
+        panel.collectionBehavior = pin.collectionBehavior
         guard let container = panel.contentView else { return }
 
         let id = UUID()
         let presenter = SettingsMoreMenuPresenter.shared
         let model = SettingsMoreMenuOverlayModel(
             id: id, entries: entries, triggerRect: layout.trigger, containerSize: layout.frame.size,
-            topInset: 0, motion: .quick, aboveTriggerGap: 8,
+            topInset: 0, motion: .quick, aboveTriggerGap: 0,
             placement: layout.placement, submenuRects: layout.submenuRects,
             onInvoke: { presenter.invoke(entryID: $0, sessionID: id) },
             onRequestClose: { presenter.dismiss(sessionID: id, animated: true) }
         )
-        if parent.isVisible {
-            parent.addChildWindow(panel, ordered: .above)
-            panel.orderFront(nil)
-        }
+        // The toolbar and close button may be separate child panels. Keep the menu
+        // above both even when the pin refreshes or reorders its hover controls.
+        if pin.isVisible { pin.addChildWindow(panel, ordered: .above) }
+        panel.level = NSWindow.Level(rawValue: pin.level.rawValue + 1)
+        if pin.isVisible { panel.orderFront(nil) }
         presenter.mount(model: model, triggerIcon: Image(mingCute: "ellipsis.vertical", size: 16.5),
-                        window: parent, in: container) { [weak self] open in
+                        window: pin, in: container) { [weak self] open in
             self?.sessionID = open ? id : nil
             if !open {
                 panel.parent?.removeChildWindow(panel)

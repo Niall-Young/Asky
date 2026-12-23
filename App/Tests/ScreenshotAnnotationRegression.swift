@@ -170,8 +170,8 @@ private enum ScreenshotAnnotationRegression {
     private static func checkPinMenu() async throws {
         let visible = CGRect(x: -1440, y: 160, width: 1440, height: 860)
         for y in [visible.minY + 20, visible.midY, visible.maxY - 48] {
-            for x in [visible.minX + 12, visible.maxX - 44] {
-                let anchor = CGRect(x: x, y: y, width: 32, height: 28)
+            for x in [visible.minX + 12 + 84, visible.maxX - 48] {
+                let anchor = CGRect(x: x, y: y, width: 36, height: 36)
                 let layout = ScreenshotPinMenuLayout(anchor: anchor, visibleFrame: visible,
                                                      size: CGSize(width: 168, height: 406))
                 func screenRect(_ rect: CGRect) -> CGRect {
@@ -179,7 +179,9 @@ private enum ScreenshotAnnotationRegression {
                            width: rect.width, height: rect.height)
                 }
                 precondition(screenRect(layout.trigger) == anchor)
-                precondition(visible.contains(screenRect(layout.placement.menuRect)))
+                let menu = screenRect(layout.placement.menuRect)
+                precondition(visible.contains(menu))
+                precondition(menu.contains(CGRect(x: anchor.maxX - 120, y: anchor.minY, width: 120, height: 36)))
                 if y != visible.midY { precondition(layout.placement.expandsUpward == (y < visible.midY)) }
             }
         }
@@ -188,8 +190,9 @@ private enum ScreenshotAnnotationRegression {
                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         let expectedTitles = [L10n.text("编辑标注"), L10n.text("美化"), L10n.text("提取文字"), L10n.text("问 Asky"),
                               L10n.text("透明度"), L10n.text("缩放比例"), L10n.text("关闭全部贴图")]
+        let screenFrame = NSScreen.main!.visibleFrame
         for width: CGFloat in [170, 220, 322, 340, 480] {
-            let rect = CGRect(x: 100, y: 80, width: width, height: 100)
+            let rect = CGRect(x: screenFrame.minX + 100, y: screenFrame.minY + 80, width: width, height: 100)
             let panel = ScreenshotPinPanel(contentRect: rect)
             panel.appearance = NSAppearance(named: width == 322 ? .darkAqua : .aqua)
             var closedAll = 0
@@ -230,7 +233,7 @@ private enum ScreenshotAnnotationRegression {
             let origin = panel.convertToScreen(button.convert(button.bounds, to: nil))
             button.openMenu()
             canvas.layoutSubtreeIfNeeded()
-            precondition(close.isHidden, "Close must not cover the pin menu")
+            precondition(!close.isHidden, "The pin close button must remain mounted behind the menu")
             try await Task.sleep(for: .milliseconds(200))
             let presenter = SettingsMoreMenuPresenter.shared
             guard let overlay = presenter.activeOverlay, let window = overlay.window else {
@@ -239,7 +242,17 @@ private enum ScreenshotAnnotationRegression {
             let model = overlay.model
             precondition(!window.isVisible && !panel.isVisible && window !== panel)
             precondition(model.motion == .quick && model.isExpanded && model.menuRows == .settings)
-            precondition(model.triggerRect.size == CGSize(width: 32, height: 28))
+            precondition(model.triggerRect.size == CGSize(width: 36, height: 36))
+            precondition(window.level > panel.level)
+            let toolbar = CGRect(x: origin.maxX - 120, y: origin.minY, width: 120, height: 36)
+            let menu = model.placement.menuRect
+            let screenMenu = CGRect(x: window.frame.minX + menu.minX, y: window.frame.maxY - menu.maxY,
+                                    width: menu.width, height: menu.height)
+            precondition(screenMenu.contains(toolbar), "Menu \(screenMenu) must cover toolbar \(toolbar) on pin \(panel.frame)")
+            for x in [toolbar.minX + 22, toolbar.minX + 56, origin.midX] {
+                let point = window.convertPoint(fromScreen: CGPoint(x: x, y: origin.midY))
+                precondition(overlay.containsWindowPoint(point) && overlay.hitTest(point) != nil)
+            }
             precondition(window.frame.minX + model.triggerRect.minX == origin.minX)
             precondition(window.frame.maxY - model.triggerRect.maxY == origin.minY)
             precondition(model.entries.filter(\.isSelectable).compactMap(\.title) == expectedTitles,
@@ -251,9 +264,9 @@ private enum ScreenshotAnnotationRegression {
             let zoom = model.entries.first { $0.title == L10n.text("缩放比例") }!
             precondition(opacity.value == "100%" && zoom.value == "100%")
             precondition(model.entries.first?.icon == "line-squiggle" && model.entries.last?.icon == "xmark.circle")
-            for x in [visible.minX + 12, visible.maxX - 44] {
+            for x in [visible.minX + 12 + 84, visible.maxX - 48] {
                 for y in [visible.minY + 20, visible.maxY - 48] {
-                    let layout = ScreenshotPinMenuLayout(anchor: CGRect(x: x, y: y, width: 32, height: 28),
+                    let layout = ScreenshotPinMenuLayout(anchor: CGRect(x: x, y: y, width: 36, height: 36),
                                                          visibleFrame: visible, size: root.size, entries: model.entries)
                     precondition(layout.submenuRects.count == 2)
                     for child in layout.submenuRects.values {
@@ -270,7 +283,7 @@ private enum ScreenshotAnnotationRegression {
             precondition(model.submenuEntries.first?.trailingIcon == "checkmark")
             precondition(model.entries.compactMap(\.title) == expectedTitles && model.placement.menuRect == root)
             canvas.layoutSubtreeIfNeeded()
-            precondition(close.isHidden && moreAnchor(in: canvas) != nil)
+            precondition(!close.isHidden && moreAnchor(in: canvas) === button)
             let child = model.submenuRect!
             let point = CGPoint(x: child.midX, y: window.frame.height - child.midY)
             precondition(overlay.containsWindowPoint(point) && overlay.hitTest(point) != nil)
@@ -304,7 +317,7 @@ private enum ScreenshotAnnotationRegression {
             try await Task.sleep(for: .milliseconds(180))
             precondition(presenter.activeOverlay == nil)
             canvas.layoutSubtreeIfNeeded()
-            precondition(!close.isHidden, "Close must return while the pin is still hovered")
+            precondition(!close.isHidden, "Close must stay visible while the pin is hovered")
         }
         print("PASS pin More menu, side submenus, keyboard navigation, opacity, zoom, reset and Close All Pins")
     }
@@ -387,7 +400,7 @@ private enum ScreenshotAnnotationRegression {
         precondition(ScreenshotPinHUDLayout.shouldUseExternalHUD(pinSize: CGSize(width: 40, height: 40)))
 
         let visible = CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let toolbarSize = CGSize(width: 120, height: 42)
+        let toolbarSize = CGSize(width: 128, height: 42)
         let samplePins: [CGRect] = [
             CGRect(x: 680, y: 420, width: 48, height: 48),     // center tiny square
             CGRect(x: 680, y: 12, width: 40, height: 20),      // bottom-edge ultra-short
@@ -444,7 +457,7 @@ private enum ScreenshotAnnotationRegression {
             precondition(extClose.frame.intersects(panel.frame) && !panel.frame.contains(extClose.frame),
                          "External close button must straddle top-right corner of \(smallRect)")
             precondition(!extToolbar.frame.intersects(extClose.frame), "External toolbar and close must not overlap")
-            precondition((112...128).contains(extToolbar.frame.width), "Expected a compact three-button toolbar")
+            precondition((120...130).contains(extToolbar.frame.width), "Unexpected toolbar width \(extToolbar.frame.width)")
 
             guard let extToolbarContent = extToolbar.contentView else { preconditionFailure("Missing external toolbar") }
             guard let anchor = moreAnchor(in: extToolbarContent) else { preconditionFailure("Missing external More button") }
@@ -458,20 +471,25 @@ private enum ScreenshotAnnotationRegression {
             }
             anchor.openMenu()
             let presenter = SettingsMoreMenuPresenter.shared
-            guard let model = presenter.activeOverlay?.model else { preconditionFailure("Missing external menu") }
-            // The panels stay offscreen. Only HUD controls still being presented track a pin move.
+            guard let overlay = presenter.activeOverlay, let menuWindow = overlay.window else {
+                preconditionFailure("Missing external menu")
+            }
+            let model = overlay.model
+            precondition(menuWindow.level > extClose.level && menuWindow.level > extToolbar.level)
+            precondition(model.placement.menuRect.contains(model.triggerRect))
+            if smallRect.width == 60 {
+                // With a narrow pin the menu covers the close control. It must own the click there.
+                let center = CGPoint(x: extClose.frame.midX, y: extClose.frame.midY)
+                let point = menuWindow.convertPoint(fromScreen: center)
+                precondition(overlay.containsWindowPoint(point) && overlay.hitTest(point) != nil)
+            }
             let closeFrame = extClose.frame
-            let toolbarFrame = extToolbar.frame
             model.onInvoke(model.entries.first { $0.title == L10n.text("缩放比例") }!.id)
             panel.setFrameOrigin(CGPoint(x: smallRect.minX + 20, y: smallRect.minY))
             panel.onFrameDidMove?()
-            precondition(extToolbar.frame != toolbarFrame && extClose.frame == closeFrame)
-            presenter.dismiss(animated: false)
             precondition(extClose.frame == closeFrame.offsetBy(dx: 20, dy: 0))
-            anchor.openMenu()
-            let reopened = presenter.activeOverlay!.model
-            reopened.onInvoke(reopened.entries.first { $0.title == L10n.text("缩放比例") }!.id)
-            reopened.onInvoke(reopened.submenuEntries.first { $0.title == "200%" }!.id)
+            precondition(menuWindow.level > extClose.level)
+            model.onInvoke(model.submenuEntries.first { $0.title == "200%" }!.id)
             precondition(panel.frame.size == CGSize(width: smallRect.width * 2, height: smallRect.height * 2))
             presenter.dismiss(animated: false)
         }
