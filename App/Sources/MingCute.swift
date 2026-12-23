@@ -7,6 +7,7 @@ enum MingCute {
     static let assets: [String: String] = [
         "magnifyingglass": "MingCute-search",
         "xmark": "MingCute-close",
+        "xmark.circle": "MingCute-close_circle",
         "xmark.circle.fill": "MingCute-filled-close_circle",
         "checkmark": "MingCute-check",
         "checklist": "MingCute-list_check",
@@ -59,6 +60,7 @@ enum MingCute {
         "image-upscale": "MingCute-custom-image-upscale",
         "scan-text": "MingCute-custom-scan-text",
         "edit-3": "MingCute-edit_3",
+        "line-squiggle": "MingCute-custom-line-squiggle",
         "stop.fill": "MingCute-filled-stop",
         "photo": "MingCute-pic",
         "text.document": "MingCute-document_2",

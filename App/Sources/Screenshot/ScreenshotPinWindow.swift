@@ -872,7 +872,7 @@ final class ScreenshotPinWindowController {
 
     private var contextMenuItems: [ScreenshotPinMenu.Item] {
         [
-            .action(L10n.text("编辑标注"), "edit-3") { [weak self] in self?.edit(.none) },
+            .action(L10n.text("编辑标注"), "line-squiggle") { [weak self] in self?.edit(.none) },
             .action(L10n.text("美化"), "magic-3") { [weak self] in self?.edit(.beautify) },
             .action(L10n.text("复制图片"), "copy") { [weak self] in
                 guard let self else { return }
@@ -892,7 +892,7 @@ final class ScreenshotPinWindowController {
             .action(L10n.text("重置大小"), "arrow.counterclockwise") { [weak self] in self?.resetZoom() },
             .divider,
             .action(L10n.text("关闭贴图"), "xmark", destructive: true) { [weak self] in self?.dismiss() },
-            .action(L10n.text("关闭全部贴图"), "rectangle.stack.badge.minus", destructive: true, onCloseAll),
+            .action(L10n.text("关闭全部贴图"), "xmark.circle", onCloseAll),
         ]
     }
 
@@ -1353,7 +1353,7 @@ private struct PinBottomPillHUD: View {
             if state.pillTier == .full {
                 PinGlassPillButton(symbol: "eye", tooltip: L10n.text("透明度"), action: onCycleOpacity)
             }
-            PinGlassPillButton(symbol: "edit-3", tooltip: L10n.text("编辑标注")) { onEdit(.none) }
+            PinGlassPillButton(symbol: "line-squiggle", tooltip: L10n.text("编辑标注")) { onEdit(.none) }
             PinGlassPillButton(symbol: "magic-3", tooltip: L10n.text("美化")) { onEdit(.beautify) }
             PinGlassPillButton(symbol: "copy", tooltip: L10n.text("复制"), action: onCopy)
             if state.pillTier == .full {
@@ -1372,8 +1372,7 @@ private struct PinBottomPillHUD: View {
                 PinMoreButton(isOpen: state.isMenuOpen, onOpen: onShowMoreMenu, onClose: onHideMoreMenu)
                     .frame(width: 32)
             }
-            PinGlassPillButton(symbol: "rectangle.stack.badge.minus", tooltip: L10n.text("关闭全部贴图"),
-                               destructive: true, action: onCloseAll)
+            PinGlassPillButton(symbol: "xmark.circle", tooltip: L10n.text("关闭全部贴图"), action: onCloseAll)
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
@@ -1474,14 +1473,13 @@ private struct PinGlassCircleButton: View {
 private struct PinGlassPillButton: View {
     let symbol: String
     let tooltip: String
-    var destructive = false
     let action: () -> Void
     @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
             Image(mingCute: symbol, size: 16.5)
-                .foregroundStyle(destructive ? ThemeColor.kTextNegative : ThemeColor.kText)
+                .foregroundStyle(ThemeColor.kText)
                 .frame(minWidth: 25, idealWidth: 32, maxWidth: 32, minHeight: 28, maxHeight: 28)
                 .background(
                     Capsule()

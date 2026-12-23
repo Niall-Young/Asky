@@ -4,6 +4,7 @@
   "symbols": {
     "magnifyingglass": "search",
     "xmark": "close",
+    "xmark.circle": "close_circle",
     "xmark.circle.fill": "filled/close_circle",
     "checkmark": "check",
     "checklist": "list_check",
@@ -56,6 +57,7 @@
     "image-upscale": "custom/image-upscale",
     "scan-text": "custom/scan-text",
     "edit-3": "edit_3",
+    "line-squiggle": "custom/line-squiggle",
     "stop.fill": "filled/stop",
     "photo": "pic",
     "text.document": "document_2",
@@ -201,6 +203,7 @@
     "focus": "App/Artwork/focus.svg",
     "image-upscale": "App/Artwork/image-upscale.svg",
     "scan-text": "App/Artwork/scan-text.svg",
+    "line-squiggle": "App/Artwork/line-squiggle.svg",
     "copy": "App/Artwork/copy.svg",
     "menu-2-lines": "App/Artwork/menu-2-lines.svg",
     "option": "App/Artwork/option.svg",
