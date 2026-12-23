@@ -32,17 +32,22 @@ struct ScreenshotBeautifyTests {
     @Test func settingsDecodeLegacyAndRoundTrip() throws {
         let legacy = Data("""
         {"isEnabled":true,"backdrop":{"adaptive":{}},"padding":19,"cornerRadius":22,"shadowIntensity":0.7,
-         "inset":6,"aspectRatio":"4:5","wallpaperBlur":9,"noiseAmount":0.03}
+         "inset":6,"aspectRatio":"4:5","wallpaperBlur":9,"noiseAmount":0.03,"outerCornerRadius":41}
         """.utf8)
         var settings = try JSONDecoder().decode(ScreenshotBeautifySettings.self, from: legacy)
-        #expect(settings.outerCornerRadius == 0 && settings.shadowBlur == 34 && settings.position == .center)
-        #expect(settings == ScreenshotBeautifySettings(isEnabled: true, backdrop: .adaptive, padding: 19,
-            cornerRadius: 22, shadowIntensity: 0.7, inset: 6, aspectRatio: .ratio4x5, wallpaperBlur: 9, noiseAmount: 0.03))
-        settings.outerCornerRadius = 41
+        #expect(settings == ScreenshotBeautifySettings(isEnabled: true, backdrop: .gradient(.aurora), padding: 19,
+            cornerRadius: 22, shadowIntensity: 0.7, aspectRatio: .ratio4x5, wallpaperBlur: 9,
+            shadowBlur: 34, position: .center))
         settings.shadowBlur = 60
         settings.position = .bottomRight
         let encoded = try JSONEncoder().encode(settings)
+        let json = String(decoding: encoded, as: UTF8.self)
+        for retired in ["adaptive", "inset", "noiseAmount", "outerCornerRadius"] {
+            #expect(!json.contains(retired))
+        }
         #expect(try JSONDecoder().decode(ScreenshotBeautifySettings.self, from: encoded) == settings)
+        let disabled = try JSONEncoder().encode(ScreenshotBackdropStyle.none)
+        #expect(try JSONDecoder().decode(ScreenshotBackdropStyle.self, from: disabled) == .none)
     }
 
     @Test func dockedGeometryAndCornerPixels() throws {
@@ -51,29 +56,23 @@ struct ScreenshotBeautifyTests {
             .topLeft, .topCenter, .topRight, .middleLeft, .center, .middleRight, .bottomLeft, .bottomCenter, .bottomRight
         ]
         #expect(ScreenshotBeautifyPosition.allCases == positions)
-        // Each row/column has one of three exact placements with 16 px padding and 4 px inset.
-        let columns: [(frame: Int, width: Int, content: Int, canvas: Int)] = [
-            (0, 164, 0, 180), (16, 168, 20, 200), (16, 164, 20, 180)
-        ]
-        let rows: [(frame: Int, height: Int, content: Int, canvas: Int)] = [
-            (16, 104, 20, 120), (16, 108, 20, 140), (0, 104, 0, 120)
-        ]
+        // Docked edges omit padding. The frame uses bottom-up coordinates.
+        let columns: [(frame: Int, canvas: Int)] = [(0, 176), (16, 192), (16, 176)]
+        let rows: [(frame: Int, canvas: Int)] = [(16, 116), (16, 132), (0, 116)]
         for (index, position) in positions.enumerated() {
             let col = index % 3, row = index / 3
             let x = columns[col], y = rows[row]
-            var settings = ScreenshotBeautifySettings(isEnabled: true, backdrop: .solid(red), padding: 16,
-                cornerRadius: 14, shadowIntensity: 0, inset: 4, position: position)
+            let settings = ScreenshotBeautifySettings(isEnabled: true, backdrop: .solid(red), padding: 16,
+                cornerRadius: 14, shadowIntensity: 0, position: position)
             let layout = ScreenshotBeautifyLayout(image: base, settings: settings)
             #expect(layout.canvas == CGRect(x: 0, y: 0, width: x.canvas, height: y.canvas))
-            #expect(layout.frame == CGRect(x: x.frame, y: y.frame, width: x.width, height: y.height))
-            #expect(layout.content == CGRect(x: x.content, y: y.content, width: 160, height: 100))
+            #expect(layout.frame == CGRect(x: x.frame, y: y.frame, width: base.width, height: base.height))
+            #expect(layout.content == layout.frame)
             let expected = ScreenshotCornerRadii(topLeft: row == 0 || col == 0 ? 0 : 14,
                 topRight: row == 0 || col == 2 ? 0 : 14, bottomLeft: row == 2 || col == 0 ? 0 : 14,
                 bottomRight: row == 2 || col == 2 ? 0 : 14)
             #expect(layout.cornerRadii == expected)
 
-            // Remove the inset so every corner samples the screenshot or backdrop directly.
-            settings.inset = 0
             let result = try #require(ScreenshotBeautifyRenderer.render(baseImage: base, annotations: nil,
                                                                         settings: settings, backdropImage: nil))
             let left = x.frame, right = left + base.width - 1
@@ -88,54 +87,49 @@ struct ScreenshotBeautifyTests {
     @Test func radiiRespectBoundsAndInactiveSettings() throws {
         let base = try image()
         var settings = ScreenshotBeautifySettings(isEnabled: true, padding: 0, cornerRadius: 90,
-            aspectRatio: .auto, outerCornerRadius: 90, position: .topLeft)
+            position: .topLeft)
         let layout = ScreenshotBeautifyLayout(image: base, settings: settings)
-        #expect(layout.radius == 48 && layout.outerRadius == 48)
+        #expect(layout.radius == 48)
         let narrow = ScreenshotBeautifyLayout(image: try image(width: 25), settings: settings)
-        #expect(narrow.radius == 12.5 && narrow.outerRadius == 12.5)
+        #expect(narrow.radius == 12.5)
         settings.backdrop = .none
         settings.padding = 30
-        settings.inset = 8
         settings.aspectRatio = .ratio4x5
         let inactive = ScreenshotBeautifyLayout(image: base, settings: settings)
         #expect(inactive.canvas == CGRect(x: 0, y: 0, width: 160, height: 100))
         #expect(inactive.frame == inactive.canvas && inactive.content == inactive.canvas)
-        #expect(inactive.radius == 0 && inactive.outerRadius == 0 && inactive.cornerRadii == .zero)
+        #expect(inactive.radius == 0 && inactive.cornerRadii == .zero)
     }
 
-    @Test func dominantColors() throws {
-        let solid = ScreenshotBeautifyRenderer.extractDominantColors(from: try image())
-        #expect(solid.primary == blue && solid.secondary == blue)
-        let pair = ScreenshotBeautifyRenderer.extractDominantColors(from: try image(split: 120))
-        #expect(pair.primary == red && pair.secondary == blue)
-    }
-
-    @Test func ratiosAndInsets() throws {
+    @Test func ratiosAndPadding() throws {
         let base = try image()
         for (ratio, w, h) in [(ScreenshotCanvasAspectRatio.auto, 200, 140), (.ratio16x9, 256, 144),
                               (.ratio4x3, 200, 150), (.ratio1x1, 200, 200), (.ratio3x2, 210, 140),
                               (.ratio4x5, 200, 250), (.ratio9x16, 207, 368)] {
-            let settings = ScreenshotBeautifySettings(isEnabled: true, backdrop: .solid(red), padding: 16, inset: 4, aspectRatio: ratio)
+            let settings = ScreenshotBeautifySettings(isEnabled: true, backdrop: .solid(red), padding: 20,
+                shadowIntensity: 0, aspectRatio: ratio)
             let layout = ScreenshotBeautifyLayout(image: base, settings: settings)
             let content = CGRect(x: (w - base.width) / 2, y: (h - base.height) / 2, width: base.width, height: base.height)
             #expect(layout.canvas == CGRect(x: 0, y: 0, width: w, height: h))
-            #expect(layout.content == content && layout.frame == content.insetBy(dx: -4, dy: -4))
+            #expect(layout.content == content && layout.frame == content)
             let result = try #require(ScreenshotBeautifyRenderer.render(baseImage: base, annotations: nil,
                                                                         settings: settings, backdropImage: nil))
             #expect(result.width == w && result.height == h)
-            #expect(try pixel(result, (w - 160) / 2 - 2, h / 2) == blue)
+            let left = (w - base.width) / 2
+            #expect(try pixel(result, left - 1, h / 2) == red)
+            #expect(try pixel(result, left, h / 2) == blue)
         }
     }
 
     @Test func backgroundsAndBlur() throws {
         let base = try image()
         let backdrop = try image(split: 80)
-        let variants: [ScreenshotBackdropStyle] = [.solid(red), .adaptive, .grid(dark: true), .grid(dark: false),
+        let variants: [ScreenshotBackdropStyle] = [.solid(red), .grid(dark: true), .grid(dark: false),
             .bundledWallpaper(id: "Iris"), .customImage(id: "photo"), .desktopWallpaper(blurred: true)]
             + ScreenshotGradientPreset.allCases.map { .gradient($0) }
         for style in variants {
             let settings = ScreenshotBeautifySettings(isEnabled: true, backdrop: style, shadowIntensity: 0,
-                                                       wallpaperBlur: 12, noiseAmount: 0)
+                                                       wallpaperBlur: 12)
             let result = try #require(ScreenshotBeautifyRenderer.render(baseImage: base, annotations: nil,
                                                                         settings: settings, backdropImage: backdrop))
             let corner = try pixel(result, 2, 2)
@@ -155,7 +149,7 @@ struct ScreenshotBeautifyTests {
 
     @Test func previewMatchesExportOutsideTheEditableCanvas() throws {
         let base = try image()
-        var settings = ScreenshotBeautifySettings(isEnabled: true, padding: 25, cornerRadius: 24, inset: 2, aspectRatio: .ratio4x5)
+        var settings = ScreenshotBeautifySettings(isEnabled: true, padding: 25, cornerRadius: 24, aspectRatio: .ratio4x5)
         let preview = try #require(ScreenshotBeautifyRenderer.previewBackground(baseImage: base, settings: settings, backdropImage: nil))
         let output = try #require(ScreenshotBeautifyRenderer.render(baseImage: base, annotations: nil, settings: settings, backdropImage: nil))
         #expect(preview.width == output.width && preview.height == output.height)
@@ -171,34 +165,30 @@ struct ScreenshotBeautifyTests {
         #expect(ScreenshotBeautifyRenderer.previewBackground(baseImage: base, settings: settings, backdropImage: nil) == nil)
     }
 
-    @Test func outerClipAndLargePreviewMatchExport() throws {
+    @Test func largePreviewAndExportHaveSquareCanvasCorners() throws {
         let base = try image(width: 4096)
-        var settings = ScreenshotBeautifySettings(isEnabled: true, backdrop: .solid(red), padding: 40,
-            shadowIntensity: 1, inset: 20, outerCornerRadius: 24, shadowBlur: 60, position: .topLeft)
+        let settings = ScreenshotBeautifySettings(isEnabled: true, backdrop: .solid(red), padding: 40,
+            shadowIntensity: 1, shadowBlur: 60, position: .topLeft)
         let preview = try #require(ScreenshotBeautifyRenderer.previewBackground(baseImage: base,
             settings: settings, backdropImage: nil))
         let output = try #require(ScreenshotBeautifyRenderer.render(baseImage: base, annotations: nil,
             settings: settings, backdropImage: nil))
-        #expect(output.width == 4156 && output.height == 160)
+        #expect(output.width == 4136 && output.height == 140)
         #expect(max(preview.width, preview.height) == 1600)
         let scale = Double(preview.width) / Double(output.width)
         #expect(abs(Double(preview.height) - Double(output.height) * scale) <= 0.5)
-        for result in [preview, output] {
-            #expect(try alpha(result, 0, 0) == 0)
-            #expect(try alpha(result, result.width - 1, result.height - 1) == 0)
+        let white = ScreenshotRGBColor(hex: 0xffffff)
+        for (result, interior) in [(preview, white), (output, blue)] {
+            #expect(try alpha(result, 0, 0) == 255)
+            #expect(try alpha(result, result.width - 1, result.height - 1) == 255)
             // Sample both sides of the right and bottom frame edges in export coordinates.
             func x(_ px: Int) -> Int { px * result.width / output.width }
             func y(_ px: Int) -> Int { px * result.height / output.height }
-            #expect(try pixel(result, x(base.width + 10), y(50)) == blue)
-            #expect(try pixel(result, x(base.width + 30), y(50)).blue == 0)
-            #expect(try pixel(result, result.width / 2, y(base.height + 10)) == blue)
-            #expect(try pixel(result, result.width / 2, y(base.height + 30)).red > 0)
-            #expect(try alpha(result, result.width / 2, y(base.height + 30)) == 255)
+            #expect(try pixel(result, x(base.width - 10), y(50)) == interior)
+            #expect(try pixel(result, x(base.width + 10), y(50)).blue == 0)
+            #expect(try pixel(result, result.width / 2, y(base.height - 10)) == interior)
+            #expect(try pixel(result, result.width / 2, y(base.height + 10)).blue == 0)
         }
-        settings.outerCornerRadius = 0
-        let square = try #require(ScreenshotBeautifyRenderer.render(baseImage: base, annotations: nil,
-            settings: settings, backdropImage: nil))
-        #expect(try alpha(square, 0, 0) == 255)
     }
 
     @Test func shadowBlurSpreadsIntoPadding() throws {
@@ -233,7 +223,7 @@ struct ScreenshotBeautifyTests {
             (.ratio4x5, .topCenter, 212, 265, 26, 165), (.ratio4x5, .middleRight, 188, 235, 28, 67)
         ]
         for (ratio, position, w, h, x, y) in cases {
-            let settings = ScreenshotBeautifySettings(isEnabled: true, padding: 19, inset: 6,
+            let settings = ScreenshotBeautifySettings(isEnabled: true, padding: 25,
                 aspectRatio: ratio, position: position)
             let layout = ScreenshotBeautifyLayout(image: base, settings: settings)
             #expect(layout.content == CGRect(x: x, y: y, width: 160, height: 100))
@@ -254,7 +244,7 @@ struct ScreenshotBeautifyTests {
         doc.put(box)
         let original = doc
         for ratio in ScreenshotCanvasAspectRatio.allCases {
-            let settings = ScreenshotBeautifySettings(isEnabled: true, padding: 19, inset: 6, aspectRatio: ratio)
+            let settings = ScreenshotBeautifySettings(isEnabled: true, padding: 19, aspectRatio: ratio)
             let result = try #require(ScreenshotBeautifyRenderer.render(baseImage: base, annotations: doc, settings: settings,
                                                                         backdropImage: nil, viewport: viewport))
             let x = (result.width - 160) / 2 + 30

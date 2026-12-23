@@ -41,7 +41,6 @@ public enum ScreenshotGradientPreset: String, CaseIterable, Codable, Sendable {
 
 public enum ScreenshotBackdropStyle: Hashable, Codable, Sendable {
     case none
-    case adaptive
     case gradient(ScreenshotGradientPreset)
     case solid(ScreenshotRGBColor)
     case grid(dark: Bool)
@@ -49,10 +48,30 @@ public enum ScreenshotBackdropStyle: Hashable, Codable, Sendable {
     case desktopWallpaper(blurred: Bool)
     case customImage(id: String)
 
-    public var supportsGrain: Bool {
-        switch self {
-        case .none, .solid, .grid: false
-        default: true
+    public init(from decoder: Decoder) throws {
+        // Keep Swift's synthesized enum representation, including the retired adaptive backdrop.
+        enum StyleKey: String, CodingKey {
+            case none, adaptive, gradient, solid, grid, bundledWallpaper, desktopWallpaper, customImage
+        }
+        enum PayloadKey: String, CodingKey {
+            case value = "_0", dark, id, blurred
+        }
+
+        let container = try decoder.container(keyedBy: StyleKey.self)
+        guard container.allKeys.count == 1, let key = container.allKeys.first else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                                                    debugDescription: "Expected one screenshot backdrop style"))
+        }
+        let payload = try container.nestedContainer(keyedBy: PayloadKey.self, forKey: key)
+        switch key {
+        case .none: self = .none
+        case .adaptive: self = .gradient(.aurora)
+        case .gradient: self = .gradient(try payload.decode(ScreenshotGradientPreset.self, forKey: .value))
+        case .solid: self = .solid(try payload.decode(ScreenshotRGBColor.self, forKey: .value))
+        case .grid: self = .grid(dark: try payload.decode(Bool.self, forKey: .dark))
+        case .bundledWallpaper: self = .bundledWallpaper(id: try payload.decode(String.self, forKey: .id))
+        case .desktopWallpaper: self = .desktopWallpaper(blurred: try payload.decode(Bool.self, forKey: .blurred))
+        case .customImage: self = .customImage(id: try payload.decode(String.self, forKey: .id))
         }
     }
 
@@ -114,29 +133,22 @@ public struct ScreenshotBeautifySettings: Equatable, Codable, Sendable {
     public var padding: Double
     public var cornerRadius: Double
     public var shadowIntensity: Double
-    public var inset: Double
     public var aspectRatio: ScreenshotCanvasAspectRatio
     public var wallpaperBlur: Double
-    public var noiseAmount: Double
-    public var outerCornerRadius: Double
     public var shadowBlur: Double
     public var position: ScreenshotBeautifyPosition
 
     public init(isEnabled: Bool = false, backdrop: ScreenshotBackdropStyle = .gradient(.aurora),
                 padding: Double = 64, cornerRadius: Double = 14, shadowIntensity: Double = 0.55,
-                inset: Double = 0, aspectRatio: ScreenshotCanvasAspectRatio = .auto,
-                wallpaperBlur: Double = 0, noiseAmount: Double = 0.025,
-                outerCornerRadius: Double = 0, shadowBlur: Double = 34, position: ScreenshotBeautifyPosition = .center) {
+                aspectRatio: ScreenshotCanvasAspectRatio = .auto, wallpaperBlur: Double = 0,
+                shadowBlur: Double = 34, position: ScreenshotBeautifyPosition = .center) {
         self.isEnabled = isEnabled
         self.backdrop = backdrop
         self.padding = padding
         self.cornerRadius = cornerRadius
         self.shadowIntensity = shadowIntensity
-        self.inset = inset
         self.aspectRatio = aspectRatio
         self.wallpaperBlur = wallpaperBlur
-        self.noiseAmount = noiseAmount
-        self.outerCornerRadius = outerCornerRadius
         self.shadowBlur = shadowBlur
         self.position = position
     }
@@ -149,11 +161,8 @@ public struct ScreenshotBeautifySettings: Equatable, Codable, Sendable {
         padding = try values.decode(Double.self, forKey: .padding)
         cornerRadius = try values.decode(Double.self, forKey: .cornerRadius)
         shadowIntensity = try values.decode(Double.self, forKey: .shadowIntensity)
-        inset = try values.decode(Double.self, forKey: .inset)
         aspectRatio = try values.decode(ScreenshotCanvasAspectRatio.self, forKey: .aspectRatio)
         wallpaperBlur = try values.decode(Double.self, forKey: .wallpaperBlur)
-        noiseAmount = try values.decode(Double.self, forKey: .noiseAmount)
-        outerCornerRadius = try values.decodeIfPresent(Double.self, forKey: .outerCornerRadius) ?? outerCornerRadius
         shadowBlur = try values.decodeIfPresent(Double.self, forKey: .shadowBlur) ?? shadowBlur
         position = try values.decodeIfPresent(ScreenshotBeautifyPosition.self, forKey: .position) ?? position
     }
@@ -164,35 +173,26 @@ public struct ScreenshotBeautifySettings: Equatable, Codable, Sendable {
 /// Integer pixels keep the source sharp. A fixed ratio expands the shorter axis without cropping.
 public struct ScreenshotBeautifyLayout: Sendable {
     public let canvas: CGRect
-    public let content: CGRect
     public let frame: CGRect
+    public var content: CGRect { frame }
     public let radius: CGFloat
     public let cornerRadii: ScreenshotCornerRadii
-    public let outerRadius: CGFloat
 
     public init(image: CGImage, settings: ScreenshotBeautifySettings) {
         let active = settings.isActive
         let pos = active ? settings.position : .center
-        let baseInset = active ? Int(min(32, max(0, settings.inset)).rounded()) : 0
         let basePadding = active ? Int(min(160, max(0, settings.padding)).rounded()) : 0
-        let leftInset = pos.touchesLeft ? 0 : baseInset
-        let rightInset = pos.touchesRight ? 0 : baseInset
-        let topInset = pos.touchesTop ? 0 : baseInset
-        let bottomInset = pos.touchesBottom ? 0 : baseInset
-        let frameW = image.width + leftInset + rightInset
-        let frameH = image.height + topInset + bottomInset
-        var w = frameW + (pos.touchesLeft ? 0 : basePadding) + (pos.touchesRight ? 0 : basePadding)
-        var h = frameH + (pos.touchesTop ? 0 : basePadding) + (pos.touchesBottom ? 0 : basePadding)
+        var w = image.width + (pos.touchesLeft ? 0 : basePadding) + (pos.touchesRight ? 0 : basePadding)
+        var h = image.height + (pos.touchesTop ? 0 : basePadding) + (pos.touchesBottom ? 0 : basePadding)
         if active, let (x, y) = settings.aspectRatio.units {
             let multiple = max((w + x - 1) / x, (h + y - 1) / y)
             w = x * multiple
             h = y * multiple
         }
         canvas = CGRect(x: 0, y: 0, width: w, height: h)
-        let frameX = pos.touchesLeft ? 0 : pos.touchesRight ? w - frameW : (w - frameW) / 2
-        let frameY = pos.touchesBottom ? 0 : pos.touchesTop ? h - frameH : (h - frameH) / 2
-        frame = CGRect(x: frameX, y: frameY, width: frameW, height: frameH)
-        content = CGRect(x: frameX + leftInset, y: frameY + bottomInset, width: image.width, height: image.height)
+        let frameX = pos.touchesLeft ? 0 : pos.touchesRight ? w - image.width : (w - image.width) / 2
+        let frameY = pos.touchesBottom ? 0 : pos.touchesTop ? h - image.height : (h - image.height) / 2
+        frame = CGRect(x: frameX, y: frameY, width: image.width, height: image.height)
         radius = active ? min(48, max(0, settings.cornerRadius), min(frame.width, frame.height) / 2) : 0
         cornerRadii = ScreenshotCornerRadii(
             topLeft: pos.touchesTop || pos.touchesLeft ? 0 : radius,
@@ -200,6 +200,5 @@ public struct ScreenshotBeautifyLayout: Sendable {
             bottomLeft: pos.touchesBottom || pos.touchesLeft ? 0 : radius,
             bottomRight: pos.touchesBottom || pos.touchesRight ? 0 : radius
         )
-        outerRadius = active ? min(48, max(0, settings.outerCornerRadius), min(canvas.width, canvas.height) / 2) : 0
     }
 }

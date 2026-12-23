@@ -8,7 +8,6 @@ struct ScreenshotBeautifyInspector: View {
     let canvas: ScreenshotAnnotationCanvasView
     @State private var group: Group = .gradients
     @State private var hovered: ScreenshotBackdropStyle?
-    @State private var adaptive: [ScreenshotRGBColor] = []
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 3), count: 5)
 
     private enum Group: CaseIterable {
@@ -27,10 +26,8 @@ struct ScreenshotBeautifyInspector: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Toggle(L10n.text("启用美化"), isOn: $beauty.settings.isEnabled)
-                    .toggleStyle(.settingsSwitch)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                Text(L10n.text("美化")).font(.system(size: 13, weight: .semibold))
+                Spacer()
                 InspectorButton(title: L10n.text("重置"), symbol: "arrow.counterclockwise") {
                     beauty.settings = .init(isEnabled: true)
                     group = .gradients
@@ -53,33 +50,25 @@ struct ScreenshotBeautifyInspector: View {
                     VStack(spacing: 6) {
                         BeautifySlider(L10n.text("内边距"), $beauty.settings.padding, 160)
                         BeautifySlider(L10n.text("内圆角"), $beauty.settings.cornerRadius, 48)
-                        BeautifySlider(L10n.text("外圆角"), $beauty.settings.outerCornerRadius, 48)
                         BeautifySlider(L10n.text("阴影强度"), $beauty.settings.shadowIntensity, 1, step: 0.01)
                         BeautifySlider(L10n.text("阴影模糊"), $beauty.settings.shadowBlur, 80)
-                        BeautifySlider(L10n.text("内衬边距"), $beauty.settings.inset, 32)
                         if beauty.settings.backdrop.usesImage {
                             BeautifySlider(L10n.text("背景柔焦"), blur, 30)
-                        }
-                        if beauty.settings.backdrop.supportsGrain {
-                            BeautifySlider(L10n.text("颗粒"), $beauty.settings.noiseAmount, 0.08, step: 0.005)
                         }
                     }
                 }
                 .padding(14)
-                .disabled(!beauty.settings.isEnabled)
-                .opacity(beauty.settings.isEnabled ? 1 : 0.5)
             }
         }
         .foregroundStyle(ThemeColor.kText)
         .font(.system(size: 12))
         .onAppear { syncGroup() }
         .onChange(of: beauty.settings.backdrop) { syncGroup() }
-        .task { adaptive = ScreenshotBeautifyRenderer.adaptiveColors(from: beauty.image) }
     }
 
     private func syncGroup() {
         switch beauty.settings.backdrop {
-        case .adaptive, .gradient, .none: group = .gradients
+        case .gradient, .none: group = .gradients
         case .desktopWallpaper, .bundledWallpaper: group = .wallpapers
         case .solid, .grid: group = .colors
         case .customImage: group = .custom
@@ -101,22 +90,9 @@ struct ScreenshotBeautifyInspector: View {
     @ViewBuilder private var library: some View {
         switch group {
         case .gradients:
-            VStack(spacing: 3) {
-                swatch(.adaptive, title: L10n.text("自适应主色")) {
-                    gradient(adaptive).overlay {
-                        HStack(spacing: 4) {
-                            Image(mingCute: "sparkles", size: 14)
-                            Text(L10n.text("自适应主色")).lineLimit(1)
-                        }
-                        .padding(.horizontal, 8)
-                        .frame(height: 22)
-                        .background(.regularMaterial, in: Capsule())
-                    }
-                }
-                LazyVGrid(columns: columns, spacing: 3) {
-                    ForEach(ScreenshotGradientPreset.allCases, id: \.self) { preset in
-                        swatch(.gradient(preset), title: preset.title) { gradient(preset.colors) }
-                    }
+            LazyVGrid(columns: columns, spacing: 3) {
+                ForEach(ScreenshotGradientPreset.allCases, id: \.self) { preset in
+                    swatch(.gradient(preset), title: preset.title) { gradient(preset.colors) }
                 }
             }
         case .wallpapers:
@@ -291,14 +267,17 @@ private extension ScreenshotBeautifyPosition {
 
 private struct BeautifyPositionPicker: View {
     @Binding var selection: ScreenshotBeautifyPosition
+    @Environment(\.colorScheme) private var scheme
     @State private var hovered: ScreenshotBeautifyPosition?
     private let columns = Array(repeating: GridItem(.fixed(32), spacing: 2), count: 3)
 
     var body: some View {
-        HStack {
+        let brand = BrandTheme.shared.color
+        let neutral = ThemeColor.kText.color(for: scheme)
+        HStack(alignment: .top) {
             Text(L10n.text("位置")).fontWeight(.medium)
+                .padding(.top, 4)
             Spacer()
-            Text(selection.title).foregroundStyle(ThemeColor.kTextSubtle)
             LazyVGrid(columns: columns, spacing: 2) {
                 ForEach(ScreenshotBeautifyPosition.allCases, id: \.self) { position in
                     let selected = selection == position
@@ -306,13 +285,13 @@ private struct BeautifyPositionPicker: View {
                         selection = position
                     } label: {
                         RoundedRectangle(cornerRadius: 2)
-                            .fill(ThemeColor.kText.opacity(selected ? 1 : 0.55))
+                            .fill(selected ? brand.foreground(for: scheme) : neutral.opacity(0.55))
                             .frame(width: 11, height: 7)
                             .frame(width: 22, height: 13, alignment: position.anchor)
                             .frame(width: 32, height: 20)
-                            .background(RoundedRectangle(cornerRadius: 5).fill(ThemeColor.kText.opacity(
-                                selected ? 0.16 : hovered == position ? 0.1 : 0.035
-                            )))
+                            .background(RoundedRectangle(cornerRadius: 5).fill(
+                                selected ? brand.color(for: scheme) : neutral.opacity(hovered == position ? 0.1 : 0.035)
+                            ))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.pressless)

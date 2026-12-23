@@ -6,76 +6,10 @@ public enum ScreenshotBeautifyRenderer {
     private static let filters = CIContext(options: [.cacheIntermediates: false])
     private static let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
 
-    private static func bitmap(_ width: Int, _ height: Int, space: CGColorSpace = sRGB) -> CGContext? {
+    private static func bitmap(_ width: Int, _ height: Int, space: CGColorSpace) -> CGContext? {
         guard width > 0, height > 0, width <= 80_000_000 / height else { return nil }
         return CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                          space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-    }
-
-    private struct Bucket {
-        var count = 0
-        var r = 0, g = 0, b = 0
-
-        mutating func add(_ red: Int, _ green: Int, _ blue: Int) {
-            count += 1
-            r += red
-            g += green
-            b += blue
-        }
-
-        var score: Int { count * 128 + max(r, g, b) - min(r, g, b) }
-
-        var color: ScreenshotRGBColor {
-            guard count > 0 else { return .init(hex: 0x8491ac) }
-            return .init(red: UInt8(r / count), green: UInt8(g / count), blue: UInt8(b / count))
-        }
-    }
-
-    private static func sample(_ image: CGImage, edgesOnly: Bool) -> [Int: Bucket] {
-        let size = 64
-        guard let ctx = bitmap(size, size), let data = ctx.data else { return [:] }
-        ctx.interpolationQuality = .medium
-        ctx.draw(image, in: CGRect(x: 0, y: 0, width: size, height: size))
-        var bins = [Int: Bucket]()
-        for y in 0..<size {
-            let row = data.advanced(by: ctx.bytesPerRow * y).assumingMemoryBound(to: UInt8.self)
-            for x in 0..<size {
-                if edgesOnly && min(x, y) > 0 && max(x, y) < size - 1 { continue }
-                let offset = x * 4
-                let alpha = Int(row[offset + 3])
-                guard alpha >= 128 else { continue }
-                let r = Int(row[offset]) * 255 / alpha
-                let g = Int(row[offset + 1]) * 255 / alpha
-                let b = Int(row[offset + 2]) * 255 / alpha
-                let key = edgesOnly ? 0 : (r >> 5) * 64 + (g >> 5) * 8 + (b >> 5)
-                bins[key, default: Bucket()].add(r, g, b)
-            }
-        }
-        return bins
-    }
-
-    public static func extractDominantColors(from image: CGImage) -> (primary: ScreenshotRGBColor, secondary: ScreenshotRGBColor) {
-        let ranked = sample(image, edgesOnly: false).sorted {
-            $0.value.score == $1.value.score ? $0.key < $1.key : $0.value.score > $1.value.score
-        }
-        let primary = ranked.first?.value.color ?? Bucket().color
-        let secondary = ranked.dropFirst().first { entry in
-            let c = entry.value.color
-            return abs(Int(c.red) - Int(primary.red)) + abs(Int(c.green) - Int(primary.green))
-                + abs(Int(c.blue) - Int(primary.blue)) > 60
-        }
-        return (primary, secondary?.value.color ?? primary)
-    }
-
-    public static func adaptiveColors(from image: CGImage) -> [ScreenshotRGBColor] {
-        let (a, b) = extractDominantColors(from: image)
-        func tone(_ color: ScreenshotRGBColor, _ tint: Int) -> ScreenshotRGBColor {
-            let target = ScreenshotRGBColor(hex: tint)
-            func blend(_ x: UInt8, _ y: UInt8) -> UInt8 { UInt8((Int(x) * 2 + Int(y) * 3) / 5) }
-            return .init(red: blend(color.red, target.red), green: blend(color.green, target.green),
-                         blue: blend(color.blue, target.blue))
-        }
-        return [tone(a, 0x484470), tone(b, 0xd8eff6), tone(a, 0xffc8e7), tone(b, 0x9df5e5)]
     }
 
     /// Without a selection viewport the document is expressed in original image pixels.
@@ -134,17 +68,10 @@ public enum ScreenshotBeautifyRenderer {
         let space = base.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? sRGB
         guard let ctx = bitmap(width, height, space: space) else { return nil }
         ctx.scaleBy(x: CGFloat(width) / rect.width, y: CGFloat(height) / rect.height)
-        if layout.outerRadius > 0 {
-            ctx.addPath(CGPath(roundedRect: rect, cornerWidth: layout.outerRadius,
-                               cornerHeight: layout.outerRadius, transform: nil))
-            ctx.clip()
-        }
-        drawBackdrop(settings, base: base, wallpaper: wallpaper, in: ctx, rect: rect, scale: factor)
+        drawBackdrop(settings, wallpaper: wallpaper, in: ctx, rect: rect, scale: factor)
         let path = framePath(layout.frame, radii: layout.cornerRadii)
         let strength = min(1, max(0, settings.shadowIntensity))
-        let edge = layout.frame == layout.content ? ScreenshotRGBColor(hex: 0xffffff)
-            : sample(base, edgesOnly: true)[0]?.color ?? .init(hex: 0xffffff)
-        ctx.setFillColor(edge.cgColor)
+        ctx.setFillColor(CGColor(gray: 1, alpha: 1))
         if strength > 0 {
             let blur = min(80, max(0, settings.shadowBlur))
             // Preserve the original 14 px and 3 px offsets at the default 34 px blur.
@@ -169,7 +96,7 @@ public enum ScreenshotBeautifyRenderer {
         return ctx.makeImage()
     }
 
-    private static func drawBackdrop(_ settings: ScreenshotBeautifySettings, base: CGImage, wallpaper: CGImage?,
+    private static func drawBackdrop(_ settings: ScreenshotBeautifySettings, wallpaper: CGImage?,
                                      in ctx: CGContext, rect: CGRect, scale: CGFloat) {
         switch settings.backdrop {
         case .none: return
@@ -187,7 +114,6 @@ public enum ScreenshotBeautifyRenderer {
                 }
             }
             return
-        case .adaptive: drawGradient(adaptiveColors(from: base), in: ctx, rect: rect)
         case .gradient(let preset): drawGradient(preset.colors, in: ctx, rect: rect)
         case .desktopWallpaper, .bundledWallpaper, .customImage:
             guard let wallpaper else {
@@ -212,12 +138,6 @@ public enum ScreenshotBeautifyRenderer {
             }
             ctx.draw(wallpaper, in: destination)
         }
-        if settings.noiseAmount > 0, let grain {
-            ctx.saveGState()
-            ctx.setAlpha(min(0.08, settings.noiseAmount))
-            ctx.draw(grain, in: CGRect(x: 0, y: 0, width: 192, height: 192), byTiling: true)
-            ctx.restoreGState()
-        }
     }
 
     public static func drawGradient(_ colors: [ScreenshotRGBColor], in ctx: CGContext, rect: CGRect) {
@@ -238,23 +158,4 @@ public enum ScreenshotBeautifyRenderer {
             }
         }
     }
-
-    // A stable tile keeps the texture identical across exports without allocating a second canvas.
-    private static let grain: CGImage? = {
-        guard let ctx = bitmap(192, 192), let data = ctx.data else { return nil }
-        var state: UInt32 = 187
-        for y in 0..<ctx.height {
-            let row = data.advanced(by: y * ctx.bytesPerRow).assumingMemoryBound(to: UInt8.self)
-            for x in 0..<ctx.width {
-                state = state &* 1664525 &+ 1013904223
-                let value = UInt8(state >> 24)
-                let offset = x * 4
-                row[offset] = value
-                row[offset + 1] = value
-                row[offset + 2] = value
-                row[offset + 3] = 255
-            }
-        }
-        return ctx.makeImage()
-    }()
 }
