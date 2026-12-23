@@ -1,0 +1,142 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import ScreenshotCore
+import Testing
+
+@Suite("ScreenshotCore")
+struct ScreenshotCoreTests {
+    private func makeSolidImage(width: Int, height: Int, r: UInt8, g: UInt8, b: UInt8) throws -> CGImage {
+        let bytesPerRow = width * 4
+        var buffer = [UInt8](repeating: 0, count: height * bytesPerRow)
+        for index in stride(from: 0, to: buffer.count, by: 4) {
+            buffer[index] = r
+            buffer[index + 1] = g
+            buffer[index + 2] = b
+            buffer[index + 3] = 255
+        }
+        let colorSpace = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let provider = try #require(CGDataProvider(data: Data(buffer) as CFData))
+        return try #require(CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: bytesPerRow,
+            space: colorSpace,
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent
+        ))
+    }
+
+    @Test func encodesAllNativeFormatsAndRoundTripsDimensions() throws {
+        let image = try makeSolidImage(width: 64, height: 48, r: 42, g: 135, b: 245)
+        for format in ScreenshotExportFormat.allCases {
+            let data = try ScreenshotImageEncoder.encode(image, format: format)
+            #expect(!data.isEmpty)
+            let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+            let decoded = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            #expect(decoded.width == 64)
+            #expect(decoded.height == 48)
+        }
+    }
+
+    @Test func pixelCropConvertsAppKitSelectionToRetinaTopLeftPixels() throws {
+        // Primary display 1440x900 @2x => 2880x1800 pixels
+        let screenFrame = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        // Selection near top-left in AppKit space (y from 700 to 900 => top 200 pt)
+        let selection = CGRect(x: 100, y: 700, width: 300, height: 200)
+        let crop = try #require(ScreenshotCropGeometry.pixelCropRect(
+            selectionInScreen: selection,
+            screenFrame: screenFrame,
+            imagePixelSize: CGSize(width: 2880, height: 1800)
+        ))
+        #expect(crop == CGRect(x: 200, y: 0, width: 600, height: 400))
+    }
+
+    @Test func resizeAndMoveRespectBoundsAndMinimumSize() {
+        let bounds = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        let initial = CGRect(x: 100, y: 200, width: 200, height: 150)
+
+        let shrunk = ScreenshotCropGeometry.resizedRect(
+            from: initial,
+            handle: .left,
+            delta: CGSize(width: 500, height: 0),
+            bounds: bounds,
+            minimumSize: 20
+        )
+        #expect(shrunk.width == 20)
+        #expect(shrunk.maxX == initial.maxX)
+
+        let moved = ScreenshotCropGeometry.movedRect(
+            from: initial,
+            delta: CGSize(width: 2000, height: -500),
+            bounds: bounds
+        )
+        #expect(moved == CGRect(x: 800, y: 0, width: 200, height: 150))
+    }
+
+    @Test func bestWindowSkipsExcludedAndHiddenCandidates() {
+        let hidden = ScreenshotWindowCandidate(
+            windowID: 1, ownerPID: 10, ownerName: "Ghost", title: "",
+            frame: CGRect(x: 0, y: 0, width: 500, height: 500), layer: 0, alpha: 0
+        )
+        let ownOverlay = ScreenshotWindowCandidate(
+            windowID: 2, ownerPID: 99, ownerName: "Asky", title: "",
+            frame: CGRect(x: 0, y: 0, width: 500, height: 500), layer: 0, alpha: 1
+        )
+        let safari = ScreenshotWindowCandidate(
+            windowID: 3, ownerPID: 20, ownerName: "Safari", title: "Docs",
+            frame: CGRect(x: 50, y: 50, width: 400, height: 400), layer: 0, alpha: 1
+        )
+        let hit = ScreenshotCropGeometry.bestWindow(
+            at: CGPoint(x: 120, y: 120),
+            candidates: [hidden, ownOverlay, safari],
+            excludingPIDs: [99]
+        )
+        #expect(hit?.windowID == 3)
+    }
+
+    @Test func toolbarFlipsAboveWhenSelectionTouchesBottomEdge() {
+        let bounds = CGRect(x: 0, y: 0, width: 1200, height: 800)
+        let lowSelection = CGRect(x: 300, y: 10, width: 400, height: 200)
+        let toolbar = CGSize(width: 320, height: 40)
+        let origin = ScreenshotCropGeometry.toolbarOrigin(for: lowSelection, toolbarSize: toolbar, within: bounds)
+        #expect(origin.y >= lowSelection.maxY)
+        #expect(origin.x >= bounds.minX + 12)
+        #expect(origin.x + toolbar.width <= bounds.maxX - 12)
+    }
+
+    @Test func samplesPixelColorAndFormatsStrings() throws {
+        let image = try makeSolidImage(width: 100, height: 100, r: 0x3A, g: 0x7B, b: 0xD5)
+        let sampled = try #require(ScreenshotImageEncoder.sampleColor(
+            in: image,
+            at: CGPoint(x: 25, y: 25),
+            screenFrame: CGRect(x: 0, y: 0, width: 50, height: 50)
+        ))
+        #expect(sampled.hexString == "#3A7BD5")
+        #expect(sampled.rgbString == "rgb(58, 123, 213)")
+    }
+
+    @Test func filenameBuilderSanitizesAndDeduplicates() {
+        let name = ScreenshotFilenameBuilder.makeFilename(
+            prefix: "Asky",
+            label: "Safari: Main/Window",
+            date: Date(timeIntervalSince1970: 1_700_000_000),
+            format: .heic
+        )
+        #expect(name.hasPrefix("Asky_Safari-Main-Window_"))
+        #expect(name.hasSuffix(".heic"))
+
+        let existing: Set<String> = ["/tmp/shot.png", "/tmp/shot-2.png"]
+        let url = ScreenshotFilenameBuilder.uniqueURL(
+            in: URL(filePath: "/tmp"),
+            filename: "shot.png",
+            exists: { existing.contains($0.path) }
+        )
+        #expect(url.lastPathComponent == "shot-3.png")
+    }
+}

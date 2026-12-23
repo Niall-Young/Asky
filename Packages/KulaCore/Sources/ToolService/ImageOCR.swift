@@ -140,6 +140,17 @@ public enum OCRHelperClient {
     static func timeoutSeconds(for imageCount: Int) -> TimeInterval {
         180 + 15 * TimeInterval(imageCount)
     }
+
+    /// Recognizes text from a single image file, preferring the short-lived `asky-ocr` helper.
+    public nonisolated static func recognizeSingle(at url: URL) async -> String? {
+        if let helper = bundledExecutableURL,
+           let map = await recognize(paths: [url.path], executable: helper) {
+            return map[url.path]
+        }
+        return await Task.detached(priority: .userInitiated) {
+            ImageTextRecognizer.recognizeText(at: url)
+        }.value
+    }
 }
 
 private actor ClipboardOCRIndexer {

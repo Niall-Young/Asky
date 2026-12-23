@@ -1,0 +1,1041 @@
+import AppKit
+import CoreGraphics
+import ScreenshotCore
+import SwiftUI
+import Theme
+import ToolService
+
+enum ScreenshotOverlayMode: Equatable, Sendable {
+    case standard
+    case ocrOnly
+    case pinOnly
+}
+
+enum ScreenshotOverlayOutcome {
+    case cancel
+    case copyDefault(CGImage, label: String?)
+    case save(CGImage, label: String?)
+    case pin(CGImage, screenRect: CGRect, label: String?)
+    case ocr(CGImage)
+    case askAI(CGImage, label: String?, preset: ScreenshotAskAIPreset)
+    case copyColor(SampledRGB)
+}
+
+/// Manages one borderless frozen capture panel per connected display so selection,
+/// smart window snapping, pixel loupe, and floating action bar work seamlessly across monitors.
+@MainActor
+final class ScreenshotSelectionOverlaySession {
+    private var panels: [ScreenshotOverlayPanel] = []
+    private var canvasViews: [CGDirectDisplayID: ScreenshotOverlayCanvasView] = [:]
+    private var toolbarPanel: ScreenshotOverlayToolbarPanel?
+    private var keyMonitor: Any?
+    private var activeDisplayID: CGDirectDisplayID?
+    private var activeSelection: CGRect?
+    private var selectedWindowCandidate: ScreenshotWindowCandidate?
+    private var isCompleted = false
+
+    private let frames: [CapturedDisplayFrame]
+    private let mode: ScreenshotOverlayMode
+    private let colorFormat: ScreenColorFormat
+    private let includeWindowShadow: Bool
+    private let includeCursor: Bool
+    private let onComplete: @MainActor (ScreenshotOverlayOutcome) -> Void
+
+    init(
+        frames: [CapturedDisplayFrame],
+        mode: ScreenshotOverlayMode,
+        colorFormat: ScreenColorFormat,
+        includeWindowShadow: Bool,
+        includeCursor: Bool,
+        onComplete: @escaping @MainActor (ScreenshotOverlayOutcome) -> Void
+    ) {
+        self.frames = frames
+        self.mode = mode
+        self.colorFormat = colorFormat
+        self.includeWindowShadow = includeWindowShadow
+        self.includeCursor = includeCursor
+        self.onComplete = onComplete
+    }
+
+    func present() {
+        NSCursor.crosshair.push()
+        let pointer = NSEvent.mouseLocation
+
+        for frame in frames {
+            let panel = ScreenshotOverlayPanel(contentRect: frame.screenFrame)
+            let canvas = ScreenshotOverlayCanvasView(
+                frame: CGRect(origin: .zero, size: frame.screenFrame.size),
+                displayFrame: frame,
+                mode: mode,
+                colorFormat: colorFormat
+            )
+            canvas.onHoverChanged = { [weak self] displayID in
+                self?.clearHoverOnOtherDisplays(except: displayID)
+            }
+            canvas.onSelectionChanged = { [weak self] displayID, rectInScreen, windowCandidate, isDragging in
+                self?.handleSelectionChanged(
+                    displayID: displayID,
+                    rectInScreen: rectInScreen,
+                    windowCandidate: windowCandidate,
+                    isDragging: isDragging
+                )
+            }
+            canvas.onConfirmDefault = { [weak self] in
+                self?.confirmDefault()
+            }
+            canvas.onCancel = { [weak self] in
+                self?.finish(.cancel)
+            }
+            canvas.onCopyColor = { [weak self] sampled in
+                self?.finish(.copyColor(sampled))
+            }
+            panel.contentView = canvas
+            panel.orderFrontRegardless()
+            panels.append(panel)
+            canvasViews[frame.displayID] = canvas
+
+            if frame.screenFrame.contains(pointer) {
+                panel.makeKey()
+                canvas.updatePointerFromGlobal(pointer)
+            }
+        }
+
+        if panels.first(where: \.isKeyWindow) == nil {
+            panels.first?.makeKey()
+        }
+
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            return self.handleKeyDown(event) ? nil : event
+        }
+    }
+
+    func dismiss() {
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
+        }
+        toolbarPanel?.orderOut(nil)
+        toolbarPanel = nil
+        for panel in panels {
+            panel.orderOut(nil)
+        }
+        panels.removeAll()
+        canvasViews.removeAll()
+        NSCursor.pop()
+    }
+
+    private func finish(_ outcome: ScreenshotOverlayOutcome) {
+        guard !isCompleted else { return }
+        isCompleted = true
+        dismiss()
+        onComplete(outcome)
+    }
+
+    private func clearHoverOnOtherDisplays(except activeID: CGDirectDisplayID) {
+        for (id, canvas) in canvasViews where id != activeID {
+            canvas.clearTransientHover()
+        }
+    }
+
+    private func handleSelectionChanged(
+        displayID: CGDirectDisplayID,
+        rectInScreen: CGRect?,
+        windowCandidate: ScreenshotWindowCandidate?,
+        isDragging: Bool
+    ) {
+        for (id, canvas) in canvasViews where id != displayID {
+            canvas.clearSelection()
+        }
+        activeDisplayID = rectInScreen != nil ? displayID : nil
+        activeSelection = rectInScreen
+        selectedWindowCandidate = windowCandidate
+
+        if isDragging || rectInScreen == nil {
+            toolbarPanel?.orderOut(nil)
+            return
+        }
+
+        guard let rectInScreen else { return }
+        switch mode {
+        case .ocrOnly:
+            performAction(.ocr)
+        case .pinOnly:
+            performAction(.pin)
+        case .standard:
+            presentToolbar(for: rectInScreen, onDisplayID: displayID)
+        }
+    }
+
+    private func presentToolbar(for selectionInScreen: CGRect, onDisplayID displayID: CGDirectDisplayID) {
+        guard let displayFrame = frames.first(where: { $0.displayID == displayID }) else { return }
+        let toolbarContent = ScreenshotOverlayToolbarView(
+            onOCR: { [weak self] in self?.performAction(.ocr) },
+            onPin: { [weak self] in self?.performAction(.pin) },
+            onAskAI: { [weak self] preset in self?.performAction(.askAI(preset)) },
+            onSave: { [weak self] in self?.performAction(.save) },
+            onCancel: { [weak self] in self?.finish(.cancel) },
+            onCopy: { [weak self] in self?.performAction(.copy) }
+        )
+
+        let panel = toolbarPanel ?? ScreenshotOverlayToolbarPanel()
+        let hosting = NSHostingView(rootView: toolbarContent)
+        hosting.layoutSubtreeIfNeeded()
+        let fitting = hosting.fittingSize
+        let size = CGSize(width: max(280, fitting.width), height: max(40, fitting.height))
+        let origin = ScreenshotCropGeometry.toolbarOrigin(
+            for: selectionInScreen,
+            toolbarSize: size,
+            within: displayFrame.screenFrame
+        )
+        panel.contentView = hosting
+        panel.setFrame(CGRect(origin: origin, size: size), display: true)
+        panel.orderFrontRegardless()
+        toolbarPanel = panel
+    }
+
+    private enum ToolbarAction {
+        case copy, save, pin, ocr, askAI(ScreenshotAskAIPreset)
+    }
+
+    private func confirmDefault() {
+        switch mode {
+        case .standard: performAction(.copy)
+        case .ocrOnly: performAction(.ocr)
+        case .pinOnly: performAction(.pin)
+        }
+    }
+
+    private func performAction(_ action: ToolbarAction) {
+        guard let displayID = activeDisplayID,
+              let rectInScreen = activeSelection,
+              let displayFrame = frames.first(where: { $0.displayID == displayID }) else {
+            return
+        }
+        let candidate = selectedWindowCandidate
+        let shouldCaptureCleanWindow = candidate != nil && rectInScreen.equalTo(candidate!.frame)
+
+        // When user selected an exact window without dragging a custom crop, try transparent window capture.
+        if shouldCaptureCleanWindow, let windowCandidate = candidate {
+            let label = windowCandidate.ownerName.isEmpty ? nil : windowCandidate.ownerName
+            let shadow = includeWindowShadow
+            let cursor = includeCursor
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let captured: CGImage?
+                if let clean = try? await ScreenshotCaptureEngine.captureWindow(
+                    windowID: CGWindowID(windowCandidate.windowID),
+                    includeShadow: shadow,
+                    includeCursor: cursor
+                ) {
+                    captured = clean
+                } else {
+                    captured = ScreenshotImageEncoder.crop(
+                        displayFrame.image,
+                        selectionInScreen: rectInScreen,
+                        screenFrame: displayFrame.screenFrame
+                    )
+                }
+                guard let image = captured else {
+                    self.finish(.cancel)
+                    return
+                }
+                self.dispatchAction(action, image: image, screenRect: rectInScreen, label: label)
+            }
+            return
+        }
+
+        guard let cropped = ScreenshotImageEncoder.crop(
+            displayFrame.image,
+            selectionInScreen: rectInScreen,
+            screenFrame: displayFrame.screenFrame
+        ) else {
+            finish(.cancel)
+            return
+        }
+        dispatchAction(action, image: cropped, screenRect: rectInScreen, label: nil)
+    }
+
+    private func dispatchAction(_ action: ToolbarAction, image: CGImage, screenRect: CGRect, label: String?) {
+        switch action {
+        case .copy: finish(.copyDefault(image, label: label))
+        case .save: finish(.save(image, label: label))
+        case .pin: finish(.pin(image, screenRect: screenRect, label: label))
+        case .ocr: finish(.ocr(image))
+        case .askAI(let preset): finish(.askAI(image, label: label, preset: preset))
+        }
+    }
+
+    private func handleKeyDown(_ event: NSEvent) -> Bool {
+        let keyCode = Int(event.keyCode)
+        // Escape
+        if keyCode == 53 {
+            finish(.cancel)
+            return true
+        }
+        // Return / Keypad Enter
+        if keyCode == 36 || keyCode == 76 {
+            if activeSelection != nil {
+                confirmDefault()
+                return true
+            }
+        }
+        // Space toggles smart window snapping
+        if keyCode == 49 {
+            for canvas in canvasViews.values {
+                canvas.toggleSmartWindowSnapping()
+            }
+            return true
+        }
+        // 'C' copies currently hovered pixel color when no selection is finalized (or Shift+C anytime)
+        if event.charactersIgnoringModifiers?.lowercased() == "c",
+           !event.modifierFlags.contains(.command),
+           let pointerCanvas = canvasViews.values.first(where: { $0.hoveredColor != nil }),
+           let sampled = pointerCanvas.hoveredColor {
+            finish(.copyColor(sampled))
+            return true
+        }
+        // Cmd+C copies active selection
+        if event.charactersIgnoringModifiers?.lowercased() == "c",
+           event.modifierFlags.contains(.command),
+           activeSelection != nil {
+            performAction(.copy)
+            return true
+        }
+        // Cmd+S saves active selection
+        if event.charactersIgnoringModifiers?.lowercased() == "s",
+           event.modifierFlags.contains(.command),
+           activeSelection != nil {
+            performAction(.save)
+            return true
+        }
+        // Arrow keys nudge selection (Shift = 10pt, plain = 1pt)
+        if let displayID = activeDisplayID, let canvas = canvasViews[displayID] {
+            let step: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
+            switch keyCode {
+            case 123: canvas.nudgeSelection(dx: -step, dy: 0); return true
+            case 124: canvas.nudgeSelection(dx: step, dy: 0); return true
+            case 125: canvas.nudgeSelection(dx: 0, dy: -step); return true
+            case 126: canvas.nudgeSelection(dx: 0, dy: step); return true
+            default: break
+            }
+        }
+        return false
+    }
+}
+
+// MARK: - Borderless Frozen Overlay Panel
+
+private final class ScreenshotOverlayPanel: NSPanel {
+    init(contentRect: CGRect) {
+        super.init(
+            contentRect: contentRect,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        level = .screenSaver
+        isOpaque = true
+        backgroundColor = .clear
+        hasShadow = false
+        hidesOnDeactivate = false
+        ignoresMouseEvents = false
+        acceptsMouseMovedEvents = true
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+    }
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
+private final class ScreenshotOverlayToolbarPanel: NSPanel {
+    init() {
+        super.init(
+            contentRect: .zero,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        hidesOnDeactivate = false
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+    }
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+// MARK: - High-FPS CoreGraphics Selection Canvas + Pixel Loupe
+
+private final class ScreenshotOverlayCanvasView: NSView {
+    private enum DragMode {
+        case none
+        case creating(anchor: CGPoint)
+        case moving(initialRect: CGRect, startPoint: CGPoint)
+        case resizing(initialRect: CGRect, handle: ScreenshotResizeHandle, startPoint: CGPoint)
+    }
+
+    private let displayFrame: CapturedDisplayFrame
+    private let mode: ScreenshotOverlayMode
+    private let colorFormat: ScreenColorFormat
+
+    private var trackingAreaRef: NSTrackingArea?
+    private var smartWindowSnapping = true
+    private var pointerLocal: CGPoint?
+    private var hoveredWindow: ScreenshotWindowCandidate?
+    private(set) var hoveredColor: SampledRGB?
+    private var selectionLocal: CGRect?
+    private var selectedWindow: ScreenshotWindowCandidate?
+    private var dragMode: DragMode = .none
+
+    var onHoverChanged: ((CGDirectDisplayID) -> Void)?
+    var onSelectionChanged: ((CGDirectDisplayID, CGRect?, ScreenshotWindowCandidate?, Bool) -> Void)?
+    var onConfirmDefault: (() -> Void)?
+    var onCancel: (() -> Void)?
+    var onCopyColor: ((SampledRGB) -> Void)?
+
+    private static let handleHitRadius: CGFloat = 9
+    private static let handleVisualRadius: CGFloat = 4.5
+
+    init(frame: CGRect, displayFrame: CapturedDisplayFrame, mode: ScreenshotOverlayMode, colorFormat: ScreenColorFormat) {
+        self.displayFrame = displayFrame
+        self.mode = mode
+        self.colorFormat = colorFormat
+        super.init(frame: frame)
+        wantsLayer = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingAreaRef { removeTrackingArea(existing) }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    func updatePointerFromGlobal(_ globalPoint: CGPoint) {
+        let local = CGPoint(
+            x: globalPoint.x - displayFrame.screenFrame.minX,
+            y: globalPoint.y - displayFrame.screenFrame.minY
+        )
+        guard bounds.contains(local) else { return }
+        pointerLocal = local
+        refreshHoverState(at: local)
+        needsDisplay = true
+    }
+
+    func clearTransientHover() {
+        pointerLocal = nil
+        hoveredWindow = nil
+        hoveredColor = nil
+        needsDisplay = true
+    }
+
+    func clearSelection() {
+        selectionLocal = nil
+        selectedWindow = nil
+        dragMode = .none
+        needsDisplay = true
+    }
+
+    func toggleSmartWindowSnapping() {
+        smartWindowSnapping.toggle()
+        if let pointerLocal {
+            refreshHoverState(at: pointerLocal)
+        }
+        needsDisplay = true
+    }
+
+    func nudgeSelection(dx: CGFloat, dy: CGFloat) {
+        guard let current = selectionLocal else { return }
+        let moved = ScreenshotCropGeometry.nudgedRect(from: current, dx: dx, dy: dy, bounds: bounds)
+        selectionLocal = moved
+        selectedWindow = nil
+        needsDisplay = true
+        onSelectionChanged?(displayFrame.displayID, toScreenRect(moved), nil, false)
+    }
+
+    // MARK: Mouse Events
+
+    override func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        pointerLocal = point
+        onHoverChanged?(displayFrame.displayID)
+        refreshHoverState(at: point)
+        updateCursor(at: point)
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        if case .none = dragMode {
+            pointerLocal = nil
+            hoveredWindow = nil
+            hoveredColor = nil
+            needsDisplay = true
+        }
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        if selectionLocal != nil {
+            clearSelection()
+            onSelectionChanged?(displayFrame.displayID, nil, nil, false)
+        } else {
+            onCancel?()
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        pointerLocal = point
+
+        if event.clickCount == 2, let selectionLocal, selectionLocal.contains(point) {
+            onConfirmDefault?()
+            return
+        }
+
+        if let selectionLocal {
+            if let handle = hitHandle(at: point, in: selectionLocal) {
+                dragMode = .resizing(initialRect: selectionLocal, handle: handle, startPoint: point)
+                onSelectionChanged?(displayFrame.displayID, toScreenRect(selectionLocal), nil, true)
+                return
+            }
+            if selectionLocal.contains(point) {
+                dragMode = .moving(initialRect: selectionLocal, startPoint: point)
+                onSelectionChanged?(displayFrame.displayID, toScreenRect(selectionLocal), nil, true)
+                return
+            }
+        }
+
+        // Start a fresh drag selection (if click doesn't drag far, mouseUp snaps to hoveredWindow).
+        selectedWindow = nil
+        selectionLocal = nil
+        dragMode = .creating(anchor: point)
+        onSelectionChanged?(displayFrame.displayID, nil, nil, true)
+        needsDisplay = true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        let point = clampedToBounds(convert(event.locationInWindow, from: nil))
+        pointerLocal = point
+        hoveredColor = ScreenshotImageEncoder.sampleColor(
+            in: displayFrame.image,
+            at: toScreenPoint(point),
+            screenFrame: displayFrame.screenFrame
+        )
+
+        switch dragMode {
+        case .none:
+            break
+        case .creating(let anchor):
+            let rect = CGRect(
+                x: min(anchor.x, point.x),
+                y: min(anchor.y, point.y),
+                width: abs(point.x - anchor.x),
+                height: abs(point.y - anchor.y)
+            )
+            if rect.width >= 4 || rect.height >= 4 {
+                selectionLocal = rect
+                hoveredWindow = nil
+            }
+        case .moving(let initial, let start):
+            let delta = CGSize(width: point.x - start.x, height: point.y - start.y)
+            selectionLocal = ScreenshotCropGeometry.movedRect(from: initial, delta: delta, bounds: bounds)
+            selectedWindow = nil
+        case .resizing(let initial, let handle, let start):
+            let delta = CGSize(width: point.x - start.x, height: point.y - start.y)
+            selectionLocal = ScreenshotCropGeometry.resizedRect(from: initial, handle: handle, delta: delta, bounds: bounds)
+            selectedWindow = nil
+        }
+        needsDisplay = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let point = clampedToBounds(convert(event.locationInWindow, from: nil))
+        pointerLocal = point
+        let finishedDrag = dragMode
+        dragMode = .none
+
+        switch finishedDrag {
+        case .creating(let anchor):
+            let draggedDistance = hypot(point.x - anchor.x, point.y - anchor.y)
+            if draggedDistance < 5, smartWindowSnapping, let hovered = bestWindowAtLocal(point) {
+                let clipped = hovered.frame.intersection(displayFrame.screenFrame)
+                if !clipped.isNull, clipped.width >= 12, clipped.height >= 12 {
+                    selectionLocal = toLocalRect(clipped)
+                    selectedWindow = hovered
+                }
+            } else if let current = selectionLocal, current.width >= 6, current.height >= 6 {
+                selectedWindow = nil
+            } else {
+                selectionLocal = nil
+                selectedWindow = nil
+            }
+        case .moving, .resizing, .none:
+            break
+        }
+
+        needsDisplay = true
+        if let selectionLocal {
+            onSelectionChanged?(displayFrame.displayID, toScreenRect(selectionLocal), selectedWindow, false)
+        } else {
+            onSelectionChanged?(displayFrame.displayID, nil, nil, false)
+        }
+    }
+
+    // MARK: Drawing
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+
+        // 1. Frozen crisp display image
+        ctx.interpolationQuality = .none
+        ctx.draw(displayFrame.image, in: bounds)
+
+        // 2. Active cutout rect (either finalized/dragging selection or hovered smart window)
+        let activeCutout: CGRect? = selectionLocal ?? hoveredWindow.map {
+            toLocalRect($0.frame.intersection(displayFrame.screenFrame))
+        }
+
+        // 3. Dimming scrim with even-odd cutout
+        ctx.saveGState()
+        let scrimPath = CGMutablePath()
+        scrimPath.addRect(bounds)
+        if let cutout = activeCutout, cutout.width > 1, cutout.height > 1 {
+            scrimPath.addRect(cutout)
+        }
+        ctx.addPath(scrimPath)
+        ctx.setFillColor(NSColor.black.withAlphaComponent(0.42).cgColor)
+        ctx.fillPath(using: .evenOdd)
+        ctx.restoreGState()
+
+        // 4. Selection or smart window highlight border + size badge + anchors
+        if let cutout = activeCutout, cutout.width > 1, cutout.height > 1 {
+            let isConfirmedSelection = selectionLocal != nil
+            drawSelectionFrame(ctx: ctx, rect: cutout, isSelection: isConfirmedSelection)
+            drawDimensionBadge(ctx: ctx, rect: cutout, windowName: isConfirmedSelection ? selectedWindow?.ownerName : hoveredWindow?.ownerName)
+            if isConfirmedSelection, case .none = dragMode {
+                drawResizeHandles(ctx: ctx, rect: cutout)
+            }
+        }
+
+        // 5. Pixel magnifier loupe during hover or active drag creation/resize
+        let showLoupe: Bool = switch dragMode {
+        case .creating, .resizing: true
+        case .moving: false
+        case .none: selectionLocal == nil && pointerLocal != nil
+        }
+        if showLoupe, let pointerLocal {
+            drawLoupe(ctx: ctx, pointer: pointerLocal)
+        }
+    }
+
+    private func drawSelectionFrame(ctx: CGContext, rect: CGRect, isSelection: Bool) {
+        ctx.saveGState()
+        let borderColor = isSelection
+            ? NSColor.white.withAlphaComponent(0.95)
+            : NSColor.controlAccentColor.withAlphaComponent(0.95)
+        ctx.setStrokeColor(borderColor.cgColor)
+        ctx.setLineWidth(isSelection ? 1.5 : 2.5)
+        ctx.stroke(rect.insetBy(dx: 0.5, dy: 0.5))
+
+        if isSelection {
+            ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.32).cgColor)
+            ctx.setLineWidth(1)
+            ctx.stroke(rect.insetBy(dx: -0.75, dy: -0.75))
+        }
+        ctx.restoreGState()
+    }
+
+    private func drawResizeHandles(ctx: CGContext, rect: CGRect) {
+        ctx.saveGState()
+        let r = Self.handleVisualRadius
+        for handle in ScreenshotResizeHandle.allCases {
+            let center = handlePoint(handle, in: rect)
+            let dot = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
+            ctx.setFillColor(NSColor.white.cgColor)
+            ctx.fillEllipse(in: dot)
+            ctx.setStrokeColor(NSColor.black.withAlphaComponent(0.45).cgColor)
+            ctx.setLineWidth(1.2)
+            ctx.strokeEllipse(in: dot)
+        }
+        ctx.restoreGState()
+    }
+
+    private func drawDimensionBadge(ctx: CGContext, rect: CGRect, windowName: String?) {
+        let pixelW = Int((rect.width * displayFrame.scaleFactor).rounded())
+        let pixelH = Int((rect.height * displayFrame.scaleFactor).rounded())
+        let modeTag: String = switch mode {
+        case .ocrOnly: "OCR · "
+        case .pinOnly: "\(L10n.text("贴图")) · "
+        case .standard: ""
+        }
+        let prefix = (windowName?.isEmpty == false) ? "\(windowName!) · " : ""
+        let text = "\(modeTag)\(prefix)\(pixelW) × \(pixelH)" as NSString
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 11.5, weight: .medium),
+            .foregroundColor: NSColor.white,
+        ]
+        let textSize = text.size(withAttributes: attrs)
+        let padH: CGFloat = 9
+        let padV: CGFloat = 4
+        let pillSize = CGSize(width: ceil(textSize.width) + padH * 2, height: ceil(textSize.height) + padV * 2)
+
+        var origin = CGPoint(x: rect.minX, y: rect.maxY + 8)
+        if origin.y + pillSize.height > bounds.maxY - 8 {
+            origin.y = max(bounds.minY + 8, rect.maxY - pillSize.height - 8)
+        }
+        origin.x = min(max(bounds.minX + 8, origin.x), bounds.maxX - 8 - pillSize.width)
+
+        let pillRect = CGRect(origin: origin, size: pillSize)
+        ctx.saveGState()
+        let path = CGPath(roundedRect: pillRect, cornerWidth: 6, cornerHeight: 6, transform: nil)
+        ctx.addPath(path)
+        ctx.setFillColor(NSColor.black.withAlphaComponent(0.74).cgColor)
+        ctx.fillPath()
+        ctx.addPath(path)
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.16).cgColor)
+        ctx.setLineWidth(0.75)
+        ctx.strokePath()
+        ctx.restoreGState()
+
+        text.draw(at: CGPoint(x: pillRect.minX + padH, y: pillRect.minY + padV), withAttributes: attrs)
+    }
+
+    private func drawLoupe(ctx: CGContext, pointer: CGPoint) {
+        let loupeSize = CGSize(width: 144, height: 158)
+        let previewHeight: CGFloat = 104
+        let origin = ScreenshotCropGeometry.loupeOrigin(for: pointer, loupeSize: loupeSize, within: bounds)
+        let box = CGRect(origin: origin, size: loupeSize)
+        let previewRect = CGRect(x: box.minX, y: box.maxY - previewHeight, width: box.width, height: previewHeight)
+        let infoRect = CGRect(x: box.minX, y: box.minY, width: box.width, height: box.height - previewHeight)
+
+        ctx.saveGState()
+        let clipPath = CGPath(roundedRect: box, cornerWidth: 10, cornerHeight: 10, transform: nil)
+        ctx.addPath(clipPath)
+        ctx.clip()
+
+        // Pixelated zoom patch (15x11 pixels around pointer)
+        let screenPoint = toScreenPoint(pointer)
+        let pixelSize = CGSize(width: displayFrame.image.width, height: displayFrame.image.height)
+        if let px = ScreenshotCropGeometry.pixelPoint(for: screenPoint, screenFrame: displayFrame.screenFrame, imagePixelSize: pixelSize) {
+            let patchW = 15
+            let patchH = 11
+            let cropRect = CGRect(
+                x: max(0, min(displayFrame.image.width - patchW, px.x - patchW / 2)),
+                y: max(0, min(displayFrame.image.height - patchH, px.y - patchH / 2)),
+                width: min(patchW, displayFrame.image.width),
+                height: min(patchH, displayFrame.image.height)
+            )
+            if let patch = displayFrame.image.cropping(to: cropRect) {
+                ctx.interpolationQuality = .none
+                ctx.draw(patch, in: previewRect)
+            }
+        }
+
+        // Crosshair on center pixel
+        let cellW = previewRect.width / 15.0
+        let cellH = previewRect.height / 11.0
+        let centerCell = CGRect(
+            x: previewRect.midX - cellW / 2,
+            y: previewRect.midY - cellH / 2,
+            width: cellW,
+            height: cellH
+        )
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.95).cgColor)
+        ctx.setLineWidth(1.5)
+        ctx.stroke(centerCell)
+        ctx.setStrokeColor(NSColor.systemBlue.withAlphaComponent(0.9).cgColor)
+        ctx.setLineWidth(0.75)
+        ctx.stroke(centerCell.insetBy(dx: -1, dy: -1))
+
+        // Info footer
+        ctx.setFillColor(CGColor(srgbRed: 0.10, green: 0.10, blue: 0.10, alpha: 0.92))
+        ctx.fill(infoRect)
+
+        let sampled = hoveredColor ?? SampledRGB(red: 0, green: 0, blue: 0)
+        let formattedColor = formatSampledColor(sampled)
+
+        let swatchRect = CGRect(x: infoRect.minX + 10, y: infoRect.maxY - 22, width: 12, height: 12)
+        let swatchPath = CGPath(roundedRect: swatchRect, cornerWidth: 3, cornerHeight: 3, transform: nil)
+        ctx.addPath(swatchPath)
+        ctx.setFillColor(CGColor(
+            srgbRed: CGFloat(sampled.red) / 255.0,
+            green: CGFloat(sampled.green) / 255.0,
+            blue: CGFloat(sampled.blue) / 255.0,
+            alpha: 1
+        ))
+        ctx.fillPath()
+        ctx.addPath(swatchPath)
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.3).cgColor)
+        ctx.setLineWidth(0.75)
+        ctx.strokePath()
+
+        let colorAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium),
+            .foregroundColor: NSColor.white,
+        ]
+        (formattedColor as NSString).draw(
+            in: CGRect(x: swatchRect.maxX + 6, y: infoRect.maxY - 23, width: infoRect.width - 34, height: 16),
+            withAttributes: colorAttrs
+        )
+
+        let hintAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 10, weight: .regular),
+            .foregroundColor: NSColor.white.withAlphaComponent(0.65),
+        ]
+        let coordText = "(\(Int(pointer.x)), \(Int(bounds.height - pointer.y))) · C \(L10n.text("复制色值"))" as NSString
+        coordText.draw(at: CGPoint(x: infoRect.minX + 10, y: infoRect.minY + 10), withAttributes: hintAttrs)
+
+        ctx.restoreGState()
+
+        // Outer border of loupe
+        ctx.saveGState()
+        ctx.addPath(clipPath)
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.28).cgColor)
+        ctx.setLineWidth(1)
+        ctx.strokePath()
+        ctx.restoreGState()
+    }
+
+    // MARK: Geometry & Helpers
+
+    private func refreshHoverState(at localPoint: CGPoint) {
+        let screenPoint = toScreenPoint(localPoint)
+        hoveredColor = ScreenshotImageEncoder.sampleColor(
+            in: displayFrame.image,
+            at: screenPoint,
+            screenFrame: displayFrame.screenFrame
+        )
+        if selectionLocal == nil && smartWindowSnapping {
+            hoveredWindow = bestWindowAtLocal(localPoint)
+        } else if !smartWindowSnapping {
+            hoveredWindow = nil
+        }
+    }
+
+    private func bestWindowAtLocal(_ localPoint: CGPoint) -> ScreenshotWindowCandidate? {
+        ScreenshotCropGeometry.bestWindow(
+            at: toScreenPoint(localPoint),
+            candidates: displayFrame.windows
+        )
+    }
+
+    private func updateCursor(at point: CGPoint) {
+        guard let selectionLocal else {
+            NSCursor.crosshair.set()
+            return
+        }
+        if let handle = hitHandle(at: point, in: selectionLocal) {
+            switch handle {
+            case .left, .right: NSCursor.resizeLeftRight.set()
+            case .top, .bottom: NSCursor.resizeUpDown.set()
+            default: NSCursor.crosshair.set()
+            }
+        } else if selectionLocal.contains(point) {
+            NSCursor.openHand.set()
+        } else {
+            NSCursor.crosshair.set()
+        }
+    }
+
+    private func handlePoint(_ handle: ScreenshotResizeHandle, in rect: CGRect) -> CGPoint {
+        switch handle {
+        case .topLeft: CGPoint(x: rect.minX, y: rect.maxY)
+        case .top: CGPoint(x: rect.midX, y: rect.maxY)
+        case .topRight: CGPoint(x: rect.maxX, y: rect.maxY)
+        case .left: CGPoint(x: rect.minX, y: rect.midY)
+        case .right: CGPoint(x: rect.maxX, y: rect.midY)
+        case .bottomLeft: CGPoint(x: rect.minX, y: rect.minY)
+        case .bottom: CGPoint(x: rect.midX, y: rect.minY)
+        case .bottomRight: CGPoint(x: rect.maxX, y: rect.minY)
+        }
+    }
+
+    private func hitHandle(at point: CGPoint, in rect: CGRect) -> ScreenshotResizeHandle? {
+        for handle in ScreenshotResizeHandle.allCases {
+            let center = handlePoint(handle, in: rect)
+            if hypot(point.x - center.x, point.y - center.y) <= Self.handleHitRadius {
+                return handle
+            }
+        }
+        return nil
+    }
+
+    private func clampedToBounds(_ point: CGPoint) -> CGPoint {
+        CGPoint(
+            x: min(max(bounds.minX, point.x), bounds.maxX),
+            y: min(max(bounds.minY, point.y), bounds.maxY)
+        )
+    }
+
+    private func toScreenPoint(_ local: CGPoint) -> CGPoint {
+        CGPoint(x: local.x + displayFrame.screenFrame.minX, y: local.y + displayFrame.screenFrame.minY)
+    }
+
+    private func toScreenRect(_ local: CGRect) -> CGRect {
+        local.offsetBy(dx: displayFrame.screenFrame.minX, dy: displayFrame.screenFrame.minY)
+    }
+
+    private func toLocalRect(_ screenRect: CGRect) -> CGRect {
+        screenRect.offsetBy(dx: -displayFrame.screenFrame.minX, dy: -displayFrame.screenFrame.minY)
+    }
+
+    private func formatSampledColor(_ sampled: SampledRGB) -> String {
+        ScreenColor(red: sampled.red, green: sampled.green, blue: sampled.blue).formatted(colorFormat)
+    }
+}
+
+// MARK: - Floating Action Toolbar
+
+private struct ScreenshotOverlayToolbarView: View {
+    let onOCR: () -> Void
+    let onPin: () -> Void
+    let onAskAI: (ScreenshotAskAIPreset) -> Void
+    let onSave: () -> Void
+    let onCancel: () -> Void
+    let onCopy: () -> Void
+
+    @State private var showingAskAIMenu = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ToolbarIconButton(symbol: "text.cursor", tooltip: L10n.text("提取文字"), action: onOCR)
+            ToolbarIconButton(symbol: "pin", tooltip: L10n.text("贴图置顶"), action: onPin)
+
+            HStack(spacing: 0) {
+                ToolbarIconButton(symbol: "sparkles", label: L10n.text("问 Asky"), tooltip: L10n.text("发送截图到 AI 对话")) {
+                    onAskAI(.askCurrent)
+                }
+                ToolbarIconButton(symbol: "chevron.down", iconSize: 11, width: 22, tooltip: L10n.text("更多 AI 动作")) {
+                    showingAskAIMenu.toggle()
+                }
+                .popover(isPresented: $showingAskAIMenu, arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        AskAIMenuRow(title: L10n.text("问 Asky（当前对话）")) {
+                            showingAskAIMenu = false
+                            onAskAI(.askCurrent)
+                        }
+                        AskAIMenuRow(title: L10n.text("新开对话并询问")) {
+                            showingAskAIMenu = false
+                            onAskAI(.askNewChat)
+                        }
+                        Divider().padding(.vertical, 3)
+                        AskAIMenuRow(title: L10n.text("翻译图中内容")) {
+                            showingAskAIMenu = false
+                            onAskAI(.translate)
+                        }
+                        AskAIMenuRow(title: L10n.text("解释 / 排查问题")) {
+                            showingAskAIMenu = false
+                            onAskAI(.explain)
+                        }
+                        AskAIMenuRow(title: L10n.text("提取为 Markdown")) {
+                            showingAskAIMenu = false
+                            onAskAI(.extractMarkdown)
+                        }
+                    }
+                    .padding(6)
+                    .frame(width: 176)
+                }
+            }
+
+            Rectangle()
+                .fill(Color.white.opacity(0.16))
+                .frame(width: 1, height: 18)
+                .padding(.horizontal, 4)
+
+            ToolbarIconButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存到文件夹"), action: onSave)
+            ToolbarIconButton(symbol: "xmark", tooltip: L10n.text("取消"), action: onCancel)
+            ToolbarIconButton(symbol: "checkmark", tooltip: L10n.text("完成并复制"), emphasized: true, action: onCopy)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(Color.black.opacity(0.84))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75)
+                )
+        )
+    }
+}
+
+private struct ToolbarIconButton: View {
+    let symbol: String
+    var label: String? = nil
+    var iconSize: CGFloat = 15
+    var width: CGFloat? = nil
+    let tooltip: String
+    var emphasized = false
+    let action: () -> Void
+
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(mingCute: symbol, size: iconSize)
+                if let label {
+                    Text(label)
+                        .font(.system(size: 12, weight: .medium))
+                }
+            }
+            .foregroundStyle(Color.white.opacity(emphasized ? 1.0 : 0.92))
+            .padding(.horizontal, label != nil ? 8 : 0)
+            .frame(minWidth: width ?? (label != nil ? 0 : 30))
+            .frame(height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(backgroundColor)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressless)
+        .onHover { hovered = $0 }
+        .help(tooltip)
+    }
+
+    private var backgroundColor: Color {
+        if emphasized {
+            return hovered ? Color.accentColor.opacity(0.95) : Color.accentColor.opacity(0.85)
+        }
+        return hovered ? Color.white.opacity(0.16) : Color.clear
+    }
+}
+
+private struct AskAIMenuRow: View {
+    let title: String
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12.5))
+                .foregroundStyle(ThemeColor.kText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear))
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressless)
+        .onHover { hovered = $0 }
+    }
+}

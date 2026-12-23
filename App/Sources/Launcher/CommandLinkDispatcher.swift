@@ -297,7 +297,7 @@ struct CommandLinkDispatcher {
                     }
                 }
             }
-            if ["colorPicker", "windowPreviousDisplay", "windowNextDisplay"].contains(id) {
+            if ["colorPicker", "screenshotArea", "screenshotFullScreen", "screenshotScroll", "screenshotOCR", "screenshotPin", "windowPreviousDisplay", "windowNextDisplay"].contains(id) {
                 guard text.isEmpty else { return nil }
                 return Command(title) {
                     if !launcher.isVisible {

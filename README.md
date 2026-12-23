@@ -56,6 +56,7 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 - **窗口管理**：分屏、快捷键预设与多窗口场景
 - **系统动作**可控制音量、外观与媒体播放，支持单独配置快捷键与确认选项。在「设置 › 启动器 › 系统动作」开启「显示菜单栏图标」后，下方会出现「菜单栏开关项」，可选择开关并调整顺序。点击菜单栏图标即可打开原生液态玻璃开关浮层。
 - **屏幕取色**：按所选格式复制色值，保留最近 200 种颜色
+- **截图**：支持区域与智能窗口吸附截图、多显示器冻结选区、像素放大镜（按 `C` 复制色值）、全屏截图、贴图置顶、OCR 取字、左下角可拖拽预览浮窗（支持 PNG / JPEG / HEIC），以及与 AI 对话的双向联动（选区/预览卡「问 Asky」与对话 `+` 号菜单「链接 {应用名}」静默直截上一活跃窗口）；在「设置 › 功能 › 截图」统一配置导出格式、保存位置、浮窗与各命令快捷键
 - **浏览器搜索**：搜索 Chrome、Safari、Dia 与 ego(lite) 的标签页、书签和浏览历史
 
 全新安装默认开启以上功能；升级会保留原有开关、关键词、快捷键和数据，未安装或已停用的功能可在各自设置页开启。
@@ -164,6 +165,7 @@ brew install --cask niall-young/asky/asky
 | 网页搜索 / 终端命令 | `go 关键词`、`gh 关键词` / `> pwd` |
 | 计算与换算 | `math 12+1`、`unit 2 km to m`、`fx 10 USD`、`calc` |
 | 屏幕取色 | `co` 后回车取色，`coh` 查看历史，`coh ff9317` 搜索 |
+| 截图 | `cap` 区域/窗口截图，`capf` 全屏截图，`capo` 截图取字，`capp` 贴图；对话输入框 `+` 号支持「链接 {应用名}」直截上一活跃窗口 |
 | 浏览器搜索 | `bm` 后按空格搜索书签，`st` 后按空格搜索已打开的标签页，`hy` 后按空格搜索浏览历史。选中一条历史记录后按 `⌘C` 复制链接 |
 | 切屏 | `prev` / `next` 后回车 |
 | 通用 | `⌘,` 打开设置；`⌘K` 展开「更多」操作；`⌘P` 筛选内容类型；`Esc` 逐级返回或隐藏面板 |
@@ -275,6 +277,7 @@ New installations start with four tools turned off. Enable Notepad and Window Ma
 - **Window Management**: tiling, shortcut presets, and multi-window scenes
 - **System Actions** let you control volume, appearance, and media playback, each with its own shortcut and confirmation options. Turn on **Show menu bar icon** in **Settings › Launcher › System Actions**. Use **Menu Bar Switches** directly below it to choose and reorder switches. Click the menu bar icon to open the native Liquid Glass popover.
 - **Pick Screen Color**: copy colors in your preferred format and keep the last 200 distinct colors
+- **Screenshot**: multi-display frozen area and smart window capture with a live pixel loupe (press `C` to copy color), full-screen capture, floating pin windows, OCR text extraction, draggable bottom-left preview cards (PNG / JPEG / HEIC), and two-way AI chat integration (**Ask Asky** actions plus **Link {App}** in the chat `+` menu to silently capture the previous active app window); configure export format, folder, overlay, and shortcuts in **Settings › Features › Screenshot**
 - **Browser Search**: find tabs, bookmarks, and browsing history in Chrome, Safari, Dia, and ego(lite)
 
 These features are on for new installations. Upgrades preserve previous switches, keywords, shortcuts, and data; removed or previously uninstalled features stay off until enabled in their settings.
@@ -383,6 +386,7 @@ In **Settings › Advanced › Backup**, export 12 categories to a single JSON f
 | Web Search / Terminal Command | `go keyword`, `gh keyword` / `> pwd` |
 | Calculator / Units / Currency | `math 12+1`, `unit 2 km to m`, `fx 10 USD`, `calc` |
 | Pick Screen Color | Type `co` then Return to pick, `coh` for history, `coh ff9317` to search |
+| Screenshot | `cap` for area/window capture, `capf` for full screen, `capo` for OCR, `capp` to pin; use **Link {App}** in the AI chat `+` menu to capture the previous active window |
 | Browser Search | `bm` then Space for bookmarks, `st` then Space for open tabs, `hy` then Space for history. Press `⌘C` to copy the selected history entry’s URL |
 | Switch displays | `prev` / `next`, then `Return` |
 | General | `⌘,` opens Settings; `⌘K` opens More; `⌘P` filters by type; `Esc` steps back or hides the panel |

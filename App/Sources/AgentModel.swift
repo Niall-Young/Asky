@@ -1757,6 +1757,20 @@ final class AgentModel {
 
     // MARK: Attachments (passed by file reference)
 
+    var resolveLinkableExternalApp: (() -> NSRunningApplication?)?
+    var onLinkExternalAppWindow: ((NSRunningApplication) -> Void)?
+
+    var isScreenshotEnabled: Bool { app.preferences.screenshotEnabled }
+
+    var linkableExternalApp: NSRunningApplication? {
+        _ = windowPresentationRevision
+        return resolveLinkableExternalApp?()
+    }
+
+    func linkExternalAppWindow(_ application: NSRunningApplication) {
+        onLinkExternalAppWindow?(application)
+    }
+
     func attach(fileURL url: URL) {
         do { addAttachment(try ComposerAttachmentService.importFile(url, into: app.store.attachmentsDirectory)) }
         catch { reportAttachmentError(error) }

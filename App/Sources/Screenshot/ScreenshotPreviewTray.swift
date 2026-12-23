@@ -1,0 +1,367 @@
+import AppKit
+import CoreGraphics
+import ScreenshotCore
+import SwiftUI
+import Theme
+
+struct ScreenshotPreviewItem: Identifiable {
+    let id = UUID()
+    let cgImage: CGImage
+    let nsImage: NSImage
+    let fileURL: URL
+    let label: String?
+    let pixelWidth: Int
+    let pixelHeight: Int
+    var isSavedToDestination: Bool
+}
+
+struct ScreenshotPreviewCallbacks {
+    let onCopy: (ScreenshotPreviewItem) -> Void
+    let onSave: (ScreenshotPreviewItem) -> Void
+    let onPin: (ScreenshotPreviewItem) -> Void
+    let onOCR: (ScreenshotPreviewItem) -> Void
+    let onAskAI: (ScreenshotPreviewItem, ScreenshotAskAIPreset) -> Void
+    let onDismiss: (UUID) -> Void
+}
+
+/// Manages bottom-left Quick Access floating cards that let users drag screenshots
+/// straight into WeChat, Feishu, Finder, browsers, or Asky AI chat.
+@MainActor
+final class ScreenshotPreviewTrayController {
+    private static let maxVisibleCards = 4
+    private static let cardWidth: CGFloat = 236
+    private static let cardHeight: CGFloat = 152
+    private static let cardSpacing: CGFloat = 10
+    private static let screenMargin: CGFloat = 18
+
+    private var entries: [CardEntry] = []
+    private let callbacks: ScreenshotPreviewCallbacks
+
+    private final class CardEntry {
+        let item: ScreenshotPreviewItem
+        let panel: ScreenshotPreviewPanel
+        var dismissTimer: Timer?
+        var isHovered = false
+        let autoDismissSeconds: Double
+
+        init(item: ScreenshotPreviewItem, panel: ScreenshotPreviewPanel, autoDismissSeconds: Double) {
+            self.item = item
+            self.panel = panel
+            self.autoDismissSeconds = autoDismissSeconds
+        }
+    }
+
+    init(callbacks: ScreenshotPreviewCallbacks) {
+        self.callbacks = callbacks
+    }
+
+    func show(item: ScreenshotPreviewItem, autoDismissSeconds: Double) {
+        while entries.count >= Self.maxVisibleCards, let oldest = entries.first {
+            dismiss(id: oldest.item.id)
+        }
+
+        let panel = ScreenshotPreviewPanel(contentRect: CGRect(x: 0, y: 0, width: Self.cardWidth, height: Self.cardHeight))
+        let entry = CardEntry(item: item, panel: panel, autoDismissSeconds: autoDismissSeconds)
+
+        let cardView = ScreenshotPreviewCardView(
+            item: item,
+            onHoverChange: { [weak self, weak entry] hovered in
+                guard let self, let entry else { return }
+                entry.isHovered = hovered
+                if hovered {
+                    entry.dismissTimer?.invalidate()
+                    entry.dismissTimer = nil
+                } else {
+                    self.scheduleAutoDismiss(for: entry)
+                }
+            },
+            onCopy: { [weak self] in self?.callbacks.onCopy(item) },
+            onSave: { [weak self] in self?.callbacks.onSave(item) },
+            onPin: { [weak self] in
+                self?.callbacks.onPin(item)
+                self?.dismiss(id: item.id)
+            },
+            onOCR: { [weak self] in self?.callbacks.onOCR(item) },
+            onAskAI: { [weak self] preset in
+                self?.callbacks.onAskAI(item, preset)
+                self?.dismiss(id: item.id)
+            },
+            onClose: { [weak self] in self?.dismiss(id: item.id) }
+        )
+
+        let hosting = NSHostingView(rootView: cardView)
+        hosting.frame = CGRect(x: 0, y: 0, width: Self.cardWidth, height: Self.cardHeight)
+        panel.contentView = hosting
+        entries.append(entry)
+        relayout(animated: true)
+        panel.orderFrontRegardless()
+        scheduleAutoDismiss(for: entry)
+    }
+
+    func dismiss(id: UUID) {
+        guard let idx = entries.firstIndex(where: { $0.item.id == id }) else { return }
+        let entry = entries.remove(at: idx)
+        entry.dismissTimer?.invalidate()
+        entry.panel.orderOut(nil)
+        callbacks.onDismiss(id)
+        relayout(animated: true)
+    }
+
+    func dismissAll() {
+        let ids = entries.map(\.item.id)
+        for id in ids { dismiss(id: id) }
+    }
+
+    private func scheduleAutoDismiss(for entry: CardEntry) {
+        entry.dismissTimer?.invalidate()
+        entry.dismissTimer = nil
+        guard entry.autoDismissSeconds > 0, !entry.isHovered else { return }
+        let targetID = entry.item.id
+        entry.dismissTimer = Timer.scheduledTimer(withTimeInterval: entry.autoDismissSeconds, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                self?.dismiss(id: targetID)
+            }
+        }
+    }
+
+    private func relayout(animated: Bool) {
+        let pointer = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { $0.frame.contains(pointer) } ?? NSScreen.main ?? NSScreen.screens.first
+        guard let visible = screen?.visibleFrame else { return }
+
+        for (index, entry) in entries.enumerated() {
+            let x = visible.minX + Self.screenMargin
+            let y = visible.minY + Self.screenMargin + CGFloat(index) * (Self.cardHeight + Self.cardSpacing)
+            let frame = CGRect(x: x, y: y, width: Self.cardWidth, height: Self.cardHeight)
+            if animated && entry.panel.isVisible {
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.18
+                    context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    entry.panel.animator().setFrame(frame, display: true)
+                }
+            } else {
+                entry.panel.setFrame(frame, display: true)
+            }
+        }
+    }
+}
+
+private final class ScreenshotPreviewPanel: NSPanel {
+    init(contentRect: CGRect) {
+        super.init(
+            contentRect: contentRect,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        level = .floating
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        hidesOnDeactivate = false
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+    }
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+// MARK: - Draggable Thumbnail + Hover Actions Card
+
+private struct ScreenshotPreviewCardView: View {
+    let item: ScreenshotPreviewItem
+    let onHoverChange: (Bool) -> Void
+    let onCopy: () -> Void
+    let onSave: () -> Void
+    let onPin: () -> Void
+    let onOCR: () -> Void
+    let onAskAI: (ScreenshotAskAIPreset) -> Void
+    let onClose: () -> Void
+
+    @State private var hovered = false
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            DraggableScreenshotSurface(image: item.nsImage, fileURL: item.fileURL)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            // Top-left size badge & top-right close button
+            VStack {
+                HStack {
+                    Text("\(item.pixelWidth) × \(item.pixelHeight)")
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(Color.white.opacity(0.92))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color.black.opacity(0.62)))
+
+                    Spacer()
+
+                    PreviewCardCircleButton(symbol: "xmark", tooltip: L10n.text("关闭"), action: onClose)
+                        .opacity(hovered ? 1 : 0.72)
+                }
+                .padding(8)
+                Spacer()
+            }
+
+            // Bottom quick action strip
+            HStack(spacing: 4) {
+                PreviewCardActionButton(symbol: "copy", tooltip: L10n.text("复制"), action: onCopy)
+                PreviewCardActionButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存"), action: onSave)
+                PreviewCardActionButton(symbol: "pin", tooltip: L10n.text("贴图"), action: onPin)
+                PreviewCardActionButton(symbol: "text.cursor", tooltip: L10n.text("提取文字"), action: onOCR)
+                PreviewCardActionButton(symbol: "sparkles", tooltip: L10n.text("问 Asky")) {
+                    onAskAI(.askCurrent)
+                }
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Color.black.opacity(0.84))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.6)
+                    )
+            )
+            .padding(.bottom, 8)
+            .opacity(hovered ? 1 : 0.92)
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.black.opacity(0.88))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.white.opacity(hovered ? 0.34 : 0.18), lineWidth: 1)
+        )
+        .onHover { isOver in
+            hovered = isOver
+            onHoverChange(isOver)
+        }
+        .help(L10n.text("拖拽预览图可直接分享到其他应用或 AI 对话"))
+    }
+}
+
+private struct PreviewCardActionButton: View {
+    let symbol: String
+    let tooltip: String
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(mingCute: symbol, size: 14)
+                .foregroundStyle(Color.white.opacity(0.94))
+                .frame(width: 28, height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(hovered ? Color.white.opacity(0.18) : Color.clear)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressless)
+        .onHover { hovered = $0 }
+        .help(tooltip)
+    }
+}
+
+private struct PreviewCardCircleButton: View {
+    let symbol: String
+    let tooltip: String
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(mingCute: symbol, size: 11)
+                .foregroundStyle(Color.white)
+                .frame(width: 22, height: 22)
+                .background(
+                    Circle()
+                        .fill(hovered ? Color.black.opacity(0.85) : Color.black.opacity(0.60))
+                )
+                .contentShape(Circle())
+        }
+        .buttonStyle(.pressless)
+        .onHover { hovered = $0 }
+        .help(tooltip)
+    }
+}
+
+// MARK: - Native NSDraggingSource Surface for Cross-App File Dragging
+
+private struct DraggableScreenshotSurface: NSViewRepresentable {
+    let image: NSImage
+    let fileURL: URL
+
+    func makeNSView(context: Context) -> DraggableScreenshotNSView {
+        DraggableScreenshotNSView(image: image, fileURL: fileURL)
+    }
+
+    func updateNSView(_ nsView: DraggableScreenshotNSView, context: Context) {
+        nsView.update(image: image, fileURL: fileURL)
+    }
+}
+
+private final class DraggableScreenshotNSView: NSView, NSDraggingSource {
+    private var image: NSImage
+    private var fileURL: URL
+    private var mouseDownLocation: CGPoint?
+
+    init(image: NSImage, fileURL: URL) {
+        self.image = image
+        self.fileURL = fileURL
+        super.init(frame: .zero)
+        wantsLayer = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func update(image: NSImage, fileURL: URL) {
+        self.image = image
+        self.fileURL = fileURL
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if let ctx = NSGraphicsContext.current?.cgContext {
+            ctx.setFillColor(CGColor(srgbRed: 0.14, green: 0.14, blue: 0.14, alpha: 1))
+            ctx.fill(bounds)
+        }
+
+        let imgSize = image.size
+        guard imgSize.width > 0, imgSize.height > 0 else { return }
+        let scale = max(bounds.width / imgSize.width, bounds.height / imgSize.height)
+        let drawSize = CGSize(width: imgSize.width * scale, height: imgSize.height * scale)
+        let drawRect = CGRect(
+            x: (bounds.width - drawSize.width) / 2,
+            y: (bounds.height - drawSize.height) / 2,
+            width: drawSize.width,
+            height: drawSize.height
+        )
+        NSGraphicsContext.current?.imageInterpolation = .high
+        image.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        mouseDownLocation = convert(event.locationInWindow, from: nil)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let start = mouseDownLocation else { return }
+        let current = convert(event.locationInWindow, from: nil)
+        guard hypot(current.x - start.x, current.y - start.y) >= 4 else { return }
+        mouseDownLocation = nil
+
+        let draggingItem = NSDraggingItem(pasteboardWriter: fileURL as NSURL)
+        draggingItem.setDraggingFrame(bounds, contents: image)
+        beginDraggingSession(with: [draggingItem], event: event, source: self)
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .outsideApplication ? [.copy] : [.copy]
+    }
+}

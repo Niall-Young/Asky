@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var launcherModel: LauncherModel!
     private var agentWindow: AgentWindowController!
     private var notepadWindow: NotepadWindowController!
+    private var screenshotCoordinator: ScreenshotCoordinator!
     private var systemActionsMenuBar: SystemActionsMenuBarController!
     private var replyNotifications: AgentReplyNotifications?
     private var clipboard: ClipboardMonitor!
@@ -167,6 +168,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         launcher.onOpenSettings = { [weak self] in self?.openSettings() }
         launcherModel.onOpenNewChat = { [weak self] in self?.openNewAgentConversation() }
         agentWindow = AgentWindowController(model: AgentModel(app: model), presentation: windowPresentation)
+        screenshotCoordinator = ScreenshotCoordinator(app: model, agentWindow: agentWindow) { [weak self] in
+            self?.launcher.hide()
+        }
+        launcherModel.onExecuteScreenshot = { [weak self] command, afterHiding in
+            self?.screenshotCoordinator.execute(command, afterHidingLauncher: afterHiding)
+        }
+        agentWindow.model.resolveLinkableExternalApp = { [weak self] in
+            self?.windowPresentation.linkableExternalApplication
+        }
+        agentWindow.model.onLinkExternalAppWindow = { [weak self] app in
+            self?.screenshotCoordinator.linkExternalAppWindow(app)
+        }
         let notifications = AgentReplyNotifications(shouldNotify: { [weak self] in
             guard let self, self.model.settings.agentReplyNotifications == true else { return false }
             return !self.agentWindow.isFocused
@@ -250,6 +263,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if !model.preferences.contactsEnabled, case .contact = launcherModel.activeForm { launcherModel.closeForm() }
             if !model.preferences.snippetsEnabled, launcherModel.snippetForm != nil { launcherModel.snippetForm = nil }
             if !model.preferences.notepadEnabled { notepadWindow.hide(force: true) }
+            if !model.preferences.screenshotEnabled { screenshotCoordinator.dismissTransientUI() }
             if !model.preferences.systemActionsEnabled {
                 systemActionsMenuBar?.hide()
                 launcherModel.systemActionProbeTask?.cancel()
@@ -535,6 +549,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             model.quickActionRunner.dismiss()
             snippetExpander?.stop()
             notepadWindow?.hide(force: true)
+            screenshotCoordinator?.dismissTransientUI()
             model.notepadModel.flushPendingSave()
             launcher?.hide()
             reminders?.stop()

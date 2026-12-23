@@ -116,6 +116,11 @@ struct LauncherFunctionIcon: View {
         static let quit = Kind("quit-asky", "power", ToolIconPalette.red)
         static let colorPicker = Kind("colorPicker", "eyedropper", ToolIconPalette.pink)
         static let colorHistory = Kind("colorHistory", "eyedropper", ToolIconPalette.pink)
+        static let screenshotArea = Kind("screenshotArea", "photo", ToolIconPalette.blue)
+        static let screenshotFullScreen = Kind("screenshotFullScreen", "display", ToolIconPalette.blue)
+        static let screenshotScroll = Kind("screenshotScroll", "arrow.up.and.down", ToolIconPalette.indigo)
+        static let screenshotOCR = Kind("screenshotOCR", "text.cursor", ToolIconPalette.teal)
+        static let screenshotPin = Kind("screenshotPin", "pin", ToolIconPalette.orange)
         static let calculator = Kind("calculator", "equal.square", ToolIconPalette.cyan)
         static let calculatorHistory = Kind("calculatorHistory", "equal.square", ToolIconPalette.cyan)
         static let conversion = Kind("conversion", "arrow.left.arrow.right", ToolIconPalette.cyan)
@@ -159,6 +164,11 @@ struct LauncherFunctionIcon: View {
             case "clipboard": .clipboard
             case "colorPicker": .colorPicker
             case "colorHistory": .colorHistory
+            case "screenshotArea": .screenshotArea
+            case "screenshotFullScreen": .screenshotFullScreen
+            case "screenshotScroll": .screenshotScroll
+            case "screenshotOCR": .screenshotOCR
+            case "screenshotPin": .screenshotPin
             case "windowPreviousDisplay": .windowTiling(WindowTilingCatalog.command(.previousDisplay))
             case "windowNextDisplay": .windowTiling(WindowTilingCatalog.command(.nextDisplay))
             case "calculator": .calculator
