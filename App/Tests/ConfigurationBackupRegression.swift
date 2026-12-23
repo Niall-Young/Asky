@@ -252,6 +252,7 @@ enum ConfigurationBackupRegression {
         let window = SettingsEditingWindow(contentRect: frame, styleMask: [.titled, .fullSizeContentView],
                                            backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        window.routesRecorderClicks = true
         defer { window.close() }
         let host = NSHostingView(rootView: OnboardingView(app: app, flow: flow, navigate: { _ in }, close: {}))
         host.sizingOptions = []
@@ -270,19 +271,20 @@ enum ConfigurationBackupRegression {
         for (x, code) in [(260.0, kVK_Escape), (415.0, kVK_F12)] {
             let point = NSPoint(x: x, y: 302)
             let target = content.hitTest(point) as? HotKeyRecorderField
-            try require(target?.presentsInWindow == true, "Both keycaps must target the in-window recorder")
+            try require(target?.acceptsFirstMouse(for: nil) == true, "Both keycaps accept the first click")
             guard let recorder = target else { return }
             let click = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0,
                                           windowNumber: window.windowNumber, context: nil, eventNumber: 1,
                                           clickCount: 1, pressure: 1)!
-            recorder.mouseDown(with: click)
-            try require(recorder.recording && window.firstResponder === recorder && content.subviews.count == baseCount + 1,
-                        "Clicking a keycap must start recording inside the tour")
+            window.sendEvent(click)
+            try require(recorder.recording && window.firstResponder === recorder && recorder.popover != nil
+                        && content.subviews.count == baseCount,
+                        "The first mouse-down must start recording and prepare the native popover synchronously")
             let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: code == kVK_Escape ? [] : [.control, .option],
                                        timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "",
                                        charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(code))!
             window.sendEvent(key)
-            try require(!window.isVisible && !recorder.recording && content.subviews.count == baseCount,
+            try require(!window.isVisible && !recorder.recording && recorder.popover == nil && content.subviews.count == baseCount,
                         "Ending a recording must remove its feedback without opening a window")
             if code == kVK_Escape {
                 try require(app.preferences.launcherHotKey == original, "Escape must keep the previous shortcut")

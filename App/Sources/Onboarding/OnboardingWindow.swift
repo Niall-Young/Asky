@@ -65,6 +65,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         window.animationBehavior = .none
         window.collectionBehavior = [.moveToActiveSpace, .primary]
         window.delegate = self
+        window.routesRecorderClicks = true
         window.onReturn = { [weak self] in self?.navigate(.next) }
         let view = OnboardingView(app: app, flow: flow, navigate: { [weak self] in self?.navigate($0) },
                                   close: { [weak self] in self?.close() })
@@ -104,6 +105,8 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
 
     // Keep System Settings and other apps unobstructed while the user grants access.
     func windowDidResignKey(_ notification: Notification) {
+        // NSPopover can briefly take key status while it attaches to the floating window.
+        if let recorder = window?.firstResponder as? HotKeyRecorderField, recorder.presentingPopover { return }
         entrance.finish()
         if window?.firstResponder is HotKeyRecorderField { window?.makeFirstResponder(nil) }
         window?.level = .normal
@@ -158,7 +161,7 @@ struct OnboardingView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            OnboardingPages(position: CGFloat(flow.step.rawValue), content: stepContent)
+            OnboardingPages(step: flow.step, content: stepContent)
                 .animation(pageAnimation, value: flow.step)
                 .clipped()
                 .overlay(alignment: .bottom) { SettingsToastOverlay(model: app.settingsToast) }
@@ -323,7 +326,14 @@ struct OnboardingView: View {
 /// Only the pages that intersect the window need live controls and permission observers.
 private struct OnboardingPages<Content: View>: View, Animatable {
     nonisolated var position: CGFloat
+    let destination: OnboardingFlow.Step
     let content: (OnboardingFlow.Step) -> Content
+
+    init(step: OnboardingFlow.Step, content: @escaping (OnboardingFlow.Step) -> Content) {
+        destination = step
+        position = CGFloat(step.rawValue)
+        self.content = content
+    }
 
     nonisolated var animatableData: CGFloat {
         get { position }
@@ -342,8 +352,9 @@ private struct OnboardingPages<Content: View>: View, Animatable {
                                alignment: step == .welcome ? .center : .top)
                         .clipped()
                         .offset(x: distance * proxy.size.width)
-                        .allowsHitTesting(distance == 0)
-                        .accessibilityHidden(distance != 0)
+                        // The incoming controls are interactive as soon as they reach the pointer.
+                        .allowsHitTesting(step == destination)
+                        .accessibilityHidden(step != destination)
                         .transition(.identity)
                 }
             }
