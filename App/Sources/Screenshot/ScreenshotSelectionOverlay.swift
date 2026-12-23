@@ -25,6 +25,8 @@ enum ScreenshotOverlayOutcome {
 /// smart window snapping, pixel loupe, and floating action bar work seamlessly across monitors.
 @MainActor
 final class ScreenshotSelectionOverlaySession {
+    private static var activeSessionCount = 0
+
     private var panels: [ScreenshotOverlayPanel] = []
     private var canvasViews: [CGDirectDisplayID: ScreenshotOverlayCanvasView] = [:]
     private var toolbarPanel: ScreenshotOverlayToolbarPanel?
@@ -32,6 +34,7 @@ final class ScreenshotSelectionOverlaySession {
     private var activeDisplayID: CGDirectDisplayID?
     private var activeSelection: CGRect?
     private var selectedWindowCandidate: ScreenshotWindowCandidate?
+    private var isPresented = false
     private var isCompleted = false
 
     private let frames: [CapturedDisplayFrame]
@@ -58,7 +61,9 @@ final class ScreenshotSelectionOverlaySession {
     }
 
     func present() {
-        NSCursor.crosshair.push()
+        guard !isPresented else { return }
+        isPresented = true
+        Self.activeSessionCount += 1
         let pointer = NSEvent.mouseLocation
 
         for frame in frames {
@@ -103,6 +108,7 @@ final class ScreenshotSelectionOverlaySession {
         if panels.first(where: \.isKeyWindow) == nil {
             panels.first?.makeKey()
         }
+        NSCursor.crosshair.set()
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
@@ -111,18 +117,42 @@ final class ScreenshotSelectionOverlaySession {
     }
 
     func dismiss() {
+        if isPresented {
+            isPresented = false
+            Self.activeSessionCount = max(0, Self.activeSessionCount - 1)
+        }
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil
         }
+        for canvas in canvasViews.values {
+            canvas.deactivate()
+        }
         toolbarPanel?.orderOut(nil)
         toolbarPanel = nil
         for panel in panels {
+            panel.discardCursorRects()
             panel.orderOut(nil)
         }
         panels.removeAll()
         canvasViews.removeAll()
-        NSCursor.pop()
+        restoreStandardCursor()
+    }
+
+    private func restoreStandardCursor() {
+        guard Self.activeSessionCount == 0 else { return }
+        NSCursor.arrow.set()
+        for window in NSApp.windows where window.isVisible {
+            if let contentView = window.contentView {
+                window.invalidateCursorRects(for: contentView)
+            }
+            window.resetCursorRects()
+        }
+        // Defend against a trailing AppKit cursor-update event dispatched at the end of the orderOut tick.
+        DispatchQueue.main.async {
+            guard Self.activeSessionCount == 0 else { return }
+            NSCursor.arrow.set()
+        }
     }
 
     private func finish(_ outcome: ScreenshotOverlayOutcome) {
@@ -383,6 +413,7 @@ private final class ScreenshotOverlayCanvasView: NSView {
     private let colorFormat: ScreenColorFormat
 
     private var trackingAreaRef: NSTrackingArea?
+    private var isActive = true
     private var smartWindowSnapping = true
     private var pointerLocal: CGPoint?
     private var hoveredWindow: ScreenshotWindowCandidate?
@@ -416,14 +447,25 @@ private final class ScreenshotOverlayCanvasView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let existing = trackingAreaRef { removeTrackingArea(existing) }
+        trackingAreaRef = nil
+        guard isActive else { return }
         let area = NSTrackingArea(
             rect: bounds,
-            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            options: [.mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect],
             owner: self,
             userInfo: nil
         )
         addTrackingArea(area)
         trackingAreaRef = area
+    }
+
+    func deactivate() {
+        isActive = false
+        if let existing = trackingAreaRef {
+            removeTrackingArea(existing)
+            trackingAreaRef = nil
+        }
+        window?.discardCursorRects()
     }
 
     func updatePointerFromGlobal(_ globalPoint: CGPoint) {
@@ -470,7 +512,17 @@ private final class ScreenshotOverlayCanvasView: NSView {
 
     // MARK: Mouse Events
 
+    override func cursorUpdate(with event: NSEvent) {
+        guard isActive else {
+            NSCursor.arrow.set()
+            return
+        }
+        let point = convert(event.locationInWindow, from: nil)
+        updateCursor(at: point)
+    }
+
     override func mouseMoved(with event: NSEvent) {
+        guard isActive else { return }
         let point = convert(event.locationInWindow, from: nil)
         pointerLocal = point
         onHoverChanged?(displayFrame.displayID)
@@ -480,6 +532,7 @@ private final class ScreenshotOverlayCanvasView: NSView {
     }
 
     override func mouseExited(with event: NSEvent) {
+        NSCursor.arrow.set()
         if case .none = dragMode {
             pointerLocal = nil
             hoveredWindow = nil
@@ -970,6 +1023,12 @@ private struct ScreenshotOverlayToolbarView: View {
                         .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75)
                 )
         )
+        .actionArrowCursor()
+        .onHover { hovering in
+            if hovering {
+                NSCursor.arrow.set()
+            }
+        }
     }
 }
 
