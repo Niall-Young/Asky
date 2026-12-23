@@ -86,8 +86,7 @@ struct ScreenshotPinBorderStyle {
 
     static func cornerRadius(for size: CGSize) -> CGFloat {
         let minSide = max(0, min(size.width, size.height))
-        if minSide >= 40 { return 10 }
-        return min(10, minSide * 0.25)
+        return min(LauncherLayout.shellCornerRadius, minSide * 0.4)
     }
 }
 
@@ -129,51 +128,21 @@ struct ScreenshotPinHUDLayout: Equatable {
         let toolbarRawX = (pinFrame.midX - effectiveToolbarSize.width / 2).rounded()
         let toolbarX = max(safe.minX, min(toolbarRawX, safe.maxX - effectiveToolbarSize.width))
 
-        // Place the close button outside the trailing edge first, then leading edge, then opposite side of toolbar.
-        let rightX = pinFrame.maxX + Self.closeGap
-        let leftX = pinFrame.minX - Self.closeGap - closeSize.width
-        let fitsRight = rightX + closeSize.width <= safe.maxX
-        let fitsLeft = leftX >= safe.minX
-
-        let topAlignedY = pinFrame.maxY - closeSize.height
-        let preferredSideY: CGFloat
-        if pinFrame.height < closeSize.height {
-            preferredSideY = preferBelow
-                ? max(pinFrame.minY, topAlignedY)
-                : min(topAlignedY, pinFrame.minY)
-        } else {
-            preferredSideY = topAlignedY
-        }
-        let clampedSideY = max(safe.minY, min(preferredSideY, safe.maxY - closeSize.height))
-
-        let resolvedClose: CGRect
-        let resolvedCloseOnRight: Bool
-        if fitsRight {
-            resolvedClose = CGRect(x: rightX.rounded(), y: clampedSideY.rounded(),
-                                   width: closeSize.width, height: closeSize.height)
-            resolvedCloseOnRight = true
-        } else if fitsLeft {
-            resolvedClose = CGRect(x: leftX.rounded(), y: clampedSideY.rounded(),
-                                   width: closeSize.width, height: closeSize.height)
-            resolvedCloseOnRight = false
-        } else {
-            // Ultra-wide pin reaching both horizontal edges: place close button on the opposite vertical side.
-            let altX = max(safe.minX, min((pinFrame.maxX - closeSize.width).rounded(), safe.maxX - closeSize.width))
-            let altY: CGFloat
-            if preferBelow {
-                let aboveCloseY = pinFrame.maxY + Self.closeGap
-                altY = aboveCloseY + closeSize.height <= safe.maxY
-                    ? aboveCloseY
-                    : max(safe.minY, min(pinFrame.minY - Self.closeGap - closeSize.height, safe.maxY - closeSize.height))
-            } else {
-                let belowCloseY = pinFrame.minY - Self.closeGap - closeSize.height
-                altY = belowCloseY >= safe.minY
-                    ? belowCloseY
-                    : max(safe.minY, min(pinFrame.maxY + Self.closeGap, safe.maxY - closeSize.height))
-            }
-            resolvedClose = CGRect(x: altX, y: altY.rounded(), width: closeSize.width, height: closeSize.height)
-            resolvedCloseOnRight = true
-        }
+        // Straddle the top-right corner of the pin like a floating badge so the close button
+        // overlaps the corner arc while extending partially outside the compact image.
+        let pinCorner = ScreenshotPinBorderStyle.cornerRadius(for: pinFrame.size)
+        let cornerInset = min(6, pinCorner * 0.293)
+        let rawCloseX = (pinFrame.maxX - cornerInset - closeSize.width / 2).rounded()
+        let rawCloseY = (pinFrame.maxY - cornerInset - closeSize.height / 2).rounded()
+        let clampedCloseX = max(safe.minX, min(rawCloseX, safe.maxX - closeSize.width))
+        let clampedCloseY = max(safe.minY, min(rawCloseY, safe.maxY - closeSize.height))
+        let resolvedClose = CGRect(
+            x: clampedCloseX.rounded(),
+            y: clampedCloseY.rounded(),
+            width: closeSize.width,
+            height: closeSize.height
+        )
+        let resolvedCloseOnRight = true
 
         // Compute final toolbar Y while avoiding overlap with a side-placed close button on ultra-short edge pins.
         let toolbarXRange = toolbarX..<(toolbarX + effectiveToolbarSize.width)
@@ -1113,7 +1082,7 @@ private final class ScreenshotPinCanvasView: NSView {
         if let closeHost {
             closeHost.isHidden = !showControls
             let size = ScreenshotPinHUDLayout.closeButtonSize
-            let inset: CGFloat = 7
+            let inset: CGFloat = 8
             closeHost.frame = CGRect(
                 x: max(2, bounds.maxX - inset - size.width),
                 y: max(2, bounds.maxY - inset - size.height),

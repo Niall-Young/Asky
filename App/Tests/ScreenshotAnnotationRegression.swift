@@ -348,8 +348,9 @@ private enum ScreenshotAnnotationRegression {
             "Resting pin edge should draw purple brand border, got \(edgeColor)"
         )
 
-        // Tiny pin dimensions must clamp corner radius and border width safely.
-        precondition(ScreenshotPinBorderStyle.cornerRadius(for: CGSize(width: 16, height: 16)) == 4)
+        // Standard pin corner radius matches LauncherLayout.shellCornerRadius (24 pt) and scales down on tiny pins.
+        precondition(ScreenshotPinBorderStyle.cornerRadius(for: CGSize(width: 240, height: 140)) == LauncherLayout.shellCornerRadius)
+        precondition(ScreenshotPinBorderStyle.cornerRadius(for: CGSize(width: 16, height: 16)) < 8)
         precondition(ScreenshotPinBorderStyle.resolved(isActive: false, size: CGSize(width: 10, height: 10)).lineWidth <= 2.0)
 
         // 2. External HUD threshold and geometry across edges and tiny/panoramic shapes.
@@ -374,16 +375,19 @@ private enum ScreenshotAnnotationRegression {
             precondition(visible.contains(layout.toolbarFrame), "Toolbar must stay inside screen for \(pinRect)")
             precondition(visible.contains(layout.closeFrame), "Close button must stay inside screen for \(pinRect)")
             precondition(!layout.toolbarFrame.intersects(pinRect), "Toolbar must stay outside pin \(pinRect)")
-            precondition(!layout.closeFrame.intersects(pinRect), "Close button must stay outside pin \(pinRect)")
+            precondition(layout.closeFrame.intersects(pinRect), "Close button should straddle top-right corner of pin \(pinRect)")
             precondition(!layout.toolbarFrame.intersects(layout.closeFrame), "Toolbar and close must not overlap for \(pinRect)")
         }
 
-        // Hover bridge keeps controls alive in the gap between the pin and external HUD controls.
+        // Hover bridge keeps controls alive in the gap between the pin and external HUD controls,
+        // while the close button straddles the top-right corner (overlapping part of the pin and extending outside).
         let centerPin = CGRect(x: 680, y: 420, width: 48, height: 48)
         let centerLayout = ScreenshotPinHUDLayout(pinFrame: centerPin, visibleFrame: visible, toolbarSize: toolbarSize)
         precondition(centerLayout.toolbarBelow && centerLayout.closeOnRight)
+        precondition(centerLayout.closeFrame.intersects(centerPin) && !centerPin.contains(centerLayout.closeFrame))
+        precondition(centerLayout.closeFrame.maxX > centerPin.maxX && centerLayout.closeFrame.maxY > centerPin.maxY)
         precondition(centerLayout.isPointInHoverZone(CGPoint(x: centerPin.midX, y: centerPin.minY - 3), pinFrame: centerPin))
-        precondition(centerLayout.isPointInHoverZone(CGPoint(x: centerPin.maxX + 3, y: centerPin.midY), pinFrame: centerPin))
+        precondition(centerLayout.isPointInHoverZone(CGPoint(x: centerLayout.closeFrame.midX, y: centerLayout.closeFrame.midY), pinFrame: centerPin))
         precondition(!centerLayout.isPointInHoverZone(CGPoint(x: 100, y: 100), pinFrame: centerPin))
 
         // 3. End-to-end controller verification for tiny pins: internal HUD stays hidden, external toolbar + close mount outside.
@@ -410,7 +414,8 @@ private enum ScreenshotAnnotationRegression {
                 preconditionFailure("Small pin \(smallRect) must create external toolbar and close panels on hover")
             }
             precondition(!extToolbar.frame.intersects(panel.frame), "External toolbar must sit outside \(smallRect)")
-            precondition(!extClose.frame.intersects(panel.frame), "External close button must sit outside \(smallRect)")
+            precondition(extClose.frame.intersects(panel.frame) && !panel.frame.contains(extClose.frame),
+                         "External close button must straddle top-right corner of \(smallRect)")
             precondition(!extToolbar.frame.intersects(extClose.frame), "External toolbar and close must not overlap")
             precondition(extToolbar.frame.width >= 280, "External full toolbar must fit all buttons without clipping, got width \(extToolbar.frame.width)")
 
