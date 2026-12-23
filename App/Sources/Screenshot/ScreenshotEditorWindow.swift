@@ -53,6 +53,7 @@ final class ScreenshotMenuBarScrim: NSPanel {
 @MainActor
 final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
     enum Action { case copy, save, pin, askAI }
+    enum CloseReason { case dismiss, returnToSelection, pin }
 
     let id = UUID()
     private let canvas: ScreenshotAnnotationCanvasView
@@ -62,8 +63,8 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
     private var monitor: Any?
     private let onAction: (Action, CGImage, ScreenshotArtwork) -> Void
     private let onReturnToSelection: (@MainActor (ScreenshotArtwork) -> Void)?
-    private let onClose: (UUID, Bool) -> Void
-    private var returnedToSelection = false
+    private let onClose: (UUID, CloseReason) -> Void
+    private var closeReason: CloseReason = .dismiss
     private var isClosed = false
 
     init(image: CGImage, artwork: ScreenshotArtwork?, initialPanel: ScreenshotEditorPanelMode,
@@ -71,7 +72,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
          onBeautifySettingsChange: ((ScreenshotBeautifySettings) -> Void)? = nil,
          originScreenRect: CGRect? = nil, onReturnToSelection: (@MainActor (ScreenshotArtwork) -> Void)? = nil,
          onAction: @escaping (Action, CGImage, ScreenshotArtwork) -> Void,
-         onClose: @escaping (UUID, Bool) -> Void) {
+         onClose: @escaping (UUID, CloseReason) -> Void) {
         let originScreen = originScreenRect.flatMap { rect in
             NSScreen.screens.first { $0.frame.contains(CGPoint(x: rect.midX, y: rect.midY)) }
         }
@@ -187,7 +188,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
         ScreenshotTooltipPresenter.shared.hide()
-        onClose(id, returnedToSelection)
+        onClose(id, closeReason)
     }
 
     func windowDidChangeScreen(_ notification: Notification) {
@@ -245,7 +246,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
             beauty.isPresented = false
         } completion: { [weak self] in
             guard let self, !self.isClosed else { return }
-            self.returnedToSelection = true
+            self.closeReason = .returnToSelection
             // Raise the frozen panels above this window before removing its last frame.
             onReturnToSelection(self.currentArtwork)
             self.close()
@@ -268,7 +269,8 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
                 WindowRoomHUD.shared.show(L10n.text("截图合成失败"), kind: .error)
                 return
             }
-            // Closing also releases any suspended selection before dispatching the result.
+            // Let the source pin retire before the replacement is shown.
+            if action == .pin { self.closeReason = .pin }
             if action != .save { self.close() }
             self.onAction(action, output, source)
         }

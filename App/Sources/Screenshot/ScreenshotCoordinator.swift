@@ -33,14 +33,11 @@ final class ScreenshotCoordinator {
         try? FileManager.default.createDirectory(at: tempStagingDirectory, withIntermediateDirectories: true)
 
         self.pinManager = ScreenshotPinManager(callbacks: ScreenshotPinCallbacks(
-            onEdit: { [weak self] image, label, artwork, beautify in
-                self?.edit(image, label: label, artwork: artwork, initialPanel: beautify ? .beautify : .none)
+            onEdit: { [weak self] image, label, artwork, mode, finish in
+                self?.edit(image, label: label, artwork: artwork, initialPanel: mode, onPinEditorClose: finish)
             },
             onCopy: { [weak self] image in self?.copyImageToPasteboard(image, showHUD: true) },
             onSave: { [weak self] image, label in _ = self?.saveImageToDisk(image, label: label, showHUD: true) },
-            onOCR: { [weak self] image, label, artwork in
-                self?.edit(image, label: label, artwork: artwork, initialPanel: .ocr)
-            },
             onAskAI: { [weak self] image, label in self?.sendToAIChat(image: image, label: label) }
         ))
 
@@ -70,7 +67,9 @@ final class ScreenshotCoordinator {
     }
 
     private func edit(_ image: CGImage, label: String?, artwork: ScreenshotArtwork?, initialPanel: ScreenshotEditorPanelMode,
-                      originScreenRect: CGRect? = nil, onReturnToSelection: (@MainActor (ScreenshotArtwork) -> Void)? = nil) {
+                      originScreenRect: CGRect? = nil,
+                      onPinEditorClose: (@MainActor (ScreenshotEditorWindow.CloseReason) -> Void)? = nil,
+                      onReturnToSelection: (@MainActor (ScreenshotArtwork) -> Void)? = nil) {
         // Editing an existing decorated preview restores its inspector. Explicit OCR always wins.
         let panel = initialPanel == .none && artwork?.beautify.isEnabled == true ? .beautify : initialPanel
         let editor = ScreenshotEditorWindow(
@@ -93,12 +92,13 @@ final class ScreenshotCoordinator {
                                     label: label, artwork: source)
             case .askAI: self.sendToAIChat(image: output, label: label)
             }
-        } onClose: { [weak self] id, returnedToSelection in
+        } onClose: { [weak self] id, reason in
+            onPinEditorClose?(reason)
             guard let self else { return }
             self.editors.removeValue(forKey: id)
             guard self.overlayEditor?.id == id else { return }
             self.overlayEditor = nil
-            if !returnedToSelection {
+            if reason != .returnToSelection {
                 self.activeOverlay?.dismiss()
                 self.activeOverlay = nil
             }
@@ -224,9 +224,10 @@ final class ScreenshotCoordinator {
                 defaultBeautifySettings: app.preferences.screenshotBeautifySettings,
                 onBeautifySettingsChange: { [weak self] in self?.saveBeautifySettings($0) },
                 onEnterEditor: { [weak self] panel, rect, label, artwork in
-                    self?.edit(artwork.image, label: label, artwork: artwork, initialPanel: panel, originScreenRect: rect) { [weak self] updated in
+                    self?.edit(artwork.image, label: label, artwork: artwork, initialPanel: panel,
+                               originScreenRect: rect, onReturnToSelection: { [weak self] updated in
                         self?.activeOverlay?.resumeFromEditor(with: updated)
-                    }
+                    })
                 }
             ) { [weak self] outcome in
                 self?.activeOverlay = nil

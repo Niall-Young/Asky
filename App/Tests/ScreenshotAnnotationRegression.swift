@@ -34,11 +34,61 @@ private enum ScreenshotAnnotationRegression {
         checkTransparentWindow()
         checkSelection()
         checkBeautifyTransition()
+        checkPinEditing()
         try await checkBeautifyPreferences()
         try await checkWallpaperPreview()
         checkOCR()
         for overlay in [true, false] { checkText(inOverlay: overlay) }
         print("PASS screenshot icons, inspector heights, text input, re-editing, export and history in overlay and editor")
+    }
+
+    private static func checkPinEditing() {
+        final class OffscreenPin: ScreenshotPinPanel {
+            var orders: [Bool] = []
+            override var canBecomeKey: Bool { false }
+            override func orderFrontRegardless() { orders.append(true) }
+            override func orderOut(_ sender: Any?) { orders.append(false) }
+            override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {}
+        }
+
+        let context = CGContext(data: nil, width: 400, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let image = context.makeImage()!
+        let rect = CGRect(x: 40, y: 60, width: 200, height: 100)
+        let artwork = ScreenshotArtwork(image: image, viewport: rect, document: .init())
+        for mode in [ScreenshotEditorPanelMode.none, .beautify, .ocr] {
+            let panel = OffscreenPin(contentRect: rect)
+            var finish: (@MainActor (ScreenshotEditorWindow.CloseReason) -> Void)?
+            var closed: [UUID] = []
+            let id = UUID()
+            let callbacks = ScreenshotPinCallbacks(onEdit: { input, _, source, requested, completion in
+                precondition(input === image && source?.image === image && requested == mode)
+                precondition(panel.orders.last == false, "Hide the pin before opening the editor")
+                finish = completion
+            }, onCopy: { _ in }, onSave: { _, _ in }, onAskAI: { _, _ in })
+            let pin = ScreenshotPinWindowController(
+                id: id, image: image, artwork: artwork, label: nil, initialScreenRect: rect,
+                callbacks: callbacks, makePanel: { _ in panel }, onClose: { closed.append($0) }, onCloseAll: {}
+            )
+            pin.show()
+            panel.alphaValue = 0.6
+            let frame = panel.frame
+            pin.edit(mode)
+            pin.edit(mode)
+            precondition(panel.orders == [true, false] && closed.isEmpty)
+            finish?(.dismiss)
+            precondition(panel.orders == [true, false, true] && closed.isEmpty)
+            precondition(panel.frame == frame && abs(panel.alphaValue - 0.6) < 0.001)
+            pin.edit(mode)
+            if mode == .ocr {
+                pin.dismiss()
+                finish?(.dismiss)
+            } else {
+                finish?(.pin)
+            }
+            precondition(closed == [id] && panel.orders.filter { $0 }.count == 2)
+        }
+        print("PASS pin suspension, restoration, replacement and dismissal for annotation, beautify and OCR")
     }
 
     private static func checkOCR() {
