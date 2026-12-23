@@ -599,11 +599,9 @@ struct ComposerCapabilityMentionMenu: View {
         .padding(Layout.padding)
         .frame(width: Layout.width, height: Self.height(for: options.count))
         .actionArrowCursor()
-        .background {
-            shape.fill(Color(nsColor: .controlBackgroundColor))
-                .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
-        }
-        .overlay { shape.strokeBorder(ThemeColor.kBorder, lineWidth: 0.5).allowsHitTesting(false) }
+        .clipShape(shape)
+        .nativeGlassBackground(in: shape)
+        .legacyFloatingShadow(radius: 12, y: 4)
         .accessibilityIdentifier("composer-capability-mention-menu")
     }
 }
