@@ -89,7 +89,9 @@ Asky 的官方功能随应用提供，需要更多功能时可以[开发自己�
 
 #### Asky MCP
 
-在 **设置 › 智能 › 外部 MCP** 开启 **Asky MCP** 后，点击「连接应用」：可在 **常用应用** 中一键连接 Claude Code、Claude Desktop、Cursor、Codex 或 OpenCode（自动合并到对应配置文件），也可切换到 **自定义应用** 为任意支持 MCP 的外部 Agent 创建默认只读的独立凭据，并在弹窗内按 **JSON / 字段 / TOML** 格式隐匿复制配置。点击已连接应用可随时打开详情弹窗，切换「允许写操作」、重新生成凭据、断开连接或复制当前已启用能力的示例提示词。
+在 **设置 › 智能 › 外部 MCP** 开启 **Asky MCP**，点击「连接应用」。在 **常用应用** 中一键连接 Claude Code、Claude Desktop、Cursor、Codex 或 OpenCode，Asky 会把配置合并到对应的配置文件中。也可以切换到 **自定义应用**，为其他支持 MCP 的应用创建独立凭据，默认只读。
+
+关闭弹窗前，按 **JSON / 字段 / TOML** 复制所需配置。预览会遮住部分凭据，复制时会包含完整值。要调整「允许写操作」、重新生成凭据、断开连接或复制示例提示词，请点已连接应用右侧的 **更多操作 › 查看详情**。
 
 外部 Agent 通过本地 `asky-mcp` 桥接服务使用 MCP `tools` 与 `resources` 查询和操控 Asky。可按以下 5 组管理权限：
 
@@ -308,7 +310,9 @@ Both are available to Asky’s own AI by default and can also be explicitly enab
 
 #### Asky MCP
 
-Turn on **Asky MCP** in **Settings › Intelligence › External MCP** and click **Connect App**: under **Popular Apps**, connect Claude Code, Claude Desktop, Cursor, Codex, or OpenCode in one click (merging into each app’s config file), or switch to **Custom App** to create a read-only-by-default token for any external MCP agent and copy its concealed **JSON / Fields / TOML** configuration directly in the dialog. Click any connected app to open its detail dialog to toggle **Allow Writes**, regenerate credentials, disconnect, or copy example prompts for currently enabled capabilities.
+Turn on **Asky MCP** in **Settings › Intelligence › External MCP** and click **Connect App**. Under **Popular Apps**, connect Claude Code, Claude Desktop, Cursor, Codex, or OpenCode in one click. Asky merges the settings into the app’s configuration file. For other MCP clients, choose **Custom App** to create a separate credential with read-only access by default.
+
+Before closing the dialog, copy the configuration as **JSON** or **TOML**, or copy individual values under **Fields**. The preview masks part of the credential. Copying includes the full value. Choose **More Actions › View Details** beside a connected app to toggle **Allow Writes**, regenerate credentials, disconnect, or copy example prompts.
 
 External agents use MCP `tools` and `resources` through the local `asky-mcp` stdio bridge. You can manage access in five groups:
 

@@ -1432,6 +1432,7 @@
 "已断开连接" = "Desconectado";
 "允许写入（需确认）" = "Permitir gravação (com confirmação)";
 "切换为只读" = "Alternar para somente leitura";
+"查看详情" = "Ver detalhes";
 "重新写入配置" = "Regravar configuração";
 "断开连接" = "Desconectar";
 "选择外部 Agent，Asky 将自动写入对应 MCP 配置并完成连接" = "Escolha um agente externo e o Asky gravará automaticamente a configuração MCP";
@@ -1446,7 +1447,7 @@
 "创建并获取配置" = "Criar e obter configuração";
 "应用名称" = "Nome do app";
 "例如 Windsurf、Cherry Studio、Raycast" = "Ex. Windsurf, Cherry Studio, Raycast";
-"凭据仅在本次显示，复制到目标 Agent 的 MCP 配置即可完成连接" = "Esta credencial só aparece uma vez. Copie-a para a configuração MCP do agente para conectar";
+"请在关闭前复制配置，粘贴到目标应用的 MCP 设置中" = "Antes de fechar, copie a configuração e cole-a nos ajustes de MCP do aplicativo";
 "字段" = "Campos";
 "配置格式" = "Formato da configuração";
 "命令路径" = "Caminho do comando";
@@ -1455,7 +1456,7 @@
 "复制失败，请重试" = "Não foi possível copiar. Tente novamente";
 "试试这样用" = "Experimente estes comandos";
 "连接本机的 %@。能用哪些内容，由你在 Asky MCP 共享列表里决定" = "Conecte-se a %@ neste Mac. Escolha o que compartilhar na lista de compartilhamento do Asky MCP";
-"旧凭据已失效。新凭据仅在本次显示" = "A credencial anterior não é mais válida. A nova só aparece uma vez";
+"旧凭据已失效，请在关闭前复制新配置" = "A credencial anterior não é mais válida. Copie a nova configuração antes de fechar";
 "搜索本周末的本地展览" = "Pesquise exposições locais neste fim de semana";
 "在备忘录里找一下旅行清单" = "Encontre minha lista de viagem no Notas da Apple";
 "列出可用的 Mac 系统动作" = "Liste as ações do sistema disponíveis no Mac";

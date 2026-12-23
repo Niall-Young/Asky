@@ -15,6 +15,7 @@ struct DataAndMCPSettingsView: View {
     @State private var folderError: String?
 
     @State private var instances: [MCPInstance] = []
+    @State private var applicationPaths: [String: String] = [:]
     @State private var showingConnectDialog = false
     @State private var inspection: (id: String, credential: String?)?
     private var inspectingInstanceID: String? { inspection?.id }
@@ -39,6 +40,16 @@ struct DataAndMCPSettingsView: View {
                 } else {
                     mcpSections
                 }
+            }
+            .environment(\.mcpApplicationPaths, applicationPaths)
+            .task(id: app.settingsRouter.dataAndMCPSection == .mcp ? app.applicationIndexRevision : nil) {
+                guard app.settingsRouter.dataAndMCPSection == .mcp else { return }
+                let provider = app.launcherApps
+                let paths = await Task.detached(priority: .userInitiated) {
+                    Dictionary(provider.applicationCatalog().map { ($0.name.lowercased(), $0.path) },
+                               uniquingKeysWith: { first, _ in first })
+                }.value
+                if !Task.isCancelled { applicationPaths = paths }
             }
         }
     }
@@ -604,17 +615,17 @@ struct DataAndMCPSettingsView: View {
     }
 }
 
-private struct MCPConnectedAppRow: View {
+struct MCPConnectedAppRow: View {
     let instance: MCPInstance
     let onInspect: () -> Void
     let onToggleReadOnly: () -> Void
-    @State private var hovered = false
     let onReconnect: (() -> Void)?
     let onReissue: () -> Void
     let onDisconnect: () -> Void
 
     private var menuItems: [SettingsMoreMenuItem] {
         var items: [SettingsMoreMenuItem] = [
+            .action(NSLocalizedString("查看详情", comment: ""), icon: "info.circle", onInspect),
             .action(
                 instance.readOnly
                     ? NSLocalizedString("允许写入（需确认）", comment: "")
@@ -634,33 +645,14 @@ private struct MCPConnectedAppRow: View {
 
     var body: some View {
         HStack(spacing: SettingsMetrics.listIconSpacing) {
-            Button(action: onInspect) {
-                HStack(spacing: SettingsMetrics.listIconSpacing) {
-                    MCPClientIcon(preset: MCPClientPreset.match(instanceName: instance.name))
-                    Text(instance.name)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    if instance.readOnly {
-                        SettingsStatusBadge(title: NSLocalizedString("只读", comment: ""), tone: .neutral)
-                    }
-                    Spacer(minLength: 0)
-                    Image(mingCute: "chevron.right", size: 12)
-                        .foregroundStyle(ThemeColor.kIconSubtle)
-                        .opacity(0.65)
-                        .accessibilityHidden(true)
-                }
-                .frame(minHeight: SettingsMetrics.controlHeight)
-                .contentShape(Rectangle())
+            MCPClientIcon(name: instance.name)
+            Text(instance.name)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if instance.readOnly {
+                SettingsStatusBadge(title: NSLocalizedString("只读", comment: ""), tone: .neutral)
             }
-            .buttonStyle(.pressless)
-            .background {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(ThemeColor.kInteractionHover)
-                    .opacity(hovered ? 1 : 0)
-                    .padding(.horizontal, -6)
-                    .allowsHitTesting(false)
-            }
-            .onHover { hovered = $0 }
+            Spacer(minLength: 0)
             SettingsRowActions(items: menuItems, rowTitle: instance.name, alwaysUseMenu: true)
                 .settingsTrailingIcon()
         }

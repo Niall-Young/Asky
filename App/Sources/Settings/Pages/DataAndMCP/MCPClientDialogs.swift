@@ -5,16 +5,45 @@ import SwiftUI
 import Theme
 import ToolService
 
+extension EnvironmentValues {
+    @Entry var mcpApplicationPaths: [String: String] = [:]
+}
+
 struct MCPClientIcon: View {
-    let preset: MCPClientPreset?
+    let name: String
+    var size: CGFloat = SettingsMetrics.listIconSize
+    @Environment(\.mcpApplicationPaths) private var paths
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var scale
 
     var body: some View {
-        if let preset, let icon = NSImage(named: "ModelProvider-\(preset.providerAssetID)") {
-            ModelProviderIcon(image: icon, size: SettingsMetrics.listIconSize)
-                .foregroundStyle(ThemeColor.kIconSubtle)
-        } else {
-            SettingsListGlyph(symbol: "link")
+        let preset = MCPClientPreset.match(instanceName: name)
+        let appName = preset == .claudeDesktop ? "Claude" : name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tile = RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+        Group {
+            if let path = paths[appName.lowercased()] {
+                // macOS app artwork includes a transparent margin around the visible tile.
+                ModelProviderIcon(image: NSWorkspace.shared.icon(forFile: path), size: size * 1.25)
+            } else if let preset, let icon = NSImage(named: "ModelProvider-\(preset.providerAssetID)") {
+                if size == SettingsMetrics.listIconSize {
+                    ModelProviderIcon(image: icon, size: size)
+                        .foregroundStyle(ThemeColor.kIconSubtle)
+                } else {
+                    ModelProviderIcon(image: icon, size: size * 0.68)
+                        .frame(width: size, height: size)
+                        .background(SolidWindowPalette.cardBackground(scheme), in: tile)
+                        .overlay(tile.strokeBorder(SettingsPalette.separator(scheme), lineWidth: 1 / scale))
+                }
+            } else {
+                Text(verbatim: appName.prefix(1).uppercased())
+                    .font(.system(size: size * 0.56, weight: .semibold, design: .rounded))
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .frame(width: size, height: size)
+                    .background(ThemeColor.kInteractionHover, in: tile)
+            }
         }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }
 
@@ -22,18 +51,12 @@ private struct MCPConnectionHero: View {
     let instance: MCPInstance
     let listening: Bool
     let subtitle: String
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.displayScale) private var scale
 
     var body: some View {
-        let tile = RoundedRectangle(cornerRadius: 11, style: .continuous)
         VStack(spacing: 6) {
-            HStack(spacing: 12) {
-                Image(nsImage: NSApp.applicationIconImage)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 44, height: 44)
-                    .clipShape(tile)
+            HStack(spacing: 16) {
+                ModelProviderIcon(image: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath), size: 80)
+                    .frame(width: 64, height: 64)
                 HStack(spacing: 6) {
                     ForEach(0..<3, id: \.self) { _ in
                         Circle()
@@ -41,21 +64,10 @@ private struct MCPConnectionHero: View {
                             .frame(width: 5, height: 5)
                     }
                 }
-                Group {
-                    if let preset = MCPClientPreset.match(instanceName: instance.name),
-                       let image = NSImage(named: "ModelProvider-\(preset.providerAssetID)") {
-                        ModelProviderIcon(image: image, size: 26)
-                    } else {
-                        Image(mingCute: "link", size: 24)
-                    }
-                }
-                .foregroundStyle(ThemeColor.kIconSubtle)
-                .frame(width: 44, height: 44)
-                .background(SolidWindowPalette.cardBackground(scheme), in: tile)
-                .overlay(tile.strokeBorder(SettingsPalette.separator(scheme), lineWidth: 1 / scale))
+                MCPClientIcon(name: instance.name, size: 64)
             }
             .accessibilityHidden(true)
-            .padding(.bottom, 6)
+            .padding(.vertical, 6)
             Text(instance.name)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(ThemeColor.kText)
@@ -139,33 +151,45 @@ struct MCPConnectClientDialog: View {
                         (.presets, NSLocalizedString("常用应用", comment: "")),
                         (.custom, NSLocalizedString("自定义应用", comment: ""))
                     ], accessibilityLabel: NSLocalizedString("连接应用", comment: ""))
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(mode == .presets
-                            ? NSLocalizedString("选择外部 Agent，Asky 将自动写入对应 MCP 配置并完成连接", comment: "")
-                            : NSLocalizedString("为任意支持 MCP 的外部 Agent 生成独立凭据与配置", comment: ""))
-                            .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                            .foregroundStyle(ThemeColor.kTextSubtle)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if mode == .presets {
+                    // Keep the preset list as the sizing reference without mounting an inactive text field.
+                    ZStack(alignment: .topLeading) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            description(NSLocalizedString("选择外部 Agent，Asky 将自动写入对应 MCP 配置并完成连接", comment: ""))
                             presets
-                        } else {
-                            custom
+                        }
+                        .opacity(mode == .presets ? 1 : 0)
+                        .allowsHitTesting(mode == .presets)
+                        .disabled(mode != .presets)
+                        .accessibilityHidden(mode != .presets)
+
+                        if mode == .custom {
+                            VStack(alignment: .leading, spacing: 10) {
+                                description(NSLocalizedString("为任意支持 MCP 的外部 Agent 生成独立凭据与配置", comment: ""))
+                                custom
+                                Spacer(minLength: 6)
+                                SettingsDialogActions(
+                                    primaryTitle: NSLocalizedString("创建并获取配置", comment: ""),
+                                    primaryDisabled: name.isEmpty || validationError != nil,
+                                    primaryAction: create,
+                                    cancelTitle: NSLocalizedString("取消", comment: ""),
+                                    cancelAction: close
+                                )
+                            }
                         }
                     }
-                    if mode == .custom {
-                        SettingsDialogActions(
-                            primaryTitle: NSLocalizedString("创建并获取配置", comment: ""),
-                            primaryDisabled: name.isEmpty || validationError != nil,
-                            primaryAction: create,
-                            cancelTitle: NSLocalizedString("取消", comment: ""),
-                            cancelAction: close
-                        )
-                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
         .settingsDialogSurface(width: SettingsMetrics.dialogWidthStandard)
         .onExitCommand(perform: close)
+    }
+
+    private func description(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: SettingsMetrics.rowSubtitleSize))
+            .foregroundStyle(ThemeColor.kTextSubtle)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var presets: some View {
@@ -175,7 +199,7 @@ struct MCPConnectClientDialog: View {
                 let action = connected ? NSLocalizedString("重新连接", comment: "") : NSLocalizedString("连接", comment: "")
                 if preset != MCPClientPreset.allCases.first { SettingsCardDivider() }
                 HStack(spacing: SettingsMetrics.listIconSpacing) {
-                    MCPClientIcon(preset: preset)
+                    MCPClientIcon(name: preset.displayName)
                     Text(preset.displayName)
                     if connected {
                         SettingsStatusBadge(title: NSLocalizedString("已连接", comment: ""), tone: .positive)
@@ -229,7 +253,7 @@ private struct MCPCredentialHandoffView: View {
     private enum CopyTarget: Equatable { case snippet(Format), field(FieldKey) }
 
     private let preset: MCPClientPreset?
-    @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var scheme
     @State private var format: Format
     @State private var copiedTarget: CopyTarget?
     @State private var copyID: UUID?
@@ -245,25 +269,47 @@ private struct MCPCredentialHandoffView: View {
         _format = State(initialValue: preset == .codex ? .toml : .json)
     }
 
-    private var snippet: String {
-        switch format {
-        case .json:
-            if let preset, preset != .codex {
-                return MCPClientConnector.configSnippet(
-                    for: preset, bridgePath: AppModel.bridgeExecutablePath, credential: credential
-                )
-            }
-            return DataAndMCPSettingsView.mcpConfigSnippet(credential: credential)
-        case .toml:
+    private func snippet(_ format: Format, credential: String) -> String {
+        if format == .toml {
             return MCPClientConnector.tomlConfigSnippet(bridgePath: AppModel.bridgeExecutablePath, credential: credential)
-        case .fields:
-            return ""
         }
+        if let preset, preset != .codex {
+            return MCPClientConnector.configSnippet(
+                for: preset, bridgePath: AppModel.bridgeExecutablePath, credential: credential
+            )
+        }
+        return DataAndMCPSettingsView.mcpConfigSnippet(credential: credential)
     }
 
-    // Match three standard Settings rows and two physical-pixel dividers.
+    private var maskedCredential: String { "••••••••" + credential.suffix(6) }
+
+    // Size all three formats from the longest one, including preset-specific JSON properties.
+    private let lineHeight: CGFloat = 17
     private var previewHeight: CGFloat {
-        3 * (SettingsMetrics.rowMinHeight + 2 * SettingsMetrics.rowVerticalPadding) + 2 / displayScale
+        let json = snippet(.json, credential: maskedCredential)
+        return CGFloat(json.split(separator: "\n", omittingEmptySubsequences: false).count) * lineHeight + 24
+    }
+
+    private var codePreview: some View {
+        let code = snippet(format, credential: maskedCredential)
+        let styled = NSMutableAttributedString(string: code)
+        MarkdownTextStyle.highlight(code, as: format == .toml ? .toml : .json, in: styled, scheme: scheme)
+        let highlighted = AttributedString(styled)
+        let lines = highlighted.characters.split(separator: "\n", omittingEmptySubsequences: false)
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(lines.indices, id: \.self) { index in
+                let line = lines[index]
+                Text(AttributedString(highlighted[line.startIndex..<line.endIndex]))
+                    .fileNameLineLimit(1)
+                    .frame(height: lineHeight)
+            }
+        }
+        .font(.system(size: 12, design: .monospaced))
+        .foregroundStyle(ThemeColor.kText)
+        .textSelection(.disabled)
+        .padding(.horizontal, SettingsMetrics.rowHorizontalPadding)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     var body: some View {
@@ -271,46 +317,40 @@ private struct MCPCredentialHandoffView: View {
             MCPConnectionHero(
                 instance: instance, listening: app.isMCPListening,
                 subtitle: regenerated
-                    ? NSLocalizedString("旧凭据已失效。新凭据仅在本次显示", comment: "")
-                    : NSLocalizedString("凭据仅在本次显示，复制到目标 Agent 的 MCP 配置即可完成连接", comment: "")
+                    ? NSLocalizedString("旧凭据已失效，请在关闭前复制新配置", comment: "")
+                    : NSLocalizedString("请在关闭前复制配置，粘贴到目标应用的 MCP 设置中", comment: "")
             )
             .overlay(alignment: .topTrailing) { SettingsDialogHeader(title: "", close: close) }
-            SettingsSegmentedControl(selection: $format, options: [
-                (.json, "JSON"), (.fields, NSLocalizedString("字段", comment: "")), (.toml, "TOML")
-            ], accessibilityLabel: NSLocalizedString("配置格式", comment: ""))
-            SettingsDialogCard {
-                if format == .fields {
-                    field(.command, NSLocalizedString("命令路径", comment: ""), value: AppModel.bridgeExecutablePath)
-                    SettingsCardDivider()
-                    field(.environment, NSLocalizedString("环境变量", comment: ""), value: MCPClientConnector.credentialEnvKey)
-                    SettingsCardDivider()
-                    field(.credential, NSLocalizedString("凭据", comment: ""), value: credential)
-                } else {
-                    AskyScrollView {
-                        Text(verbatim: snippet)
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(ThemeColor.kText)
-                            .textSelection(.disabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(14)
+            VStack(spacing: 12) {
+                HStack {
+                    SettingsSegmentedControl(selection: $format, options: [
+                        (.json, "JSON"), (.fields, NSLocalizedString("字段", comment: "")), (.toml, "TOML")
+                    ], accessibilityLabel: NSLocalizedString("配置格式", comment: ""))
+                    Spacer()
+                    if format != .fields {
+                        let copied = copiedTarget == .snippet(format)
+                        SettingsButton(
+                            copied ? NSLocalizedString("已复制", comment: "") : NSLocalizedString("复制配置", comment: ""),
+                            systemImage: copied ? "checkmark" : "copy"
+                        ) { copy(snippet(format, credential: credential), to: .snippet(format)) }
                     }
-                    .frame(height: previewHeight)
-                    .id(format)
                 }
-            }
-            HStack {
-                if format != .fields {
-                    let copied = copiedTarget == .snippet(format)
-                    SettingsButton(
-                        copied ? NSLocalizedString("已复制", comment: "") : NSLocalizedString("复制配置", comment: ""),
-                        systemImage: copied ? "checkmark" : "copy"
-                    ) { copy(snippet, to: .snippet(format)) }
+                SettingsDialogCard {
+                    if format == .fields {
+                        field(.command, NSLocalizedString("命令路径", comment: ""), value: AppModel.bridgeExecutablePath)
+                        SettingsCardDivider()
+                        field(.environment, NSLocalizedString("环境变量", comment: ""), value: MCPClientConnector.credentialEnvKey)
+                        SettingsCardDivider()
+                        field(.credential, NSLocalizedString("凭据", comment: ""), value: credential)
+                    } else {
+                        codePreview
+                    }
                 }
-                Spacer()
-                SettingsButton(NSLocalizedString("完成", comment: ""), isProminent: true, minimumWidth: 76, action: close)
-                    .keyboardShortcut(.defaultAction)
+                .frame(height: previewHeight)
             }
+            SettingsButton(NSLocalizedString("完成", comment: ""), isProminent: true, minimumWidth: 76, action: close)
+                .keyboardShortcut(.defaultAction)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .task(id: copyID) {
             guard copyID != nil else { return }
@@ -324,7 +364,7 @@ private struct MCPCredentialHandoffView: View {
         return SettingsCardRow {
             HStack(spacing: SettingsMetrics.rowSpacing) {
                 Text(title).fixedSize()
-                Text(verbatim: key == .credential ? "••••••••" + value.suffix(6) : value)
+                Text(verbatim: key == .credential ? maskedCredential : value)
                     .font(.system(size: 12, design: .monospaced))
                     .foregroundStyle(ThemeColor.kTextSubtle)
                     .lineLimit(1)
@@ -337,6 +377,7 @@ private struct MCPCredentialHandoffView: View {
                 .help(NSLocalizedString("复制", comment: ""))
                 .settingsTrailingIcon()
             }
+            .frame(maxHeight: .infinity)
         }
     }
 
