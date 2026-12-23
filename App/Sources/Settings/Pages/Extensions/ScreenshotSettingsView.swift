@@ -25,7 +25,7 @@ struct ScreenshotExtensionDescriptor: SettingsExtensionDescriptor {
                 title: L10n.text("保存位置"),
                 breadcrumb: title,
                 iconAsset: iconAsset,
-                keywords: ["screenshot", "folder", "save", "desktop", "保存", "文件夹"],
+                keywords: ["screenshot", "folder", "save", "downloads", "保存", "文件夹", "下载"],
                 destination: .extensionModule(id, highlightID: "screenshot-folder")
             ),
             SettingsSearchItem(
@@ -61,13 +61,6 @@ struct ScreenshotSettingsView: View {
     }
 
     private var active: Bool { app.preferences.screenshotEnabled }
-
-    private var displaySaveDirectory: String {
-        if let custom = app.preferences.screenshotSaveDirectoryPath, !custom.isEmpty {
-            return (custom as NSString).abbreviatingWithTildeInPath
-        }
-        return L10n.text("桌面（默认）")
-    }
 
     private var previewDismissOptions: [(Double, String)] {
         [
@@ -120,23 +113,14 @@ struct ScreenshotSettingsView: View {
                     }
 
                     LabeledContent(L10n.text("保存位置")) {
-                        HStack(spacing: 8) {
-                            Text(displaySaveDirectory)
-                                .font(.system(size: 12))
-                                .foregroundStyle(ThemeColor.kTextSubtle)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                                .frame(maxWidth: 220, alignment: .trailing)
-
-                            SettingsButton(L10n.text("选择文件夹")) {
-                                chooseSaveDirectory()
-                            }
-
-                            if app.preferences.screenshotSaveDirectoryPath != nil {
-                                SettingsButton(L10n.text("恢复默认")) {
-                                    app.preferences.screenshotSaveDirectoryPath = nil
-                                }
-                            }
+                        let directory = app.preferences.resolvedScreenshotSaveDirectory
+                        SettingsOutputDirectoryPicker(
+                            directory: directory,
+                            canReset: directory.path != URL.downloadsDirectory.path,
+                            onChoose: chooseSaveDirectory
+                        ) {
+                            app.preferences.screenshotSaveDirectoryPath = nil
+                            app.settingsToast.showSuccess(L10n.text("已恢复默认"))
                         }
                     }
                     .settingsHighlightTarget("screenshot-folder", router: app.settingsRouter)
@@ -188,21 +172,18 @@ struct ScreenshotSettingsView: View {
         }
     }
 
-    private func chooseSaveDirectory() {
+    private func chooseSaveDirectory(initial directory: URL) {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
         panel.prompt = L10n.text("选择")
-        if let existing = app.preferences.screenshotSaveDirectoryPath {
-            panel.directoryURL = URL(filePath: existing)
-        } else {
-            panel.directoryURL = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
-        }
-        if panel.runModal() == .OK, let url = panel.url {
-            app.preferences.screenshotSaveDirectoryPath = url.path
-        }
+        panel.directoryURL = directory
+        guard panel.runModal() == .OK, let chosen = panel.url?.standardizedFileURL,
+              chosen.path != directory.path else { return }
+        app.preferences.screenshotSaveDirectoryPath = chosen.path == URL.downloadsDirectory.path ? nil : chosen.path
+        app.settingsToast.showSuccess(L10n.text("已保存"))
     }
 }
 

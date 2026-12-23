@@ -425,7 +425,7 @@ final class ScreenshotCoordinator {
     @discardableResult
     private func saveImageToDisk(_ image: CGImage, label: String?, showHUD: Bool) -> URL? {
         let format = app.preferences.screenshotExportFormat
-        let directory = resolveSaveDirectory()
+        let directory = app.preferences.resolvedScreenshotSaveDirectory
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let data = try ScreenshotImageEncoder.encode(image, format: format)
@@ -479,14 +479,6 @@ final class ScreenshotCoordinator {
         let colorScheme: ColorScheme = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light
         PermissionAuthorizationWindow.shared.show(.screenRecording, colorScheme: colorScheme)
         return false
-    }
-
-    private func resolveSaveDirectory() -> URL {
-        if let custom = app.preferences.screenshotSaveDirectoryPath, !custom.isEmpty {
-            return URL(filePath: custom)
-        }
-        return FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Desktop", isDirectory: true)
     }
 
     private func writeStagingFile(image: CGImage, format: ScreenshotExportFormat, label: String?) throws -> URL {

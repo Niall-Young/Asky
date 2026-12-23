@@ -190,16 +190,14 @@ struct AgentSettingsView: View {
                 }
 
                 LabeledContent(NSLocalizedString("生成文件目录", comment: "")) {
-                    let folderURL = app.settings.resolvedGeneratedFilesDirectory
-                    SettingsFilePicker(
-                        value: (folderURL.path as NSString).abbreviatingWithTildeInPath,
-                        helpText: folderURL.path,
-                        valueColor: .kTextSubtle,
-                        emptyButtonTitle: NSLocalizedString("更换…", comment: ""),
-                        showsChooseButton: false,
-                        moreMenuItems: generatedFilesDirectoryMenuItems(for: folderURL),
-                        onChoose: { chooseGeneratedFilesDirectory(initial: folderURL) }
-                    )
+                    SettingsOutputDirectoryPicker(
+                        directory: app.settings.resolvedGeneratedFilesDirectory,
+                        canReset: app.settings.hasCustomGeneratedFilesDirectory,
+                        onChoose: chooseGeneratedFilesDirectory
+                    ) {
+                        app.settings.generatedFilesDirectory = nil
+                        app.settingsToast.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
+                    }
                 }
             }
             }
@@ -242,25 +240,6 @@ struct AgentSettingsView: View {
 
     private static func formatCardDate(_ date: Date) -> String {
         cardDateFormatter.string(from: date)
-    }
-
-    private func generatedFilesDirectoryMenuItems(for folderURL: URL) -> [SettingsMoreMenuItem] {
-        var items: [SettingsMoreMenuItem] = [
-            .action(NSLocalizedString("更换…", comment: ""), icon: "folder.open") {
-                chooseGeneratedFilesDirectory(initial: folderURL)
-            },
-            .action(NSLocalizedString("在访达中打开目录", comment: ""),
-                    actionIcon: .application(bundleID: "com.apple.finder")) {
-                GeneratedFileService.openOutputDirectory(folderURL)
-            }
-        ]
-        if app.settings.hasCustomGeneratedFilesDirectory {
-            items.append(.action(NSLocalizedString("恢复默认", comment: ""), icon: "arrow.counterclockwise") {
-                app.settings.generatedFilesDirectory = nil
-                app.settingsToast.showSuccess(NSLocalizedString("已恢复默认", comment: ""))
-            })
-        }
-        return items
     }
 
     private func chooseGeneratedFilesDirectory(initial folderURL: URL) {

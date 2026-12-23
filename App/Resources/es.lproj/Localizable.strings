@@ -1492,12 +1492,10 @@
 "未找到可捕获的应用窗口" = "No se encontró ninguna ventana capturable";
 "未检测到可用显示器" = "No se detectaron pantallas disponibles";
 "未识别到文字" = "No se reconoció texto";
-"桌面（默认）" = "Escritorio (predeterminado)";
 "滚动截长图功能将在下一阶段上线" = "La captura con desplazamiento llegará en la siguiente fase";
 "窗口截图保留阴影" = "Incluir sombra de ventana";
 "贴图置顶" = "Fijar en pantalla";
 "选择" = "Elegir";
-"选择文件夹" = "Elegir carpeta";
 "透明度" = "Opacidad";
 "缩放比例" = "Zoom";
 "链接 %@" = "Vincular %@";

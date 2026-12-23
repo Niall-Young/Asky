@@ -1492,12 +1492,10 @@
 "未找到可捕获的应用窗口" = "No capturable app window found";
 "未检测到可用显示器" = "No available displays detected";
 "未识别到文字" = "No text recognized";
-"桌面（默认）" = "Desktop (Default)";
 "滚动截长图功能将在下一阶段上线" = "Scrolling screenshot is coming in the next phase";
 "窗口截图保留阴影" = "Include window shadow";
 "贴图置顶" = "Pin to Screen";
 "选择" = "Choose";
-"选择文件夹" = "Choose Folder";
 "透明度" = "Opacity";
 "缩放比例" = "Zoom";
 "链接 %@" = "Link %@";

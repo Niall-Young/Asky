@@ -46,6 +46,12 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var screenshotEnabled = true
     var screenshotExportFormat: ScreenshotExportFormat = .png
     var screenshotSaveDirectoryPath: String?
+
+    var resolvedScreenshotSaveDirectory: URL {
+        guard let path = screenshotSaveDirectoryPath, !path.isEmpty else { return .downloadsDirectory }
+        return URL(filePath: (path as NSString).expandingTildeInPath, directoryHint: .isDirectory).standardizedFileURL
+    }
+
     var screenshotDefaultAction: ScreenshotDefaultAction = .copyOnly
     var screenshotIncludeWindowShadow = true
     var screenshotIncludeCursor = false

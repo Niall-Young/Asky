@@ -39,6 +39,23 @@ enum ConfigurationBackupRegression {
         application.run()
     }
 
+    private static func checkScreenshotSaveDirectory() throws {
+        var settings = try JSONDecoder().decode(SettingsPreferences.self, from: Data("{}".utf8))
+        try require(settings.resolvedScreenshotSaveDirectory.path == URL.downloadsDirectory.path,
+                    "Missing screenshot directory must default to Downloads")
+        settings.screenshotSaveDirectoryPath = ""
+        try require(settings.resolvedScreenshotSaveDirectory.path == URL.downloadsDirectory.path,
+                    "Empty screenshot directory must default to Downloads")
+        settings.screenshotSaveDirectoryPath = URL.desktopDirectory.path
+        let data = try JSONEncoder().encode(settings)
+        settings = try JSONDecoder().decode(SettingsPreferences.self, from: data)
+        try require(settings.resolvedScreenshotSaveDirectory.path == URL.desktopDirectory.path,
+                    "Explicit Desktop selection must survive a round trip")
+        settings.screenshotSaveDirectoryPath = nil
+        try require(settings.resolvedScreenshotSaveDirectory.path == URL.downloadsDirectory.path,
+                    "Resetting the screenshot directory must restore Downloads")
+    }
+
     private static func checkScreenshotPreviewMigration(_ commands: Data) throws {
         var root = try JSONSerialization.jsonObject(with: commands) as! [String: Any]
         var prefs = root["preferences"] as! [String: Any]
@@ -213,6 +230,7 @@ enum ConfigurationBackupRegression {
         let minimalRoot = baseTemp.appendingPathComponent("minimal", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: baseTemp) }
 
+        try checkScreenshotSaveDirectory()
         try checkBuiltInMigration(baseTemp)
 
         // 0. Default export filename format
