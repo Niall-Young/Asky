@@ -8,6 +8,7 @@ struct ScreenshotArtwork {
     let image: CGImage
     let viewport: CGRect
     let document: ScreenshotAnnotationDocument
+    var beautify = ScreenshotBeautifySettings()
 }
 
 @MainActor @Observable

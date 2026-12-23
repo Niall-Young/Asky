@@ -58,7 +58,8 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 - **屏幕取色**：按所选格式复制色值，保留最近 200 种颜色
 - **截图**：支持区域与智能窗口吸附截图、多显示器冻结选区、像素放大镜（按 `C` 复制色值）、全屏截图、贴图置顶、OCR 取字、左下角可拖拽预览浮窗（支持 PNG / JPEG / HEIC），以及与 AI 对话的双向联动（选区/预览卡「问 Asky」与对话 `+` 号菜单「链接 {应用名}」静默直截上一活跃窗口）；在「设置 › 功能 › 截图」统一配置导出格式、保存位置、浮窗与各命令快捷键
   - 在选区直接画形状、箭头、笔迹和荧光线，也可添加文字、步骤序号、马赛克、模糊、聚光灯和放大镜。按 `T` 后点击选区输入文字，回车确认，双击文字可修改。按 `V` 选择标注。主工具栏可撤销（`⌘Z`）和重做（`⇧⌘Z`）。
-  - 从预览卡或贴图选择「编辑标注」可在独立窗口继续修改。复制和保存时按原图像素尺寸合成，导出的图片不含可编辑图层。
+  - 从预览卡或贴图选择「编辑标注」或「美化」可继续调整原图上的标注和背景。可选自适应主色、15 套渐变、纯色、亮暗网格、6 张内置壁纸或当前桌面壁纸，也可在「自定义」中导入 PNG、JPEG、HEIC、WebP 或 TIFF 图片，保存在本机。
+  - 调整内边距、圆角、阴影、内衬、柔焦和颗粒。画布可自动适配或选用 16:9、4:3、1:1、3:2、4:5、9:16，按原图像素向外扩展。复制、保存和「问 Asky」使用合成图。可编辑状态仅随编辑窗口、预览卡和贴图保留。
 - **浏览器搜索**：搜索 Chrome、Safari、Dia 与 ego(lite) 的标签页、书签和浏览历史
 
 全新安装默认开启以上功能；升级会保留原有开关、关键词、快捷键和数据，未安装或已停用的功能可在各自设置页开启。
@@ -281,7 +282,8 @@ New installations start with four tools turned off. Enable Notepad and Window Ma
 - **Pick Screen Color**: copy colors in your preferred format and keep the last 200 distinct colors
 - **Screenshot**: multi-display frozen area and smart window capture with a live pixel loupe (press `C` to copy color), full-screen capture, floating pin windows, OCR text extraction, draggable bottom-left preview cards (PNG / JPEG / HEIC), and two-way AI chat integration (**Ask Asky** actions plus **Link {App}** in the chat `+` menu to silently capture the previous active app window); configure export format, folder, overlay, and shortcuts in **Settings › Features › Screenshot**
   - Draw shapes, arrows, pen strokes and highlights directly on the selection. Add text, step numbers, pixelation, blur, spotlights or magnifiers. Press `T`, click inside the selection, and type. Press Return to finish or double-click existing text to edit it. Press `V` to select annotations. The main toolbar includes Undo (`⌘Z`) and Redo (`⇧⌘Z`).
-  - Choose **Edit annotations** on a preview card or pin to continue in a separate window. Copying or saving flattens the layers at the original pixel dimensions.
+  - Choose **Edit annotations** or **Beautify** on a preview card or pin to keep editing the original screenshot. Match its colors or choose from 15 gradients, solid colors, light and dark grids, six built-in wallpapers, and your desktop wallpaper. Under **Custom**, import a PNG, JPEG, HEIC, WebP, or TIFF image to store locally.
+  - Adjust padding, corners, shadow, inset, blur, and grain. The canvas expands around the original pixels using Auto, 16:9, 4:3, 1:1, 3:2, 4:5, or 9:16. Copy, Save, and **Ask Asky** use a flattened image. Editable layers stay with the editor, preview card, and pin.
 - **Browser Search**: find tabs, bookmarks, and browsing history in Chrome, Safari, Dia, and ego(lite)
 
 These features are on for new installations. Upgrades preserve previous switches, keywords, shortcuts, and data; removed or previously uninstalled features stay off until enabled in their settings.

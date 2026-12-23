@@ -6,7 +6,7 @@ import SwiftUI
 import Theme
 
 struct ScreenshotPinCallbacks {
-    let onEdit: (CGImage, String?, ScreenshotArtwork?) -> Void
+    let onEdit: (CGImage, String?, ScreenshotArtwork?, Bool) -> Void
     let onCopy: (CGImage) -> Void
     let onSave: (CGImage, String?) -> Void
     let onOCR: (CGImage) -> Void
@@ -167,7 +167,7 @@ private final class ScreenshotPinWindowController {
         let bottomPillView = PinBottomPillHUD(
             state: state,
             onCycleOpacity: { [weak self] in self?.cycleOpacity() },
-            onEdit: { [weak self] in self?.edit() },
+            onEdit: { [weak self] in self?.edit(beautify: $0) },
             onCopy: { [weak self] in
                 guard let self else { return }
                 self.callbacks.onCopy(self.cgImage)
@@ -306,8 +306,8 @@ private final class ScreenshotPinWindowController {
         menu.popUp(positioning: nil, at: location, in: canvasView)
     }
 
-    private func edit() {
-        callbacks.onEdit(cgImage, label, artwork)
+    private func edit(beautify: Bool = false) {
+        callbacks.onEdit(cgImage, label, artwork, beautify)
     }
 
     private func makeContextMenu() -> NSMenu {
@@ -315,6 +315,9 @@ private final class ScreenshotPinWindowController {
         let editItem = menuItem(L10n.text("编辑标注")) { [weak self] in self?.edit() }
         editItem.image = MingCute.image("edit-3")
         menu.addItem(editItem)
+        let beautifyItem = menuItem(L10n.text("美化")) { [weak self] in self?.edit(beautify: true) }
+        beautifyItem.image = MingCute.image("paintbrush")
+        menu.addItem(beautifyItem)
         menu.addItem(menuItem(L10n.text("复制图片")) { [weak self] in
             guard let self else { return }
             self.callbacks.onCopy(self.cgImage)
@@ -682,7 +685,7 @@ private struct PinStatusBadgeHUD: View {
 private struct PinBottomPillHUD: View {
     @Bindable var state: ScreenshotPinState
     let onCycleOpacity: () -> Void
-    let onEdit: () -> Void
+    let onEdit: (Bool) -> Void
     let onCopy: () -> Void
     let onSave: () -> Void
     let onAskAI: () -> Void
@@ -693,7 +696,8 @@ private struct PinBottomPillHUD: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 2) {
                 PinGlassPillButton(symbol: "eye", tooltip: L10n.text("透明度"), action: onCycleOpacity)
-                PinGlassPillButton(symbol: "edit-3", tooltip: L10n.text("编辑标注"), action: onEdit)
+                PinGlassPillButton(symbol: "edit-3", tooltip: L10n.text("编辑标注")) { onEdit(false) }
+                PinGlassPillButton(symbol: "paintbrush", tooltip: L10n.text("美化")) { onEdit(true) }
                 PinGlassPillButton(symbol: "copy", tooltip: L10n.text("复制"), action: onCopy)
                 PinGlassPillButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存"), action: onSave)
                 PinGlassPillButton(symbol: "sparkles", tooltip: L10n.text("问 Asky"), action: onAskAI)
@@ -701,9 +705,16 @@ private struct PinBottomPillHUD: View {
                 PinZoomPercentButton(percent: state.zoomPercent, action: onResetZoom)
             }
             HStack(spacing: 2) {
-                PinGlassPillButton(symbol: "edit-3", tooltip: L10n.text("编辑标注"), action: onEdit)
+                PinGlassPillButton(symbol: "edit-3", tooltip: L10n.text("编辑标注")) { onEdit(false) }
+                PinGlassPillButton(symbol: "paintbrush", tooltip: L10n.text("美化")) { onEdit(true) }
                 PinGlassPillButton(symbol: "copy", tooltip: L10n.text("复制"), action: onCopy)
                 PinGlassPillButton(symbol: "sparkles", tooltip: L10n.text("问 Asky"), action: onAskAI)
+                PinGlassPillButton(symbol: "ellipsis.vertical", tooltip: L10n.text("更多"), action: onShowMoreMenu)
+            }
+            HStack(spacing: 2) {
+                PinGlassPillButton(symbol: "edit-3", tooltip: L10n.text("编辑标注")) { onEdit(false) }
+                PinGlassPillButton(symbol: "paintbrush", tooltip: L10n.text("美化")) { onEdit(true) }
+                PinGlassPillButton(symbol: "copy", tooltip: L10n.text("复制"), action: onCopy)
                 PinGlassPillButton(symbol: "ellipsis.vertical", tooltip: L10n.text("更多"), action: onShowMoreMenu)
             }
         }

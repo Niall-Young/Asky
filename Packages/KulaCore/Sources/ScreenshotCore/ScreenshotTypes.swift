@@ -106,7 +106,7 @@ public struct ScreenshotWindowCandidate: Equatable, Hashable, Sendable {
 }
 
 /// Sampled RGB color in 0...255 space from a captured frame.
-public struct SampledRGB: Equatable, Hashable, Sendable {
+public struct SampledRGB: Equatable, Hashable, Codable, Sendable {
     public let red: UInt8
     public let green: UInt8
     public let blue: UInt8

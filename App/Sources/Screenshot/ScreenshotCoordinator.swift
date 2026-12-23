@@ -32,7 +32,9 @@ final class ScreenshotCoordinator {
         try? FileManager.default.createDirectory(at: tempStagingDirectory, withIntermediateDirectories: true)
 
         self.pinManager = ScreenshotPinManager(callbacks: ScreenshotPinCallbacks(
-            onEdit: { [weak self] image, label, artwork in self?.edit(image, label: label, artwork: artwork) },
+            onEdit: { [weak self] image, label, artwork, beautify in
+                self?.edit(image, label: label, artwork: artwork, beautify: beautify)
+            },
             onCopy: { [weak self] image in self?.copyImageToPasteboard(image, showHUD: true) },
             onSave: { [weak self] image, label in _ = self?.saveImageToDisk(image, label: label, showHUD: true) },
             onOCR: { [weak self] image in self?.runOCR(on: image) },
@@ -40,7 +42,9 @@ final class ScreenshotCoordinator {
         ))
 
         self.previewTray = ScreenshotPreviewTrayController(callbacks: ScreenshotPreviewCallbacks(
-            onEdit: { [weak self] item in self?.edit(item.cgImage, label: item.label, artwork: item.artwork) },
+            onEdit: { [weak self] item, beautify in
+                self?.edit(item.cgImage, label: item.label, artwork: item.artwork, beautify: beautify)
+            },
             onCopy: { [weak self] item in self?.copyImageToPasteboard(item.cgImage, showHUD: true) },
             onSave: { [weak self] item in _ = self?.saveImageToDisk(item.cgImage, label: item.label, showHUD: true) },
             onPin: { [weak self] item in self?.pinManager.pin(image: item.cgImage, label: item.label, artwork: item.artwork) },
@@ -50,12 +54,17 @@ final class ScreenshotCoordinator {
         ))
     }
 
-    private func edit(_ image: CGImage, label: String?, artwork: ScreenshotArtwork?) {
-        let editor = ScreenshotEditorWindow(image: image, artwork: artwork) { [weak self] action, output, source in
+    private func edit(_ image: CGImage, label: String?, artwork: ScreenshotArtwork?, beautify: Bool) {
+        let editor = ScreenshotEditorWindow(image: image, artwork: artwork, showBeautify: beautify) { [weak self] action, output, source in
             guard let self else { return }
             switch action {
-            case .copy: self.copyImageToPasteboard(output, showHUD: true)
-            case .save: _ = self.saveImageToDisk(output, label: label, showHUD: true)
+            case .copy:
+                self.copyImageToPasteboard(output, showHUD: true)
+                self.presentPreviewTrayIfEnabled(image: output, existingURL: nil, label: label, isSaved: false, artwork: source)
+            case .save:
+                if let url = self.saveImageToDisk(output, label: label, showHUD: true) {
+                    self.presentPreviewTrayIfEnabled(image: output, existingURL: url, label: label, isSaved: true, artwork: source)
+                }
             case .pin: self.pinManager.pin(image: output, label: label, artwork: source)
             case .ocr: self.runOCR(on: output)
             case .askAI: self.sendToAIChat(image: output, label: label)
