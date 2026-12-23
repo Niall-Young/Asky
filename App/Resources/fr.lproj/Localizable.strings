@@ -1461,7 +1461,6 @@
 "关闭贴图" = "Fermer l'épingle";
 "前往授权" = "Autoriser";
 "区域、窗口与长图截图，支持标注、贴图、取字和 AI 联动" = "Capturez zones, fenêtres et pages défilantes avec annotations, épingles, OCR et IA";
-"发送截图到 AI 对话" = "Envoyer la capture au chat IA";
 "复制并保存" = "Copier et enregistrer";
 "复制截图失败" = "Impossible de copier la capture";
 "复制色值" = "Copier la couleur";
@@ -1486,20 +1485,15 @@
 "折叠贴图" = "Réduire l'épingle";
 "拖拽预览图可直接分享到其他应用或 AI 对话" = "Glissez la miniature pour partager vers d'autres apps ou le chat IA";
 "捕获与浮窗" = "Capture et aperçu";
-"提取为 Markdown" = "Extraire en Markdown";
 "提取文字" = "Extraire le texte";
 "文字识别失败" = "Échec de la reconnaissance de texte";
-"新开对话并询问" = "Demander dans un nouveau chat";
 "无法将截图传入对话" = "Impossible de joindre la capture au chat";
-"更多 AI 动作" = "Plus d'actions IA";
 "未找到可捕获的应用窗口" = "Aucune fenêtre d'app capturable trouvée";
 "未检测到可用显示器" = "Aucun écran disponible détecté";
 "未识别到文字" = "Aucun texte reconnu";
 "桌面（默认）" = "Bureau (par défaut)";
 "滚动截长图功能将在下一阶段上线" = "La capture défilante arrivera à la prochaine étape";
 "窗口截图保留阴影" = "Inclure l'ombre de fenêtre";
-"翻译图中内容" = "Traduire l'image";
-"解释 / 排查问题" = "Expliquer / Dépanner";
 "贴图置顶" = "Épingler à l'écran";
 "选择" = "Choisir";
 "选择文件夹" = "Choisir un dossier";
@@ -1507,7 +1501,6 @@
 "重置大小" = "Réinitialiser la taille";
 "链接 %@" = "Lier %@";
 "问 Asky" = "Demander à Asky";
-"问 Asky（当前对话）" = "Demander à Asky (chat actuel)";
 "需要开启屏幕录制权限才能截图" = "L'autorisation d'enregistrement d'écran est requise pour capturer";
 "预览浮窗停留时长" = "Durée d'affichage de l'aperçu";
 "不透明度: %d%%" = "Opacité : %d%%";

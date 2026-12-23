@@ -76,41 +76,6 @@ public enum ScreenshotCommand: String, CaseIterable, Codable, Identifiable, Send
     public var entry: (String, String) { (rawValue, defaultTitleKey) }
 }
 
-/// Quick presets for sending a screenshot into Asky AI chat.
-public enum ScreenshotAskAIPreset: String, CaseIterable, Identifiable, Sendable {
-    case askCurrent
-    case askNewChat
-    case translate
-    case explain
-    case extractMarkdown
-
-    public var id: String { rawValue }
-
-    public var startsNewConversation: Bool {
-        self == .askNewChat
-    }
-
-    public var autoSubmit: Bool {
-        switch self {
-        case .askCurrent, .askNewChat: false
-        case .translate, .explain, .extractMarkdown: true
-        }
-    }
-
-    public var defaultPrompt: String? {
-        switch self {
-        case .askCurrent, .askNewChat:
-            return nil
-        case .translate:
-            return "请翻译这张截图中的文字，保持原有结构清晰可读"
-        case .explain:
-            return "请帮我分析这张截图里的内容，如果有报错或异常请指出原因和解决建议"
-        case .extractMarkdown:
-            return "请提取这张截图中的内容并整理为结构清晰的 Markdown（如有表格请还原为 Markdown 表格）"
-        }
-    }
-}
-
 /// Window metadata normalized to AppKit global screen coordinates (origin at bottom-left of primary display).
 public struct ScreenshotWindowCandidate: Equatable, Hashable, Sendable {
     public let windowID: UInt32

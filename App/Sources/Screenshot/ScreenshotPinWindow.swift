@@ -9,7 +9,7 @@ struct ScreenshotPinCallbacks {
     let onCopy: (CGImage) -> Void
     let onSave: (CGImage, String?) -> Void
     let onOCR: (CGImage) -> Void
-    let onAskAI: (CGImage, String?, ScreenshotAskAIPreset) -> Void
+    let onAskAI: (CGImage, String?) -> Void
 }
 
 /// Manages multiple floating borderless "Pin to Screen" screenshot windows styled after 1Capture:
@@ -172,7 +172,7 @@ private final class ScreenshotPinWindowController {
             },
             onAskAI: { [weak self] in
                 guard let self else { return }
-                self.callbacks.onAskAI(self.cgImage, self.label, .askCurrent)
+                self.callbacks.onAskAI(self.cgImage, self.label)
             },
             onShowMoreMenu: { [weak self] in
                 self?.presentMoreMenuFromHUD()
@@ -316,7 +316,7 @@ private final class ScreenshotPinWindowController {
         })
         menu.addItem(menuItem(L10n.text("问 Asky")) { [weak self] in
             guard let self else { return }
-            self.callbacks.onAskAI(self.cgImage, self.label, .askCurrent)
+            self.callbacks.onAskAI(self.cgImage, self.label)
         })
         menu.addItem(.separator())
 

@@ -20,7 +20,7 @@ struct ScreenshotPreviewCallbacks {
     let onSave: (ScreenshotPreviewItem) -> Void
     let onPin: (ScreenshotPreviewItem) -> Void
     let onOCR: (ScreenshotPreviewItem) -> Void
-    let onAskAI: (ScreenshotPreviewItem, ScreenshotAskAIPreset) -> Void
+    let onAskAI: (ScreenshotPreviewItem) -> Void
     let onDismiss: (UUID) -> Void
 }
 
@@ -82,8 +82,8 @@ final class ScreenshotPreviewTrayController {
                 self?.dismiss(id: item.id)
             },
             onOCR: { [weak self] in self?.callbacks.onOCR(item) },
-            onAskAI: { [weak self] preset in
-                self?.callbacks.onAskAI(item, preset)
+            onAskAI: { [weak self] in
+                self?.callbacks.onAskAI(item)
                 self?.dismiss(id: item.id)
             },
             onClose: { [weak self] in self?.dismiss(id: item.id) }
@@ -175,7 +175,7 @@ private struct ScreenshotPreviewCardView: View {
     let onSave: () -> Void
     let onPin: () -> Void
     let onOCR: () -> Void
-    let onAskAI: (ScreenshotAskAIPreset) -> Void
+    let onAskAI: () -> Void
     let onClose: () -> Void
 
     @State private var hovered = false
@@ -215,9 +215,7 @@ private struct ScreenshotPreviewCardView: View {
                 PreviewCardActionButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存"), action: onSave)
                 PreviewCardActionButton(symbol: "pin", tooltip: L10n.text("贴图"), action: onPin)
                 PreviewCardActionButton(symbol: "text.cursor", tooltip: L10n.text("提取文字"), action: onOCR)
-                PreviewCardActionButton(symbol: "sparkles", tooltip: L10n.text("问 Asky")) {
-                    onAskAI(.askCurrent)
-                }
+                PreviewCardActionButton(symbol: "sparkles", tooltip: L10n.text("问 Asky"), action: onAskAI)
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 4)

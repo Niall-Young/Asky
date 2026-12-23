@@ -17,7 +17,7 @@ enum ScreenshotOverlayOutcome {
     case save(CGImage, label: String?)
     case pin(CGImage, screenRect: CGRect, label: String?)
     case ocr(CGImage)
-    case askAI(CGImage, label: String?, preset: ScreenshotAskAIPreset)
+    case askAI(CGImage, label: String?)
     case copyColor(SampledRGB)
 }
 
@@ -203,7 +203,7 @@ final class ScreenshotSelectionOverlaySession {
         let toolbarContent = ScreenshotOverlayToolbarView(
             onOCR: { [weak self] in self?.performAction(.ocr) },
             onPin: { [weak self] in self?.performAction(.pin) },
-            onAskAI: { [weak self] preset in self?.performAction(.askAI(preset)) },
+            onAskAI: { [weak self] in self?.performAction(.askAI) },
             onSave: { [weak self] in self?.performAction(.save) },
             onCancel: { [weak self] in self?.finish(.cancel) },
             onCopy: { [weak self] in self?.performAction(.copy) }
@@ -224,7 +224,7 @@ final class ScreenshotSelectionOverlaySession {
         let probe = NSHostingView(rootView: toolbarContent)
         probe.layoutSubtreeIfNeeded()
         let fitting = probe.fittingSize
-        let size = CGSize(width: max(320, ceil(fitting.width)), height: max(46, ceil(fitting.height)))
+        let size = CGSize(width: max(240, ceil(fitting.width)), height: max(46, ceil(fitting.height)))
         let origin = ScreenshotCropGeometry.toolbarOrigin(
             for: selectionInScreen,
             toolbarSize: size,
@@ -236,7 +236,7 @@ final class ScreenshotSelectionOverlaySession {
     }
 
     private enum ToolbarAction {
-        case copy, save, pin, ocr, askAI(ScreenshotAskAIPreset)
+        case copy, save, pin, ocr, askAI
     }
 
     private func confirmDefault() {
@@ -307,7 +307,7 @@ final class ScreenshotSelectionOverlaySession {
         case .save: finish(.save(image, label: label))
         case .pin: finish(.pin(image, screenRect: screenRect, label: label))
         case .ocr: finish(.ocr(image))
-        case .askAI(let preset): finish(.askAI(image, label: label, preset: preset))
+        case .askAI: finish(.askAI(image, label: label))
         }
     }
 
@@ -960,7 +960,7 @@ private final class ScreenshotOverlayCanvasView: NSView {
 private struct ScreenshotOverlayToolbarView: View {
     let onOCR: () -> Void
     let onPin: () -> Void
-    let onAskAI: (ScreenshotAskAIPreset) -> Void
+    let onAskAI: () -> Void
     let onSave: () -> Void
     let onCancel: () -> Void
     let onCopy: () -> Void
@@ -969,25 +969,7 @@ private struct ScreenshotOverlayToolbarView: View {
         HStack(spacing: 4) {
             ToolbarIconButton(symbol: "text.cursor", tooltip: L10n.text("提取文字"), action: onOCR)
             ToolbarIconButton(symbol: "pin", tooltip: L10n.text("贴图置顶"), action: onPin)
-
-            ToolbarDivider()
-
-            // Flat icon buttons for direct one-click AI actions
-            ToolbarIconButton(symbol: "sparkles", tooltip: L10n.text("问 Asky（当前对话）")) {
-                onAskAI(.askCurrent)
-            }
-            ToolbarIconButton(symbol: "bubble.left", tooltip: L10n.text("新开对话并询问")) {
-                onAskAI(.askNewChat)
-            }
-            ToolbarIconButton(symbol: "globe", tooltip: L10n.text("翻译图中内容")) {
-                onAskAI(.translate)
-            }
-            ToolbarIconButton(symbol: "brain", tooltip: L10n.text("解释 / 排查问题")) {
-                onAskAI(.explain)
-            }
-            ToolbarIconButton(symbol: "text.document", tooltip: L10n.text("提取为 Markdown")) {
-                onAskAI(.extractMarkdown)
-            }
+            ToolbarIconButton(symbol: "sparkles", tooltip: L10n.text("问 Asky"), action: onAskAI)
 
             ToolbarDivider()
 

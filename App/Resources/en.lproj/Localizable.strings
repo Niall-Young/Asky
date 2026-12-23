@@ -1461,7 +1461,6 @@
 "关闭贴图" = "Close Pin";
 "前往授权" = "Grant Access";
 "区域、窗口与长图截图，支持标注、贴图、取字和 AI 联动" = "Capture areas, windows, and scrolling pages with annotations, pins, OCR, and AI chat";
-"发送截图到 AI 对话" = "Send screenshot to AI chat";
 "复制并保存" = "Copy and save";
 "复制截图失败" = "Failed to copy screenshot";
 "复制色值" = "Copy color";
@@ -1486,20 +1485,15 @@
 "折叠贴图" = "Collapse Pin";
 "拖拽预览图可直接分享到其他应用或 AI 对话" = "Drag thumbnail to share directly into other apps or AI chat";
 "捕获与浮窗" = "Capture & Overlay";
-"提取为 Markdown" = "Extract as Markdown";
 "提取文字" = "Extract Text";
 "文字识别失败" = "Text recognition failed";
-"新开对话并询问" = "Ask in New Chat";
 "无法将截图传入对话" = "Could not attach screenshot to chat";
-"更多 AI 动作" = "More AI Actions";
 "未找到可捕获的应用窗口" = "No capturable app window found";
 "未检测到可用显示器" = "No available displays detected";
 "未识别到文字" = "No text recognized";
 "桌面（默认）" = "Desktop (Default)";
 "滚动截长图功能将在下一阶段上线" = "Scrolling screenshot is coming in the next phase";
 "窗口截图保留阴影" = "Include window shadow";
-"翻译图中内容" = "Translate Image";
-"解释 / 排查问题" = "Explain / Troubleshoot";
 "贴图置顶" = "Pin to Screen";
 "选择" = "Choose";
 "选择文件夹" = "Choose Folder";
@@ -1507,7 +1501,6 @@
 "重置大小" = "Reset Size";
 "链接 %@" = "Link %@";
 "问 Asky" = "Ask Asky";
-"问 Asky（当前对话）" = "Ask Asky (Current Chat)";
 "需要开启屏幕录制权限才能截图" = "Screen Recording permission is required to capture screenshots";
 "预览浮窗停留时长" = "Preview Auto-Dismiss";
 "不透明度: %d%%" = "Opacity: %d%%";

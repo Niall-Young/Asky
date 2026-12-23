@@ -1461,7 +1461,6 @@
 "关闭贴图" = "Cerrar fijación";
 "前往授权" = "Conceder permiso";
 "区域、窗口与长图截图，支持标注、贴图、取字和 AI 联动" = "Captura áreas, ventanas y páginas con desplazamiento con anotaciones, pines, OCR e IA";
-"发送截图到 AI 对话" = "Enviar captura al chat de IA";
 "复制并保存" = "Copiar y guardar";
 "复制截图失败" = "No se pudo copiar la captura";
 "复制色值" = "Copiar color";
@@ -1486,20 +1485,15 @@
 "折叠贴图" = "Contraer fijación";
 "拖拽预览图可直接分享到其他应用或 AI 对话" = "Arrastra la miniatura para compartir en otras apps o en el chat de IA";
 "捕获与浮窗" = "Captura y superposición";
-"提取为 Markdown" = "Extraer como Markdown";
 "提取文字" = "Extraer texto";
 "文字识别失败" = "Error al reconocer texto";
-"新开对话并询问" = "Preguntar en nuevo chat";
 "无法将截图传入对话" = "No se pudo adjuntar la captura al chat";
-"更多 AI 动作" = "Más acciones de IA";
 "未找到可捕获的应用窗口" = "No se encontró ninguna ventana capturable";
 "未检测到可用显示器" = "No se detectaron pantallas disponibles";
 "未识别到文字" = "No se reconoció texto";
 "桌面（默认）" = "Escritorio (predeterminado)";
 "滚动截长图功能将在下一阶段上线" = "La captura con desplazamiento llegará en la siguiente fase";
 "窗口截图保留阴影" = "Incluir sombra de ventana";
-"翻译图中内容" = "Traducir imagen";
-"解释 / 排查问题" = "Explicar / Resolver";
 "贴图置顶" = "Fijar en pantalla";
 "选择" = "Elegir";
 "选择文件夹" = "Elegir carpeta";
@@ -1507,7 +1501,6 @@
 "重置大小" = "Restablecer tamaño";
 "链接 %@" = "Vincular %@";
 "问 Asky" = "Preguntar a Asky";
-"问 Asky（当前对话）" = "Preguntar a Asky (chat actual)";
 "需要开启屏幕录制权限才能截图" = "Se requiere permiso de grabación de pantalla para capturar";
 "预览浮窗停留时长" = "Duración de vista previa";
 "不透明度: %d%%" = "Opacidad: %d%%";

@@ -34,7 +34,7 @@ final class ScreenshotCoordinator {
             onCopy: { [weak self] image in self?.copyImageToPasteboard(image, showHUD: true) },
             onSave: { [weak self] image, label in _ = self?.saveImageToDisk(image, label: label, showHUD: true) },
             onOCR: { [weak self] image in self?.runOCR(on: image) },
-            onAskAI: { [weak self] image, label, preset in self?.sendToAIChat(image: image, label: label, preset: preset) }
+            onAskAI: { [weak self] image, label in self?.sendToAIChat(image: image, label: label) }
         ))
 
         self.previewTray = ScreenshotPreviewTrayController(callbacks: ScreenshotPreviewCallbacks(
@@ -42,7 +42,7 @@ final class ScreenshotCoordinator {
             onSave: { [weak self] item in _ = self?.saveImageToDisk(item.cgImage, label: item.label, showHUD: true) },
             onPin: { [weak self] item in self?.pinManager.pin(image: item.cgImage, label: item.label) },
             onOCR: { [weak self] item in self?.runOCR(on: item.cgImage) },
-            onAskAI: { [weak self] item, preset in self?.sendToAIChat(image: item.cgImage, label: item.label, preset: preset) },
+            onAskAI: { [weak self] item in self?.sendToAIChat(image: item.cgImage, label: item.label) },
             onDismiss: { _ in }
         ))
     }
@@ -179,8 +179,8 @@ final class ScreenshotCoordinator {
             pinManager.pin(image: image, initialScreenRect: screenRect, label: label)
         case .ocr(let image):
             runOCR(on: image)
-        case .askAI(let image, let label, let preset):
-            sendToAIChat(image: image, label: label, preset: preset)
+        case .askAI(let image, let label):
+            sendToAIChat(image: image, label: label)
         case .copyColor(let sampled):
             let color = ScreenColor(red: sampled.red, green: sampled.green, blue: sampled.blue)
             let formatted = color.formatted(app.preferences.screenColorFormat)
@@ -298,7 +298,7 @@ final class ScreenshotCoordinator {
         }
     }
 
-    private func sendToAIChat(image: CGImage, label: String?, preset: ScreenshotAskAIPreset) {
+    private func sendToAIChat(image: CGImage, label: String?) {
         hideLauncher()
         let supportsImages = app.modelConfiguration?.capabilities.image != .unavailable
 
@@ -312,29 +312,13 @@ final class ScreenshotCoordinator {
             if !supportsImages {
                 // Current model does not support vision: fall back gracefully to OCR text extraction.
                 let recognized = await self.recognizeText(at: stagedURL)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                let fallbackPrompt: String
-                if let presetPrompt = preset.defaultPrompt {
-                    fallbackPrompt = recognized.isEmpty ? presetPrompt : "\(presetPrompt)\n\n\(recognized)"
-                } else {
-                    fallbackPrompt = recognized
-                }
-                self.agentWindow.showPrefilling(prompt: fallbackPrompt, startNewConversation: preset.startsNewConversation)
+                self.agentWindow.showPrefilling(prompt: recognized, startNewConversation: false)
                 WindowRoomHUD.shared.show(L10n.text("当前模型暂不支持识图，已自动提取文字填入对话"), kind: .warning)
                 return
             }
 
-            if preset.startsNewConversation {
-                self.agentWindow.showPrefilling(prompt: preset.defaultPrompt, startNewConversation: true)
-            } else {
-                self.agentWindow.show()
-                if let prompt = preset.defaultPrompt {
-                    self.agentWindow.model.prefillDraft(prompt)
-                }
-            }
+            self.agentWindow.show()
             self.agentWindow.model.attach(fileURL: stagedURL)
-            if preset.autoSubmit, let prompt = preset.defaultPrompt, !prompt.isEmpty {
-                self.agentWindow.model.send()
-            }
         }
     }
 
