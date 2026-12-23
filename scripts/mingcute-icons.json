@@ -56,6 +56,7 @@
     "focus": "custom/focus",
     "image-upscale": "custom/image-upscale",
     "scan-text": "custom/scan-text",
+    "scroll-capture": "custom/scroll-capture",
     "edit-3": "edit_3",
     "line-squiggle": "custom/line-squiggle",
     "stop.fill": "filled/stop",

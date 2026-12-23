@@ -154,6 +154,7 @@ struct ScreenshotAnnotationToolbar: View {
     let session: ScreenshotAnnotationSession
     var isBeautifyActive = false
     var isOCRActive = false
+    var onScroll: (() -> Void)? = nil
     var onBeautify: (() -> Void)? = nil
     let onOCR: () -> Void
     var onExitOCRForAnnotation: (() -> Void)? = nil
@@ -186,6 +187,9 @@ struct ScreenshotAnnotationToolbar: View {
                 .opacity(session.document.canRedo ? 1 : 0.4)
 
             ToolbarDivider()
+            if let onScroll {
+                ToolbarIconButton(symbol: "scroll-capture", tooltip: L10n.text("滚动截长图"), action: onScroll)
+            }
             if let onBeautify {
                 ToolbarIconButton(symbol: "magic-3", tooltip: L10n.text("美化"), selected: isBeautifyActive, action: onBeautify)
             }

@@ -59,6 +59,7 @@ enum MingCute {
         "focus": "MingCute-custom-focus",
         "image-upscale": "MingCute-custom-image-upscale",
         "scan-text": "MingCute-custom-scan-text",
+        "scroll-capture": "MingCute-custom-scroll-capture",
         "edit-3": "MingCute-edit_3",
         "line-squiggle": "MingCute-custom-line-squiggle",
         "stop.fill": "MingCute-filled-stop",

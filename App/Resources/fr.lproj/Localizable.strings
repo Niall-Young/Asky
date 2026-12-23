@@ -1622,3 +1622,19 @@
 "复制全部" = "Tout copier";
 "已复制选中文字" = "Texte sélectionné copié";
 "已复制全部文字" = "Tout le texte a été copié";
+
+/* Screenshot Scroll Capture */
+"准备捕获" = "Préparation de la capture";
+"向下滚动拼接" = "Défilez vers le bas";
+"自动滚动中" = "Défilement automatique";
+"请放慢滚动" = "Ralentissez le défilement";
+"已达最大高度" = "Hauteur maximale atteinte";
+"滚动截长图捕获已中断" = "La capture défilante a été interrompue";
+"已滚动到底部" = "Bas de la page atteint";
+"未能生成长图，请重试" = "Impossible de générer la capture défilante, veuillez réessayer";
+"实时预览" = "Aperçu en direct";
+"向下滚动以开始拼接" = "Défilez vers le bas pour commencer";
+"停止自动滚动" = "Arrêter le défilement auto";
+"自动滚动" = "Défilement automatique";
+"重新开始" = "Recommencer";
+"标注与编辑" = "Annoter et modifier";

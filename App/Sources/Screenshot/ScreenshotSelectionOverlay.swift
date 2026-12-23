@@ -9,6 +9,7 @@ enum ScreenshotOverlayMode: Equatable, Sendable {
     case standard
     case ocrOnly
     case pinOnly
+    case scrollOnly
 }
 
 enum ScreenshotOverlayOutcome {
@@ -18,6 +19,7 @@ enum ScreenshotOverlayOutcome {
     case pin(CGImage, screenRect: CGRect, label: String?, artwork: ScreenshotArtwork?)
     case ocr(CGImage, screenRect: CGRect, label: String?)
     case askAI(CGImage, label: String?)
+    case scroll(displayID: CGDirectDisplayID, screenRect: CGRect, screenFrame: CGRect, scaleFactor: CGFloat, targetPID: pid_t?, label: String?)
     case copyColor(SampledRGB)
 }
 
@@ -356,6 +358,8 @@ final class ScreenshotSelectionOverlaySession {
             performAction(.ocr)
         case .pinOnly:
             performAction(.pin)
+        case .scrollOnly:
+            performAction(.scroll)
         case .standard:
             presentToolbar(for: rectInScreen, onDisplayID: displayID)
         }
@@ -392,6 +396,7 @@ final class ScreenshotSelectionOverlaySession {
         canvas.isHidden = false
         let toolbarContent = ScreenshotAnnotationToolbar(
             session: canvas.session,
+            onScroll: { [weak self] in self?.performAction(.scroll) },
             onBeautify: { [weak self] in self?.performAction(.beautify) },
             onOCR: { [weak self] in self?.performAction(.ocr) },
             onPin: { [weak self] in self?.performAction(.pin) },
@@ -480,7 +485,7 @@ final class ScreenshotSelectionOverlaySession {
     }
 
     private enum ToolbarAction {
-        case copy, save, pin, beautify, ocr, askAI
+        case copy, save, pin, beautify, ocr, askAI, scroll
     }
 
     private func confirmDefault() {
@@ -488,6 +493,7 @@ final class ScreenshotSelectionOverlaySession {
         case .standard: performAction(.copy)
         case .ocrOnly: performAction(.ocr)
         case .pinOnly: performAction(.pin)
+        case .scrollOnly: performAction(.scroll)
         }
     }
 
@@ -501,6 +507,20 @@ final class ScreenshotSelectionOverlaySession {
         let candidate = selectedWindowCandidate
         annotationCanvas?.commitText()
         let label = candidate.flatMap { $0.frame == rectInScreen && !$0.ownerName.isEmpty ? $0.ownerName : nil }
+        if action == .scroll {
+            let center = CGPoint(x: rectInScreen.midX, y: rectInScreen.midY)
+            let resolvedPID = candidate?.ownerPID
+                ?? displayFrame.windows.first(where: { $0.frame.contains(center) })?.ownerPID
+            finish(.scroll(
+                displayID: displayID,
+                screenRect: rectInScreen,
+                screenFrame: displayFrame.screenFrame,
+                scaleFactor: displayFrame.scaleFactor,
+                targetPID: resolvedPID,
+                label: label
+            ))
+            return
+        }
         let crop = annotationCanvas?.artwork.image ?? ScreenshotImageEncoder.crop(
             displayFrame.image, selectionInScreen: rectInScreen, screenFrame: displayFrame.screenFrame)
         guard let crop else { finish(.cancel); return }
@@ -561,7 +581,7 @@ final class ScreenshotSelectionOverlaySession {
         case .save: finish(.save(output, label: label, artwork: artwork))
         case .pin: finish(.pin(output, screenRect: screenRect, label: label, artwork: artwork))
         case .askAI: finish(.askAI(output, label: label))
-        case .beautify, .ocr: break
+        case .beautify, .ocr, .scroll: break
         }
     }
 
@@ -1028,6 +1048,7 @@ private final class ScreenshotOverlayCanvasView: NSView {
         let modeTag: String = switch mode {
         case .ocrOnly: "OCR · "
         case .pinOnly: "\(L10n.text("贴图")) · "
+        case .scrollOnly: "\(L10n.text("滚动截长图")) · "
         case .standard: ""
         }
         let prefix = (windowName?.isEmpty == false) ? "\(windowName!) · " : ""

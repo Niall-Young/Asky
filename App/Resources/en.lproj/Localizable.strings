@@ -1622,3 +1622,19 @@
 "复制全部" = "Copy All";
 "已复制选中文字" = "Selected text copied";
 "已复制全部文字" = "All text copied";
+
+/* Screenshot Scroll Capture */
+"准备捕获" = "Preparing capture";
+"向下滚动拼接" = "Scroll down to stitch";
+"自动滚动中" = "Auto-scrolling";
+"请放慢滚动" = "Slow down scrolling";
+"已达最大高度" = "Max height reached";
+"滚动截长图捕获已中断" = "Scrolling capture was interrupted";
+"已滚动到底部" = "Reached the bottom";
+"未能生成长图，请重试" = "Could not build scrolling screenshot, please try again";
+"实时预览" = "Live Preview";
+"向下滚动以开始拼接" = "Scroll down to start stitching";
+"停止自动滚动" = "Stop Auto-Scroll";
+"自动滚动" = "Auto-Scroll";
+"重新开始" = "Restart";
+"标注与编辑" = "Annotate & Edit";

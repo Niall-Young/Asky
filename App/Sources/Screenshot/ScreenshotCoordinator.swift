@@ -13,6 +13,7 @@ final class ScreenshotCoordinator {
     private let agentWindow: AgentWindowController
     private let hideLauncher: () -> Void
     private var activeOverlay: ScreenshotSelectionOverlaySession?
+    private var activeScrollSession: ScreenshotScrollSession?
     private weak var overlayEditor: ScreenshotEditorWindow?
     private var pendingCommandTask: Task<Void, Never>?
     private var pendingLaunchCommand: ScreenshotCommand?
@@ -143,11 +144,6 @@ final class ScreenshotCoordinator {
             return
         }
 
-        if command == .scroll {
-            WindowRoomHUD.shared.show(L10n.text("滚动截长图功能将在下一阶段上线"), kind: .warning)
-            return
-        }
-
         if pendingCommandTask != nil, pendingLaunchCommand == command {
             return
         }
@@ -180,7 +176,7 @@ final class ScreenshotCoordinator {
             case .fullScreen:
                 await self.captureCurrentFullScreen(generation: generation)
             case .scroll:
-                break
+                await self.startSelectionOverlay(mode: .scrollOnly, generation: generation)
             }
         }
     }
@@ -230,6 +226,9 @@ final class ScreenshotCoordinator {
         let editor = overlayEditor
         overlayEditor = nil
         editor?.close()
+        let scroll = activeScrollSession
+        activeScrollSession = nil
+        scroll?.dismiss()
         let overlay = activeOverlay
         activeOverlay = nil
         overlay?.dismiss()
@@ -246,6 +245,9 @@ final class ScreenshotCoordinator {
         var ids = extra
         if let overlay = activeOverlay {
             ids.formUnion(overlay.windowIDs)
+        }
+        if let scroll = activeScrollSession {
+            ids.formUnion(scroll.windowIDs)
         }
         ids.formUnion(previewTray.windowIDs)
         if let tooltipID = ScreenshotTooltipPresenter.shared.windowID {
@@ -345,6 +347,15 @@ final class ScreenshotCoordinator {
             edit(image, label: label, artwork: nil, initialPanel: .ocr, originScreenRect: rect)
         case .askAI(let image, let label):
             sendToAIChat(image: image, label: label)
+        case .scroll(let displayID, let screenRect, let screenFrame, let scaleFactor, let targetPID, let label):
+            startScrollSession(
+                displayID: displayID,
+                selectionInScreen: screenRect,
+                screenFrame: screenFrame,
+                scaleFactor: scaleFactor,
+                targetPID: targetPID,
+                label: label
+            )
         case .copyColor(let sampled):
             let color = ScreenColor(red: sampled.red, green: sampled.green, blue: sampled.blue)
             let formatted = color.formatted(app.preferences.screenColorFormat)
@@ -353,6 +364,56 @@ final class ScreenshotCoordinator {
             pasteboard.setString(formatted, forType: .string)
             try? app.colorHistory.record(color)
             WindowRoomHUD.shared.show("\(L10n.text("已复制")) \(formatted)", kind: .success)
+        }
+    }
+
+    private func startScrollSession(
+        displayID: CGDirectDisplayID,
+        selectionInScreen: CGRect,
+        screenFrame: CGRect,
+        scaleFactor: CGFloat,
+        targetPID: pid_t?,
+        label: String?
+    ) {
+        activeScrollSession?.dismiss()
+        activeScrollSession = nil
+
+        let excludedIDs = screenshotInternalWindowIDs()
+        weak var created: ScreenshotScrollSession?
+        let session = ScreenshotScrollSession(
+            displayID: displayID,
+            selectionInScreen: selectionInScreen,
+            screenFrame: screenFrame,
+            scaleFactor: scaleFactor,
+            targetPID: targetPID,
+            label: label,
+            excludedWindowIDs: excludedIDs
+        ) { [weak self] outcome in
+            guard let self else { return }
+            if self.activeScrollSession === created {
+                self.activeScrollSession = nil
+            }
+            self.handleScrollOutcome(outcome)
+        }
+        created = session
+        activeScrollSession = session
+        session.start()
+    }
+
+    private func handleScrollOutcome(_ outcome: ScreenshotScrollOutcome) {
+        switch outcome {
+        case .cancel:
+            break
+        case .copyDefault(let image, let label):
+            handleConfirmedScreenshot(image, label: label, artwork: nil)
+        case .save(let image, let label):
+            if let savedURL = saveImageToDisk(image, label: label, showHUD: true) {
+                presentPreviewTrayIfEnabled(image: image, existingURL: savedURL, label: label, isSaved: true, artwork: nil)
+            }
+        case .pin(let image, let label):
+            pinManager.pin(image: image, label: label, artwork: nil)
+        case .edit(let image, let label):
+            edit(image, label: label, artwork: nil, initialPanel: .none)
         }
     }
 
