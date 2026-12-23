@@ -53,7 +53,7 @@ private struct MCPConnectionHero: View {
     let subtitle: String
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: SettingsMetrics.sectionSpacing) {
             HStack(spacing: 16) {
                 ModelProviderIcon(image: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath), size: 80)
                     .frame(width: 64, height: 64)
@@ -67,19 +67,22 @@ private struct MCPConnectionHero: View {
                 MCPClientIcon(name: instance.name, size: 64)
             }
             .accessibilityHidden(true)
-            .padding(.vertical, 6)
-            Text(instance.name)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(ThemeColor.kText)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Text(subtitle)
-                .font(.system(size: SettingsMetrics.rowSubtitleSize))
-                .foregroundStyle(ThemeColor.kTextSubtle)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 6)
+            VStack(spacing: 10) {
+                Text(instance.name)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(ThemeColor.kText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(subtitle)
+                    .font(.system(size: SettingsMetrics.rowSubtitleSize))
+                    .foregroundStyle(ThemeColor.kTextSubtle)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .frame(maxWidth: .infinity)
+        .padding(.bottom, 12)
     }
 }
 
