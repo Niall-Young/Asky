@@ -749,6 +749,35 @@ private enum ScreenshotAnnotationRegression {
         print("PASS wallpaper preview and export caching, slider changes, desktop refresh, replacement and failed loads")
     }
 
+    private static func checkMenuBarScrim(_ source: ScreenshotArtwork) {
+        let screen = CGRect(x: -1600, y: 300, width: 1600, height: 1000)
+        let visible = CGRect(x: -1530, y: 300, width: 1530, height: 967)
+        let bar = CGRect(x: -1600, y: 1267, width: 1600, height: 33)
+        precondition(ScreenshotMenuBarScrim.barFrame(screen: screen, visible: visible) == bar)
+        precondition(ScreenshotMenuBarScrim.barFrame(screen: screen, visible: screen) == nil)
+
+        let beauty = ScreenshotBeautifySession(source: source, initialPanel: .beautify)
+        let panel = ScreenshotMenuBarScrim(beauty: beauty)
+        precondition(panel.level.rawValue > NSWindow.Level.statusBar.rawValue)
+        precondition(panel.level.rawValue < NSWindow.Level.popUpMenu.rawValue)
+        precondition(panel.ignoresMouseEvents && panel.styleMask.contains(.nonactivatingPanel))
+        precondition(!panel.canBecomeKey && !panel.canBecomeMain && !panel.hasShadow)
+        precondition(panel.constrainFrameRect(bar, to: nil) == bar)
+        panel.setFrame(bar, display: false)
+        let view = panel.contentView!
+        precondition(!panel.isVisible && view.bounds.size == bar.size)
+        for presented in [false, true, false] {
+            beauty.isPresented = presented
+            view.layoutSubtreeIfNeeded()
+            let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            let pixel = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)!.usingColorSpace(.sRGB)!
+            precondition(abs(pixel.alphaComponent - (presented ? 0.48 : 0)) < 0.005)
+            precondition(!presented || pixel.redComponent + pixel.greenComponent + pixel.blueComponent < 0.01)
+        }
+        print("PASS screenshot menu bar scrim geometry, opacity, window level and input passthrough configuration")
+    }
+
     private static func checkBeautifyTransition() {
         let primary = CGRect(x: 0, y: 0, width: 1440, height: 900)
         let centered = CGRect(x: 520, y: 350, width: 400, height: 200)
@@ -778,6 +807,7 @@ private enum ScreenshotAnnotationRegression {
         let overlay = ScreenshotAnnotationCanvasView(artwork: frozen, inOverlay: true)
         let clean = context.makeImage()!
         let entry = overlay.artwork.forEditor(.beautify, settings: .init(), cleanImage: clean)
+        checkMenuBarScrim(entry)
         precondition(entry.image === clean && entry.viewport == viewport && entry.document.annotations.isEmpty)
         precondition(entry.beautify.isEnabled)
         let editor = ScreenshotAnnotationCanvasView(artwork: entry, inOverlay: false)

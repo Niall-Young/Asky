@@ -6,6 +6,50 @@ enum ScreenshotEditorPanelMode: Equatable {
     case none, beautify, ocr
 }
 
+private struct ScreenshotEditorScrim: View {
+    let beauty: ScreenshotBeautifySession
+
+    var body: some View {
+        Color.black.opacity(beauty.isPresented ? 0.48 : 0)
+    }
+}
+
+// The editor stays at normal level. Only this click-through strip sits above the menu bar.
+final class ScreenshotMenuBarScrim: NSPanel {
+    init(beauty: ScreenshotBeautifySession) {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        level = .init(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        ignoresMouseEvents = true
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        animationBehavior = .none
+        let host = NSHostingView(rootView: ScreenshotEditorScrim(beauty: beauty))
+        host.safeAreaRegions = []
+        host.sizingOptions = []
+        contentView = host
+    }
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+    static func barFrame(screen: CGRect, visible: CGRect) -> CGRect? {
+        guard visible.maxY < screen.maxY else { return nil }
+        return CGRect(x: screen.minX, y: visible.maxY, width: screen.width, height: screen.maxY - visible.maxY)
+    }
+
+    func show(on screen: NSScreen?) {
+        guard let screen, let rect = Self.barFrame(screen: screen.frame, visible: screen.visibleFrame) else {
+            orderOut(nil)
+            return
+        }
+        setFrame(rect, display: false)
+        orderFront(nil)
+    }
+}
+
 @MainActor
 final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
     enum Action { case copy, save, pin, askAI }
@@ -13,6 +57,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
     let id = UUID()
     private let canvas: ScreenshotAnnotationCanvasView
     private let beauty: ScreenshotBeautifySession
+    private let menuBarScrim: ScreenshotMenuBarScrim
     private let ocr = ScreenshotOCRSession()
     private var monitor: Any?
     private let onAction: (Action, CGImage, ScreenshotArtwork) -> Void
@@ -38,6 +83,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         beauty = ScreenshotBeautifySession(source: source, initialPanel: initialPanel,
                                            defaultBeautifySettings: defaultBeautifySettings, screen: screen,
                                            onBeautifySettingsChange: onBeautifySettingsChange)
+        menuBarScrim = ScreenshotMenuBarScrim(beauty: beauty)
         self.onReturnToSelection = onReturnToSelection
         self.onAction = onAction
         self.onClose = onClose
@@ -129,10 +175,12 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         host.rootView.safeInsets = EdgeInsets(top: frame.maxY - visible.maxY, leading: visible.minX - frame.minX,
                                               bottom: visible.minY - frame.minY, trailing: frame.maxX - visible.maxX)
         if self.frame != frame { setFrame(frame, display: false) }
+        if isKeyWindow { menuBarScrim.show(on: screen) }
     }
 
     func windowWillClose(_ notification: Notification) {
         isClosed = true
+        menuBarScrim.orderOut(nil)
         beauty.flushPreferences()
         ocr.cancel()
         NotificationCenter.default.removeObserver(self, name: NSApplication.didChangeScreenParametersNotification, object: nil)
@@ -143,11 +191,17 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
     }
 
     func windowDidChangeScreen(_ notification: Notification) {
+        if isKeyWindow { menuBarScrim.show(on: screen) }
         beauty.refreshDesktop(screen: screen)
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
+        menuBarScrim.show(on: screen)
         beauty.refreshDesktop(screen: screen)
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        menuBarScrim.orderOut(nil)
     }
 
     private var currentArtwork: ScreenshotArtwork {
@@ -397,7 +451,7 @@ private struct ScreenshotEditorContent: View {
         }
         .padding(16)
         .padding(safeInsets)
-        .background(Color.black.opacity(beauty.isPresented ? 0.48 : 0))
+        .background(ScreenshotEditorScrim(beauty: beauty))
         .allowsHitTesting(!beauty.isReturning)
         .onAppear {
             guard !beauty.isReturning else { return }
