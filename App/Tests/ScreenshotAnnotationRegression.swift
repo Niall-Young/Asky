@@ -4,7 +4,7 @@ import SwiftUI
 
 @main @MainActor
 private enum ScreenshotAnnotationRegression {
-    // Exercise AppKit's real field editor without showing or focusing a window.
+    // Exercise AppKit's real text view without showing or focusing a window.
     private final class HiddenPanel: NSPanel {
         override var canBecomeKey: Bool { false }
         override func makeKey() {}
@@ -44,17 +44,24 @@ private enum ScreenshotAnnotationRegression {
         context.setFillColor(blue.cgColor)
         context.fill(CGRect(x: 0, y: 0, width: 160, height: 100))
         let image = context.makeImage()!
-        for position in ScreenshotBeautifyPosition.allCases {
-            let settings = ScreenshotBeautifySettings(isEnabled: true, backdrop: .solid(red), padding: 24,
-                cornerRadius: 16, shadowIntensity: 0, aspectRatio: .ratio1x1, position: position)
+        func check(_ settings: ScreenshotBeautifySettings, scale: CGFloat) {
             let layout = ScreenshotBeautifyLayout(image: image, settings: settings)
-            // Stand in for the AppKit canvas with a solid SwiftUI layer so ImageRenderer
-            // exercises the live preview's offsets and clip at half size without a window.
-            let renderer = ImageRenderer(content: BeautifyPreview(layout: layout, scale: 0.5, background: nil) {
+            let renderer = ImageRenderer(content: BeautifyPreview(layout: layout, scale: scale, settings: settings) {
                 Color(cgColor: blue.cgColor)
-            }.background(Color(cgColor: red.cgColor)))
+            })
             renderer.scale = 2
             let preview = renderer.cgImage!
+            // Pure red backdrop, blue content and black shadows cannot contribute green.
+            // Read the entire image, including antialiased pixels at fractional Retina offsets.
+            let rgba = CGContext(data: nil, width: preview.width, height: preview.height,
+                                 bitsPerComponent: 8, bytesPerRow: preview.width * 4,
+                                 space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            rgba.draw(preview, in: CGRect(x: 0, y: 0, width: preview.width, height: preview.height))
+            let bytes = rgba.data!.assumingMemoryBound(to: UInt8.self)
+            let leaks = (0..<(preview.width * preview.height)).count { bytes[$0 * 4 + 1] > 2 }
+            precondition(leaks == 0, "Found \(leaks) white edge pixels at \(settings), \(scale)")
+            guard scale == 0.5 else { return }
             let export = ScreenshotBeautifyRenderer.render(baseImage: image, annotations: nil,
                                                            settings: settings, backdropImage: nil)!
             precondition(preview.width == export.width && preview.height == export.height)
@@ -65,12 +72,32 @@ private enum ScreenshotAnnotationRegression {
                 precondition(ScreenshotImageEncoder.samplePixel(in: preview, x: px, y: py) == blue)
             }
             for (px, py) in [(x, y), (right, y), (x, bottom), (right, bottom)] {
-                let pixel = ScreenshotImageEncoder.samplePixel(in: preview, x: px, y: py)
-                precondition(pixel == ScreenshotImageEncoder.samplePixel(in: export, x: px, y: py),
-                             "Mismatched preview corner at \(position), \(px), \(py)")
+                let pixel = ScreenshotImageEncoder.samplePixel(in: preview, x: px, y: py)!
+                let exported = ScreenshotImageEncoder.samplePixel(in: export, x: px, y: py)!
+                // Odd padding can antialias the outermost pixel. One pixel inward the content
+                // coverage must match export exactly, even when the two shadow kernels differ.
+                let ix = px == x ? x + 1 : right - 1
+                let iy = py == y ? y + 1 : bottom - 1
+                let inside = ScreenshotImageEncoder.samplePixel(in: preview, x: ix, y: iy)!
+                let reference = ScreenshotImageEncoder.samplePixel(in: export, x: ix, y: iy)!
+                let matches = exported.blue == 255 ? pixel.blue > 200 && pixel.red < 55 : pixel.blue == 0 && pixel.red > 0
+                precondition(matches && inside.blue == reference.blue && (settings.shadowIntensity > 0 || pixel == exported),
+                             "Mismatched preview corner at \(settings.position), \(px), \(py)")
+            }
+            if settings.shadowIntensity > 0, bottom + 2 < preview.height {
+                let shadow = ScreenshotImageEncoder.samplePixel(in: preview, x: midX, y: bottom + 2)!
+                precondition(shadow.red > 0 && shadow.red < 255 && shadow.blue == 0)
             }
         }
-        print("PASS screenshot beautify preview placement and exported corners at all nine positions")
+        for position in ScreenshotBeautifyPosition.allCases {
+            for (padding, radius, shadow) in [(0.0, 0.0, 0.0), (24, 16, 0), (17, 36, 0.55), (53, 48, 1)] {
+                let settings = ScreenshotBeautifySettings(isEnabled: true, backdrop: .solid(red), padding: padding,
+                    cornerRadius: radius, shadowIntensity: shadow, aspectRatio: .ratio1x1, position: position)
+                check(settings, scale: 0.5)
+                check(settings, scale: 0.637)
+            }
+        }
+        print("PASS screenshot beautify preview placement and exported corners at all nine positions, 72 renders, zero white leaks")
     }
 
     private static func checkInspectorHeight() {
@@ -87,6 +114,42 @@ private enum ScreenshotAnnotationRegression {
         for tool in ScreenshotAnnotationTool.allCases {
             session.activate(tool)
             check()
+            if tool == .roundedRectangle {
+                // SwiftUI does not expose button accessibility children in an unordered panel.
+                // Compare the rendered selection for each preset with a non-preset radius.
+                func pixels(_ radius: CGFloat) -> [UInt8] {
+                    session.modify { $0.cornerRadius = radius }
+                    let inspector = ScreenshotAnnotationInspector(session: session)
+                    let host = NSHostingView(rootView: inspector.fixedSize().background(Color.white)
+                        .environment(\.colorScheme, .light))
+                    let panel = HiddenPanel(contentRect: CGRect(origin: .zero, size: host.fittingSize),
+                                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+                    panel.contentView = host
+                    host.layoutSubtreeIfNeeded()
+                    let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+                    host.cacheDisplay(in: host.bounds, to: rep)
+                    precondition(!panel.isVisible && host.bounds.height == 42)
+                    let width = Int(host.bounds.width)
+                    let context = CGContext(data: nil, width: width, height: 42,
+                                            bitsPerComponent: 8, bytesPerRow: width * 4,
+                                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                    context.draw(rep.cgImage!, in: host.bounds)
+                    let bytes = context.data!.assumingMemoryBound(to: UInt8.self)
+                    return (0..<(width * 42)).map { bytes[$0 * 4] }
+                }
+                let baseline = pixels(11)
+                let width = baseline.count / 42
+                for (index, radius) in [0, 8, 14, 24, 36].enumerated() {
+                    let selected = pixels(CGFloat(radius))
+                    let center = width - 9 - 13 - (4 - index) * 27
+                    let changed = baseline.indices.filter { baseline[$0] != selected[$0] }
+                    precondition(changed.count > 100 && changed.allSatisfy { abs($0 % width - center) <= 14 },
+                                 "Expected only the radius \(radius) button to highlight")
+                    check()
+                }
+                print("PASS screenshot corner radius inspector presets and 42 pt height")
+            }
             if tool == .mosaic {
                 session.modify { $0.brush = true }
                 check()
@@ -145,16 +208,39 @@ private enum ScreenshotAnnotationRegression {
         precondition(!hasOutline(image, around: rectangle.bounds), "Handles replace the dashed box")
         var text = ScreenshotAnnotation(tool: .text, start: start)
         text.text = "Asky"
-        precondition(hasOutline(render(text), around: text.bounds), "Text still needs a selection outline")
+        let selectedText = render(text)
+        precondition(hasOutline(selectedText, around: text.bounds), "Text still needs a selection outline")
+        for point in text.handles { precondition(pixel(selectedText, at: point).red == 255) }
+        let rounded = ScreenshotAnnotation(tool: .roundedRectangle, start: start, end: end)
+        let radiusHandle = rounded.cornerRadiusHandle(minInset: 14)!
+        let roundedImage = render(rounded)
+        precondition(pixel(roundedImage, at: radiusHandle).blue > 200)
+        precondition(canvas.hitTest(radiusHandle) === canvas)
+        let radiusTarget = CGPoint(x: start.x + 30, y: end.y - 30)
+        canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: radiusHandle))
+        canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: radiusTarget))
+        precondition(canvas.session.document.selected == rounded)
+        canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: radiusTarget))
+        precondition(canvas.session.document.selected?.style.cornerRadius == 30)
+        precondition(canvas.session.document.selected?.bounds == rounded.bounds)
+        canvas.session.undo()
+        precondition(canvas.session.document.selected == rounded)
+        canvas.session.activate(.roundedRectangle)
+        precondition(canvas.session.style.cornerRadius == 30)
+        canvas.session.activate(nil)
 
         for tool in ScreenshotAnnotationTool.allCases where tool != .text && tool != .stepNumber {
             let item = ScreenshotAnnotation(tool: tool, start: start, end: end)
             canvas.session.document = .init()
             canvas.session.document.put(item)
-            let index = item.handles.firstIndex(of: end)!
+            let index = tool == .roundedRectangle ? 2 : item.handles.firstIndex(of: end)!
+            let handle = item.handles[index]
+            if tool == .roundedRectangle {
+                precondition(abs(hypot(end.x - 14 - handle.x, end.y - 14 - handle.y) - 14) < 0.0001)
+            }
             let target = CGPoint(x: end.x + 12, y: end.y + 8)
-            precondition(canvas.hitTest(end) === canvas)
-            canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: end))
+            precondition(canvas.hitTest(handle) === canvas)
+            canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: handle))
             canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: target))
             canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: target))
             var expected = item
@@ -188,11 +274,12 @@ private enum ScreenshotAnnotationRegression {
         }
 
         func activeEditor() -> NSTextView {
-            guard canvas.isEditingText, let field = canvas.subviews.compactMap({ $0 as? NSTextField }).first,
-                  let editor = field.currentEditor() as? NSTextView, panel.firstResponder === editor else {
+            guard canvas.isEditingText, let editor = canvas.subviews.compactMap({ $0 as? NSTextView }).first,
+                  panel.firstResponder === editor else {
                 preconditionFailure("Click must leave the text editor ready for input")
             }
-            precondition(!field.isBezeled && !field.isBordered && !field.drawsBackground)
+            precondition(!editor.drawsBackground && !editor.isHorizontallyResizable && editor.isVerticallyResizable)
+            precondition(editor.textContainer?.widthTracksTextView == true && editor.textContainer?.lineFragmentPadding == 0)
             return editor
         }
 
@@ -241,56 +328,103 @@ private enum ScreenshotAnnotationRegression {
         session.redo()
         precondition(session.document.selected == original)
 
-        let anchor = CGPoint(x: canvas.bounds.width - 48, y: 30)
-        let longText = "这是一段超过默认宽度的文本 ABC 123"
-        func checkWidth(_ value: String) {
-            let editor = activeEditor()
-            let field = canvas.subviews.compactMap { $0 as? NSTextField }.first!
-            let measured = NSAttributedString(string: value, attributes: [.font: field.font!]).size().width
-            precondition(editor.string == value)
-            if value == longText + longText {
-                precondition(measured > canvas.bounds.width)
-                precondition(field.frame.width == canvas.bounds.width && field.frame.minX == 0)
-                return
-            }
-            precondition(field.frame.width >= measured, "Field width \(field.frame.width) clips \(measured) pt of text")
-            if value == longText {
-                precondition(field.frame.width > (inOverlay ? 180 : 140) && field.frame.width < canvas.bounds.width)
-                precondition(field.frame.maxX == canvas.bounds.maxX)
-            } else {
-                precondition(field.frame.width < 80 && field.frame.minX == anchor.x)
-            }
-            if let clip = editor.superview as? NSClipView {
-                precondition(clip.bounds.minX == 0, "Fitting text must stay visible from its first glyph")
-            }
+        let scale = canvas.bounds.width / viewport.width
+        func key(_ code: UInt16, shift: Bool = false) {
+            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: shift ? [.shift] : [],
+                                        timestamp: 0, windowNumber: 0, context: nil, characters: "\r",
+                                        charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: code)!
+            activeEditor().keyDown(with: event)
+        }
+        func drag(_ from: CGPoint, _ to: CGPoint) {
+            let start = canvas.convert(from, to: nil)
+            let end = canvas.convert(to, to: nil)
+            canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: start))
+            canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: end))
+            precondition(!canvas.isEditingText)
+            canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: end))
         }
 
         session.activate(.text)
-        click(anchor)
-        checkWidth("")
+        let anchor = CGPoint(x: canvas.bounds.width - 6, y: canvas.bounds.height - 34)
+        drag(anchor, CGPoint(x: anchor.x + 1, y: anchor.y - 3))
         let editor = activeEditor()
+        let initial = editor.frame
+        precondition(initial.width < 80 && initial.minX == canvas.bounds.width - 120)
+        let longText = "这是一段超过默认宽度的文本 ABC 123 456789"
         editor.setMarkedText(longText, selectedRange: NSRange(location: longText.utf16.count, length: 0),
                              replacementRange: selection)
-        precondition(editor.hasMarkedText())
-        checkWidth(longText)
+        precondition(editor.hasMarkedText() && editor.string == longText)
+        precondition(editor.frame.height > initial.height && editor.frame.width == 120)
+        precondition(editor.frame.maxX == canvas.bounds.maxX && editor.frame.maxY == initial.maxY)
         editor.insertText(longText, replacementRange: editor.markedRange())
-        checkWidth(longText)
-        editor.insertText(longText, replacementRange: selection)
-        checkWidth(longText + longText)
+        precondition(!editor.hasMarkedText() && editor.frame.width == 120)
         editor.selectAll(nil)
         editor.insertText("短", replacementRange: selection)
-        checkWidth("短")
+        precondition(editor.frame.width < 80 && editor.frame.minX == initial.minX)
         editor.selectAll(nil)
         editor.insertText(longText, replacementRange: selection)
-        checkWidth(longText)
-        editor.insertNewline(nil)
-        precondition(!canvas.isEditingText && session.document.selected?.text == longText)
+        key(36)
+        let pointText = session.document.selected!
+        precondition(!canvas.isEditingText && pointText.text == longText && pointText.start == pointText.end)
+        precondition(pointText.textMaxWidth == 120 / scale && pointText.bounds.width == 120 / scale)
+        precondition(viewport.contains(pointText.bounds))
         click(anchor, count: 2)
-        checkWidth(longText)
         precondition(activeEditor().selectedRange() == NSRange(location: 0, length: longText.utf16.count))
-        canvas.commitText()
+        precondition(activeEditor().frame.width == 120)
+        activeEditor().cancelOperation(nil)
+        precondition(!canvas.isEditingText && session.document.selected == pointText)
+
+        session.document = .init()
+        session.changed()
+        let topLeft = CGPoint(x: 36 * scale, y: 260 * scale)
+        let bottomRight = CGPoint(x: 146 * scale, y: 222 * scale)
+        drag(bottomRight, topLeft)
+        let box = activeEditor()
+        let region = box.frame
+        precondition(region.width == 110 * scale && region.height == 38 * scale && region.maxY == topLeft.y)
+        box.insertText("Hello Hello Hello", replacementRange: selection)
+        let wrapped = box.frame
+        precondition(wrapped.width == region.width && wrapped.height > region.height && wrapped.maxY == region.maxY)
+        key(36, shift: true)
+        precondition(canvas.isEditingText && box.string == "Hello Hello Hello\n")
+        precondition(box.frame.height > wrapped.height && box.frame.maxY == wrapped.maxY)
+        key(76, shift: true)
+        box.insertText("Asky", replacementRange: selection)
+        key(76)
+        let committed = session.document.selected!
+        precondition(!canvas.isEditingText && committed.text == "Hello Hello Hello\n\nAsky")
+        precondition(committed.start == CGPoint(x: 136, y: 360) && committed.end == CGPoint(x: 246, y: 322))
+        precondition(committed.bounds.width == 110 && committed.bounds.height > 38)
+        precondition(canvas.output() != nil && session.document.annotations.count == 1)
+        let middle = CGPoint(x: region.midX, y: region.midY)
+        click(middle, count: 2)
+        let reopened = activeEditor()
+        precondition(reopened.frame.width == region.width && reopened.string == committed.text)
+        precondition(reopened.selectedRange() == NSRange(location: 0, length: committed.text.utf16.count))
+        key(53)
+        precondition(!canvas.isEditingText && session.document.selected == committed)
+        let corner = committed.handles[1]
+        let local = CGPoint(x: (corner.x - viewport.minX) * scale, y: (corner.y - viewport.minY) * scale)
+        drag(local, CGPoint(x: local.x + 100 * scale, y: local.y - 8 * scale))
+        let resized = session.document.selected!
+        precondition(resized.bounds.width == 210 && resized.bounds.maxY == committed.bounds.maxY)
+        precondition(resized.text == committed.text && resized.id == committed.id)
+        session.undo()
+        precondition(session.document.selected == committed)
+        click(middle, count: 2)
+        activeEditor().insertText("  \n\n ", replacementRange: selection)
+        key(36)
+        precondition(session.document.annotations.isEmpty && !canvas.isEditingText)
+        if !inOverlay {
+            canvas.setFrameSize(NSSize(width: 194.75, height: 146.0625))
+            let layer = canvas.layer?.sublayers?.first { ($0.contents as? NSObject) === artwork.image }
+            precondition(layer?.isHidden == false && layer?.frame == canvas.bounds && layer?.contentsGravity == .resize)
+            precondition(canvas.layerContentsRedrawPolicy == .onSetNeedsDisplay)
+            precondition(canvas.layerContentsPlacement == .scaleAxesIndependently)
+            precondition(canvas.output() === artwork.image)
+        }
         precondition(!panel.isVisible)
-        print("PASS screenshot live text sizing, IME, overflow and re-editing at scale \(canvas.bounds.width / viewport.width)")
+        print("PASS screenshot text drag, wrapping, Shift+Return/Enter, IME, re-editing and resize at scale \(scale)")
     }
 
     private static func checkBeautifyTransition() {

@@ -85,6 +85,129 @@ struct ScreenshotAnnotationTests {
         #expect(doc.hitTest(at: CGPoint(x: 75, y: 48)) == label.id)
     }
 
+    @Test func pointTextWrapsWithoutMovingFirstLine() {
+        var item = ScreenshotAnnotation(tool: .text, start: b)
+        item.text = "Hello"
+        let line = item.bounds
+        #expect(line.midY == b.y)
+        #expect(line.height == item.singleLineHeight)
+        item.textMaxWidth = 200
+        #expect(item.bounds == line)
+        item.text = "Hello\n"
+        let two = item.bounds
+        #expect(two.width == line.width)
+        #expect(two.maxY == line.maxY)
+        let advance = two.height - line.height
+        #expect(advance >= item.style.fontSize)
+        item.text = "Hello\n\nA"
+        #expect(abs(item.bounds.height - two.height - advance) <= 1)
+        #expect(item.bounds.width == line.width)
+        #expect(item.bounds.maxY == line.maxY)
+        item.text = "Hello Hello Hello"
+        item.textMaxWidth = line.width
+        #expect(item.bounds.width == line.width)
+        #expect(item.bounds.height > two.height)
+        #expect(item.bounds.maxY == line.maxY)
+        #expect(item.handles.count == 4)
+        item.adjust(handle: 1, to: CGPoint(x: b.x + 2, y: line.maxY - 1))
+        #expect(item.start != item.end && item.textMaxWidth == nil)
+        #expect(item.bounds.width == item.minTextBoxWidth)
+        #expect(abs(item.start.y - item.end.y) == item.singleLineHeight)
+    }
+
+    @Test func textBoxAnchorsTopAndReflowsOnResize() {
+        var item = ScreenshotAnnotation(tool: .text, start: CGPoint(x: 250, y: 50), end: CGPoint(x: 30, y: 100))
+        item.text = "Hello Hello Hello"
+        let wide = CGRect(x: 30, y: 50, width: 220, height: 50)
+        #expect(item.bounds == wide)
+        #expect(item.handles == [CGPoint(x: 30, y: 50), CGPoint(x: 250, y: 50),
+                                 CGPoint(x: 250, y: 100), CGPoint(x: 30, y: 100)])
+        item.adjust(handle: 1, to: CGPoint(x: 110, y: 50))
+        #expect(item.bounds.width == 80 && item.bounds.height > wide.height)
+        #expect(item.bounds.maxY == wide.maxY && item.bounds.minX == wide.minX)
+        let wrapped = item.bounds
+        item.text += "\n"
+        #expect(item.bounds.height > wrapped.height && item.bounds.maxY == wide.maxY)
+        item.text = "Hi"
+        #expect(item.bounds.height == wide.height)
+    }
+
+    @Test(arguments: [1, 2])
+    func wrappedAndBlankLinesInExport(scale: Int) throws {
+        let renderer = ScreenshotAnnotationRenderer(image: try source(scale: scale), viewport: viewport)
+        var item = ScreenshotAnnotation(tool: .text, start: CGPoint(x: 34, y: 108), end: CGPoint(x: 94, y: 90))
+        item.style.fontSize = 16
+        func inkRows(_ text: String) throws -> [Range<Int>] {
+            item.text = text
+            var doc = ScreenshotAnnotationDocument()
+            doc.put(item)
+            let image = try #require(renderer.render(doc))
+            var runs: [Range<Int>] = []
+            for y in 0..<image.height {
+                let ink = (0..<image.width).contains { x in
+                    guard let pixel = ScreenshotImageEncoder.samplePixel(in: image, x: x, y: y) else { return false }
+                    return Int(pixel.red) - Int(pixel.green) > 80
+                }
+                if ink {
+                    if let last = runs.last, last.upperBound == y {
+                        runs[runs.count - 1] = last.lowerBound..<(y + 1)
+                    } else { runs.append(y..<(y + 1)) }
+                }
+            }
+            return runs
+        }
+        let wrapped = try inkRows("ABC ABC")
+        let manual = try inkRows("ABC\nABC")
+        let blank = try inkRows("ABC\n\nABC\n")
+        try #require(wrapped.count == 2 && manual.count == 2 && blank.count == 2)
+        #expect(wrapped == manual)
+        #expect(blank.first == manual.first)
+        #expect(blank[1].lowerBound - manual[1].lowerBound >= 16 * scale)
+    }
+
+    @Test(arguments: [CGFloat(0), 14, 36, 100])
+    func roundedHandlesStayOnArcsAndInvertResize(radius: CGFloat) {
+        var item = ScreenshotAnnotation(tool: .roundedRectangle, start: a, end: CGPoint(x: 210, y: 110))
+        #expect(item.style.cornerRadius == 14)
+        item.style.cornerRadius = radius
+        let r = min(40, radius)
+        #expect(item.effectiveCornerRadius == r)
+        let inset = r * (1 - sqrt(2) / 2)
+        let outer = ScreenshotAnnotation(tool: .rectangle, start: a, end: item.end)
+        for (i, handle) in item.handles.enumerated() {
+            let corner = outer.handles[i]
+            #expect(abs(abs(handle.x - corner.x) - inset) < 0.000001)
+            #expect(abs(abs(handle.y - corner.y) - inset) < 0.000001)
+            var resized = item
+            resized.adjust(handle: i, to: handle)
+            #expect(resized.bounds == item.bounds)
+            let target = CGPoint(x: handle.x + 7, y: handle.y - 8)
+            resized.adjust(handle: i, to: target)
+            #expect(resized.start == outer.handles[(i + 2) % 4])
+            #expect(abs(resized.handles[i].x - target.x) < 0.000001)
+            #expect(abs(resized.handles[i].y - target.y) < 0.000001)
+            resized.adjust(handle: i, to: target, constrained: true)
+            #expect(resized.bounds.width == resized.bounds.height)
+        }
+        let d = max(12, r)
+        #expect(item.cornerRadiusHandle() == CGPoint(x: a.x + d, y: 110 - d))
+    }
+
+    @Test func radiusProjectionClampsAndHidesOnSmallShapes() {
+        var item = ScreenshotAnnotation(tool: .roundedRectangle, start: a, end: CGPoint(x: 130, y: 90))
+        item.adjustCornerRadius(to: CGPoint(x: 70, y: 80))
+        #expect(item.style.cornerRadius == 15)
+        item.adjustCornerRadius(to: CGPoint(x: 150, y: 5))
+        #expect(item.style.cornerRadius == 30)
+        item.adjustCornerRadius(to: CGPoint(x: 10, y: 95))
+        #expect(item.style.cornerRadius == 0)
+        #expect(item.cornerRadiusHandle(minInset: 14) == CGPoint(x: 64, y: 76))
+        item.end.y = 58
+        #expect(item.cornerRadiusHandle() == nil)
+        let box = ScreenshotAnnotation(tool: .rectangle, start: a, end: b)
+        #expect(box.effectiveCornerRadius == 0 && box.cornerRadiusHandle() == nil)
+    }
+
     private func source(scale: Int) throws -> CGImage {
         let ctx = try #require(CGContext(data: nil, width: 120 * scale, height: 100 * scale,
                                          bitsPerComponent: 8, bytesPerRow: 0,

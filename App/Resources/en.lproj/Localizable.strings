@@ -1555,6 +1555,7 @@
 "下中" = "Bottom center";
 "右下" = "Bottom right";
 "内边距" = "Padding";
+"圆角" = "Corner radius";
 "内圆角" = "Inner corner radius";
 "外圆角" = "Outer corner radius";
 "阴影强度" = "Shadow intensity";

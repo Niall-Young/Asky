@@ -73,7 +73,6 @@ public final class ScreenshotAnnotationRenderer {
         defer { ctx.restoreGState() }
         let style = item.style
         let color = style.color.cgColor
-        let rect = item.bounds
         ctx.setLineWidth(item.strokeWidth)
         ctx.setStrokeColor(color)
         ctx.setFillColor(color)
@@ -92,16 +91,18 @@ public final class ScreenshotAnnotationRenderer {
             ctx.addPath(item.arrowPath)
             ctx.fillPath()
         case .text:
-            drawLabel(item, in: ctx)
+            drawText(item, in: ctx)
         case .stepNumber:
+            let rect = item.bounds
             ctx.fillEllipse(in: rect)
             ctx.setStrokeColor(ScreenshotAnnotationColor.white.cgColor)
             ctx.setLineWidth(1.5)
             ctx.strokeEllipse(in: rect)
-            drawLabel(item, in: ctx)
+            drawNumber(item, in: rect, context: ctx)
         case .spotlight:
-            ctx.stroke(rect)
+            ctx.stroke(item.bounds)
         case .magnifier:
+            let rect = item.bounds
             guard rect.width > 0 else { return }
             ctx.saveGState()
             ctx.setShadow(offset: CGSize(width: 0, height: -2), blur: 7,
@@ -123,16 +124,24 @@ public final class ScreenshotAnnotationRenderer {
         }
     }
 
-    private func drawLabel(_ item: ScreenshotAnnotation, in ctx: CGContext) {
-        let isNumber = item.tool == .stepNumber
-        guard isNumber || !item.text.isEmpty else { return }
-        let rect = isNumber ? item.bounds : item.textRect
-        if !isNumber && item.style.textBackground {
+    private func drawText(_ item: ScreenshotAnnotation, in ctx: CGContext) {
+        guard !item.text.isEmpty else { return }
+        let (rect, framesetter) = item.textLayout
+        if item.style.textBackground {
             ctx.addPath(CGPath(roundedRect: rect, cornerWidth: 5, cornerHeight: 5, transform: nil))
             ctx.fillPath()
+            ctx.setFillColor(item.style.color.contrast)
         }
-        if isNumber || item.style.textBackground { ctx.setFillColor(item.style.color.contrast) }
-        let line = item.line
+        let inner = rect.insetBy(dx: ScreenshotAnnotation.textPaddingX, dy: ScreenshotAnnotation.textPaddingY)
+        guard !inner.isEmpty else { return }
+        ctx.textMatrix = .identity
+        let frame = CTFramesetterCreateFrame(framesetter, CFRange(), CGPath(rect: inner, transform: nil), nil)
+        CTFrameDraw(frame, ctx)
+    }
+
+    private func drawNumber(_ item: ScreenshotAnnotation, in rect: CGRect, context ctx: CGContext) {
+        ctx.setFillColor(item.style.color.contrast)
+        let line = item.numberLine
         var ascent: CGFloat = 0
         var descent: CGFloat = 0
         let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))

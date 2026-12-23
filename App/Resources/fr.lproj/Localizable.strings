@@ -1555,6 +1555,7 @@
 "下中" = "En bas au centre";
 "右下" = "En bas à droite";
 "内边距" = "Marge";
+"圆角" = "Rayon des angles";
 "内圆角" = "Arrondi des angles intérieurs";
 "外圆角" = "Arrondi des angles extérieurs";
 "阴影强度" = "Intensité de l’ombre";

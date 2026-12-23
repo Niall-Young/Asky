@@ -58,7 +58,8 @@ Asky 是使用 SwiftUI 与 AppKit 构建的 macOS 原生效率入口。搜索、
 - **屏幕取色**：按所选格式复制色值，保留最近 200 种颜色
 - **截图**：支持区域与智能窗口吸附截图、多显示器冻结选区、像素放大镜（按 `C` 复制色值）、全屏截图、贴图置顶、OCR 取字、可拖拽预览浮窗（支持 PNG / JPEG / HEIC），以及与 AI 对话的双向联动（选区/预览卡「问 Asky」与对话 `+` 号菜单「链接 {应用名}」静默直截上一活跃窗口）；在「设置 › 功能 › 截图」统一配置导出格式、保存位置、浮窗与各命令快捷键
   - 预览浮窗默认显示在左下角，可选屏幕四角或关闭。把截图拖入其他应用或 Asky 对话后，浮窗会在对方接收时自动关闭。取消拖放则保留浮窗，按原设置计时。
-  - 在选区直接画形状、尾部渐细的直箭头、笔迹（`B`）和荧光线，也可添加文字、步骤序号、马赛克、模糊、聚光灯和放大镜。按 `T` 后点击选区输入文字，回车确认，双击文字可修改；直接点击已有标注即可拖移或缩放。主工具栏支持撤销（`⌘Z`）、重做（`⇧⌘Z`）和贴图置顶（`P`）。
+  - 在选区直接画形状、尾部渐细的直箭头、笔迹（`B`）和荧光线，也可添加文字、步骤序号、马赛克、模糊、聚光灯和放大镜。选中标注后可拖移或缩放。圆角矩形可选预设圆角，也可拖动左上角内侧的圆点微调。主工具栏支持撤销（`⌘Z`）、重做（`⇧⌘Z`）和贴图置顶（`P`）。
+  - 按 `T` 后点击输入文字，或拖出文本框。文字会自动换行，按 `Shift + Return` 手动换行，按 `Return` 确认。双击文字可重新编辑，拖动四角可调整文本框大小。
   - 从选区、预览卡或贴图进入「编辑标注」或「美化」可继续调整原图上的标注和背景，并在工具栏直接开关美化（从选区进入美化时，关闭美化会带动画返回原选区并保留标注与参数）。可选 15 套渐变、纯色、亮暗网格、6 张内置壁纸或当前桌面壁纸，也可在「自定义」中导入 PNG、JPEG、HEIC、WebP 或 TIFF 图片，保存在本机。
   - 调整位置、内边距、圆角、阴影和背景柔焦。画布可自动适配或选用 16:9、4:3、1:1、3:2、4:5、9:16，按原图像素向外扩展。复制、保存和「问 Asky」使用合成图。可编辑状态仅随编辑窗口、预览卡和贴图保留。
 - **浏览器搜索**：搜索 Chrome、Safari、Dia 与 ego(lite) 的标签页、书签和浏览历史
@@ -283,7 +284,8 @@ New installations start with four tools turned off. Enable Notepad and Window Ma
 - **Pick Screen Color**: copy colors in your preferred format and keep the last 200 distinct colors
 - **Screenshot**: multi-display frozen area and smart window capture with a live pixel loupe (press `C` to copy color), full-screen capture, floating pin windows, OCR text extraction, draggable preview cards (PNG / JPEG / HEIC), and two-way AI chat integration (**Ask Asky** actions plus **Link {App}** in the chat `+` menu to silently capture the previous active app window); configure export format, folder, overlay, and shortcuts in **Settings › Features › Screenshot**
   - Previews appear at the bottom left by default. Choose any screen corner or turn previews off. When another app or Asky chat accepts a drop, the preview closes automatically. Canceling a drag keeps the preview and resumes its usual timer.
-  - Draw shapes, straight arrows with tapered tails, pen strokes (`B`), and highlights directly on the selection. Add text, step numbers, pixelation, blur, spotlights, or magnifiers. Press `T`, click inside the selection, and type. Press Return to finish or double-click existing text to edit it; click any existing annotation directly to move or resize it. The main toolbar includes Undo (`⌘Z`), Redo (`⇧⌘Z`), and Pin (`P`).
+  - Draw shapes, straight arrows with tapered tails, pen strokes (`B`), and highlights directly on the selection. Add text, step numbers, pixelation, blur, spotlights, or magnifiers. Select an annotation to move or resize it. For rounded rectangles, choose a radius preset or drag the dot inside the top-left corner. The main toolbar includes Undo (`⌘Z`), Redo (`⇧⌘Z`), and Pin (`P`).
+  - Press `T`, then click to type or drag to draw a text box. Text wraps automatically. Press `Shift + Return` for a new line and `Return` to finish. Double-click text to edit it or drag a corner to resize the box.
   - Open **Edit annotations** or **Beautify** from the selection, a preview card, or a pin to keep editing the original screenshot and toggle Beautify directly from the toolbar (turning Beautify off after entering from a selection animates back to the original selection while preserving annotations and settings). Choose from 15 gradients, solid colors, light and dark grids, six built-in wallpapers, and your desktop wallpaper. Under **Custom**, import a PNG, JPEG, HEIC, WebP, or TIFF image to store locally.
   - Adjust position, padding, corner radius, shadow, and background blur. The canvas expands around the original pixels using Auto, 16:9, 4:3, 1:1, 3:2, 4:5, or 9:16. Copy, Save, and **Ask Asky** use a flattened image. Editable layers stay with the editor, preview card, and pin.
 - **Browser Search**: find tabs, bookmarks, and browsing history in Chrome, Safari, Dia, and ego(lite)

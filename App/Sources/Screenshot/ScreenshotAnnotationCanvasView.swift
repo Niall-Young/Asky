@@ -1,4 +1,5 @@
 import AppKit
+import CoreText
 import Observation
 import ScreenshotCore
 
@@ -47,6 +48,11 @@ final class ScreenshotAnnotationSession {
         changed()
     }
 
+    func commitCornerRadius(_ item: ScreenshotAnnotation) {
+        document.put(item)
+        presets[.roundedRectangle] = item.style
+    }
+
     func undo() {
         canvas?.commitText()
         document.undo()
@@ -65,9 +71,47 @@ final class ScreenshotAnnotationSession {
     }
 }
 
-final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
+private final class AnnotationTextView: NSTextView {
+    var finish: (() -> Void)?
+
+    override func cursorUpdate(with event: NSEvent) {
+        guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
+        super.cursorUpdate(with: event)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard !ActionArrowCursor.applyIfCovered(event, in: window) else { return }
+        super.mouseMoved(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        guard !hasMarkedText() else { super.keyDown(with: event); return }
+        switch event.keyCode {
+        case 36, 76:
+            if event.modifierFlags.contains(.shift) { insertNewlineIgnoringFieldEditor(nil) }
+            else { insertNewline(nil) }
+        case 53: cancelOperation(nil)
+        default: super.keyDown(with: event)
+        }
+    }
+
+    override func insertNewlineIgnoringFieldEditor(_ sender: Any?) {
+        insertText("\n", replacementRange: selectedRange())
+    }
+
+    override func insertNewline(_ sender: Any?) {
+        if !hasMarkedText() { finish?() }
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        if hasMarkedText() { super.cancelOperation(sender) } else { finish?() }
+    }
+}
+
+final class ScreenshotAnnotationCanvasView: NSView, NSTextViewDelegate {
     private enum Drag {
         case create
+        case cornerRadius(ScreenshotAnnotation)
         case move(ScreenshotAnnotation)
         case resize(ScreenshotAnnotation, Int)
     }
@@ -79,7 +123,10 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
     private var anchor = CGPoint.zero
     private var draft: ScreenshotAnnotation?
     private var editing: ScreenshotAnnotation?
-    private var field: NSTextField?
+    private var field: AnnotationTextView?
+    private let baseImageLayer = CALayer()
+    private var resizeRedraw: Task<Void, Never>?
+    private var showsBaseImage: Bool { draft == nil && editing == nil && session.document.annotations.isEmpty }
     private var viewport: CGRect { renderer.viewport }
     private var scale: CGFloat { max(0.001, bounds.width / viewport.width) }
     var isEditingText: Bool { field != nil }
@@ -95,15 +142,47 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
         session.canvas = self
         wantsLayer = true
         clipsToBounds = true
+        if !inOverlay {
+            layerContentsRedrawPolicy = .onSetNeedsDisplay
+            layerContentsPlacement = .scaleAxesIndependently
+            baseImageLayer.contentsGravity = .resize
+            layer?.addSublayer(baseImageLayer)
+            updateBaseImageLayer()
+        }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
     override var acceptsFirstResponder: Bool { true }
 
+    private func updateBaseImageLayer() {
+        guard !inOverlay else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        baseImageLayer.frame = bounds
+        baseImageLayer.contents = renderer.image
+        baseImageLayer.isHidden = !showsBaseImage
+        CATransaction.commit()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = newSize != frame.size
+        super.setFrameSize(newSize)
+        guard !inOverlay, changed else { return }
+        updateBaseImageLayer()
+        resizeRedraw?.cancel()
+        guard !showsBaseImage else { return }
+        // Stretch the current backing store during a slider drag, then redraw at native resolution.
+        resizeRedraw = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+            self?.needsDisplay = true
+        }
+    }
+
     func recrop(image: CGImage, viewport: CGRect) {
         commitText()
         renderer = ScreenshotAnnotationRenderer(image: image, viewport: viewport)
+        updateBaseImageLayer()
         needsDisplay = true
     }
 
@@ -118,6 +197,11 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
 
     private func handle(at point: CGPoint) -> Int? {
         session.document.selected?.handles.firstIndex { hypot($0.x - point.x, $0.y - point.y) <= 7 / scale }
+    }
+
+    private func hitsRadius(_ point: CGPoint) -> Bool {
+        guard let handle = session.document.selected?.cornerRadiusHandle(minInset: 14 / scale) else { return false }
+        return hypot(handle.x - point.x, handle.y - point.y) <= 7 / scale
     }
 
     private var cropHandles: [CGPoint] {
@@ -135,14 +219,19 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
         let local = convert(point, from: superview)
         if cropHandles.contains(where: { hypot($0.x - local.x, $0.y - local.y) <= 9 }) { return nil }
         let p = logical(local)
-        if field != nil || handle(at: p) != nil || session.document.hitTest(at: p, tolerance: 5 / scale) != nil {
+        if field != nil || hitsRadius(p) || handle(at: p) != nil || session.document.hitTest(at: p, tolerance: 5 / scale) != nil {
             return self
         }
         return nil
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext, !bounds.isEmpty else { return }
+        guard let graphics = NSGraphicsContext.current, !bounds.isEmpty else { return }
+        if !inOverlay {
+            updateBaseImageLayer()
+            if showsBaseImage && graphics.isDrawingToScreen { return }
+        }
+        let ctx = graphics.cgContext
         ctx.saveGState()
         defer { ctx.restoreGState() }
         if inOverlay {
@@ -182,22 +271,34 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
     }
 
     private func drawSelection(for item: ScreenshotAnnotation, in ctx: CGContext) {
-        if case .create = drag { return }
+        let creating = if case .create = drag { true } else { false }
+        if creating && item.tool != .text { return }
         let unit = 1 / scale
         ctx.setLineWidth(unit)
         let border = ScreenshotAnnotationColor.blue.cgColor
         ctx.setStrokeColor(border)
         let handles = item.handles
-        if handles.isEmpty {
+        if item.tool == .text || handles.isEmpty {
+            ctx.saveGState()
             ctx.setLineDash(phase: 0, lengths: [4 * unit, 3 * unit])
-            ctx.stroke(item.bounds.insetBy(dx: -2 * unit, dy: -2 * unit))
-            return
+            let outline = creating ? CGRect(origin: item.start, size: CGSize(
+                width: item.end.x - item.start.x, height: item.end.y - item.start.y)).standardized
+                : item.bounds.insetBy(dx: -2 * unit, dy: -2 * unit)
+            ctx.stroke(outline)
+            ctx.restoreGState()
+            if creating { return }
         }
         ctx.setFillColor(ScreenshotAnnotationColor.white.cgColor)
-        for point in handles {
+        func drawHandle(_ point: CGPoint) {
             let dot = CGRect(x: point.x - 4 * unit, y: point.y - 4 * unit, width: 8 * unit, height: 8 * unit)
             ctx.fillEllipse(in: dot)
             ctx.strokeEllipse(in: dot)
+        }
+        for point in handles { drawHandle(point) }
+        if let point = item.cornerRadiusHandle(minInset: 14 * unit) {
+            drawHandle(point)
+            ctx.setFillColor(border)
+            ctx.fillEllipse(in: CGRect(x: point.x - 2 * unit, y: point.y - 2 * unit, width: 4 * unit, height: 4 * unit))
         }
     }
 
@@ -212,6 +313,11 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
            let item = session.document.annotations.first(where: { $0.id == hit }), item.tool == .text {
             session.document.select(hit)
             beginText(item)
+            return
+        }
+        if let selected = session.document.selected, hitsRadius(anchor) {
+            drag = .cornerRadius(selected)
+            draft = selected
             return
         }
         if let selected = session.document.selected, let index = handle(at: anchor) {
@@ -237,7 +343,6 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
         let item = ScreenshotAnnotation(tool: tool, start: anchor, style: session.style)
         switch tool {
         case .stepNumber: session.document.put(item)
-        case .text: beginText(item)
         default:
             drag = .create
             draft = item
@@ -249,8 +354,13 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
         let point = logical(convert(event.locationInWindow, from: nil))
         let shift = event.modifierFlags.contains(.shift)
         switch drag {
+        case .cornerRadius(var item):
+            if point != anchor { item.adjustCornerRadius(to: point) }
+            draft = item
         case .create:
-            if draft?.isStroke == true {
+            if draft?.tool == .text {
+                draft?.end = point
+            } else if draft?.isStroke == true {
                 if let end = draft?.end, hypot(point.x - end.x, point.y - end.y) > 0.5 / scale {
                     draft?.samples.append(end)
                 }
@@ -277,7 +387,15 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
         guard var item = draft else { return }
         draft = nil
         defer { session.changed() }
+        if case .cornerRadius = drag {
+            session.commitCornerRadius(item)
+            return
+        }
         if case .create = drag {
+            if item.tool == .text {
+                beginText(newTextRegion(item))
+                return
+            }
             if item.isStroke && item.start == item.end && item.samples.isEmpty { item.end.x += 0.01 }
             if item.tool == .magnifier && item.bounds.width < 4 { item.end.x += 36 }
             if !item.isStroke && max(item.bounds.width, item.bounds.height) * scale < 2 { return }
@@ -309,104 +427,112 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
         return false
     }
 
+    private func newTextRegion(_ draft: ScreenshotAnnotation) -> ScreenshotAnnotation {
+        var item = draft
+        let dx = draft.end.x - anchor.x
+        let dy = draft.end.y - anchor.y
+        if max(abs(dx), abs(dy)) * scale < 12 {
+            let minimum = min(bounds.width, max(120, item.style.fontSize * scale * 5))
+            item.start.x = min(anchor.x, viewport.maxX - minimum / scale)
+            item.end = item.start
+            item.textMaxWidth = viewport.maxX - item.start.x
+        } else {
+            let rect = CGRect(origin: anchor, size: CGSize(width: dx, height: dy)).standardized.intersection(viewport)
+            let width = min(viewport.width, max(item.minTextBoxWidth, rect.width))
+            let height = min(viewport.height, max(item.singleLineHeight, rect.height))
+            let x = min(rect.minX, viewport.maxX - width)
+            let y = max(rect.maxY, viewport.minY + height)
+            item.start = CGPoint(x: x, y: y)
+            item.end = CGPoint(x: x + width, y: y - height)
+        }
+        return item
+    }
+
     private func beginText(_ item: ScreenshotAnnotation) {
-        let input = NSTextField(string: item.text)
+        let input = AnnotationTextView(frame: .zero)
         editing = item
         field = input
-        input.delegate = self
-        input.cell?.wraps = false
-        input.cell?.isScrollable = true
-        input.usesSingleLineMode = true
-        input.isBezeled = false
-        input.isBordered = false
+        input.isRichText = false
+        input.isHorizontallyResizable = false
+        input.isVerticallyResizable = true
+        input.textContainer?.widthTracksTextView = true
+        input.textContainer?.heightTracksTextView = false
+        input.textContainer?.lineFragmentPadding = 0
+        input.textContainer?.lineBreakMode = .byWordWrapping
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .left
+        paragraph.lineBreakMode = .byWordWrapping
+        input.defaultParagraphStyle = paragraph
+        input.string = item.text
         input.drawsBackground = false
         input.backgroundColor = .clear
         input.focusRingType = .none
         input.textColor = NSColor(cgColor: item.style.textBackground ? item.style.color.contrast : item.style.color.cgColor)
             ?? .labelColor
+        input.insertionPointColor = input.textColor ?? .labelColor
         if item.style.textBackground {
             input.wantsLayer = true
             input.layer?.backgroundColor = item.style.color.cgColor
-            input.layer?.cornerRadius = 5
-        } else {
-            input.layer?.backgroundColor = nil
         }
         addSubview(input)
-        layoutTextField()
-        window?.makeKey()
+        layoutTextEditor()
+        input.finish = { [weak self] in self?.commitText() }
+        input.delegate = self
         window?.makeFirstResponder(input)
-        // Asking the field to selectText again ends the editor we just opened.
-        if let editor = input.currentEditor() as? NSTextView {
-            editor.drawsBackground = false
-            editor.backgroundColor = .clear
-            editor.insertionPointColor = input.textColor ?? .labelColor
-            editor.selectAll(nil)
-            // IME composition can move the selection without sending controlTextDidChange.
-            NotificationCenter.default.addObserver(self, selector: #selector(markedSelectionChanged(_:)),
-                                                   name: NSTextView.didChangeSelectionNotification, object: editor)
-            layoutTextField()
-        }
+        input.selectAll(nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(markedSelectionChanged(_:)),
+                                               name: NSTextView.didChangeSelectionNotification, object: input)
         needsDisplay = true
     }
 
     override func layout() {
         super.layout()
-        layoutTextField()
+        layoutTextEditor()
     }
 
-    private func layoutTextField() {
-        guard let field, let item = editing else { return }
-        let font = NSFont.systemFont(ofSize: max(10, item.style.fontSize * scale), weight: .semibold)
-        if field.font?.pointSize != font.pointSize { field.font = font }
-
-        // The field editor owns the live string, including uncommitted input method text.
-        let editor = field.currentEditor() as? NSTextView
-        let liveText = editor?.string ?? field.stringValue
-        let size = NSAttributedString(string: liveText, attributes: [.font: font]).size()
-        var textWidth = size.width
-        if !liveText.isEmpty, let editor, let manager = editor.layoutManager, let container = editor.textContainer {
-            manager.ensureLayout(for: container)
-            textWidth = max(textWidth, manager.usedRect(for: container).width)
+    private func layoutTextEditor() {
+        guard let field, var item = editing, !bounds.isEmpty else { return }
+        let size = max(10, item.style.fontSize * scale)
+        if field.font?.pointSize != size {
+            field.font = CTFontCreateUIFontForLanguage(.emphasizedSystem, size, nil) as NSFont?
         }
-        let padding = max(16, 2 * (editor?.textContainer?.lineFragmentPadding ?? 0) + 6)
-        let desiredWidth = max(28, ceil(font.pointSize * 1.4), ceil(textWidth + padding))
-        let width = min(bounds.width, desiredWidth)
-        let height = max(24, ceil(max(size.height, font.ascender - font.descender + font.leading)) + 4)
-        let x = (item.start.x - viewport.minX) * scale
-        let y = (item.start.y - viewport.minY) * bounds.height / viewport.height - height / 2
-        field.frame = CGRect(x: max(0, min(x, bounds.width - width)), y: max(0, min(y, bounds.height - height)),
-                             width: width, height: height)
-        field.layoutSubtreeIfNeeded()
-        needsDisplay = true
-
-        // AppKit may have scrolled the caret into view before the field grew.
-        guard desiredWidth <= bounds.width, let editor else { return }
-        editor.isHorizontallyResizable = true
-        if let clip = editor.superview as? NSClipView {
-            editor.frame.size.width = max(editor.frame.width, clip.bounds.width)
-            clip.scroll(to: NSPoint(x: 0, y: clip.bounds.minY))
+        let inset = NSSize(width: ScreenshotAnnotation.textPaddingX * scale,
+                           height: ScreenshotAnnotation.textPaddingY * scale)
+        if field.textContainerInset != inset { field.textContainerInset = inset }
+        if item.style.textBackground { field.layer?.cornerRadius = 5 * scale }
+        item.text = field.string
+        let rect = item.textRect
+        let width = min(bounds.width, max(item.start == item.end ? 28 : 0, rect.width * scale))
+        let x = (rect.minX - viewport.minX) * scale
+        let top = (rect.maxY - viewport.minY) * bounds.height / viewport.height
+        let height = min(bounds.height, rect.height * scale)
+        let frame = CGRect(x: max(0, min(x, bounds.width - width)), y: max(0, min(top - height, bounds.height - height)),
+                           width: width, height: height)
+        // Keep AppKit's vertical autoresizing from shrinking the user's empty region.
+        if field.frame != frame {
+            field.minSize = NSSize(width: 0, height: height)
+            field.maxSize = NSSize(width: bounds.width, height: bounds.height)
+            field.frame = frame
+            needsDisplay = true
         }
-        editor.scrollRangeToVisible(editor.selectedRange())
     }
 
     @objc private func markedSelectionChanged(_ notification: Notification) {
-        guard let editor = notification.object as? NSTextView, editor.hasMarkedText() else { return }
-        layoutTextField()
+        if field?.hasMarkedText() == true { layoutTextEditor() }
     }
 
-    func controlTextDidChange(_ obj: Notification) { layoutTextField() }
-    func controlTextDidEndEditing(_ obj: Notification) { commitText() }
+    func textDidChange(_ notification: Notification) { layoutTextEditor() }
+    func textDidEndEditing(_ notification: Notification) { commitText() }
 
     func commitText() {
         guard let field, var item = editing else { return }
-        NotificationCenter.default.removeObserver(self, name: NSTextView.didChangeSelectionNotification,
-                                                  object: field.currentEditor())
-        item.text = field.currentEditor()?.string ?? field.stringValue
+        NotificationCenter.default.removeObserver(self, name: NSTextView.didChangeSelectionNotification, object: field)
+        item.text = field.string
         self.field = nil
         editing = nil
         field.delegate = nil
         field.removeFromSuperview()
-        if !item.text.trimmingCharacters(in: .whitespaces).isEmpty {
+        if !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let rect = item.textRect
             let x = max(viewport.minX, min(rect.minX, viewport.maxX - rect.width))
             let y = max(viewport.minY, min(rect.minY, viewport.maxY - rect.height))

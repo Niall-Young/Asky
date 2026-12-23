@@ -265,13 +265,6 @@ private struct ScreenshotEditorContent: View {
     }
 }
 
-private actor DecorationRenderer {
-    func render(_ image: CGImage, settings: ScreenshotBeautifySettings, wallpaper: CGImage?) -> CGImage? {
-        guard !Task.isCancelled else { return nil }
-        return ScreenshotBeautifyRenderer.previewBackground(baseImage: image, settings: settings, backdropImage: wallpaper)
-    }
-}
-
 /// Map the selection to the actual image inside the stage, excluding padding and backdrop.
 struct BeautifyStageTransitionMetrics {
     let offset: CGSize
@@ -295,19 +288,17 @@ private struct BeautifyStage: View {
     let beauty: ScreenshotBeautifySession
     let originScreenRect: CGRect?
     let screenFrame: CGRect
-    @State private var renderer = DecorationRenderer()
-    @State private var background: CGImage?
-    @State private var loaded: (style: ScreenshotBackdropStyle, revision: Int, image: CGImage)?
+    @State private var loaded: (request: Request, image: CGImage)?
 
     private struct Request: Equatable {
-        var settings: ScreenshotBeautifySettings
-        var revision: Int
+        let backdrop: ScreenshotBackdropStyle
+        let revision: Int
     }
 
     var body: some View {
         let settings = beauty.settings
         let layout = ScreenshotBeautifyLayout(image: beauty.image, settings: settings)
-        let request = Request(settings: settings, revision: beauty.desktopRevision)
+        let request = Request(backdrop: settings.isActive ? settings.backdrop : .none, revision: beauty.desktopRevision)
         GeometryReader { proxy in
             let scale = max(0, min(proxy.size.width / layout.canvas.width, proxy.size.height / layout.canvas.height))
             let stage = proxy.frame(in: .global)
@@ -320,7 +311,8 @@ private struct BeautifyStage: View {
                                                            imageFrame: imageFrame)
             let anchor = UnitPoint(x: layout.frame.midX / layout.canvas.width,
                                    y: 1 - layout.frame.midY / layout.canvas.height)
-            BeautifyPreview(layout: layout, scale: scale, background: settings.isActive ? background : nil,
+            BeautifyPreview(layout: layout, scale: scale, settings: settings,
+                            wallpaper: loaded?.request == request ? loaded?.image : nil,
                             decorationOpacity: beauty.isPresented ? 1 : 0) {
                 EditorCanvas(canvas: canvas)
             }
@@ -333,29 +325,27 @@ private struct BeautifyStage: View {
             .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
         }
         .task(id: request) {
-            guard settings.isActive else {
-                background = nil
-                loaded = nil
-                return
-            }
-            // A slider drag should never keep decoding the same full-size desktop or custom image.
-            let style = settings.backdrop
-            if !style.usesImage {
-                loaded = nil
-            } else if loaded?.style != style || loaded?.revision != request.revision {
-                let photo = await beauty.store.image(for: style, screen: canvas.window?.screen)
-                guard !Task.isCancelled else { return }
-                loaded = photo.map { (style, request.revision, $0) }
-            }
-            let output = await renderer.render(beauty.image, settings: settings, wallpaper: loaded?.image)
+            guard request.backdrop.usesImage else { loaded = nil; return }
+            let photo = await beauty.store.image(for: request.backdrop, screen: canvas.window?.screen)
             guard !Task.isCancelled else { return }
-            // A wallpaper may finish decoding after the entrance animation has begun.
-            if background == nil {
-                withAnimation(.easeOut(duration: 0.16)) { background = output }
-            } else {
-                background = output
-            }
+            loaded = photo.map { (request, $0) }
         }
+    }
+}
+
+@MainActor
+private enum PreviewGradients {
+    private static var images: [ScreenshotGradientPreset: CGImage] = [:]
+
+    static func image(_ preset: ScreenshotGradientPreset) -> CGImage? {
+        if let cached = images[preset] { return cached }
+        guard let context = CGContext(data: nil, width: 512, height: 512, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ScreenshotBeautifyRenderer.drawGradient(preset.colors, in: context, rect: CGRect(x: 0, y: 0, width: 512, height: 512))
+        let image = context.makeImage()
+        images[preset] = image
+        return image
     }
 }
 
@@ -364,33 +354,99 @@ private struct BeautifyStage: View {
 struct BeautifyPreview<Content: View>: View {
     let layout: ScreenshotBeautifyLayout
     let scale: CGFloat
-    let background: CGImage?
+    let settings: ScreenshotBeautifySettings
+    var wallpaper: CGImage?
     var decorationOpacity: CGFloat = 1
     @ViewBuilder let content: () -> Content
+
+    private var width: CGFloat { layout.canvas.width * scale }
+    private var height: CGFloat { layout.canvas.height * scale }
 
     var body: some View {
         let radii = layout.cornerRadii
         let radiusScale = scale * decorationOpacity
-        let width = layout.canvas.width * scale
-        let height = layout.canvas.height * scale
+        let clipShape = UnevenRoundedRectangle(
+            topLeadingRadius: radii.topLeft * radiusScale, bottomLeadingRadius: radii.bottomLeft * radiusScale,
+            bottomTrailingRadius: radii.bottomRight * radiusScale, topTrailingRadius: radii.topRight * radiusScale,
+            style: .circular
+        )
+        let offset = CGSize(width: layout.frame.minX * scale, height: (layout.canvas.height - layout.frame.maxY) * scale)
         ZStack(alignment: .topLeading) {
-            if let background {
-                Image(decorative: background, scale: 1)
-                    .resizable()
+            if settings.isActive {
+                backdrop
                     .frame(width: width, height: height)
                     .opacity(decorationOpacity)
                     .allowsHitTesting(false)
+                if settings.shadowIntensity > 0 {
+                    shadow(clipShape)
+                        .frame(width: layout.frame.width * scale, height: layout.frame.height * scale)
+                        .offset(offset)
+                        .frame(width: width, height: height, alignment: .topLeading)
+                        .clipped()
+                        .opacity(decorationOpacity)
+                        .allowsHitTesting(false)
+                }
             }
             content()
                 .frame(width: layout.frame.width * scale, height: layout.frame.height * scale)
-                .clipShape(UnevenRoundedRectangle(
-                    topLeadingRadius: radii.topLeft * radiusScale, bottomLeadingRadius: radii.bottomLeft * radiusScale,
-                    bottomTrailingRadius: radii.bottomRight * radiusScale, topTrailingRadius: radii.topRight * radiusScale,
-                    style: .circular
-                ))
-                .offset(x: layout.frame.minX * scale, y: (layout.canvas.height - layout.frame.maxY) * scale)
+                .clipShape(clipShape)
+                .offset(offset)
         }
         .frame(width: width, height: height, alignment: .topLeading)
+    }
+
+    private func shadow(_ shape: UnevenRoundedRectangle) -> some View {
+        let strength = min(1, max(0, settings.shadowIntensity))
+        let blur = min(80, max(0, settings.shadowBlur))
+        let ambient = min(24, max(2, blur * 14 / 34))
+        let contact = min(6, max(1, blur * 3 / 34))
+        // Independent casters match the export passes. Remove both interiors in one isolated group.
+        return ZStack {
+            shape.fill(.black).shadow(color: .black.opacity(strength * 0.50), radius: blur * scale * 0.5, y: ambient * scale)
+            shape.fill(.black).shadow(color: .black.opacity(strength * 0.29), radius: blur * 0.24 * scale * 0.5, y: contact * scale)
+        }
+        .overlay { shape.fill(.black).blendMode(.destinationOut) }
+        .compositingGroup()
+    }
+
+    @ViewBuilder private var backdrop: some View {
+        switch settings.backdrop {
+        case .none: EmptyView()
+        case .solid(let color): Color(cgColor: color.cgColor)
+        case .gradient(let preset): gradient(preset)
+        case .grid(let dark):
+            Canvas { context, size in
+                let base = ScreenshotRGBColor(hex: dark ? 0x1c1e24 : 0xf4f5f8)
+                let dot = ScreenshotRGBColor(hex: dark ? 0x484b55 : 0xc5c9d3)
+                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(cgColor: base.cgColor)))
+                var dots = Path()
+                for y in stride(from: CGFloat(10), to: layout.canvas.height, by: 20) {
+                    for x in stride(from: CGFloat(10), to: layout.canvas.width, by: 20) {
+                        dots.addEllipse(in: CGRect(x: (x - 1) * scale, y: size.height - (y + 1) * scale,
+                                                   width: 2 * scale, height: 2 * scale))
+                    }
+                }
+                context.fill(dots, with: .color(Color(cgColor: dot.cgColor)))
+            }
+        case .desktopWallpaper, .bundledWallpaper, .customImage:
+            if let wallpaper {
+                let blur = settings.backdrop == .desktopWallpaper(blurred: true) && settings.wallpaperBlur == 0
+                    ? 18 : min(30, max(0, settings.wallpaperBlur))
+                Image(decorative: wallpaper, scale: 1)
+                    .resizable().scaledToFill()
+                    .frame(width: width, height: height)
+                    .blur(radius: blur * scale, opaque: true)
+                    .clipped()
+            } else {
+                gradient(.aurora)
+            }
+        }
+    }
+
+    @ViewBuilder private func gradient(_ preset: ScreenshotGradientPreset) -> some View {
+        if let image = PreviewGradients.image(preset) {
+            Image(decorative: image, scale: 1).resizable()
+        }
     }
 }
 

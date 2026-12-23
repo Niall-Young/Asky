@@ -38,6 +38,7 @@ public struct ScreenshotAnnotationStyle: Equatable, Sendable {
 
     public var color: ScreenshotAnnotationColor = .red
     public var lineWidth: CGFloat = 3
+    public var cornerRadius: CGFloat = 14
     public var fontSize: CGFloat = 20
     public var strength: CGFloat = 12
     public var filled = false
@@ -58,6 +59,7 @@ public struct ScreenshotAnnotation: Identifiable, Equatable, Sendable {
     public var end: CGPoint
     public var samples: [CGPoint] = []
     public var text = ""
+    public var textMaxWidth: CGFloat?
     public fileprivate(set) var number = 0
 
     public init(tool: ScreenshotAnnotationTool, start: CGPoint, end: CGPoint? = nil,
@@ -81,25 +83,71 @@ public struct ScreenshotAnnotation: Identifiable, Equatable, Sendable {
         }
     }
 
-    var line: CTLine {
+    public static let textPaddingX: CGFloat = 6
+    public static let textPaddingY: CGFloat = 4
+    public var minTextBoxWidth: CGFloat { max(40, style.fontSize * 2) }
+
+    private var textFont: CTFont {
         let size = max(1, style.fontSize)
-        let font = CTFontCreateUIFontForLanguage(.emphasizedSystem, size, nil)
+        return CTFontCreateUIFontForLanguage(.emphasizedSystem, size, nil)
             ?? CTFontCreateWithName("Helvetica" as CFString, size, nil)
-        let attributes: [NSAttributedString.Key: Any] = [
-            .init(kCTFontAttributeName as String): font,
-            .init(kCTForegroundColorFromContextAttributeName as String): true,
-        ]
-        let value = tool == .stepNumber ? String(number) : text
-        return CTLineCreateWithAttributedString(NSAttributedString(string: value, attributes: attributes))
     }
 
-    public var textRect: CGRect {
-        var ascent: CGFloat = 0
-        var descent: CGFloat = 0
-        let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
-        let size = CGSize(width: ceil(width) + 12, height: ceil(ascent + descent) + 6)
-        return CGRect(x: start.x, y: start.y - size.height / 2, width: size.width, height: size.height)
+    public var singleLineHeight: CGFloat {
+        let font = textFont
+        return ceil(CTFontGetAscent(font) + CTFontGetDescent(font) + CTFontGetLeading(font)) + 2 * Self.textPaddingY
     }
+
+    private var textAttributes: [NSAttributedString.Key: Any] {
+        [.init(kCTFontAttributeName as String): textFont,
+         .init(kCTForegroundColorFromContextAttributeName as String): true]
+    }
+
+    var numberLine: CTLine {
+        CTLineCreateWithAttributedString(NSAttributedString(string: String(number), attributes: textAttributes))
+    }
+
+    private static func paragraphStyle() -> CTParagraphStyle {
+        var alignment = CTTextAlignment.left
+        var wrapping = CTLineBreakMode.byWordWrapping
+        return withUnsafePointer(to: &alignment) { align in
+            withUnsafePointer(to: &wrapping) { mode in
+                let settings = [
+                    CTParagraphStyleSetting(spec: .alignment, valueSize: MemoryLayout<CTTextAlignment>.size, value: align),
+                    CTParagraphStyleSetting(spec: .lineBreakMode, valueSize: MemoryLayout<CTLineBreakMode>.size, value: mode),
+                ]
+                return CTParagraphStyleCreate(settings, settings.count)
+            }
+        }
+    }
+
+    var textLayout: (rect: CGRect, framesetter: CTFramesetter) {
+        var attributes = textAttributes
+        attributes[.init(kCTParagraphStyleAttributeName as String)] = Self.paragraphStyle()
+        // CoreText omits an empty final paragraph. Give it a zero-width glyph with the same font.
+        let value = text.isEmpty || text.last?.isNewline == true ? text + "\u{200B}" : text
+        let framesetter = CTFramesetterCreateWithAttributedString(NSAttributedString(string: value, attributes: attributes))
+        func measure(_ width: CGFloat) -> CGSize {
+            CTFramesetterSuggestFrameSizeWithConstraints(framesetter, CFRange(), nil,
+                CGSize(width: width, height: CGFloat.greatestFiniteMagnitude), nil)
+        }
+        let boxed = start != end
+        let padding = 2 * Self.textPaddingX
+        let width: CGFloat
+        if boxed {
+            width = max(minTextBoxWidth, abs(end.x - start.x))
+        } else {
+            let natural = ceil(measure(.greatestFiniteMagnitude).width) + padding
+            width = min(natural, textMaxWidth ?? natural)
+        }
+        let size = measure(max(1, width - padding))
+        let lineHeight = singleLineHeight
+        let height = max(abs(end.y - start.y), lineHeight, ceil(size.height) + 2 * Self.textPaddingY)
+        let top = boxed ? max(start.y, end.y) : start.y + lineHeight / 2
+        return (CGRect(x: min(start.x, end.x), y: top - height, width: width, height: height), framesetter)
+    }
+
+    public var textRect: CGRect { textLayout.rect }
 
     var path: CGPath {
         let p = CGMutablePath()
@@ -117,7 +165,8 @@ public struct ScreenshotAnnotation: Identifiable, Equatable, Sendable {
         case .ellipse:
             return CGPath(ellipseIn: rect, transform: nil)
         case .roundedRectangle:
-            let radius = min(14, min(rect.width, rect.height) / 4)
+            let radius = effectiveCornerRadius
+            guard radius > 0, !rect.isEmpty else { return CGPath(rect: rect, transform: nil) }
             return CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
         default:
             return CGPath(rect: rect, transform: nil)
@@ -151,7 +200,8 @@ public struct ScreenshotAnnotation: Identifiable, Equatable, Sendable {
         switch tool {
         case .text: return textRect
         case .stepNumber:
-            let r = max(style.fontSize * 0.84, textRect.width / 2)
+            let width = CGFloat(CTLineGetTypographicBounds(numberLine, nil, nil, nil))
+            let r = max(style.fontSize * 0.84, ceil(width) / 2 + Self.textPaddingX)
             return CGRect(x: start.x - r, y: start.y - r, width: r * 2, height: r * 2)
         case .arrow: return arrowPath.boundingBoxOfPath
         case .line, .pen, .highlighter: return path.boundingBoxOfPath
@@ -165,15 +215,44 @@ public struct ScreenshotAnnotation: Identifiable, Equatable, Sendable {
         }
     }
 
+    public var effectiveCornerRadius: CGFloat {
+        guard tool == .roundedRectangle else { return 0 }
+        let rect = bounds
+        return min(max(0, style.cornerRadius), min(rect.width, rect.height) / 2)
+    }
+
+    public func cornerRadiusHandle(minInset: CGFloat = 12) -> CGPoint? {
+        guard tool == .roundedRectangle else { return nil }
+        let rect = bounds
+        let size = min(rect.width, rect.height)
+        guard size >= minInset * 2.5 else { return nil }
+        let d = min(size / 2, max(minInset, effectiveCornerRadius))
+        return CGPoint(x: rect.minX + d, y: rect.maxY - d)
+    }
+
+    public mutating func adjustCornerRadius(to point: CGPoint) {
+        guard tool == .roundedRectangle else { return }
+        let rect = bounds
+        let projected = ((point.x - rect.minX) + (rect.maxY - point.y)) / 2
+        style.cornerRadius = min(min(rect.width, rect.height) / 2, max(0, projected.rounded()))
+    }
+
+    private static let arcInsetFactor: CGFloat = 1 - sqrt(2) / 2
+
+    private func corners(in r: CGRect) -> [CGPoint] {
+        [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY),
+         CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)]
+    }
+
     public var handles: [CGPoint] {
         switch tool {
-        case .text, .stepNumber: return []
+        case .stepNumber: return []
         case .magnifier: return [end]
         case .line, .arrow: return [start, end]
-        default:
-            let r = bounds
-            return [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY),
-                    CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)]
+        case .roundedRectangle:
+            let inset = effectiveCornerRadius * Self.arcInsetFactor
+            return corners(in: bounds.insetBy(dx: inset, dy: inset))
+        default: return corners(in: bounds)
         }
     }
 
@@ -201,7 +280,7 @@ public struct ScreenshotAnnotation: Identifiable, Equatable, Sendable {
     }
 
     public mutating func adjust(handle: Int, to point: CGPoint, constrained: Bool = false) {
-        let corners = handles
+        let corners = tool == .roundedRectangle ? corners(in: bounds) : handles
         guard corners.indices.contains(handle) else { return }
         if tool == .magnifier { end = point; return }
         if tool == .line || tool == .arrow {
@@ -210,6 +289,29 @@ public struct ScreenshotAnnotation: Identifiable, Equatable, Sendable {
             return
         }
         let fixed = corners[(handle + 2) % 4]
+        if tool == .roundedRectangle || tool == .text {
+            var w = abs(point.x - fixed.x)
+            var h = abs(point.y - fixed.y)
+            if tool == .roundedRectangle {
+                // Invert the arc inset. When the radius is limited by the shorter side,
+                // the pointer spans (1 - k/2) of that side.
+                let k = Self.arcInsetFactor
+                let radius = max(0, style.cornerRadius)
+                let inset = min(w, h) + k * radius >= 2 * radius
+                    ? k * radius : k * (min(w, h) / (1 - k / 2)) / 2
+                w += inset
+                h += inset
+            } else {
+                w = max(minTextBoxWidth, w)
+                h = max(singleLineHeight, h)
+                textMaxWidth = nil
+            }
+            if constrained { w = max(w, h); h = w }
+            start = fixed
+            end = CGPoint(x: fixed.x + (point.x < fixed.x ? -w : w),
+                          y: fixed.y + (point.y < fixed.y ? -h : h))
+            return
+        }
         let target = constrained ? Self.constrained(point, from: fixed, angle: false) : point
         if !isStroke { start = fixed; end = target; return }
         let dx = corners[handle].x - fixed.x

@@ -93,6 +93,10 @@ struct ScreenshotAnnotationInspector: View {
                         session.modify { $0.filled.toggle() }
                     }
                 }
+                if tool == .roundedRectangle {
+                    ToolbarDivider()
+                    valueButtons([0, 8, 14, 24, 36], key: \.cornerRadius, title: L10n.text("圆角"))
+                }
                 if tool == .text || tool == .stepNumber {
                     valueButtons([14, 20, 28, 40], key: \.fontSize, title: L10n.text("字号"))
                     if tool != .stepNumber {
@@ -134,6 +138,7 @@ struct ScreenshotAnnotationInspector: View {
                 }
                 .buttonStyle(.pressless)
                 .onHover { over in hoveredValue = over ? tooltip : nil }
+                .accessibilityLabel(Text(verbatim: tooltip))
                 .screenshotTooltip(tooltip)
             }
         }
