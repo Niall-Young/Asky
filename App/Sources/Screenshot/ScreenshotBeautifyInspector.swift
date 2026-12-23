@@ -451,8 +451,11 @@ private struct InspectorButton: View {
             .padding(.horizontal, symbol == nil ? 1 : 6)
             .frame(maxWidth: expands ? .infinity : nil)
             .frame(height: symbol == nil ? 23 : 28)
-            .background(RoundedRectangle(cornerRadius: 6).fill(ThemeColor.kInteractionHover)
-                .opacity(hovered ? 1 : selected || symbol != nil ? 0.75 : 0))
+            .background {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(selected ? ThemeColor("backgroundNeutralIntense") : ThemeColor.kInteractionHover)
+                    .opacity(selected || hovered ? 1 : symbol != nil ? 0.75 : 0)
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressless)
