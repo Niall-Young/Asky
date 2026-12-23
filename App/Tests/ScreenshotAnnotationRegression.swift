@@ -963,24 +963,28 @@ private enum ScreenshotAnnotationRegression {
         precondition(ScreenshotMenuBarScrim.barFrame(screen: screen, visible: visible) == bar)
         precondition(ScreenshotMenuBarScrim.barFrame(screen: screen, visible: screen) == nil)
 
-        let beauty = ScreenshotBeautifySession(source: source, initialPanel: .beautify)
-        let panel = ScreenshotMenuBarScrim(beauty: beauty)
-        precondition(panel.level.rawValue > NSWindow.Level.statusBar.rawValue)
-        precondition(panel.level.rawValue < NSWindow.Level.popUpMenu.rawValue)
-        precondition(panel.ignoresMouseEvents && panel.styleMask.contains(.nonactivatingPanel))
-        precondition(!panel.canBecomeKey && !panel.canBecomeMain && !panel.hasShadow)
-        precondition(panel.constrainFrameRect(bar, to: nil) == bar)
-        panel.setFrame(bar, display: false)
-        let view = panel.contentView!
-        precondition(!panel.isVisible && view.bounds.size == bar.size)
-        for presented in [false, true, false] {
-            beauty.isPresented = presented
-            view.layoutSubtreeIfNeeded()
-            let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            let pixel = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)!.usingColorSpace(.sRGB)!
-            precondition(abs(pixel.alphaComponent - (presented ? 0.48 : 0)) < 0.005)
-            precondition(!presented || pixel.redComponent + pixel.greenComponent + pixel.blueComponent < 0.01)
+        for (resting, expected) in [(CGFloat(0), [CGFloat(0), 0.48, 0]),
+                                    (ScreenshotSelectionOverlaySession.scrimOpacity, [0.42, 0.48, 0.42])] {
+            let beauty = ScreenshotBeautifySession(source: source, initialPanel: .beautify,
+                                                   restingScrimOpacity: resting)
+            let panel = ScreenshotMenuBarScrim(beauty: beauty)
+            precondition(panel.level.rawValue > NSWindow.Level.statusBar.rawValue)
+            precondition(panel.level.rawValue < NSWindow.Level.popUpMenu.rawValue)
+            precondition(panel.ignoresMouseEvents && panel.styleMask.contains(.nonactivatingPanel))
+            precondition(!panel.canBecomeKey && !panel.canBecomeMain && !panel.hasShadow)
+            precondition(panel.constrainFrameRect(bar, to: nil) == bar)
+            panel.setFrame(bar, display: false)
+            let view = panel.contentView!
+            precondition(!panel.isVisible && view.bounds.size == bar.size)
+            for (presented, targetAlpha) in zip([false, true, false], expected) {
+                beauty.isPresented = presented
+                view.layoutSubtreeIfNeeded()
+                let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+                view.cacheDisplay(in: view.bounds, to: bitmap)
+                let pixel = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)!.usingColorSpace(.sRGB)!
+                precondition(abs(pixel.alphaComponent - targetAlpha) < 0.005)
+                precondition(targetAlpha == 0 || pixel.redComponent + pixel.greenComponent + pixel.blueComponent < 0.01)
+            }
         }
         print("PASS screenshot menu bar scrim geometry, opacity, window level and input passthrough configuration")
     }

@@ -72,7 +72,7 @@ private struct ScreenshotEditorScrim: View {
     let beauty: ScreenshotBeautifySession
 
     var body: some View {
-        Color.black.opacity(beauty.isPresented ? 0.48 : 0)
+        Color.black.opacity(beauty.scrimOpacity)
     }
 }
 
@@ -146,14 +146,18 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         let scale = screen?.backingScaleFactor ?? 2
         let viewport = CGRect(x: 0, y: 0, width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
         let source = artwork ?? ScreenshotArtwork(image: image, viewport: viewport, document: .init())
+        let resolvedReturnSource: ScreenshotEditorReturnSource = onReturnToSelection != nil ? .selection : returnSource
+        let restingScrimOpacity: CGFloat = resolvedReturnSource == .selection
+            ? ScreenshotSelectionOverlaySession.scrimOpacity : 0
         canvas = ScreenshotAnnotationCanvasView(artwork: source, inOverlay: false)
         beauty = ScreenshotBeautifySession(source: source, initialPanel: initialPanel,
                                            defaultBeautifySettings: defaultBeautifySettings, screen: screen,
+                                           restingScrimOpacity: restingScrimOpacity,
                                            onBeautifySettingsChange: onBeautifySettingsChange)
         menuBarScrim = ScreenshotMenuBarScrim(beauty: beauty)
         initialAnnotations = source.document.annotations
         returnState = ScreenshotEditorReturnState(
-            source: onReturnToSelection != nil ? .selection : returnSource,
+            source: resolvedReturnSource,
             entryPanel: entryPanel ?? initialPanel,
             initialPanel: initialPanel
         )
@@ -418,19 +422,26 @@ final class ScreenshotBeautifySession {
     @ObservationIgnored private(set) var wallpaperLoad: Task<Void, Never>?
     private(set) var wallpaper: CGImage?
     private(set) var wallpaperFailed = false
+    static let presentedScrimOpacity: CGFloat = 0.48
+    let restingScrimOpacity: CGFloat
     var isPresented = false
     var isReturning = false
+    var scrimOpacity: CGFloat {
+        isPresented ? Self.presentedScrimOpacity : restingScrimOpacity
+    }
     private(set) var desktopRevision = 0
     let image: CGImage
     let store: ScreenshotBackdropStore
 
     init(source: ScreenshotArtwork, initialPanel: ScreenshotEditorPanelMode,
          defaultBeautifySettings: ScreenshotBeautifySettings = .init(), screen: NSScreen? = nil,
+         restingScrimOpacity: CGFloat = 0,
          store: ScreenshotBackdropStore = .shared,
          onBeautifySettingsChange: ((ScreenshotBeautifySettings) -> Void)? = nil) {
         image = source.image
         self.store = store
         self.screen = screen
+        self.restingScrimOpacity = restingScrimOpacity
         var initial = source.beautify.isEnabled ? source.beautify : defaultBeautifySettings.preferredStyle
         if initialPanel == .beautify { initial.enableBeautify() }
         panelMode = initialPanel
@@ -633,13 +644,18 @@ struct BeautifyStage: View {
                 EditorCanvas(canvas: canvas)
                     .allowsHitTesting(beauty.panelMode != .ocr)
                     .overlay {
-                        if beauty.panelMode == .ocr { ScreenshotOCROverlayView(ocr: ocr) }
+                        if beauty.panelMode == .ocr {
+                            ScreenshotOCROverlayView(ocr: ocr)
+                                .opacity(beauty.isPresented ? 1 : 0)
+                        }
                     }
             }
             .overlay {
-                if !settings.isActive { Rectangle().strokeBorder(.white.opacity(0.3)).allowsHitTesting(false) }
+                if !settings.isActive {
+                    Rectangle().strokeBorder(.white.opacity(beauty.isPresented ? 0.3 : 0)).allowsHitTesting(false)
+                }
             }
-            .shadow(color: .black.opacity(settings.isActive ? 0 : 0.28), radius: 12, y: 4)
+            .shadow(color: .black.opacity(settings.isActive || !beauty.isPresented ? 0 : 0.28), radius: 12, y: 4)
             .scaleEffect(beauty.isPresented ? 1 : collapsed.scale, anchor: anchor)
             .offset(beauty.isPresented ? .zero : collapsed.offset)
             .position(x: proxy.size.width / 2, y: proxy.size.height / 2)

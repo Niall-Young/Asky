@@ -38,6 +38,7 @@ extension ScreenshotArtwork {
 /// smart window snapping, pixel loupe, and floating action bar work seamlessly across monitors.
 @MainActor
 final class ScreenshotSelectionOverlaySession {
+    static let scrimOpacity: CGFloat = 0.42
     private static var activeSessionCount = 0
     private static var visibleOverlaySessionCount = 0
 
@@ -209,7 +210,10 @@ final class ScreenshotSelectionOverlaySession {
         canvas.session.changed()
         canvas.isHidden = false
         for view in canvasViews.values { view.reactivate() }
-        for panel in panels { panel.orderFrontRegardless() }
+        for panel in panels {
+            panel.displayIfNeeded()
+            panel.orderFrontRegardless()
+        }
         canvasViews[displayID]?.window?.makeKey()
         installKeyMonitor()
         presentToolbar(for: selection, onDisplayID: displayID)
@@ -907,7 +911,7 @@ private final class ScreenshotOverlayCanvasView: NSView {
             scrimPath.addRect(cutout)
         }
         ctx.addPath(scrimPath)
-        ctx.setFillColor(NSColor.black.withAlphaComponent(0.42).cgColor)
+        ctx.setFillColor(NSColor.black.withAlphaComponent(ScreenshotSelectionOverlaySession.scrimOpacity).cgColor)
         ctx.fillPath(using: .evenOdd)
         ctx.restoreGState()
 
