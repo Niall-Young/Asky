@@ -80,16 +80,9 @@ public final class ScreenshotAnnotationRenderer {
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
         switch item.tool {
-        case .select, .mosaic: return
+        case .mosaic: return
         case .rectangle, .roundedRectangle, .ellipse:
-            if item.tool == .ellipse {
-                ctx.addEllipse(in: rect)
-            } else if item.tool == .roundedRectangle {
-                let radius = min(14, min(rect.width, rect.height) / 4)
-                ctx.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
-            } else {
-                ctx.addRect(rect)
-            }
+            ctx.addPath(item.shapePath)
             ctx.drawPath(using: style.filled ? .fillStroke : .stroke)
         case .line, .pen, .highlighter:
             if item.tool == .highlighter { ctx.setAlpha(0.38) }

@@ -3,7 +3,7 @@ import CoreText
 import Foundation
 
 public enum ScreenshotAnnotationTool: String, CaseIterable, Sendable {
-    case select, rectangle, roundedRectangle, ellipse, line, arrow, pen, highlighter
+    case rectangle, roundedRectangle, ellipse, line, arrow, pen, highlighter
     case text, stepNumber, mosaic, spotlight, magnifier
 }
 
@@ -25,7 +25,7 @@ public enum ScreenshotAnnotationColor: CaseIterable, Sendable {
                        blue: CGFloat(rgb & 255) / 255, alpha: 1)
     }
 
-    var contrast: CGColor {
+    public var contrast: CGColor {
         switch self {
         case .yellow, .green, .orange, .white: Self.black.cgColor
         default: Self.white.cgColor
@@ -111,6 +111,19 @@ public struct ScreenshotAnnotation: Identifiable, Equatable, Sendable {
         return p
     }
 
+    var shapePath: CGPath {
+        let rect = bounds
+        switch tool {
+        case .ellipse:
+            return CGPath(ellipseIn: rect, transform: nil)
+        case .roundedRectangle:
+            let radius = min(14, min(rect.width, rect.height) / 4)
+            return CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        default:
+            return CGPath(rect: rect, transform: nil)
+        }
+    }
+
     /// A single filled outline keeps the tapered shaft and head seamless at any scale.
     var arrowPath: CGPath {
         let dx = end.x - start.x
@@ -154,7 +167,7 @@ public struct ScreenshotAnnotation: Identifiable, Equatable, Sendable {
 
     public var handles: [CGPoint] {
         switch tool {
-        case .text, .stepNumber, .select: return []
+        case .text, .stepNumber: return []
         case .magnifier: return [end]
         case .line, .arrow: return [start, end]
         default:
@@ -213,13 +226,20 @@ public struct ScreenshotAnnotation: Identifiable, Equatable, Sendable {
                 strokingWithWidth: 2 * tolerance, lineCap: .round, lineJoin: .round, miterLimit: 1
             ).contains(point))
         }
-        if isStroke || tool == .line {
-            return path.copy(strokingWithWidth: strokeWidth + 2 * tolerance, lineCap: .round,
-                             lineJoin: .round, miterLimit: 1).contains(point)
+        func hitsStroke(_ outline: CGPath) -> Bool {
+            outline.copy(strokingWithWidth: strokeWidth + 2 * tolerance, lineCap: .round,
+                         lineJoin: .round, miterLimit: 1).contains(point)
+        }
+        if isStroke || tool == .line { return hitsStroke(path) }
+        switch tool {
+        case .rectangle, .roundedRectangle, .ellipse, .spotlight:
+            let outline = shapePath
+            return (style.filled && outline.contains(point)) || hitsStroke(outline)
+        default: break
         }
         let rect = bounds.insetBy(dx: -tolerance, dy: -tolerance)
         switch tool {
-        case .ellipse, .magnifier, .stepNumber: return CGPath(ellipseIn: rect, transform: nil).contains(point)
+        case .magnifier, .stepNumber: return CGPath(ellipseIn: rect, transform: nil).contains(point)
         default: return rect.contains(point)
         }
     }
@@ -252,7 +272,6 @@ public struct ScreenshotAnnotationDocument: Equatable, Sendable {
 
     /// Commit once on mouse-up. Drag previews never enter history.
     public mutating func put(_ annotation: ScreenshotAnnotation) {
-        guard annotation.tool != .select else { return }
         var next = state
         if let i = next.items.firstIndex(where: { $0.id == annotation.id }) {
             guard next.items[i] != annotation else { return }

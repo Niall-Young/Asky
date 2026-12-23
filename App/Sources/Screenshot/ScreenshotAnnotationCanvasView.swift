@@ -13,7 +13,7 @@ struct ScreenshotArtwork {
 
 @MainActor @Observable
 final class ScreenshotAnnotationSession {
-    private(set) var tool: ScreenshotAnnotationTool = .select
+    private(set) var tool: ScreenshotAnnotationTool? = nil
     var document: ScreenshotAnnotationDocument
     private var presets: [ScreenshotAnnotationTool: ScreenshotAnnotationStyle] = [:]
     @ObservationIgnored weak var canvas: ScreenshotAnnotationCanvasView?
@@ -26,19 +26,20 @@ final class ScreenshotAnnotationSession {
         presets[.highlighter] = marker
     }
 
-    var editingTool: ScreenshotAnnotationTool { document.selected?.tool ?? tool }
-    var style: ScreenshotAnnotationStyle { document.selected?.style ?? presets[tool] ?? .init() }
-    var showsInspector: Bool { editingTool != .select && editingTool != .magnifier }
+    var editingTool: ScreenshotAnnotationTool? { document.selected?.tool ?? tool }
+    var style: ScreenshotAnnotationStyle { document.selected?.style ?? editingTool.flatMap { presets[$0] } ?? .init() }
+    var showsInspector: Bool { editingTool != nil && editingTool != .magnifier }
 
-    func activate(_ newTool: ScreenshotAnnotationTool) {
+    func activate(_ newTool: ScreenshotAnnotationTool?) {
         canvas?.commitText()
-        if newTool != .select || tool == .select { document.select(nil) }
-        tool = newTool
+        tool = tool == newTool ? nil : newTool
+        document.select(nil)
         changed()
     }
 
     func modify(_ edit: (inout ScreenshotAnnotationStyle) -> Void) {
         canvas?.commitText()
+        guard let editingTool else { return }
         var value = style
         edit(&value)
         presets[editingTool] = value
@@ -130,10 +131,10 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
     override func hitTest(_ point: NSPoint) -> NSView? {
         let target = super.hitTest(point)
         guard target === self, inOverlay else { return target }
+        if session.tool != nil { return self }
         let local = convert(point, from: superview)
-        let p = logical(local)
-        if session.tool != .select { return self }
         if cropHandles.contains(where: { hypot($0.x - local.x, $0.y - local.y) <= 9 }) { return nil }
+        let p = logical(local)
         if field != nil || handle(at: p) != nil || session.document.hitTest(at: p, tolerance: 5 / scale) != nil {
             return self
         }
@@ -148,7 +149,7 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
             // Leave the selection frame and the eight resize handles above the frozen crop.
             guard draft != nil || editing != nil || !session.document.annotations.isEmpty else { return }
             ctx.clip(to: bounds.insetBy(dx: 1.5, dy: 1.5))
-            if session.tool == .select {
+            if session.tool == nil {
                 for point in cropHandles {
                     ctx.addRect(bounds)
                     ctx.addEllipse(in: CGRect(x: point.x - 5, y: point.y - 5, width: 10, height: 10))
@@ -156,6 +157,7 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
                 }
             }
         }
+        ctx.saveGState()
         ctx.scaleBy(x: scale, y: bounds.height / viewport.height)
         ctx.translateBy(x: -viewport.minX, y: -viewport.minY)
         var items = session.document.annotations
@@ -167,7 +169,20 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
             items.removeAll { $0.id == editing.id }
         }
         renderer.draw(items, in: ctx)
-        guard session.tool == .select, editing == nil, let item = draft ?? session.document.selected else { return }
+        if editing == nil, let item = draft ?? session.document.selected {
+            drawSelection(for: item, in: ctx)
+        }
+        ctx.restoreGState()
+        if let field, editing?.style.textBackground == false {
+            ctx.setStrokeColor(NSColor.systemBlue.withAlphaComponent(0.65).cgColor)
+            ctx.setLineWidth(1)
+            ctx.setLineDash(phase: 0, lengths: [4, 3])
+            ctx.stroke(field.frame.insetBy(dx: -0.5, dy: -0.5))
+        }
+    }
+
+    private func drawSelection(for item: ScreenshotAnnotation, in ctx: CGContext) {
+        if case .create = drag { return }
         let unit = 1 / scale
         ctx.setLineWidth(unit)
         let border = ScreenshotAnnotationColor.blue.cgColor
@@ -186,39 +201,46 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
     }
 
     override func mouseDown(with event: NSEvent) {
+        let wasEditingText = isEditingText
+        let hadSelection = session.document.selectedID != nil
         commitText()
         window?.makeFirstResponder(self)
         anchor = logical(convert(event.locationInWindow, from: nil))
         let hit = session.document.hitTest(at: anchor, tolerance: 5 / scale)
-        if event.clickCount == 2, session.tool == .select || session.tool == .text, let hit,
+        if event.clickCount == 2, let hit,
            let item = session.document.annotations.first(where: { $0.id == hit }), item.tool == .text {
             session.document.select(hit)
             beginText(item)
             return
         }
-        if session.tool == .select, let selected = session.document.selected, let index = handle(at: anchor) {
+        if let selected = session.document.selected, let index = handle(at: anchor) {
             drag = .resize(selected, index)
             draft = selected
             return
         }
-        if session.tool == .select {
+        if let hit {
             session.document.select(hit)
             if let item = session.document.selected {
                 drag = .move(item)
                 draft = item
             }
-        } else {
-            session.document.select(nil)
-            let item = ScreenshotAnnotation(tool: session.tool, start: anchor, style: session.style)
-            switch session.tool {
-            case .stepNumber: session.document.put(item)
-            case .text: beginText(item)
-            default:
-                drag = .create
-                draft = item
-            }
+            session.changed()
+            return
         }
-        session.changed()
+        session.document.select(nil)
+        defer { session.changed() }
+        guard let tool = session.tool else { return }
+        // The click that finishes typing or clears a selection must not insert a second box.
+        if tool == .text && (wasEditingText || hadSelection) { return }
+        if tool == .stepNumber && wasEditingText { return }
+        let item = ScreenshotAnnotation(tool: tool, start: anchor, style: session.style)
+        switch tool {
+        case .stepNumber: session.document.put(item)
+        case .text: beginText(item)
+        default:
+            drag = .create
+            draft = item
+        }
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -283,7 +305,6 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
             session.activate(tool)
             return true
         }
-        if event.keyCode == 49 { session.activate(.select); return true }
         return false
     }
 
@@ -293,14 +314,31 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
         field = input
         input.delegate = self
         input.usesSingleLineMode = true
-        input.isBezeled = true
-        input.bezelStyle = .roundedBezel
+        input.isBezeled = false
+        input.isBordered = false
+        input.drawsBackground = false
+        input.backgroundColor = .clear
+        input.focusRingType = .none
+        input.textColor = NSColor(cgColor: item.style.textBackground ? item.style.color.contrast : item.style.color.cgColor)
+            ?? .labelColor
+        if item.style.textBackground {
+            input.wantsLayer = true
+            input.layer?.backgroundColor = item.style.color.cgColor
+            input.layer?.cornerRadius = 5
+        } else {
+            input.layer?.backgroundColor = nil
+        }
         addSubview(input)
         layoutTextField()
         window?.makeKey()
         window?.makeFirstResponder(input)
         // Asking the field to selectText again ends the editor we just opened.
-        input.currentEditor()?.selectAll(nil)
+        if let editor = input.currentEditor() as? NSTextView {
+            editor.drawsBackground = false
+            editor.backgroundColor = .clear
+            editor.insertionPointColor = input.textColor ?? .labelColor
+            editor.selectAll(nil)
+        }
         needsDisplay = true
     }
 
@@ -313,12 +351,13 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextFieldDelegate {
         guard let field, let item = editing else { return }
         field.font = .systemFont(ofSize: max(10, item.style.fontSize * scale), weight: .semibold)
         let size = field.fittingSize
-        let width = min(bounds.width, max(140, size.width + 32))
         let height = max(24, size.height)
         let x = (item.start.x - viewport.minX) * scale
-        let y = (item.start.y - viewport.minY) * scale - height / 2
+        let width = min(bounds.width, max(size.width + 12, min(140, bounds.width - x)))
+        let y = (item.start.y - viewport.minY) * bounds.height / viewport.height - height / 2
         field.frame = CGRect(x: max(0, min(x, bounds.width - width)), y: max(0, min(y, bounds.height - height)),
                              width: width, height: height)
+        needsDisplay = true
     }
 
     func controlTextDidChange(_ obj: Notification) { layoutTextField() }

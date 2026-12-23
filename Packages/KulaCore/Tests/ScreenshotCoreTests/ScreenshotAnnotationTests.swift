@@ -56,6 +56,35 @@ struct ScreenshotAnnotationTests {
         #expect(doc.hitTest(at: CGPoint(x: 110, y: 95)) == nil)
     }
 
+    @Test(arguments: [ScreenshotAnnotationTool.rectangle, .roundedRectangle, .ellipse, .spotlight])
+    func hollowFramesOnlyHitTheirStroke(tool: ScreenshotAnnotationTool) {
+        var doc = ScreenshotAnnotationDocument()
+        var frame = ScreenshotAnnotation(tool: tool, start: a, end: b)
+        frame.style.lineWidth = 6
+        doc.put(frame)
+        let midY = frame.bounds.midY
+        let center = CGPoint(x: frame.bounds.midX, y: midY)
+        #expect(doc.hitTest(at: center) == nil)
+        #expect(doc.hitTest(at: CGPoint(x: a.x, y: midY), tolerance: 0) == frame.id)
+        #expect(doc.hitTest(at: CGPoint(x: a.x - 4, y: midY), tolerance: 2) == frame.id)
+        #expect(doc.hitTest(at: CGPoint(x: a.x + 6, y: midY), tolerance: 2) == nil)
+        if tool == .ellipse || tool == .roundedRectangle {
+            #expect(doc.hitTest(at: a, tolerance: 0) == nil)
+        }
+        frame.style.filled = true
+        doc.put(frame)
+        #expect(doc.hitTest(at: center) == frame.id)
+    }
+
+    @Test func hollowFrameLetsClicksReachTextUnderneath() {
+        var doc = ScreenshotAnnotationDocument()
+        var label = ScreenshotAnnotation(tool: .text, start: CGPoint(x: 65, y: 48))
+        label.text = "A"
+        doc.put(label)
+        doc.put(ScreenshotAnnotation(tool: .rectangle, start: a, end: b))
+        #expect(doc.hitTest(at: CGPoint(x: 75, y: 48)) == label.id)
+    }
+
     private func source(scale: Int) throws -> CGImage {
         let ctx = try #require(CGContext(data: nil, width: 120 * scale, height: 100 * scale,
                                          bitsPerComponent: 8, bytesPerRow: 0,
@@ -96,6 +125,7 @@ struct ScreenshotAnnotationTests {
     func nativePixelsAndAllTools(scale: Int) throws {
         let base = try source(scale: scale)
         let renderer = ScreenshotAnnotationRenderer(image: base, viewport: viewport)
+        #expect(renderer.render(ScreenshotAnnotationDocument()) === base)
         for tool in ScreenshotAnnotationTool.allCases {
             var item = ScreenshotAnnotation(tool: tool, start: a, end: b)
             item.text = "Asky 文字"
@@ -103,7 +133,6 @@ struct ScreenshotAnnotationTests {
             doc.put(item)
             let result = try #require(renderer.render(doc))
             #expect(result.width == base.width && result.height == base.height)
-            if tool == .select { #expect(result === base) }
         }
         var doc = ScreenshotAnnotationDocument()
         var box = ScreenshotAnnotation(tool: .rectangle, start: a, end: b)
