@@ -1,6 +1,7 @@
 import AppKit
 import ScreenshotCore
 import SwiftUI
+import TextRecognition
 
 @main @MainActor
 private enum ScreenshotAnnotationRegression {
@@ -31,8 +32,72 @@ private enum ScreenshotAnnotationRegression {
         checkBeautifyPreview()
         checkSelection()
         checkBeautifyTransition()
+        checkOCR()
         for overlay in [true, false] { checkText(inOverlay: overlay) }
         print("PASS screenshot icons, inspector heights, text input, re-editing, export and history in overlay and editor")
+    }
+
+    private static func checkOCR() {
+        let context = CGContext(data: nil, width: 400, height: 200, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let settings = ScreenshotBeautifySettings(isEnabled: true, backdrop: .gradient(.aurora), padding: 72,
+                                                  cornerRadius: 18, aspectRatio: .ratio1x1, position: .bottomRight)
+        let source = ScreenshotArtwork(image: context.makeImage()!, viewport: CGRect(x: 0, y: 0, width: 200, height: 100),
+                                       document: .init(), beautify: settings)
+        let beauty = ScreenshotBeautifySession(source: source, initialPanel: .ocr)
+        precondition(beauty.panelMode == .ocr && !beauty.settings.isEnabled)
+        for mode: ScreenshotEditorPanelMode in [.beautify, .ocr, .none, .ocr, .beautify] {
+            beauty.setPanel(mode)
+            precondition(beauty.panelMode == mode && beauty.settings.isEnabled == (mode == .beautify))
+            precondition(beauty.settings == (mode == .beautify ? settings : source.selectionSettings))
+            if mode == .ocr {
+                let layout = ScreenshotBeautifyLayout(image: source.image, settings: beauty.settings)
+                precondition(layout.frame == CGRect(x: 0, y: 0, width: 400, height: 200))
+            }
+        }
+
+        let ocr = ScreenshotOCRSession()
+        let blocks: [OCRHelperProtocol.TextBlock] = [
+            .init(text: "Hello", x: 0.125, y: 0.75, width: 0.25, height: 0.125),
+            .init(text: "世界", x: 0.5, y: 0.75, width: 0.25, height: 0.125),
+            .init(text: "Second", x: 0.125, y: 0.25, width: 0.25, height: 0.125),
+        ]
+        precondition(blocks[0].topLeftRect == CGRect(x: 0.125, y: 0.125, width: 0.25, height: 0.125))
+        ocr.finish(blocks)
+        precondition(ocr.fullText == "Hello 世界\nSecond" && ocr.preferredSelectedCopyText == nil)
+        ocr.updateMarquee(CGRect(x: 0.7, y: 0.2, width: -0.5, height: -0.1))
+        precondition(ocr.marqueeNormalizedRect != nil && ocr.selectedBlockIndices == [0, 1])
+        ocr.endMarquee()
+        precondition(ocr.marqueeNormalizedRect == nil && ocr.displayedText == "Hello 世界")
+        precondition(ocr.preferredSelectedCopyText == ocr.boxedText)
+        let panel = HiddenPanel(contentRect: CGRect(x: 0, y: 0, width: 712, height: 500),
+                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        let host = NSHostingView(rootView: ScreenshotOCRInspector(ocr: ocr))
+        host.frame = CGRect(x: 400, y: 0, width: 312, height: 500)
+        panel.contentView!.addSubview(host)
+        host.layoutSubtreeIfNeeded()
+        guard let view = ocr.textView else { preconditionFailure("Missing extracted text view") }
+        precondition(!view.isEditable && view.isSelectable && view.string == ocr.boxedText)
+        view.setSelectedRange(NSRange(location: 6, length: 2))
+        precondition(ocr.preferredSelectedCopyText == "世界" && ocr.fullText == "Hello 世界\nSecond")
+        ocr.selectBlock(at: CGPoint(x: 0.2, y: 0.7))
+        precondition(ocr.selectedBlockIndices == [2] && ocr.preferredSelectedCopyText == "Second")
+        ocr.selectBlock(at: CGPoint(x: 0.9, y: 0.8))
+        precondition(ocr.selectedBlockIndices.isEmpty && ocr.preferredSelectedCopyText == nil)
+        precondition(ocr.displayedText == ocr.fullText)
+        let stage = NSHostingView(rootView: ScreenshotOCROverlayView(ocr: ocr))
+        stage.frame = CGRect(x: 0, y: 0, width: 400, height: 200)
+        panel.contentView!.addSubview(stage)
+        stage.layoutSubtreeIfNeeded()
+        let start = CGPoint(x: 40, y: 180), end = CGPoint(x: 270, y: 155)
+        guard let input = stage.hitTest(start) else { preconditionFailure("Missing OCR overlay") }
+        input.mouseDown(with: mouseEvent(.leftMouseDown, at: start))
+        input.mouseDragged(with: mouseEvent(.leftMouseDragged, at: end))
+        precondition(ocr.marqueeNormalizedRect != nil && ocr.selectedBlockIndices == [0, 1])
+        input.mouseUp(with: mouseEvent(.leftMouseUp, at: end))
+        precondition(ocr.marqueeNormalizedRect == nil && ocr.boxedText == "Hello 世界")
+        precondition(!panel.isVisible)
+        print("PASS screenshot OCR panel switching, geometry, marquee, selectable text and copy priority")
     }
 
     private static func checkBeautifyPreview() {
@@ -321,7 +386,7 @@ private enum ScreenshotAnnotationRegression {
         let frozen = ScreenshotArtwork(image: context.makeImage()!, viewport: viewport, document: .init())
         let overlay = ScreenshotAnnotationCanvasView(artwork: frozen, inOverlay: true)
         let clean = context.makeImage()!
-        let entry = overlay.artwork.forBeautify(settings: .init(), cleanImage: clean)
+        let entry = overlay.artwork.forEditor(.beautify, settings: .init(), cleanImage: clean)
         precondition(entry.image === clean && entry.viewport == viewport && entry.document.annotations.isEmpty)
         precondition(entry.beautify.isEnabled)
         let editor = ScreenshotAnnotationCanvasView(artwork: entry, inOverlay: false)
@@ -334,7 +399,10 @@ private enum ScreenshotAnnotationRegression {
         overlay.session.changed()
         let kept = result.selectionSettings
         precondition(!kept.isEnabled && overlay.artwork.image === frozen.image)
-        let reopened = overlay.artwork.forBeautify(settings: kept)
+        let ocrEntry = overlay.artwork.forEditor(.ocr, settings: kept)
+        precondition(ocrEntry.image === frozen.image && ocrEntry.document == editor.session.document)
+        precondition(ocrEntry.beautify == kept && !ocrEntry.beautify.isEnabled)
+        let reopened = overlay.artwork.forEditor(.beautify, settings: kept)
         precondition(reopened.viewport == viewport && reopened.document == editor.session.document)
         precondition(reopened.beautify == result.beautify)
         overlay.session.undo()

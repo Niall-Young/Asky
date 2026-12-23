@@ -9,7 +9,7 @@ struct ScreenshotPinCallbacks {
     let onEdit: (CGImage, String?, ScreenshotArtwork?, Bool) -> Void
     let onCopy: (CGImage) -> Void
     let onSave: (CGImage, String?) -> Void
-    let onOCR: (CGImage) -> Void
+    let onOCR: (CGImage, String?, ScreenshotArtwork?) -> Void
     let onAskAI: (CGImage, String?) -> Void
 }
 
@@ -189,7 +189,7 @@ private final class ScreenshotPinWindowController {
         )
         let ocrView = PinOCRButtonHUD(state: state) { [weak self] in
             guard let self else { return }
-            self.callbacks.onOCR(self.cgImage)
+            self.callbacks.onOCR(self.cgImage, self.label, self.artwork)
         }
         canvas.installHUDControls(
             closeView: closeView,
@@ -328,7 +328,7 @@ private final class ScreenshotPinWindowController {
         })
         menu.addItem(menuItem(L10n.text("提取文字")) { [weak self] in
             guard let self else { return }
-            self.callbacks.onOCR(self.cgImage)
+            self.callbacks.onOCR(self.cgImage, self.label, self.artwork)
         })
         menu.addItem(menuItem(L10n.text("问 Asky")) { [weak self] in
             guard let self else { return }

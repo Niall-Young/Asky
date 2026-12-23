@@ -2,13 +2,18 @@ import AppKit
 import ScreenshotCore
 import SwiftUI
 
+enum ScreenshotEditorPanelMode: Equatable {
+    case none, beautify, ocr
+}
+
 @MainActor
 final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
-    enum Action { case copy, save, pin, ocr, askAI }
+    enum Action { case copy, save, pin, askAI }
 
     let id = UUID()
     private let canvas: ScreenshotAnnotationCanvasView
     private let beauty: ScreenshotBeautifySession
+    private let ocr = ScreenshotOCRSession()
     private var monitor: Any?
     private let onAction: (Action, CGImage, ScreenshotArtwork) -> Void
     private let onReturnToSelection: (@MainActor (ScreenshotArtwork) -> Void)?
@@ -16,7 +21,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
     private var returnedToSelection = false
     private var isClosed = false
 
-    init(image: CGImage, artwork: ScreenshotArtwork?, showBeautify: Bool,
+    init(image: CGImage, artwork: ScreenshotArtwork?, initialPanel: ScreenshotEditorPanelMode,
          originScreenRect: CGRect? = nil, onReturnToSelection: (@MainActor (ScreenshotArtwork) -> Void)? = nil,
          onAction: @escaping (Action, CGImage, ScreenshotArtwork) -> Void,
          onClose: @escaping (UUID, Bool) -> Void) {
@@ -28,7 +33,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         let viewport = CGRect(x: 0, y: 0, width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
         let source = artwork ?? ScreenshotArtwork(image: image, viewport: viewport, document: .init())
         canvas = ScreenshotAnnotationCanvasView(artwork: source, inOverlay: false)
-        beauty = ScreenshotBeautifySession(source: source, showBeautify: showBeautify)
+        beauty = ScreenshotBeautifySession(source: source, initialPanel: initialPanel)
         self.onReturnToSelection = onReturnToSelection
         self.onAction = onAction
         self.onClose = onClose
@@ -45,8 +50,9 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         acceptsMouseMovedEvents = true
         delegate = self
         let host = NSHostingView(rootView: ScreenshotEditorContent(
-            canvas: canvas, beauty: beauty, originScreenRect: originScreenRect, screenFrame: frame,
+            canvas: canvas, beauty: beauty, ocr: ocr, originScreenRect: originScreenRect, screenFrame: frame,
             onBeautify: { [weak self] in self?.toggleBeautify() },
+            onOCR: { [weak self] in self?.toggleOCR() },
             onExport: { [weak self] in self?.export($0) },
             onCancel: { [weak self] in self?.close() }
         ))
@@ -56,10 +62,24 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         fitScreen(screen)
         NotificationCenter.default.addObserver(self, selector: #selector(screenParametersChanged(_:)),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        if beauty.panelMode == .ocr { startOCR() }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.isKeyWindow, self.attachedSheet == nil, !self.canvas.isEditingText else { return event }
             if self.beauty.isReturning { return nil }
-            if self.canvas.handleKey(event) { return nil }
+            if self.beauty.panelMode == .ocr {
+                if event.keyCode == 53, !self.ocr.selectedBlockIndices.isEmpty {
+                    self.ocr.clearSelection()
+                    return nil
+                }
+                if event.keyCode == 36 || event.keyCode == 76 { return nil }
+                if event.modifierFlags.contains(.command) {
+                    switch event.charactersIgnoringModifiers?.lowercased() {
+                    case "c": self.ocr.copySelection(); return nil
+                    case "a": self.ocr.selectAllDisplayedText(); return nil
+                    default: break
+                    }
+                }
+            } else if self.canvas.handleKey(event) { return nil }
             if event.keyCode == 53 { self.close(); return nil }
             if event.keyCode == 36 || event.keyCode == 76 { self.export(.copy); return nil }
             if event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
@@ -103,6 +123,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         isClosed = true
+        ocr.cancel()
         NotificationCenter.default.removeObserver(self, name: NSApplication.didChangeScreenParametersNotification, object: nil)
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
@@ -124,12 +145,35 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         return source
     }
 
+    private func startOCR() {
+        canvas.commitText()
+        canvas.session.document.select(nil)
+        canvas.needsDisplay = true
+        ocr.recognize(canvas.artwork)
+    }
+
+    private func toggleOCR() {
+        guard !isClosed, !beauty.isReturning else { return }
+        if beauty.panelMode == .ocr {
+            ocr.clearSelection()
+            beauty.setPanel(.none)
+        } else {
+            startOCR()
+            beauty.setPanel(.ocr)
+        }
+    }
+
     private func toggleBeautify() {
         guard !isClosed, !beauty.isReturning else { return }
         canvas.commitText()
-        guard let onReturnToSelection else {
+        if beauty.panelMode == .ocr {
+            ocr.clearSelection()
+            beauty.setPanel(.beautify)
+            return
+        }
+        guard beauty.panelMode == .beautify, let onReturnToSelection else {
             withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
-                beauty.settings.isEnabled.toggle()
+                beauty.setPanel(beauty.panelMode == .beautify ? .none : .beautify)
             }
             return
         }
@@ -172,6 +216,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
 
 @MainActor @Observable
 final class ScreenshotBeautifySession {
+    private(set) var panelMode: ScreenshotEditorPanelMode
     var settings: ScreenshotBeautifySettings
     var isPresented = false
     var isReturning = false
@@ -179,11 +224,17 @@ final class ScreenshotBeautifySession {
     let image: CGImage
     let store = ScreenshotBackdropStore.shared
 
-    init(source: ScreenshotArtwork, showBeautify: Bool) {
+    init(source: ScreenshotArtwork, initialPanel: ScreenshotEditorPanelMode) {
         image = source.image
         settings = source.beautify
-        if showBeautify { settings.isEnabled = true }
+        panelMode = initialPanel
+        settings.isEnabled = initialPanel == .beautify
         restoreMissingBackdrop()
+    }
+
+    func setPanel(_ mode: ScreenshotEditorPanelMode) {
+        panelMode = mode
+        settings.isEnabled = mode == .beautify
     }
 
     func restoreMissingBackdrop() {
@@ -200,9 +251,11 @@ final class ScreenshotBeautifySession {
 private struct ScreenshotEditorContent: View {
     let canvas: ScreenshotAnnotationCanvasView
     let beauty: ScreenshotBeautifySession
+    let ocr: ScreenshotOCRSession
     let originScreenRect: CGRect?
     var screenFrame: CGRect
     let onBeautify: () -> Void
+    let onOCR: () -> Void
     let onExport: (ScreenshotEditorWindow.Action) -> Void
     let onCancel: () -> Void
     var safeInsets = EdgeInsets()
@@ -218,22 +271,28 @@ private struct ScreenshotEditorContent: View {
                 }
                 .opacity(beauty.isPresented ? 1 : 0)
                 .offset(y: beauty.isPresented ? 0 : -10)
-                BeautifyStage(canvas: canvas, beauty: beauty, originScreenRect: originScreenRect, screenFrame: screenFrame)
+                BeautifyStage(canvas: canvas, beauty: beauty, ocr: ocr, originScreenRect: originScreenRect, screenFrame: screenFrame)
                 // Reserve the inspector height even for tools with no options.
                 ScreenshotAnnotationInspector(session: canvas.session)
                     .nativeGlassBackground(in: Capsule(), followsLiquidGlassSetting: true)
-                    .opacity(beauty.isPresented && canvas.session.showsInspector ? 1 : 0)
+                    .opacity(beauty.isPresented && beauty.panelMode != .ocr && canvas.session.showsInspector ? 1 : 0)
                     .offset(y: beauty.isPresented ? 0 : 10)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if beauty.settings.isEnabled {
-                ScreenshotBeautifyInspector(beauty: beauty, canvas: canvas)
-                    .frame(width: 312)
-                    .frame(maxHeight: .infinity)
-                    .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 16), followsLiquidGlassSetting: true)
-                    .offset(x: beauty.isPresented ? 0 : 340)
-                    .opacity(beauty.isPresented ? 1 : 0)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            if beauty.panelMode != .none {
+                VStack(spacing: 0) {
+                    switch beauty.panelMode {
+                    case .beautify: ScreenshotBeautifyInspector(beauty: beauty, canvas: canvas)
+                    case .ocr: ScreenshotOCRInspector(ocr: ocr)
+                    case .none: EmptyView()
+                    }
+                }
+                .frame(width: 312)
+                .frame(maxHeight: .infinity)
+                .nativeGlassBackground(in: RoundedRectangle(cornerRadius: 16), followsLiquidGlassSetting: true)
+                .offset(x: beauty.isPresented ? 0 : 340)
+                .opacity(beauty.isPresented ? 1 : 0)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
         .padding(16)
@@ -252,9 +311,10 @@ private struct ScreenshotEditorContent: View {
     private var tools: some View {
         ScreenshotAnnotationToolbar(
             session: canvas.session,
-            isBeautifyActive: beauty.settings.isEnabled,
+            isBeautifyActive: beauty.panelMode == .beautify,
+            isOCRActive: beauty.panelMode == .ocr,
             onBeautify: onBeautify,
-            onOCR: { onExport(.ocr) },
+            onOCR: onOCR,
             onPin: { onExport(.pin) },
             onAskAI: { onExport(.askAI) },
             onSave: { onExport(.save) },
@@ -293,6 +353,7 @@ struct BeautifyStageTransitionMetrics {
 private struct BeautifyStage: View {
     let canvas: ScreenshotAnnotationCanvasView
     let beauty: ScreenshotBeautifySession
+    let ocr: ScreenshotOCRSession
     let originScreenRect: CGRect?
     let screenFrame: CGRect
     @State private var renderer = DecorationRenderer()
@@ -323,9 +384,13 @@ private struct BeautifyStage: View {
             BeautifyPreview(layout: layout, scale: scale, background: settings.isActive ? background : nil,
                             decorationOpacity: beauty.isPresented ? 1 : 0) {
                 EditorCanvas(canvas: canvas)
+                    .allowsHitTesting(beauty.panelMode != .ocr)
+                    .overlay {
+                        if beauty.panelMode == .ocr { ScreenshotOCROverlayView(ocr: ocr) }
+                    }
             }
             .overlay {
-                if !settings.isActive { Rectangle().strokeBorder(.white.opacity(0.3)) }
+                if !settings.isActive { Rectangle().strokeBorder(.white.opacity(0.3)).allowsHitTesting(false) }
             }
             .shadow(color: .black.opacity(settings.isActive ? 0 : 0.28), radius: 12, y: 4)
             .scaleEffect(beauty.isPresented ? 1 : collapsed.scale, anchor: anchor)

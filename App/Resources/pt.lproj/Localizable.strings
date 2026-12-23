@@ -1590,3 +1590,15 @@
 "潟湖" = "Lagoa";
 "暮色" = "Anoitecer";
 "石墨" = "Grafite";
+
+/* Screenshot OCR Panel */
+"清除框选" = "Limpar seleção";
+"重新识别" = "Reconhecer novamente";
+"正在识别文字…" = "Reconhecendo texto";
+"已框选 %d 处文字" = "Áreas de texto selecionadas: %d";
+"拖动左侧图片框选，或在下方划选文字" = "Arraste sobre a imagem à esquerda ou selecione o texto abaixo";
+"复制选中" = "Copiar seleção";
+"复制框选" = "Copiar áreas";
+"复制全部" = "Copiar tudo";
+"已复制选中文字" = "Texto selecionado copiado";
+"已复制全部文字" = "Todo o texto foi copiado";

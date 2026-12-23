@@ -16,17 +16,17 @@ enum ScreenshotOverlayOutcome {
     case copyDefault(CGImage, label: String?, artwork: ScreenshotArtwork?)
     case save(CGImage, label: String?, artwork: ScreenshotArtwork?)
     case pin(CGImage, screenRect: CGRect, label: String?, artwork: ScreenshotArtwork?)
-    case ocr(CGImage)
+    case ocr(CGImage, screenRect: CGRect, label: String?)
     case askAI(CGImage, label: String?)
     case copyColor(SampledRGB)
 }
 
 extension ScreenshotArtwork {
     // A shadowless window capture replaces only the pixels. Vectors stay in display-local points.
-    func forBeautify(settings: ScreenshotBeautifySettings, cleanImage: CGImage? = nil) -> ScreenshotArtwork {
-        var enabled = settings
-        enabled.isEnabled = true
-        return ScreenshotArtwork(image: cleanImage ?? image, viewport: viewport, document: document, beautify: enabled)
+    func forEditor(_ panel: ScreenshotEditorPanelMode, settings: ScreenshotBeautifySettings, cleanImage: CGImage? = nil) -> ScreenshotArtwork {
+        var editorSettings = settings
+        editorSettings.isEnabled = panel == .beautify
+        return ScreenshotArtwork(image: cleanImage ?? image, viewport: viewport, document: document, beautify: editorSettings)
     }
 
     var selectionSettings: ScreenshotBeautifySettings {
@@ -58,7 +58,7 @@ final class ScreenshotSelectionOverlaySession {
     private var selectedWindowCandidate: ScreenshotWindowCandidate?
     private var isPresented = false
     private var isCompleted = false
-    private var isSuspendedForBeautify = false
+    private var isSuspendedForEditor = false
     private var savedBeautifySettings = ScreenshotBeautifySettings()
     private var pendingCapture: Task<Void, Never>?
 
@@ -67,7 +67,7 @@ final class ScreenshotSelectionOverlaySession {
     private let colorFormat: ScreenColorFormat
     private let includeWindowShadow: Bool
     private let includeCursor: Bool
-    private let onEnterBeautify: @MainActor (CGImage, CGRect, String?, ScreenshotArtwork) -> Void
+    private let onEnterEditor: @MainActor (ScreenshotEditorPanelMode, CGRect, String?, ScreenshotArtwork) -> Void
     private let onComplete: @MainActor (ScreenshotOverlayOutcome) -> Void
 
     init(
@@ -76,7 +76,7 @@ final class ScreenshotSelectionOverlaySession {
         colorFormat: ScreenColorFormat,
         includeWindowShadow: Bool,
         includeCursor: Bool,
-        onEnterBeautify: @escaping @MainActor (CGImage, CGRect, String?, ScreenshotArtwork) -> Void,
+        onEnterEditor: @escaping @MainActor (ScreenshotEditorPanelMode, CGRect, String?, ScreenshotArtwork) -> Void,
         onComplete: @escaping @MainActor (ScreenshotOverlayOutcome) -> Void
     ) {
         self.frames = frames
@@ -84,7 +84,7 @@ final class ScreenshotSelectionOverlaySession {
         self.colorFormat = colorFormat
         self.includeWindowShadow = includeWindowShadow
         self.includeCursor = includeCursor
-        self.onEnterBeautify = onEnterBeautify
+        self.onEnterEditor = onEnterEditor
         self.onComplete = onComplete
     }
 
@@ -152,8 +152,8 @@ final class ScreenshotSelectionOverlaySession {
         keyMonitor = nil
     }
 
-    private func suspendForBeautify() {
-        isSuspendedForBeautify = true
+    private func suspendForEditor() {
+        isSuspendedForEditor = true
         removeKeyMonitor()
         ScreenshotTooltipPresenter.shared.hide()
         toolbarPanel?.orderOut(nil)
@@ -165,10 +165,10 @@ final class ScreenshotSelectionOverlaySession {
         NSCursor.arrow.set()
     }
 
-    func resumeFromBeautify(with artwork: ScreenshotArtwork) {
-        guard isSuspendedForBeautify, !isCompleted, let displayID = activeDisplayID,
+    func resumeFromEditor(with artwork: ScreenshotArtwork) {
+        guard isSuspendedForEditor, !isCompleted, let displayID = activeDisplayID,
               let selection = activeSelection, let canvas = annotationCanvas else { return }
-        isSuspendedForBeautify = false
+        isSuspendedForEditor = false
         savedBeautifySettings = artwork.selectionSettings
         canvas.session.document = artwork.document
         canvas.session.changed()
@@ -184,7 +184,7 @@ final class ScreenshotSelectionOverlaySession {
         guard isPresented else { return }
         isPresented = false
         isCompleted = true
-        isSuspendedForBeautify = false
+        isSuspendedForEditor = false
         Self.activeSessionCount -= 1
         pendingCapture?.cancel()
         pendingCapture = nil
@@ -391,7 +391,7 @@ final class ScreenshotSelectionOverlaySession {
     }
 
     private func performAction(_ action: ToolbarAction) {
-        guard !isCompleted, !isSuspendedForBeautify, pendingCapture == nil,
+        guard !isCompleted, !isSuspendedForEditor, pendingCapture == nil,
               let displayID = activeDisplayID,
               let rectInScreen = activeSelection,
               let displayFrame = frames.first(where: { $0.displayID == displayID }) else {
@@ -401,8 +401,8 @@ final class ScreenshotSelectionOverlaySession {
         annotationCanvas?.commitText()
         let cleanWindow = candidate.flatMap { rectInScreen.equalTo($0.frame) ? $0 : nil }
         let hasAnnotations = annotationCanvas?.session.document.annotations.isEmpty == false
-        if action == .beautify, cleanWindow == nil || hasAnnotations {
-            enterBeautify(screenRect: rectInScreen, label: candidate?.ownerName)
+        if action == .beautify || action == .ocr, annotationCanvas != nil, cleanWindow == nil || hasAnnotations {
+            enterEditor(action == .ocr ? .ocr : .beautify, screenRect: rectInScreen, label: candidate?.ownerName)
             return
         }
         if let canvas = annotationCanvas, hasAnnotations {
@@ -424,7 +424,7 @@ final class ScreenshotSelectionOverlaySession {
             // into the image creates an unwanted transparent margin ring.
             let stripsWindowShadow: Bool
             switch action {
-            case .pin, .beautify: stripsWindowShadow = true
+            case .pin, .beautify, .ocr: stripsWindowShadow = true
             default: stripsWindowShadow = false
             }
             let shadow = stripsWindowShadow ? false : includeWindowShadow
@@ -466,12 +466,12 @@ final class ScreenshotSelectionOverlaySession {
         dispatchAction(action, image: cropped, screenRect: rectInScreen, label: nil)
     }
 
-    private func enterBeautify(screenRect: CGRect, label: String?, cleanImage: CGImage? = nil) {
+    private func enterEditor(_ panel: ScreenshotEditorPanelMode, screenRect: CGRect, label: String?, cleanImage: CGImage? = nil) {
         guard let canvas = annotationCanvas else { return }
         canvas.commitText()
-        let source = canvas.artwork.forBeautify(settings: savedBeautifySettings, cleanImage: cleanImage)
-        suspendForBeautify()
-        onEnterBeautify(source.image, screenRect, label, source)
+        let source = canvas.artwork.forEditor(panel, settings: savedBeautifySettings, cleanImage: cleanImage)
+        suspendForEditor()
+        onEnterEditor(panel, screenRect, label, source)
     }
 
     private func dispatchAction(_ action: ToolbarAction, image: CGImage, screenRect: CGRect, label: String?, artwork: ScreenshotArtwork? = nil) {
@@ -479,8 +479,14 @@ final class ScreenshotSelectionOverlaySession {
         case .copy: finish(.copyDefault(image, label: label, artwork: artwork))
         case .save: finish(.save(image, label: label, artwork: artwork))
         case .pin: finish(.pin(image, screenRect: screenRect, label: label, artwork: artwork))
-        case .beautify: enterBeautify(screenRect: screenRect, label: label, cleanImage: image)
-        case .ocr: finish(.ocr(image))
+        case .beautify: enterEditor(.beautify, screenRect: screenRect, label: label, cleanImage: image)
+        case .ocr:
+            if annotationCanvas != nil {
+                enterEditor(.ocr, screenRect: screenRect, label: label, cleanImage: image)
+            } else {
+                // OCR-only selections have no annotation canvas or toolbar to restore.
+                finish(.ocr(image, screenRect: screenRect, label: label))
+            }
         case .askAI: finish(.askAI(image, label: label))
         }
     }

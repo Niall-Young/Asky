@@ -143,6 +143,7 @@ struct ScreenshotAnnotationInspector: View {
 struct ScreenshotAnnotationToolbar: View {
     let session: ScreenshotAnnotationSession
     var isBeautifyActive = false
+    var isOCRActive = false
     var onBeautify: (() -> Void)? = nil
     let onOCR: () -> Void
     let onPin: () -> Void
@@ -154,15 +155,22 @@ struct ScreenshotAnnotationToolbar: View {
     var body: some View {
         HStack(spacing: 2) {
             ForEach(ScreenshotAnnotationTool.allCases, id: \.self) { tool in
-                ToolbarIconButton(symbol: tool.symbol, tooltip: tool.title, shortcut: tool.shortcut, emphasized: session.tool == tool) {
-                    session.activate(tool)
+                ToolbarIconButton(symbol: tool.symbol, tooltip: tool.title, shortcut: tool.shortcut, emphasized: !isOCRActive && session.tool == tool) {
+                    if isOCRActive { onOCR() }
+                    if session.tool != tool || !isOCRActive { session.activate(tool) }
                 }
             }
             ToolbarDivider()
-            ToolbarIconButton(symbol: "corner-up-left", tooltip: L10n.text("撤销"), shortcut: "⌘Z", action: session.undo)
+            ToolbarIconButton(symbol: "corner-up-left", tooltip: L10n.text("撤销"), shortcut: "⌘Z", action: {
+                if isOCRActive { onOCR() }
+                session.undo()
+            })
                 .disabled(!session.document.canUndo)
                 .opacity(session.document.canUndo ? 1 : 0.4)
-            ToolbarIconButton(symbol: "corner-up-right", tooltip: L10n.text("重做"), shortcut: "⇧⌘Z", action: session.redo)
+            ToolbarIconButton(symbol: "corner-up-right", tooltip: L10n.text("重做"), shortcut: "⇧⌘Z", action: {
+                if isOCRActive { onOCR() }
+                session.redo()
+            })
                 .disabled(!session.document.canRedo)
                 .opacity(session.document.canRedo ? 1 : 0.4)
 
@@ -170,7 +178,7 @@ struct ScreenshotAnnotationToolbar: View {
             if let onBeautify {
                 ToolbarIconButton(symbol: "magic-3", tooltip: L10n.text("美化"), emphasized: isBeautifyActive, action: onBeautify)
             }
-            ToolbarIconButton(symbol: LauncherFunctionIcon.Kind.screenshotOCR.symbol, tooltip: L10n.text("提取文字"), action: onOCR)
+            ToolbarIconButton(symbol: LauncherFunctionIcon.Kind.screenshotOCR.symbol, tooltip: L10n.text("提取文字"), emphasized: isOCRActive, action: onOCR)
             ToolbarIconButton(symbol: "pin", tooltip: L10n.text("贴图置顶"), shortcut: "P", action: onPin)
             ToolbarIconButton(symbol: "sparkles", tooltip: L10n.text("问 Asky"), action: onAskAI)
 
@@ -178,7 +186,7 @@ struct ScreenshotAnnotationToolbar: View {
 
             ToolbarIconButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存到文件夹"), shortcut: "⌘S", action: onSave)
             ToolbarIconButton(symbol: "xmark", tooltip: L10n.text("取消"), shortcut: "Esc", action: onCancel)
-            ToolbarIconButton(symbol: "checkmark", tooltip: L10n.text("完成并复制"), shortcut: "↵", emphasized: true, action: onCopy)
+            ToolbarIconButton(symbol: "checkmark", tooltip: L10n.text("完成并复制"), shortcut: isOCRActive ? nil : "↵", emphasized: true, action: onCopy)
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 6)
