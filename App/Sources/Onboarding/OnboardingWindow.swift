@@ -8,8 +8,8 @@ import ToolService
 @MainActor @Observable
 final class OnboardingFlow {
     enum Step: Int, CaseIterable { case welcome, shortcut, permissions, ai, ready }
-    enum Action { case back, next, skip, launcherHotKey }
-    enum Outcome { case stay, dismiss, openLauncher }
+    enum Action { case back, next, launcherHotKey }
+    enum Outcome { case stay, openLauncher }
 
     private(set) var step: Step = .welcome
     var contentOpacity = 1.0
@@ -18,11 +18,9 @@ final class OnboardingFlow {
         switch action {
         case .back:
             step = Step(rawValue: step.rawValue - 1) ?? .welcome
-        case .skip where step == .welcome:
-            return .dismiss
         case .launcherHotKey:
             return step == .ready ? .openLauncher : .stay
-        case .next, .skip:
+        case .next:
             guard let next = Step(rawValue: step.rawValue + 1) else { return .openLauncher }
             step = next
         }
@@ -124,14 +122,17 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         entrance.finish()
         switch flow.handle(action) {
         case .stay: break
-        case .dismiss: close()
         case .openLauncher: finish()
         }
     }
 
     private func finish() {
-        close()
-        launcher.showSearch()
+        guard let window else { return }
+        entrance.finish()
+        window.makeFirstResponder(nil)
+        window.delegate = nil
+        self.window = nil
+        launcher.showSearchFromOnboarding(window)
     }
 }
 
@@ -144,8 +145,6 @@ struct OnboardingView: View {
     let navigate: (OnboardingFlow.Action) -> Void
     let close: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.colorSchemeContrast) private var contrast
 
     private var pageAnimation: Animation? {
         reduceMotion ? nil : .timingCurve(0.22, 0.72, 0.24, 1, duration: 0.28)
@@ -218,18 +217,20 @@ struct OnboardingView: View {
             .accessibilityLabel("\(flow.step.rawValue + 1) / \(OnboardingFlow.Step.allCases.count)")
         }
         .overlay(alignment: .trailing) {
-            Button(action: close) {
-                Image(mingCute: "xmark", size: 14)
-                    .foregroundStyle(ThemeColor.kIconSubtle)
-                    .frame(width: 24, height: 24)
-                    .background(ThemeColor.kBackgroundNeutral, in: Circle())
-            }
-            .buttonStyle(.pressless)
-            .accessibilityLabel(L10n.text("关闭"))
-            .help(L10n.text("关闭"))
-            .padding(.trailing, 12)
+            navigationButton("xmark", title: L10n.text("关闭"), action: close)
+                .padding(.trailing, 12)
         }
         .frame(height: Self.headerHeight)
+    }
+
+    private func navigationButton(_ icon: String, title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(mingCute: icon, size: 16)
+                .frame(width: 32, height: 32)
+        }
+        .buttonStyle(GlassCircleButtonStyle())
+        .accessibilityLabel(title)
+        .help(title)
     }
 
     private var footer: some View {
@@ -247,25 +248,11 @@ struct OnboardingView: View {
                     .buttonStyle(OnboardingButtonStyle())
                 }
             } else {
-                Button { navigate(.back) } label: {
-                    Image(mingCute: "arrow.left", size: 19)
-                        .frame(width: 40, height: 40)
-                        .background(ThemeColor.kBackgroundNeutral, in: Circle())
-                        .overlay {
-                            Circle().strokeBorder(SolidWindowPalette.onboardingRim(scheme, contrast: contrast), lineWidth: 1)
-                        }
+                navigationButton("chevron.left", title: L10n.text("上一步", table: .onboarding)) {
+                    navigate(.back)
                 }
-                .buttonStyle(GlassCircleButtonStyle())
-                .accessibilityLabel(L10n.text("上一步", table: .onboarding))
-                .help(L10n.text("上一步", table: .onboarding))
             }
             Spacer()
-            if flow.step != .ready {
-                Button { navigate(.skip) } label: {
-                    Text(skipTitle).padding(.horizontal, 8).frame(height: 38).contentShape(Rectangle())
-                }
-                .foregroundStyle(ThemeColor.kTextSubtle)
-            }
             Button { navigate(.next) } label: {
                 Text(primaryTitle)
                     .font(.system(size: 14, weight: .semibold))
@@ -285,15 +272,6 @@ struct OnboardingView: View {
         case .welcome: L10n.text("开始设置", table: .onboarding)
         case .ready: L10n.text("打开 Asky", table: .onboarding)
         default: L10n.text("继续")
-        }
-    }
-
-    private var skipTitle: String {
-        switch flow.step {
-        case .welcome: L10n.text("跳过引导", table: .onboarding)
-        case .permissions: L10n.text("稍后设置", table: .onboarding)
-        case .ai: L10n.text("稍后再说", table: .onboarding)
-        default: L10n.text("跳过", table: .onboarding)
         }
     }
 
@@ -495,10 +473,8 @@ struct OnboardingButtonStyle: ButtonStyle {
             .foregroundStyle(light ? Color.black : .white)
             .background {
                 shape.fill(SolidWindowPalette.onboardingButton(light: light, prominent: prominent))
-                    .overlay(shape.strokeBorder(.white.opacity(light ? 0.9 : 0.16), lineWidth: 1).padding(1))
-                    .overlay(shape.strokeBorder(.black.opacity(light ? 0.14 : 0.55), lineWidth: 0.8))
-                    .shadow(color: .black.opacity(0.14), radius: 1, y: 1)
-                    .shadow(color: .black.opacity(prominent ? 0.18 : 0.07), radius: prominent ? 6 : 3, y: 3)
+                    .shadow(color: .black.opacity(prominent ? 0.10 : 0.06), radius: 2, y: 1)
+                    .overlay(shape.strokeBorder(light ? .black.opacity(0.12) : .white.opacity(0.14), lineWidth: 1))
             }
             .contentShape(shape)
             .brightness(hovered ? (light ? -0.04 : 0.06) : 0)

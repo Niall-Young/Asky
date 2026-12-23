@@ -10,12 +10,9 @@ struct OnboardingLauncherPreview: View {
     @State private var appeared = false
 
     var body: some View {
-        let visible = appeared || reduceMotion
         launcher
             .frame(width: 632)
             .onboardingCard(radius: LauncherLayout.shellCornerRadius)
-            .offset(y: visible ? 0 : 40)
-            .opacity(visible ? 1 : 0)
             .padding(.horizontal, 44)
             .padding(.top, 30)
             .mask {
@@ -29,9 +26,9 @@ struct OnboardingLauncherPreview: View {
             }
             .padding(.top, -30)
             .frame(height: 234, alignment: .top)
-            .onAppear {
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.48)) { appeared = true }
-            }
+            .modifier(OnboardingReadyReveal(time: appeared || reduceMotion ? OnboardingReadyReveal.duration : 0))
+            .animation(reduceMotion ? nil : .linear(duration: OnboardingReadyReveal.duration), value: appeared)
+            .onAppear { appeared = true }
             .allowsHitTesting(false)
     }
 
@@ -81,6 +78,49 @@ struct OnboardingLauncherPreview: View {
                          shortcutBadge: label, category: .command)
             .accessibilityElement(children: .combine)
             .accessibilityValue([keyword, label].filter { !$0.isEmpty }.joined(separator: ", "))
+    }
+}
+
+/// The page slides in for 280 ms. Let the light spread from the search field
+/// before the card moves, then dim it as the card settles.
+struct OnboardingReadyReveal: ViewModifier, Animatable {
+    static let duration = 0.96
+    nonisolated var time: Double
+    @Environment(\.colorScheme) private var scheme
+
+    nonisolated var animatableData: Double {
+        get { time }
+        set { time = newValue }
+    }
+
+    private func progress(from start: Double, to end: Double) -> Double {
+        min(1, max(0, (time - start) / (end - start)))
+    }
+
+    var spread: Double { 1 - pow(1 - progress(from: 0.22, to: 0.80), 2) }
+    var light: Double { progress(from: 0.22, to: 0.40) * (1 - progress(from: 0.54, to: Self.duration)) }
+    var opacity: Double { progress(from: 0.50, to: 0.75) }
+    var rise: Double { 1 - pow(1 - progress(from: 0.50, to: Self.duration), 3) }
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(0.96 + 0.04 * rise, anchor: .top)
+            .offset(y: 32 * (1 - rise))
+            .opacity(opacity)
+            .background(alignment: .top) {
+                if light > 0 {
+                    LinearGradient(colors: [Color.orange, .pink.opacity(0.75), .purple],
+                                   startPoint: .leading, endPoint: .trailing)
+                        .overlay(EllipticalGradient(colors: [.white, .clear], endRadiusFraction: 0.36))
+                        .mask(EllipticalGradient(colors: [.black, .black.opacity(0.54), .clear],
+                                                 endRadiusFraction: 0.5))
+                        .frame(width: 1060, height: 310)
+                        .scaleEffect(0.08 + 0.92 * spread)
+                        .opacity(light * (scheme == .dark ? 0.58 : 0.46))
+                        .offset(y: -100)
+                        .accessibilityHidden(true)
+                }
+            }
     }
 }
 #endif

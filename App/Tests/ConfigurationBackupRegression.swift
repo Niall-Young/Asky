@@ -147,18 +147,39 @@ enum ConfigurationBackupRegression {
 
     private static func checkOnboardingPreview(_ preview: ConfigurationImportPreview) throws {
         let flow = OnboardingFlow()
-        try require(flow.step == .welcome && flow.handle(.skip) == .dismiss, "Skip must close the welcome screen")
+        try require(flow.step == .welcome && flow.handle(.back) == .stay && flow.step == .welcome,
+                    "Back must stay on the first step")
         for step in [OnboardingFlow.Step.shortcut, .permissions, .ai, .ready] {
             let previous = flow.step
             try require(flow.handle(.launcherHotKey) == .stay, "Only the final step handles the launcher shortcut")
             try require(flow.handle(.next) == .stay && flow.step == step, "Wrong next step")
             try require(flow.handle(.back) == .stay && flow.step == previous, "Wrong previous step")
-            try require(flow.handle(previous == .welcome ? .next : .skip) == .stay && flow.step == step,
-                        "Skipping setup should advance one step")
+            try require(flow.handle(.next) == .stay && flow.step == step,
+                        "Continue should advance without requiring setup")
         }
         try require(flow.handle(.launcherHotKey) == .openLauncher && flow.handle(.next) == .openLauncher,
                     "Both actions should finish the tour")
         try require(OnboardingFlow().step == .welcome, "Reopening the preview should start a new tour")
+
+        let gathered = OnboardingLaunchFrame(elapsed: 0.45)
+        let expanding = OnboardingLaunchFrame(elapsed: 0.55)
+        let landed = OnboardingLaunchFrame(elapsed: OnboardingLaunchFrame.duration)
+        try require(gathered.solid == 1 && gathered.expansion == 0 && expanding.expansion > 0
+                    && expanding.expansion < 1, "The mark must gather before the window expands")
+        try require(landed.content == 1 && landed.expansion == 1 && landed.markScale == 1 && landed.lift == 1,
+                    "The opening must end at the welcome page's final geometry")
+
+        let start = OnboardingReadyReveal(time: 0)
+        let glow = OnboardingReadyReveal(time: 0.4)
+        let entering = OnboardingReadyReveal(time: 0.6)
+        let settled = OnboardingReadyReveal(time: OnboardingReadyReveal.duration)
+        try require(start.light == 0 && start.opacity == 0 && glow.light > 0 && glow.spread > start.spread
+                    && glow.opacity == 0 && glow.rise == 0, "The light must spread before the preview appears")
+        try require(entering.spread > glow.spread && entering.light < glow.light && entering.light > 0
+                    && entering.opacity > 0 && entering.opacity < 1 && entering.rise > 0 && entering.rise < 1,
+                    "The preview should rise and fade in as the light dissipates")
+        try require(settled.light == 0 && settled.opacity == 1 && settled.rise == 1,
+                    "The final frame must show the stationary preview without residual light")
 
         let host = NSHostingView(rootView: ConfigurationImportConfirmDialog(
             preview: preview, mode: .constant(.replace), selection: .constant(preview.backup.availableSections),

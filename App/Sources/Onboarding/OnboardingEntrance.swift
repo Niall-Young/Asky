@@ -61,7 +61,7 @@ final class OnboardingEntrance: NSObject {
         startTime = start
         let time = link.targetTimestamp - start
         guard time < OnboardingLaunchFrame.duration else { finish(); return }
-        let frame = OnboardingLaunchFrame(time: time)
+        let frame = OnboardingLaunchFrame(elapsed: time)
         host.rootView.frame = frame
         guard frame.expansion > 0, let bounds = window.contentView?.bounds else { return }
         CATransaction.begin()
@@ -96,9 +96,15 @@ final class OnboardingEntrance: NSObject {
 
 struct OnboardingLaunchFrame {
     static let release = 0.40
-    static let duration = 0.78
+    static let duration = 0.90
+    private static let timelineLength = 0.78
     static let span = 240.0
     let time: Double
+
+    // Stretch the shared timeline so the glyphs, mark and window stay in sync.
+    init(elapsed: Double) {
+        time = elapsed / Self.duration * Self.timelineLength
+    }
 
     private func fraction(_ start: Double, _ length: Double) -> Double {
         min(1, max(0, (time - start) / length))
@@ -129,7 +135,7 @@ struct OnboardingLaunchFrame {
         return 1 - remaining * remaining * remaining * remaining
     }
     var background: Double { ramp(Self.release, 0.055) }
-    var content: Double { ramp(0.62, Self.duration - 0.62) }
+    var content: Double { ramp(0.62, Self.timelineLength - 0.62) }
     var radius: CGFloat { 55 + (OnboardingView.radius - 55) * expansion }
 
     func opening(in bounds: CGRect) -> CGRect {
@@ -139,7 +145,7 @@ struct OnboardingLaunchFrame {
 }
 
 struct OnboardingLaunchArt: View {
-    var frame = OnboardingLaunchFrame(time: 0)
+    var frame = OnboardingLaunchFrame(elapsed: 0)
     private let field: [Glyph]
     private let landing: CGPoint
     private static let alphabet = ["<", ">", "/", "\\", "+", "=", ":", "*"]
