@@ -1260,7 +1260,7 @@ public struct MCPInstanceStore: Sendable {
     }
 
     public func all() -> [MCPInstance] {
-        ((try? db.query("SELECT * FROM mcp_instances ORDER BY created_at LIMIT 100")) ?? []).map(Self.decode)
+        ((try? db.query("SELECT * FROM mcp_instances ORDER BY created_at")) ?? []).map(Self.decode)
     }
 
     public func instance(credentialHash: String) -> MCPInstance? {

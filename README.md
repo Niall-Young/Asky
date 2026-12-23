@@ -89,7 +89,7 @@ Asky 的官方功能随应用提供，需要更多功能时可以[开发自己�
 
 #### Asky MCP
 
-在 **设置 › 智能 › 外部 MCP** 开启 **Asky MCP** 后，点击「连接应用」，选择 Claude Code、Claude Desktop、Cursor、Codex 或 OpenCode。Asky 会将 MCP 配置合并到所选应用的配置文件中，并为该应用分配独立凭据。
+在 **设置 › 智能 › 外部 MCP** 开启 **Asky MCP** 后，点击「连接应用」：可在 **常用应用** 中一键连接 Claude Code、Claude Desktop、Cursor、Codex 或 OpenCode（自动合并到对应配置文件），也可切换到 **自定义应用** 为任意支持 MCP 的外部 Agent 创建默认只读的独立凭据，并在弹窗内按 **JSON / 字段 / TOML** 格式隐匿复制配置。点击已连接应用可随时打开详情弹窗，切换「允许写操作」、重新生成凭据、断开连接或复制当前已启用能力的示例提示词。
 
 外部 Agent 通过本地 `asky-mcp` 桥接服务使用 MCP `tools` 与 `resources` 查询和操控 Asky。可按以下 5 组管理权限：
 
@@ -308,7 +308,7 @@ Both are available to Asky’s own AI by default and can also be explicitly enab
 
 #### Asky MCP
 
-Turn on **Asky MCP** in **Settings › Intelligence › External MCP**, click **Connect App**, and choose Claude Code, Claude Desktop, Cursor, Codex, or OpenCode. Asky merges the MCP settings into the selected app’s configuration file and assigns it a unique token.
+Turn on **Asky MCP** in **Settings › Intelligence › External MCP** and click **Connect App**: under **Popular Apps**, connect Claude Code, Claude Desktop, Cursor, Codex, or OpenCode in one click (merging into each app’s config file), or switch to **Custom App** to create a read-only-by-default token for any external MCP agent and copy its concealed **JSON / Fields / TOML** configuration directly in the dialog. Click any connected app to open its detail dialog to toggle **Allow Writes**, regenerate credentials, disconnect, or copy example prompts for currently enabled capabilities.
 
 External agents use MCP `tools` and `resources` through the local `asky-mcp` stdio bridge. You can manage access in five groups:
 

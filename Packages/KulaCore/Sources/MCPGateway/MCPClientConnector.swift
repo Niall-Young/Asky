@@ -93,6 +93,60 @@ public enum MCPClientPreset: String, CaseIterable, Identifiable, Codable, Sendab
 /// without clobbering unrelated user settings or other MCP servers.
 public enum MCPClientConnector {
     public static let serverKey = "asky"
+    public static let credentialEnvKey = "ASKY_MCP_CREDENTIAL"
+
+    private enum Configuration {
+        case json(containerKey: String, entry: [String: Any])
+        case toml(String)
+
+        var snippet: String {
+            switch self {
+            case let .json(key, entry):
+                guard let data = try? jsonData([key: [serverKey: entry]]) else { return "" }
+                return String(decoding: data, as: UTF8.self)
+            case let .toml(block):
+                return block
+            }
+        }
+    }
+
+    private static func configuration(
+        for preset: MCPClientPreset?, bridgePath: String, credential: String
+    ) -> Configuration {
+        let env = [credentialEnvKey: credential]
+        switch preset {
+        case .codex:
+            return .toml(tomlConfigSnippet(bridgePath: bridgePath, credential: credential))
+        case .opencode:
+            return .json(containerKey: "mcp", entry: [
+                "type": "local", "command": [bridgePath], "enabled": true, "environment": env
+            ])
+        case .claudeCode:
+            return .json(containerKey: "mcpServers", entry: [
+                "type": "stdio", "command": bridgePath, "args": [String](), "env": env
+            ])
+        case .claudeDesktop, .cursor, nil:
+            return .json(containerKey: "mcpServers", entry: ["command": bridgePath, "env": env])
+        }
+    }
+
+    public static func configSnippet(for preset: MCPClientPreset, bridgePath: String, credential: String) -> String {
+        configuration(for: preset, bridgePath: bridgePath, credential: credential).snippet
+    }
+
+    public static func jsonConfigSnippet(bridgePath: String, credential: String) -> String {
+        configuration(for: nil, bridgePath: bridgePath, credential: credential).snippet
+    }
+
+    public static func tomlConfigSnippet(bridgePath: String, credential: String) -> String {
+        """
+        [mcp_servers.\(serverKey)]
+        command = "\(tomlEscape(bridgePath))"
+
+        [mcp_servers.\(serverKey).env]
+        \(credentialEnvKey) = "\(tomlEscape(credential))"
+        """
+    }
 
     /// Writes or updates the `asky` MCP server block in the preset's local configuration file.
     @discardableResult
@@ -106,40 +160,11 @@ public enum MCPClientConnector {
         let dir = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
-        switch preset {
-        case .claudeCode:
-            try upsertJSONServer(
-                at: url,
-                containerKey: "mcpServers",
-                entry: [
-                    "type": "stdio",
-                    "command": bridgePath,
-                    "args": [String](),
-                    "env": ["ASKY_MCP_CREDENTIAL": credential],
-                ]
-            )
-        case .claudeDesktop, .cursor:
-            try upsertJSONServer(
-                at: url,
-                containerKey: "mcpServers",
-                entry: [
-                    "command": bridgePath,
-                    "env": ["ASKY_MCP_CREDENTIAL": credential],
-                ]
-            )
-        case .opencode:
-            try upsertJSONServer(
-                at: url,
-                containerKey: "mcp",
-                entry: [
-                    "type": "local",
-                    "command": [bridgePath],
-                    "enabled": true,
-                    "environment": ["ASKY_MCP_CREDENTIAL": credential],
-                ]
-            )
-        case .codex:
-            try upsertCodexTOML(at: url, bridgePath: bridgePath, credential: credential)
+        switch configuration(for: preset, bridgePath: bridgePath, credential: credential) {
+        case let .json(key, entry):
+            try upsertJSONServer(at: url, containerKey: key, entry: entry)
+        case let .toml(block):
+            try upsertCodexTOML(at: url, block: block)
         }
         return url
     }
@@ -193,26 +218,23 @@ public enum MCPClientConnector {
         try writeJSON(root, to: url)
     }
 
+    private static func jsonData(_ object: [String: Any]) throws -> Data {
+        try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+    }
+
     private static func writeJSON(_ object: [String: Any], to url: URL) throws {
-        var data = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        var data = try jsonData(object)
         data.append(0x0A)
         try writeProtected(data, to: url)
     }
 
     // MARK: - Codex TOML helpers
 
-    private static func upsertCodexTOML(at url: URL, bridgePath: String, credential: String) throws {
+    private static func upsertCodexTOML(at url: URL, block: String) throws {
         let existing = FileManager.default.fileExists(atPath: url.path)
             ? (try String(contentsOf: url, encoding: .utf8))
             : ""
         let stripped = stripCodexAskySections(existing).trimmingCharacters(in: .whitespacesAndNewlines)
-        let block = """
-        [mcp_servers.\(serverKey)]
-        command = "\(tomlEscape(bridgePath))"
-
-        [mcp_servers.\(serverKey).env]
-        ASKY_MCP_CREDENTIAL = "\(tomlEscape(credential))"
-        """
         let combined = stripped.isEmpty ? block + "\n" : stripped + "\n\n" + block + "\n"
         try writeProtected(Data(combined.utf8), to: url)
     }
@@ -249,7 +271,19 @@ public enum MCPClientConnector {
     }
 
     private static func tomlEscape(_ value: String) -> String {
-        value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        var escaped = ""
+        for scalar in value.unicodeScalars {
+            switch scalar.value {
+            case 0x22: escaped += "\\\""
+            case 0x5C: escaped += "\\\\"
+            case 0x0A: escaped += "\\n"
+            case 0x0D: escaped += "\\r"
+            case 0x09: escaped += "\\t"
+            case 0...0x1F, 0x7F: escaped += String(format: "\\u%04X", scalar.value)
+            default: escaped.unicodeScalars.append(scalar)
+            }
+        }
+        return escaped
     }
 
     private static func writeProtected(_ data: Data, to url: URL) throws {
