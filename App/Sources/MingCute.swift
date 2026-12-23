@@ -74,6 +74,7 @@ enum MingCute {
         "fullscreen.exit": "MingCute-fullscreen_exit_2",
         "link": "MingCute-link",
         "globe": "MingCute-earth",
+        "social-x": "MingCute-social_x",
         "brain": "MingCute-brain",
         "sparkles": "MingCute-sparkles",
         "calendar": "MingCute-calendar",

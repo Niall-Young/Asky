@@ -132,7 +132,7 @@ enum LauncherAppMenuCatalog {
             LauncherAppMenuItem(
                 id: "x",
                 title: NSLocalizedString("关注 X", comment: ""),
-                icon: .glyph("globe"),
+                icon: .glyph("social-x"),
                 group: .community,
                 searchKeywords: ["x", "twitter", "follow", "community", communityKeyword]
             ) { actions.openURL(Self.xProfileURL) },
