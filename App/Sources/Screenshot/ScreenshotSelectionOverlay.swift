@@ -25,7 +25,7 @@ extension ScreenshotArtwork {
     // A shadowless window capture replaces only the pixels. Vectors stay in display-local points.
     func forEditor(_ panel: ScreenshotEditorPanelMode, settings: ScreenshotBeautifySettings, cleanImage: CGImage? = nil) -> ScreenshotArtwork {
         var editorSettings = settings
-        editorSettings.isEnabled = panel == .beautify
+        if panel == .beautify { editorSettings.enableBeautify() }
         return ScreenshotArtwork(image: cleanImage ?? image, viewport: viewport, document: document, beautify: editorSettings)
     }
 
@@ -65,6 +65,8 @@ final class ScreenshotSelectionOverlaySession {
     private var isSuspendedForEditor = false
     private var savedBeautifySettings: ScreenshotBeautifySettings
     private let onBeautifySettingsChange: ((ScreenshotBeautifySettings) -> Void)?
+    // Freeze the shadowless window at snap time, before drawing or opening either inspector.
+    private var snappedWindow: Task<CGImage?, Never>?
     private var pendingCapture: Task<Void, Never>?
 
     private let frames: [CapturedDisplayFrame]
@@ -221,6 +223,8 @@ final class ScreenshotSelectionOverlaySession {
         isPresented = false
         isCompleted = true
         isSuspendedForEditor = false
+        snappedWindow?.cancel()
+        snappedWindow = nil
         pendingCapture?.cancel()
         pendingCapture = nil
         removeKeyMonitor()
@@ -291,6 +295,8 @@ final class ScreenshotSelectionOverlaySession {
         windowCandidate: ScreenshotWindowCandidate?,
         isDragging: Bool
     ) {
+        snappedWindow?.cancel()
+        snappedWindow = nil
         pendingCapture?.cancel()
         pendingCapture = nil
         for (id, canvas) in canvasViews where id != displayID {
@@ -312,6 +318,12 @@ final class ScreenshotSelectionOverlaySession {
         }
 
         guard let rectInScreen else { return }
+        if let windowCandidate, ScreenshotCropGeometry.canCaptureWindow(windowCandidate, selection: rectInScreen) {
+            snappedWindow = Task { [includeCursor] in
+                try? await ScreenshotCaptureEngine.captureWindow(windowID: windowCandidate.windowID,
+                                                                 includeShadow: false, includeCursor: includeCursor)
+            }
+        }
         switch mode {
         case .ocrOnly:
             performAction(.ocr)
@@ -448,74 +460,31 @@ final class ScreenshotSelectionOverlaySession {
         }
         let candidate = selectedWindowCandidate
         annotationCanvas?.commitText()
-        let cleanWindow = candidate.flatMap { $0.layer == 0 && rectInScreen.equalTo($0.frame) ? $0 : nil }
-        let hasAnnotations = annotationCanvas?.session.document.annotations.isEmpty == false
-        if action == .beautify || action == .ocr, annotationCanvas != nil, cleanWindow == nil || hasAnnotations {
-            enterEditor(action == .ocr ? .ocr : .beautify, screenRect: rectInScreen, label: candidate?.ownerName)
-            return
-        }
-        if let canvas = annotationCanvas, hasAnnotations {
-            // Keep the frozen pixels under the vectors. A fresh window capture can
-            // change content and add transparent padding around the original bounds.
-            guard let image = canvas.output() else {
-                WindowRoomHUD.shared.show(L10n.text("截图合成失败"), kind: .error)
-                return
-            }
-            dispatchAction(action, image: image, screenRect: rectInScreen, label: candidate?.ownerName,
-                           artwork: canvas.artwork)
+        let label = candidate.flatMap { $0.frame == rectInScreen && !$0.ownerName.isEmpty ? $0.ownerName : nil }
+        let crop = annotationCanvas?.artwork.image ?? ScreenshotImageEncoder.crop(
+            displayFrame.image, selectionInScreen: rectInScreen, screenFrame: displayFrame.screenFrame)
+        guard let crop else { finish(.cancel); return }
+        guard let snappedWindow, let candidate else {
+            dispatchAction(action, image: crop, screenRect: rectInScreen, label: label)
             return
         }
 
-        // When user selected an exact window without dragging a custom crop, try transparent window capture.
-        if let windowCandidate = cleanWindow {
-            let label = windowCandidate.ownerName.isEmpty ? nil : windowCandidate.ownerName
-            // Pin windows and beautify canvases render their own drop shadows; baking window shadow padding
-            // into the image creates an unwanted transparent margin ring.
-            let stripsWindowShadow: Bool
-            switch action {
-            case .pin, .beautify, .ocr: stripsWindowShadow = true
-            default: stripsWindowShadow = false
+        // Shadow padding would shift vectors out of their display-local viewport.
+        let annotated = annotationCanvas?.session.document.annotations.isEmpty == false
+        let shadow = includeWindowShadow && !annotated && (action == .copy || action == .save || action == .askAI)
+        pendingCapture = Task { [weak self, includeCursor] in
+            let clean = await snappedWindow.value
+            guard !Task.isCancelled else { return }
+            var image = clean ?? crop
+            if shadow, let framed = try? await ScreenshotCaptureEngine.captureWindow(
+                windowID: candidate.windowID, includeShadow: true, includeCursor: includeCursor
+            ) {
+                image = framed
             }
-            let shadow = stripsWindowShadow ? false : includeWindowShadow
-            let cursor = includeCursor
-            pendingCapture = Task { @MainActor [weak self] in
-                let captured: CGImage?
-                if let clean = try? await ScreenshotCaptureEngine.captureWindow(
-                    windowID: CGWindowID(windowCandidate.windowID),
-                    includeShadow: shadow,
-                    includeCursor: cursor
-                ) {
-                    captured = clean
-                } else {
-                    captured = ScreenshotImageEncoder.crop(
-                        displayFrame.image,
-                        selectionInScreen: rectInScreen,
-                        screenFrame: displayFrame.screenFrame
-                    )
-                }
-                guard let self, !Task.isCancelled else { return }
-                self.pendingCapture = nil
-                guard let image = captured else {
-                    self.finish(.cancel)
-                    return
-                }
-                self.dispatchAction(action, image: image, screenRect: rectInScreen, label: label)
-            }
-            return
+            guard let self, !Task.isCancelled else { return }
+            self.pendingCapture = nil
+            self.dispatchAction(action, image: image, screenRect: rectInScreen, label: label)
         }
-
-        guard let cropped = ScreenshotImageEncoder.crop(
-            displayFrame.image,
-            selectionInScreen: rectInScreen,
-            screenFrame: displayFrame.screenFrame
-        ) else {
-            finish(.cancel)
-            return
-        }
-        let fallbackLabel = candidate.flatMap {
-            rectInScreen.equalTo($0.frame) && !$0.ownerName.isEmpty ? $0.ownerName : nil
-        }
-        dispatchAction(action, image: cropped, screenRect: rectInScreen, label: fallbackLabel)
     }
 
     private func enterEditor(_ panel: ScreenshotEditorPanelMode, screenRect: CGRect, label: String?, cleanImage: CGImage? = nil) {
@@ -526,20 +495,33 @@ final class ScreenshotSelectionOverlaySession {
         onEnterEditor(panel, screenRect, label, source)
     }
 
-    private func dispatchAction(_ action: ToolbarAction, image: CGImage, screenRect: CGRect, label: String?, artwork: ScreenshotArtwork? = nil) {
-        switch action {
-        case .copy: finish(.copyDefault(image, label: label, artwork: artwork))
-        case .save: finish(.save(image, label: label, artwork: artwork))
-        case .pin: finish(.pin(image, screenRect: screenRect, label: label, artwork: artwork))
-        case .beautify: enterEditor(.beautify, screenRect: screenRect, label: label, cleanImage: image)
-        case .ocr:
+    private func dispatchAction(_ action: ToolbarAction, image: CGImage, screenRect: CGRect, label: String?) {
+        if action == .beautify || action == .ocr {
             if annotationCanvas != nil {
-                enterEditor(.ocr, screenRect: screenRect, label: label, cleanImage: image)
+                enterEditor(action == .ocr ? .ocr : .beautify, screenRect: screenRect, label: label, cleanImage: image)
             } else {
                 // OCR-only selections have no annotation canvas or toolbar to restore.
                 finish(.ocr(image, screenRect: screenRect, label: label))
             }
-        case .askAI: finish(.askAI(image, label: label))
+            return
+        }
+        var output = image
+        var artwork: ScreenshotArtwork?
+        if let canvas = annotationCanvas, !canvas.session.document.annotations.isEmpty {
+            let source = canvas.artwork.forEditor(.none, settings: savedBeautifySettings, cleanImage: image)
+            guard let marked = ScreenshotAnnotationRenderer(image: source.image, viewport: source.viewport).render(source.document) else {
+                WindowRoomHUD.shared.show(L10n.text("截图合成失败"), kind: .error)
+                return
+            }
+            output = marked
+            artwork = source
+        }
+        switch action {
+        case .copy: finish(.copyDefault(output, label: label, artwork: artwork))
+        case .save: finish(.save(output, label: label, artwork: artwork))
+        case .pin: finish(.pin(output, screenRect: screenRect, label: label, artwork: artwork))
+        case .askAI: finish(.askAI(output, label: label))
+        case .beautify, .ocr: break
         }
     }
 

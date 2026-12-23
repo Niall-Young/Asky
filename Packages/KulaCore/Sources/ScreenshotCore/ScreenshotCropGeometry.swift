@@ -154,6 +154,11 @@ public enum ScreenshotCropGeometry {
         layer >= 0 && layer <= maxSelectableWindowLayer && !nonSelectableSystemLayers.contains(layer)
     }
 
+    /// A partial or resized selection must keep the frozen display crop.
+    public static func canCaptureWindow(_ candidate: ScreenshotWindowCandidate, selection: CGRect) -> Bool {
+        isSelectableWindowLayer(candidate.layer) && selection == candidate.frame
+    }
+
     /// Returns the frontmost selectable window (normal or floating overlay) containing `point`
     /// in AppKit global coordinates. `candidates` must be ordered front-to-back.
     public static func bestWindow(

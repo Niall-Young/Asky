@@ -270,6 +270,33 @@ struct ScreenshotBeautifyTests {
         }
     }
 
+    @Test func transparentWindowCornersAndHolesCastOnlyTheirOwnShadow() throws {
+        let ctx = try #require(CGContext(data: nil, width: 160, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.setFillColor(blue.cgColor)
+        ctx.addPath(CGPath(roundedRect: CGRect(x: 0, y: 0, width: 160, height: 100),
+                           cornerWidth: 36, cornerHeight: 36, transform: nil))
+        ctx.fillPath()
+        ctx.clear(CGRect(x: 64, y: 35, width: 32, height: 30))
+        let source = try #require(ctx.makeImage())
+        for radius in [0.0, 6.0] {
+            for strength in [0.0, 1.0] {
+                let settings = ScreenshotBeautifySettings(isEnabled: true, backdrop: .solid(red), padding: 20,
+                    cornerRadius: radius, shadowIntensity: strength, shadowBlur: 0)
+                let result = try #require(ScreenshotBeautifyRenderer.render(baseImage: source, annotations: nil,
+                                                                             settings: settings, backdropImage: nil))
+                for x in [24, 175] {
+                    for y in [24, 115] { #expect(try pixel(result, x, y) == red) }
+                }
+                #expect(try pixel(result, 100, 70) == red)
+                #expect(try pixel(result, 60, 70) == blue)
+                #expect(try pixel(result, 24, 120) == red)
+                #expect(try (pixel(result, 100, 120).red < 255) == (strength > 0))
+            }
+        }
+    }
+
     @Test func shadowBlurSpreadsIntoPadding() throws {
         let base = try image()
         func sample(_ blur: Double) throws -> Int {

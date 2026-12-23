@@ -38,11 +38,19 @@ final class ScreenshotBackdropStore {
     ]
     private let root: URL
     private(set) var ids: [String]
+    private let desktopURL: (NSScreen?) -> URL?
     private let cache = NSCache<NSString, CGImage>()
+    private let previewCache = NSCache<NSString, CGImage>()
+    @ObservationIgnored private var loads: [String: Task<CGImage?, Never>] = [:]
 
-    init(root: URL = URL.applicationSupportDirectory.appending(path: "Asky/ScreenshotBackdrops", directoryHint: .isDirectory)) {
+    init(root: URL = URL.applicationSupportDirectory.appending(path: "Asky/ScreenshotBackdrops", directoryHint: .isDirectory),
+         desktopURL: @escaping (NSScreen?) -> URL? = { screen in
+             (screen ?? NSScreen.main).flatMap { NSWorkspace.shared.desktopImageURL(for: $0) }
+         }) {
+        self.desktopURL = desktopURL
         self.root = root
-        cache.totalCostLimit = 96 * 1024 * 1024
+        cache.totalCostLimit = 256 * 1024 * 1024
+        previewCache.totalCostLimit = 96 * 1024 * 1024
         let files = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.creationDateKey],
                                                                  options: .skipsHiddenFiles)) ?? []
         ids = files.compactMap { file -> (String, Date)? in
@@ -146,46 +154,68 @@ final class ScreenshotBackdropStore {
         try FileManager.default.removeItem(at: root.appending(path: id))
         ids.removeAll { $0 == id }
         cache.removeObject(forKey: id as NSString)
-        cache.removeObject(forKey: (id + "-thumb") as NSString)
+        previewCache.removeObject(forKey: id as NSString)
+        previewCache.removeObject(forKey: (id + "-thumb") as NSString)
     }
 
-    func image(for style: ScreenshotBackdropStyle, screen: NSScreen?, thumbnail: Bool = false) async -> CGImage? {
+    private struct Resource {
         let id: String
         var file: URL?
+    }
+
+    private func resource(for style: ScreenshotBackdropStyle, screen: NSScreen?, thumbnail: Bool) -> Resource? {
         switch style {
         case .bundledWallpaper(let name):
             guard Self.bundled.contains(name) else { return nil }
-            id = name
+            return Resource(id: name)
         case .systemWallpaper(let path):
             guard let url = Self.validatedSystemWallpaper(path: path) else { return nil }
-            id = url.path
-            file = url
+            return Resource(id: url.path, file: url)
         case .customImage(let name):
             guard isAvailableCustomImage(id: name) else { return nil }
-            id = name
-            file = root.appending(path: name).appending(path: thumbnail ? "preview.png" : "original")
+            let file = root.appending(path: name).appending(path: thumbnail ? "preview.png" : "original")
+            return Resource(id: name, file: file)
         case .desktopWallpaper:
-            if let screen = screen ?? NSScreen.main, let url = NSWorkspace.shared.desktopImageURL(for: screen),
-               let image = await Self.load(file: url, data: nil, thumbnail: thumbnail) {
-                return image
-            }
-            id = Self.bundled[0]
+            guard let url = desktopURL(screen), url.isFileURL else { return nil }
+            let file = url.resolvingSymlinksInPath().standardizedFileURL
+            guard let values = try? file.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]),
+                  let modified = values.contentModificationDate, let size = values.fileSize else { return nil }
+            return Resource(id: "\(file.path):\(modified.timeIntervalSinceReferenceDate):\(size)", file: file)
         default: return nil
         }
-        let key = (id + (thumbnail ? "-thumb" : "")) as NSString
-        if let cached = cache.object(forKey: key) { return cached }
+    }
+
+    func cachedImage(for style: ScreenshotBackdropStyle, screen: NSScreen?, preview: Bool) -> CGImage? {
+        guard let resource = resource(for: style, screen: screen, thumbnail: false) else { return nil }
+        return (preview ? previewCache : cache).object(forKey: resource.id as NSString)
+    }
+
+    func image(for style: ScreenshotBackdropStyle, screen: NSScreen?, thumbnail: Bool = false,
+               preview: Bool = false) async -> CGImage? {
+        guard let resource = resource(for: style, screen: screen, thumbnail: thumbnail) else { return nil }
+        let storage = preview || thumbnail ? previewCache : cache
+        let key = (resource.id + (thumbnail ? "-thumb" : "")) as NSString
+        if let cached = storage.object(forKey: key) { return cached }
+        let limit = thumbnail ? 240 : preview ? 2560 : 8192
+        let request = "\(limit):\(resource.id)"
+        if let load = loads[request] { return await load.value }
         let image: CGImage?
-        if id.hasPrefix("ShareCardBackdrop") {
-            image = NSImage(named: id)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        if resource.id.hasPrefix("ShareCardBackdrop") {
+            image = NSImage(named: resource.id)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
         } else {
-            let asset = file == nil ? NSDataAsset(name: id)?.data : nil
-            image = await Self.load(file: file, data: asset, thumbnail: thumbnail)
+            let asset = resource.file == nil ? NSDataAsset(name: resource.id)?.data : nil
+            let load = Task.detached(priority: thumbnail ? .utility : .userInitiated) {
+                Self.load(file: resource.file, data: asset, limit: limit)
+            }
+            loads[request] = load
+            image = await load.value
+            loads[request] = nil
         }
-        if let image { cache.setObject(image, forKey: key, cost: image.bytesPerRow * image.height) }
+        if let image { storage.setObject(image, forKey: key, cost: image.bytesPerRow * image.height) }
         return image
     }
 
-    private nonisolated static func load(file: URL?, data: Data?, thumbnail: Bool) async -> CGImage? {
+    private nonisolated static func load(file: URL?, data: Data?, limit: Int) -> CGImage? {
         let source: CGImageSource?
         if let file, file.isFileURL {
             source = CGImageSourceCreateWithURL(file as CFURL, nil)
@@ -193,7 +223,7 @@ final class ScreenshotBackdropStore {
             source = CGImageSourceCreateWithData(data as CFData, nil)
         } else { return nil }
         guard let source else { return nil }
-        return decode(source, limit: thumbnail ? 240 : 8192)
+        return decode(source, limit: limit)
     }
 
     private nonisolated static func decode(_ source: CGImageSource, limit: Int) -> CGImage? {

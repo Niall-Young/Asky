@@ -36,7 +36,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
         let source = artwork ?? ScreenshotArtwork(image: image, viewport: viewport, document: .init())
         canvas = ScreenshotAnnotationCanvasView(artwork: source, inOverlay: false)
         beauty = ScreenshotBeautifySession(source: source, initialPanel: initialPanel,
-                                           defaultBeautifySettings: defaultBeautifySettings,
+                                           defaultBeautifySettings: defaultBeautifySettings, screen: screen,
                                            onBeautifySettingsChange: onBeautifySettingsChange)
         self.onReturnToSelection = onReturnToSelection
         self.onAction = onAction
@@ -133,6 +133,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         isClosed = true
+        beauty.flushPreferences()
         ocr.cancel()
         NotificationCenter.default.removeObserver(self, name: NSApplication.didChangeScreenParametersNotification, object: nil)
         if let monitor { NSEvent.removeMonitor(monitor) }
@@ -142,11 +143,11 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
     }
 
     func windowDidChangeScreen(_ notification: Notification) {
-        beauty.refreshDesktop()
+        beauty.refreshDesktop(screen: screen)
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
-        beauty.refreshDesktop()
+        beauty.refreshDesktop(screen: screen)
     }
 
     private var currentArtwork: ScreenshotArtwork {
@@ -176,11 +177,7 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
     private func toggleBeautify() {
         guard !isClosed, !beauty.isReturning else { return }
         canvas.commitText()
-        if beauty.panelMode == .ocr {
-            ocr.clearSelection()
-            beauty.setPanel(.beautify)
-            return
-        }
+        if beauty.panelMode == .ocr { ocr.clearSelection() }
         guard beauty.panelMode == .beautify, let onReturnToSelection else {
             withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
                 beauty.setPanel(beauty.panelMode == .beautify ? .none : .beautify)
@@ -224,51 +221,88 @@ final class ScreenshotEditorWindow: NSWindow, NSWindowDelegate {
     }
 }
 
+extension ScreenshotBeautifySettings {
+    fileprivate var previewSource: ScreenshotBackdropStyle? {
+        // Warm the saved wallpaper while OCR is open, before the first Beautify click.
+        guard backdrop.usesImage else { return nil }
+        // Blur is applied by the preview, never baked into the decoded desktop image.
+        if case .desktopWallpaper = backdrop { return .desktopWallpaper(blurred: false) }
+        return backdrop
+    }
+
+    mutating func enableBeautify() {
+        isEnabled = true
+        if backdrop == .none { backdrop = .gradient(.aurora) }
+    }
+}
+
 @MainActor @Observable
 final class ScreenshotBeautifySession {
     private(set) var panelMode: ScreenshotEditorPanelMode
     var settings: ScreenshotBeautifySettings {
         didSet {
-            if settings.preferredStyle != oldValue.preferredStyle {
-                onBeautifySettingsChange?(settings.preferredStyle)
+            if settings.previewSource != oldValue.previewSource { updateWallpaper() }
+            if settings.preferredStyle != oldValue.preferredStyle, onBeautifySettingsChange != nil {
+                // AppModel serializes the entire preferences record to SQLite on each write.
+                pendingSave?.cancel()
+                pendingSave = Task { [weak self] in
+                    do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+                    self?.flushPreferences()
+                }
             }
         }
     }
-    private var onBeautifySettingsChange: ((ScreenshotBeautifySettings) -> Void)?
+    @ObservationIgnored private var pendingSave: Task<Void, Never>?
+    @ObservationIgnored private var onBeautifySettingsChange: ((ScreenshotBeautifySettings) -> Void)?
+    @ObservationIgnored private var screen: NSScreen?
+    @ObservationIgnored private(set) var wallpaperLoad: Task<Void, Never>?
+    private(set) var wallpaper: CGImage?
+    private(set) var wallpaperFailed = false
     var isPresented = false
     var isReturning = false
-    var desktopRevision = 0
+    private(set) var desktopRevision = 0
     let image: CGImage
-    let store = ScreenshotBackdropStore.shared
+    let store: ScreenshotBackdropStore
 
     init(source: ScreenshotArtwork, initialPanel: ScreenshotEditorPanelMode,
-         defaultBeautifySettings: ScreenshotBeautifySettings = .init(),
+         defaultBeautifySettings: ScreenshotBeautifySettings = .init(), screen: NSScreen? = nil,
+         store: ScreenshotBackdropStore = .shared,
          onBeautifySettingsChange: ((ScreenshotBeautifySettings) -> Void)? = nil) {
         image = source.image
-        var initial = source.beautify
-        if !initial.isActive {
-            initial = defaultBeautifySettings
-        }
+        self.store = store
+        self.screen = screen
+        var initial = source.beautify.isEnabled ? source.beautify : defaultBeautifySettings.preferredStyle
+        if initialPanel == .beautify { initial.enableBeautify() }
         panelMode = initialPanel
-        initial.isEnabled = initialPanel == .beautify
         settings = initial
         // Opening an old pin, even one with a missing file, must not replace the user's defaults.
         restoreMissingBackdrop()
         self.onBeautifySettingsChange = onBeautifySettingsChange
+        updateWallpaper()
+    }
+
+    func flushPreferences() {
+        guard pendingSave != nil else { return }
+        pendingSave?.cancel()
+        pendingSave = nil
+        onBeautifySettingsChange?(settings.preferredStyle)
     }
 
     func reset() {
-        let defaults = ScreenshotBeautifySettings(isEnabled: true)
-        if settings == defaults {
-            onBeautifySettingsChange?(defaults.preferredStyle)
-        } else {
-            settings = defaults
-        }
+        settings = ScreenshotBeautifySettings(isEnabled: true)
+        // Reset also replaces the preference when an old pin already uses the defaults.
+        pendingSave?.cancel()
+        pendingSave = nil
+        onBeautifySettingsChange?(settings.preferredStyle)
     }
 
     func setPanel(_ mode: ScreenshotEditorPanelMode) {
+        if mode == .beautify {
+            settings.enableBeautify()
+        } else if mode == .none && panelMode == .beautify {
+            settings.isEnabled = false
+        }
         panelMode = mode
-        settings.isEnabled = mode == .beautify
     }
 
     func restoreMissingBackdrop() {
@@ -280,8 +314,32 @@ final class ScreenshotBeautifySession {
         }
     }
 
-    func refreshDesktop() {
-        if case .desktopWallpaper = settings.backdrop { desktopRevision += 1 }
+    func refreshDesktop(screen: NSScreen?) {
+        self.screen = screen
+        if case .desktopWallpaper = settings.backdrop {
+            desktopRevision += 1
+            updateWallpaper()
+        }
+    }
+
+    private func updateWallpaper() {
+        wallpaperLoad?.cancel()
+        wallpaperLoad = nil
+        wallpaperFailed = false
+        guard let style = settings.previewSource else { return }
+        if let cached = store.cachedImage(for: style, screen: screen, preview: true) {
+            wallpaper = cached
+            return
+        }
+        // Retain the previous frame until the replacement is decoded, even across inspector changes.
+        wallpaperLoad = Task { [weak self, screen, store] in
+            guard !Task.isCancelled else { return }
+            let image = await store.image(for: style, screen: screen, preview: true)
+            guard let self, !Task.isCancelled else { return }
+            self.wallpaper = image
+            self.wallpaperFailed = image == nil
+            self.wallpaperLoad = nil
+        }
     }
 }
 
@@ -348,7 +406,7 @@ private struct ScreenshotEditorContent: View {
     private var tools: some View {
         ScreenshotAnnotationToolbar(
             session: canvas.session,
-            isBeautifyActive: beauty.panelMode == .beautify,
+            isBeautifyActive: beauty.settings.isActive,
             isOCRActive: beauty.panelMode == .ocr,
             onBeautify: onBeautify,
             onOCR: onOCR,
@@ -380,23 +438,16 @@ struct BeautifyStageTransitionMetrics {
     }
 }
 
-private struct BeautifyStage: View {
+struct BeautifyStage: View {
     let canvas: ScreenshotAnnotationCanvasView
     let beauty: ScreenshotBeautifySession
     let ocr: ScreenshotOCRSession
     let originScreenRect: CGRect?
     let screenFrame: CGRect
-    @State private var loaded: (request: Request, image: CGImage)?
-
-    private struct Request: Equatable {
-        let backdrop: ScreenshotBackdropStyle
-        let revision: Int
-    }
 
     var body: some View {
         let settings = beauty.settings
         let layout = ScreenshotBeautifyLayout(image: beauty.image, settings: settings)
-        let request = Request(backdrop: settings.isActive ? settings.backdrop : .none, revision: beauty.desktopRevision)
         GeometryReader { proxy in
             let scale = max(0, min(proxy.size.width / layout.canvas.width, proxy.size.height / layout.canvas.height))
             let stage = proxy.frame(in: .global)
@@ -410,7 +461,7 @@ private struct BeautifyStage: View {
             let anchor = UnitPoint(x: layout.frame.midX / layout.canvas.width,
                                    y: 1 - layout.frame.midY / layout.canvas.height)
             BeautifyPreview(layout: layout, scale: scale, settings: settings,
-                            wallpaper: loaded?.request == request ? loaded?.image : nil,
+                            source: beauty.image, wallpaper: beauty.wallpaper, wallpaperFailed: beauty.wallpaperFailed,
                             decorationOpacity: beauty.isPresented ? 1 : 0) {
                 EditorCanvas(canvas: canvas)
                     .allowsHitTesting(beauty.panelMode != .ocr)
@@ -425,12 +476,6 @@ private struct BeautifyStage: View {
             .scaleEffect(beauty.isPresented ? 1 : collapsed.scale, anchor: anchor)
             .offset(beauty.isPresented ? .zero : collapsed.offset)
             .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
-        }
-        .task(id: request) {
-            guard request.backdrop.usesImage else { loaded = nil; return }
-            let photo = await beauty.store.image(for: request.backdrop, screen: canvas.window?.screen)
-            guard !Task.isCancelled else { return }
-            loaded = photo.map { (request, $0) }
         }
     }
 }
@@ -469,7 +514,9 @@ struct BeautifyPreview<Content: View>: View {
     let layout: ScreenshotBeautifyLayout
     let scale: CGFloat
     let settings: ScreenshotBeautifySettings
+    let source: CGImage
     var wallpaper: CGImage?
+    var wallpaperFailed = false
     var decorationOpacity: CGFloat = 1
     @ViewBuilder let content: () -> Content
 
@@ -492,10 +539,8 @@ struct BeautifyPreview<Content: View>: View {
                     .opacity(decorationOpacity)
                     .allowsHitTesting(false)
                 if settings.shadowIntensity > 0 {
-                    shadow(clipShape)
-                        .frame(width: layout.frame.width * scale, height: layout.frame.height * scale)
-                        .offset(offset)
-                        .frame(width: width, height: height, alignment: .topLeading)
+                    shadow(clipShape, offset: offset)
+                        .frame(width: width, height: height)
                         .clipped()
                         .opacity(decorationOpacity)
                         .allowsHitTesting(false)
@@ -509,18 +554,26 @@ struct BeautifyPreview<Content: View>: View {
         .frame(width: width, height: height, alignment: .topLeading)
     }
 
-    private func shadow(_ shape: UnevenRoundedRectangle) -> some View {
+    private func shadow(_ shape: UnevenRoundedRectangle, offset: CGSize) -> some View {
         let strength = min(1, max(0, settings.shadowIntensity))
         let blur = min(80, max(0, settings.shadowBlur))
         let ambient = min(24, max(2, blur * 14 / 34))
         let contact = min(6, max(1, blur * 3 / 34))
-        // Independent casters match the export passes. Remove both interiors in one isolated group.
-        return ZStack {
-            shape.fill(.black).shadow(color: .black.opacity(strength * 0.50), radius: blur * scale * 0.5, y: ambient * scale)
-            shape.fill(.black).shadow(color: .black.opacity(strength * 0.29), radius: blur * 0.24 * scale * 0.5, y: contact * scale)
+        let rect = CGRect(x: offset.width, y: offset.height, width: layout.frame.width * scale,
+                          height: layout.frame.height * scale)
+        return Canvas { context, _ in
+            let image = context.resolve(Image(decorative: source, scale: 1))
+            let path = shape.path(in: rect)
+            for (y, radius, opacity) in [(ambient, blur, 0.50), (contact, blur * 0.24, 0.29)] {
+                var pass = context
+                pass.addFilter(.shadow(color: .black.opacity(strength * opacity), radius: radius * scale * 0.5,
+                                       y: y * scale, options: .shadowOnly))
+                pass.drawLayer { layer in
+                    layer.clip(to: path)
+                    layer.draw(image, in: rect)
+                }
+            }
         }
-        .overlay { shape.fill(.black).blendMode(.destinationOut) }
-        .compositingGroup()
     }
 
     @ViewBuilder private var backdrop: some View {
@@ -562,7 +615,7 @@ struct BeautifyPreview<Content: View>: View {
                     .frame(width: width, height: height)
                     .blur(radius: blur * scale, opaque: true)
                     .clipped()
-            } else {
+            } else if wallpaperFailed {
                 gradient(.aurora)
             }
         }

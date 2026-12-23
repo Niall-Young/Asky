@@ -71,27 +71,51 @@ public enum ScreenshotBeautifyRenderer {
         drawBackdrop(settings, wallpaper: wallpaper, in: ctx, rect: rect, scale: factor)
         let path = framePath(layout.frame, radii: layout.cornerRadii)
         let strength = min(1, max(0, settings.shadowIntensity))
-        ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+        // Clip before casting shadows so both the native alpha and the user's corner
+        // radii shape the silhouette. Decoration-only previews retain their white placeholder.
+        var caster = source
+        if let source, strength > 0, layout.cornerRadii != .zero {
+            guard let clipped = bitmap(source.width, source.height, space: space) else { return nil }
+            clipped.translateBy(x: -layout.frame.minX, y: -layout.frame.minY)
+            clipped.addPath(path)
+            clipped.clip()
+            clipped.interpolationQuality = .none
+            clipped.draw(source, in: layout.content)
+            guard let image = clipped.makeImage() else { return nil }
+            caster = image
+        }
         if strength > 0 {
             let blur = min(80, max(0, settings.shadowBlur))
-            // Preserve the original 14 px and 3 px offsets at the default 34 px blur.
             let ambient = min(24, max(2, blur * 14 / 34))
             let contact = min(6, max(1, blur * 3 / 34))
+            // Move only the caster outside the bitmap. Drawing it once per shadow
+            // would make translucent pixels more opaque with each pass.
+            let shift = layout.frame.maxX
             for (offset, softness, opacity) in [(ambient, blur, 0.50), (contact, blur * 0.24, 0.29)] {
                 ctx.saveGState()
-                ctx.setShadow(offset: CGSize(width: 0, height: -offset * factor), blur: softness * factor,
+                ctx.translateBy(x: -shift, y: 0)
+                ctx.setShadow(offset: CGSize(width: shift * factor, height: -offset * factor), blur: softness * factor,
                               color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: strength * opacity))
-                ctx.addPath(path)
-                ctx.fillPath()
+                if let caster {
+                    ctx.draw(caster, in: layout.content)
+                } else {
+                    ctx.addPath(path)
+                    ctx.fillPath()
+                }
                 ctx.restoreGState()
             }
         }
-        ctx.addPath(path)
-        ctx.clip()
-        ctx.fill(layout.frame)
-        if let source {
+        if let caster {
+            if strength == 0 {
+                ctx.addPath(path)
+                ctx.clip()
+            }
             ctx.interpolationQuality = .none
-            ctx.draw(source, in: layout.content)
+            ctx.draw(caster, in: layout.content)
+        } else {
+            ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+            ctx.addPath(path)
+            ctx.fillPath()
         }
         return ctx.makeImage()
     }

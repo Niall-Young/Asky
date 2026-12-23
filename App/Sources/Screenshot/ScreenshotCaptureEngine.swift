@@ -155,15 +155,24 @@ enum ScreenshotCaptureEngine {
             throw ScreenshotCaptureError.windowNotFound
         }
         let filter = SCContentFilter(desktopIndependentWindow: scWindow)
-        let scale = scaleFactor(forCGRect: scWindow.frame)
+        let scale = filter.pointPixelScale > 0 ? CGFloat(filter.pointPixelScale) : scaleFactor(forCGRect: scWindow.frame)
+        let config = windowConfiguration(frame: scWindow.frame, scale: scale,
+                                         includeShadow: includeShadow, includeCursor: includeCursor)
+        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+    }
+
+    static func windowConfiguration(frame: CGRect, scale: CGFloat, includeShadow: Bool,
+                                    includeCursor: Bool) -> SCStreamConfiguration {
         let config = SCStreamConfiguration()
-        config.width = max(1, Int((scWindow.frame.width * scale).rounded()))
-        config.height = max(1, Int((scWindow.frame.height * scale).rounded()))
+        config.width = max(1, Int((frame.width * scale).rounded()))
+        config.height = max(1, Int((frame.height * scale).rounded()))
         config.scalesToFit = true
         config.showsCursor = includeCursor
         config.ignoreShadowsSingleWindow = !includeShadow
+        config.shouldBeOpaque = false
+        config.backgroundColor = .clear
         config.capturesAudio = false
-        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        return config
     }
 
     /// Silently captures the frontmost primary content window of an external application PID

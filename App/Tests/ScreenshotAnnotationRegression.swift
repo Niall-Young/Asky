@@ -1,4 +1,5 @@
 import AppKit
+import ScreenCaptureKit
 import ScreenshotCore
 import SwiftUI
 import TextRecognition
@@ -30,9 +31,11 @@ private enum ScreenshotAnnotationRegression {
         }
         checkInspectorHeight()
         checkBeautifyPreview()
+        checkTransparentWindow()
         checkSelection()
         checkBeautifyTransition()
         try await checkBeautifyPreferences()
+        try await checkWallpaperPreview()
         checkOCR()
         for overlay in [true, false] { checkText(inOverlay: overlay) }
         print("PASS screenshot icons, inspector heights, text input, re-editing, export and history in overlay and editor")
@@ -46,16 +49,24 @@ private enum ScreenshotAnnotationRegression {
         let source = ScreenshotArtwork(image: context.makeImage()!, viewport: CGRect(x: 0, y: 0, width: 200, height: 100),
                                        document: .init(), beautify: settings)
         let beauty = ScreenshotBeautifySession(source: source, initialPanel: .ocr)
-        precondition(beauty.panelMode == .ocr && !beauty.settings.isEnabled)
-        for mode: ScreenshotEditorPanelMode in [.beautify, .ocr, .none, .ocr, .beautify] {
+        let layout = ScreenshotBeautifyLayout(image: source.image, settings: settings)
+        precondition(beauty.panelMode == .ocr && beauty.settings == settings)
+        for mode: ScreenshotEditorPanelMode in [.none, .beautify, .ocr, .none, .ocr] {
             beauty.setPanel(mode)
-            precondition(beauty.panelMode == mode && beauty.settings.isEnabled == (mode == .beautify))
-            precondition(beauty.settings == (mode == .beautify ? settings : source.selectionSettings))
-            if mode == .ocr {
-                let layout = ScreenshotBeautifyLayout(image: source.image, settings: beauty.settings)
-                precondition(layout.frame == CGRect(x: 0, y: 0, width: 400, height: 200))
-            }
+            precondition(beauty.panelMode == mode && beauty.settings == settings)
+            let output = ScreenshotBeautifyRenderer.render(baseImage: source.image, annotations: source.document,
+                                                           settings: beauty.settings, backdropImage: nil)!
+            precondition(output.width == Int(layout.canvas.width) && output.height == Int(layout.canvas.height))
         }
+        let raw = source.forEditor(.ocr, settings: .init(backdrop: .none))
+        let fromOCR = ScreenshotBeautifySession(source: raw, initialPanel: .ocr, defaultBeautifySettings: raw.beautify)
+        precondition(!fromOCR.settings.isActive)
+        fromOCR.setPanel(.beautify)
+        precondition(fromOCR.settings.isActive && fromOCR.settings.backdrop == .gradient(.aurora))
+        fromOCR.setPanel(.none)
+        precondition(!fromOCR.settings.isEnabled)
+        fromOCR.setPanel(.beautify)
+        precondition(fromOCR.settings.isActive)
 
         let ocr = ScreenshotOCRSession()
         let blocks: [OCRHelperProtocol.TextBlock] = [
@@ -95,12 +106,25 @@ private enum ScreenshotAnnotationRegression {
         ocr.selectBlock(at: CGPoint(x: 0.9, y: 0.8))
         precondition(ocr.selectedBlockIndices.isEmpty && ocr.preferredSelectedCopyText == nil)
         precondition(ocr.displayedText == ocr.fullText)
-        let stage = NSHostingView(rootView: ScreenshotOCROverlayView(ocr: ocr))
-        stage.frame = CGRect(x: 0, y: 0, width: 400, height: 200)
+        // Use the actual editor hierarchy at a fractional scale with asymmetric padding.
+        let canvas = ScreenshotAnnotationCanvasView(artwork: source, inOverlay: false)
+        precondition(!canvas.isOpaque && !canvas.artwork.beautify.isEnabled && canvas.artwork.image === source.image)
+        beauty.isPresented = true
+        let stage = NSHostingView(rootView: BeautifyStage(canvas: canvas, beauty: beauty, ocr: ocr,
+                                                           originScreenRect: nil, screenFrame: panel.frame))
+        stage.frame = CGRect(x: 0, y: 0, width: 400, height: 400)
         panel.contentView!.addSubview(stage)
         stage.layoutSubtreeIfNeeded()
-        let start = CGPoint(x: 40, y: 180), end = CGPoint(x: 270, y: 155)
+        let scale = 400 / layout.canvas.width
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: (layout.frame.minX + x) * scale, y: (layout.frame.minY + y) * scale)
+        }
+        let start = point(40, 180), end = point(270, 155), click = point(80, 60)
         guard let input = stage.hitTest(start) else { preconditionFailure("Missing OCR overlay") }
+        precondition(input !== stage.hitTest(CGPoint(x: 10, y: 10)))
+        input.mouseDown(with: mouseEvent(.leftMouseDown, at: click))
+        input.mouseUp(with: mouseEvent(.leftMouseUp, at: click))
+        precondition(ocr.selectedBlockIndices == [2])
         input.mouseDown(with: mouseEvent(.leftMouseDown, at: start))
         input.mouseDragged(with: mouseEvent(.leftMouseDragged, at: end))
         precondition(ocr.marqueeNormalizedRect != nil && ocr.selectedBlockIndices == [0, 1])
@@ -121,7 +145,7 @@ private enum ScreenshotAnnotationRegression {
         let image = context.makeImage()!
         func check(_ settings: ScreenshotBeautifySettings, scale: CGFloat) {
             let layout = ScreenshotBeautifyLayout(image: image, settings: settings)
-            let renderer = ImageRenderer(content: BeautifyPreview(layout: layout, scale: scale, settings: settings) {
+            let renderer = ImageRenderer(content: BeautifyPreview(layout: layout, scale: scale, settings: settings, source: image) {
                 Color(cgColor: blue.cgColor)
             })
             renderer.scale = 2
@@ -173,6 +197,37 @@ private enum ScreenshotAnnotationRegression {
             }
         }
         print("PASS screenshot beautify preview placement and exported corners at all nine positions, 72 renders, zero white leaks")
+    }
+
+    private static func checkTransparentWindow() {
+        let frame = CGRect(x: -204.5, y: 200.5, width: 80.5, height: 50)
+        for shadow in [true, false] {
+            let config = ScreenshotCaptureEngine.windowConfiguration(frame: frame, scale: 2,
+                                                                      includeShadow: shadow, includeCursor: false)
+            precondition(config.width == 161 && config.height == 100)
+            precondition(!config.shouldBeOpaque && config.backgroundColor.alpha == 0)
+            precondition(config.ignoreShadowsSingleWindow == !shadow)
+        }
+        let context = CGContext(data: nil, width: 160, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.addPath(CGPath(roundedRect: CGRect(x: 0, y: 0, width: 160, height: 100),
+                               cornerWidth: 40, cornerHeight: 40, transform: nil))
+        context.fillPath()
+        let window = context.makeImage()!
+        let red = ScreenshotRGBColor(hex: 0xff0000)
+        let settings = ScreenshotBeautifySettings(isEnabled: true, backdrop: .solid(red), padding: 20,
+                                                 cornerRadius: 6, shadowIntensity: 1, shadowBlur: 0)
+        let layout = ScreenshotBeautifyLayout(image: window, settings: settings)
+        let renderer = ImageRenderer(content: BeautifyPreview(layout: layout, scale: 1, settings: settings, source: window) {
+            Image(decorative: window, scale: 1)
+        })
+        let preview = renderer.cgImage!
+        // A rectangular caster would darken the pixels immediately below the transparent corner.
+        for y in [24, 115, 120] {
+            precondition(ScreenshotImageEncoder.samplePixel(in: preview, x: 24, y: y) == red)
+        }
+        print("PASS transparent single-window configuration and clipped preview shadow")
     }
 
     private static func checkInspectorHeight() {
@@ -524,7 +579,9 @@ private enum ScreenshotAnnotationRegression {
         session.settings.position = .topRight
         session.settings.wallpaperBlur = 13
         session.settings.backdrop = .artisticWallpaper(.roseQuartz)
-        precondition(changes.count == 8 && changes.allSatisfy { !$0.isEnabled })
+        precondition(changes.isEmpty)
+        session.flushPreferences()
+        precondition(changes == [session.settings.preferredStyle])
         var prefs = SettingsPreferences()
         prefs.screenshotBeautifySettings = session.settings
         let saved = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(prefs))
@@ -536,11 +593,11 @@ private enum ScreenshotAnnotationRegression {
                                                  defaultBeautifySettings: saved.screenshotBeautifySettings) { changes.append($0) }
         precondition(ocrFirst.panelMode == .ocr && !ocrFirst.settings.isActive && ocrFirst.settings == saved.screenshotBeautifySettings)
         ocrFirst.setPanel(.beautify)
-        precondition(ocrFirst.panelMode == .beautify && ocrFirst.settings == session.settings && changes.count == 8)
+        precondition(ocrFirst.panelMode == .beautify && ocrFirst.settings == session.settings && changes.count == 1)
         let pin = original.forEditor(.beautify, settings: style)
         let edit = ScreenshotBeautifySession(source: pin, initialPanel: .beautify,
                                              defaultBeautifySettings: saved.screenshotBeautifySettings) { changes.append($0) }
-        precondition(edit.settings == pin.beautify && changes.count == 8)
+        precondition(edit.settings == pin.beautify && changes.count == 1)
         edit.reset()
         precondition(edit.settings.isEnabled && changes.last == ScreenshotBeautifySettings())
         for missing in [ScreenshotBackdropStyle.customImage(id: UUID().uuidString),
@@ -548,7 +605,7 @@ private enum ScreenshotAnnotationRegression {
             var old = pin
             old.beautify.backdrop = missing
             let restored = ScreenshotBeautifySession(source: old, initialPanel: .beautify) { changes.append($0) }
-            precondition(restored.settings.backdrop == .gradient(.aurora) && changes.count == 9)
+            precondition(restored.settings.backdrop == .gradient(.aurora) && changes.count == 2)
         }
 
         let store = session.store
@@ -587,6 +644,99 @@ private enum ScreenshotAnnotationRegression {
             if let full { precondition(max(full.width, full.height) <= 8192) }
         }
         print("PASS beautify preference migration, reset, pin styles, missing files and \(wallpapers.count) system wallpapers")
+    }
+
+    private static func checkWallpaperPreview() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "desktop.png")
+        func write(_ width: Int) throws -> CGImage {
+            let context = CGContext(data: nil, width: width, height: 120, bitsPerComponent: 8, bytesPerRow: 0,
+                                    space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            context.fill(CGRect(x: 0, y: 0, width: width, height: 120))
+            let image = context.makeImage()!
+            try ScreenshotImageEncoder.encode(image, format: .png).write(to: file, options: .atomic)
+            return image
+        }
+        let base = try write(3200)
+        var lookups = 0
+        let store = ScreenshotBackdropStore(root: folder) { _ in
+            lookups += 1
+            return file
+        }
+        let desktop = ScreenshotBackdropStyle.desktopWallpaper(blurred: false)
+        let blurred = ScreenshotBackdropStyle.desktopWallpaper(blurred: true)
+        let preview = await store.image(for: desktop, screen: nil, preview: true)
+        let full = await store.image(for: desktop, screen: nil)
+        precondition(preview?.width == 2560 && full?.width == 3200)
+        precondition(store.cachedImage(for: blurred, screen: nil, preview: true) === preview)
+        precondition(store.cachedImage(for: blurred, screen: nil, preview: false) === full)
+        let source = ScreenshotArtwork(image: base, viewport: CGRect(x: 0, y: 0, width: 1600, height: 60),
+                                       document: .init(), beautify: .init(isEnabled: true, backdrop: desktop))
+        let beauty = ScreenshotBeautifySession(source: source, initialPanel: .beautify, store: store)
+        precondition(beauty.wallpaper === preview && beauty.wallpaperLoad == nil)
+        let plain = source.forEditor(.ocr, settings: source.selectionSettings)
+        let ocr = ScreenshotBeautifySession(source: plain, initialPanel: .ocr,
+                                            defaultBeautifySettings: plain.beautify, store: store)
+        precondition(!ocr.settings.isActive && ocr.wallpaper === preview)
+        ocr.setPanel(.beautify)
+        precondition(ocr.settings.isActive && ocr.wallpaper === preview)
+        let initialLookups = lookups
+        for step in 0..<120 {
+            beauty.settings.backdrop = step.isMultiple(of: 2) ? blurred : desktop
+            beauty.settings.wallpaperBlur = Double(step % 31)
+            beauty.settings.padding = Double(step)
+            beauty.settings.cornerRadius = Double(step % 49)
+            beauty.settings.shadowIntensity = Double(step % 101) / 100
+            beauty.settings.shadowBlur = Double(step % 81)
+            beauty.settings.position = ScreenshotBeautifyPosition.allCases[step % 9]
+            beauty.settings.aspectRatio = step.isMultiple(of: 2) ? .auto : .ratio4x5
+            precondition(beauty.wallpaper === preview && !beauty.wallpaperFailed)
+        }
+        beauty.setPanel(.ocr)
+        beauty.setPanel(.beautify)
+        precondition(lookups == initialLookups && beauty.wallpaper === preview)
+        // Check the rendered backdrop too. A black wallpaper and black shadows cannot
+        // contribute any of the default Aurora gradient's blue channel.
+        let start = ContinuousClock.now
+        beauty.settings.position = .center
+        beauty.settings.aspectRatio = .ratio16x9
+        for step in 0..<60 {
+            beauty.settings.padding = Double(step + 20)
+            beauty.settings.wallpaperBlur = Double(step % 31)
+            let layout = ScreenshotBeautifyLayout(image: base, settings: beauty.settings)
+            let renderer = ImageRenderer(content: BeautifyPreview(layout: layout, scale: 800 / layout.canvas.width,
+                settings: beauty.settings, source: base, wallpaper: beauty.wallpaper, wallpaperFailed: beauty.wallpaperFailed) {
+                Color.black
+            })
+            let frame = renderer.cgImage!
+            precondition(ScreenshotImageEncoder.samplePixel(in: frame, x: 400, y: 30)!.blue < 3)
+        }
+        print("PASS 60 offscreen wallpaper frames at 800x450 in \(start.duration(to: .now))")
+        beauty.refreshDesktop(screen: nil)
+        precondition(beauty.wallpaper === preview && beauty.wallpaperLoad == nil)
+        _ = try write(1200)
+        beauty.refreshDesktop(screen: nil)
+        precondition(beauty.wallpaper === preview && !beauty.wallpaperFailed)
+        await beauty.wallpaperLoad?.value
+        precondition(beauty.wallpaper?.width == 1200 && beauty.wallpaper !== preview)
+        let replacement = beauty.wallpaper
+        let custom = ScreenshotBackdropStyle.customImage(id: try await store.importImage(file))
+        beauty.settings.backdrop = custom
+        precondition(beauty.wallpaper === replacement && !beauty.wallpaperFailed)
+        await beauty.wallpaperLoad?.value
+        precondition(beauty.wallpaper != nil && beauty.wallpaper === store.cachedImage(for: custom, screen: nil, preview: true))
+        beauty.settings.backdrop = .bundledWallpaper(id: "missing")
+        beauty.settings.backdrop = desktop
+        await Task.yield()
+        precondition(beauty.wallpaper === replacement && !beauty.wallpaperFailed)
+        beauty.settings.backdrop = .bundledWallpaper(id: "missing")
+        precondition(beauty.wallpaper === replacement && !beauty.wallpaperFailed)
+        await beauty.wallpaperLoad?.value
+        precondition(beauty.wallpaper == nil && beauty.wallpaperFailed)
+        print("PASS wallpaper preview and export caching, slider changes, desktop refresh, replacement and failed loads")
     }
 
     private static func checkBeautifyTransition() {
@@ -630,10 +780,11 @@ private enum ScreenshotAnnotationRegression {
         overlay.session.changed()
         let kept = result.selectionSettings
         precondition(!kept.isEnabled && overlay.artwork.image === frozen.image)
-        let ocrEntry = overlay.artwork.forEditor(.ocr, settings: kept)
-        precondition(ocrEntry.image === frozen.image && ocrEntry.document == editor.session.document)
+        let ocrEntry = overlay.artwork.forEditor(.ocr, settings: kept, cleanImage: clean)
+        precondition(ocrEntry.image === clean && ocrEntry.document == editor.session.document)
         precondition(ocrEntry.beautify == kept && !ocrEntry.beautify.isEnabled)
-        let reopened = overlay.artwork.forEditor(.beautify, settings: kept)
+        let reopened = overlay.artwork.forEditor(.beautify, settings: kept, cleanImage: clean)
+        precondition(reopened.image === clean)
         precondition(reopened.viewport == viewport && reopened.document == editor.session.document)
         precondition(reopened.beautify == result.beautify)
         overlay.session.undo()

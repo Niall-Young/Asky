@@ -143,6 +143,8 @@ final class ScreenshotAnnotationCanvasView: NSView, NSTextViewDelegate {
         wantsLayer = true
         clipsToBounds = true
         if !inOverlay {
+            layer?.isOpaque = false
+            layer?.backgroundColor = CGColor.clear
             layerContentsRedrawPolicy = .onSetNeedsDisplay
             layerContentsPlacement = .scaleAxesIndependently
             baseImageLayer.contentsGravity = .resize

@@ -165,6 +165,11 @@ struct ScreenshotCoreTests {
         #expect(ScreenshotCropGeometry.bestWindow(at: CGPoint(x: 260, y: 260), candidates: candidates)?.windowID == 14)
         #expect(ScreenshotCropGeometry.bestWindow(at: CGPoint(x: 500, y: 300), candidates: candidates)?.windowID == 13)
         #expect(ScreenshotCropGeometry.bestWindow(at: CGPoint(x: 100, y: 100), candidates: candidates)?.windowID == 15)
+        for window in [launcher, popupMenu, safari] {
+            #expect(ScreenshotCropGeometry.canCaptureWindow(window, selection: window.frame))
+            #expect(!ScreenshotCropGeometry.canCaptureWindow(window, selection: window.frame.insetBy(dx: 1, dy: 0)))
+        }
+        #expect(!ScreenshotCropGeometry.canCaptureWindow(mainMenu, selection: mainMenu.frame))
         #expect(!ScreenshotCropGeometry.isSelectableWindowLayer(-1))
         #expect(!ScreenshotCropGeometry.isSelectableWindowLayer(20))
         #expect(!ScreenshotCropGeometry.isSelectableWindowLayer(24))
