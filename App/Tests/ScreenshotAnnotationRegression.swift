@@ -382,6 +382,7 @@ private enum ScreenshotAnnotationRegression {
             precondition(!extToolbar.frame.intersects(panel.frame), "External toolbar must sit outside \(smallRect)")
             precondition(!extClose.frame.intersects(panel.frame), "External close button must sit outside \(smallRect)")
             precondition(!extToolbar.frame.intersects(extClose.frame), "External toolbar and close must not overlap")
+            precondition(extToolbar.frame.width >= 280, "External full toolbar must fit all buttons without clipping, got width \(extToolbar.frame.width)")
 
             func anchor(in view: NSView) -> SettingsMoreMenuAnchorView? {
                 if let anchor = view as? SettingsMoreMenuAnchorView { return anchor }
@@ -392,6 +393,17 @@ private enum ScreenshotAnnotationRegression {
             }
             guard let extToolbarContent = extToolbar.contentView, let moreAnchor = anchor(in: extToolbarContent) else {
                 preconditionFailure("Missing More button in external toolbar for \(smallRect)")
+            }
+            let moreFrameInToolbar = moreAnchor.convert(moreAnchor.bounds, to: extToolbarContent)
+            precondition(extToolbarContent.bounds.contains(moreFrameInToolbar),
+                         "More button \(moreFrameInToolbar) must lie fully inside external toolbar \(extToolbarContent.bounds)")
+            if let toolbarRep = extToolbarContent.bitmapImageRepForCachingDisplay(in: extToolbarContent.bounds) {
+                extToolbarContent.cacheDisplay(in: extToolbarContent.bounds, to: toolbarRep)
+                for (cx, cy) in [(0, 0), (toolbarRep.pixelsWide - 1, 0), (0, toolbarRep.pixelsHigh - 1),
+                                 (toolbarRep.pixelsWide - 1, toolbarRep.pixelsHigh - 1)] {
+                    let alpha = toolbarRep.colorAt(x: cx, y: cy)?.alphaComponent ?? 1
+                    precondition(alpha < 0.05, "External toolbar corner (\(cx),\(cy)) must stay transparent (unclipped capsule), got alpha \(alpha)")
+                }
             }
             moreAnchor.openMenu()
             try await Task.sleep(for: .milliseconds(200))

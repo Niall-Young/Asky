@@ -653,7 +653,7 @@ final class ScreenshotPinWindowController {
             if state.showsOCRButton { state.showsOCRButton = false }
 
             ensureExternalHUDPanels()
-            let toolbarSize = measuredExternalToolbarSize()
+            let toolbarSize = measuredExternalToolbarSize(maxWidth: max(152, visible.width - 16))
             let layout = ScreenshotPinHUDLayout(
                 pinFrame: panel.frame,
                 visibleFrame: visible,
@@ -665,12 +665,12 @@ final class ScreenshotPinWindowController {
             if showControls {
                 if let toolbarPanel = externalToolbarPanel, let toolbarHost = externalToolbarHost {
                     presentExternalPanel(toolbarPanel, frame: layout.toolbarFrame)
-                    toolbarHost.frame = CGRect(origin: .zero, size: layout.toolbarFrame.size)
+                    toolbarPanel.contentView?.layoutSubtreeIfNeeded()
                     toolbarHost.layoutSubtreeIfNeeded()
                 }
                 if let closePanel = externalClosePanel, let closeHost = externalCloseHost {
                     presentExternalPanel(closePanel, frame: layout.closeFrame)
-                    closeHost.frame = CGRect(origin: .zero, size: layout.closeFrame.size)
+                    closePanel.contentView?.layoutSubtreeIfNeeded()
                     closeHost.layoutSubtreeIfNeeded()
                 }
             }
@@ -678,13 +678,15 @@ final class ScreenshotPinWindowController {
             if showStatus {
                 ensureExternalStatusPanel()
                 if let statusPanel = externalStatusPanel, let statusHost = externalStatusHost {
-                    statusHost.invalidateIntrinsicContentSize()
-                    statusHost.layoutSubtreeIfNeeded()
-                    let fit = statusHost.fittingSize
+                    let fit = SurfacePanel.fittingSize(
+                        of: makeStatusBadgeHUD(showsLegacyShadow: false),
+                        maxWidth: max(100, visible.width - 32)
+                    )
                     let statusSize = CGSize(width: max(100, ceil(fit.width) + 8), height: max(32, ceil(fit.height) + 6))
                     let statusFrame = layout.statusFrame(for: statusSize, pinFrame: panel.frame, visibleFrame: visible)
                     presentExternalPanel(statusPanel, frame: statusFrame)
-                    statusHost.frame = CGRect(origin: .zero, size: statusFrame.size)
+                    statusPanel.contentView?.layoutSubtreeIfNeeded()
+                    statusHost.layoutSubtreeIfNeeded()
                 }
             } else {
                 hideExternalPanel(externalStatusPanel)
@@ -694,11 +696,11 @@ final class ScreenshotPinWindowController {
         }
     }
 
-    private func measuredExternalToolbarSize() -> CGSize {
-        guard let host = externalToolbarHost else { return CGSize(width: 312, height: 42) }
-        host.invalidateIntrinsicContentSize()
-        host.layoutSubtreeIfNeeded()
-        let fit = host.fittingSize
+    private func measuredExternalToolbarSize(maxWidth: CGFloat) -> CGSize {
+        let fit = SurfacePanel.fittingSize(
+            of: makeBottomPillHUD(showsLegacyShadow: false),
+            maxWidth: maxWidth
+        )
         return CGSize(width: max(152, ceil(fit.width) + 8), height: max(40, ceil(fit.height) + 6))
     }
 
@@ -1420,6 +1422,7 @@ private struct PinStatusBadgeHUD: View {
             Text(badge)
                 .font(.system(size: 12.5, weight: .medium, design: .rounded))
                 .foregroundStyle(ThemeColor.kText)
+                .fixedSize()
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .nativeGlassBackground(
@@ -1469,6 +1472,7 @@ private struct PinBottomPillHUD: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
+        .fixedSize()
         .nativeGlassBackground(
             in: Capsule(),
             interactive: true,
