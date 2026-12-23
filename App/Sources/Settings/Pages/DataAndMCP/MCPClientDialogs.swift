@@ -168,7 +168,7 @@ struct MCPConnectClientDialog: View {
                                 custom
                                 Spacer(minLength: 6)
                                 SettingsDialogActions(
-                                    primaryTitle: NSLocalizedString("创建并获取配置", comment: ""),
+                                    primaryTitle: NSLocalizedString("创建", comment: ""),
                                     primaryDisabled: name.isEmpty || validationError != nil,
                                     primaryAction: create,
                                     cancelTitle: NSLocalizedString("取消", comment: ""),

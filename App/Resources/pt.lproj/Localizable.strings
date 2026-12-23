@@ -1444,7 +1444,6 @@
 "常用应用" = "Apps populares";
 "自定义应用" = "App personalizado";
 "为任意支持 MCP 的外部 Agent 生成独立凭据与配置" = "Gere uma credencial e uma configuração exclusivas para qualquer agente externo compatível com MCP";
-"创建并获取配置" = "Criar e obter configuração";
 "应用名称" = "Nome do app";
 "例如 Windsurf、Cherry Studio、Raycast" = "Ex. Windsurf, Cherry Studio, Raycast";
 "请在关闭前复制配置，粘贴到目标应用的 MCP 设置中" = "Antes de fechar, copie a configuração e cole-a nos ajustes de MCP do aplicativo";
