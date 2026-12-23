@@ -386,7 +386,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         model.onConfigurationImported = { [weak self] in self?.resyncAfterConfigurationImport() }
-        model.onOpenChangelog = { [weak self] in self?.launcher.showChangelog() }
         model.updater.isQuiet = { [weak self] in self?.isQuietForUpdate ?? false }
         ToolService.removeStaleAppUpdates()
         pressure = MemoryPressureMonitor { [weak self] critical in

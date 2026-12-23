@@ -27,12 +27,8 @@ enum LauncherForm {
     case quicklink(QuicklinkForm)
     case capture(WindowRoomCaptureForm)
     case pluginItem(PluginItemForm)
-    case changelog(LauncherChangelogViewer)
 
     func handle(_ event: NSEvent, model: LauncherModel) -> Bool {
-        if case .changelog(let viewer) = self {
-            return viewer.handle(event, model: model)
-        }
         if case .calendar(let calendar) = self, !calendar.isEditor {
             return calendar.handle(event, model: model)
         }
@@ -77,7 +73,6 @@ enum LauncherForm {
                 case .quicklink(let form): form.submit(model)
                 case .capture(let form): form.submit(model)
                 case .pluginItem(let form): form.submit(model)
-                case .changelog: break
                 }
             }
         default:
@@ -108,7 +103,6 @@ extension LauncherModel {
         case .quicklink(let form) where !form.direct: return
         case .capture(let form) where !form.direct: return
         case .pluginItem(let form) where !form.direct: return
-        case .changelog(let viewer) where !viewer.direct: return
         default: break
         }
         onHide()

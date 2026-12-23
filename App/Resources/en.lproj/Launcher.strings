@@ -221,12 +221,3 @@
 "询问记事本" = "Ask Notepad";
 "询问对话历史" = "Ask History";
 "询问启动器" = "Ask Launcher";
-"v%@ 更新日志" = "What’s New in v%@";
-"查看更新日志" = "View Release Notes";
-"不再提示此版本" = "Dismiss for This Version";
-"按回车查看更新日志" = "Press Return to view release notes";
-"当前版本暂无更新说明" = "No release notes available for this version";
-"正在加载更新日志" = "Loading release notes";
-"无法加载更新日志" = "Couldn’t load release notes";
-"在 GitHub 查看" = "View on GitHub";
-"无法打开链接，请检查默认浏览器设置" = "Couldn’t open link; check your default browser settings";

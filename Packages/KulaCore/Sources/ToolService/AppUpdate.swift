@@ -3,23 +3,6 @@ import CryptoKit
 import Foundation
 import Contracts
 
-/// Markdown release notes for a published Asky version, displayed inside the Launcher.
-public struct AppReleaseNotes: Codable, Sendable, Equatable {
-    public let version: String
-    public let title: String
-    public let body: String
-    public let publishedAt: Date?
-    public let pageURL: URL
-
-    public init(version: String, title: String, body: String, publishedAt: Date?, pageURL: URL) {
-        self.version = version
-        self.title = title
-        self.body = body
-        self.publishedAt = publishedAt
-        self.pageURL = pageURL
-    }
-}
-
 /// A published GitHub release that carries an installable Asky ZIP.
 public struct AppRelease: Sendable, Equatable {
     public let version: String
@@ -27,32 +10,13 @@ public struct AppRelease: Sendable, Equatable {
     public let pageURL: URL
     public let archiveURL: URL
     public let checksumURL: URL?
-    public let body: String?
-    public let publishedAt: Date?
 
-    public init(version: String, name: String, pageURL: URL, archiveURL: URL, checksumURL: URL?,
-                body: String? = nil, publishedAt: Date? = nil) {
+    public init(version: String, name: String, pageURL: URL, archiveURL: URL, checksumURL: URL?) {
         self.version = version
         self.name = name
         self.pageURL = pageURL
         self.archiveURL = archiveURL
         self.checksumURL = checksumURL
-        self.body = body
-        self.publishedAt = publishedAt
-    }
-
-    public var releaseNotes: AppReleaseNotes? {
-        guard let body else { return nil }
-        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return AppReleaseNotes(
-            version: version,
-            title: title.isEmpty ? "Asky \(version)" : title,
-            body: trimmed,
-            publishedAt: publishedAt,
-            pageURL: pageURL
-        )
     }
 }
 
@@ -92,17 +56,9 @@ public enum AppUpdateError: LocalizedError, Equatable {
 }
 
 public enum AppUpdate {
-    public static let repository = "Niall-Young/Asky"
+    static let repository = "Niall-Young/Asky"
     static let latestReleaseURL = URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
     static let latestPageURL = URL(string: "https://github.com/\(repository)/releases/latest")!
-
-    static func releaseAPIURL(forVersion version: String) -> URL {
-        URL(string: "https://api.github.com/repos/\(repository)/releases/tags/v\(normalizedVersion(version))")!
-    }
-
-    public static func releasePageURL(forVersion version: String) -> URL {
-        URL(string: "https://github.com/\(repository)/releases/tag/v\(normalizedVersion(version))")!
-    }
 
     /// Only use download links for this repository and this release, excluding source archives.
     static func parseWebRelease(pageURL: URL, assetsHTML: Data) throws -> AppRelease {
@@ -144,193 +100,31 @@ public enum AppUpdate {
         let tag_name: String
         let name: String?
         let html_url: URL
-        let body: String?
-        let published_at: String?
         let draft: Bool?
         let prerelease: Bool?
-        let assets: [Asset]?
-    }
-
-    private static func parseISO8601Date(_ raw: String?) -> Date? {
-        guard let raw, !raw.isEmpty else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: raw) { return date }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        return plain.date(from: raw)
+        let assets: [Asset]
     }
 
     /// Prefers the arm64 macOS ZIP published by the release workflow, falling back to any ZIP.
     static func parseRelease(_ data: Data) throws -> AppRelease {
         let payload = try JSONDecoder().decode(ReleasePayload.self, from: data)
-        let assets = payload.assets ?? []
-        let zips = assets.filter { $0.name.lowercased().hasSuffix(".zip") }
+        let zips = payload.assets.filter { $0.name.lowercased().hasSuffix(".zip") }
         guard let archive = zips.first(where: { $0.name.lowercased().contains("macos") }) ?? zips.first else {
             throw AppUpdateError.missingArchive
         }
-        let checksum = assets.first { $0.name == archive.name + ".sha256" }
+        let checksum = payload.assets.first { $0.name == archive.name + ".sha256" }
         let version = normalizedVersion(payload.tag_name)
         return AppRelease(version: version, name: payload.name ?? payload.tag_name, pageURL: payload.html_url,
-                          archiveURL: archive.browser_download_url, checksumURL: checksum?.browser_download_url,
-                          body: payload.body, publishedAt: parseISO8601Date(payload.published_at))
+                          archiveURL: archive.browser_download_url, checksumURL: checksum?.browser_download_url)
     }
 
-    static func parseReleaseNotes(_ data: Data) throws -> AppReleaseNotes {
-        let payload = try JSONDecoder().decode(ReleasePayload.self, from: data)
-        let version = normalizedVersion(payload.tag_name)
-        let rawTitle = (payload.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let title = rawTitle.isEmpty ? "Asky \(version)" : rawTitle
-        let body = (payload.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return AppReleaseNotes(
-            version: version,
-            title: title,
-            body: body,
-            publishedAt: parseISO8601Date(payload.published_at),
-            pageURL: payload.html_url
-        )
-    }
-
-    /// Extracts release notes from GitHub's public release HTML page when the REST API is rate-limited.
-    static func parseWebReleaseNotes(pageURL: URL, html data: Data) throws -> AppReleaseNotes {
-        let tag = try releaseTag(from: pageURL)
-        let version = normalizedVersion(tag)
-        let html = String(decoding: data, as: UTF8.self)
-        let title = firstCapture(pattern: #"<h1[^>]*class="[^"]*d-inline[^"]*"[^>]*>(.*?)</h1>"#, in: html)
-            .map { decodeHTMLEntities(stripHTMLTags($0)).trimmingCharacters(in: .whitespacesAndNewlines) }
-            .flatMap { $0.isEmpty ? nil : $0 } ?? "Asky \(version)"
-        let publishedAt = firstCapture(pattern: #"<relative-time[^>]*datetime="([^"]+)""#, in: html)
-            .flatMap(parseISO8601Date)
-        let markdownHTML = extractMarkdownBodyHTML(from: html) ?? ""
-        let body = htmlToMarkdown(markdownHTML)
-        return AppReleaseNotes(version: version, title: title, body: body, publishedAt: publishedAt, pageURL: pageURL)
-    }
-
-    private static func firstCapture(pattern: String, in text: String) -> String? {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators, .caseInsensitive]),
-              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
-              match.numberOfRanges > 1,
-              let range = Range(match.range(at: 1), in: text) else { return nil }
-        return String(text[range])
-    }
-
-    private static func extractMarkdownBodyHTML(from html: String) -> String? {
-        guard let regex = try? NSRegularExpression(
-            pattern: #"<div\b[^>]*class="[^"]*\bmarkdown-body\b[^"]*"[^>]*>"#,
-            options: [.caseInsensitive]
-        ),
-        let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..., in: html)),
-        let openEnd = Range(match.range, in: html)?.upperBound else { return nil }
-        guard let tagRegex = try? NSRegularExpression(pattern: #"</?div\b[^>]*>"#, options: [.caseInsensitive]) else {
-            return nil
-        }
-        var depth = 1
-        var cursor = openEnd
-        while cursor < html.endIndex {
-            let nsRange = NSRange(cursor..<html.endIndex, in: html)
-            guard let next = tagRegex.firstMatch(in: html, range: nsRange),
-                  let tagRange = Range(next.range, in: html) else { break }
-            let token = html[tagRange].lowercased()
-            if token.hasPrefix("</div") {
-                depth -= 1
-                if depth == 0 {
-                    return String(html[openEnd..<tagRange.lowerBound])
-                }
-            } else {
-                depth += 1
-            }
-            cursor = tagRange.upperBound
-        }
-        return nil
-    }
-
-    static func htmlToMarkdown(_ html: String) -> String {
-        guard !html.isEmpty else { return "" }
-        var text = html
-        let replacements: [(String, String)] = [
-            (#"<h1[^>]*>(.*?)</h1>"#, "\n\n# $1\n\n"),
-            (#"<h2[^>]*>(.*?)</h2>"#, "\n\n## $1\n\n"),
-            (#"<h3[^>]*>(.*?)</h3>"#, "\n\n### $1\n\n"),
-            (#"<h4[^>]*>(.*?)</h4>"#, "\n\n#### $1\n\n"),
-            (#"<pre[^>]*><code[^>]*>(.*?)</code></pre>"#, "\n\n```\n$1\n```\n\n"),
-            (#"<code[^>]*>(.*?)</code>"#, "`$1`"),
-            (#"<(?:strong|b)[^>]*>(.*?)</(?:strong|b)>"#, "**$1**"),
-            (#"<(?:em|i)[^>]*>(.*?)</(?:em|i)>"#, "*$1*"),
-            (#"<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>"#, "[$2]($1)"),
-            (#"<br\s*/?>"#, "\n"),
-            (#"<li[^>]*>(.*?)</li>"#, "\n- $1"),
-            (#"<p[^>]*>(.*?)</p>"#, "\n\n$1\n\n"),
-            (#"</(?:ul|ol)>"#, "\n\n")
-        ]
-        for (pattern, template) in replacements {
-            if let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators, .caseInsensitive]) {
-                text = regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: template)
-            }
-        }
-        text = stripHTMLTags(text)
-        text = decodeHTMLEntities(text)
-        let lines = text
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .components(separatedBy: "\n")
-            .map { line -> String in
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                return trimmed
-            }
-        var collapsed: [String] = []
-        var blankRun = 0
-        for line in lines {
-            if line.isEmpty {
-                blankRun += 1
-                if blankRun == 1, !collapsed.isEmpty { collapsed.append("") }
-            } else {
-                blankRun = 0
-                collapsed.append(line)
-            }
-        }
-        while collapsed.last == "" { collapsed.removeLast() }
-        return collapsed.joined(separator: "\n")
-    }
-
-    private static func stripHTMLTags(_ html: String) -> String {
-        guard let regex = try? NSRegularExpression(pattern: #"<[^>]+>"#, options: [.dotMatchesLineSeparators]) else {
-            return html
-        }
-        return regex.stringByReplacingMatches(in: html, range: NSRange(html.startIndex..., in: html), withTemplate: "")
-    }
-
-    private static func decodeHTMLEntities(_ text: String) -> String {
-        var result = text
-            .replacingOccurrences(of: "&nbsp;", with: " ")
-            .replacingOccurrences(of: "&amp;", with: "&")
-            .replacingOccurrences(of: "&lt;", with: "<")
-            .replacingOccurrences(of: "&gt;", with: ">")
-            .replacingOccurrences(of: "&quot;", with: "\"")
-            .replacingOccurrences(of: "&#39;", with: "'")
-            .replacingOccurrences(of: "&apos;", with: "'")
-        if let regex = try? NSRegularExpression(pattern: #"&#(x?[0-9a-fA-F]+);"#) {
-            let matches = regex.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed()
-            for match in matches {
-                guard let full = Range(match.range, in: result),
-                      let codeRange = Range(match.range(at: 1), in: result) else { continue }
-                let token = String(result[codeRange])
-                let scalarValue: UInt32? = token.hasPrefix("x") || token.hasPrefix("X")
-                    ? UInt32(token.dropFirst(), radix: 16)
-                    : UInt32(token, radix: 10)
-                if let scalarValue, let scalar = UnicodeScalar(scalarValue) {
-                    result.replaceSubrange(full, with: String(scalar))
-                }
-            }
-        }
-        return result
-    }
-
-    public static func normalizedVersion(_ tag: String) -> String {
+    static func normalizedVersion(_ tag: String) -> String {
         let trimmed = tag.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.first == "v" || trimmed.first == "V" ? String(trimmed.dropFirst()) : trimmed
     }
 
     /// Numeric component comparison so "0.0.10" > "0.0.9" and "1.0" == "1.0.0".
-    public static func isNewer(_ candidate: String, than current: String) -> Bool {
+    static func isNewer(_ candidate: String, than current: String) -> Bool {
         let parse = { (s: String) -> [Int] in normalizedVersion(s).split(separator: ".").map { Int($0) ?? 0 } }
         let a = parse(candidate), b = parse(current)
         for i in 0..<max(a.count, b.count) {
@@ -338,39 +132,6 @@ public enum AppUpdate {
             if x != y { return x > y }
         }
         return false
-    }
-
-    static func releaseNotesRoot(baseDirectory: URL? = nil) throws -> URL {
-        if let baseDirectory {
-            return baseDirectory.appending(path: "ReleaseNotes")
-        }
-        return try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                           appropriateFor: nil, create: true)
-            .appending(path: Bundle.main.bundleIdentifier ?? "app.kulahere.KulaHere")
-            .appending(path: "ReleaseNotes")
-    }
-
-    static func releaseNotesFile(forVersion version: String, baseDirectory: URL? = nil) throws -> URL {
-        let safe = normalizedVersion(version).filter { $0.isLetter || $0.isNumber || $0 == "." || $0 == "-" || $0 == "_" }
-        let name = safe.isEmpty ? "latest" : safe
-        return try releaseNotesRoot(baseDirectory: baseDirectory).appending(path: "\(name).json")
-    }
-
-    static func loadCachedReleaseNotes(forVersion version: String, baseDirectory: URL? = nil) -> AppReleaseNotes? {
-        guard let file = try? releaseNotesFile(forVersion: version, baseDirectory: baseDirectory),
-              let data = try? Data(contentsOf: file) else { return nil }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try? decoder.decode(AppReleaseNotes.self, from: data)
-    }
-
-    static func saveCachedReleaseNotes(_ notes: AppReleaseNotes, baseDirectory: URL? = nil) {
-        guard let file = try? releaseNotesFile(forVersion: notes.version, baseDirectory: baseDirectory) else { return }
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        guard let data = try? encoder.encode(notes) else { return }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: file, options: .atomic)
     }
 
     /// `shasum -a 256` format: "<hex>  <file name>".
@@ -648,19 +409,15 @@ actor AppReleaseLookup {
     private var apiRetryAt = Date.distantPast
     typealias Fetch = @Sendable (URLRequest) async throws -> (Data, URLResponse)
 
-    private func recordRateLimit(_ response: URLResponse) {
-        let http = response as? HTTPURLResponse
-        let reset = http?.value(forHTTPHeaderField: "x-ratelimit-reset").flatMap(Double.init).map(Date.init(timeIntervalSince1970:))
-        let retry = http?.value(forHTTPHeaderField: "retry-after").flatMap(Double.init) ?? 60
-        apiRetryAt = max(reset ?? .distantPast, Date().addingTimeInterval(max(60, retry)))
-    }
-
     func latest(fetch: Fetch = { try await AppUpdate.fetchData(for: $0) }) async throws -> AppRelease {
         if Date() >= apiRetryAt {
             let (data, response) = try await fetch(AppUpdate.request(AppUpdate.latestReleaseURL, timeoutInterval: 20))
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if status == 403 || status == 429 {
-                recordRateLimit(response)
+                let http = response as? HTTPURLResponse
+                let reset = http?.value(forHTTPHeaderField: "x-ratelimit-reset").flatMap(Double.init).map(Date.init(timeIntervalSince1970:))
+                let retry = http?.value(forHTTPHeaderField: "retry-after").flatMap(Double.init) ?? 60
+                apiRetryAt = max(reset ?? .distantPast, Date().addingTimeInterval(max(60, retry)))
             } else {
                 if status == 404 { throw AppUpdateError.noRelease }
                 guard (200..<300).contains(status) else { throw AppUpdateError.network("HTTP \(status)") }
@@ -678,49 +435,6 @@ actor AppReleaseLookup {
         let assetsStatus = (assetsResponse as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(assetsStatus) else { throw AppUpdateError.network("HTTP \(assetsStatus)") }
         return try AppUpdate.parseWebRelease(pageURL: pageURL, assetsHTML: assets)
-    }
-
-    func releaseNotes(forVersion version: String?, fallbackToLatest: Bool = false,
-                      fetch: Fetch = { try await AppUpdate.fetchData(for: $0) }) async throws -> AppReleaseNotes {
-        if let version {
-            let normalized = AppUpdate.normalizedVersion(version)
-            if !normalized.isEmpty {
-                do {
-                    return try await fetchNotes(
-                        apiURL: AppUpdate.releaseAPIURL(forVersion: normalized),
-                        pageURL: AppUpdate.releasePageURL(forVersion: normalized),
-                        fetch: fetch
-                    )
-                } catch AppUpdateError.noRelease where fallbackToLatest {
-                    // Development or untagged builds fall back to the latest published release.
-                }
-            }
-        }
-        return try await fetchNotes(
-            apiURL: AppUpdate.latestReleaseURL,
-            pageURL: AppUpdate.latestPageURL,
-            fetch: fetch
-        )
-    }
-
-    private func fetchNotes(apiURL: URL, pageURL: URL, fetch: Fetch) async throws -> AppReleaseNotes {
-        if Date() >= apiRetryAt {
-            let (data, response) = try await fetch(AppUpdate.request(apiURL, timeoutInterval: 20))
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            if status == 403 || status == 429 {
-                recordRateLimit(response)
-            } else {
-                if status == 404 { throw AppUpdateError.noRelease }
-                guard (200..<300).contains(status) else { throw AppUpdateError.network("HTTP \(status)") }
-                return try AppUpdate.parseReleaseNotes(data)
-            }
-        }
-        let (html, pageResponse) = try await fetch(AppUpdate.request(pageURL, timeoutInterval: 20))
-        let status = (pageResponse as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 404 { throw AppUpdateError.noRelease }
-        guard (200..<300).contains(status) else { throw AppUpdateError.network("HTTP \(status)") }
-        let resolvedURL = pageResponse.url ?? pageURL
-        return try AppUpdate.parseWebReleaseNotes(pageURL: resolvedURL, html: html)
     }
 }
 
@@ -743,35 +457,6 @@ extension ToolService {
         catch where AppUpdate.isCancellation(error) { throw CancellationError() }
         catch { throw AppUpdateError.network(error.localizedDescription) }
         return AppUpdate.isNewer(release.version, than: currentAppVersion) ? release : nil
-    }
-
-    public static func cachedAppReleaseNotes(forVersion version: String = currentAppVersion) -> AppReleaseNotes? {
-        AppUpdate.loadCachedReleaseNotes(forVersion: version)
-    }
-
-    public static func cacheAppReleaseNotes(_ notes: AppReleaseNotes) {
-        AppUpdate.saveCachedReleaseNotes(notes)
-    }
-
-    /// Loads release notes from the local cache or GitHub, caching successful responses on disk.
-    public static func fetchAppReleaseNotes(forVersion version: String? = currentAppVersion,
-                                            fallbackToLatest: Bool = false,
-                                            ignoreCache: Bool = false) async throws -> AppReleaseNotes {
-        if !ignoreCache, let version, let cached = AppUpdate.loadCachedReleaseNotes(forVersion: version) {
-            return cached
-        }
-        let notes: AppReleaseNotes
-        do {
-            notes = try await AppReleaseLookup.shared.releaseNotes(forVersion: version, fallbackToLatest: fallbackToLatest)
-        } catch let error as AppUpdateError {
-            throw error
-        } catch where AppUpdate.isCancellation(error) {
-            throw CancellationError()
-        } catch {
-            throw AppUpdateError.network(error.localizedDescription)
-        }
-        AppUpdate.saveCachedReleaseNotes(notes)
-        return notes
     }
 
     /// Downloads, verifies and extracts the release next to the installed app without touching it.
