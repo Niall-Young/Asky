@@ -50,6 +50,60 @@ struct ScreenshotBeautifyTests {
         #expect(try JSONDecoder().decode(ScreenshotBackdropStyle.self, from: disabled) == .none)
     }
 
+    @Test func wallpaperLibraryRoundTrip() throws {
+        #expect(ScreenshotGradientPreset.allCases.count == 25)
+        #expect(ScreenshotGradientPreset.allCases.allSatisfy { $0.colors.count == 4 })
+        #expect(ScreenshotArtisticWallpaper.allCases.count == 10)
+        let system = ScreenshotBackdropStyle.systemWallpaper(path: "/System/Library/Desktop Pictures/Sonoma.heic")
+        let styles = [system] + ScreenshotGradientPreset.allCases.map(ScreenshotBackdropStyle.gradient)
+            + ScreenshotArtisticWallpaper.allCases.map(ScreenshotBackdropStyle.artisticWallpaper)
+        for style in styles {
+            let data = try JSONEncoder().encode(style)
+            #expect(try JSONDecoder().decode(ScreenshotBackdropStyle.self, from: data) == style)
+        }
+        let artistic = Data(#"{"artisticWallpaper":{"_0":"silkViolet"}}"#.utf8)
+        #expect(try JSONDecoder().decode(ScreenshotBackdropStyle.self, from: artistic) == .artisticWallpaper(.silkViolet))
+        let file = Data(#"{"systemWallpaper":{"path":"/System/Library/Desktop Pictures/Sonoma.heic"}}"#.utf8)
+        #expect(try JSONDecoder().decode(ScreenshotBackdropStyle.self, from: file) == system)
+    }
+
+    @Test func artisticWallpapersAreDistinctAndBlurred() throws {
+        let base = try image()
+        var samples = Set<Data>()
+        for preset in ScreenshotArtisticWallpaper.allCases {
+            let style = ScreenshotBackdropStyle.artisticWallpaper(preset)
+            #expect(style.supportsBlur && !style.usesImage)
+            func render(_ blur: Double) throws -> CGImage {
+                let settings = ScreenshotBeautifySettings(isEnabled: true, backdrop: style,
+                                                           shadowIntensity: 0, wallpaperBlur: blur)
+                return try #require(ScreenshotBeautifyRenderer.render(baseImage: base, annotations: nil,
+                                                                      settings: settings, backdropImage: nil))
+            }
+            let sharp = try render(0)
+            let soft = try render(24)
+            let data = try #require(sharp.dataProvider?.data) as Data
+            #expect(samples.insert(data).inserted)
+            #expect(try #require(render(0).dataProvider?.data) as Data == data)
+            #expect(try pixel(soft, 144, 114) == blue)
+            #expect(try alpha(soft, 0, 0) == 255)
+            let changed = try stride(from: 4, to: 280, by: 8).contains { x in
+                try pixel(sharp, x, 24) != pixel(soft, x, 24)
+            }
+            #expect(changed)
+        }
+    }
+
+    @Test func missingSystemWallpaperUsesAurora() throws {
+        let base = try image()
+        func render(_ style: ScreenshotBackdropStyle) throws -> Data {
+            let settings = ScreenshotBeautifySettings(isEnabled: true, backdrop: style, wallpaperBlur: 20)
+            let output = ScreenshotBeautifyRenderer.render(baseImage: base, annotations: nil,
+                                                           settings: settings, backdropImage: nil)
+            return try #require(output?.dataProvider?.data) as Data
+        }
+        #expect(try render(.systemWallpaper(path: "/missing.heic")) == render(.gradient(.aurora)))
+    }
+
     @Test func dockedGeometryAndCornerPixels() throws {
         let base = try image()
         let positions: [ScreenshotBeautifyPosition] = [
@@ -125,7 +179,8 @@ struct ScreenshotBeautifyTests {
         let base = try image()
         let backdrop = try image(split: 80)
         let variants: [ScreenshotBackdropStyle] = [.solid(red), .grid(dark: true), .grid(dark: false),
-            .bundledWallpaper(id: "Iris"), .customImage(id: "photo"), .desktopWallpaper(blurred: true)]
+            .bundledWallpaper(id: "Iris"), .customImage(id: "photo"), .desktopWallpaper(blurred: true),
+            .systemWallpaper(path: "/System/Library/Desktop Pictures/Sonoma.heic")]
             + ScreenshotGradientPreset.allCases.map { .gradient($0) }
         for style in variants {
             let settings = ScreenshotBeautifySettings(isEnabled: true, backdrop: style, shadowIntensity: 0,

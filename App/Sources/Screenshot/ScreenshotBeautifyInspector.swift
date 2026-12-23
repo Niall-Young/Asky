@@ -29,7 +29,7 @@ struct ScreenshotBeautifyInspector: View {
                 Text(L10n.text("美化")).font(.system(size: 13, weight: .semibold))
                 Spacer()
                 InspectorButton(title: L10n.text("重置"), symbol: "arrow.counterclockwise") {
-                    beauty.settings = .init(isEnabled: true)
+                    beauty.reset()
                     group = .gradients
                 }
             }
@@ -52,7 +52,7 @@ struct ScreenshotBeautifyInspector: View {
                         BeautifySlider(L10n.text("内圆角"), $beauty.settings.cornerRadius, 48)
                         BeautifySlider(L10n.text("阴影强度"), $beauty.settings.shadowIntensity, 1, step: 0.01)
                         BeautifySlider(L10n.text("阴影模糊"), $beauty.settings.shadowBlur, 80)
-                        if beauty.settings.backdrop.usesImage {
+                        if beauty.settings.backdrop.supportsBlur {
                             BeautifySlider(L10n.text("背景柔焦"), blur, 30)
                         }
                     }
@@ -63,13 +63,14 @@ struct ScreenshotBeautifyInspector: View {
         .foregroundStyle(ThemeColor.kText)
         .font(.system(size: 12))
         .onAppear { syncGroup() }
+        .task { await beauty.store.refreshSystemWallpapers() }
         .onChange(of: beauty.settings.backdrop) { syncGroup() }
     }
 
     private func syncGroup() {
         switch beauty.settings.backdrop {
         case .gradient, .none: group = .gradients
-        case .desktopWallpaper, .bundledWallpaper: group = .wallpapers
+        case .desktopWallpaper, .bundledWallpaper, .systemWallpaper, .artisticWallpaper: group = .wallpapers
         case .solid, .grid: group = .colors
         case .customImage: group = .custom
         }
@@ -92,15 +93,29 @@ struct ScreenshotBeautifyInspector: View {
         case .gradients:
             LazyVGrid(columns: columns, spacing: 3) {
                 ForEach(ScreenshotGradientPreset.allCases, id: \.self) { preset in
-                    swatch(.gradient(preset), title: preset.title) { gradient(preset.colors) }
+                    swatch(.gradient(preset), title: preset.title) {
+                        artwork { ScreenshotBeautifyRenderer.drawGradient(preset.colors, in: $0, rect: $1) }
+                    }
                 }
             }
         case .wallpapers:
+            sectionTitle(L10n.text("桌面与系统壁纸"))
             LazyVGrid(columns: columns, spacing: 3) {
                 photo(.desktopWallpaper(blurred: false), title: L10n.text("桌面壁纸"))
                 photo(.desktopWallpaper(blurred: true), title: L10n.text("柔焦桌面壁纸"))
+                ForEach(beauty.store.systemWallpapers) { wallpaper in
+                    photo(.systemWallpaper(path: wallpaper.path), title: wallpaper.title)
+                }
+            }
+            sectionTitle(L10n.text("内置精选"))
+            LazyVGrid(columns: columns, spacing: 3) {
                 ForEach(ScreenshotBackdropStore.bundled, id: \.self) { id in
                     photo(.bundledWallpaper(id: id), title: wallpaperTitle(id))
+                }
+                ForEach(ScreenshotArtisticWallpaper.allCases, id: \.self) { preset in
+                    swatch(.artisticWallpaper(preset), title: preset.title) {
+                        artwork { ScreenshotBeautifyRenderer.drawArtisticWallpaper(preset, in: $0, rect: $1) }
+                    }
                 }
             }
         case .colors:
@@ -136,14 +151,20 @@ struct ScreenshotBeautifyInspector: View {
         }
     }
 
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(ThemeColor.kTextSubtle)
+    }
+
     private var blur: Binding<Double> {
         Binding {
             beauty.settings.wallpaperBlur
         } set: { value in
-            beauty.settings.wallpaperBlur = value
-            if case .desktopWallpaper = beauty.settings.backdrop {
-                beauty.settings.backdrop = .desktopWallpaper(blurred: value > 0)
+            var settings = beauty.settings
+            settings.wallpaperBlur = value
+            if case .desktopWallpaper = settings.backdrop {
+                settings.backdrop = .desktopWallpaper(blurred: value > 0)
             }
+            beauty.settings = settings
         }
     }
 
@@ -163,26 +184,32 @@ struct ScreenshotBeautifyInspector: View {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = ScreenshotBackdropStore.formats
         panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
+        panel.allowsMultipleSelection = true
         panel.beginSheetModal(for: window) { result in
-            guard result == .OK, let url = panel.url else { return }
-            Task { @MainActor in
-                do {
-                    let id = try await beauty.store.importImage(url)
-                    beauty.settings.backdrop = .customImage(id: id)
-                } catch {
-                    WindowRoomHUD.shared.show(L10n.text("导入背景图片失败"), kind: .error)
+            guard result == .OK else { return }
+            Task { @MainActor [urls = panel.urls] in
+                var selected = false
+                var failed = false
+                for url in urls {
+                    do {
+                        let id = try await beauty.store.importImage(url)
+                        if !selected {
+                            beauty.settings.backdrop = .customImage(id: id)
+                            selected = true
+                        }
+                    } catch { failed = true }
                 }
+                if failed { WindowRoomHUD.shared.show(L10n.text("导入背景图片失败"), kind: .error) }
             }
         }
     }
 
-    private func gradient(_ colors: [ScreenshotRGBColor]) -> some View {
+    private func artwork(_ draw: @escaping (CGContext, CGRect) -> Void) -> some View {
         Canvas { context, size in
             context.withCGContext { ctx in
                 ctx.translateBy(x: 0, y: size.height)
                 ctx.scaleBy(x: 1, y: -1)
-                ScreenshotBeautifyRenderer.drawGradient(colors, in: ctx, rect: CGRect(origin: .zero, size: size))
+                draw(ctx, CGRect(origin: .zero, size: size))
             }
         }
     }
@@ -199,8 +226,10 @@ struct ScreenshotBeautifyInspector: View {
         let selected = beauty.settings.backdrop == style
         let shape = RoundedRectangle(cornerRadius: 8)
         return Button {
-            beauty.settings.backdrop = style
-            if case .desktopWallpaper(let blurred) = style { beauty.settings.wallpaperBlur = blurred ? 18 : 0 }
+            var settings = beauty.settings
+            settings.backdrop = style
+            if case .desktopWallpaper(let blurred) = style { settings.wallpaperBlur = blurred ? 18 : 0 }
+            beauty.settings = settings
         } label: {
             content()
                 .frame(maxWidth: .infinity)
@@ -444,6 +473,33 @@ private extension ScreenshotGradientPreset {
         case .lagoon: L10n.text("潟湖")
         case .dusk: L10n.text("暮色")
         case .graphite: L10n.text("石墨")
+        case .cobalt: L10n.text("钴蓝")
+        case .coral: L10n.text("珊瑚")
+        case .emerald: L10n.text("翡翠")
+        case .flamingo: L10n.text("火烈鸟")
+        case .indigo: L10n.text("靛蓝")
+        case .meadow: L10n.text("草甸")
+        case .obsidian: L10n.text("黑曜石")
+        case .peach: L10n.text("蜜桃")
+        case .sage: L10n.text("鼠尾草")
+        case .twilight: L10n.text("薄暮")
+        }
+    }
+}
+
+private extension ScreenshotArtisticWallpaper {
+    var title: String {
+        switch self {
+        case .silkViolet: L10n.text("紫罗兰丝绸")
+        case .silkSunset: L10n.text("落日绸缎")
+        case .prismFrost: L10n.text("冰霜棱镜")
+        case .auroraMist: L10n.text("极光薄雾")
+        case .oceanWave: L10n.text("海浪")
+        case .sandDunes: L10n.text("沙丘")
+        case .cosmicNight: L10n.text("星夜")
+        case .roseQuartz: L10n.text("粉晶")
+        case .emeraldFlow: L10n.text("翠绿流光")
+        case .studioMono: L10n.text("黑白光影")
         }
     }
 }

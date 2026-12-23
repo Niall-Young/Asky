@@ -1590,3 +1590,27 @@
 "潟湖" = "Lagoon";
 "暮色" = "Dusk";
 "石墨" = "Graphite";
+
+/* Screenshot beautification — wallpaper sections and presets */
+"桌面与系统壁纸" = "Desktop and system wallpapers";
+"内置精选" = "Built-in favorites";
+"钴蓝" = "Cobalt";
+"珊瑚" = "Coral";
+"翡翠" = "Emerald";
+"火烈鸟" = "Flamingo";
+"靛蓝" = "Indigo";
+"草甸" = "Meadow";
+"黑曜石" = "Obsidian";
+"蜜桃" = "Peach";
+"鼠尾草" = "Sage";
+"薄暮" = "Twilight";
+"紫罗兰丝绸" = "Violet silk";
+"落日绸缎" = "Sunset satin";
+"冰霜棱镜" = "Frosted prism";
+"极光薄雾" = "Aurora mist";
+"海浪" = "Ocean waves";
+"沙丘" = "Sand dunes";
+"星夜" = "Starry night";
+"粉晶" = "Rose quartz";
+"翠绿流光" = "Emerald flow";
+"黑白光影" = "Monochrome light";

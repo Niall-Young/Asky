@@ -11,7 +11,7 @@ private enum ScreenshotAnnotationRegression {
         override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {}
     }
 
-    static func main() {
+    static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         let symbols: [ScreenshotAnnotationTool: String] = [
             .pen: "screenshot-pencil", .highlighter: "mark-pen", .text: "text-2",
@@ -31,6 +31,7 @@ private enum ScreenshotAnnotationRegression {
         checkBeautifyPreview()
         checkSelection()
         checkBeautifyTransition()
+        try await checkBeautifyPreferences()
         for overlay in [true, false] { checkText(inOverlay: overlay) }
         print("PASS screenshot icons, inspector heights, text input, re-editing, export and history in overlay and editor")
     }
@@ -291,6 +292,88 @@ private enum ScreenshotAnnotationRegression {
         canvas.commitText()
         precondition(!panel.isVisible)
         print("PASS screenshot live text sizing, IME, overflow and re-editing at scale \(canvas.bounds.width / viewport.width)")
+    }
+
+    private static func checkBeautifyPreferences() async throws {
+        let context = CGContext(data: nil, width: 64, height: 48, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let viewport = CGRect(x: 0, y: 0, width: 64, height: 48)
+        let original = ScreenshotArtwork(image: context.makeImage()!, viewport: viewport, document: .init())
+        var changes: [ScreenshotBeautifySettings] = []
+        let style = ScreenshotBeautifySettings(backdrop: .artisticWallpaper(.sandDunes), padding: 32,
+                                                cornerRadius: 12, shadowIntensity: 0.4, aspectRatio: .ratio4x5,
+                                                wallpaperBlur: 8, shadowBlur: 48, position: .bottomLeft)
+        let session = ScreenshotBeautifySession(source: original, showBeautify: false,
+                                                defaultBeautifySettings: style) { changes.append($0) }
+        precondition(session.settings == style && !session.settings.isActive)
+        session.settings.isEnabled = true
+        precondition(changes.isEmpty && session.settings.isActive)
+        session.settings.padding = 95
+        session.settings.cornerRadius = 4
+        session.settings.shadowIntensity = 0.2
+        session.settings.shadowBlur = 24
+        session.settings.aspectRatio = .ratio16x9
+        session.settings.position = .topRight
+        session.settings.wallpaperBlur = 13
+        session.settings.backdrop = .artisticWallpaper(.roseQuartz)
+        precondition(changes.count == 8 && changes.allSatisfy { !$0.isEnabled })
+        var prefs = SettingsPreferences()
+        prefs.screenshotBeautifySettings = session.settings
+        let saved = try JSONDecoder().decode(SettingsPreferences.self, from: JSONEncoder().encode(prefs))
+        precondition(saved.screenshotBeautifySettings == changes.last)
+        let next = ScreenshotBeautifySession(source: original, showBeautify: true,
+                                             defaultBeautifySettings: saved.screenshotBeautifySettings)
+        precondition(next.settings == session.settings)
+        let pin = original.forBeautify(settings: style)
+        let edit = ScreenshotBeautifySession(source: pin, showBeautify: false,
+                                             defaultBeautifySettings: saved.screenshotBeautifySettings) { changes.append($0) }
+        precondition(edit.settings == pin.beautify && changes.count == 8)
+        edit.reset()
+        precondition(edit.settings.isEnabled && changes.last == ScreenshotBeautifySettings())
+        for missing in [ScreenshotBackdropStyle.customImage(id: UUID().uuidString),
+                        .systemWallpaper(path: "/System/Library/Desktop Pictures/missing-\(UUID()).heic")] {
+            var old = pin
+            old.beautify.backdrop = missing
+            let restored = ScreenshotBeautifySession(source: old, showBeautify: true) { changes.append($0) }
+            precondition(restored.settings.backdrop == .gradient(.aurora) && changes.count == 9)
+        }
+
+        let store = session.store
+        let outside = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).png")
+        try ScreenshotImageEncoder.encode(original.image, format: .png).write(to: outside)
+        defer { try? FileManager.default.removeItem(at: outside) }
+        for path in [outside.path, "/System/Library/Desktop Pictures/../../.." + outside.path,
+                     "/Library/Desktop Pictures Copy/Bad.png", "/System/Library/Desktop Pictures/.thumbnails/Bad.jpg"] {
+            precondition(!store.isAvailableSystemWallpaper(path: path))
+            let rejected = await store.image(for: .systemWallpaper(path: path), screen: nil)
+            precondition(rejected == nil)
+        }
+        await store.refreshSystemWallpapers()
+        let wallpapers = store.systemWallpapers
+        precondition(Set(wallpapers.map(\.path)).count == wallpapers.count)
+        precondition(Set(wallpapers.map { $0.title.lowercased() }).count == wallpapers.count)
+        precondition(wallpapers.allSatisfy { store.isAvailableSystemWallpaper(path: $0.path)
+            && !$0.title.localizedCaseInsensitiveContains("thumbnail") && !$0.path.hasSuffix(".mov") })
+        let desktop = URL(fileURLWithPath: "/System/Library/Desktop Pictures", isDirectory: true)
+        let files = (try? FileManager.default.contentsOfDirectory(at: desktop, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.pathExtension.lowercased() == "heic" && store.isAvailableSystemWallpaper(path: file.path) {
+            precondition(wallpapers.contains { $0.path == file.resolvingSymlinksInPath().path })
+        }
+        let horizon = desktop.appending(path: ".wallpapers/Sonoma Horizon/Sonoma Horizon.heic")
+        if FileManager.default.fileExists(atPath: horizon.path) {
+            precondition(wallpapers.contains { $0.path == horizon.path && $0.title == "Sonoma Horizon" })
+        }
+        if let first = wallpapers.first {
+            let style = ScreenshotBackdropStyle.systemWallpaper(path: first.path)
+            let thumbnail = await store.image(for: style, screen: nil, thumbnail: true)
+            let cached = await store.image(for: style, screen: nil, thumbnail: true)
+            precondition(thumbnail != nil && thumbnail === cached)
+            if let thumbnail { precondition(max(thumbnail.width, thumbnail.height) <= 240) }
+            let full = await store.image(for: style, screen: nil)
+            precondition(full != nil)
+            if let full { precondition(max(full.width, full.height) <= 8192) }
+        }
+        print("PASS beautify preference migration, reset, pin styles, missing files and \(wallpapers.count) system wallpapers")
     }
 
     private static func checkBeautifyTransition() {

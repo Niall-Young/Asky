@@ -42,12 +42,16 @@ enum ConfigurationBackupRegression {
     private static func checkScreenshotPreviewMigration(_ commands: Data) throws {
         var root = try JSONSerialization.jsonObject(with: commands) as! [String: Any]
         var prefs = root["preferences"] as! [String: Any]
+        let style = prefs.removeValue(forKey: "screenshotBeautifySettings") as? [String: Any]
+        try require(style?["isEnabled"] as? Bool == false && style?["padding"] as? Double == 87,
+                    "Commands must include the last style without enabling beautification")
         try require(prefs.removeValue(forKey: "screenshotPreviewPosition") as? String == "bottomLeft",
                     "Commands must include the default preview corner")
         for enabled in [false, true] {
             prefs["screenshotShowPreviewOverlay"] = enabled
             root["preferences"] = prefs
             let migrated = try ConfigurationBackupCodec.decodeAndValidate(JSONSerialization.data(withJSONObject: root))
+            try require(migrated.preferences.screenshotBeautifySettings == .init(), "Legacy beautify defaults")
             try require(migrated.preferences.screenshotPreviewPosition == (enabled ? .bottomLeft : .off)
                         && migrated.preferences.screenshotShowPreviewOverlay == enabled, "Legacy preview switch migration")
         }
@@ -142,6 +146,8 @@ enum ConfigurationBackupRegression {
         let restart = try AppModel(root: intermediate)
         try require(!restart.preferences.browserSearchEnabled && restart.preferences.colorPickerEnabled,
                     "Restart overwrote search switches")
+        fresh.preferences.screenshotBeautifySettings = .init(isEnabled: true, backdrop: .artisticWallpaper(.oceanWave),
+                                                             padding: 87, wallpaperBlur: 5, position: .bottomRight)
         let commands = try ConfigurationBackupService.exportData(from: fresh, sections: [.commands])
         try checkScreenshotPreviewMigration(commands)
         var oldCommands = try JSONSerialization.jsonObject(with: commands) as! [String: Any]
@@ -155,6 +161,8 @@ enum ConfigurationBackupRegression {
         try require(!restart.preferences.browserSearchEnabled, "Old command backup enabled browser search")
         try ConfigurationBackupService.applyImport(ConfigurationBackupCodec.decodeAndValidate(commands), mode: .replace, into: restart)
         try require(restart.preferences.browserSearchEnabled && restart.preferences.colorPickerEnabled, "Command import")
+        try require(restart.preferences.screenshotBeautifySettings == fresh.preferences.screenshotBeautifySettings.preferredStyle,
+                    "Command import must restore the beautify recipe")
 
         let data = try ConfigurationBackupService.exportData(from: fresh, sections: [.snippets])
         var legacy = try JSONSerialization.jsonObject(with: data) as! [String: Any]

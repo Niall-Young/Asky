@@ -6,6 +6,15 @@ import LocalStore
 import ScreenshotCore
 import ToolService
 
+extension ScreenshotBeautifySettings {
+    // The preference is a style recipe. Only the editor can enable it for a capture.
+    var preferredStyle: Self {
+        var style = self
+        style.isEnabled = false
+        return style
+    }
+}
+
 enum FolderBackspaceBehavior: String, Codable, Sendable { case parent, exitNavigation }
 enum LauncherWindowMode: String, Codable, CaseIterable, Sendable { case compact, expanded }
 enum LauncherPopToRootBehavior: String, Codable, CaseIterable, Sendable {
@@ -33,6 +42,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var launcherPopToRootBehavior: LauncherPopToRootBehavior = .fiveMinutes
     var launcherInputSourceID: String?
     var colorPickerEnabled = true
+    var screenshotBeautifySettings = ScreenshotBeautifySettings()
     var screenshotEnabled = true
     var screenshotExportFormat: ScreenshotExportFormat = .png
     var screenshotSaveDirectoryPath: String?
@@ -375,7 +385,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case folderBackspaceBehavior, showFilesInRootSearch, launcherWindowMode, launcherPopToRootBehavior, launcherInputSourceID
         case colorPickerEnabled, browserSearchEnabled, screenColorFormat
-        case screenshotEnabled, screenshotExportFormat, screenshotSaveDirectoryPath
+        case screenshotBeautifySettings, screenshotEnabled, screenshotExportFormat, screenshotSaveDirectoryPath
         case screenshotDefaultAction, screenshotIncludeWindowShadow, screenshotIncludeCursor
         case screenshotShowPreviewOverlay, screenshotPreviewPosition, screenshotPreviewAutoDismissSeconds
         case defaultCurrencyCode, defaultTimeZoneIdentifier, useNumberGroupingSeparator
@@ -417,6 +427,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         launcherPopToRootBehavior = try c.decodeIfPresent(LauncherPopToRootBehavior.self, forKey: .launcherPopToRootBehavior) ?? d.launcherPopToRootBehavior
         launcherInputSourceID = try c.decodeIfPresent(String.self, forKey: .launcherInputSourceID)
         colorPickerEnabled = try c.decodeIfPresent(Bool.self, forKey: .colorPickerEnabled) ?? d.colorPickerEnabled
+        let beautify = try c.decodeIfPresent(ScreenshotBeautifySettings.self, forKey: .screenshotBeautifySettings)
+        screenshotBeautifySettings = beautify?.preferredStyle ?? d.screenshotBeautifySettings
         screenshotEnabled = try c.decodeIfPresent(Bool.self, forKey: .screenshotEnabled) ?? d.screenshotEnabled
         screenshotExportFormat = try c.decodeIfPresent(ScreenshotExportFormat.self, forKey: .screenshotExportFormat) ?? d.screenshotExportFormat
         screenshotSaveDirectoryPath = try c.decodeIfPresent(String.self, forKey: .screenshotSaveDirectoryPath)
@@ -553,6 +565,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         try c.encode(launcherPopToRootBehavior, forKey: .launcherPopToRootBehavior)
         try c.encodeIfPresent(launcherInputSourceID, forKey: .launcherInputSourceID)
         try c.encode(colorPickerEnabled, forKey: .colorPickerEnabled)
+        try c.encode(screenshotBeautifySettings.preferredStyle, forKey: .screenshotBeautifySettings)
         try c.encode(screenshotEnabled, forKey: .screenshotEnabled)
         try c.encode(screenshotExportFormat, forKey: .screenshotExportFormat)
         try c.encodeIfPresent(screenshotSaveDirectoryPath, forKey: .screenshotSaveDirectoryPath)

@@ -269,7 +269,7 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
         case .commands:
             ["aliases", "contactsEnabled", "pluginHotKeys", "pluginsEnabled", "pluginsHotKey", "applicationHotKeys", "hiddenApplicationPaths", "hiddenShortcutNames", "commandKeywords", "searchCommandHotKeys",
              "disabledBuiltInCommands", "disabledSearchCommands", "screenColorFormat", "colorPickerEnabled", "browserSearchEnabled",
-             "screenshotEnabled", "screenshotExportFormat", "screenshotSaveDirectoryPath", "screenshotDefaultAction",
+             "screenshotBeautifySettings", "screenshotEnabled", "screenshotExportFormat", "screenshotSaveDirectoryPath", "screenshotDefaultAction",
              "screenshotIncludeWindowShadow", "screenshotIncludeCursor", "screenshotShowPreviewOverlay",
              "screenshotPreviewPosition", "screenshotPreviewAutoDismissSeconds",
              "systemActionsEnabled", "showSystemActionsMenuBarIcon", "systemActionsMenuBarItems", "disabledSystemActions", "systemActionAliases", "systemActionsHotKey", "systemActionHotKeys",
@@ -540,7 +540,7 @@ enum ConfigurationBackupCodec {
             var requiredPrefs = Set(try object(encoder.encode(SettingsPreferences())).keys)
                 .subtracting(["pluginHotKeys", "pluginsHotKey", "notepadHotKey", "showNotepadMenuBarIcon",
                               "showSystemActionsMenuBarIcon", "systemActionsMenuBarItems",
-                              "screenshotEnabled", "screenshotExportFormat", "screenshotSaveDirectoryPath",
+                              "screenshotBeautifySettings", "screenshotEnabled", "screenshotExportFormat", "screenshotSaveDirectoryPath",
                               "screenshotDefaultAction", "screenshotIncludeWindowShadow", "screenshotIncludeCursor",
                               "screenshotShowPreviewOverlay", "screenshotPreviewPosition", "screenshotPreviewAutoDismissSeconds"])
             if backup.includesSearchFeatureSwitches != true { requiredPrefs.subtract(["colorPickerEnabled", "browserSearchEnabled"]) }
