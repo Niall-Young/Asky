@@ -31,6 +31,7 @@ private enum ScreenshotAnnotationRegression {
         }
         try await checkPinMenu()
         checkPinBorderAndExternalHUD()
+        checkFloatingSurfaceLegacyFallback()
         checkToolbarCursor()
         checkInspectorHeight()
         checkBeautifyPreview()
@@ -695,6 +696,107 @@ private enum ScreenshotAnnotationRegression {
             precondition(ScreenshotImageEncoder.samplePixel(in: preview, x: 24, y: y) == red)
         }
         print("PASS transparent single-window configuration and clipped preview shadow")
+    }
+
+    private static func checkFloatingSurfaceLegacyFallback() {
+        let savedLiquidGlass = SurfaceCompatibility.state.liquidGlassEnabled
+        defer { SurfaceCompatibility.state.liquidGlassEnabled = savedLiquidGlass }
+
+        let opaqueAccessibility = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+            || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+
+        func assertLegacyBackdrop(_ panel: SurfacePanel, expectedRadius: CGFloat, circular: Bool, label: String) {
+            guard let legacy = panel.contentView as? LegacySurfaceContainerView else {
+                preconditionFailure("\(label): expected LegacySurfaceContainerView when Liquid Glass is OFF")
+            }
+            legacy.layoutSubtreeIfNeeded()
+            precondition(legacy.layer?.cornerRadius == expectedRadius && legacy.layer?.masksToBounds == true,
+                         "\(label): unexpected legacy corner radius \(String(describing: legacy.layer?.cornerRadius))")
+            let expectedCurve: CALayerCornerCurve = circular ? .circular : .continuous
+            precondition(legacy.layer?.cornerCurve == expectedCurve,
+                         "\(label): unexpected legacy cornerCurve")
+            precondition(legacy.effectView.blendingMode == .behindWindow && legacy.effectView.state == .active,
+                         "\(label): LegacySurfaceContainerView must configure behind-window NSVisualEffectView")
+            precondition(legacy.effectView.isHidden == opaqueAccessibility,
+                         "\(label): effectView visibility must follow accessibility opacity")
+            precondition(legacy.washView.layer?.backgroundColor != nil,
+                         "\(label): LegacySurfaceContainerView must paint a non-nil wash/solid backing color")
+            precondition(legacy.extraOverlaySubviews.isEmpty,
+                         "\(label): extraOverlaySubviews must exclude effectView, washView, and hostedContent")
+        }
+
+        func assertNativeGlass(_ panel: SurfacePanel, expectedRadius: CGFloat, circular: Bool, label: String) {
+            guard #available(macOS 26, *), WindowSurface.usesNativeGlass else { return }
+            guard let glass = panel.contentView as? GlassSurfaceView else {
+                preconditionFailure("\(label): expected GlassSurfaceView when Liquid Glass is ON")
+            }
+            precondition(glass.cornerRadius == expectedRadius,
+                         "\(label): unexpected glass cornerRadius \(glass.cornerRadius)")
+            let expectedCurve: CALayerCornerCurve = circular ? .circular : .continuous
+            precondition(glass.layer?.cornerCurve == expectedCurve,
+                         "\(label): unexpected glass cornerCurve")
+        }
+
+        SurfaceCompatibility.state.liquidGlassEnabled = false
+
+        // 1. Screenshot selection overlay toolbar (Capsule SurfacePanel)
+        let session = ScreenshotAnnotationSession(document: .init())
+        session.activate(.rectangle)
+        let toolbarView = ScreenshotAnnotationToolbar(
+            session: session,
+            onBeautify: {}, onOCR: {}, onPin: {}, onAskAI: {}, onSave: {}, onCancel: {}, onCopy: {}
+        )
+        .windowSurfaceBackground(in: Capsule())
+        let toolbarProbe = NSHostingView(rootView: toolbarView)
+        toolbarProbe.layoutSubtreeIfNeeded()
+        let toolbarSize = CGSize(width: max(240, ceil(toolbarProbe.fittingSize.width)),
+                                 height: max(46, ceil(toolbarProbe.fittingSize.height)))
+        let toolbarPanel = SurfacePanel()
+        toolbarPanel.setSurface(toolbarView, size: toolbarSize, cornerRadius: toolbarSize.height / 2, circular: true, glass: true)
+        assertLegacyBackdrop(toolbarPanel, expectedRadius: toolbarSize.height / 2, circular: true, label: "ScreenshotToolbar")
+
+        // 2. Screenshot annotation inspector (Capsule SurfacePanel)
+        let inspectorView = ScreenshotAnnotationInspector(session: session)
+            .windowSurfaceBackground(in: Capsule())
+        let inspectorProbe = NSHostingView(rootView: inspectorView)
+        inspectorProbe.layoutSubtreeIfNeeded()
+        let inspectorSize = inspectorProbe.fittingSize
+        let inspectorPanel = SurfacePanel()
+        inspectorPanel.setSurface(inspectorView, size: inspectorSize, cornerRadius: inspectorSize.height / 2, circular: true, glass: true)
+        assertLegacyBackdrop(inspectorPanel, expectedRadius: inspectorSize.height / 2, circular: true, label: "ScreenshotInspector")
+
+        // 3. Screenshot instant tooltip (rounded SurfacePanel)
+        let tooltipPanel = ScreenshotTooltipPresenter.shared.presentSurfaceForTesting(text: "矩形", shortcut: "R")
+        assertLegacyBackdrop(tooltipPanel, expectedRadius: TooltipBubble.cornerRadiusWithShortcut, circular: false, label: "ScreenshotTooltip")
+
+        // 4. Structural guarantee: even a bare SurfacePanel view without .windowSurfaceBackground
+        // still gets LegacySurfaceContainerView's frosted blur + wash when Liquid Glass is OFF.
+        let barePanel = SurfacePanel()
+        barePanel.setSurface(Text(verbatim: "Bare").padding(8), size: CGSize(width: 80, height: 32), cornerRadius: 12, glass: true)
+        assertLegacyBackdrop(barePanel, expectedRadius: 12, circular: false, label: "BareGlassSurfacePanel")
+
+        // 5. Toggle Liquid Glass ON -> OFF live via WindowSurface.reconcile
+        SurfaceCompatibility.state.liquidGlassEnabled = true
+        for (panel, radius, circular, label) in [
+            (toolbarPanel, toolbarSize.height / 2, true, "ScreenshotToolbar"),
+            (inspectorPanel, inspectorSize.height / 2, true, "ScreenshotInspector"),
+            (tooltipPanel, TooltipBubble.cornerRadiusWithShortcut, false, "ScreenshotTooltip"),
+            (barePanel, CGFloat(12), false, "BareGlassSurfacePanel"),
+        ] {
+            WindowSurface.reconcile(panel)
+            assertNativeGlass(panel, expectedRadius: radius, circular: circular, label: label)
+        }
+        SurfaceCompatibility.state.liquidGlassEnabled = false
+        for (panel, radius, circular, label) in [
+            (toolbarPanel, toolbarSize.height / 2, true, "ScreenshotToolbar"),
+            (inspectorPanel, inspectorSize.height / 2, true, "ScreenshotInspector"),
+            (tooltipPanel, TooltipBubble.cornerRadiusWithShortcut, false, "ScreenshotTooltip"),
+            (barePanel, CGFloat(12), false, "BareGlassSurfacePanel"),
+        ] {
+            WindowSurface.reconcile(panel)
+            assertLegacyBackdrop(panel, expectedRadius: radius, circular: circular, label: label)
+        }
+        print("PASS screenshot floating surfaces keep frosted backdrop when Liquid Glass is OFF")
     }
 
     private static func checkToolbarCursor() {

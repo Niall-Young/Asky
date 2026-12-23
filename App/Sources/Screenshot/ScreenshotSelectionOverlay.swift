@@ -405,6 +405,7 @@ final class ScreenshotSelectionOverlaySession {
             onCancel: { [weak self] in self?.finish(.cancel) },
             onCopy: { [weak self] in self?.performAction(.copy) }
         )
+        .windowSurfaceBackground(in: Capsule())
 
         let panel: SurfacePanel
         if let existing = toolbarPanel {
@@ -427,7 +428,7 @@ final class ScreenshotSelectionOverlaySession {
             toolbarSize: size,
             within: displayFrame.screenFrame
         )
-        panel.setSurface(toolbarContent, size: size, cornerRadius: size.height / 2, glass: true)
+        panel.setSurface(toolbarContent, size: size, cornerRadius: size.height / 2, circular: true, glass: true)
         panel.setFrameOrigin(origin)
         panel.orderFrontRegardless()
         inspectorLayout = nil
@@ -459,6 +460,7 @@ final class ScreenshotSelectionOverlaySession {
         if inspectorPanel?.isVisible == true, inspectorLayout == layout { return }
         inspectorLayout = layout
         let view = ScreenshotAnnotationInspector(session: session)
+            .windowSurfaceBackground(in: Capsule())
         let probe = NSHostingView(rootView: view)
         probe.layoutSubtreeIfNeeded()
         let size = probe.fittingSize
@@ -478,7 +480,7 @@ final class ScreenshotSelectionOverlaySession {
         let placeBelow = below >= screen.minY + 6 && (preferBelow || above + size.height > screen.maxY - 6)
         let x = min(max(screen.minX + 6, bar.minX), screen.maxX - size.width - 6)
         if !panel.isVisible || panel.frame.size != size {
-            panel.setSurface(view, size: size, cornerRadius: size.height / 2, glass: true)
+            panel.setSurface(view, size: size, cornerRadius: size.height / 2, circular: true, glass: true)
         }
         panel.setFrameOrigin(CGPoint(x: x, y: placeBelow ? below : above))
         panel.orderFrontRegardless()

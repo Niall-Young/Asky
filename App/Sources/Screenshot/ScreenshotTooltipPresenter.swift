@@ -59,20 +59,26 @@ final class ScreenshotTooltipPresenter {
         }
     }
 
+    func presentSurfaceForTesting(text: String, shortcut: String? = nil) -> SurfacePanel {
+        let hasShortcut = shortcut?.isEmpty == false
+        let cornerRadius = hasShortcut
+            ? TooltipBubble.cornerRadiusWithShortcut
+            : TooltipBubble.cornerRadiusWithoutShortcut
+        let content = ScreenshotTooltipSurfaceView(text: text, shortcut: shortcut, cornerRadius: cornerRadius)
+        let probe = NSHostingView(rootView: content)
+        probe.layoutSubtreeIfNeeded()
+        let fit = probe.fittingSize
+        let size = CGSize(width: max(40, ceil(fit.width)), height: max(26, ceil(fit.height)))
+        panel.setSurface(content, size: size, cornerRadius: cornerRadius, glass: true)
+        return panel
+    }
+
     private func presentNow(text: String, shortcut: String?, anchorRectInScreen: CGRect) {
         let hasShortcut = shortcut?.isEmpty == false
-        let content = HStack(spacing: 6) {
-            Text(verbatim: text)
-                .font(.system(size: 12))
-                .foregroundStyle(ThemeColor.kText)
-            if let shortcut, !shortcut.isEmpty {
-                ShortcutKeyCapSequence(value: shortcut)
-            }
-        }
-        .fixedSize()
-        .padding(.leading, TooltipBubble.leadingPadding)
-        .padding(.trailing, hasShortcut ? TooltipBubble.trailingPaddingWithShortcut : TooltipBubble.trailingPaddingWithoutShortcut)
-        .padding(.vertical, TooltipBubble.verticalPadding)
+        let cornerRadius = hasShortcut
+            ? TooltipBubble.cornerRadiusWithShortcut
+            : TooltipBubble.cornerRadiusWithoutShortcut
+        let content = ScreenshotTooltipSurfaceView(text: text, shortcut: shortcut, cornerRadius: cornerRadius)
 
         let probe = NSHostingView(rootView: content)
         probe.layoutSubtreeIfNeeded()
@@ -95,12 +101,33 @@ final class ScreenshotTooltipPresenter {
             y = max(bounds.minY + margin, anchorRectInScreen.minY - gap - size.height)
         }
 
-        let cornerRadius = hasShortcut
-            ? TooltipBubble.cornerRadiusWithShortcut
-            : TooltipBubble.cornerRadiusWithoutShortcut
         panel.setSurface(content, size: size, cornerRadius: cornerRadius, glass: true)
         panel.setFrameOrigin(CGPoint(x: x.rounded(), y: y.rounded()))
         panel.orderFrontRegardless()
+    }
+}
+
+private struct ScreenshotTooltipSurfaceView: View {
+    let text: String
+    let shortcut: String?
+    let cornerRadius: CGFloat
+
+    private var hasShortcut: Bool { shortcut?.isEmpty == false }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(verbatim: text)
+                .font(.system(size: 12))
+                .foregroundStyle(ThemeColor.kText)
+            if let shortcut, !shortcut.isEmpty {
+                ShortcutKeyCapSequence(value: shortcut)
+            }
+        }
+        .fixedSize()
+        .padding(.leading, TooltipBubble.leadingPadding)
+        .padding(.trailing, hasShortcut ? TooltipBubble.trailingPaddingWithShortcut : TooltipBubble.trailingPaddingWithoutShortcut)
+        .padding(.vertical, TooltipBubble.verticalPadding)
+        .windowSurfaceBackground(in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
     }
 }
 
