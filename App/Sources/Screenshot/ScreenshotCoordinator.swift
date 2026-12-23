@@ -52,6 +52,9 @@ final class ScreenshotCoordinator {
             onAskAI: { [weak self] item in self?.sendToAIChat(image: item.cgImage, label: item.label) },
             onDismiss: { _ in }
         ))
+        app.onScreenshotPreviewPositionChange = { [weak self] position in
+            self?.previewTray.updatePosition(position)
+        }
     }
 
     private func edit(_ image: CGImage, label: String?, artwork: ScreenshotArtwork?, beautify: Bool) {
@@ -239,7 +242,8 @@ final class ScreenshotCoordinator {
     }
 
     private func presentPreviewTrayIfEnabled(image: CGImage, existingURL: URL?, label: String?, isSaved: Bool, artwork: ScreenshotArtwork?) {
-        guard app.preferences.screenshotShowPreviewOverlay else { return }
+        let position = app.preferences.screenshotPreviewPosition
+        guard position.isEnabled else { return }
         let dragURL: URL
         if let existingURL {
             dragURL = existingURL
@@ -264,7 +268,7 @@ final class ScreenshotCoordinator {
             pixelHeight: image.height,
             isSavedToDestination: isSaved
         )
-        previewTray.show(item: item, autoDismissSeconds: app.preferences.screenshotPreviewAutoDismissSeconds)
+        previewTray.show(item: item, position: position, autoDismissSeconds: app.preferences.screenshotPreviewAutoDismissSeconds)
     }
 
     // MARK: - Copy, Save, OCR, Ask AI

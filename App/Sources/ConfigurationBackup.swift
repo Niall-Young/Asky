@@ -270,7 +270,8 @@ enum BackupSection: String, Codable, CaseIterable, Identifiable, Sendable {
             ["aliases", "contactsEnabled", "pluginHotKeys", "pluginsEnabled", "pluginsHotKey", "applicationHotKeys", "hiddenApplicationPaths", "hiddenShortcutNames", "commandKeywords", "searchCommandHotKeys",
              "disabledBuiltInCommands", "disabledSearchCommands", "screenColorFormat", "colorPickerEnabled", "browserSearchEnabled",
              "screenshotEnabled", "screenshotExportFormat", "screenshotSaveDirectoryPath", "screenshotDefaultAction",
-             "screenshotIncludeWindowShadow", "screenshotIncludeCursor", "screenshotShowPreviewOverlay", "screenshotPreviewAutoDismissSeconds",
+             "screenshotIncludeWindowShadow", "screenshotIncludeCursor", "screenshotShowPreviewOverlay",
+             "screenshotPreviewPosition", "screenshotPreviewAutoDismissSeconds",
              "systemActionsEnabled", "showSystemActionsMenuBarIcon", "systemActionsMenuBarItems", "disabledSystemActions", "systemActionAliases", "systemActionsHotKey", "systemActionHotKeys",
              "systemActionConfirmationOverrides", "systemActionVolumeStep", "systemActionExcludedApps", "systemActionEjectScope", "systemActionsNowPlayingEnabled",
              "systemSettingsEnabled", "disabledSystemSettings", "systemSettingAliases", "systemSettingHotKeys", "systemSettingsHotKey",
@@ -541,7 +542,7 @@ enum ConfigurationBackupCodec {
                               "showSystemActionsMenuBarIcon", "systemActionsMenuBarItems",
                               "screenshotEnabled", "screenshotExportFormat", "screenshotSaveDirectoryPath",
                               "screenshotDefaultAction", "screenshotIncludeWindowShadow", "screenshotIncludeCursor",
-                              "screenshotShowPreviewOverlay", "screenshotPreviewAutoDismissSeconds"])
+                              "screenshotShowPreviewOverlay", "screenshotPreviewPosition", "screenshotPreviewAutoDismissSeconds"])
             if backup.includesSearchFeatureSwitches != true { requiredPrefs.subtract(["colorPickerEnabled", "browserSearchEnabled"]) }
             if backup.includesBuiltInSwitches != true { requiredPrefs.remove("snippetsEnabled") }
             if backup.includesContactsFeatureSwitch != true { requiredPrefs.remove("contactsEnabled") }

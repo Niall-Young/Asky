@@ -6,6 +6,41 @@ import Testing
 
 @Suite("ScreenshotCore")
 struct ScreenshotCoreTests {
+    @Test func previewPositionRoundTrips() throws {
+        for position in ScreenshotPreviewPosition.allCases {
+            #expect(position.isEnabled == (position != .off))
+            let data = try JSONEncoder().encode(position)
+            #expect(try JSONDecoder().decode(ScreenshotPreviewPosition.self, from: data) == position)
+        }
+    }
+
+    @Test func previewCardsStackInwardOnOffsetDisplay() {
+        let screen = CGRect(x: -1200, y: 100, width: 1200, height: 800)
+        let card = CGSize(width: 280, height: 168)
+        func frame(_ position: ScreenshotPreviewPosition, _ index: Int) -> CGRect? {
+            ScreenshotCropGeometry.previewCardFrame(index: index, position: position, cardSize: card, within: screen)
+        }
+        #expect(frame(.off, 0) == nil)
+        #expect(frame(.topRight, -1) == nil)
+        for index in 0...1 {
+            let offset = CGFloat(index) * 178
+            #expect(frame(.bottomLeft, index) == CGRect(x: -1182, y: 118 + offset, width: 280, height: 168))
+            #expect(frame(.bottomRight, index) == CGRect(x: -298, y: 118 + offset, width: 280, height: 168))
+            #expect(frame(.topLeft, index) == CGRect(x: -1182, y: 714 - offset, width: 280, height: 168))
+            #expect(frame(.topRight, index) == CGRect(x: -298, y: 714 - offset, width: 280, height: 168))
+        }
+        #expect(frame(.topRight, 5) == frame(.bottomRight, 0))
+        #expect(frame(.bottomLeft, 5) == frame(.topLeft, 0))
+    }
+
+    @Test func previewCardsFitTightScreens() {
+        let screen = CGRect(x: 10, y: -200, width: 290, height: 160)
+        let frame = ScreenshotCropGeometry.previewCardFrame(
+            index: 3, position: .topRight, cardSize: CGSize(width: 280, height: 168), within: screen
+        )
+        #expect(frame == CGRect(x: 15, y: -200, width: 280, height: 160))
+    }
+
     private func makeSolidImage(width: Int, height: Int, r: UInt8, g: UInt8, b: UInt8) throws -> CGImage {
         let bytesPerRow = width * 4
         var buffer = [UInt8](repeating: 0, count: height * bytesPerRow)

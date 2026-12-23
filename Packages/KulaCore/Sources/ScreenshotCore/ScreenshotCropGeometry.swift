@@ -11,6 +11,31 @@ public enum ScreenshotResizeHandle: String, CaseIterable, Sendable {
 /// Pure geometric calculations for multi-display coordinate conversion, selection editing,
 /// window hit-testing, and overlay toolbar/loupe placement.
 public enum ScreenshotCropGeometry {
+    /// Stack inward from a corner in AppKit coordinates. Reduce padding on tight screens
+    /// before shrinking a card that is larger than the entire visible frame.
+    public static func previewCardFrame(
+        index: Int,
+        position: ScreenshotPreviewPosition,
+        cardSize: CGSize,
+        within visibleFrame: CGRect,
+        margin: CGFloat = 18,
+        spacing: CGFloat = 10
+    ) -> CGRect? {
+        guard position.isEnabled, index >= 0 else { return nil }
+        let width = min(cardSize.width, visibleFrame.width)
+        let height = min(cardSize.height, visibleFrame.height)
+        let insetX = min(max(0, margin), (visibleFrame.width - width) / 2)
+        let insetY = min(max(0, margin), (visibleFrame.height - height) / 2)
+        let right = position == .topRight || position == .bottomRight
+        let top = position == .topLeft || position == .topRight
+        let x = right ? visibleFrame.maxX - insetX - width : visibleFrame.minX + insetX
+        let bottomY = visibleFrame.minY + insetY
+        let topY = visibleFrame.maxY - insetY - height
+        let offset = CGFloat(index) * (height + spacing)
+        let y = top ? topY - offset : bottomY + offset
+        return CGRect(x: x, y: min(max(y, bottomY), topY), width: width, height: height)
+    }
+
     /// Converts a Quartz/CGWindowList rect (origin at top-left of primary screen)
     /// into AppKit global screen coordinates (origin at bottom-left of primary screen).
     public static func cgToAppKitRect(_ cgRect: CGRect, primaryScreenMaxY: CGFloat) -> CGRect {

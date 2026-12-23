@@ -30,10 +30,11 @@ struct ScreenshotExtensionDescriptor: SettingsExtensionDescriptor {
             ),
             SettingsSearchItem(
                 id: "screenshot-preview",
-                title: L10n.text("左下角预览浮窗"),
+                title: L10n.text("预览浮窗位置"),
                 breadcrumb: title,
                 iconAsset: iconAsset,
-                keywords: ["screenshot", "preview", "overlay", "drag", "预览", "浮窗", "拖拽"],
+                keywords: ["screenshot", "preview", "overlay", "drag", "position", "corner", "off",
+                           "预览", "浮窗", "拖拽", "位置", "角落", "关闭"],
                 destination: .extensionModule(id, highlightID: "screenshot-preview")
             ),
         ]
@@ -44,6 +45,20 @@ struct ScreenshotSettingsView: View {
     @Bindable var app: AppModel
     @Environment(\.colorScheme) private var scheme
     @State private var permissionState: PermissionState = .denied
+
+    @State private var lastPreviewCorner: ScreenshotPreviewPosition = .bottomLeft
+
+    private var previewEnabledBinding: Binding<Bool> {
+        Binding(
+            get: { app.preferences.screenshotPreviewPosition.isEnabled },
+            set: { enabled in
+                let current = app.preferences.screenshotPreviewPosition
+                guard current.isEnabled != enabled else { return }
+                if !enabled { lastPreviewCorner = current }
+                app.preferences.screenshotPreviewPosition = enabled ? lastPreviewCorner : .off
+            }
+        )
+    }
 
     private var active: Bool { app.preferences.screenshotEnabled }
 
@@ -132,10 +147,12 @@ struct ScreenshotSettingsView: View {
                 Section(L10n.text("捕获与浮窗")) {
                     Toggle(L10n.text("窗口截图保留阴影"), isOn: $app.preferences.screenshotIncludeWindowShadow)
                     Toggle(L10n.text("截图包含鼠标指针"), isOn: $app.preferences.screenshotIncludeCursor)
-                    Toggle(L10n.text("截完显示左下角可拖拽预览浮窗"), isOn: $app.preferences.screenshotShowPreviewOverlay)
+                    Toggle(L10n.text("截完显示可拖拽预览浮窗"), isOn: previewEnabledBinding)
                         .settingsHighlightTarget("screenshot-preview", router: app.settingsRouter)
 
-                    if app.preferences.screenshotShowPreviewOverlay {
+                    if app.preferences.screenshotPreviewPosition.isEnabled {
+                        ScreenshotPreviewPositionSetting(selection: $app.preferences.screenshotPreviewPosition)
+
                         LabeledContent(L10n.text("预览浮窗停留时长")) {
                             SettingsChoice(
                                 selection: $app.preferences.screenshotPreviewAutoDismissSeconds,
@@ -186,5 +203,50 @@ struct ScreenshotSettingsView: View {
         if panel.runModal() == .OK, let url = panel.url {
             app.preferences.screenshotSaveDirectoryPath = url.path
         }
+    }
+}
+
+private struct ScreenshotPreviewPositionSetting: View {
+    @Binding var selection: ScreenshotPreviewPosition
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 24) {
+            Text(L10n.text("预览浮窗位置"))
+            Spacer(minLength: 16)
+            VStack(spacing: 12) {
+                HStack(spacing: 14) {
+                    card(.topLeft, L10n.text("左上角"))
+                    card(.topRight, L10n.text("右上角"))
+                }
+                HStack(spacing: 14) {
+                    card(.bottomLeft, L10n.text("左下角"))
+                    card(.bottomRight, L10n.text("右下角"))
+                }
+            }
+        }
+    }
+
+    private func card(_ position: ScreenshotPreviewPosition, _ title: String) -> some View {
+        ScreenshotPreviewPositionCard(position: position, title: title, selected: selection == position) {
+            selection = position
+        }
+    }
+}
+
+private struct ScreenshotPreviewPositionCard: View {
+    let position: ScreenshotPreviewPosition
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
+    private var assetName: String {
+        let corner = position.rawValue.prefix(1).uppercased() + position.rawValue.dropFirst()
+        return "ScreenshotPreview\(corner)\(scheme == .dark ? "Dark" : "Light")"
+    }
+
+    var body: some View {
+        SettingsIllustrationCard(assetName: assetName, title: title, selected: selected, showsCaption: true, action: action)
+            .accessibilityIdentifier("screenshot-preview-position-\(position.rawValue)")
     }
 }

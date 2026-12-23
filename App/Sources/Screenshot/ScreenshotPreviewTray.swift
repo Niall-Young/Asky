@@ -26,17 +26,16 @@ struct ScreenshotPreviewCallbacks {
     let onDismiss: (UUID) -> Void
 }
 
-/// Manages bottom-left Quick Access floating cards that let users drag screenshots
+/// Manages Quick Access floating cards that let users drag screenshots
 /// straight into WeChat, Feishu, Finder, browsers, or Asky AI chat.
 @MainActor
 final class ScreenshotPreviewTrayController {
     private static let maxVisibleCards = 4
-    private static let cardWidth: CGFloat = 280
-    private static let cardHeight: CGFloat = 168
-    private static let cardSpacing: CGFloat = 10
-    private static let screenMargin: CGFloat = 18
+    private static let cardSize = CGSize(width: 280, height: 168)
 
     private var entries: [CardEntry] = []
+    private var currentPosition: ScreenshotPreviewPosition = .bottomLeft
+    private var anchoredVisibleFrame: CGRect?
     private let callbacks: ScreenshotPreviewCallbacks
 
     private final class CardEntry {
@@ -44,6 +43,7 @@ final class ScreenshotPreviewTrayController {
         let panel: ScreenshotPreviewPanel
         var dismissTimer: Timer?
         var isHovered = false
+        var isDragging = false
         let autoDismissSeconds: Double
 
         init(item: ScreenshotPreviewItem, panel: ScreenshotPreviewPanel, autoDismissSeconds: Double) {
@@ -57,12 +57,30 @@ final class ScreenshotPreviewTrayController {
         self.callbacks = callbacks
     }
 
-    func show(item: ScreenshotPreviewItem, autoDismissSeconds: Double) {
-        while entries.count >= Self.maxVisibleCards, let oldest = entries.first {
+    func updatePosition(_ position: ScreenshotPreviewPosition) {
+        currentPosition = position
+        if position.isEnabled {
+            relayout(animated: true)
+        } else {
+            dismissAll()
+        }
+    }
+
+    func show(item: ScreenshotPreviewItem, position: ScreenshotPreviewPosition, autoDismissSeconds: Double) {
+        guard position.isEnabled else { return }
+        currentPosition = position
+        // Keep the stack on its original display when the pointer follows a drag elsewhere.
+        if entries.isEmpty {
+            let pointer = NSEvent.mouseLocation
+            let screen = NSScreen.screens.first { $0.frame.contains(pointer) } ?? NSScreen.main ?? NSScreen.screens.first
+            guard let screen else { return }
+            anchoredVisibleFrame = screen.visibleFrame
+        }
+        while entries.count >= Self.maxVisibleCards, let oldest = entries.first(where: { !$0.isDragging }) {
             dismiss(id: oldest.item.id)
         }
 
-        let panel = ScreenshotPreviewPanel(contentRect: CGRect(x: 0, y: 0, width: Self.cardWidth, height: Self.cardHeight))
+        let panel = ScreenshotPreviewPanel(contentRect: CGRect(origin: .zero, size: Self.cardSize))
         let entry = CardEntry(item: item, panel: panel, autoDismissSeconds: autoDismissSeconds)
 
         let cardView = ScreenshotPreviewCardView(
@@ -70,9 +88,19 @@ final class ScreenshotPreviewTrayController {
             onHoverChange: { [weak self, weak entry] hovered in
                 guard let self, let entry else { return }
                 entry.isHovered = hovered
-                if hovered {
-                    entry.dismissTimer?.invalidate()
-                    entry.dismissTimer = nil
+                self.scheduleAutoDismiss(for: entry)
+            },
+            onDragBegin: { [weak self, weak entry] in
+                guard let self, let entry else { return }
+                entry.isDragging = true
+                self.scheduleAutoDismiss(for: entry)
+            },
+            onDragEnd: { [weak self, weak entry] succeeded in
+                guard let self, let entry else { return }
+                entry.isDragging = false
+                if succeeded {
+                    // The destination may read the file after the drag session ends.
+                    self.dismiss(id: item.id)
                 } else {
                     self.scheduleAutoDismiss(for: entry)
                 }
@@ -96,7 +124,7 @@ final class ScreenshotPreviewTrayController {
         )
 
         let hosting = NSHostingView(rootView: cardView)
-        hosting.frame = CGRect(x: 0, y: 0, width: Self.cardWidth, height: Self.cardHeight)
+        hosting.frame = CGRect(origin: .zero, size: Self.cardSize)
         panel.contentView = hosting
         entries.append(entry)
         relayout(animated: true)
@@ -107,6 +135,7 @@ final class ScreenshotPreviewTrayController {
     func dismiss(id: UUID) {
         guard let idx = entries.firstIndex(where: { $0.item.id == id }) else { return }
         let entry = entries.remove(at: idx)
+        if entries.isEmpty { anchoredVisibleFrame = nil }
         entry.dismissTimer?.invalidate()
         entry.panel.orderOut(nil)
         callbacks.onDismiss(id)
@@ -121,24 +150,22 @@ final class ScreenshotPreviewTrayController {
     private func scheduleAutoDismiss(for entry: CardEntry) {
         entry.dismissTimer?.invalidate()
         entry.dismissTimer = nil
-        guard entry.autoDismissSeconds > 0, !entry.isHovered else { return }
+        guard entry.autoDismissSeconds > 0, !entry.isHovered, !entry.isDragging else { return }
         let targetID = entry.item.id
         entry.dismissTimer = Timer.scheduledTimer(withTimeInterval: entry.autoDismissSeconds, repeats: false) { [weak self] _ in
-            Task { @MainActor in
+            MainActor.assumeIsolated {
                 self?.dismiss(id: targetID)
             }
         }
     }
 
     private func relayout(animated: Bool) {
-        let pointer = NSEvent.mouseLocation
-        let screen = NSScreen.screens.first { $0.frame.contains(pointer) } ?? NSScreen.main ?? NSScreen.screens.first
-        guard let visible = screen?.visibleFrame else { return }
+        guard let visible = anchoredVisibleFrame else { return }
 
         for (index, entry) in entries.enumerated() {
-            let x = visible.minX + Self.screenMargin
-            let y = visible.minY + Self.screenMargin + CGFloat(index) * (Self.cardHeight + Self.cardSpacing)
-            let frame = CGRect(x: x, y: y, width: Self.cardWidth, height: Self.cardHeight)
+            guard let frame = ScreenshotCropGeometry.previewCardFrame(
+                index: index, position: currentPosition, cardSize: Self.cardSize, within: visible
+            ) else { continue }
             if animated && entry.panel.isVisible {
                 NSAnimationContext.runAnimationGroup { context in
                     context.duration = 0.18
@@ -177,6 +204,8 @@ private final class ScreenshotPreviewPanel: NSPanel {
 private struct ScreenshotPreviewCardView: View {
     let item: ScreenshotPreviewItem
     let onHoverChange: (Bool) -> Void
+    let onDragBegin: () -> Void
+    let onDragEnd: (Bool) -> Void
     let onEdit: (Bool) -> Void
     let onCopy: () -> Void
     let onSave: () -> Void
@@ -186,12 +215,24 @@ private struct ScreenshotPreviewCardView: View {
     let onClose: () -> Void
 
     @State private var hovered = false
+    @State private var isDragging = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            DraggableScreenshotSurface(image: item.nsImage, fileURL: item.fileURL)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            DraggableScreenshotSurface(
+                image: item.nsImage,
+                fileURL: item.fileURL,
+                onDragBegin: {
+                    isDragging = true
+                    onDragBegin()
+                },
+                onDragEnd: { succeeded in
+                    isDragging = false
+                    onDragEnd(succeeded)
+                }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
             // Top-left size badge & top-right close button
             VStack {
@@ -246,6 +287,7 @@ private struct ScreenshotPreviewCardView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .strokeBorder(ThemeColor.kBorder, lineWidth: 0.75)
         )
+        .opacity(isDragging ? 0.55 : 1)
         .onHover { isOver in
             hovered = isOver
             onHoverChange(isOver)
@@ -313,6 +355,8 @@ private struct PreviewCardCircleButton: View {
 private struct DraggableScreenshotSurface: NSViewRepresentable {
     let image: NSImage
     let fileURL: URL
+    let onDragBegin: () -> Void
+    let onDragEnd: (Bool) -> Void
 
     func makeNSView(context: Context) -> DraggableScreenshotNSView {
         DraggableScreenshotNSView(image: image, fileURL: fileURL)
@@ -320,6 +364,8 @@ private struct DraggableScreenshotSurface: NSViewRepresentable {
 
     func updateNSView(_ nsView: DraggableScreenshotNSView, context: Context) {
         nsView.update(image: image, fileURL: fileURL)
+        nsView.onDragBegin = onDragBegin
+        nsView.onDragEnd = onDragEnd
     }
 }
 
@@ -327,6 +373,8 @@ private final class DraggableScreenshotNSView: NSView, NSDraggingSource {
     private var image: NSImage
     private var fileURL: URL
     private var mouseDownLocation: CGPoint?
+    var onDragBegin: () -> Void = {}
+    var onDragEnd: (Bool) -> Void = { _ in }
 
     init(image: NSImage, fileURL: URL) {
         self.image = image
@@ -364,8 +412,15 @@ private final class DraggableScreenshotNSView: NSView, NSDraggingSource {
         image.draw(in: drawRect, from: .zero, operation: .sourceOver, fraction: 1.0)
     }
 
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+
     override func mouseDown(with event: NSEvent) {
         mouseDownLocation = convert(event.locationInWindow, from: nil)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        mouseDownLocation = nil
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -380,6 +435,14 @@ private final class DraggableScreenshotNSView: NSView, NSDraggingSource {
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        context == .outsideApplication ? [.copy] : [.copy]
+        .copy
+    }
+
+    func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
+        onDragBegin()
+    }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        onDragEnd(!operation.isEmpty)
     }
 }

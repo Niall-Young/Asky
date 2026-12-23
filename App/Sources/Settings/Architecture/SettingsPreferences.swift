@@ -39,7 +39,17 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
     var screenshotDefaultAction: ScreenshotDefaultAction = .copyOnly
     var screenshotIncludeWindowShadow = true
     var screenshotIncludeCursor = false
-    var screenshotShowPreviewOverlay = true
+    var screenshotPreviewPosition: ScreenshotPreviewPosition = .bottomLeft {
+        didSet { screenshotShowPreviewOverlay = screenshotPreviewPosition.isEnabled }
+    }
+    // Older clients and backups only know the switch. Preserve an already enabled corner.
+    var screenshotShowPreviewOverlay = true {
+        didSet {
+            if screenshotShowPreviewOverlay != screenshotPreviewPosition.isEnabled {
+                screenshotPreviewPosition = screenshotShowPreviewOverlay ? .bottomLeft : .off
+            }
+        }
+    }
     var screenshotPreviewAutoDismissSeconds: Double = 6.0
     var browserSearchEnabled = true
     var screenColorFormat: ScreenColorFormat = .hex
@@ -367,7 +377,7 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         case colorPickerEnabled, browserSearchEnabled, screenColorFormat
         case screenshotEnabled, screenshotExportFormat, screenshotSaveDirectoryPath
         case screenshotDefaultAction, screenshotIncludeWindowShadow, screenshotIncludeCursor
-        case screenshotShowPreviewOverlay, screenshotPreviewAutoDismissSeconds
+        case screenshotShowPreviewOverlay, screenshotPreviewPosition, screenshotPreviewAutoDismissSeconds
         case defaultCurrencyCode, defaultTimeZoneIdentifier, useNumberGroupingSeparator
         case searchCommandHotKeys, terminalHotKey, systemActionHotKeys, quicklinkHotKeys, calculationHotKeys
         case brandColor, agentAvatar, customAgentAvatar, appearance, showMenuBarIcon, showDockIcon
@@ -413,7 +423,10 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         screenshotDefaultAction = try c.decodeIfPresent(ScreenshotDefaultAction.self, forKey: .screenshotDefaultAction) ?? d.screenshotDefaultAction
         screenshotIncludeWindowShadow = try c.decodeIfPresent(Bool.self, forKey: .screenshotIncludeWindowShadow) ?? d.screenshotIncludeWindowShadow
         screenshotIncludeCursor = try c.decodeIfPresent(Bool.self, forKey: .screenshotIncludeCursor) ?? d.screenshotIncludeCursor
-        screenshotShowPreviewOverlay = try c.decodeIfPresent(Bool.self, forKey: .screenshotShowPreviewOverlay) ?? d.screenshotShowPreviewOverlay
+        let showPreview = try c.decodeIfPresent(Bool.self, forKey: .screenshotShowPreviewOverlay) ?? d.screenshotShowPreviewOverlay
+        screenshotPreviewPosition = try c.decodeIfPresent(ScreenshotPreviewPosition.self, forKey: .screenshotPreviewPosition)
+            ?? (showPreview ? .bottomLeft : .off)
+        screenshotShowPreviewOverlay = screenshotPreviewPosition.isEnabled
         screenshotPreviewAutoDismissSeconds = try c.decodeIfPresent(Double.self, forKey: .screenshotPreviewAutoDismissSeconds) ?? d.screenshotPreviewAutoDismissSeconds
         browserSearchEnabled = try c.decodeIfPresent(Bool.self, forKey: .browserSearchEnabled) ?? d.browserSearchEnabled
         let savedFormat = try c.decodeIfPresent(String.self, forKey: .screenColorFormat)
@@ -546,7 +559,8 @@ struct SettingsPreferences: Codable, Equatable, Sendable {
         try c.encode(screenshotDefaultAction, forKey: .screenshotDefaultAction)
         try c.encode(screenshotIncludeWindowShadow, forKey: .screenshotIncludeWindowShadow)
         try c.encode(screenshotIncludeCursor, forKey: .screenshotIncludeCursor)
-        try c.encode(screenshotShowPreviewOverlay, forKey: .screenshotShowPreviewOverlay)
+        try c.encode(screenshotPreviewPosition, forKey: .screenshotPreviewPosition)
+        try c.encode(screenshotPreviewPosition.isEnabled, forKey: .screenshotShowPreviewOverlay)
         try c.encode(screenshotPreviewAutoDismissSeconds, forKey: .screenshotPreviewAutoDismissSeconds)
         try c.encode(browserSearchEnabled, forKey: .browserSearchEnabled)
         try c.encode(screenColorFormat, forKey: .screenColorFormat)

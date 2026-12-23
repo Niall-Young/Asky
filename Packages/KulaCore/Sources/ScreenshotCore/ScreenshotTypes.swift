@@ -42,6 +42,17 @@ public enum ScreenshotExportFormat: String, CaseIterable, Codable, Identifiable,
     }
 }
 
+public enum ScreenshotPreviewPosition: String, CaseIterable, Codable, Identifiable, Sendable {
+    case off
+    case topLeft
+    case topRight
+    case bottomLeft
+    case bottomRight
+
+    public var id: String { rawValue }
+    public var isEnabled: Bool { self != .off }
+}
+
 /// Default action executed when confirming a screenshot capture.
 public enum ScreenshotDefaultAction: String, CaseIterable, Codable, Identifiable, Sendable {
     case copyOnly

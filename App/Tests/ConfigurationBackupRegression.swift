@@ -5,6 +5,7 @@ import Contracts
 import DirectActions
 import Foundation
 import LocalStore
+import ScreenshotCore
 import SwiftUI
 import ToolService
 
@@ -36,6 +37,33 @@ enum ConfigurationBackupRegression {
             }
         }
         application.run()
+    }
+
+    private static func checkScreenshotPreviewMigration(_ commands: Data) throws {
+        var root = try JSONSerialization.jsonObject(with: commands) as! [String: Any]
+        var prefs = root["preferences"] as! [String: Any]
+        try require(prefs.removeValue(forKey: "screenshotPreviewPosition") as? String == "bottomLeft",
+                    "Commands must include the default preview corner")
+        for enabled in [false, true] {
+            prefs["screenshotShowPreviewOverlay"] = enabled
+            root["preferences"] = prefs
+            let migrated = try ConfigurationBackupCodec.decodeAndValidate(JSONSerialization.data(withJSONObject: root))
+            try require(migrated.preferences.screenshotPreviewPosition == (enabled ? .bottomLeft : .off)
+                        && migrated.preferences.screenshotShowPreviewOverlay == enabled, "Legacy preview switch migration")
+        }
+        prefs["screenshotPreviewPosition"] = "off"
+        root["preferences"] = prefs
+        var settings = try ConfigurationBackupCodec.decodeAndValidate(JSONSerialization.data(withJSONObject: root)).preferences
+        try require(!settings.screenshotShowPreviewOverlay, "Explicit corner must override the legacy switch")
+        for position in ScreenshotPreviewPosition.allCases {
+            settings.screenshotPreviewPosition = position
+            let data = try JSONEncoder().encode(settings)
+            let encoded = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+            let restored = try JSONDecoder().decode(SettingsPreferences.self, from: data)
+            try require(settings.screenshotShowPreviewOverlay == position.isEnabled
+                        && encoded["screenshotShowPreviewOverlay"] as? Bool == position.isEnabled
+                        && restored == settings, "Preview corner and legacy switch must round-trip together")
+        }
     }
 
     private static func checkBuiltInMigration(_ root: URL) throws {
@@ -115,6 +143,7 @@ enum ConfigurationBackupRegression {
         try require(!restart.preferences.browserSearchEnabled && restart.preferences.colorPickerEnabled,
                     "Restart overwrote search switches")
         let commands = try ConfigurationBackupService.exportData(from: fresh, sections: [.commands])
+        try checkScreenshotPreviewMigration(commands)
         var oldCommands = try JSONSerialization.jsonObject(with: commands) as! [String: Any]
         oldCommands.removeValue(forKey: "includesSearchFeatureSwitches")
         var oldPrefs = oldCommands["preferences"] as! [String: Any]
