@@ -1510,3 +1510,6 @@
 "问 Asky（当前对话）" = "Perguntar ao Asky (chat atual)";
 "需要开启屏幕录制权限才能截图" = "Permissão de gravação de tela necessária para capturar";
 "预览浮窗停留时长" = "Duração da prévia";
+"不透明度: %d%%" = "Opacidade: %d%%";
+"缩放: %d%%" = "Zoom: %d%%";
+"点击重置为 100%" = "Clique para redefinir para 100%";

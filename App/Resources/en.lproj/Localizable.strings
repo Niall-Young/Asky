@@ -1510,3 +1510,6 @@
 "问 Asky（当前对话）" = "Ask Asky (Current Chat)";
 "需要开启屏幕录制权限才能截图" = "Screen Recording permission is required to capture screenshots";
 "预览浮窗停留时长" = "Preview Auto-Dismiss";
+"不透明度: %d%%" = "Opacity: %d%%";
+"缩放: %d%%" = "Zoom: %d%%";
+"点击重置为 100%" = "Click to reset to 100%";
