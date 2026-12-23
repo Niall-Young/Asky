@@ -191,22 +191,26 @@ private struct ScreenshotPreviewCardView: View {
                 HStack {
                     Text("\(item.pixelWidth) × \(item.pixelHeight)")
                         .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(Color.white.opacity(0.92))
-                        .padding(.horizontal, 7)
+                        .foregroundStyle(ThemeColor.kText)
+                        .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(Capsule().fill(Color.black.opacity(0.62)))
+                        .nativeGlassBackground(
+                            in: Capsule(),
+                            followsLiquidGlassSetting: true,
+                            matchesActiveAppearance: true
+                        )
 
                     Spacer()
 
                     PreviewCardCircleButton(symbol: "xmark", tooltip: L10n.text("关闭"), action: onClose)
-                        .opacity(hovered ? 1 : 0.72)
+                        .opacity(hovered ? 1 : 0.85)
                 }
                 .padding(8)
                 Spacer()
             }
 
             // Bottom quick action strip
-            HStack(spacing: 4) {
+            HStack(spacing: 3) {
                 PreviewCardActionButton(symbol: "copy", tooltip: L10n.text("复制"), action: onCopy)
                 PreviewCardActionButton(symbol: "arrow.down.to.line", tooltip: L10n.text("保存"), action: onSave)
                 PreviewCardActionButton(symbol: "pin", tooltip: L10n.text("贴图"), action: onPin)
@@ -216,25 +220,24 @@ private struct ScreenshotPreviewCardView: View {
                 }
             }
             .padding(.horizontal, 6)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill(Color.black.opacity(0.84))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.6)
-                    )
+            .padding(.vertical, 4)
+            .nativeGlassBackground(
+                in: Capsule(),
+                interactive: true,
+                followsLiquidGlassSetting: true,
+                matchesActiveAppearance: true
             )
+            .legacyFloatingShadow(radius: 10, y: 3)
             .padding(.bottom, 8)
-            .opacity(hovered ? 1 : 0.92)
+            .opacity(hovered ? 1 : 0.94)
         }
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.black.opacity(0.88))
+                .fill(ThemeColor.kBackground)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.white.opacity(hovered ? 0.34 : 0.18), lineWidth: 1)
+                .strokeBorder(ThemeColor.kBorder, lineWidth: 0.75)
         )
         .onHover { isOver in
             hovered = isOver
@@ -253,15 +256,16 @@ private struct PreviewCardActionButton: View {
     var body: some View {
         Button(action: action) {
             Image(mingCute: symbol, size: 14)
-                .foregroundStyle(Color.white.opacity(0.94))
+                .foregroundStyle(ThemeColor.kText)
                 .frame(width: 28, height: 24)
                 .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(hovered ? Color.white.opacity(0.18) : Color.clear)
+                    Capsule()
+                        .fill(hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear))
                 )
-                .contentShape(Rectangle())
+                .contentShape(Capsule())
         }
         .buttonStyle(.pressless)
+        .actionArrowCursor()
         .onHover { hovered = $0 }
         .help(tooltip)
     }
@@ -275,16 +279,23 @@ private struct PreviewCardCircleButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(mingCute: symbol, size: 11)
-                .foregroundStyle(Color.white)
+            Image(mingCute: symbol, size: 10.5)
+                .foregroundStyle(ThemeColor.kText)
                 .frame(width: 22, height: 22)
                 .background(
                     Circle()
-                        .fill(hovered ? Color.black.opacity(0.85) : Color.black.opacity(0.60))
+                        .fill(hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear))
+                )
+                .nativeGlassBackground(
+                    in: Circle(),
+                    interactive: true,
+                    followsLiquidGlassSetting: true,
+                    matchesActiveAppearance: true
                 )
                 .contentShape(Circle())
         }
         .buttonStyle(.pressless)
+        .actionArrowCursor()
         .onHover { hovered = $0 }
         .help(tooltip)
     }

@@ -654,7 +654,12 @@ private struct PinStatusBadgeHUD: View {
                 .foregroundStyle(ThemeColor.kText)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(PinGlassCapsule())
+                .nativeGlassBackground(
+                    in: Capsule(),
+                    followsLiquidGlassSetting: true,
+                    matchesActiveAppearance: true
+                )
+                .legacyFloatingShadow(radius: 10, y: 3)
         }
     }
 }
@@ -679,7 +684,13 @@ private struct PinBottomPillHUD: View {
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 4)
-        .background(PinGlassCapsule())
+        .nativeGlassBackground(
+            in: Capsule(),
+            interactive: true,
+            followsLiquidGlassSetting: true,
+            matchesActiveAppearance: true
+        )
+        .legacyFloatingShadow(radius: 12, y: 4)
     }
 }
 
@@ -690,18 +701,6 @@ private struct PinOCRButtonHUD: View {
     var body: some View {
         PinGlassCircleButton(symbol: "text.cursor", iconSize: 13.5, diameter: 30, tooltip: L10n.text("提取文字"), action: onOCR)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-private struct PinGlassCapsule: View {
-    var body: some View {
-        Capsule()
-            .fill(.regularMaterial)
-            .overlay(
-                Capsule()
-                    .strokeBorder(ThemeColor.kBorder, lineWidth: 0.75)
-            )
-            .shadow(color: Color.black.opacity(0.18), radius: 8, y: 2)
     }
 }
 
@@ -720,17 +719,15 @@ private struct PinGlassCircleButton: View {
                 .frame(width: diameter, height: diameter)
                 .background(
                     Circle()
-                        .fill(.regularMaterial)
-                        .overlay(
-                            Circle()
-                                .fill(hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear))
-                        )
-                        .overlay(
-                            Circle()
-                                .strokeBorder(ThemeColor.kBorder, lineWidth: 0.75)
-                        )
+                        .fill(hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear))
                 )
-                .shadow(color: Color.black.opacity(0.18), radius: 6, y: 2)
+                .nativeGlassBackground(
+                    in: Circle(),
+                    interactive: true,
+                    followsLiquidGlassSetting: true,
+                    matchesActiveAppearance: true
+                )
+                .legacyFloatingShadow(radius: 8, y: 2)
                 .contentShape(Circle())
         }
         .buttonStyle(.pressless)

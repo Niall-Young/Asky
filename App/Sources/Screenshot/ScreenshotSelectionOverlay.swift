@@ -29,7 +29,7 @@ final class ScreenshotSelectionOverlaySession {
 
     private var panels: [ScreenshotOverlayPanel] = []
     private var canvasViews: [CGDirectDisplayID: ScreenshotOverlayCanvasView] = [:]
-    private var toolbarPanel: ScreenshotOverlayToolbarPanel?
+    private var toolbarPanel: SurfacePanel?
     private var keyMonitor: Any?
     private var activeDisplayID: CGDirectDisplayID?
     private var activeSelection: CGRect?
@@ -208,20 +208,30 @@ final class ScreenshotSelectionOverlaySession {
             onCopy: { [weak self] in self?.performAction(.copy) }
         )
 
-        let panel = toolbarPanel ?? ScreenshotOverlayToolbarPanel()
-        let hosting = NSHostingView(rootView: toolbarContent)
-        hosting.layoutSubtreeIfNeeded()
-        let fitting = hosting.fittingSize
-        let size = CGSize(width: max(280, fitting.width), height: max(40, fitting.height))
+        let panel: SurfacePanel
+        if let existing = toolbarPanel {
+            panel = existing
+        } else {
+            let created = SurfacePanel()
+            created.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
+            created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+            created.locksKeyAppearance = true
+            panel = created
+            toolbarPanel = created
+        }
+
+        let probe = NSHostingView(rootView: toolbarContent)
+        probe.layoutSubtreeIfNeeded()
+        let fitting = probe.fittingSize
+        let size = CGSize(width: max(260, ceil(fitting.width)), height: max(40, ceil(fitting.height)))
         let origin = ScreenshotCropGeometry.toolbarOrigin(
             for: selectionInScreen,
             toolbarSize: size,
             within: displayFrame.screenFrame
         )
-        panel.contentView = hosting
-        panel.setFrame(CGRect(origin: origin, size: size), display: true)
+        panel.setSurface(toolbarContent, size: size, cornerRadius: size.height / 2, glass: true)
+        panel.setFrameOrigin(origin)
         panel.orderFrontRegardless()
-        toolbarPanel = panel
     }
 
     private enum ToolbarAction {
@@ -379,26 +389,6 @@ private final class ScreenshotOverlayPanel: NSPanel {
     }
 
     override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
-}
-
-private final class ScreenshotOverlayToolbarPanel: NSPanel {
-    init() {
-        super.init(
-            contentRect: .zero,
-            styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
-        isOpaque = false
-        backgroundColor = .clear
-        hasShadow = true
-        hidesOnDeactivate = false
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-    }
-
-    override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
 
@@ -1009,7 +999,7 @@ private struct ScreenshotOverlayToolbarView: View {
             }
 
             Rectangle()
-                .fill(Color.white.opacity(0.16))
+                .fill(ThemeColor.kBorder)
                 .frame(width: 1, height: 18)
                 .padding(.horizontal, 4)
 
@@ -1019,14 +1009,6 @@ private struct ScreenshotOverlayToolbarView: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(Color.black.opacity(0.84))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75)
-                )
-        )
         .actionArrowCursor()
         .onHover { hovering in
             if hovering {
@@ -1045,6 +1027,7 @@ private struct ToolbarIconButton: View {
     var emphasized = false
     let action: () -> Void
 
+    @Environment(\.colorScheme) private var scheme
     @State private var hovered = false
 
     var body: some View {
@@ -1056,26 +1039,27 @@ private struct ToolbarIconButton: View {
                         .font(.system(size: 12, weight: .medium))
                 }
             }
-            .foregroundStyle(Color.white.opacity(emphasized ? 1.0 : 0.92))
+            .foregroundStyle(emphasized ? AnyShapeStyle(SolidWindowPalette.actionForeground(scheme)) : AnyShapeStyle(ThemeColor.kText))
             .padding(.horizontal, label != nil ? 8 : 0)
             .frame(minWidth: width ?? (label != nil ? 0 : 30))
             .frame(height: 28)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(backgroundColor)
+                Capsule()
+                    .fill(backgroundStyle)
             )
-            .contentShape(Rectangle())
+            .contentShape(Capsule())
         }
         .buttonStyle(.pressless)
         .onHover { hovered = $0 }
         .help(tooltip)
     }
 
-    private var backgroundColor: Color {
+    private var backgroundStyle: AnyShapeStyle {
         if emphasized {
-            return hovered ? Color.accentColor.opacity(0.95) : Color.accentColor.opacity(0.85)
+            let fill = SolidWindowPalette.actionFill(scheme)
+            return AnyShapeStyle(hovered ? fill.opacity(0.90) : fill)
         }
-        return hovered ? Color.white.opacity(0.16) : Color.clear
+        return hovered ? AnyShapeStyle(ThemeColor.kInteractionHover) : AnyShapeStyle(Color.clear)
     }
 }
 
