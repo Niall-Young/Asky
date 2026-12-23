@@ -469,12 +469,12 @@ struct Composer: View {
         let options = filteredMentionOptions
         guard !options.isEmpty else { return false }
         switch event.keyCode {
-        case 125: // Down arrow
-            mentionSelectionIndex = (mentionSelectionIndex + 1) % options.count
-            mentionScrollRevision &+= 1
-            return true
-        case 126: // Up arrow
-            mentionSelectionIndex = (mentionSelectionIndex - 1 + options.count) % options.count
+        case 125, 126: // Down, Up
+            let step = event.keyCode == 125 ? 1 : -1
+            let next = min(max(mentionSelectionIndex + step, 0), options.count - 1)
+            // Consume repeats at either edge without scrolling or moving the text caret.
+            guard next != mentionSelectionIndex else { return true }
+            mentionSelectionIndex = next
             mentionScrollRevision &+= 1
             return true
         case 36, 76, 48: // Return, Keypad Enter, Tab

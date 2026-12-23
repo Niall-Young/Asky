@@ -376,6 +376,41 @@ enum ComposerModelRegression {
         precondition(editor.string == "🔎Ask@后文" && chat.draft == editor.string)
         precondition(editor.selectedRange() == NSRange(location: 6, length: 0))
         precondition(chat.pendingTextInsertions.isEmpty && chat.capabilityTags.isEmpty)
+
+        // Keep the @ menu at either edge on key repeat, even with more than a page of results.
+        func mentionScroll(in view: NSView) -> NSScrollView? {
+            if let probe = view as? ScrollIndicatorProbe.ProbeView, let pane = probe.enclosingScrollView,
+               abs(pane.bounds.width - (AgentMenuLayout.width - 2 * AgentMenuLayout.padding)) < 1 {
+                return pane
+            }
+            return view.subviews.lazy.compactMap { mentionScroll(in: $0) }.first
+        }
+        guard let pane = mentionScroll(in: chatHost), let document = pane.documentView else {
+            fatalError("Missing @ menu scroll view")
+        }
+        let bottom = document.bounds.height - pane.documentVisibleRect.height
+        precondition(bottom > 0)
+        func arrow(_ code: UInt16) {
+            editor.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: true, keyCode: code)!)
+        }
+        arrow(126)
+        try await settle()
+        precondition(abs(pane.documentVisibleRect.minY) < 1)
+        for _ in chat.availableCapabilityOptions.dropFirst() { arrow(125) }
+        try await settle()
+        precondition(abs(pane.documentVisibleRect.minY - bottom) < 1)
+        arrow(125)
+        try await settle()
+        precondition(abs(pane.documentVisibleRect.minY - bottom) < 1)
+        let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                            wheel1: -60, wheel2: 0, wheel3: 0)!
+        pane.scrollWheel(with: NSEvent(cgEvent: wheel)!)
+        try await settle()
+        precondition(abs(pane.documentVisibleRect.minY - bottom) < 1)
+        precondition(editor.selectedRange() == NSRange(location: 6, length: 0))
+
         editor.insertText("settings", replacementRange: editor.selectedRange())
         try await settle()
         let enter = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
