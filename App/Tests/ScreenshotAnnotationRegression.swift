@@ -29,6 +29,7 @@ private enum ScreenshotAnnotationRegression {
         }
         checkInspectorHeight()
         checkBeautifyPreview()
+        checkSelection()
         for overlay in [true, false] { checkText(inOverlay: overlay) }
         print("PASS screenshot icons, inspector heights, text input, re-editing, export and history in overlay and editor")
     }
@@ -92,6 +93,77 @@ private enum ScreenshotAnnotationRegression {
         }
     }
 
+    private static func mouseEvent(_ type: NSEvent.EventType, at location: CGPoint, count: Int = 1) -> NSEvent {
+        NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: 0,
+                           windowNumber: 0, context: nil, eventNumber: 1, clickCount: count, pressure: 1)!
+    }
+
+    private static func checkSelection() {
+        let viewport = CGRect(x: 0, y: 0, width: 240, height: 160)
+        let panel = HiddenPanel(contentRect: viewport, styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: true)
+        let context = CGContext(data: nil, width: 480, height: 320, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.scaleBy(x: 2, y: 2)
+        context.fill(viewport)
+        let artwork = ScreenshotArtwork(image: context.makeImage()!, viewport: viewport, document: .init())
+        let canvas = ScreenshotAnnotationCanvasView(artwork: artwork, inOverlay: true)
+        panel.contentView!.addSubview(canvas)
+
+        func render(_ item: ScreenshotAnnotation) -> CGImage {
+            canvas.session.document = .init()
+            canvas.session.document.put(item)
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+            canvas.draw(canvas.bounds)
+            return context.makeImage()!
+        }
+
+        func pixel(_ image: CGImage, at point: CGPoint) -> SampledRGB {
+            ScreenshotImageEncoder.samplePixel(in: image, x: Int(point.x * 2), y: image.height - 1 - Int(point.y * 2))!
+        }
+
+        func hasOutline(_ image: CGImage, around rect: CGRect) -> Bool {
+            // Sample more than one dash period to avoid landing entirely in a gap.
+            (-5...5).contains { offset in
+                let point = CGPoint(x: rect.midX + CGFloat(offset), y: rect.maxY + 2)
+                let color = pixel(image, at: point)
+                return color.blue > 150 && color.red < 80
+            }
+        }
+
+        let start = CGPoint(x: 60, y: 40)
+        let end = CGPoint(x: 180, y: 120)
+        let rectangle = ScreenshotAnnotation(tool: .rectangle, start: start, end: end)
+        let image = render(rectangle)
+        for corner in rectangle.handles {
+            precondition(pixel(image, at: corner) == SampledRGB(red: 255, green: 255, blue: 255))
+        }
+        precondition(!hasOutline(image, around: rectangle.bounds), "Handles replace the dashed box")
+        var text = ScreenshotAnnotation(tool: .text, start: start)
+        text.text = "Asky"
+        precondition(hasOutline(render(text), around: text.bounds), "Text still needs a selection outline")
+
+        for tool in ScreenshotAnnotationTool.allCases where tool != .text && tool != .stepNumber {
+            let item = ScreenshotAnnotation(tool: tool, start: start, end: end)
+            canvas.session.document = .init()
+            canvas.session.document.put(item)
+            let index = item.handles.firstIndex(of: end)!
+            let target = CGPoint(x: end.x + 12, y: end.y + 8)
+            precondition(canvas.hitTest(end) === canvas)
+            canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: end))
+            canvas.mouseDragged(with: mouseEvent(.leftMouseDragged, at: target))
+            canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: target))
+            var expected = item
+            expected.adjust(handle: index, to: target)
+            precondition(canvas.session.document.selected == expected, "Failed to resize \(tool)")
+        }
+        precondition(!panel.isVisible)
+        print("PASS screenshot selection outlines, corner handles and resize gestures")
+    }
+
     private static func checkText(inOverlay: Bool) {
         let panel = HiddenPanel(contentRect: CGRect(x: 0, y: 0, width: 800, height: 600),
                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -110,12 +182,8 @@ private enum ScreenshotAnnotationRegression {
 
         func click(_ point: CGPoint, count: Int = 1) {
             let location = canvas.convert(point, to: nil)
-            func event(_ type: NSEvent.EventType) -> NSEvent {
-                NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: 0,
-                                   windowNumber: 0, context: nil, eventNumber: 1, clickCount: count, pressure: 1)!
-            }
-            canvas.mouseDown(with: event(.leftMouseDown))
-            canvas.mouseUp(with: event(.leftMouseUp))
+            canvas.mouseDown(with: mouseEvent(.leftMouseDown, at: location, count: count))
+            canvas.mouseUp(with: mouseEvent(.leftMouseUp, at: location, count: count))
         }
 
         func activeEditor() -> NSTextView {
@@ -171,6 +239,56 @@ private enum ScreenshotAnnotationRegression {
         precondition(!session.showsInspector && session.document.annotations.isEmpty && session.document.canRedo)
         session.redo()
         precondition(session.document.selected == original)
+
+        let anchor = CGPoint(x: canvas.bounds.width - 48, y: 30)
+        let longText = "这是一段超过默认宽度的文本 ABC 123"
+        func checkWidth(_ value: String) {
+            let editor = activeEditor()
+            let field = canvas.subviews.compactMap { $0 as? NSTextField }.first!
+            let measured = NSAttributedString(string: value, attributes: [.font: field.font!]).size().width
+            precondition(editor.string == value)
+            if value == longText + longText {
+                precondition(measured > canvas.bounds.width)
+                precondition(field.frame.width == canvas.bounds.width && field.frame.minX == 0)
+                return
+            }
+            precondition(field.frame.width >= measured, "Field width \(field.frame.width) clips \(measured) pt of text")
+            if value == longText {
+                precondition(field.frame.width > (inOverlay ? 180 : 140) && field.frame.width < canvas.bounds.width)
+                precondition(field.frame.maxX == canvas.bounds.maxX)
+            } else {
+                precondition(field.frame.width < 80 && field.frame.minX == anchor.x)
+            }
+            if let clip = editor.superview as? NSClipView {
+                precondition(clip.bounds.minX == 0, "Fitting text must stay visible from its first glyph")
+            }
+        }
+
+        session.activate(.text)
+        click(anchor)
+        checkWidth("")
+        let editor = activeEditor()
+        editor.setMarkedText(longText, selectedRange: NSRange(location: longText.utf16.count, length: 0),
+                             replacementRange: selection)
+        precondition(editor.hasMarkedText())
+        checkWidth(longText)
+        editor.insertText(longText, replacementRange: editor.markedRange())
+        checkWidth(longText)
+        editor.insertText(longText, replacementRange: selection)
+        checkWidth(longText + longText)
+        editor.selectAll(nil)
+        editor.insertText("短", replacementRange: selection)
+        checkWidth("短")
+        editor.selectAll(nil)
+        editor.insertText(longText, replacementRange: selection)
+        checkWidth(longText)
+        editor.insertNewline(nil)
+        precondition(!canvas.isEditingText && session.document.selected?.text == longText)
+        click(anchor, count: 2)
+        checkWidth(longText)
+        precondition(activeEditor().selectedRange() == NSRange(location: 0, length: longText.utf16.count))
+        canvas.commitText()
         precondition(!panel.isVisible)
+        print("PASS screenshot live text sizing, IME, overflow and re-editing at scale \(canvas.bounds.width / viewport.width)")
     }
 }
