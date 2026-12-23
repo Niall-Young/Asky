@@ -487,10 +487,16 @@ struct MoreActionRowLabel: View {
     let title: String
     let shortcut: String?
     var minimumGap: CGFloat = 8
+    var glyphColor: ThemeColor?
 
     var body: some View {
         HStack(spacing: 8) {
-            LauncherActionIconView(icon: icon, size: 18)
+            let leadingIcon = LauncherActionIconView(icon: icon, size: 18)
+            if case .glyph = icon, let glyphColor {
+                leadingIcon.foregroundStyle(glyphColor)
+            } else {
+                leadingIcon
+            }
             Text(title).lineLimit(1)
             Spacer(minLength: minimumGap)
             if let shortcut { LauncherActionKeyCap(value: shortcut).fixedSize() }
@@ -538,7 +544,8 @@ struct LauncherActionsMenu: View {
                     }
                     Button { model.performLauncherAction(action) } label: {
                         MoreActionRowLabel(icon: Self.icon(for: action), title: action.localizedTitle,
-                                           shortcut: action.shortcut, minimumGap: 0)
+                                           shortcut: action.shortcut, minimumGap: 0,
+                                           glyphColor: action.isNegative ? nil : .kIcon)
                             .truncationMode(action.titleArgument == nil ? .tail : .middle)
                             .foregroundStyle(action.isNegative ? ThemeColor.kTextNegative : ThemeColor.kText)
                     }
