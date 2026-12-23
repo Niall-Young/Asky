@@ -225,8 +225,12 @@ private enum ScreenshotAnnotationRegression {
                 preconditionFailure("Missing pin right-click context menu")
             }
             guard let button = moreAnchor(in: canvas) else { preconditionFailure("Missing pin menu trigger") }
+            let close = canvas.subviews.first { $0.frame.size == ScreenshotPinHUDLayout.closeButtonSize }!
+            precondition(!close.isHidden)
             let origin = panel.convertToScreen(button.convert(button.bounds, to: nil))
             button.openMenu()
+            canvas.layoutSubtreeIfNeeded()
+            precondition(close.isHidden, "Close must not cover the pin menu")
             try await Task.sleep(for: .milliseconds(200))
             let presenter = SettingsMoreMenuPresenter.shared
             guard let overlay = presenter.activeOverlay, let window = overlay.window else {
@@ -265,6 +269,8 @@ private enum ScreenshotAnnotationRegression {
             precondition(model.submenuEntries.compactMap(\.title) == ["100%", "80%", "60%", "40%"])
             precondition(model.submenuEntries.first?.trailingIcon == "checkmark")
             precondition(model.entries.compactMap(\.title) == expectedTitles && model.placement.menuRect == root)
+            canvas.layoutSubtreeIfNeeded()
+            precondition(close.isHidden && moreAnchor(in: canvas) != nil)
             let child = model.submenuRect!
             let point = CGPoint(x: child.midX, y: window.frame.height - child.midY)
             precondition(overlay.containsWindowPoint(point) && overlay.hitTest(point) != nil)
@@ -297,6 +303,8 @@ private enum ScreenshotAnnotationRegression {
             }
             try await Task.sleep(for: .milliseconds(180))
             precondition(presenter.activeOverlay == nil)
+            canvas.layoutSubtreeIfNeeded()
+            precondition(!close.isHidden, "Close must return while the pin is still hovered")
         }
         print("PASS pin More menu, side submenus, keyboard navigation, opacity, zoom, reset and Close All Pins")
     }
@@ -451,8 +459,19 @@ private enum ScreenshotAnnotationRegression {
             anchor.openMenu()
             let presenter = SettingsMoreMenuPresenter.shared
             guard let model = presenter.activeOverlay?.model else { preconditionFailure("Missing external menu") }
+            // The panels stay offscreen. Only HUD controls still being presented track a pin move.
+            let closeFrame = extClose.frame
+            let toolbarFrame = extToolbar.frame
             model.onInvoke(model.entries.first { $0.title == L10n.text("缩放比例") }!.id)
-            model.onInvoke(model.submenuEntries.first { $0.title == "200%" }!.id)
+            panel.setFrameOrigin(CGPoint(x: smallRect.minX + 20, y: smallRect.minY))
+            panel.onFrameDidMove?()
+            precondition(extToolbar.frame != toolbarFrame && extClose.frame == closeFrame)
+            presenter.dismiss(animated: false)
+            precondition(extClose.frame == closeFrame.offsetBy(dx: 20, dy: 0))
+            anchor.openMenu()
+            let reopened = presenter.activeOverlay!.model
+            reopened.onInvoke(reopened.entries.first { $0.title == L10n.text("缩放比例") }!.id)
+            reopened.onInvoke(reopened.submenuEntries.first { $0.title == "200%" }!.id)
             precondition(panel.frame.size == CGSize(width: smallRect.width * 2, height: smallRect.height * 2))
             presenter.dismiss(animated: false)
         }

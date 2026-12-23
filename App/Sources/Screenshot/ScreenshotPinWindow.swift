@@ -430,11 +430,7 @@ final class ScreenshotPinWindowController {
                     guard let self else { return }
                     self.state.isMenuOpen = open
                     self.canvasView.needsLayout = true
-                    if open {
-                        self.cancelHoverHideTimer()
-                    } else {
-                        self.evaluateHoverStateAfterChange()
-                    }
+                    self.evaluateHoverStateAfterChange()
                 }
             },
             onHideMoreMenu: { [weak self] in self?.moreMenu.dismiss() }
@@ -579,10 +575,14 @@ final class ScreenshotPinWindowController {
 
         if !showControls {
             hideExternalPanel(externalToolbarPanel)
-            hideExternalPanel(externalClosePanel)
             isExternalToolbarHovered = false
-            isExternalCloseHovered = false
             lastExternalLayout = nil
+        }
+        // The close panel is a sibling of the toolbar and can cover its child menu.
+        let showClose = showControls && !state.isMenuOpen
+        if !showClose {
+            isExternalCloseHovered = false
+            hideExternalPanel(externalClosePanel)
         }
 
         if showControls || showStatus {
@@ -604,7 +604,7 @@ final class ScreenshotPinWindowController {
                     toolbarPanel.contentView?.layoutSubtreeIfNeeded()
                     toolbarHost.layoutSubtreeIfNeeded()
                 }
-                if let closePanel = externalClosePanel, let closeHost = externalCloseHost {
+                if showClose, let closePanel = externalClosePanel, let closeHost = externalCloseHost {
                     presentExternalPanel(closePanel, frame: layout.closeFrame)
                     closePanel.contentView?.layoutSubtreeIfNeeded()
                     closeHost.layoutSubtreeIfNeeded()
@@ -994,7 +994,7 @@ private final class ScreenshotPinCanvasView: NSView {
         let showControls = !externalHUD && (state.isHovered || state.isMenuOpen)
 
         if let closeHost {
-            closeHost.isHidden = !showControls
+            closeHost.isHidden = !showControls || state.isMenuOpen
             let size = ScreenshotPinHUDLayout.closeButtonSize
             let inset: CGFloat = 8
             closeHost.frame = CGRect(
